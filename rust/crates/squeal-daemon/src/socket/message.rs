@@ -91,6 +91,14 @@ const HISTORY_HOOK: u8 = 18;
 const PINNED_OPEN: u8 = 19;
 pub(super) const ABANDON: u8 = 20;
 
+/// A call of a harness hook or plugin (`Request::hook_root`).
+pub(super) fn hook(tag: u8) -> bool {
+    matches!(
+        tag,
+        HOOK | HOOK_LIFECYCLE | HOOK_OPEN | NATIVE | INTEND | BIND | HISTORY_HOOK | PINNED_OPEN
+    )
+}
+
 /// 032-384: the JS shapes are Pi and OpenCode only. Shell harnesses keep
 /// tags 11 and 12.
 fn js(harness: squeal_hooks::Harness) -> io::Result<()> {

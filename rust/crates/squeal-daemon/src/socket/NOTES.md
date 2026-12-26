@@ -109,9 +109,12 @@ drops its registration buffers after use. This is not memory zeroization.
   independent of pending transitions. The desk polls nonblocking streams and
   handles at most 64 incomplete peers, 8 KiB per peer per turn. Oldest partial
   evicted first. Receive budget 2 s from accept, not reset per chunk. Only a
-  complete request takes a thread: 8 for changes/refresh, 4 for compact status,
-  4 for stats/file status, 1 for shutdown. No queue. Excess gets `Busy` or
-  disconnect. Worker reply writes have at most 500 ms and never past deadline.
+  complete request takes a thread: 32 for hooks (`message::hook`), 8 for
+  changes/refresh, 4 for compact status, 4 for stats/file status, 1 for shutdown.
+  Excess gets `Busy` or disconnect. Only hooks have a queue (032-1015): 64 more
+  wait without a thread, in the order they came, until the client hangs up at
+  its own limit. A refused hook had no second try, so a session was not told, or
+  was told twice. Worker reply writes have at most 500 ms and never past deadline.
 
 ## Framing and limits
 
@@ -160,7 +163,7 @@ See [exchange v1](../../../squeal-hooks/NOTES.md) for inner examples and caps
   cancellation or verdict. `0a` is `Request::HookLifecycle { root, hook:
   squeal_hooks::Hook<squeal_hooks::Lifecycle> }`. Only open or end. Both
   routes verify the canonical scratch root in a worker before dispatch.
-  Both share the eight change lanes. No queue. Return `pending` and release
+  Both share the places of the hooks. Return `pending` and release
   the lane. Use `Authority::wait` once. For `Action::Poll(id)` take
   `authority.poll(&pin, &id)` and retain `poll.deadline()`. On deferral return
   `Reply::Pending { wait: authority.defer(poll)?, retry_ms }` (map authority

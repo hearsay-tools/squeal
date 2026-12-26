@@ -15,6 +15,11 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 const MAX_PEERS: usize = 64;
+/// Hook calls at once. More of them wait, without a thread, for a place.
+const HOOKS: usize = 32;
+const WAITING: usize = 64;
+/// Between two looks for a free place, only while a call waits for one.
+const LOOK: Duration = Duration::from_millis(5);
 const RECEIVE: Duration = Duration::from_secs(2);
 const WRITE: Duration = Duration::from_millis(500);
 
@@ -43,6 +48,8 @@ impl Peer {
         Ok(self.data.len() == size + 4)
     }
 }
+
+type Jobs = Vec<(u8, JoinHandle<()>)>;
 
 pub(super) struct Desk {
     handler: Arc<dyn Handler>,
@@ -90,20 +97,24 @@ impl Desk {
         self: &Arc<Self>,
         listener: UnixListener,
         wake: UnixStream,
-        jobs: &mut Vec<(u8, JoinHandle<()>)>,
+        jobs: &mut Jobs,
     ) -> io::Result<()> {
         listener.set_nonblocking(true)?;
         let greetings = [0, 1, 2].map(|s| {
             frame(&greeting(self.scratch.clone_id(), &self.token, s), 512).expect("fixed greeting")
         });
         let mut peers = VecDeque::<Peer>::new();
+        let mut waiting = VecDeque::<Peer>::new();
         let mut fds = Vec::with_capacity(MAX_PEERS + 2);
         loop {
+            self.seat(&mut waiting, jobs)?;
             fds.clear();
             fds.push(sys::interest(&wake, libc::POLLIN));
             fds.push(sys::interest(&listener, libc::POLLIN));
             fds.extend(peers.iter().map(|p| sys::interest(&p.stream, libc::POLLIN)));
-            sys::poll(&mut fds, peers.front().map(|p| p.end))?;
+            let look = (!waiting.is_empty()).then(|| Instant::now() + LOOK);
+            let end = peers.front().map(|p| p.end);
+            sys::poll(&mut fds, end.into_iter().chain(look).min())?;
             if fds[0].revents != 0 {
                 return Ok(());
             }
@@ -118,7 +129,7 @@ impl Desk {
                 }
                 match peer.complete() {
                     Ok(false) => peers.push_back(peer),
-                    Ok(true) => self.dispatch(peer, jobs),
+                    Ok(true) => self.dispatch(peer, jobs, &mut waiting),
                     Err(_) => {} // Invalid, disconnected or truncated. Close just this peer.
                 }
             }
@@ -162,22 +173,40 @@ impl Desk {
         }
     }
 
-    fn dispatch(self: &Arc<Self>, mut peer: Peer, jobs: &mut Vec<(u8, JoinHandle<()>)>) {
-        jobs.retain(|(_, job)| !job.is_finished());
-        let (lane, slots) = match peer.data[4] {
-            message::STATUS => (1, 4),
-            message::SHUTDOWN | message::ABANDON => (2, 1),
-            message::STATS | message::FILES => (3, 4),
-            _ => (0, 8),
-        };
-        if jobs.iter().filter(|(l, _)| *l == lane).count() >= slots {
-            // No queue. Never wait for a reader on the accept thread.
-            let busy = message::response(&self.token, Err(Refusal::Busy));
-            let _ = peer
-                .stream
-                .write_all(&frame(&busy, 512).expect("fixed refusal"));
-            return;
+    fn dispatch(self: &Arc<Self>, mut peer: Peer, jobs: &mut Jobs, waiting: &mut VecDeque<Peer>) {
+        let (lane, slots) = lane(peer.data[4]);
+        // Those that wait come first.
+        if (lane != HOOK || waiting.is_empty()) && free(jobs, lane, slots) {
+            return self.start(peer, lane, jobs);
         }
+        // A hook has one try, and with it goes what a session is told, or that
+        // it was told (032-1015). Anyone else asks again.
+        if lane == HOOK && waiting.len() < WAITING {
+            return waiting.push_back(peer);
+        }
+        // Never wait for a reader on the accept thread.
+        let busy = message::response(&self.token, Err(Refusal::Busy));
+        let _ = peer
+            .stream
+            .write_all(&frame(&busy, 512).expect("fixed refusal"));
+    }
+    /// Give each free place to the call that has waited longest. A client that
+    /// reached its limit has hung up.
+    fn seat(self: &Arc<Self>, waiting: &mut VecDeque<Peer>, jobs: &mut Jobs) -> io::Result<()> {
+        if waiting.is_empty() {
+            return Ok(());
+        }
+        let gone = |p: &Peer| sys::interest(&p.stream, 0);
+        let mut fds: Vec<_> = waiting.iter().map(gone).collect();
+        sys::poll(&mut fds, Some(Instant::now()))?;
+        let mut there = fds.iter().map(|fd| fd.revents == 0);
+        waiting.retain(|_| there.next() == Some(true));
+        while !waiting.is_empty() && free(jobs, HOOK, HOOKS) {
+            self.start(waiting.pop_front().unwrap(), HOOK, jobs);
+        }
+        Ok(())
+    }
+    fn start(self: &Arc<Self>, peer: Peer, lane: u8, jobs: &mut Jobs) {
         let desk = self.clone();
         let job = thread::Builder::new()
             .name("clone-call".into())
@@ -235,4 +264,23 @@ impl Desk {
             .or_else(|_| frame(&message::response(&self.token, Err(Refusal::TooLarge)), 512))?;
         transport::write(&mut peer.stream, &data, end.min(Instant::now() + WRITE))
     }
+}
+
+const HOOK: u8 = 0;
+
+/// Calls of one lane take no place of another, and how many places it has.
+fn lane(tag: u8) -> (u8, usize) {
+    match tag {
+        tag if message::hook(tag) => (HOOK, HOOKS),
+        message::STATUS => (1, 4),
+        message::SHUTDOWN | message::ABANDON => (2, 1),
+        message::STATS | message::FILES => (3, 4),
+        // Commands, some of which wait here for two minutes.
+        _ => (4, 8),
+    }
+}
+
+fn free(jobs: &mut Jobs, lane: u8, slots: usize) -> bool {
+    jobs.retain(|(_, job)| !job.is_finished());
+    jobs.iter().filter(|(l, _)| *l == lane).count() < slots
 }
