@@ -3,6 +3,7 @@
 use super::{
     Io, Paths, Result,
     bundle::Bundle,
+    codex,
     install::{
         Node::{File, Link},
         Plan,
@@ -134,6 +135,10 @@ impl Paths {
     }
 
     pub(super) fn wrappers(&self, plan: &mut Plan, dir: &Path, harness: &str) -> Result<()> {
+        let binary = self.native.join("current/bin/squeal");
+        if harness == "codex" && codex::plan(plan, dir, &binary)? {
+            return Ok(());
+        }
         for name in ["bin/squeal", "bin/squeal-launcher"] {
             let file = dir.join(name);
             if file.try_exists()? {
@@ -145,7 +150,6 @@ impl Paths {
                 plan.insert(file, target);
             }
         }
-        let binary = self.native.join("current/bin/squeal");
         let run = dir.join("hooks/run");
         if harness != "codex" && run.try_exists()? {
             // Preserve the installed --if-squeal shell guard, not the Node
@@ -174,18 +178,7 @@ esac
             // hashes these files too: a change here makes every user approve
             // the hooks again (test/fixtures/codex-trusted/README.md).
             let exe = to_string(&Value::from(binary.to_str().ok_or("invalid binary path")?));
-            for event in [
-                "session-start",
-                "session-end",
-                "user-prompt-submit",
-                "pre-tool-use",
-                "post-tool-use",
-                "stop",
-                "stop-slow",
-                "interrupt",
-                "subagent-start",
-                "subagent-stop",
-            ] {
+            for event in codex::EVENTS {
                 let file = dir.join(format!("dist/{event}.mjs"));
                 if file.try_exists()? {
                     let code = format!(
