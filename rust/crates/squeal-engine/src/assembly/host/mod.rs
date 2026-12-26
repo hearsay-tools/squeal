@@ -155,6 +155,8 @@ pub(super) struct Discovery {
     pub environment: Environment,
     pub closures: Vec<Closure>,
     pub incomplete: HashMap<TestFileRef, Gap>,
+    /// For the user, once: something about this runner that costs time.
+    pub remark: Option<String>,
 }
 impl Discovery {
     fn new(producer: Producer, runner: RunnerEnvironment, files: Vec<String>) -> Self {
@@ -172,6 +174,7 @@ impl Discovery {
             producer,
             admission: None,
             incomplete: HashMap::new(),
+            remark: None,
             environment: Environment {
                 runner,
                 root: None,

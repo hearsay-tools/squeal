@@ -148,6 +148,7 @@ impl Owner {
                 wake = self.pool.now();
             }
             driver.failed.tick(self, j.engine())?;
+            failed::note(self, j.engine_mut())?;
             if let Some(host) = &mut driver.host {
                 host.tick(self, self.pool.now(), epoch()?);
             }

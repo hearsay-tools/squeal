@@ -76,7 +76,7 @@ impl From<crate::WireError> for ClientError {
 }
 
 type End = Arc<OnceLock<ClientError>>;
-type Reply = Result<Value, ClientError>;
+pub type Reply = Result<Value, ClientError>;
 
 pub struct Call {
     id: i64,
@@ -116,7 +116,7 @@ impl Call {
     }
 
     // Same last-resort guard as wait, even for an engine that only polls.
-    pub(crate) fn try_take(&self) -> Option<Reply> {
+    pub fn try_take(&self) -> Option<Reply> {
         match self.reply.try_recv() {
             Ok(result) => Some(result),
             Err(mpsc::TryRecvError::Disconnected) => Some(Err(self.disconnected())),
@@ -187,8 +187,34 @@ impl Client {
         stop: &AtomicBool,
     ) -> Result<Self, ClientError> {
         let marks = Marks::of(&launch, runner);
+        let command = launch.command(runner)?;
         let handshake = Self::handshake(runner, options, policy, marks.as_ref());
-        let client = Self::open(launch.command(runner)?, handshake, timeout, |call| {
+        let client = Self::open_until(command, handshake, timeout, stop)?;
+        Ok(Self { marks, ..client })
+    }
+
+    /// For a host that another program starts, such as `docker exec`. The
+    /// command has pipes for its input, output and errors. What a run leaves
+    /// there is out of reach of this process: its owner ends it.
+    pub fn start_as(
+        command: Command,
+        runner: HostRunner,
+        options: Value,
+        policy: Value,
+        timeout: Duration,
+        stop: &AtomicBool,
+    ) -> Result<Self, ClientError> {
+        let handshake = Self::handshake(runner, options, policy, None);
+        Self::open_until(command, handshake, timeout, stop)
+    }
+
+    fn open_until(
+        command: Command,
+        handshake: HostStart,
+        timeout: Duration,
+        stop: &AtomicBool,
+    ) -> Result<Self, ClientError> {
+        Self::open(command, handshake, timeout, |call| {
             loop {
                 if stop.load(Ordering::Acquire) {
                     return Err(ClientError::Closed);
@@ -201,8 +227,7 @@ impl Client {
                 }
                 std::thread::park_timeout(Duration::from_millis(5));
             }
-        })?;
-        Ok(Self { marks, ..client })
+        })
     }
 
     fn handshake(

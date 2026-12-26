@@ -267,6 +267,7 @@ pub struct WorktreeEngine {
     load_per_cpu: f64,
     hold: Option<u64>,
     last_loss: Option<String>,
+    remarks: Vec<String>,
     problem: Option<String>,
     /// Runners with no listing because they failed, by host part.
     gaps: BTreeMap<usize, gap::Gap>,
@@ -407,6 +408,7 @@ impl WorktreeEngine {
             load_per_cpu: 0.,
             hold: None,
             last_loss: None,
+            remarks: vec![],
             problem: None,
             gaps: BTreeMap::new(),
             barred: HashSet::new(),

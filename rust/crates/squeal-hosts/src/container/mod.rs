@@ -1,4 +1,5 @@
 //! Native Rust container runner host (032 Wave 8a, row 032-277).
+mod attach;
 mod batch;
 mod consent;
 mod docker;

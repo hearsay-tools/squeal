@@ -1,5 +1,6 @@
 mod retirement;
 use super::*;
+use squeal_wire::runner::InvalidatedPath;
 use std::{
     os::{
         fd::{AsFd, BorrowedFd},
@@ -14,9 +15,17 @@ use std::{
 };
 
 pub(super) enum Request {
-    /// The owner's count of changes, when the same count means the same files.
-    Discover(Option<u64>, Sender<io::Result<Discovery>>),
+    Discover(Asked, Sender<io::Result<Discovery>>),
     Run(Job, Sender<io::Result<Value>>),
+}
+
+/// What the owner knows of the files since its last complete listing.
+#[derive(Default)]
+pub(in crate::assembly) struct Asked {
+    /// Its count of changes, when the same count means the same files.
+    pub changes: Option<u64>,
+    /// The edits, as a local JS session is told them.
+    pub edits: Vec<InvalidatedPath>,
 }
 
 pub(super) struct Job {
@@ -127,9 +136,9 @@ impl Worker {
     pub fn discover(
         &self,
         budget: Duration,
-        changes: Option<u64>,
+        asked: Asked,
     ) -> Result<Reply<Discovery>, ClientError> {
-        self.send(budget, |tx| Request::Discover(changes, tx))
+        self.send(budget, |tx| Request::Discover(asked, tx))
     }
     pub(super) fn run(
         &mut self,

@@ -69,6 +69,10 @@ pub struct FileStatus {
 }
 
 impl WorktreeEngine {
+    /// What the runners said for the user since the last call.
+    pub fn take_remarks(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.remarks)
+    }
     /// Pause admission and preemption, not observation, control or runner deadlines.
     pub fn hold_until(&mut self, until: Option<u64>) {
         if self.hold != until {

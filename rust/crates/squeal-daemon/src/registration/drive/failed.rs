@@ -27,6 +27,15 @@ impl Record {
     }
 }
 
+/// What a runner said for the user: a line in status.
+pub(super) fn note(owner: &Owner, e: &mut WorktreeEngine) -> io::Result<()> {
+    for said in e.take_remarks() {
+        let note = notes::add(&owner.id, &said, Some("runner"), None, None)?;
+        Request::new(note).wait(&owner.pool.writer)?;
+    }
+    Ok(())
+}
+
 fn store(owner: &Owner, row: Failed, revision: Option<i64>) -> io::Result<()> {
     let id = owner.id.clone();
     Request::new(Job::new(id.clone(), Priority::Ledger, move |tx| {

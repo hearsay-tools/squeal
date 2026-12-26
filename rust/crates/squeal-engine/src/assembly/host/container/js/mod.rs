@@ -1,15 +1,17 @@
 //! Docker batches have no interactive protocol stream. Sequence requests in
 //! the image, then decode the host's original frames here, not a JS verdict.
 mod observations;
+mod warm;
 use super::*;
 use squeal_wire::{
-    BUNDLE_VERSION, Event, HostStart, HostStarted, LineReader, MARKER, Message,
+    BUNDLE_VERSION, ClientError, Event, HostStart, HostStarted, LineReader, MARKER, Message,
     RUNNER_HOST_PROTOCOL, encode_line, leftovers::Mark,
 };
 use std::{
     io::{Read, Write},
     os::unix::fs::MetadataExt,
 };
+pub(super) use warm::{Place, Warm};
 
 // One outstanding id. Closing stdin early aborts the adapter, so request
 // close only after the last reply. Project data is never executable source.
@@ -65,6 +67,12 @@ fn replies(tree: &WorktreeEnv, data: &[u8]) -> io::Result<(HostStarted, Vec<Valu
         return Err(io::Error::other("incomplete container host replies"));
     }
     let started = HostStarted::try_from(&frames.remove(0)).map_err(io::Error::other)?;
+    whole(tree, &started)?;
+    Ok((started, frames))
+}
+
+/// The host lists every file of this worktree.
+fn whole(tree: &WorktreeEnv, started: &HostStarted) -> io::Result<()> {
     let meta = tree.root().metadata()?;
     if started.values.left_out().is_none()
         || !started
@@ -76,32 +84,60 @@ fn replies(tree: &WorktreeEnv, data: &[u8]) -> io::Result<(HostStarted, Vec<Valu
             "container host omitted files or saw a different worktree",
         ));
     }
-    Ok((started, frames))
+    Ok(())
+}
+
+fn run_options(logs: &Path, job: &Job) -> io::Result<Value> {
+    Ok(object! {
+        "runId"=>&job.run_id,"logDir"=>text(logs)?,"timeoutMs"=>job.timeout as i64,
+        "workers"=>job.workers as i64,"beforeForce"=>false
+    })
+}
+
+/// Whether this host has the Node that the listing was read with.
+fn same_node(listed: &Ready, now: &ContainerKey, started: &HostStarted) -> io::Result<bool> {
+    let key = now
+        .for_js_host(started, BUNDLE_VERSION)
+        .map_err(io::Error::other)?;
+    let (a, b) = (&listed.key.core, &key.core);
+    Ok(a.node_version == b.node_version && a.arch == b.arch && a.platform == b.platform)
+}
+
+/// A report that names no other machine than this container.
+fn own(report: Value) -> io::Result<Value> {
+    let foreign = [
+        "remote",
+        "fileRemotes",
+        "executedCore",
+        "fileCores",
+        "remoteRuntimeUnmade",
+    ];
+    if foreign.iter().any(|k| report.get(k).is_some()) {
+        return Err(io::Error::other("invalid container run reply"));
+    }
+    Ok(report)
 }
 
 impl Target {
+    fn options(&self, temp: &Path, cache: &Path) -> io::Result<Value> {
+        Ok(object! {"childEnv"=>object!{},"process"=>object!{
+            "project"=>self.project.clone(),"tempDir"=>text(temp)?,
+            "cacheDir"=>text(cache)?,"coverage"=>true
+        }})
+    }
     fn batch(&self, logs: &Path, job: Option<&Job>, output: &Path) -> io::Result<Batch> {
         let cache = logs.parent().unwrap().parent().unwrap().join("cache");
         let handshake = HostStart {
             protocol: RUNNER_HOST_PROTOCOL,
             version: BUNDLE_VERSION.into(),
             runner: self.kind,
-            options: object! {"childEnv"=>object!{},"process"=>object!{
-                "project"=>self.project.clone(),"tempDir"=>text(logs)?,
-                "cacheDir"=>text(&cache)?,"coverage"=>true
-            }},
+            options: self.options(logs, &cache)?,
             policy: self.policy.clone(),
         };
         let start = encode_line(handshake.request(1)).map_err(io::Error::other)?;
         let run = if let Some(j) = job {
             let files = j.files.iter().map(TestFileRef::json).collect::<Vec<_>>();
-            squeal_json::array![
-                files,
-                object! {
-                    "runId"=>&j.run_id,"logDir"=>text(logs)?,"timeoutMs"=>j.timeout as i64,
-                    "workers"=>j.workers as i64,"beforeForce"=>false
-                }
-            ]
+            squeal_json::array![files, run_options(logs, j)?]
         } else {
             Value::Null
         };
@@ -124,13 +160,13 @@ impl Target {
         ];
         Ok(batch)
     }
-    /// The frames of a host that listed, and the container that it ran in.
+    /// What a host of its own listed, and the container that it ran in.
     pub(super) fn js_discover(
         &self,
         tree: &WorktreeEnv,
         runner: &mut ContainerRunner<'_>,
         logs: &Path,
-    ) -> io::Result<(Vec<u8>, Ready)> {
+    ) -> io::Result<(HostStarted, Vec<Value>, Ready)> {
         let ready = runner
             .preflight_cancellable("node", Some(&self.stop))
             .map_err(refused)?;
@@ -149,21 +185,22 @@ impl Target {
                     report.failure
                 )));
             }
-            written(&report.stdout)
+            replies(tree, &written(&report.stdout)?)
         })();
         out.cleanup()?;
-        Ok((result?, ready))
+        let (started, frames) = result?;
+        Ok((started, frames, ready))
     }
     pub(super) fn js_listing(
         &self,
         tree: &WorktreeEnv,
         mut ready: Ready,
-        data: &[u8],
+        started: &HostStarted,
+        frames: Vec<Value>,
     ) -> io::Result<(Discovery, Ready)> {
-        let (started, frames) = replies(tree, data)?;
         ready.key = ready
             .key
-            .for_js_host(&started, BUNDLE_VERSION)
+            .for_js_host(started, BUNDLE_VERSION)
             .map_err(io::Error::other)?;
         let mut discovery = observations::decode(frames, self.producer(tree, &ready)?, self.kind)?;
         ready.key.apply(&mut discovery.environment.runner);
@@ -190,33 +227,15 @@ impl Target {
             )));
         }
         let (started, mut frames) = replies(tree, &written(&report.stdout)?)?;
-        let key = report
-            .key
-            .for_js_host(&started, BUNDLE_VERSION)
-            .map_err(io::Error::other)?;
-        let before = &ready.key.core;
-        if key.core.node_version != before.node_version
-            || key.core.arch != before.arch
-            || key.core.platform != before.platform
-        {
+        if !same_node(ready, &report.key, &started)? {
             return Ok(report::Report::rekey(
                 &job.files,
                 "container JS host changed".into(),
             ));
         }
-        if frames.len() != 1
-            || [
-                "remote",
-                "fileRemotes",
-                "executedCore",
-                "fileCores",
-                "remoteRuntimeUnmade",
-            ]
-            .iter()
-            .any(|k| frames[0].get(k).is_some())
-        {
+        if frames.len() != 1 {
             return Err(io::Error::other("invalid container run reply"));
         }
-        Ok(frames.remove(0))
+        own(frames.remove(0))
     }
 }

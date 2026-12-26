@@ -6,6 +6,7 @@
 use super::*;
 use crate::install::DiskInstall;
 use squeal_keys::packages::Fingerprints;
+use squeal_wire::HostStarted;
 
 const ASK: &str = r#"
 # squeal-graph: only the probe, not the graph.
@@ -25,8 +26,9 @@ pub(super) struct Collected {
 pub(super) enum Listing {
     Pytest(Box<Collected>),
     Js {
-        /// The host's frames.
-        data: Vec<u8>,
+        started: Box<HostStarted>,
+        /// What the host answered, as text: it is read again only then.
+        data: String,
         /// The install below this directory of the worktree, as it was both
         /// before and after the listing.
         install: (String, String),
@@ -40,6 +42,13 @@ pub(super) struct Kept {
     pub listing: Listing,
 }
 
+fn listing(data: &str) -> io::Result<Vec<Value>> {
+    match squeal_json::parse(data) {
+        Ok(Value::Array(frames)) => Ok(frames),
+        _ => Err(io::Error::other("unreadable kept listing")),
+    }
+}
+
 /// The fingerprint of the packages that a project in this directory uses. None
 /// while they cannot be read, as during an install: then nothing is kept.
 pub(super) fn installed(tree: &WorktreeEnv, project: &str) -> Option<String> {
@@ -49,7 +58,7 @@ pub(super) fn installed(tree: &WorktreeEnv, project: &str) -> Option<String> {
     Some(found)
 }
 
-fn same(a: &Ready, b: &Ready) -> bool {
+pub(super) fn same(a: &Ready, b: &Ready) -> bool {
     a.id == b.id
         && a.launch_stamp == b.launch_stamp
         && a.image.id == b.image.id
@@ -86,7 +95,11 @@ impl Target {
                     },
                 )))
             }
-            Listing::Js { data, install } => {
+            Listing::Js {
+                started,
+                data,
+                install,
+            } => {
                 let ready = runner
                     .preflight_cancellable("node", Some(&self.stop))
                     .map_err(refused)?;
@@ -96,7 +109,7 @@ impl Target {
                 {
                     return Ok(None);
                 }
-                let (discovery, ready) = self.js_listing(tree, ready, data)?;
+                let (discovery, ready) = self.js_listing(tree, ready, started, listing(data)?)?;
                 Ok(Some((
                     discovery,
                     Selection {

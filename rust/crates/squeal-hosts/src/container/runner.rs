@@ -173,14 +173,13 @@ impl<'a> ContainerRunner<'a> {
         Ok((target, ready))
     }
 
-    /// A refusal is not a failed test. On `Rekey`, preflight again and select
-    /// under the new key before resubmitting any files.
-    pub fn run_batch(
+    /// The container of this moment, if it is the one that was selected.
+    pub(super) fn unmoved(
         &mut self,
-        batch: &Batch,
+        command: &str,
         cancel: Option<&AtomicBool>,
-    ) -> Result<ContainerReport, Refusal> {
-        let (target, ready) = self.prepare(&batch.command, cancel)?;
+    ) -> Result<(Target, Ready), Refusal> {
+        let (target, ready) = self.prepare(command, cancel)?;
         let (old, before) = self
             .selected
             .get_or_insert_with(|| (target.clone(), ready.clone()));
@@ -197,6 +196,17 @@ impl<'a> ContainerRunner<'a> {
                 "its environment changed; the files are re-keyed before they run",
             ));
         }
+        Ok((target, ready))
+    }
+
+    /// A refusal is not a failed test. On `Rekey`, preflight again and select
+    /// under the new key before resubmitting any files.
+    pub fn run_batch(
+        &mut self,
+        batch: &Batch,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<ContainerReport, Refusal> {
+        let (target, ready) = self.unmoved(&batch.command, cancel)?;
         let session = Session {
             host: self,
             target: &target,

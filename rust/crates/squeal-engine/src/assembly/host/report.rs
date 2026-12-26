@@ -79,6 +79,15 @@ impl Report {
             "fileErrors"=>squeal_json::array![],"results"=>squeal_json::array![]
         }
     }
+    /// Nothing answered in the time that the run had.
+    pub fn hung() -> Value {
+        Self {
+            end: RunEnd::TimedOut,
+            failure: Some("the runner host did not answer".into()),
+            ..Self::default()
+        }
+        .finish()
+    }
     pub fn pytest(r: RunReport) -> Self {
         let mut report = Self {
             end: r.end,
