@@ -70,13 +70,19 @@ fn news_of_an_open_edit_is_confirmed_by_one_comparison_after_the_read() {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_change_before_the_question_leaves_the_failure_unconfirmed() {
-    let changes = [("x.test.mjs", "import './new.mjs';"), ("new.mjs", "")];
-    for (name, text) in changes {
+    // The engine may have listed the change already. Then a run of the test is
+    // pending, or no test reads the new file.
+    let changes = [
+        ("x.test.mjs", "import './new.mjs';", "revision 2 pending"),
+        ("new.mjs", "", "No result for new.mjs"),
+    ];
+    for (name, text, listed) in changes {
         let b = bed(FAIL);
         let path = b.f.settings.root.join(name);
         let told = b.told(move || fs::write(path, text).unwrap());
         assert!(told.contains("PASS -> FAIL"), "{name}: {told}");
-        assert!(told.contains("workspace not confirmed"), "{name}: {told}");
+        let open = told.contains("workspace not confirmed");
+        assert!(open || told.contains(listed), "{name}: {told}");
     }
 }
 
