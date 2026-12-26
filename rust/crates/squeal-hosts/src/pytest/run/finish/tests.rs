@@ -37,7 +37,6 @@ fn two_complete_reporters_cannot_certify_exit_two() {
 {"type":"phase","pid":1,"nodeid":"a.py::a","when":"call","outcome":"passed"}
 {"type":"phase","pid":2,"nodeid":"a.py::a","when":"call","outcome":"passed"}
 {"type":"phase","pid":1,"nodeid":"a.py::a","when":"teardown","outcome":"passed"}
-{"type":"phase","pid":2,"nodeid":"a.py::a","when":"call","outcome":"passed"}
 {"type":"phase","pid":2,"nodeid":"a.py::a","when":"teardown","outcome":"passed"}
 {"type":"session","pid":1,"exitstatus":0}
 {"type":"session","pid":2,"exitstatus":0}"#;

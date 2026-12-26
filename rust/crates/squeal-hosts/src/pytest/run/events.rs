@@ -16,8 +16,6 @@ pub fn parse_events(text: &str) -> impl Iterator<Item = Value> + '_ {
 /// `rerun`. Never borrow its teardown to complete the next attempt.
 pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<&'a [&'a Value]> {
     let mut attempt = match phases.iter().rposition(|p| p["outcome"] == "rerun") {
-        // Older single-reporter streams can omit setup, even the call.
-        None if !mirrored && phases.len() <= 2 => return Some(phases),
         None => phases,
         // A raw failure in a discarded attempt is not a failure of the
         // final attempt, nor can we certify a pass over it.
@@ -33,7 +31,7 @@ pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<
         !matches!(
             p["outcome"].as_str(),
             Some("passed" | "skipped" | "failed" | "rerun")
-        )
+        ) && !(p["when"] == "call" && p["outcome"] == "retried")
     }) {
         return None;
     }
@@ -58,6 +56,10 @@ pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<
     if teardown["when"] != "teardown" {
         return None;
     }
+    // Older single-reporter streams can omit setup, never the call.
+    if !mirrored && phases.len() == 2 && body[0]["when"] == "call" {
+        return (body[0]["outcome"] != "retried").then_some(attempt);
+    }
     // Subtests emit calls immediately. With pytest-rerunfailures, setup
     // is buffered until just before the outer call, otherwise it comes first.
     let index = body.iter().position(|p| p["when"] == "setup")?;
@@ -66,8 +68,12 @@ pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<
     if setup["outcome"] != "passed" {
         return (body.len() == 1).then_some(attempt);
     }
-    (!after.is_empty() && before.iter().chain(after).all(|p| p["when"] == "call"))
-        .then_some(attempt)
+    // pytest-retry shares setup and teardown. A retried call is not a verdict.
+    let last = after.last()?;
+    (last["outcome"] != "retried"
+        && before.iter().all(|p| p["outcome"] != "retried")
+        && before.iter().chain(after).all(|p| p["when"] == "call"))
+    .then_some(attempt)
 }
 
 /// Both sides of the join are pinned before pytest starts. Resolve logical

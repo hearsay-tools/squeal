@@ -101,7 +101,7 @@ impl Context<'_> {
         for event in attempt {
             match event["outcome"].as_str()? {
                 "failed" => errors.push(error(event, self.root, self.base, item["name"].as_str())),
-                "passed" | "skipped" => {}
+                "passed" | "skipped" | "retried" => {}
                 _ => return None,
             }
         }
