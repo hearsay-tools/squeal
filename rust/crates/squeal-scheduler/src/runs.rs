@@ -112,7 +112,10 @@ impl Scheduler {
 
     fn record_cancel(&mut self, now: u64, run: RunId, reason: Cancel) {
         let f = self.flights.get_mut(&run).unwrap();
-        if f.tier.kind == Kind::Backlog && matches!(reason, Cancel::Backlog | Cancel::Superseded) {
+        if f.tier.kind == Kind::Backlog
+            && !f.tier.many
+            && matches!(reason, Cancel::Backlog | Cancel::Superseded)
+        {
             self.quiet.cancelled(now, f.tier.lane);
         }
         f.hung = f.hung_at().is_some_and(|at| at <= now);
@@ -144,7 +147,8 @@ impl Scheduler {
         // Only work that could follow makes a run give way: what this lane's
         // fast tiers may start, or an asked group.
         let due = || self.due(now).filter(|e| e.work.lane == tier.lane);
-        let edits = || due().any(|e| e.origin == Origin::Edit);
+        // The other ones of its own edit are due as well.
+        let edits = || due().any(|e| e.origin == Origin::Edit && !(f.tier.many && e.work.many));
         if tier.kind == Kind::Backlog
             && (left.clone().any(replaced) || edits() || self.makes_room(f, now))
         {

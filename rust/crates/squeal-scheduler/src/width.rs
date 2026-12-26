@@ -1,4 +1,5 @@
 use super::*;
+use plan::Candidate;
 
 fn estimate(sum: f64, longest: f64, width: usize) -> f64 {
     sum / width as f64 + (1.0 - 1.0 / width as f64) * longest
@@ -101,6 +102,51 @@ fn batch(
     }
     files.truncate(keep);
     Some(Allocation::Local(workers.min(keep)))
+}
+
+/// How long a run of many may take by the last times of its files.
+const MANY_MS: f64 = 1_000.0;
+
+/// A run for an edit that very many tests import (032-907), as wide as a
+/// background run. A result is told when its run ends, and a failure among them
+/// must not come later than from runs of four. So a run has at most twice the
+/// files of the one before, `last`, and fits `MANY_MS`: the last times alone say
+/// too little, a file also costs its start. Where that is no more than an edit's
+/// tier, it is one, and needs no permit. None: the pool has not answered.
+pub(super) fn one_of_many(
+    queue: &[&Entry],
+    policy: Policy,
+    last: usize,
+    grant: &mut impl FnMut(Ask) -> Option<Grant>,
+) -> Option<Candidate> {
+    let size = 2 * last.max(policy.tier_size);
+    // As in an edit's tier, a quick file waits for no slow one.
+    let mut files = plan::pick(queue, Kind::Turn, size.min(policy.backlog_size));
+    files.retain(|e| e.work.many);
+    let first = &files[0].work;
+    if first.placement == Placement::Local && first.slot.is_none() {
+        let ask = Ask {
+            lane: first.lane,
+            kind: Kind::Backlog,
+            want: width(&files, files.len()),
+            least: width(&files, 1),
+            pool: PoolAsk::of(Kind::Backlog),
+        };
+        let offer = grant(ask);
+        if offer.is_some_and(|g| g.wait) {
+            return None;
+        }
+        let workers = offer.map_or(0, |g| g.workers.min(ask.want));
+        let least = offer.and_then(|g| g.least).unwrap_or(ask.least);
+        let keep = fit(&files, workers, MANY_MS);
+        if workers >= least && keep > policy.tier_size {
+            files.truncate(keep);
+            let allocation = Allocation::Local(workers.min(keep));
+            return Some(Candidate::new(&files, Kind::Backlog, allocation));
+        }
+    }
+    let files = plan::pick(queue, Kind::Edit, policy.tier_size);
+    Some(Candidate::new(&files, Kind::Edit, Allocation::Unleased))
 }
 
 pub(super) fn allocate(

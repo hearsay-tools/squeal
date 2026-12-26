@@ -248,6 +248,8 @@ impl WorktreeEngine {
                 if f.cutting() || alone && !edited && !f.paired_batch {
                     busy = true;
                 } else if (edited || f.paired_batch)
+                    // One for an edit takes seconds, less than another Vitest needs.
+                    && !f.tier.many
                     && matches!(
                         f.tier.kind,
                         squeal_scheduler::Kind::Batch | squeal_scheduler::Kind::Backlog

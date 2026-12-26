@@ -354,6 +354,7 @@ fn remote_releases_and_reacquires_a_local_slot_until_terminal_ack() {
         estimated_end: 0.0,
         deadline: None,
         pool: PoolAsk::of(Kind::Backlog),
+        many: false,
     };
     admission.turn(0).finish(Some(&tier));
     let handoff = admission.handoff();

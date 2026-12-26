@@ -20,6 +20,8 @@ impl Entry {
     pub(super) fn keep(&mut self, old: &Entry, news: bool) {
         self.work.priority = self.work.priority.min(old.work.priority);
         self.work.older |= !news && old.work.older;
+        // One that went first for the edit before still does.
+        self.work.many = old.work.many && (self.work.many || !news);
         // A run in the background gives way to an edit made during it, and not
         // to the edit that it runs for.
         self.by_edit |= old.by_edit && !matches!(old.phase, Phase::Running(_));

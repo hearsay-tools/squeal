@@ -213,7 +213,7 @@ impl WorktreeEngine {
             self.scheduler.cached(work);
         }
         self.outcomes.ack(batch.seq)?;
-        self.run_again(outdated, f.tier.kind);
+        self.run_again(outdated, f.tier.kind, f.tier.many);
         if let Some((lane, _)) = &self.parked_beside
             && !self.scheduler.has_batch(*lane)
             && let Err(e) = self.close_beside()

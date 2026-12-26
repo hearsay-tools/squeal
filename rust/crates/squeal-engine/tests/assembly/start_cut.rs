@@ -101,7 +101,9 @@ impl Bed {
                 let mine = |f: &&FileStatus| f.phase == Some(Phase::Running(tier.id));
                 let files = s.files.iter().filter(mine);
                 let files = files.map(|f| f.file.path.clone()).collect();
-                self.tiers.push((tier.kind, files));
+                // The rest of very many importers is an edit's work (032-907).
+                let kind = if tier.many { Kind::Edit } else { tier.kind };
+                self.tiers.push((kind, files));
             }
         }
     }

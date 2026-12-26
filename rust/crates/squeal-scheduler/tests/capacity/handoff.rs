@@ -14,6 +14,7 @@ fn tier(id: u64, kind: Kind, allocation: Allocation, works: &[Work]) -> Tier {
         estimated_end: 0.0,
         deadline: None,
         pool: PoolAsk::of(kind),
+        many: false,
     }
 }
 

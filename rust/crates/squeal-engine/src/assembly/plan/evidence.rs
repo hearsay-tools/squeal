@@ -141,13 +141,14 @@ impl WorktreeEngine {
     }
 
     /// The files that nothing else has queued since.
-    pub(in crate::assembly) fn run_again(&mut self, files: Vec<Work>, kind: Kind) {
+    pub(in crate::assembly) fn run_again(&mut self, files: Vec<Work>, kind: Kind, many: bool) {
         for work in files {
             if !matches!(self.scheduler.state(work.id), Some((_, Phase::Settled))) {
                 continue;
             }
             let origin = match kind {
                 Kind::Edit | Kind::Turn => Origin::Edit,
+                _ if many => Origin::Edit,
                 _ => Origin::Backlog,
             };
             if self.tentative_inventory() || self.inventory.partial {

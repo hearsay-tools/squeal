@@ -1,7 +1,7 @@
 use super::*;
 use queue::Wake;
 use std::cmp::Reverse;
-use width::{allocate, estimate_ms, pool_of};
+use width::{allocate, estimate_ms, one_of_many, pool_of};
 
 impl Entry {
     pub(super) fn first(&self) -> bool {
@@ -18,7 +18,7 @@ impl Entry {
         !self.first() || (self.older() && !lead.older())
     }
 
-    pub(super) fn order(&self) -> (Origin, u64, bool, bool, Priority, u64, u64) {
+    pub(super) fn order(&self) -> (Origin, u64, bool, bool, bool, Priority, u64, u64) {
         let catch_up = self.origin == Origin::CatchUp && !self.first();
         let edited = self.work.priority == Priority::Edited;
         let unknown = if edited && !catch_up { 0 } else { u64::MAX };
@@ -35,6 +35,7 @@ impl Entry {
             },
             self.batch.unwrap_or(u64::MAX),
             self.older(),
+            self.work.many,
             self.cut,
             priority,
             self.work.duration_ms.unwrap_or(unknown),
@@ -339,9 +340,15 @@ impl Scheduler {
                 _ => self.policy.tier_size,
             };
             while let Some(&head) = eligible.first() {
-                let mut selected = pick(&eligible, kind, size);
-                if let Some(allocation) = allocate(&mut selected, kind, self.policy, grant) {
-                    return Some(Candidate::new(&selected, kind, allocation));
+                let next = if kind == Kind::Edit && head.work.many {
+                    one_of_many(&eligible, self.policy, self.turns.many, grant)
+                } else {
+                    let mut selected = pick(&eligible, kind, size);
+                    allocate(&mut selected, kind, self.policy, grant)
+                        .map(|allocation| Candidate::new(&selected, kind, allocation))
+                };
+                if next.is_some() {
+                    return next;
                 }
                 wake.at(now.saturating_add(2_000));
                 eligible.retain(|e| e.work.lane != head.work.lane);
@@ -375,6 +382,7 @@ impl Scheduler {
 
     pub(super) fn begin(&mut self, now: u64, next: Candidate, beside: bool) -> Tier {
         let id = RunId(self.sequence());
+        let first = next.files[0];
         let tier = Tier {
             id,
             lane: next.lane,
@@ -385,6 +393,7 @@ impl Scheduler {
             estimated_end: now as f64 + next.estimate,
             deadline: self.policy.timeout_ms.map(|ms| now.saturating_add(ms)),
             pool: next.pool,
+            many: next.kind == Kind::Backlog && self.files[&first].work.many,
         };
         let mut selected = BTreeMap::new();
         for file in &tier.files {
@@ -394,6 +403,9 @@ impl Scheduler {
         if !(beside && next.kind == Kind::Edit) && next.kind != Kind::Slow {
             self.before_start = Some((id, self.turns));
             let lead = &self.files[&tier.files[0]];
+            if tier.many || next.kind == Kind::Edit {
+                self.turns.many = if tier.many { tier.files.len() } else { 0 };
+            }
             let waiting = self
                 .pending()
                 .any(|e| e.work.group.is_none() && e.behind(lead));

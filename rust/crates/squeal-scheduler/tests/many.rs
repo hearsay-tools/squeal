@@ -41,7 +41,7 @@ fn a_thousand_importers_take_a_few_runs_and_none_of_them_waits() {
     let first = start(&mut s, 0, 8);
     assert_eq!((first.kind, first.files.len()), (Kind::Edit, 4));
     complete(&mut s, &first);
-    let mut runs = 1;
+    let mut runs = vec![4];
     while s.queued().next().is_some() {
         // Somebody who waits for the edit waits for every one of them.
         let id = s.queued().next().unwrap().id;
@@ -51,9 +51,10 @@ fn a_thousand_importers_take_a_few_runs_and_none_of_them_waits() {
         assert_eq!(tier.allocation, Allocation::Local(8));
         assert_eq!(tier.pool, PoolAsk::of(Kind::Backlog));
         complete(&mut s, &tier);
-        runs += 1;
+        runs.push(tier.files.len());
     }
-    assert_eq!(runs, 6);
+    // An early failure is told no later than from runs of four.
+    assert_eq!(runs, [4, 8, 16, 32, 64, 128, 200, 200, 200, 148]);
 }
 
 #[test]
@@ -65,11 +66,12 @@ fn slow_ones_share_a_run_for_about_a_second() {
         w.duration_ms = Some(if path < 50 { 100 } else { 3_000 });
         s.enqueue(0, w, Origin::Edit);
     }
-    // A failure is told when its run ends.
-    let quick = start(&mut s, 0, 8);
-    assert!(quick.estimated_end <= 1_000.0, "{}", quick.estimated_end);
-    assert_eq!(quick.files.len(), 50);
-    complete(&mut s, &quick);
+    for files in [8, 16, 26] {
+        let quick = start(&mut s, 0, 8);
+        assert!(quick.estimated_end <= 1_000.0, "{}", quick.estimated_end);
+        assert_eq!(quick.files.len(), files);
+        complete(&mut s, &quick);
+    }
     // Each one is longer than that: one round of the workers.
     assert_eq!(start(&mut s, 0, 8).files.len(), 8);
 }
@@ -98,7 +100,7 @@ fn the_next_edit_cuts_their_run_and_they_follow_it_at_once() {
     let first = start(&mut s, 0, 8);
     complete(&mut s, &first);
     let many = start(&mut s, 0, 8);
-    assert!(many.files.len() > 100);
+    assert_eq!((many.kind, many.files.len()), (Kind::Backlog, 8));
     // Its own rest does not cut it.
     assert!(!matches!(s.step(1, |_| None), Step::Cancel(..)));
     let mut other = work(900, 2);
@@ -110,5 +112,35 @@ fn the_next_edit_cuts_their_run_and_they_follow_it_at_once() {
     assert_eq!(next.files[0].path, 900);
     complete(&mut s, &next);
     // No 20 s of quiet: they are still the work of an edit.
-    assert!(start(&mut s, 4, 8).files.len() > 100);
+    assert_eq!(start(&mut s, 4, 8).files.len(), 8);
+}
+
+#[test]
+fn an_answer_that_is_on_its_way_is_awaited() {
+    let mut s = scheduler();
+    edit(&mut s, 0, 300, 1);
+    let first = start(&mut s, 0, 8);
+    complete(&mut s, &first);
+    let asked = |ask: Ask| {
+        let mut grant = Grant::local(ask.want);
+        grant.wait = true;
+        Some(grant)
+    };
+    // A run of four now would ask anew after it, and so on to the last file.
+    assert!(matches!(s.step(1, asked), Step::Idle(Some(_))));
+    assert_eq!(start(&mut s, 2, 8).files.len(), 8);
+}
+
+#[test]
+fn a_file_that_went_first_for_the_edit_before_still_does() {
+    let mut s = scheduler();
+    s.enqueue(0, work(500, 1), Origin::Edit);
+    // Before it could run, an edit reaches it among very many others.
+    for path in 0..=500 {
+        let mut w = work(path, 2);
+        w.many = path >= 3;
+        s.enqueue(1, w, Origin::Edit);
+    }
+    let first = start(&mut s, 2, 8);
+    assert!(first.files.iter().any(|id| id.path == 500), "{first:?}");
 }

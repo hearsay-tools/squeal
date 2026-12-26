@@ -57,6 +57,7 @@ impl Owner {
             estimated_end: 0.0,
             deadline: None,
             pool: squeal_scheduler::PoolAsk::of(Kind::Backlog),
+            many: false,
         };
         let mut turn = self.peer.turn(self.now);
         let grant = turn.offer(squeal_scheduler::Ask {

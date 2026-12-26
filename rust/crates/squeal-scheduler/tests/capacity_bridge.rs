@@ -64,6 +64,7 @@ fn tier(kind: Kind, allocation: Allocation, files: u32) -> Tier {
         estimated_end: 0.0,
         deadline: None,
         pool: PoolAsk::of(kind),
+        many: false,
     }
 }
 

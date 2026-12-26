@@ -89,7 +89,8 @@ fn broad_edit_keeps_direct_namesake_and_four_then_wakes_backlog() {
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn very_many_importers_of_an_edited_file_share_runs() {
     let t = Scratch::new("many");
-    let body = "import {it} from 'vitest'; import n from './n.mjs'; it('n',()=>{if(!n)throw Error()});";
+    let body =
+        "import {it} from 'vitest'; import n from './n.mjs'; it('n',()=>{if(!n)throw Error()});";
     for i in 0..60 {
         t.write(&format!("c{i:02}.test.mjs"), body);
     }

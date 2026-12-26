@@ -246,6 +246,8 @@ pub struct Tier {
     pub deadline: Option<u64>,
     /// The execution-host policy it was picked under, kept for a return.
     pub pool: PoolAsk,
+    /// The background's kind of run, for files of an edit (`Work::many`).
+    pub many: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -306,6 +308,8 @@ struct Turns {
     batch_turn: bool,
     /// The last turn took nothing older, so the next one does.
     older: bool,
+    /// How many files the last run of many had, none after another edit's tier.
+    many: usize,
 }
 
 pub struct Scheduler {

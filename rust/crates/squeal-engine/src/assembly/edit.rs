@@ -230,6 +230,7 @@ impl WorktreeEngine {
         }
         let size = self.config.policy["tierSize"].as_i64().unwrap() as usize;
         let mut others = vec![];
+        let mut importers = vec![];
         for (file, mut work, late) in edits {
             let Some(cut) = cuts.get(&(work.part as usize)) else {
                 let origin = if late { Origin::CatchUp } else { Origin::Edit };
@@ -257,8 +258,13 @@ impl WorktreeEngine {
                 Origin::EditCatchUp
             };
             let path = self.ledger.paths().lookup(file.path.as_bytes()).unwrap();
-            if self.changed.contains(&path) || cut.keep.contains(&file) {
+            let kept = cut.keep.contains(&file);
+            if self.changed.contains(&path) || (kept && cut.named.contains(&file)) {
                 self.scheduler.enqueue(self.now, work, Origin::Edit);
+                continue;
+            }
+            if kept {
+                importers.push((file, work));
                 continue;
             }
             // Whether it reads a changed path, or only settings name one for it.
@@ -278,6 +284,21 @@ impl WorktreeEngine {
                 // back. Nobody waits for that (032-760), and it for no quiet.
                 None => self.scheduler.enqueue(self.now, work, Origin::Backlog),
             }
+        }
+        // None has the name of what changed, and there can be a thousand: the
+        // first ones run as an edit's do, the rest shares runs (032-907).
+        importers.sort_by(|(f, x), (g, y)| {
+            (x.part, x.priority, x.duration_ms.unwrap_or(u64::MAX))
+                .cmp(&(y.part, y.priority, y.duration_ms.unwrap_or(u64::MAX)))
+                .then_with(|| compare_utf16(&f.project, &g.project))
+                .then_with(|| compare_utf16(&f.path, &g.path))
+        });
+        let mut first = vec![size; self.config.hosts.len()];
+        for (_, mut work) in importers {
+            let left = &mut first[work.part as usize];
+            work.many = *left == 0;
+            *left = left.saturating_sub(1);
+            self.scheduler.enqueue(self.now, work, Origin::Edit);
         }
         others.sort_by(|(a, f, x, _), (b, g, y, _)| {
             (x.part, a, x.duration_ms.unwrap_or(u64::MAX))
