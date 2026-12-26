@@ -271,6 +271,7 @@ jobs:
           cargo test --locked -j 2 -p squeal-engine \
             --test assembly --test keying --test outcomes --test live \
             --test terminal --test peer -- --ignored --test-threads=2
+          cargo test --locked -j 2 -p squeal-engine --lib facts:: -- --ignored
 
   hook-processes:
     name: Native hook processes (${{ matrix.pair }})
