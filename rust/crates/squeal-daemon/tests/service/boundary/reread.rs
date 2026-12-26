@@ -472,17 +472,18 @@ fn another_turn_ends_the_start_even_when_the_evidence_moved() {
 #[ignore = "requires paired Node executables"]
 fn a_tool_hook_compares_once_unless_that_takes_long() {
     compares_once(FAIL, "PASS -> FAIL", READ);
-    // Of a fix alone the hook of an edit asks no engine at all (032-640).
-    compares_once(PASS, "FAIL -> PASS", 0);
+    // A fix alone the hook of an edit proves by itself (032-640), and then it
+    // asks the engine whether that is more than recorded (032-926).
+    compares_once(PASS, "FAIL -> PASS", READ / 2);
 }
 
 /// The store has one list of inputs for a test file, of the worktree that wrote
 /// it last. That of a peer at another key proves nothing here, so the hook of
-/// an edit asks the engine, as with any other news.
+/// an edit reads with the engine, as with any other news.
 #[test]
 #[ignore = "requires paired Node executables"]
 fn the_hook_of_an_edit_asks_once_a_peer_has_written_the_inputs() {
-    for (written, calls) in [(false, 0), (true, READ)] {
+    for (written, calls) in [(false, READ / 2), (true, READ)] {
         let p = Pair::new();
         fixed(&p);
         p.settled(&p.f.settings.root, &p.id);

@@ -64,7 +64,14 @@ impl Step<'_> {
     /// its own proof, or None and the ordinary read decides (032-640). It looks
     /// at the disk again when the message is ready, so an edit beside this hook
     /// costs the proof as well.
-    pub(crate) fn settle_passes(mut self) -> io::Result<Option<(delivery::Delta, Guard)>> {
+    ///
+    /// `question`: with the engine's word on them they are not marked as stale
+    /// (032-926). It comes after the proof. An engine that is asked beside an
+    /// edit finds the edit, and withdraws the keys that the proof compares.
+    pub(crate) fn settle_passes(
+        mut self,
+        question: Option<&mut Question>,
+    ) -> io::Result<Option<(delivery::Delta, Guard)>> {
         let Mode::Unanswered(env) = self.mode else {
             return Err(io::ErrorKind::InvalidInput.into());
         };
@@ -72,17 +79,25 @@ impl Step<'_> {
         if draft.tells_failures() {
             return Ok(None);
         }
-        let by = self.guard.end.min(Instant::now() + ROOM + FIRST);
-        let proof = self.prove(env, &mut draft, by)?;
+        let by = || self.guard.end.min(Instant::now() + ROOM + FIRST);
+        let proof = self.prove(env, &mut draft, by())?;
         let Some(Proof { held: None, store }) = proof else {
             return Ok(None);
         };
+        let confirmed = match question {
+            Some(question) => self.confirm(question, &mut draft)?,
+            None => false,
+        };
+        let by = by();
         let delta = draft.complete(sides, None)?;
         #[cfg(test)]
         if let Some(run) = AFTER_LOOK.take() {
             run();
         }
         self.recheck()?;
+        if confirmed {
+            return Ok(Some((delta, self.guard)));
+        }
         let looks = store.look(env.root(), by)?;
         let same = looks.values().all(|look| *look == Look::Same);
         Ok(same.then_some((delta, self.guard)))

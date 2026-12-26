@@ -1,9 +1,11 @@
 //! An engine that still lists a repository cannot answer for all of it. But it
 //! may have listed and run the tests of an edit first, and answers for those. So
 //! a hook with news of tests asks it about the files of its message alone
-//! (032-715). Only a yes for every file, at the key and with the results that
-//! the message has, makes it a confirmed one. Whatever else comes leaves the
-//! hook as it was without the question.
+//! (032-715). One that has listed all, but did not answer for all of it in time,
+//! is asked the same way in the time that the hook has left (032-926). Only a yes
+//! for every file, at the key and with the results that the message has, makes it
+//! a confirmed one. Whatever else comes leaves the hook as it was without the
+//! question.
 use super::*;
 use crate::registration::Handle;
 use std::time::Duration;
@@ -21,26 +23,39 @@ pub(crate) struct Question {
     /// After a question without an answer the next hooks of this agent wait
     /// for none.
     consumer: String,
+    by: Option<Instant>,
     pub(crate) took: Option<(Duration, bool)>,
 }
 
 impl Question {
-    /// None without a first part: then the engine answers for all files, or has
-    /// just not done so.
+    /// None where the engine has nothing that it can compare now.
     pub(crate) fn new(handle: &Handle, consumer: &str) -> Option<Self> {
         let consumer = format!("{consumer}\nnamed");
-        let first = handle.last().is_ok_and(|o| o.first);
-        (first && handle.comparison() < SLOW && !handle.paused(&consumer)).then(|| Self {
+        // As `Owner::answers`: not beside a failed runner, whose files have no key.
+        let last = handle.last().ok().filter(|o| o.failed_runners == 0);
+        let compares = last.is_some_and(|o| o.first || o.ready || o.stands);
+        (compares && handle.comparison() < SLOW && !handle.paused(&consumer)).then(|| Self {
             handle: handle.clone(),
             consumer,
+            by: None,
             took: None,
         })
+    }
+
+    /// It waits no longer than until then. That short wait keeps no later hook
+    /// from asking.
+    pub(crate) fn until(self, by: Instant) -> Self {
+        Self {
+            by: Some(by),
+            ..self
+        }
     }
 
     /// The engine's word on these files, if there is time to ask for it.
     fn ask(&mut self, files: Vec<TestFileRef>, end: Instant) -> Option<Evidence> {
         let began = Instant::now();
         let by = end.checked_sub(REST).filter(|by| *by > began)?;
+        let by = self.by.map_or(by, |most| by.min(most));
         if self.handle.comparison() >= by - began {
             return None;
         }
@@ -50,10 +65,8 @@ impl Question {
         }
         let answer = self.handle.named(files, by);
         self.took = Some((began.elapsed(), false));
-        if answer
-            .as_ref()
-            .is_err_and(|e| e.kind() == io::ErrorKind::TimedOut)
-        {
+        let timed_out = |e: &io::Error| e.kind() == io::ErrorKind::TimedOut;
+        if self.by.is_none() && answer.as_ref().is_err_and(timed_out) {
             self.handle.pause(self.consumer.clone());
         }
         answer.ok()

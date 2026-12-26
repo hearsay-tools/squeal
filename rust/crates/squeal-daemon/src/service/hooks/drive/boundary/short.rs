@@ -80,17 +80,26 @@ pub(super) fn waited(ctx: &Live<'_>) -> Result<()> {
 /// The news as recorded, where asking the engine first would end in the same
 /// message (032-625). None where the record alone has none to tell or holds a
 /// pass back: then the hook asks, so that no news waits for the pause.
+///
+/// Also after an earlier edit that is still open, with a yes of the engine or
+/// after a wait for it. The ordinary read compares before and after it then,
+/// and often had no time for both (032-926).
 pub(super) fn recorded(
     ctx: &mut Live<'_>,
     step: &Step<'_>,
     edited: bool,
     path: &mut trace::Path,
 ) -> Result<Option<News>> {
-    if !in_vain(ctx)? {
+    let vain = in_vain(ctx)?;
+    if !vain && (!edited || question(ctx)?.is_none()) {
         return Ok(None);
     }
     let asked = (context::Event::Tool, edited);
     let news = read(ctx, step, asked, Compare::Never, path).ok();
+    let waited = path.named.is_some_and(|(took, yes)| yes || took >= LEAST);
+    if !vain && !waited {
+        return Ok(None);
+    }
     Ok(news.filter(|(delta, guard)| delta.prepared.vote && !guard.holds_back()))
 }
 
