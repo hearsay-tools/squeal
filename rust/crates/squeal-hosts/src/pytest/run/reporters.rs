@@ -12,7 +12,7 @@ pub(super) fn multiple(events: &[Value]) -> bool {
         match event["type"].as_str() {
             Some("start") if started => return true,
             Some("start") => started = true,
-            Some("phase" | "session") => {}
+            Some("phase" | "session" | "collect") => {}
             _ => continue,
         }
         if let Some(pid) = event["pid"].as_i64()
@@ -26,7 +26,7 @@ pub(super) fn multiple(events: &[Value]) -> bool {
 
 /// The ordered reports must be identical, including duration and diagnostic.
 /// Compare before joining so neither process can fill a hole in the other.
-fn same_phase(a: &Value, b: &Value) -> bool {
+fn same_report(a: &Value, b: &Value) -> bool {
     let (Some(a), Some(b)) = (a.as_object(), b.as_object()) else {
         return false;
     };
@@ -35,26 +35,40 @@ fn same_phase(a: &Value, b: &Value) -> bool {
         .eq(b.iter().filter(|(k, _)| *k != "pid"))
 }
 
+fn agree(a: &[&Value], b: &[&Value]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_report(a, b))
+}
+
 /// Keep one copy only when every item has two complete, agreeing sources.
 /// A restarted worker, a second worker on the same item, or a torn log
 /// cannot be identified as a single whole run.
-pub(super) fn controller_reports(
-    events: &[Value],
+pub(super) fn controller_reports<'a>(
+    events: &'a [Value],
     items: &[Value],
     phases: &mut BTreeMap<&JsString, Vec<&Value>>,
-) -> Option<()> {
+) -> Option<Vec<&'a Value>> {
     let mut controller = None;
+    let mut collectors = BTreeMap::new();
     let mut starts = BTreeSet::new();
     let mut active = BTreeSet::new();
     for event in events {
         match event["type"].as_str() {
             Some("start") => {
                 let pid = event["pid"].as_i64()?;
-                controller.get_or_insert(pid);
+                if *controller.get_or_insert(pid) != pid {
+                    collectors.insert(pid, Vec::new());
+                }
                 active.insert(pid);
                 if !starts.insert(pid) {
                     return None;
                 }
+            }
+            Some("collect") if event["outcome"] == "failed" => {
+                let pid = event["pid"].as_i64()?;
+                if !active.contains(&pid) {
+                    return None;
+                }
+                collectors.get_mut(&pid)?.push(event);
             }
             Some("phase") if !active.contains(&event["pid"].as_i64()?) => return None,
             Some("session") if !active.remove(&event["pid"].as_i64()?) => return None,
@@ -66,6 +80,13 @@ pub(super) fn controller_reports(
     }
     let controller = controller?;
     if !active.is_empty() || items.len() != phases.len() {
+        return None;
+    }
+    // Every worker collects the whole suite, unlike phases, which come
+    // from one worker and the controller. An absent copy is a disagreement.
+    let mut workers = collectors.into_values();
+    let failures = workers.next()?;
+    if !workers.all(|other| agree(&failures, &other)) {
         return None;
     }
     let mut seen = BTreeSet::new();
@@ -82,13 +103,10 @@ pub(super) fn controller_reports(
             .copied()
             .partition(|p| p["pid"] == controller);
         let pid = worker.first()?["pid"].as_i64()?;
-        if worker.iter().any(|e| e["pid"] != pid)
-            || main.len() != worker.len()
-            || main.iter().zip(worker).any(|(a, b)| !same_phase(a, b))
-        {
+        if worker.iter().any(|e| e["pid"] != pid) || !agree(&main, &worker) {
             return None;
         }
         *reports = main;
     }
-    Some(())
+    Some(failures)
 }

@@ -62,6 +62,8 @@ pub struct BatchReport {
     pub completed: Vec<FileReport>,
     /// Conflicting file identities or a failure without a unique reported owner.
     pub unmatched_failure: bool,
+    /// A reason to show even when a failed collector has no unique owner.
+    pub collection_failure: Option<String>,
     pub session_finished: bool,
     /// Only a whole container run can certify results from multiple processes.
     pub multiple_reporters: bool,
@@ -185,6 +187,7 @@ pub(super) fn read_files(
     let mut owners = Owners::new(root, rootdir, files);
     let mut failures = Failures::default();
     let mut collects = vec![];
+    let mut failed_collectors = vec![];
     let mut finished_collection = false;
     let mut deselected = std::collections::BTreeSet::new();
     let mut items = None;
@@ -204,9 +207,7 @@ pub(super) fn read_files(
                     .filter_map(Value::as_str)
                     .map(str::to_owned),
             ),
-            Some("collect") if event["outcome"] == "failed" => {
-                failures.collector(event, &mut owners)
-            }
+            Some("collect") if event["outcome"] == "failed" => failed_collectors.push(event),
             Some("collect") => collects.push(event),
             Some("deselected") => {
                 for id in event["nodeids"]
@@ -231,11 +232,21 @@ pub(super) fn read_files(
             _ => graph.add(event),
         }
     }
-    report.unmatched_failure = failures.unmatched();
+    report.unmatched_failure = failures.unmatched() || !failed_collectors.is_empty();
+    report.collection_failure = failed_collectors.first().map(|event| {
+        let error = context.collection_error(event);
+        error.described.summary.to_string_lossy()
+    });
     let Some(items) = items else { return report };
     let mirrored = report.multiple_reporters;
-    if mirrored && reporters::controller_reports(&events, items, &mut phases).is_none() {
-        return report;
+    if mirrored {
+        let Some(agreed) = reporters::controller_reports(&events, items, &mut phases) else {
+            return report;
+        };
+        failed_collectors = agreed;
+    }
+    for event in failed_collectors {
+        failures.collector(event, &mut owners);
     }
     let copies = if mirrored { 2 } else { 1 };
     let mut assigned = BTreeMap::<_, Vec<_>>::new();

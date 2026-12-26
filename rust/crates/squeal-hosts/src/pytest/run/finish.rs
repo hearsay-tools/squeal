@@ -162,11 +162,16 @@ impl RunReport {
             || (container && exit.code == Some(5) && !whole)
         {
             self.failure.get_or_insert_with(|| {
-                format!(
+                let mut reason = format!(
                     "pytest: incomplete or unattributed report for {} (exit {:?})",
                     files.join(", "),
                     exit.code
-                )
+                );
+                if let Some(error) = parsed.collection_failure {
+                    reason.push_str(": ");
+                    reason.push_str(&error);
+                }
+                reason
             });
         }
         // A handler may keep emitting after TERM. Only the default termination
