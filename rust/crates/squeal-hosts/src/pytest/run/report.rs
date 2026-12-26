@@ -281,6 +281,8 @@ pub(super) fn read_files(
         let duration_ms = results.iter().map(|r| r.duration_ms).sum::<f64>().round() as u64;
         let empty_collection = empty
             && finished_collection
+            // A class collector can return items even when the file only returned classes.
+            && collects.iter().filter(|e| e["path"] == path.as_str()).all(|e| e["hasItems"].as_bool() == Some(false))
             && collects.iter().any(|e| {
                 e["outcome"] == "passed"
                     && e["path"] == path.as_str()

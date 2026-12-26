@@ -68,16 +68,16 @@ if __name__ == '__main__':
             if name != 'squeal_pytest':
                 importlib.import_module(name)
     conftest = importlib.import_module('conftest') if os.path.isfile('conftest.py') else None
-    pytest.File = Record
+    pytest.File = pytest.Item = Record
     items, bad = [], False
     for path in paths:
         collect = plugin.pytest_make_collect_report(Record(path=path))
         next(collect)
         try:
             tests = runpy.run_path(path)
-            report = Record(nodeid=path, outcome='passed')
+            report = Record(nodeid=path, outcome='passed', result=[Record() for name, f in tests.items() if name.startswith('test_') and callable(f)])
         except (SyntaxError, ImportError):
-            report = Record(nodeid=path, outcome='failed', longrepr=traceback.format_exc())
+            report = Record(nodeid=path, outcome='failed', result=[], longrepr=traceback.format_exc())
         try:
             collect.send(report)
         except StopIteration:
