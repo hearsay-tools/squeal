@@ -331,10 +331,12 @@ if it is the first run that reported the listing.
 
 - A name counts as ignored if `git status` says so and it is no tracked or
   untracked member, nor a folder above one. Of names that git has no word for
-  (an empty folder, a pipe, a name that is gone) `git check-ignore` is asked, a
-  name that is gone also as a folder.
-- A name that came and went between two looks is in no listing. The times of the
-  folder show that there was one, and the watcher's paths say which.
+  (an empty folder, a pipe, a name that is gone) `git check-ignore` is asked, as
+  a file or as a folder: a rule can be for folders alone.
+- An entry that came and went between two looks, or that was moved away and is
+  back, is in no listing. The watch tells each such entry with its kind
+  (`Watch::entries`), ignored or not. If the times of the folder moved and it
+  tells none, or it may have lost one, the names count as moved.
 - A glob of a module, the runner's settings and a walk list the root with all
   names, as before: a glob loads ignored files too. If a file has both, its key
   has the full list alone.
