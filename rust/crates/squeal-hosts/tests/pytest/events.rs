@@ -39,6 +39,18 @@ fn batch(input: &str) -> squeal_hosts::pytest::run::BatchReport {
     )
 }
 
+fn shared_batch(input: &str) -> squeal_hosts::pytest::run::BatchReport {
+    read_batch(
+        Path::new("/repo"),
+        Path::new("/repo"),
+        Path::new("/tmp"),
+        Path::new("/scratch/0"),
+        &["b.py".into(), "c.py".into(), "d.py".into()],
+        &Default::default(),
+        input,
+    )
+}
+
 #[test]
 fn no_results_before_collection_and_errors_are_not_passes() {
     assert!(
@@ -312,7 +324,7 @@ mod subtests;
 
 #[test]
 fn shared_attempts_keep_only_the_final_errors_and_all_the_time() {
-    let report = batch(include_str!(
+    let report = shared_batch(include_str!(
         "../../../../../test/contracts/pytest/attempts.jsonl"
     ));
     assert!(!report.unmatched_failure);
@@ -337,4 +349,8 @@ fn shared_attempts_keep_only_the_final_errors_and_all_the_time() {
         );
         assert_eq!(test.duration_ms, ms);
     }
+    assert!(!report.completed.iter().any(|f| f.path == "c.py"));
+    let d = report.completed.iter().find(|f| f.path == "d.py").unwrap();
+    assert_eq!(d.results[0].outcome, Outcome::Fail);
+    assert_eq!(d.results[0].errors[0]["message"], "own");
 }

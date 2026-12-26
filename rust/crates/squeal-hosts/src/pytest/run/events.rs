@@ -36,11 +36,15 @@ fn complete_attempt<'a>(
     // A later flaky attempt can omit setup entirely. It is still a failure
     // when its own (non-subtest) call failed and teardown closed it. A pass
     // never gets this exception: setup is proof that the body really ran.
+    let own_calls = body
+        .iter()
+        .filter(|p| p["when"] == "call" && p["subtest"].as_bool() != Some(true))
+        .collect::<Vec<_>>();
     if body.iter().all(|p| p["when"] == "call")
-        && body.len() == 1
-        && body[0]["subtest"].as_bool() != Some(true)
+        && own_calls.len() == 1
+        && own_calls[0]["outcome"] == "failed"
     {
-        return (body[0]["outcome"] == "failed").then_some(attempt);
+        return Some(attempt);
     }
     // Subtests emit calls immediately. With pytest-rerunfailures, setup
     // is buffered until just before the outer call, otherwise it comes first.

@@ -1,4 +1,4 @@
-{"type":"collected","items":[{"nodeid":"b.py::exhausted","path":"/repo/b.py"},{"nodeid":"b.py::subtests","path":"/repo/b.py"},{"nodeid":"b.py::buffered","path":"/repo/b.py"},{"nodeid":"b.py::late-failure","path":"/repo/b.py"}]}
+{"type":"collected","items":[{"nodeid":"b.py::exhausted","path":"/repo/b.py"},{"nodeid":"b.py::subtests","path":"/repo/b.py"},{"nodeid":"b.py::buffered","path":"/repo/b.py"},{"nodeid":"b.py::late-failure","path":"/repo/b.py"},{"nodeid":"c.py::cut","path":"/repo/c.py"},{"nodeid":"d.py::sub-late","path":"/repo/d.py"}]}
 {"type":"phase","nodeid":"b.py::exhausted","when":"setup","outcome":"passed","duration":0.001,"location":{"path":"b.py","line":0,"domain":"exhausted"},"longrepr":null,"crash":null,"wasxfail":null}
 {"type":"phase","nodeid":"b.py::exhausted","when":"call","outcome":"rerun","duration":0.001,"location":{"path":"b.py","line":0,"domain":"exhausted"},"longrepr":"E   ValueError: first","crash":null,"wasxfail":null}
 {"type":"phase","nodeid":"b.py::exhausted","when":"teardown","outcome":"passed","duration":0.001,"location":{"path":"b.py","line":0,"domain":"exhausted"},"longrepr":null,"crash":null,"wasxfail":null}
@@ -23,3 +23,9 @@
 {"type":"phase","nodeid":"b.py::late-failure","when":"teardown","outcome":"passed","duration":0.001,"location":{"path":"b.py","line":0,"domain":"late-failure"},"longrepr":null,"crash":null,"wasxfail":null}
 {"type":"phase","nodeid":"b.py::late-failure","when":"call","outcome":"failed","duration":0.001,"location":{"path":"b.py","line":0,"domain":"late-failure"},"longrepr":"E   ValueError: no setup","crash":null,"wasxfail":null}
 {"type":"phase","nodeid":"b.py::late-failure","when":"teardown","outcome":"passed","duration":0.001,"location":{"path":"b.py","line":0,"domain":"late-failure"},"longrepr":null,"crash":null,"wasxfail":null}
+{"type":"phase","nodeid":"c.py::cut","when":"setup","outcome":"passed","duration":0.001,"location":{"path":"c.py","line":0,"domain":"cut"},"longrepr":null,"crash":null,"wasxfail":null}
+{"type":"phase","nodeid":"c.py::cut","when":"call","outcome":"failed","duration":0.001,"location":{"path":"c.py","line":0,"domain":"cut"},"longrepr":"E   ValueError: cut","crash":null,"wasxfail":null}
+{"type":"phase","nodeid":"d.py::sub-late","when":"teardown","outcome":"passed","duration":0.001,"location":{"path":"d.py","line":0,"domain":"sub-late"},"longrepr":null,"crash":null,"wasxfail":null}
+{"type":"phase","nodeid":"d.py::sub-late","when":"call","subtest":true,"outcome":"failed","duration":0.001,"location":{"path":"d.py","line":0,"domain":"sub-late"},"longrepr":"E   ValueError: sub","crash":null,"wasxfail":null}
+{"type":"phase","nodeid":"d.py::sub-late","when":"call","outcome":"failed","duration":0.001,"location":{"path":"d.py","line":0,"domain":"sub-late"},"longrepr":"E   ValueError: own","crash":null,"wasxfail":null}
+{"type":"phase","nodeid":"d.py::sub-late","when":"teardown","outcome":"passed","duration":0.001,"location":{"path":"d.py","line":0,"domain":"sub-late"},"longrepr":null,"crash":null,"wasxfail":null}

@@ -11,7 +11,11 @@ it("keeps every failed call of the last attempt and all attempts' time", () => {
   const events = parsePytestEvents(
     readFileSync(join(import.meta.dirname, "attempts.jsonl"), "utf8"),
   );
-  const files = [{ testFile: { project: "py", path: "b.py" }, real: "/repo/b.py" }];
+  const files = [
+    { testFile: { project: "py", path: "b.py" }, real: "/repo/b.py" },
+    { testFile: { project: "py", path: "c.py" }, real: "/repo/c.py" },
+    { testFile: { project: "py", path: "d.py" }, real: "/repo/d.py" },
+  ];
   const report = readBatch(events, files, "/repo", new WorktreePaths("/repo"));
   expect(report.files[0]?.results).toMatchObject(
     ["exhausted", "subtests", "buffered", "late-failure"].map((fullName) => ({
@@ -21,4 +25,9 @@ it("keeps every failed call of the last attempt and all attempts' time", () => {
     })),
   );
   expect(report.files[0]?.durationMs).toBe(24);
+  expect(report.files[1]?.results).toEqual([]);
+  expect(report.files[2]?.results).toMatchObject([{
+    outcome: "fail",
+    errors: [{ message: "sub" }, { message: "own" }],
+  }]);
 });
