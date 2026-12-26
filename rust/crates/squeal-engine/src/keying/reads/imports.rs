@@ -49,7 +49,7 @@ impl Inputs<'_> {
         &self,
         source: &DiskInstall,
         reported: &Option<Vec<Arc<FileImports>>>,
-        imports: &Option<Vec<Imports>>,
+        imports: &Option<Vec<Arc<Imports>>>,
         hashes: &mut HashMap<PathId, String>,
     ) -> io::Result<()> {
         for (row, ids) in reported.iter().flatten().zip(imports.iter().flatten()) {

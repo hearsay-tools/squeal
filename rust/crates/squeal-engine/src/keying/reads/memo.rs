@@ -19,7 +19,7 @@ pub(in crate::keying) struct Memo {
 /// every time (032-554, 032-559).
 #[derive(Default)]
 pub(super) struct Graphs(HashMap<TestFileRef, Graph>);
-type Graph = (Option<Arc<[Imports]>>, Pack);
+type Graph = (Option<Arc<[Arc<Imports>]>>, Pack);
 
 impl Graphs {
     pub fn keep(&mut self, old: &mut Self, test: &TestFileRef, key: &mut FileKey) {

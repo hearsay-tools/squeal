@@ -175,7 +175,7 @@ impl Inputs<'_> {
         project: &ProjectKey,
         shared: &[PathId],
         dependencies: String,
-        imports: Option<Arc<[super::Imports]>>,
+        imports: Option<Arc<[Arc<super::Imports>]>>,
     ) -> io::Result<FileKey> {
         let text = |name: &Name| self.names.text(*name);
         let test = &file.closure.test_file;

@@ -76,3 +76,23 @@ fn a_walk_that_reads_the_git_folder_keeps_its_packed_graph() {
     t.closures[0].paths.push(".git".into());
     graph_goes_on(t);
 }
+
+/// Also when the runner's answer for each is a copy of its own.
+#[test]
+fn test_files_share_the_row_of_a_module() {
+    let mut t = fixture();
+    t.add("b", &["helper"]);
+    for at in 0..2 {
+        t.closures[at].imports = Some(imports(&t, "helper", &["other"]));
+    }
+    t.pass();
+    let first = t.index();
+    let row = |index: &squeal_engine::keying::Index, name| {
+        let key = index.get(&t.ledger, &file(name)).unwrap();
+        key.imports.as_ref().unwrap()[0].clone()
+    };
+    assert!(std::sync::Arc::ptr_eq(&row(&first, "a"), &row(&first, "b")));
+    let (path, target) = (t.id("helper"), t.id("other"));
+    assert_eq!(row(&first, "a").path, path);
+    assert_eq!(row(&first, "a").static_paths, [target]);
+}

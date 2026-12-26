@@ -3,6 +3,7 @@ pub(crate) mod changes;
 mod forget;
 mod identity;
 mod index;
+mod modules;
 mod names;
 mod observed;
 mod plan;
@@ -15,7 +16,8 @@ use crate::{
     revision::{Content, Ledger},
 };
 pub use identity::{Identity, Producer, ci_mode};
-pub use index::{ClosureList, FileKey, Impact, Imports, Index, Pack, Packed, ProjectKey};
+pub use index::{ClosureList, FileKey, Impact, Index, Pack, Packed, ProjectKey};
+pub use modules::Imports;
 pub(crate) use names::walks;
 pub use observed::GlobListings;
 use observed::Observed;
@@ -47,6 +49,7 @@ type Id = (String, PathId);
 pub struct Keying {
     live: Arc<()>,
     memo: reads::Memo,
+    modules: modules::Modules,
     declared: BTreeSet<PathId>,
     extras: BTreeSet<PathId>,
     waiting: Option<u64>,
@@ -175,6 +178,7 @@ impl Keying {
             &mut self.observed,
             &mut self.names,
             &mut self.selection,
+            &mut self.modules,
         )?;
         let mut extras = BTreeSet::new();
         let mut unobserved = false;

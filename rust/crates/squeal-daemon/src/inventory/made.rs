@@ -20,7 +20,7 @@ thread_local! {
 pub(crate) struct Made {
     names: Arc<Names>,
     lists: HashMap<TestFileRef, (ClosureList, [u8; 32])>,
-    graphs: HashMap<String, (Vec<Imports>, Arc<Packed>)>,
+    graphs: HashMap<String, (Vec<Arc<Imports>>, Arc<Packed>)>,
     /// Names resolved and graphs packed, so far.
     pub counts: (usize, usize),
 }
@@ -81,7 +81,7 @@ impl Made {
     }
 
     /// For a graph that keeps its own pack.
-    pub(super) fn pack(&mut self, ledger: &Ledger, imports: &[Imports]) -> io::Result<Packed> {
+    pub(super) fn pack(&mut self, ledger: &Ledger, imports: &[Arc<Imports>]) -> io::Result<Packed> {
         self.counts.1 += 1;
         pack(ledger, imports)
     }
@@ -90,7 +90,7 @@ impl Made {
         &mut self,
         ledger: &Ledger,
         project: &str,
-        imports: &[Imports],
+        imports: &[Arc<Imports>],
     ) -> io::Result<Arc<Packed>> {
         if let Some((same, packed)) = self.graphs.get(project)
             && same == imports

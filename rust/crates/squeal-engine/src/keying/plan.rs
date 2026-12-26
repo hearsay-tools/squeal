@@ -1,6 +1,7 @@
 //! One attempt's transient paths, never kept in a running selection.
 use super::{
     Directory, Imports, Observation, Producer, invalid,
+    modules::Modules,
     names::{Marks, Name, Names, normal},
     observed::{Folders, Observed},
     path,
@@ -12,7 +13,7 @@ use crate::{
     revision::{Content, Ledger},
 };
 use squeal_keys::{environment::RunnerEnvironment, js::sort_utf16};
-use squeal_wire::runner::{Closure, Environment, FileImports};
+use squeal_wire::runner::{Closure, Environment};
 use std::sync::Arc;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -31,7 +32,7 @@ pub(super) struct Project<'a> {
     pub producer: &'a Producer,
     pub runner: RunnerEnvironment,
     pub locks: Vec<String>,
-    pub imports: Option<Vec<Imports>>,
+    pub imports: Option<Vec<Arc<Imports>>>,
     /// The inputs that are not paths of one file, each once.
     shared: Vec<Name>,
     pub files: Vec<File<'a>>,
@@ -40,7 +41,7 @@ pub(super) struct File<'a> {
     pub closure: &'a Closure,
     pub paths: Vec<Name>,
     pub declared: Vec<Name>,
-    pub imports: Option<Vec<Imports>>,
+    pub imports: Option<Vec<Arc<Imports>>>,
     pub runtime: BTreeMap<String, bool>,
     /// Observed reads that no closure can hold, which its key names instead
     /// (the TypeScript `RefusedObserved`). The second value is true for one
@@ -86,32 +87,6 @@ fn locks(mut root: &str) -> io::Result<Vec<String>> {
     }
 }
 
-/// Edge targets are graph metadata, not extra segments.
-fn intern_imports(
-    ledger: &mut Ledger,
-    imports: &Option<Vec<Arc<FileImports>>>,
-) -> io::Result<Option<Vec<Imports>>> {
-    let Some(imports) = imports else {
-        return Ok(None);
-    };
-    let mut ids = |names: &[Arc<str>]| {
-        names
-            .iter()
-            .map(|p| ledger.intern(p.as_bytes()))
-            .collect::<io::Result<Vec<_>>>()
-    };
-    imports
-        .iter()
-        .map(|i| {
-            Ok(Imports {
-                static_paths: ids(&i.static_paths)?,
-                dynamic: ids(&i.dynamic)?,
-                path: ids(std::slice::from_ref(&i.path))?[0],
-            })
-        })
-        .collect::<io::Result<_>>()
-        .map(Some)
-}
 impl<'a> Plan<'a> {
     pub fn new(
         ledger: &mut Ledger,
@@ -120,7 +95,9 @@ impl<'a> Plan<'a> {
         observed: &mut Observed,
         table: &mut Names,
         selection: &mut Selection,
+        modules: &mut Modules,
     ) -> io::Result<Self> {
+        let mut rows = modules.rows();
         let mut producers = read.bindings(listing.root())?;
         let policy = Policy::read(read, listing, selection)?;
         let mut projects = BTreeMap::new();
@@ -130,7 +107,7 @@ impl<'a> Plan<'a> {
                 .remove(name)
                 .ok_or_else(|| invalid(format!("missing or reused producer for {name}")))?;
             producer.identity.check(&source.runner.runner_name)?;
-            let imports = intern_imports(ledger, &source.imports)?;
+            let imports = rows.graph(ledger, &source.imports)?;
             for name in source.roots.iter().flatten() {
                 ledger.intern(name.as_bytes())?;
             }
@@ -206,7 +183,7 @@ impl<'a> Plan<'a> {
             }
         }
         for closure in read.closures {
-            let imports = intern_imports(ledger, &closure.imports)?;
+            let imports = rows.graph(ledger, &closure.imports)?;
             let file = &closure.test_file;
             let project = projects
                 .get_mut(&file.project)
