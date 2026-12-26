@@ -235,7 +235,9 @@ fn stop_overtakes_the_session_start_waiter_once() {
     let a = Waiter::parked(&repo, "SessionStart");
     a.pause(&repo);
     assert_eq!(lock(), State::Held);
-    let (gate, running) = edit_and_batch(&repo, &key);
+    // The second look at the new failure (032-904) waits at this gate: no waiter
+    // waits for it.
+    let (_second, gate, running) = gated(&repo, &key);
     let b = Waiter::parked(&repo, "Stop");
     let c = Waiter::parked(&repo, "Stop");
     assert_eq!(lock(), State::Held);

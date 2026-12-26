@@ -172,8 +172,10 @@ fn completed_before_the_stop_is_not_replayed() {
     let repo = repo(None, ORIGINAL);
     register(&repo);
     saved(&repo);
+    // Also the second look at its new failure, which a stop would leave owed (032-904).
     super::live_edit(&repo, super::FAILING, |repo| {
-        results(repo, "x.test.mjs").iter().any(|r| r.2 == "fail")
+        let ran = runs(repo, "x.test.mjs");
+        ran.len() == 2 && ran.iter().all(|r| r.1.as_deref() == Some("completed"))
     });
     let before = (runs(&repo, ".test.mjs"), results(&repo, "x.test.mjs"));
     let x = row(&repo, "x.test.mjs");

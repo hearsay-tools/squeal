@@ -427,7 +427,11 @@ fn an_edit_while_stopped_after_a_pass_runs_and_is_told_once() {
     stop(&repo, &[]);
     edit(&repo, FAILING);
     expect_edit_ran_once(&repo);
-    assert_eq!(runs(&repo, "x.test.mjs").len(), 2);
+    // The edit, and the second look at its new failure (032-904).
+    until("the second look", &repo, || {
+        runs(&repo, "x.test.mjs").len() >= 3
+    });
+    assert_eq!(runs(&repo, "x.test.mjs").len(), 3);
     assert!(runs(&repo, "y.test.mjs").is_empty());
     assert!(results(&repo, "y.test.mjs").is_empty());
 }
