@@ -288,7 +288,8 @@ pub(in crate::service) fn record(
     if let Some(probe) = crate::lifecycle::PIN_ENTER.take() {
         probe();
     }
-    ctx.owner.exclusive(ctx.deadline, || {
+    // Beside another requester, wait. A refusal would end Slow without its wait.
+    ctx.owner.live_requester(ctx.deadline, || {
         ctx.recheck()?;
         let (consumer, pin) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
         let turn = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| consumer.turn_stamp(tx))

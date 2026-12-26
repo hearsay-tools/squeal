@@ -33,7 +33,7 @@ const RECORDED: Duration = Duration::from_millis(1200);
 /// How long a vote may wait for the store, also after its hook has ended. It
 /// waited up to 1.3 s beside a long write. Each one that waits holds one of the
 /// clone's eight request slots (032-569).
-const VOTE_STORED: Duration = Duration::from_millis(2500);
+pub(super) const VOTE_STORED: Duration = Duration::from_millis(2500);
 
 fn pin<'a>(ctx: &'a Live<'_>) -> Result<&'a receipts::Pin> {
     Ok(&ctx.pins.as_ref().ok_or(Refusal::Conflict)?.1)
@@ -66,6 +66,7 @@ pub(in crate::service) fn drive(ctx: &mut Live<'_>, hook: &Hook) -> Result<Reply
             ctx.deadline = ctx.deadline.max(by);
             // Slow can start RecordWait after Fast offers the report but before
             // its vote arrives. Wait before consuming the token, never retry it.
+            // Without an engine the vote took its turn before its bind.
             let (stop, _step);
             if ctx.history.is_none()
                 && hook.agent == "main"
