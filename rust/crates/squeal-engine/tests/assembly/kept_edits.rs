@@ -81,16 +81,20 @@ export default {{test:{{include:['*.spec.mjs']}}}};"
             "squeal.config.json",
             &settings.replace("lookup-then-run-missing", start),
         );
+        // The clock runs: a folder that moves during a look is looked at again
+        // a little later, which never comes on a clock that stands (032-777).
+        let start = Instant::now();
+        let now = || start.elapsed().as_millis() as u64;
         let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
         until(|| {
-            pump(&mut e, 0);
+            pump(&mut e, now());
             let files = e.status().files;
             files.len() == 2 && !e.control().running && files.iter().all(|f| f.current == known)
         });
 
         // Nothing starts: the machine is busy.
         let busy = |e: &mut WorktreeEngine| {
-            e.step_with(0, 1_000, |_| None, |_| {}).unwrap();
+            e.step_with(now(), 1_000, |_| None, |_| {}).unwrap();
             if let Some((token, _)) = e.pending() {
                 e.ack(token).unwrap();
             }
@@ -140,7 +144,7 @@ export default {{test:{{include:['*.spec.mjs']}}}};"
         assert_eq!(phase(&e), Some(Some(Phase::Queued)), "{what}");
         let mut kinds = vec![];
         until(|| {
-            pump(&mut e, 0);
+            pump(&mut e, now());
             for tier in e.active_tiers() {
                 if !kinds.contains(&tier.kind) {
                     kinds.push(tier.kind);
