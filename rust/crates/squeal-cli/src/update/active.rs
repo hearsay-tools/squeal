@@ -85,7 +85,7 @@ pub(super) fn none_in_a_container(list: &[Active]) -> Result<()> {
     if lines.is_empty() {
         return Ok(());
     }
-    Err(format!("Squeal does not stop a daemon in a container:{lines}\nIt uses this installation or a repository of this machine. Run `squeal stop` there, then retry. Nothing changed.").into())
+    Err(format!("Squeal does not stop a daemon in a container:{lines}\nIt uses this installation or a repository of this machine, or Squeal cannot tell. Run `squeal stop` there, then retry. Nothing changed.").into())
 }
 
 /// What a daemon runs: its script, or the program itself.
@@ -93,7 +93,10 @@ fn program(pid: i64, args: &[String], at: usize) -> Result<PathBuf> {
     if at > 1 {
         return Ok(args[at - 1].as_str().into());
     }
-    let exe = fs::read_link(format!("/proc/{pid}/exe"))?;
+    let exe = match fs::read_link(format!("/proc/{pid}/exe")) {
+        Err(e) if container::hidden(&e) => args[0].as_str().into(),
+        exe => exe?,
+    };
     let gone = exe.to_str().and_then(|p| p.strip_suffix(" (deleted)"));
     Ok(gone.map_or(exe.clone(), PathBuf::from))
 }
@@ -159,7 +162,9 @@ impl Host {
     // A Node process name cannot prove ownership. Prefer this PID's lock;
     // without fd listings, require the TS socket or PID-pinned native Stats.
     fn writer(&self, pid: f64, kind: Kind, root: &Path, endpoint: &Path) -> bool {
-        let Some(open) = self.ps.fds(pid) else {
+        // A process always has open files. None: it is hidden from us.
+        let open = self.ps.fds(pid).filter(|open| !open.is_empty());
+        let Some(open) = open else {
             return kind != Kind::Native
                 && endpoint
                     .symlink_metadata()
@@ -265,6 +270,15 @@ impl Host {
                 .unwrap_or(words.len());
             let live = kind == Kind::Native && args[at] != "daemon";
             let path = PathBuf::from(words[..end].join(" "));
+            // Unproven, so it is only named: the update refuses beside it.
+            if container.is_some() && container::unseen(pid) {
+                let endpoint = self.endpoint(kind, &path);
+                if self.in_scope(&path, &endpoint) {
+                    let item = Active::new(row, kind, path.clone(), path, endpoint);
+                    list.push(Active { container, ..item });
+                }
+                continue;
+            }
             let path = if path.is_absolute() {
                 path
             } else if live {
@@ -273,7 +287,8 @@ impl Host {
             } else {
                 #[cfg(target_os = "linux")]
                 {
-                    fs::read_link(format!("/proc/{}/cwd", row.pid))?
+                    fs::read_link(format!("/proc/{}/cwd", row.pid))
+                        .map_err(|e| format!("cannot inspect the Squeal process PID {pid}: {e}. It may run with another group than this shell. Run `squeal stop` in its worktree, then retry"))?
                         .join(path)
                         .canonicalize()?
                 }

@@ -31,20 +31,37 @@ fn is_id(text: &str) -> bool {
 /// A session's sandbox and a service with a `/tmp` of its own have a mount
 /// namespace too. They are beside this one when its root is theirs and each
 /// path they were started with is the same file for both.
+///
+/// The kernel hides the files of a process with another group, also from its
+/// own user: a container's user that its image does not know has group 0. Its
+/// command line, cgroup and mounts stay readable. Equal mounts are one mount
+/// namespace.
 pub(super) fn of(pid: i64) -> Result<Option<String>> {
     if !cfg!(target_os = "linux") {
         return Ok(None);
     }
-    let space = |of: &str| fs::read_link(format!("/proc/{of}/ns/mnt"));
-    if space(&pid.to_string())? == space("self")? {
-        return Ok(None);
-    }
     let proc = PathBuf::from(format!("/proc/{pid}"));
-    if beside(&proc)? {
+    let ours = Path::new("/proc/self");
+    let space = |of: &Path| fs::read_link(of.join("ns/mnt"));
+    let same = || Ok(space(&proc)? == space(ours)? || beside(&proc)?);
+    let info = |of: &Path| fs::read(of.join("mountinfo"));
+    if match same() {
+        Err(e) if hidden(&e) => info(&proc)? == info(ours)?,
+        known => known?,
+    } {
         return Ok(None);
     }
     let cgroup = fs::read_to_string(proc.join("cgroup"))?;
     Ok(Some(id_in(&cgroup).unwrap_or_default()))
+}
+
+pub(super) fn hidden(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::PermissionDenied
+}
+
+/// Whether the kernel hides the files of a process from us.
+pub(super) fn unseen(pid: i64) -> bool {
+    fs::read_link(format!("/proc/{pid}/root")).is_err_and(|e| hidden(&e))
 }
 
 fn beside(proc: &Path) -> io::Result<bool> {
@@ -54,7 +71,7 @@ fn beside(proc: &Path) -> io::Result<bool> {
     let args = args.map(|a| PathBuf::from(OsStr::from_bytes(a)));
     let paths = [PathBuf::from("/"), fs::read_link(proc.join("cwd"))?];
     for path in paths.into_iter().chain(args.filter(|a| a.is_absolute())) {
-        if stat(&path)? != seen.stat(&path)? {
+        if ours(&path)? != seen.stat(&path)? {
             return Ok(false);
         }
     }
@@ -77,16 +94,60 @@ fn id_in(cgroup: &str) -> Option<String> {
 /// repository. The same path there says nothing. A repository that lies on
 /// anything but the container's own disk is a folder of this host.
 pub(super) fn foreign(pid: i64, program: &Path) -> Result<bool> {
+    match elsewhere(pid, program) {
+        Err(e) if e.downcast_ref().is_some_and(hidden) => alone(pid),
+        known => known,
+    }
+}
+
+/// Whether a container has a disk of its own and nothing else but what its
+/// runtime mounts. No file of this host can be in use there.
+fn alone(pid: i64) -> Result<bool> {
+    let info = |of: &str| fs::read_to_string(format!("/proc/{of}/mountinfo"));
+    let (theirs, ours) = (info(&pid.to_string())?, info("self")?);
+    let (disks, own) = (disks(&theirs), disks(&ours));
+    Ok(of(pid)?.is_some_and(|id| !id.is_empty())
+        && !disks.is_empty()
+        && disks.is_disjoint(&own)
+        && mounts(&theirs).iter().all(|m| of_the_runtime(m)))
+}
+
+/// The devices mounted at the root.
+fn disks(info: &str) -> BTreeSet<&str> {
+    let fields = info.lines().map(|l| l.split(' ').collect::<Vec<_>>());
+    let roots = fields.filter(|f| f.get(4) == Some(&"/"));
+    roots.map(|f| f[2]).collect()
+}
+
+fn of_the_runtime(mount: &Path) -> bool {
+    ["/proc", "/sys", "/dev"]
+        .iter()
+        .any(|dir| mount.starts_with(dir))
+        || [
+            "/etc/hosts",
+            "/etc/hostname",
+            "/etc/resolv.conf",
+            "/run/.containerenv",
+            "/run/secrets",
+            "/run/podman-init",
+            "/sbin/docker-init",
+            "/usr/sbin/docker-init",
+        ]
+        .iter()
+        .any(|file| mount == Path::new(file))
+}
+
+fn elsewhere(pid: i64, program: &Path) -> Result<bool> {
     let proc = PathBuf::from(format!("/proc/{pid}"));
     let seen = Seen(proc.join("root"));
     let unknown = || format!("cannot tell what the Squeal process {pid} in a container works on");
     let program = fs::read_link(proc.join("cwd"))?.join(program);
-    let ours = stat(&program)?;
+    let here = ours(&program)?;
     let there = seen.stat(&program)?;
-    if ours.is_none() && there.is_none() {
+    if here.is_none() && there.is_none() {
         return Err(unknown().into());
     }
-    if ours.is_some() && ours == there {
+    if here.is_some() && here == there {
         return Ok(false);
     }
     let disk = seen.stat(Path::new("/"))?.ok_or_else(unknown)?.0;
@@ -97,7 +158,7 @@ pub(super) fn foreign(pid: i64, program: &Path) -> Result<bool> {
     }
     for common in works {
         let dir = seen.stat(&common)?.ok_or_else(unknown)?;
-        if stat(&common)? == Some(dir)
+        if ours(&common)? == Some(dir)
             || dir.0 != disk
             || mounts.iter().any(|m| common.starts_with(m))
         {
@@ -114,6 +175,14 @@ fn stat(path: &Path) -> io::Result<Option<File>> {
         Ok(m) => Ok(Some((m.dev(), m.ino()))),
         Err(e) if matches!(e.raw_os_error(), Some(libc::ENOENT | libc::ENOTDIR)) => Ok(None),
         Err(e) => Err(e),
+    }
+}
+
+/// A file of this machine. Where we may not look, nothing is ours.
+fn ours(path: &Path) -> io::Result<Option<File>> {
+    match stat(path) {
+        Err(e) if hidden(&e) => Ok(None),
+        known => known,
     }
 }
 

@@ -1183,20 +1183,35 @@ async function nativeStats(pid,common,runtime,unverified) {
 // A session's sandbox and a service with a /tmp of its own have a mount
 // namespace too. They are beside us when our root is theirs and each path they
 // were started with is the same file for both.
+// The kernel hides the files of a process with another group, also from its own
+// user: a container's user that its image does not know has group 0. Its command
+// line, cgroup and mounts stay readable. Equal mounts are one mount namespace.
+const denied = e => ['EACCES','EPERM'].includes(e.code);
 function container(pid) {
   const proc = '/proc/'+pid;
-  if (!linux || fs.readlinkSync(proc+'/ns/mnt')===fs.readlinkSync('/proc/self/ns/mnt')) return;
-  const paths = ['/',fs.readlinkSync(proc+'/cwd'),...text(proc+'/cmdline').split('\0').filter(a=>isAbsolute(a))];
-  if (paths.every(path=>{
-    const ours = fileAt(path), there = fileAt(proc+'/root'+path);
-    return ours && there ? sameFile(ours,there) : ours===there;
-  })) return;
+  if (!linux) return;
+  try {
+    if (fs.readlinkSync(proc+'/ns/mnt')===fs.readlinkSync('/proc/self/ns/mnt')) return;
+    const paths = ['/',fs.readlinkSync(proc+'/cwd'),...text(proc+'/cmdline').split('\0').filter(a=>isAbsolute(a))];
+    if (paths.every(path=>{
+      const ours = ourFile(path), there = fileAt(proc+'/root'+path);
+      return ours && there ? sameFile(ours,there) : ours===there;
+    })) return;
+  } catch (e) {
+    if (!denied(e)) throw e;
+    if (text(proc+'/mountinfo')===text('/proc/self/mountinfo')) return;
+  }
   return text(proc+'/cgroup').match(/(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/)?.[0] ?? '';
 }
 const inContainer = id => id ? 'in container '+id.slice(0,12) : 'in another container or sandbox';
 function fileAt(path) {
   try { return fs.statSync(path,{bigint:true}); }
   catch (e) { if (['ENOENT','ENOTDIR'].includes(e.code)) return; throw e; }
+}
+// Where we may not look, nothing is ours.
+function ourFile(path) {
+  try { return fileAt(path); }
+  catch (e) { if (!denied(e)) throw e; }
 }
 const sameFile = (a,b) => a.dev===b.dev && a.ino===b.ino;
 // The Git folders that a process in a container works in: those whose Squeal
@@ -1222,23 +1237,37 @@ function repositories(pid) {
     if (file || dir==='/') return [...found];
   }
 }
+// The mounts of a process as [device, path there].
+const mounted = pid => text('/proc/'+pid+'/mountinfo').split('\n').filter(Boolean).map(l=>l.split(' '))
+  .map(f=>[f[2],f[4].replace(/\\([0-7]{3})/g,(_,n)=>String.fromCharCode(parseInt(n,8)))]);
+// Whether a container has a disk of its own and nothing else but what its
+// runtime mounts. No file of this host can be in use there.
+function alone(pid) {
+  const disks = of => mounted(of).filter(m=>m[1]==='/').map(m=>m[0]);
+  const ours = disks('self'), theirs = disks(pid);
+  return !!container(pid) && theirs.length>0 && !theirs.some(d=>ours.includes(d)) && mounted(pid).every(([,m])=>
+    /^\/(?:$|(?:proc|sys|dev)(?:\/|$)|etc\/(?:hosts|hostname|resolv\.conf)$|run\/(?:\.containerenv|secrets|podman-init)$|(?:usr\/)?sbin\/docker-init$)/.test(m));
+}
 // Whether a process in a container is another installation at work in another
 // repository. The same path there says nothing. A repository that lies on
 // anything but the container's own disk is a folder of this host.
 function foreign(pid,entry) {
+  try { return elsewhere(pid,entry); }
+  catch (e) { if (!denied(e)) throw e; return alone(pid); }
+}
+function elsewhere(pid,entry) {
   const proc = '/proc/'+pid, root = proc+'/root';
   const unknown = 'cannot tell what the Squeal process '+pid+' '+inContainer(container(pid))+' works on';
   const program = isAbsolute(entry) ? entry : join(fs.readlinkSync(proc+'/cwd'),entry);
-  const ours = fileAt(program), there = fileAt(root+program);
+  const ours = ourFile(program), there = fileAt(root+program);
   check(ours || there,unknown);
   if (ours && there && sameFile(ours,there)) return false;
   const disk = fileAt(root+'/');
-  const mounts = text(proc+'/mountinfo').split('\n').filter(Boolean)
-    .map(l=>l.split(' ')[4].replace(/\\([0-7]{3})/g,(_,n)=>String.fromCharCode(parseInt(n,8)))).filter(m=>m!=='/');
+  const mounts = mounted(pid).map(m=>m[1]).filter(m=>m!=='/');
   const works = repositories(pid);
   check(works.length,unknown);
   return works.every(common=>{
-    const dir = fileAt(root+common), here = fileAt(common);
+    const dir = fileAt(root+common), here = ourFile(common);
     check(dir,unknown);
     return !(here && sameFile(here,dir)) && dir.dev===disk.dev && !mounts.some(m=>(common+'/').startsWith(m+'/'));
   });
@@ -1263,7 +1292,9 @@ async function probe(pid, args) {
   if (!linux && darwinProbe(pid,'ps','-ww','-p',String(pid),'-o','args=')!==args) return;
   const [,role,rawRoot] = node || rust.slice(1);
   const kind = node ? 'TS '+role : 'Rust clone daemon';
-  const variables = linux ? text(proc+'/environ').split('\0') : null;
+  let variables = null;
+  if (linux) try { variables = text(proc+'/environ').split('\0'); }
+  catch (e) { throw denied(e) ? Object.assign(e,{hidden:{pid,kind,roots:[rawRoot],common:rawRoot,args}}) : e; }
   const line = linux ? '' : darwinProbe(pid,'ps','eww','-p',String(pid),'-o','command=')+' ';
   const has = (key,value) => variables ? variables.includes(key+'='+value) : line.includes(' '+key+'='+value+' ');
   const detached = !has('HOME',HOME);
@@ -1440,6 +1471,12 @@ async function probe(pid, args) {
   return {...record,roots:[...roots,...labels].sort(),claimed,registrations,retired,missing,
     incarnation:stats.incarnation};
 }
+// As in `squeal update`: a sandbox HOME with a runtime directory of its own is a
+// separate installation. There a hidden process counts when it names that HOME.
+function apart(args) {
+  try { return !!env.XDG_RUNTIME_DIR && HOME!==require('node:os').userInfo().homedir && !args.includes(HOME+'/'); }
+  catch { return false; }
+}
 async function discover() {
   const found = [];
   const rows = command('ps','-ww','-U',String(process.getuid()),'-o','pid=,args=');
@@ -1451,11 +1488,21 @@ async function discover() {
       if (daemon) found.push(daemon);
     } catch (e) {
       if (e.code==='ESRCH' || (linux && e.code==='ENOENT')) continue;
-      if (linux && e.code==='EACCES') {
+      if (linux && denied(e)) {
         if (!alive(Number(match[1]))) continue;
         // During Linux do_exit(), exit_mm() makes /proc/<pid>/environ EACCES briefly before stat turns Z.
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,25);
-        if (!alive(Number(match[1]))) continue;
+        const pid = Number(match[1]);
+        try {
+          if (!alive(pid)) continue;
+          const box = container(pid);
+          if (apart(match[2]) || (box !== undefined && alone(pid))) continue;
+          // Unproven, so it is only named: confirm() and drain() refuse beside it.
+          if (box !== undefined && e.hidden) { found.push({...e.hidden,box}); continue; }
+        } catch (late) { if (!alive(pid)) continue; throw late; }
+        const root = e.hidden?.roots[0];
+        throw Error(`cannot inspect ${e.hidden?.kind ?? 'process'} PID ${pid}${root ? ' of '+root : ''} (${e.code}). `+
+          `It may run with another group than this shell. Run \`squeal stop${root && isAbsolute(root) ? ' '+quote(root) : ''}\`, then retry`);
       }
       throw e;
     }
@@ -1466,7 +1513,7 @@ const listed = p => ({pid:p.pid,line:`PID ${p.pid}: ${p.kind} ${p.roots.join(', 
 function confirm(processes,yes,action) {
   const kept = processes.filter(p=>p.box!==undefined).map(listed);
   check(!kept.length,'Squeal does not stop a daemon in a container:\n  '+kept.map(f=>f.line).join('\n  ')+
-    '\nIt uses this installation or a repository of this machine. Run `squeal stop` there, then retry. Nothing changed.');
+    '\nIt uses this installation or a repository of this machine, or Squeal cannot tell. Run `squeal stop` there, then retry. Nothing changed.');
   console.error(`Squeal: ${action}. Stop these daemons and flush their SQLite stores:`);
   for (const p of processes) for (const root of p.roots) console.error(`${p.kind} PID ${p.pid}: ${root}`);
   if (yes) return;
