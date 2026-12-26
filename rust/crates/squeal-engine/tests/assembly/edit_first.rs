@@ -43,17 +43,11 @@ pub(super) fn stopped_with(name: &str, moved: usize, source: &str) -> (Scratch, 
         assert!(e.status().problem.is_none(), "{:?}", e.status());
         e.status().ready
     });
-    let ledger = e.ledger();
     let mut seed = Seed {
-        revision: ledger.number(),
+        revision: e.ledger().number(),
         ..Seed::default()
     };
-    let row = |id| {
-        let name = ledger.paths().require(id).unwrap().to_vec();
-        (name, ledger.record(id).unwrap().clone())
-    };
-    seed.rows = ledger.present().map(row).collect();
-    seed.rows.sort_by(|a, b| b.0.cmp(&a.0));
+    note_rows(&e, &mut seed);
     let failed = Known {
         key: None,
         run: Provenance {
@@ -85,6 +79,36 @@ pub(super) fn stopped_with(name: &str, moved: usize, source: &str) -> (Scratch, 
         t.write(&format!("{source}{n:02}.mjs"), "export default 2;");
     }
     (t, seed)
+}
+
+/// The store holds the files as this engine saw them.
+fn note_rows(e: &WorktreeEngine, seed: &mut Seed) {
+    let ledger = e.ledger();
+    let row = |id| {
+        let name = ledger.paths().require(id).unwrap().to_vec();
+        (name, ledger.record(id).unwrap().clone())
+    };
+    seed.rows = ledger.present().map(row).collect();
+    seed.rows.sort_by(|a, b| b.0.cmp(&a.0));
+}
+
+/// Another daemon has seen the repository since, and each test that the store
+/// knows passed at its key.
+pub(super) fn passed(t: &Scratch, seed: &mut Seed) {
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    until(|| {
+        pump(&mut e, 0);
+        e.status().ready
+    });
+    let keys = e.status().files;
+    note_rows(&e, seed);
+    e.shutdown().unwrap();
+    seed.known.retain_mut(|(file, known)| {
+        let own = keys.iter().find(|f| f.file == *file);
+        known.key = own.map(|f| f.key.clone());
+        known.states[0].outcome = Outcome::Pass;
+        own.is_some()
+    });
 }
 
 fn restart(t: &Scratch, seed: Seed) -> WorktreeEngine {

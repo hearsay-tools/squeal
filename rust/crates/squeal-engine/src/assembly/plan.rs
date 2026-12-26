@@ -381,10 +381,16 @@ impl WorktreeEngine {
                 }
                 if alone && (baseline && edited || !baseline && moved && !self.changed.is_empty()) {
                     work.older = baseline && !back && self.is_older(&key.inputs);
-                    let late = moved_late
-                        .as_ref()
-                        .is_some_and(|late| self.moves.catches_up(late, &edits_of));
-                    edits.push((file, work, late));
+                    let late = moved_late.as_ref();
+                    let earlier = edits_of.iter().filter(|p| self.earlier.contains(p));
+                    let earlier: Vec<PathId> = earlier.copied().collect();
+                    let only = |p| late.is_some_and(|late| self.moves.catches_up(late, p));
+                    edits.push(edit::Miss {
+                        late: only(&edits_of),
+                        before: (!earlier.is_empty()).then(|| only(&earlier)),
+                        file,
+                        work,
+                    });
                     continue;
                 }
                 // Without any change, the key moved by what a run read or wrote:

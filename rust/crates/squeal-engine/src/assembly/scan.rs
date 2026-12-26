@@ -45,10 +45,13 @@ pub(super) struct Scan {
     /// `files` is this scan's answer, not a kept list.
     listed: bool,
     pub affected: HashMap<usize, Affected>,
+    /// The same for the edits since the start, beside what changed before it.
+    pub fresh: HashMap<usize, Affected>,
     pub cuts: HashMap<usize, edit::Cut>,
-    pub bare: Vec<(usize, edit::Bare)>,
+    /// Each with its part, and whether it is about `fresh`.
+    pub bare: Vec<(usize, bool, edit::Bare)>,
     /// Questions about the edits that a new list left open. Asked once.
-    pub late: Option<Vec<(usize, edit::Bare)>>,
+    pub late: Option<Vec<(usize, bool, edit::Bare)>>,
     pub parts: HashMap<String, u32>,
     pub environments: Vec<Environment>,
     pub admissions: HashMap<String, std::sync::Arc<host::Admission>>,
@@ -96,11 +99,10 @@ impl Scan {
         self.incomplete.retain(|f, _| !own(&f.project));
         self.parts.retain(|_, p| *p as usize != part);
         self.affected.remove(&part);
+        self.fresh.remove(&part);
         self.cuts.remove(&part);
-        self.bare.retain(|(p, _)| *p != part);
-        self.late
-            .iter_mut()
-            .for_each(|l| l.retain(|(p, _)| *p != part));
+        self.bare.retain(|q| q.0 != part);
+        self.late.iter_mut().for_each(|l| l.retain(|q| q.0 != part));
         self.cache.remove(&part);
         self.aside.remove(&part);
         if self.part == part {

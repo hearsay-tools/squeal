@@ -2,7 +2,7 @@
 //! reaches. A runner reads the whole repository for that answer, in one call,
 //! and the next edit waited behind it. The walks of a listing that is done say
 //! it without a question.
-use super::edit_first::{edit, test};
+use super::edit_first::{edit, passed, test};
 use super::first_part::{Log, names, set, stopped};
 use super::*;
 use squeal_store::repos::TestFileRef;
@@ -76,26 +76,7 @@ fn open(name: &str, over: usize) -> Open {
 fn open_with(name: &str, over: usize, more: impl Fn(&Scratch)) -> Open {
     let (t, mut seed) = stopped(&format!("{name}{over}"), 0);
     more(&t);
-    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
-    until(|| {
-        pump(&mut e, 0);
-        e.status().ready
-    });
-    let keys = e.status().files;
-    let ledger = e.ledger();
-    let row = |id| {
-        let name = ledger.paths().require(id).unwrap().to_vec();
-        (name, ledger.record(id).unwrap().clone())
-    };
-    seed.rows = ledger.present().map(row).collect();
-    seed.rows.sort_by(|a, b| b.0.cmp(&a.0));
-    e.shutdown().unwrap();
-    seed.known.retain_mut(|(file, known)| {
-        let own = keys.iter().find(|f| f.file == *file);
-        known.key = own.map(|f| f.key.clone());
-        known.states[0].outcome = Outcome::Pass;
-        own.is_some()
-    });
+    passed(&t, &mut seed);
     let mut reg = reg(&t, over);
     let bundle = squeal_json::Value::from(reg.cli.to_str().unwrap());
     let prefix = squeal_json::Value::from(squeal_wire::MARKER);

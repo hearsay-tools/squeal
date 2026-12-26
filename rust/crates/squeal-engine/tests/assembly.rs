@@ -352,6 +352,8 @@ mod own_tests;
 mod policy;
 #[path = "assembly/project_node.rs"]
 mod project_node;
+#[path = "assembly/pulled_edits.rs"]
+mod pulled_edits;
 #[path = "assembly/quiet.rs"]
 mod quiet;
 #[path = "assembly/recovery.rs"]

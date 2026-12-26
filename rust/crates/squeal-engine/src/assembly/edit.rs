@@ -16,6 +16,20 @@ pub(super) struct Cut {
     named: HashSet<TestFileRef>,
     /// The settings say that these need a changed path.
     declared: HashSet<TestFileRef>,
+    /// The same for the edits since the start alone, if files changed before it
+    /// too. A test of theirs is not the edit's own for that (032-1000).
+    fresh: Option<Box<Cut>>,
+}
+
+/// A miss for `enqueue_edits`.
+pub(super) struct Miss {
+    pub file: TestFileRef,
+    pub work: Work,
+    /// Only a checkout or a pull reached it (`Moves`, `Earlier`).
+    pub late: bool,
+    /// It names files that changed before the start, beside those of an edit
+    /// since. Says whether these alone would be catch-up.
+    pub before: Option<bool>,
 }
 
 /// A question of its own to a runner: about the sources without a namesake
@@ -23,6 +37,25 @@ pub(super) struct Cut {
 pub(super) enum Bare {
     Local(Pending<Affected>),
     Routed(host::Reply<Affected>),
+}
+
+impl Cut {
+    fn of(&mut self, fresh: bool) -> &mut Self {
+        if !fresh {
+            return self;
+        }
+        self.fresh.as_mut().expect("asked about with it")
+    }
+
+    fn distance(&self, file: &TestFileRef) -> Priority {
+        if self.named.contains(file) {
+            Priority::Edited
+        } else if self.direct.contains(file) {
+            Priority::Direct
+        } else {
+            Priority::Transitive
+        }
+    }
 }
 
 impl Bare {
@@ -49,11 +82,7 @@ impl WorktreeEngine {
                 // What came before a first part is asked about too.
                 self.restore_first();
             }
-            let changed = self.changed.iter();
-            let names =
-                changed.filter_map(|&p| str::from_utf8(self.ledger.paths().resolve(p)?).ok());
-            let mut paths: Vec<_> = names.map(str::to_owned).collect();
-            paths.sort_unstable();
+            let paths = self.names(&self.changed);
             let mut calls = vec![];
             let asks = !paths.is_empty() && !self.scan.left_out && self.kit.is_none();
             // What this scan was told, and answered. The end of an earlier
@@ -62,15 +91,24 @@ impl WorktreeEngine {
             let told = scan::edited(&self.invalidations);
             let all = paths.iter().all(|p| told.contains(p));
             let same = all && told.iter().all(|p| paths.contains(p));
+            let fresh = self.fresh_edits().map(|fresh| self.names(&fresh));
             for part in (0..self.hosts.len()).filter(|_| asks) {
-                let answered = self.scan.affected.contains_key(&part);
-                if answered && same {
-                    continue;
-                }
                 match &self.hosts[part] {
                     Host::Js(_) => (),
                     Host::Routed(lane) if lane.native.is_none() => (),
                     _ => continue,
+                }
+                if let Some(fresh) = &fresh {
+                    if let Some(reply) = self.reach(part, fresh) {
+                        self.scan.fresh.insert(part, reply);
+                    } else {
+                        let call = self.ask_reach(part, fresh.clone());
+                        calls.push((part, true, call.map_err(|e| (part, e))?));
+                    }
+                }
+                let answered = self.scan.affected.contains_key(&part);
+                if answered && same {
+                    continue;
                 }
                 if let Some(reply) = self.reach(part, &paths) {
                     self.scan.affected.insert(part, reply);
@@ -80,14 +118,15 @@ impl WorktreeEngine {
                     continue;
                 }
                 let call = self.ask_reach(part, paths.clone());
-                calls.push((part, call.map_err(|e| (part, e))?));
+                calls.push((part, false, call.map_err(|e| (part, e))?));
             }
             self.scan.late = Some(calls);
         }
         let late = self.scan.late.as_mut().unwrap();
-        while let Some((part, call)) = late.last_mut() {
+        while let Some((part, fresh, call)) = late.last_mut() {
             match call.try_take() {
                 None => return Ok(false),
+                Some(Ok(Some(reply))) if *fresh => _ = self.scan.fresh.insert(*part, reply),
                 Some(Ok(Some(reply))) => _ = self.scan.affected.insert(*part, reply),
                 // Without an answer every file that they reach is an edit's work.
                 Some(Ok(None)) => (),
@@ -96,6 +135,21 @@ impl WorktreeEngine {
             late.pop();
         }
         Ok(true)
+    }
+
+    /// The edits since the start, if files changed before it too.
+    fn fresh_edits(&self) -> Option<HashSet<PathId>> {
+        let edits = self.changed.iter().filter(|p| !self.earlier.contains(p));
+        let edits: HashSet<_> = edits.copied().collect();
+        (!edits.is_empty() && edits.len() < self.changed.len()).then_some(edits)
+    }
+
+    fn names(&self, paths: &HashSet<PathId>) -> Vec<String> {
+        let paths = paths.iter();
+        let names = paths.filter_map(|&p| str::from_utf8(self.ledger.paths().resolve(p)?).ok());
+        let mut names: Vec<_> = names.map(str::to_owned).collect();
+        names.sort_unstable();
+        names
     }
 
     /// What the walks of this scan say. It has one of every file.
@@ -121,25 +175,38 @@ impl WorktreeEngine {
         if !self.ask_late()? {
             return Ok(false);
         }
+        let mut own = take(&mut self.scan.fresh);
         for (part, reply) in take(&mut self.scan.affected) {
-            let (cut, bare) = self.cut(part, reply);
+            let (mut cut, bare) = self.cut(part, reply, &self.changed);
+            let mut asks = vec![(false, bare)];
+            if let Some(own) = own.remove(&part)
+                && let Some(edits) = self.fresh_edits()
+            {
+                let (own, bare) = self.cut(part, own, &edits);
+                cut.fresh = Some(own.into());
+                asks.push((true, bare));
+            }
             self.scan.cuts.insert(part, cut);
-            if !bare.is_empty() {
+            for (fresh, bare) in asks {
+                if bare.is_empty() {
+                    continue;
+                }
                 if let Some(own) = self.reach(part, &bare) {
                     let cut = self.scan.cuts.get_mut(&part).unwrap();
-                    cut.keep.extend(own.direct);
+                    cut.of(fresh).keep.extend(own.direct);
                     continue;
                 }
                 let call = self.ask_reach(part, bare);
-                self.scan.bare.push((part, call.map_err(|e| (part, e))?));
+                let call = call.map_err(|e| (part, e))?;
+                self.scan.bare.push((part, fresh, call));
             }
         }
-        while let Some((part, call)) = self.scan.bare.last_mut() {
+        while let Some((part, fresh, call)) = self.scan.bare.last_mut() {
             let answer = match call.try_take() {
                 None => return Ok(false),
                 Some(answer) => answer.map_err(|e| (*part, e))?,
             };
-            let cut = self.scan.cuts.get_mut(part).unwrap();
+            let cut = self.scan.cuts.get_mut(part).unwrap().of(*fresh);
             // The aggregate direct set stands in for a missing bare-only answer.
             match answer {
                 Some(own) => cut.keep.extend(own.direct),
@@ -150,18 +217,19 @@ impl WorktreeEngine {
         Ok(true)
     }
 
-    fn cut(&self, part: usize, reply: Affected) -> (Cut, Vec<String>) {
+    fn cut(&self, part: usize, reply: Affected, changed: &HashSet<PathId>) -> (Cut, Vec<String>) {
         let mut cut = Cut {
             direct: reply.direct.into_iter().collect(),
             readers: reply.transitive.into_iter().collect(),
             keep: HashSet::new(),
             named: HashSet::new(),
             declared: HashSet::new(),
+            fresh: None,
         };
         let mut held = HashSet::new();
         let mut tests = HashSet::new();
         let mut reached = HashMap::<&str, Vec<&TestFileRef>>::new();
-        let folders = crate::keying::changes::folders(&self.ledger, &self.changed);
+        let folders = crate::keying::changes::folders(&self.ledger, changed);
         for c in &self.scan.closures {
             let f = &c.test_file;
             if self.scan.parts[&f.project] as usize != part {
@@ -179,7 +247,7 @@ impl WorktreeEngine {
             if let Some(key) = old {
                 lists =
                     key.top.is_some() || key.listings.iter().any(|(dir, _)| folders.contains(dir));
-                for path in key.inputs.iter().filter(|p| self.changed.contains(p)) {
+                for path in key.inputs.iter().filter(|p| changed.contains(p)) {
                     held.insert(*path);
                     if self.reads(key, f, *path) {
                         reads = true;
@@ -189,13 +257,13 @@ impl WorktreeEngine {
                 }
             } else {
                 // No key yet. What a run before this start read is known.
-                let read = self.keying.observed_of(&self.ledger, f, &self.changed);
+                let read = self.keying.observed_of(&self.ledger, f, changed);
                 reads |= !read.is_empty();
                 held.extend(read);
             }
             for path in &c.paths {
                 if let Some(id) = self.ledger.paths().lookup(path.as_bytes())
-                    && self.changed.contains(&id)
+                    && changed.contains(&id)
                 {
                     held.insert(id);
                     reads = true;
@@ -247,34 +315,38 @@ impl WorktreeEngine {
         !key.declared.contains(&path) || self.keying.observed_path(&self.ledger, file, path)
     }
 
-    // Cut only edit misses, never a promotion or group. The flag marks what
-    // only a checkout or a pull reached (`Moves`, `Earlier`).
-    pub(super) fn enqueue_edits(
-        &mut self,
-        next: &mut Inventory,
-        edits: Vec<(TestFileRef, Work, bool)>,
-    ) {
+    // Cut only edit misses, never a promotion or group.
+    pub(super) fn enqueue_edits(&mut self, next: &mut Inventory, edits: Vec<Miss>) {
         let cuts = take(&mut next.cuts);
         if edits.is_empty() {
             return;
         }
         let size = self.config.policy["tierSize"].as_i64().unwrap() as usize;
+        let since = self.fresh_edits();
         let mut others = vec![];
         let mut importers = vec![];
-        for (file, mut work, late) in edits {
-            let Some(cut) = cuts.get(&(work.part as usize)) else {
+        let mut behind = vec![];
+        for miss in edits {
+            let Miss {
+                file,
+                mut work,
+                late,
+                before,
+            } = miss;
+            let Some(whole) = cuts.get(&(work.part as usize)) else {
                 let origin = if late { Origin::CatchUp } else { Origin::Edit };
                 self.scheduler.enqueue(self.now, work, origin);
                 continue;
             };
-            let direct = cut.direct.contains(&file);
-            let distance = if cut.named.contains(&file) {
-                Priority::Edited
-            } else if direct {
-                Priority::Direct
-            } else {
-                Priority::Transitive
-            };
+            // What an edit since the start reaches has its place by that alone.
+            let own = whole.fresh.as_deref().zip(since.as_ref());
+            let own = own.filter(|_| !late && !work.older);
+            let (cut, changed) = own.unwrap_or((whole, &self.changed));
+            let path = self.ledger.paths().lookup(file.path.as_bytes()).unwrap();
+            let distance = cut.distance(&file);
+            if own.is_some() && work.priority == Priority::Edited && !changed.contains(&path) {
+                work.priority = distance;
+            }
             work.priority = work.priority.min(distance);
             if late {
                 self.scheduler.enqueue(self.now, work, Origin::CatchUp);
@@ -282,14 +354,16 @@ impl WorktreeEngine {
             }
             // Nobody edits now what changed before the start, so its rest waits
             // for no quiet moment (TS `baseline`).
-            let rest = if work.older {
-                Origin::CatchUp
+            let held = whole.keep.contains(&file) || self.changed.contains(&path);
+            let rest = if own.is_some() && before == Some(false) && held {
+                Rest::Older
+            } else if work.older || (own.is_some() && before.is_some()) {
+                Rest::Origin(Origin::CatchUp)
             } else {
-                Origin::EditCatchUp
+                Rest::Origin(Origin::EditCatchUp)
             };
-            let path = self.ledger.paths().lookup(file.path.as_bytes()).unwrap();
             let kept = cut.keep.contains(&file);
-            if self.changed.contains(&path) || (kept && cut.named.contains(&file)) {
+            if changed.contains(&path) || (kept && cut.named.contains(&file)) {
                 self.scheduler.enqueue(self.now, work, Origin::Edit);
                 continue;
             }
@@ -300,19 +374,48 @@ impl WorktreeEngine {
             // Whether it reads a changed path, or only settings name one for it.
             // Its last run can have found out that it reads the path.
             let mut reached = cut.declared.contains(&file).then_some(false);
-            if direct || cut.readers.contains(&file) {
+            if cut.direct.contains(&file) || cut.readers.contains(&file) {
                 reached = Some(true);
             } else if let Some(key) = next.index.as_ref().unwrap().get(&self.ledger, &file) {
-                for &path in key.inputs.iter().filter(|p| self.changed.contains(p)) {
+                for &path in key.inputs.iter().filter(|p| changed.contains(p)) {
                     reached = reached.max(Some(self.reads(key, &file, path)));
                 }
             }
             match reached {
                 Some(true) => others.push((distance, file, work, rest)),
-                Some(false) => self.scheduler.enqueue(self.now, work, rest),
+                Some(false) => behind.push((file, work, rest)),
                 // Its key moved beside the edit, or a setting brought the file
                 // back. Nobody waits for that (032-760), and it for no quiet.
                 None => self.scheduler.enqueue(self.now, work, Origin::Backlog),
+            }
+        }
+        others.sort_by(|(a, f, x, _), (b, g, y, _)| {
+            (x.part, a, x.duration_ms.unwrap_or(u64::MAX))
+                .cmp(&(y.part, b, y.duration_ms.unwrap_or(u64::MAX)))
+                .then_with(|| compare_utf16(&f.project, &g.project))
+                .then_with(|| compare_utf16(&f.path, &g.path))
+        });
+        // What changed before the start takes no place of an edit made now.
+        let mut remaining = vec![[size; 2]; self.config.hosts.len()];
+        for (_, file, work, rest) in others {
+            let budget = &mut remaining[work.part as usize][usize::from(work.older)];
+            if *budget > 0 {
+                *budget -= 1;
+                self.scheduler.enqueue(self.now, work, Origin::Edit);
+            } else {
+                behind.push((file, work, rest));
+            }
+        }
+        for (file, mut work, rest) in behind {
+            match rest {
+                Rest::Origin(origin) => self.scheduler.enqueue(self.now, work, origin),
+                // As without the edit, and after what the edit reaches.
+                Rest::Older => {
+                    let whole = &cuts[&(work.part as usize)];
+                    work.older = true;
+                    work.priority = work.priority.min(whole.distance(&file));
+                    importers.push((file, work));
+                }
             }
         }
         // None has the name of what changed, and there can be a thousand: the
@@ -323,31 +426,21 @@ impl WorktreeEngine {
                 .then_with(|| compare_utf16(&f.project, &g.project))
                 .then_with(|| compare_utf16(&f.path, &g.path))
         });
-        let mut first = vec![size; self.config.hosts.len()];
+        let mut first = vec![[size; 2]; self.config.hosts.len()];
         for (_, mut work) in importers {
-            let left = &mut first[work.part as usize];
+            let left = &mut first[work.part as usize][usize::from(work.older)];
             work.many = *left == 0;
             *left = left.saturating_sub(1);
             self.scheduler.enqueue(self.now, work, Origin::Edit);
         }
-        others.sort_by(|(a, f, x, _), (b, g, y, _)| {
-            (x.part, a, x.duration_ms.unwrap_or(u64::MAX))
-                .cmp(&(y.part, b, y.duration_ms.unwrap_or(u64::MAX)))
-                .then_with(|| compare_utf16(&f.project, &g.project))
-                .then_with(|| compare_utf16(&f.path, &g.path))
-        });
-        let mut remaining = vec![size; self.config.hosts.len()];
-        for (_, _, work, rest) in others {
-            let budget = &mut remaining[work.part as usize];
-            let origin = if *budget > 0 {
-                *budget -= 1;
-                Origin::Edit
-            } else {
-                rest
-            };
-            self.scheduler.enqueue(self.now, work, origin);
-        }
     }
+}
+
+/// Where a test goes that has no place among an edit's first ones.
+enum Rest {
+    Origin(Origin),
+    /// To the tests of what changed before the start: they are its own.
+    Older,
 }
 
 /// The name of a source without its extension, and whether it is Python.

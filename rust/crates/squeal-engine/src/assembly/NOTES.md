@@ -378,6 +378,14 @@ walks again, about `changed` alone. Without that a repository with one such
 module listed twice after each start, and the direct test of an edit made
 meanwhile waited with all its other readers for a quiet moment (032-1000).
 
+What changed before the start, for example by a pull, is in `changed` too.
+Those files can reach hundreds of tests directly. So `Cut::fresh` holds the
+answer about the edits since the start alone. A test that such an edit reaches
+gets its place among the edit's tests from that answer. If it gets none there,
+it runs as a test of the older changes would (`Rest`): none is left out, and
+all are behind the edit's own. The older tests have `tierSize` places of their
+own. A pull while the daemon runs is not told apart in this way.
+
 A test that lists a folder is a reader of each file that comes into the folder
 or leaves it, though no input names the file. So is a test whose last run found
 out that it reads the changed path. A file whose key moved beside the
