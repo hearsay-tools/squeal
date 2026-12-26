@@ -14,6 +14,7 @@ fn stop(pair: &Pair<'_>, entry: &str, sink: Sink) -> Call {
 fn edit(pair: &Pair<'_>, d: &Live, gate: &gate::Gate) {
     let root = &pair.roots[0];
     root.edit("broken", "required");
+    pair.asked(d, 0);
     gate.entered();
     let edited = root.until(&d.server, |v| {
         v["observation"]["revision"] == 1 && v["observation"]["ready"].as_bool() == Some(true)

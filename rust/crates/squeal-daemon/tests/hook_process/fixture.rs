@@ -16,7 +16,7 @@ use squeal_daemon::{
 };
 use squeal_hooks::Harness;
 use squeal_json::{Value, array, object, to_string};
-use squeal_store::layout::worktree_id_for;
+use squeal_store::{layout::worktree_id_for, repos::TestFileRef};
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
@@ -233,6 +233,26 @@ impl Pair<'_> {
         let root = &mut self.roots[i];
         assert_ne!(root.reg, reg);
         root.reg = reg.into();
+    }
+    /// Asks for the check of `edit`, which is the first one. The agent is in
+    /// its turn, so a check for the Stop does not start by itself (032-903).
+    pub fn asked(&self, d: &Live, i: usize) {
+        let r = &self.roots[i];
+        r.until(&d.server, |v| {
+            v["observation"]["revision"] == 1 && v["observation"]["ready"].as_bool() == Some(true)
+        });
+        let run = Request::Run {
+            root: r.path.clone(),
+            registration: r.reg.clone(),
+            files: vec![TestFileRef::new("app", "x.test.mjs")],
+            promote_ms: 5000,
+        };
+        crate::poll::until(deadline(), 10, || {
+            match socket::call(self.scratch, &d.owner, &run, deadline()).unwrap() {
+                Err(Refusal::Busy) => false,
+                reply => reply.is_ok() || panic!("{:?}", reply.err()),
+            }
+        });
     }
     pub fn produced(&self, d: &Live, i: usize, revision: i64, fail: i64) {
         let r = &self.roots[i];

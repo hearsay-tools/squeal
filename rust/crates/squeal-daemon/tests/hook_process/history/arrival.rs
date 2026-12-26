@@ -190,6 +190,7 @@ fn prepare(pair: &mut Pair<'_>, open: bool) -> Pin {
     // The existing 'crash' gate cannot finish. Shutdown leaves a stale pass
     // and open suite, not a current failure which would hold while private.
     pair.roots[0].edit("crash", "required");
+    pair.asked(&d, 0);
     pair.roots[0].until(&d.server, |v| {
         v["observation"]["revision"] == 1 && v["files"][0]["phase"] == "running"
     });

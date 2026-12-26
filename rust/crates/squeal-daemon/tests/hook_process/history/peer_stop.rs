@@ -313,6 +313,7 @@ suite: 1 test file listed; 0 pending. Scheduled when the agent pauses, and Stop 
             let prompt = input(pair, "UserPromptSubmit");
             check(pair, "user-prompt-submit", prompt.clone(), "");
             pair.roots[0].edit("broken", "required");
+            pair.asked(&d, 0);
             pair.produced(&d, 0, 1, 1);
             without_engine(pair, d, true, |pair| {
                 pair.roots[0].edit("good", "unobserved");

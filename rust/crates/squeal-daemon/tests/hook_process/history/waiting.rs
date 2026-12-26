@@ -245,6 +245,7 @@ fn required(private: bool, schedule: Schedule) {
         let d = empty_start(pair);
         let pin = register(pair);
         pair.roots[0].edit("broken", "required");
+        pair.asked(&d, 0);
         pair.produced(&d, 0, 1, 1);
         if private {
             without_engine(pair, d, false, |pair| {
