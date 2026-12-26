@@ -12,7 +12,7 @@ const { values: o } = parseArgs({
     out: { type: "string" },
     stable: { type: "string" },
     rust: { type: "string", multiple: true, default: [] },
-    rounds: { type: "string", default: "5" },
+    rounds: { type: "string", default: "2" },
     calls: { type: "string", default: "8" },
   },
 });
@@ -110,6 +110,18 @@ const daemon = (leg) => {
   }
   return pids;
 };
+async function profile(leg, name) {
+  const pid = daemon(leg).find(([, c]) => !c.includes("node"))?.[0];
+  const data = join(out, `perf-${leg.name}-${name}.data`);
+  const rec = timed("sudo", ["perf", "record", "-F", "4000", "--call-graph", "fp", "-o", data, "-p", String(pid), "--", "sleep", "16"]);
+  await sleep(2000);
+  for (let i = 0; i < 20; i++) {
+    say({ leg: leg.name, kind: `profiled-${name}`, at: Date.now(), ...(await hook(leg)) });
+    await sleep(100);
+  }
+  await rec;
+  await timed("sudo", ["sh", "-c", `perf script -i ${data} -F comm,tid,time,ip,sym | gzip > ${data}.script.gz`]);
+}
 const say = (x) => {
   rows.push(x);
   console.log(JSON.stringify(x));
@@ -132,50 +144,26 @@ for (const leg of legs) {
     if (i === 0) say({ leg: leg.name, kind: "warm-start", ms: s.ms });
   }
   for (let i = 0; i < 5; i++) say({ leg: leg.name, kind: "version", ms: (await cli(leg, ["--version"])).ms });
-  // The same call, traced: the hook alone, then the daemon side.
-  await cli(leg, ["stop"]);
-  await sleep(1500);
-  await cli(leg, ["start"]);
-  await settled(leg);
+  // The copy made every index entry stale, so git reads each file again. A user's clone is fresh.
+  if (leg.bin) await profile(leg, "stale");
+  await must("git", ["update-index", "-q", "--refresh"], { cwd: leg.root });
   await quiet();
-  const pids = daemon(leg);
-  say({ leg: leg.name, kind: "processes", pids });
-  for (let i = 0; i < 3; i++) {
-    const f = join(out, `hook-${leg.name}-${i}.strace`);
-    say({ leg: leg.name, kind: "traced", i, ...(await hook(leg, ["strace", "-f", "-ttt", "-T", "-y", "-s", "160", "-o", f])) });
-    await sleep(1000);
+  for (let n = 0; n < 15; n++) {
+    say({ leg: leg.name, kind: "fresh-index", n, ...(await hook(leg)) });
+    await sleep(600);
   }
-  if (leg.bin) {
-    const pid = pids.find(([, c]) => !c.includes("node"))?.[0];
-    if (pid) {
-      const f = join(out, `daemon-${leg.name}.strace`);
-      const tr = timed("sudo", ["timeout", "12", "strace", "-f", "-ttt", "-T", "-y", "-s", "160", "-o", f, "-p", String(pid)]);
-      await sleep(3000);
-      for (let i = 0; i < 2; i++) {
-        const at = Date.now() / 1000;
-        say({ leg: leg.name, kind: "daemon-traced", at, ...(await hook(leg)) });
-        await sleep(1500);
-      }
-      await tr;
-      const pf = join(out, `perf-${leg.name}.data`);
-      const pr = timed("sudo", ["perf", "record", "-F", "2000", "-g", "-o", pf, "-p", String(pid), "--", "sleep", "14"]);
-      await sleep(2000);
-      for (let i = 0; i < 12; i++) await hook(leg);
-      const p = await pr;
-      const rep = await timed("sudo", ["perf", "report", "-i", pf, "--no-children", "--stdio", "-g", "caller,0.5,callee", "--percent-limit", "1"]);
-      writeFileSync(join(out, `perf-${leg.name}.txt`), p.stderr + rep.stdout + rep.stderr);
-    }
-  }
+  if (leg.bin) await profile(leg, "fresh");
   await cli(leg, ["stop"]);
 }
 writeFileSync(join(out, "rows.json"), JSON.stringify(rows, null, 1));
 const q = (v, p) => v.sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(v.length * p))];
-const table = ["| leg | first call median | first max | later median | later max | n |", "|---|---|---|---|---|---|"];
+const fr = (leg) => rows.filter((r) => r.leg === leg.name && r.kind === "fresh-index").map((r) => r.ms);
+const table = ["| leg | first call median | first max | later median | later max | n | fresh index median |", "|---|---|---|---|---|---|---|"];
 for (const leg of legs) {
   const s = rows.filter((r) => r.leg === leg.name && r.kind === "start");
   const a = s.filter((r) => r.n === 0).map((r) => r.ms);
   const b = s.filter((r) => r.n > 0).map((r) => r.ms);
-  table.push(`| ${files} ${leg.name} | ${q(a, 0.5)?.toFixed(0)} | ${q(a, 1)?.toFixed(0)} | ${q(b, 0.5)?.toFixed(0)} | ${q(b, 1)?.toFixed(0)} | ${a.length}+${b.length} |`);
+  table.push(`| ${files} ${leg.name} | ${q(a, 0.5)?.toFixed(0)} | ${q(a, 1)?.toFixed(0)} | ${q(b, 0.5)?.toFixed(0)} | ${q(b, 1)?.toFixed(0)} | ${a.length}+${b.length} | ${q(fr(leg), 0.5)?.toFixed(0)} |`);
 }
 console.log(table.join("\n"));
 if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, `${table.join("\n")}\n`, { flag: "a" });
