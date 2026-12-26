@@ -20,6 +20,8 @@ use std::collections::BTreeMap;
 mod bed;
 #[path = "quiet/first.rs"]
 mod first;
+#[path = "quiet/named.rs"]
+mod named;
 #[path = "quiet/once.rs"]
 mod once;
 #[path = "../delivery/rig.rs"]
