@@ -297,3 +297,12 @@ fn a_later_revision_asks_for_another_read_and_never_prints_the_older_status() {
     assert_eq!(read(2, 2), None);
     assert_eq!(read(1, 2), None);
 }
+
+/// The verdict of a new failure is printed while its second look runs.
+#[test]
+fn a_second_look_beside_the_status_asks_for_another_read() {
+    let at = |failed: i64| object! {"revision"=>1, "heartbeat"=>100, "failed"=>failed};
+    let read = |after| confirmed_status(1, &at(1), |_| Some("text".into()), || Ok(at(after)));
+    assert_eq!(read(1).unwrap().as_deref(), Some("text"));
+    assert_eq!(read(0).unwrap(), None);
+}
