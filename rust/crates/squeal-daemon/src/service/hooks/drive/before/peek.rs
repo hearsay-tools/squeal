@@ -1,14 +1,15 @@
 use super::*;
 use crate::{
     context,
-    hook_read::{self, Compare},
+    delivery::Delta,
+    hook_read::{self, Compare, Guard},
 };
 use squeal_hooks::{
     PiRegistration,
     before::{self, Consumer, Decision, Immediate, Peek},
 };
-use squeal_policy::load_bounded_policy;
-use std::io;
+use squeal_policy::{LoadedPolicy, load_bounded_policy};
+use std::{io, time::Instant};
 
 pub(super) fn edit<'a>(
     ctx: &mut Live<'a>,
@@ -45,36 +46,30 @@ pub(super) fn edit<'a>(
     } else {
         lease
     };
-    // Choose once at admission. A failed live read never falls back to history.
-    let mut owner = ctx
-        .history
-        .is_none()
-        .then(|| ctx.bind_owner(unavailable))
-        .transpose()?;
-    let (mode, unanswered) = match &mut owner {
-        // An engine that lists a large worktree does not answer in time. Then
-        // tell what is recorded, as after a tool (032-630).
-        Some(owner) => match owner.answers(ctx.deadline, RECORDED, Compare::OnceIfSlow, true) {
-            Ok(true) => (hook_read::Mode::Fresh(owner), false),
-            Ok(false) => (hook_read::Mode::Unanswered(ctx.env), true),
-            Err(e) => return Err(unavailable(e)),
-        },
-        None => (hook_read::Mode::History(ctx.env), false),
+    // Read again while the results move, also when the engine has not published
+    // what moved. The second run of a new failure does both (032-904), and a
+    // refusal lets the edit through (032-954, 032-958). An engine that does not
+    // answer then leaves it to the recorded results, as in the first read.
+    let mut reads = 0;
+    let (delta, guard, unanswered) = loop {
+        reads += 1;
+        let began = Instant::now();
+        match read(ctx, step, &policy) {
+            Ok(read) => break read,
+            Err(mut miss) => {
+                miss.moved &= ctx.history.is_none();
+                // The edit waits. So a new read has to end before this hook
+                // gives up on an engine that does not answer.
+                let end = ctx.deadline;
+                let kept = RECORDED - reread::ROOM;
+                ctx.deadline = end.checked_sub(kept).unwrap_or(end);
+                let again = reread::again(ctx, miss, reads, began);
+                ctx.deadline = end;
+                again?;
+            }
+        }
     };
     let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
-    let news = hook_read::News {
-        event: context::Event::Peek,
-        edited: false,
-        at_revision: None,
-        handed: step.entry().handed.then_some(c.generation()),
-    };
-    let (delta, guard) = ctx.project(h, p, mode, hook_read::Plan::News(news), |read, _| {
-        if read.guard.external().policy() != &policy {
-            return Err(io::Error::other("edit policy changed"));
-        }
-        read.recheck()?;
-        Ok((read.delta.ok_or(io::ErrorKind::InvalidData)?, read.guard))
-    })?;
     if !delta.missing.is_empty() && !unanswered || delta.forget_rest {
         return Err(Refusal::Unavailable);
     }
@@ -113,6 +108,47 @@ pub(super) fn edit<'a>(
             (settled, _) => settled,
         }
     }
+}
+
+/// One read of the regressions, and whether the engine did not answer. It
+/// offers and marks nothing, so it can be made again.
+fn read(
+    ctx: &Live<'_>,
+    step: &Step<'_>,
+    policy: &LoadedPolicy,
+) -> std::result::Result<(Delta, Guard, bool), Miss> {
+    // Choose once at admission. A failed live read never falls back to history.
+    let mut owner = ctx
+        .history
+        .is_none()
+        .then(|| ctx.bind_owner(unavailable))
+        .transpose()?;
+    let (mode, unanswered) = match &mut owner {
+        // An engine that lists a large worktree does not answer in time. Then
+        // tell what is recorded, as after a tool (032-630).
+        Some(owner) => match owner.answers(ctx.deadline, RECORDED, Compare::OnceIfSlow, true) {
+            Ok(true) => (hook_read::Mode::Fresh(owner), false),
+            Ok(false) => (hook_read::Mode::Unanswered(ctx.env), true),
+            Err(e) => return Err(Miss::read(e)),
+        },
+        None => (hook_read::Mode::History(ctx.env), false),
+    };
+    let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
+    let news = hook_read::Plan::News(hook_read::News {
+        event: context::Event::Peek,
+        edited: false,
+        at_revision: None,
+        handed: step.entry().handed.then_some(c.generation()),
+    });
+    let (h, p) = (step.entry().harness, step.prepare());
+    let (delta, guard) = ctx.project_or(h, p, mode, news, Miss::read, |read, _| {
+        if read.guard.external().policy() != policy {
+            return Err(io::Error::other("edit policy changed"));
+        }
+        read.recheck()?;
+        Ok((read.delta.ok_or(io::ErrorKind::InvalidData)?, read.guard))
+    })?;
+    Ok((delta, guard, unanswered))
 }
 
 enum Asked<'a> {

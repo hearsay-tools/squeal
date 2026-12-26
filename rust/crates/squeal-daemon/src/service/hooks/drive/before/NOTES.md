@@ -3,7 +3,8 @@
 `drive::before::run(&mut Live, Step) -> Result<Reply>` handles the normalized
 `Event::Before` on the existing service route. No new types or wire fields.
 The service pins the worktree, registration, harness, consumer and receipt
-turn. No consumer means allow without opening one. No retries on refusal.
+turn. No consumer means allow without opening one. No retries on refusal, but
+for the read of an edit below.
 
 - Ordinary calls need no evidence. Resume clears idle and leaving, not Stop
   holds. Pi does not resume a shell call, even on denial. A shell miss or
@@ -29,6 +30,14 @@ turn. No consumer means allow without opening one. No retries on refusal.
   verdict, even when the latter has no text. Do not refresh at vote. The
   unrestricted next delta in the tests comes from the actual durable view,
   not a second event driver.
+  When the results move during a read, or the engine has not published what
+  moved, the hook reads again (`reread::again`). The second result of a new
+  failure (032-904) comes just when the next edit asks. Refused, that edit went
+  through, and only the hook after it told the failure (032-954, 032-958). If
+  the engine does not answer the new read, what is recorded is told as not
+  confirmed. A new read starts only when one like the last ends within the
+  0.6 s that this hook waits for a silent engine, so beside a slow engine it
+  gives up as soon as before.
 
 ## Without an engine (032-194)
 
