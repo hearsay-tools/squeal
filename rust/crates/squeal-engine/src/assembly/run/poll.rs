@@ -96,8 +96,13 @@ impl WorktreeEngine {
             if f.active() {
                 continue;
             }
-            if !f.clean() || f.bar_all || f.needs_proof() && f.observed_env.is_none() {
+            let kept = f.clean() || f.stopped();
+            if !kept || f.bar_all || f.needs_proof() && f.observed_env.is_none() {
                 self.cache.remove(&f.part);
+            } else if !f.clean()
+                && let Some(part) = self.cache.get_mut(&f.part)
+            {
+                part.forget(&f.files);
             }
             // Its processes are gone: another file can have its place (032-602).
             if f.clean() && self.scheduler.answered(f.tier.id) {
@@ -193,6 +198,16 @@ impl Flight {
         files
             .iter()
             .all(|v| TestFileRef::from_json(v).is_some_and(|file| selected.remove(&file)))
+    }
+
+    /// Cut, or at its time limit, and its runner told how it ended. That says
+    /// nothing against what the files beside it load (032-777).
+    fn stopped(&self) -> bool {
+        let (Completion::TimedOut(Some(r)) | Completion::Cancelled(Some(r))) = self.completion()
+        else {
+            return false;
+        };
+        r["end"] != "crashed" && r.get("startupFailure").is_none() && !self.returned()
     }
 
     pub(in crate::assembly) fn empty_crash(&self) -> bool {

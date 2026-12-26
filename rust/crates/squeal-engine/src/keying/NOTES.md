@@ -162,7 +162,8 @@ often than one listing takes never got a result.
 The walks also outlive the scan itself (032-550). A walk holds as long as the
 files it names do, and a full pass compares those before every scan. So a
 request to look again, a run that ended (`relist_run`: only its own files are
-walked again), a listing session started beside a run and a pause that closed
+walked again, also when it was cut or ran into its limit and its runner told
+so, 032-777), a listing session started beside a run and a pause that closed
 the hosts all go on from them. The files and the environment are still asked
 for, and another environment drops the walks. So do an edit that is not
 `incremental`, a lost host, other settings and, after a pause, other installed
