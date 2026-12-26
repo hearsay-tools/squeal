@@ -179,3 +179,5 @@ fn a_skip_in_an_empty_module_is_a_skip_not_a_pass() {
         assert!(container(5, &["a.py"], &wrong).failure.is_some());
     }
 }
+
+mod collection;

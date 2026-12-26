@@ -90,3 +90,40 @@ def test_b():
     assert!(!bed.current("test_b.py"));
     bed.shutdown(&[]);
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
+fn container_reports_the_collection_failure_once_and_keeps_the_finished_test() {
+    let (t, reg) = Bed::project(Container, r#"{"timeoutMs":null}"#, 5);
+    t.write("test_b.py", "raise ImportError('broken module')\n");
+    // Reproduce two workers collecting the same files in the embedded
+    // reporter. Only the controller and worker a report test_a's phases.
+    t.write(
+        "conftest.py",
+        r#"import os, squeal_pytest
+write = squeal_pytest._write
+main = os.getpid()
+a, b = main + 1, main + 2
+for pid in (a, b):
+    write({'type':'start','pid':pid})
+def mirror(event):
+    if event['type'] == 'collect':
+        assert event['pid'] == main
+        for pid in (a, b):
+            write(dict(event, pid=pid))
+        return
+    if event['type'] == 'session':
+        write(dict(event, pid=b))
+    if event['type'] in ('phase', 'session', 'collected'):
+        write(dict(event, pid=a))
+    write(event)
+squeal_pytest._write = mirror
+"#,
+    );
+    let mut bed = Bed::start(Container, (t, reg), Seed::default());
+    let run = bed.ended("test_b.py");
+    assert_eq!(run.committed.end, End::Completed, "{:?}", run.committed);
+    assert_eq!(said(&run, "test_a.py"), passed(Container, 1));
+    assert_eq!(said(&run, "test_b.py"), Some((Decision::Accepted, vec![Outcome::Fail], Container.name())));
+    bed.shutdown(&[]);
+}
