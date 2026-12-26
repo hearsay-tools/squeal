@@ -203,3 +203,42 @@ describe.each(INSTALLS)(
     });
   },
 );
+
+/*
+ * Review of row 032-957. Vite answers a second import of a name from its cache of
+ * the run, also when a file that takes the name over has come meanwhile. The test
+ * passes with the old file. Unless the new one is a read, that pass stays.
+ */
+describe.each(INSTALLS)("%s: a file takes a name over between two tests", SLOW, (install) => {
+  it.each([
+    ["box", "box/index.mjs", "box.ts"],
+    ["one", "one.ts", "one.mjs"],
+  ])("is a read of the second test, which still got the old one: %s", async (name, old, taken) => {
+    const load = `import(/* @vite-ignore */ [".", "lib", "${name}"].join("/"))`;
+    const test = (after = "") =>
+      `import { execFileSync } from "node:child_process"; import { expect, it } from "vitest"; it("loads the old one", async () => { expect((await ${load}).value).toBe(1); ${after} });`;
+    // Not the test's own write, as when somebody saves the file.
+    const save = `execFileSync("/bin/sh", ["-c", "echo 'export const value = 2;' > lib/${taken}"], { cwd: import.meta.dirname });`;
+    const files = {
+      "vitest.config.ts":
+        'import { BaseSequencer } from "vitest/node"; class Named extends BaseSequencer { async sort(files) { return [...files].sort((a, b) => (a.moduleId < b.moduleId ? -1 : 1)); } } export default { test: { fileParallelism: false, sequence: { sequencer: Named }, include: ["*.test.ts"] } };',
+      [`lib/${old}`]: "export const value = 1;",
+      "a.test.ts": test(save),
+      "b.test.ts": test(),
+    };
+    const fx = await openFixture("basic", files, (root) => {
+      const installed = realpathSync(join(import.meta.dirname, "../../../node_modules", install));
+      mkdirSync(join(root, "node_modules"), { recursive: true });
+      symlinkSync(installed, join(root, "node_modules/vitest"));
+      return createVitestAdapter({ root, observe: () => true });
+    });
+    const report = await fx.adapter.run([ref("a.test.ts"), ref("b.test.ts")], fx.runOptions());
+    expect(report.results.map((r) => [r.outcome, r.errors])).toEqual([
+      ["pass", []],
+      ["pass", []],
+    ]);
+    const second = report.observed?.find((o) => o.testFile.path === "b.test.ts");
+    expect(second?.paths).toContain(`lib/${taken}`);
+    expect(second?.absent ?? []).not.toContain(`lib/${taken}`);
+  });
+});
