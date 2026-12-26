@@ -45,7 +45,7 @@ pub(super) fn project(t: &Scratch, ignore: &str, tracked: &[&str], names: &[&str
     }
 }
 
-fn spec(t: &Scratch, name: &str, body: &str) {
+pub(super) fn spec(t: &Scratch, name: &str, body: &str) {
     t.write(
         name,
         &format!(
@@ -62,7 +62,7 @@ fn put(t: &Scratch, name: &str) {
     t.write(name, "old");
 }
 
-fn git(t: &Scratch, args: &[&str]) {
+pub(super) fn git(t: &Scratch, args: &[&str]) {
     let out = Command::new("/usr/bin/git")
         .current_dir(t.0.join("repo"))
         .env_clear()
