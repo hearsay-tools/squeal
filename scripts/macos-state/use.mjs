@@ -105,6 +105,15 @@ try {
   project(); const d = direct(one); say("runner alone:", Object.values(d).filter((x) => x === "pass").length, "pass");
   const install = `${base}/install-stable.sh`; sh("curl", ["-fsSL", "-o", install, "https://github.com/hearsay-tools/squeal/releases/download/squeal--v0.1.812/install.sh"], { cwd: base });
   act("install stable", () => sh("sh", [install], { cwd: home, ms: 300000 }));
+  if (process.env.QUICK) {
+    act("install beta", () => sh("sh", [`${checkout}/install.sh`, "--prerelease", "--version", version, "--yes"], { cwd: home, env: { SQUEAL_RELEASE_SOURCE: pkg }, ms: 300000 }));
+    const t = Date.now(); await fire("SessionStart", one, { source: "startup" }); const s = await settled(one); say("first pass with an empty store", s.ms === null ? null : Date.now() - t, "told", Object.keys(s.files).length);
+    git(one, "worktree", "add", "-q", two, "--detach"); await fire("SessionStart", two, { source: "startup" }, "s2"); const s2 = await settled(two); say("second worktree", s2.ms, "told", Object.keys(s2.files).length, s2.ms === null ? sq(two, "status").out.slice(0, 1500) : "");
+    await sleep(30000);
+    const cpu = () => procs().map((x) => [x.pid, sh("ps", ["-o", "time=", "-p", String(x.pid)], { cwd: "/" }).out.trim(), x.cmd.replaceAll(home, "~").slice(0, 90)]);
+    say("CPU time before", cpu()); await sleep(60000); say("CPU time after 60 s of rest", cpu());
+    throw Error("quick run ends here");
+  }
   await phase("stable", true);
   const beta = `${checkout}/install.sh`, local = { SQUEAL_RELEASE_SOURCE: pkg };
   if (kind === "node") {
