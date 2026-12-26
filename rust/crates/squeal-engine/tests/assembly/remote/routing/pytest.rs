@@ -92,12 +92,16 @@ fn routed_pytest_listing_retry_stays_on_the_machine() {
         &t.0.join("repo/forbidden"),
         ": > \"$HOME/local-python\";exit 1",
     );
-    let mut e = setup(
-        &t,
-        lane("box", "not-run"),
-        object! {"files"=>array!["a.test.mjs","test_sample.py"],"mixedPython"=>true},
-    );
-    e.wake_remote(true).unwrap();
+    let start = || {
+        let e = setup(
+            &t,
+            lane("box", "not-run"),
+            object! {"files"=>array!["a.test.mjs","test_sample.py"],"mixedPython"=>true},
+        );
+        e.wake_remote(true).unwrap();
+        e
+    };
+    let mut e = start();
     until(|| {
         pump(&mut e, 0);
         let files = e.status().files;
@@ -109,49 +113,54 @@ fn routed_pytest_listing_retry_stays_on_the_machine() {
     e.reconcile();
     let mut now = 1000;
     until(|| {
-        now += 50;
-        assert!(pump(&mut e, now).is_none());
-        assert!(!t.0.join("local-python").exists());
-        for failed in e.failed_runners() {
-            assert!(
-                failed.reason.contains("pytest listing denied"),
-                "{failed:?}"
-            );
+        pump(&mut e, now);
+        !e.failed_runners().is_empty()
+    });
+    t.write("a.test.mjs", "// edit while pytest is denied\n");
+    e.reconcile();
+    for restart in [false, true] {
+        if restart {
+            e.shutdown().unwrap();
+            e = start();
+            now = 0;
         }
-        fs::read_to_string(t.0.join("calls"))
-            .unwrap()
-            .matches("failed pytest listing")
-            .count()
-            >= 2
-            && e.listing_failure().is_some()
-    });
-    assert!(
-        e.listing_failure()
-            .unwrap()
-            .0
-            .contains("pytest listing denied")
-    );
-    assert!(
-        !e.status()
-            .files
-            .iter()
-            .find(|f| f.file.project == "py")
-            .unwrap()
-            .current
-    );
+        let attempts = || {
+            fs::read_to_string(t.0.join("calls"))
+                .unwrap()
+                .matches("failed pytest listing")
+                .count()
+        };
+        let before = attempts();
+        let mut published = false;
+        until(|| {
+            now += 25;
+            if let Some(b) = pump(&mut e, now) {
+                assert_eq!(b.files[0].file.project, "app");
+                assert_eq!(b.files[0].remote.as_deref(), Some("box"));
+                assert_eq!(b.files[0].decision, Decision::Accepted);
+                published = true;
+            }
+            assert!(!t.0.join("local-python").exists());
+            let files = e.status().files;
+            published && attempts() >= before + 2 && files.iter().any(|f| f.file.project == "app" && f.current)
+        });
+        assert!(e.withheld().covers("py"));
+        assert!(!e.status().files.iter().any(|f| f.file.project == "py" && f.current));
+        let failed = e.failed_runners();
+        assert_eq!(failed.len(), 1);
+        assert!(failed[0].reason.contains("pytest listing denied"), "{failed:?}");
+    }
+    // Only the lane's retry can notice this repair. No request or edit.
     fs::remove_file(denied).unwrap();
-    e.retry_failed();
-    let mut batch = None;
     until(|| {
-        now += 50;
-        batch = pump(&mut e, now);
-        batch.is_some()
+        now += 25;
+        let Some(b) = pump(&mut e, now) else { return false };
+        assert_eq!(b.files[0].decision, Decision::Accepted);
+        assert_eq!(b.files[0].file.project, "py");
+        assert_eq!(b.files[0].remote.as_deref(), Some("box"));
+        true
     });
-    let b = batch.unwrap();
-    assert!(e.listing_failure().is_none());
-    assert_eq!(b.files[0].decision, Decision::Accepted);
-    assert_eq!(b.files[0].file.project, "py");
-    assert_eq!(b.files[0].remote.as_deref(), Some("box"));
+    assert!(e.failed_runners().is_empty());
     assert!(!t.0.join("local-python").exists());
     e.shutdown().unwrap();
 }
