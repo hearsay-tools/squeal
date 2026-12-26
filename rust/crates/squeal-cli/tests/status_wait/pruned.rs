@@ -6,6 +6,8 @@ use super::*;
 use rusqlite::Connection;
 use std::{os::unix::fs::symlink, path::Path};
 
+mod python;
+
 pub(super) fn crates() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
@@ -99,6 +101,12 @@ fn put(root: &Path, name: &str, text: &str) {
     fs::write(root.join(name), text).unwrap();
 }
 
+const LIB: [&str; 3] = [
+    "lib.mjs",
+    "export const good=false;",
+    "export const good=true;",
+];
+
 /// The main worktree and another one, at one state.
 fn bed(runner: &str) -> (Repo, Repo) {
     let main = Repo::new();
@@ -117,7 +125,7 @@ fn bed(runner: &str) -> (Repo, Repo) {
         put(&main.root, "vitest.config.mjs", config);
         main.modules();
     }
-    put(&main.root, "lib.mjs", "export const good=true;");
+    put(&main.root, LIB[0], LIB[2]);
     let uses = format!(
         "import {{test}} from '{runner}';import {{good}} from './lib.mjs';
          test('uses',()=>{{if(!good)throw Error('red')}});"
@@ -133,32 +141,43 @@ fn bed(runner: &str) -> (Repo, Repo) {
     (main, peer)
 }
 
-/// `main` runs the same state, and the clean-up takes the runs of `peer`.
-fn cleaned(main: &Repo, peer: &Repo) {
-    let id = squeal_store::layout::worktree_id_for(&peer.root).unwrap();
-    let runs = format!("SELECT count(*) FROM runs WHERE worktree_id='{id}'");
-    assert!(main.count(&runs) > 0);
+fn runs(repo: &Repo) -> String {
+    let id = squeal_store::layout::worktree_id_for(&repo.root).unwrap();
+    format!("FROM runs WHERE worktree_id='{id}'")
+}
+
+/// `main` runs the same state, and the clean-up takes the runs that `of` had.
+fn cleaned(main: &Repo, of: &Repo) {
+    let ids = format!("SELECT group_concat(quote(id)) {}", runs(of));
+    let ids: String = main.store().query_row(&ids, [], |r| r.get(0)).unwrap();
     main.run(&["run", "--all", "--force", "--wait"], 0);
     let prune = crates().join("rust/crates/squeal-daemon/tests/registration/crossings/prune.mjs");
     let store = main.root.join(".git/squeal/store.sqlite");
     let args = [prune.to_str().unwrap(), store.to_str().unwrap(), "8"];
     let out = main.cmd("node").args(args).output().unwrap();
     assert!(out.status.success(), "{out:?}");
-    assert_eq!(main.count(&runs), 0);
+    let left = format!("SELECT count(*) FROM runs WHERE id IN ({ids})");
+    assert_eq!(main.count(&left), 0);
 }
 
-fn told_after_the_clean_up(runner: &str) {
-    let (main, peer) = bed(runner);
+/// `taken`: what the clean-up takes is a pass that the worktree took over.
+/// `lib`: a file that a test imports, its broken text and its good one.
+fn told_after_the_clean_up((main, peer): (Repo, Repo), lib: [&str; 3], taken: bool) {
     let mut child = main.start();
-    peer.run(&["run", "--all", "--force", "--wait"], 0);
+    let before = if taken { &main } else { &peer };
+    before.run(&["run", "--all", "--force", "--wait"], 0);
+    peer.run(&["run", "--all", "--wait"], 0);
+    let own = main.count(&format!("SELECT count(*) {}", runs(&peer)));
+    assert_eq!(own == 0, taken);
     peer.begin("old");
     peer.after_tools("old");
-    cleaned(&main, &peer);
+    cleaned(&main, before);
 
     peer.begin("new");
     peer.begin("at the end");
-    for (good, change) in [("false", "PASS -> FAIL"), ("true", "FAIL -> PASS")] {
-        put(&peer.root, "lib.mjs", &format!("export const good={good};"));
+    let [name, bad, good] = lib;
+    for (text, change) in [(bad, "PASS -> FAIL"), (good, "FAIL -> PASS")] {
+        put(&peer.root, name, text);
         peer.told_once("old", Repo::after_tools, change);
         peer.told_once("new", Repo::after_tools, change);
         peer.told_once("at the end", Repo::at_end, change);
@@ -169,13 +188,13 @@ fn told_after_the_clean_up(runner: &str) {
 
 #[test]
 fn hooks_tell_node_tests_after_the_clean_up_took_the_runs() {
-    told_after_the_clean_up("node:test");
+    told_after_the_clean_up(bed("node:test"), LIB, false);
 }
 
 #[test]
 #[ignore = "requires pnpm install"]
 fn hooks_tell_vitest_after_the_clean_up_took_the_runs() {
-    told_after_the_clean_up("vitest");
+    told_after_the_clean_up(bed("vitest"), LIB, false);
 }
 
 /// The state stays the same, so what the first clean-up owed is of this key.
