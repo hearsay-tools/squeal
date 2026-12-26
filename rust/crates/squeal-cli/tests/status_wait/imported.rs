@@ -4,10 +4,11 @@ use super::pruned::crates;
 use super::*;
 use std::path::Path;
 
-/// The second name comes from outside the repository, as does the failure.
+/// Two names come from outside the repository, as does the failure.
 const TEST: &str = "import {test} from 'node:test'; import fs from 'node:fs';
 const at=process.env.HOME+'/red'; const red=fs.existsSync(at);
-test('one',()=>{}); test(red?'red':'green',()=>{if(red)throw Error('red')});";
+test('one',()=>{}); if(!red)test('two',()=>{});
+test(red?'red':'green',()=>{if(red)throw Error('red')});";
 
 impl Repo {
     fn stable(&self, args: &[&str]) {
@@ -234,7 +235,7 @@ fn what_a_failed_run_left_of_an_import_is_no_result() {
         assert_eq!(out.status.code(), Some(1), "{out:?}");
         assert_eq!(r.count(run_rows), 3, "{case}");
         let left = "SELECT count(*) FROM results WHERE run_id GLOB 'import:*'";
-        assert_eq!(r.count(left), 1, "{case}");
+        assert_eq!(r.count(left), 2, "{case}");
         if case == "clean-up" {
             r.stable(&["stop"]);
             // Newer results elsewhere: no rule keeps those of the old state.

@@ -16,7 +16,9 @@
 //!
 //! An import has no run, so its set has no digest (032-719). It counts by the
 //! record of the import. An export leaves out each file with a failure, so a row
-//! that is gone can hide none.
+//! that is gone can hide none. A run at that key replaces the file's own row in
+//! any case, and the look-up starts there: what is left of the import beside a
+//! failed run is not asked for.
 use super::*;
 use rusqlite::{Error, OptionalExtension, Row, Statement};
 use squeal_engine::outcomes::Known;
@@ -148,9 +150,8 @@ impl<'a> Stored<'a> {
             return Ok(None);
         };
         if let Some(import) = imported::id(wt) {
-            let of_file = k.states.iter().any(|s| s.check == Check::File);
             let given = match &mut self.imports {
-                Some(imports) if of_file && k.run.run_id == wt => imports.gave(import, f, key)?,
+                Some(imports) if k.run.run_id == wt => imports.gave(import, f, key)?,
                 _ => false,
             };
             return Ok(given.then_some(k));
