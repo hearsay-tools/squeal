@@ -8,6 +8,7 @@ mod loss;
 mod options;
 mod owner;
 mod sleep;
+mod wake;
 use crate::{
     connect::{Error, Result},
     disk_recheck::ReplacementBudget,
@@ -63,7 +64,7 @@ struct Shared {
     last: AtomicI64,
     // None from sleep until a real request reaches the machine again.
     retries: Mutex<Option<usize>>,
-    wake_failed: AtomicBool,
+    wake: Mutex<Option<wake::Wake>>,
     exit: Arc<AtomicBool>,
     removing: AtomicBool,
     tokens: Mutex<Vec<JsString>>,
@@ -108,7 +109,7 @@ impl SharedMachine {
             slept: Mutex::default(),
             last: AtomicI64::new(now()),
             retries: Mutex::new(Some(0)),
-            wake_failed: AtomicBool::new(false),
+            wake: Mutex::default(),
             exit: Arc::default(),
             removing: AtomicBool::new(false),
             tokens: Mutex::default(),
@@ -147,7 +148,7 @@ impl SharedMachine {
         self.shared.current.lock().unwrap().clone()
     }
     pub(crate) fn wake_failed(&self) -> bool {
-        self.shared.wake_failed.load(Ordering::Acquire)
+        self.shared.wake.lock().unwrap().as_ref().is_some_and(|w| w.failed)
     }
     /// A lost lease also closes the lanes and clears `awake`. Only the
     /// provider's successful sleep preserves a listed machine's evidence.

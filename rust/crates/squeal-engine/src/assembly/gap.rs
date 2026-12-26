@@ -192,6 +192,9 @@ impl WorktreeEngine {
 
     /// Try the failed runners again now, not at their next backoff.
     pub fn retry_failed(&mut self) {
+        if let Some(remote) = self.remote() {
+            remote.request_wake_retry();
+        }
         // A request can arrive either during the backoff or in the scan
         // itself. In both cases the next lane call is ordinary activity.
         if let Some(retry) = self.scan.retry.take() {
@@ -332,7 +335,8 @@ impl WorktreeEngine {
         gap.asked = gap.asked && self.remote.handle.as_ref().is_some_and(|r| r.wake_failed());
         gap.reason = reason(why.as_deref().unwrap_or(error));
         gap.recovering = false;
-        gap.due = now.saturating_add(gap.delay);
+        let early = self.remote.handle.as_ref().and_then(|r| r.wake_retry_in());
+        gap.due = now.saturating_add(early.map_or(gap.delay, |ms| ms.min(gap.delay)));
     }
     /// Projects whose own Node cannot be verified fail before they start. When
     /// that leaves no runner, the discovery ends here, with every one on record.

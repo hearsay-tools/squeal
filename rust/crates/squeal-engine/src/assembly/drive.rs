@@ -94,7 +94,9 @@ impl WorktreeEngine {
         self.retry_from = self.now.saturating_add(1_000);
         // A start costs seconds of CPU. The third failure is no accident.
         let longer = self.failures.saturating_sub(2).min(5);
-        self.retry_at = self.now.saturating_add((1_000 << longer).min(30_000));
+        let delay = (1_000 << longer).min(30_000);
+        let early = self.remote().and_then(|r| r.wake_retry_in());
+        self.retry_at = self.now.saturating_add(early.map_or(delay, |ms| ms.min(delay)));
         self.retry_at
     }
     /// An edit can repair what failed, so it ends a long pause.

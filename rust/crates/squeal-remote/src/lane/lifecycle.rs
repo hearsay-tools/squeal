@@ -12,6 +12,7 @@ impl Lane {
             failed: vec![],
             since: (o.now)(),
             retry: 0,
+            waiting_for_wake: false,
             failures: 0,
             not_run: 0,
             outage: false,
@@ -88,6 +89,16 @@ impl Lane {
         self.wait_while(None, |s| s.connecting);
         self.report()
     }
+    fn retry_early(&self, s: &State, force: bool) -> bool {
+        if s.report.next_check_at.is_some() {
+            return false;
+        }
+        let Some(m) = &self.o.share else { return force };
+        if m.wake_failed() {
+            return m.take_wake_retry(force);
+        }
+        force || s.waiting_for_wake && m.awake()
+    }
     fn start(self: &Arc<Self>, force: bool, first: bool) {
         let mut s = self.state.lock().unwrap();
         let state = s.report.state;
@@ -99,7 +110,7 @@ impl Lane {
             || (force
                 && (!matches!(state, LaneState::Unreachable | LaneState::Refused)
                     || s.report.next_check_at.is_some()))
-            || (!force && (self.o.now)() < s.retry)
+            || ((self.o.now)() < s.retry && !self.retry_early(&s, force))
         {
             return;
         }
@@ -260,7 +271,12 @@ impl Lane {
         });
         s.report.reason = Some(e.to_string());
         s.report.next_check_at = recheck;
+        s.waiting_for_wake = recheck.is_none() && self.o.share.as_ref().is_some_and(|m| m.wake_failed());
         s.retry = recheck.unwrap_or_else(|| {
+            // A failed early wake must not push the ordinary deadline out.
+            if s.waiting_for_wake && now < s.retry {
+                return s.retry;
+            }
             let sec = [30, 60, 120, 300, 600][s.failures.min(4)];
             s.failures += 1;
             now.saturating_add(sec * 1000)

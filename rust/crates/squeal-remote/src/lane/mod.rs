@@ -316,6 +316,7 @@ struct State {
     failed: Vec<Value>,
     since: i64,
     retry: i64,
+    waiting_for_wake: bool,
     failures: usize,
     not_run: usize,
     outage: bool,
