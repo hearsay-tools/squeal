@@ -2,7 +2,7 @@ use super::super::{real, text};
 use super::{
     BatchFile,
     errors::{error, location},
-    events::{Failures, Owners},
+    events::{Failures, Owners, final_attempt},
     observed::{Graph, Observed},
     parse_events,
 };
@@ -84,7 +84,8 @@ impl Context<'_> {
             .split_once("::")
             .map_or(0, |(s, _)| s.encode_utf16().count() + 2);
         let full_name = id.slice(start, id.len_utf16());
-        let phase = |name: &str| phases.iter().copied().find(|e| e["when"] == name);
+        let attempt = final_attempt(phases)?;
+        let phase = |name: &str| attempt.iter().copied().find(|e| e["when"] == name);
         let setup = phase("setup");
         let call = phase("call");
         let teardown = phase("teardown")?;

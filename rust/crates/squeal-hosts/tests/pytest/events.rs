@@ -215,8 +215,14 @@ fn rerun_joins_only_the_final_attempt_but_keeps_all_inputs_and_time() {
         assert_eq!(file.results.len(), 1);
         assert_eq!(file.results[0].outcome, Outcome::Pass);
         assert!(file.results[0].errors.is_empty());
-        assert_eq!(file.duration_ms, retry.split_whitespace().count() as u64 + 3);
-        assert_eq!(file.observed.as_ref().unwrap().paths, ["b.py", "early.py", "late.py"]);
+        assert_eq!(
+            file.duration_ms,
+            retry.split_whitespace().count() as u64 + 3
+        );
+        assert_eq!(
+            file.observed.as_ref().unwrap().paths,
+            ["b.py", "early.py", "late.py"]
+        );
     }
 }
 
@@ -224,9 +230,13 @@ fn rerun_joins_only_the_final_attempt_but_keeps_all_inputs_and_time() {
 fn rerun_exhaustion_reports_the_last_failure_or_skip() {
     let retry = "setup:passed call:rerun teardown:passed";
     for (last, message) in [
+        ("setup:skipped teardown:passed", ""),
         ("setup:passed call:failed teardown:passed", "phase 7"),
         ("setup:failed teardown:passed", "[setup] phase 6"),
-        ("setup:passed call:passed teardown:failed", "[teardown] phase 8"),
+        (
+            "setup:passed call:passed teardown:failed",
+            "[teardown] phase 8",
+        ),
         ("setup:passed call:skipped teardown:passed", ""),
     ] {
         let report = retried(&format!("{retry} {retry} {last}"));
@@ -254,9 +264,17 @@ fn rerun_needs_a_fresh_complete_attempt_with_known_outcomes() {
         "call:passed teardown:passed",
         "setup:passed call:rerun teardown:passed",
         "setup:passed call:other teardown:passed",
+        "other:passed call:passed teardown:passed",
+        "setup:passed other:passed teardown:passed",
+        "setup:passed call:passed other:passed",
+        "setup:skipped call:passed teardown:passed",
+        "setup:passed call:passed teardown:passed setup:passed",
+        "setup:passed call:passed teardown:passed call:rerun teardown:passed",
         "setup:other call:rerun teardown:passed setup:passed call:passed teardown:passed",
     ] {
-        let report = retried(&format!("setup:passed call:rerun teardown:passed {partial}"));
+        let report = retried(&format!(
+            "setup:passed call:rerun teardown:passed {partial}"
+        ));
         assert!(!report.unmatched_failure, "{partial}");
         assert_eq!(report.completed.len(), 1, "{partial}");
         assert_eq!(report.completed[0].path, "a.py");

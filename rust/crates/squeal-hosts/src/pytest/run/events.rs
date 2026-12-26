@@ -12,6 +12,38 @@ pub fn parse_events(text: &str) -> impl Iterator<Item = Value> + '_ {
         .filter(|v| v["type"].as_str().is_some())
 }
 
+/// pytest-rerunfailures may finish logging the discarded attempt after
+/// `rerun`. Never borrow its teardown to complete the next attempt.
+pub(super) fn final_attempt<'a>(phases: &'a [&Value]) -> Option<&'a [&'a Value]> {
+    let Some(last) = phases.iter().rposition(|p| p["outcome"] == "rerun") else {
+        return Some(phases);
+    };
+    if phases.iter().any(|p| {
+        !matches!(
+            p["outcome"].as_str(),
+            Some("passed" | "skipped" | "failed" | "rerun")
+        )
+    }) {
+        return None;
+    }
+    let attempt = match &phases[last + 1..] {
+        [p, rest @ ..] if p["when"] == "teardown" => rest,
+        rest => rest,
+    };
+    let [setup, calls @ .., _] = attempt else {
+        return None;
+    };
+    // The join still requires a teardown, as for any other test.
+    if setup["when"] != "setup" {
+        return None;
+    }
+    match calls {
+        [call] if setup["outcome"] == "passed" && call["when"] == "call" => Some(attempt),
+        [] if setup["outcome"] != "passed" => Some(attempt),
+        _ => None,
+    }
+}
+
 /// Both sides of the join are pinned before pytest starts. Resolve logical
 /// names lexically: the filesystem may now say that A is a symlink to B.
 pub(super) struct Owners<'a> {
