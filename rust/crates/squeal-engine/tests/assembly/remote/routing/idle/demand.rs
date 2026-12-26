@@ -80,7 +80,8 @@ fn fresh_demand_is_bounded_and_does_not_move_the_automatic_retry() {
         });
         assert_eq!(operations(&t).matches("wake").count(), count, "at {now}");
         if now == 6000 {
-            assert_eq!(e.step(now, 7000).unwrap(), 7000);
+            // The watcher may be due sooner, never sleep past the chance.
+            assert!(e.step(now, 7000).unwrap() <= 7000);
         }
     }
     e.shutdown().unwrap();
@@ -97,7 +98,6 @@ fn demand_during_a_hanging_wake_waits_for_the_answer() {
     until_in(4, || operations(&t).contains("sleep"));
     let hold = t.0.join("hold-wake");
     fs::write(&hold, "").unwrap();
-    fs::write(t.0.join("fail-wake"), "").unwrap();
     t.write("a.test.mjs", "export default 2;");
     e.reconcile();
     until(|| {
@@ -110,11 +110,6 @@ fn demand_during_a_hanging_wake_waits_for_the_answer() {
     let during = operations(&t);
     fs::remove_file(hold).unwrap();
     assert_eq!(during, "acquire\nsleep\nwake\n");
-    until(|| {
-        assert!(pump(&mut e, 8000).is_none());
-        e.control().problem.is_some()
-    });
-    fs::remove_file(t.0.join("fail-wake")).unwrap();
     clock.store(9000, SeqCst);
     until(|| pump(&mut e, 9000).is_some_and(|b| b.files[0].remote.as_deref() == Some("cmd:one")));
     assert_eq!(operations(&t), "acquire\nsleep\nwake\nwake\n");

@@ -37,7 +37,10 @@ fn with_pool(
     script(
         &provider,
         r#"echo "$1" >> "$HOME/operations"
-if [ "$1" = wake ]; then while [ -f "$HOME/hold-wake" ]; do /bin/sleep 0.02; done; fi
+if [ "$1" = wake ] && [ -f "$HOME/hold-wake" ]; then
+  while [ -f "$HOME/hold-wake" ]; do /bin/sleep 0.02; done
+  exit 1
+fi
 if [ "$1" = wake ] && [ -f "$HOME/fail-wake" ]; then exit 1; fi
 if [ "$1" = wake ] && [ -f "$HOME/fail-once" ]; then /bin/mv "$HOME/fail-once" "$HOME/failed"; exit 1; fi
 if [ "$1" = acquire ]; then echo '{"v":1,"id":"one","destination":"box","sleepOnIdle":true}'; fi"#,
