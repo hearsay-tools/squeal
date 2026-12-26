@@ -13,7 +13,7 @@ fn log(sequence: &str) -> String {
         let (when, outcome) = match key {
             "s" | "S" => ("setup", "passed"),
             "r" => ("call", "rerun"),
-            "p" => ("call", "passed"),
+            "p" | "P" => ("call", "passed"),
             "f" | "F" => ("call", "failed"),
             "t" | "T" => ("teardown", "passed"),
             _ => panic!("{key}"),
@@ -59,6 +59,8 @@ fn no_result(input: &str) {
 #[test]
 fn never_piece_a_pass_together_from_disagreeing_or_cut_copies() {
     for sequence in [
+        "s s p p P t p p p t", // disagree on the last call
+        "s s p p P t p P p t", // calls out of order
         "s s p p t T", // same outcome, different report
         "s s p t t p", // same fields in a different order
         "s s r r t t S S f F T T",
@@ -87,4 +89,21 @@ fn copies_need_a_whole_session_and_one_unique_item() {
     no_result(&format!("{input}{{\"type\":\"collected\",\"items\":[]}}\n"));
     let failed = log("s s f f t t");
     no_result(failed.split_once('\n').unwrap().1);
+}
+
+#[test]
+fn identical_unittest_subtests_can_arrive_before_either_copy_of_the_outer_call() {
+    // Two zero-duration subtest reports (p) are identical, unlike the outer call (P).
+    for sequence in [
+        "s s p p P t p p P t",
+        "s s p p p P t p P t",
+        "s p p s p P p P t t",
+        "s p p P t s p p P t",
+    ] {
+        let report = batch(&log(sequence));
+        assert_eq!(report.completed.len(), 2, "{sequence}");
+        let b = &report.completed[1];
+        assert_eq!(b.results[0].outcome, Outcome::Pass);
+        assert_eq!(b.duration_ms, 5);
+    }
 }
