@@ -36,17 +36,24 @@ pub(super) fn read(
     value: Option<&Value>,
 ) -> Result<Option<Stamp>> {
     let row = slots::all(tx, &pin.key.meta(prefix))?;
-    let (at, raw) = match (value, row.get(&pin.key.slot())) {
-        (None, None) => return Ok(None),
-        (Some(mark), Some(Value::String(raw))) => (time(mark)?, raw),
-        _ => return Err(Error::InvalidQuery),
-    };
-    let (marker, time) = raw
-        .as_str()
-        .and_then(|s| s.split_once(':'))
+    let stamp = decode(&pin.generation.0, row.get(&pin.key.slot()))?;
+    if stamp.map(|s| s.at) != value.map(time).transpose()? {
+        return Err(Error::InvalidQuery);
+    }
+    Ok(stamp)
+}
+
+pub(super) fn decode(generation: &str, value: Option<&Value>) -> Result<Option<Stamp>> {
+    let Some(value) = value else { return Ok(None) };
+    let raw = value.as_str().ok_or(Error::InvalidQuery)?;
+    let (marker, time) = raw.split_once(':').ok_or(Error::InvalidQuery)?;
+    let at = time
+        .parse::<i64>()
+        .ok()
+        .filter(|n| (0..=squeal_json::MAX_SAFE_INTEGER).contains(n))
         .ok_or(Error::InvalidQuery)?;
     let nonce = marker
-        .strip_prefix(&pin.generation.0)
+        .strip_prefix(generation)
         .and_then(|s| s.strip_prefix('/'))
         .ok_or(Error::InvalidQuery)?;
     if time != at.to_string() || !crate::primitives::valid_token(nonce) {

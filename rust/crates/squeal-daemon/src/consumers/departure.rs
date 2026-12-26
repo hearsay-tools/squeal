@@ -75,6 +75,9 @@ fn retire_worktree(tx: &Transaction<'_>, keys: &[Key]) -> Result<()> {
             Err(Error::InvalidQuery) => return Ok(()), // Not a JSON object. Preserve this worktree.
             Err(e) => return Err(e),
         };
+        if prefix == super::GENERATION && !private.is_empty() {
+            super::handoff::discard_unpaired(tx, keys, &private)?;
+        }
         for (slot, _) in private.iter() {
             if let Some(slot) = slot.as_str() {
                 legacy.remove(slot);

@@ -2,7 +2,8 @@
 //! for its first handoff. Neither the turn epoch nor the public idle bytes do that.
 use super::{Key, Pin, Slot, slots, stamp};
 use rusqlite::{Error, Result, Transaction};
-use squeal_json::Value;
+use squeal_json::{Object, Value};
+use std::collections::HashSet;
 
 const PREFIX: &str = "dev.consumer-handoff:";
 
@@ -77,4 +78,64 @@ pub(super) fn write(
 
 pub(super) fn forget(tx: &Transaction<'_>, key: &Key) -> Result<()> {
     slots::write(tx, key, PREFIX, None)
+}
+
+/// Between native owners, stable can set or clear the shared handoff without
+/// updating our waiter stamp. Neither half alone authorizes a waiting Stop.
+/// Drop only the unmatched handoff at live startup, keeping the turn and view.
+pub(super) fn discard_unpaired(
+    tx: &Transaction<'_>,
+    keys: &[Key],
+    generations: &Object,
+) -> Result<()> {
+    let public = keys[0].meta(Slot::Turn.prefix());
+    let private = keys[0].meta(PREFIX);
+    let (mut turns, stamps) = match (slots::all(tx, &public), slots::all(tx, &private)) {
+        (Ok(turns), Ok(stamps)) => (turns, stamps),
+        (Err(Error::InvalidQuery), _) | (_, Err(Error::InvalidQuery)) => return Ok(()),
+        (Err(e), _) | (_, Err(e)) => return Err(e),
+    };
+    let mut removed = HashSet::new();
+    let mut changed = false;
+    for key in keys {
+        let slot = key.slot();
+        let Some(generation) = generations
+            .get(&slot)
+            .and_then(Value::as_str)
+            .filter(|s| crate::primitives::valid_generation(s))
+        else {
+            continue;
+        };
+        let turn = turns.get(&slot);
+        let Ok(at) = handoff(turn).and_then(|mark| mark.map(stamp::time).transpose()) else {
+            continue;
+        };
+        let Ok(stamp) = stamp::decode(generation, stamps.get(&slot)) else {
+            continue;
+        };
+        if stamp.map(|s| s.at) == at {
+            continue;
+        }
+        if at.is_some()
+            && let Some(fields) = turn.and_then(Value::as_object)
+        {
+            let kept: Object = fields
+                .iter()
+                .filter(|(k, _)| *k != "handoff")
+                .map(|(k, v)| (k, v.clone()))
+                .collect();
+            turns.insert(slot.as_str(), kept);
+            changed = true;
+        }
+        if stamp.is_some() {
+            removed.insert(slot);
+        }
+    }
+    if changed {
+        slots::put(tx, &public, turns.into())?;
+    }
+    if !removed.is_empty() {
+        slots::put(tx, &private, slots::without(&stamps, &removed).into())?;
+    }
+    Ok(())
 }
