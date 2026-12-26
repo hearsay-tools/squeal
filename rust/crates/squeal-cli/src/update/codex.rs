@@ -1,0 +1,151 @@
+//! Codex hashes its plugin folder and renews it at any marketplace commit
+//! (032-987). Leave it as shipped where its adapter hands over by itself: it
+//! loads `dist/runtime.mjs` of the selected runtime from Codex's data folder,
+//! which Codex neither hashes nor renews. Mirrors install.sh, byte for byte.
+use super::{
+    Result,
+    bundle::digest,
+    harness::children,
+    install::{
+        Node::{self, File, Missing},
+        Plan,
+        Target::{CodexRuntime, Restore},
+    },
+};
+use squeal_json::{Value, parse, to_string};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+pub(super) const EVENTS: [&str; 10] = [
+    "session-start",
+    "session-end",
+    "user-prompt-submit",
+    "pre-tool-use",
+    "post-tool-use",
+    "stop",
+    "stop-slow",
+    "interrupt",
+    "subagent-start",
+    "subagent-stop",
+];
+const RUNTIME: &str = "dist/runtime.mjs";
+pub(super) const APPROVE: &str = "Codex runs Squeal's hooks after you approve them once more: start codex and enter /hooks. Later updates keep them.";
+
+/// The data folder of the plugin folder `dir`; none for any other folder.
+fn data(dir: &Path) -> Option<PathBuf> {
+    let cache = dir.parent()?;
+    let plugins = cache.ancestors().nth(3)?;
+    (cache == plugins.join("cache/hearsay/squeal")).then(|| plugins.join("data/squeal-hearsay"))
+}
+
+fn runtime(binary: &Path) -> Result<Node> {
+    let exe = to_string(&Value::from(binary.to_str().ok_or("invalid binary path")?));
+    let code = format!(
+        r"// Written by Squeal's native installation, which puts the original back on rollback.
+import {{ spawnSync }} from 'node:child_process';
+export async function runRuntimeHook(name, stdin, env) {{
+  process.exitCode = spawnSync({exe}, ['hook', 'codex', name], {{
+    input: stdin,
+    env: {{ ...env, PLUGIN_ROOT: env.SQUEAL_ADAPTER_ROOT }},
+    stdio: ['pipe', 'inherit', 'inherit'],
+  }}).status ?? 1;
+}}
+"
+    );
+    Ok(File(code.into_bytes(), 0o644))
+}
+
+fn json(path: &Path) -> Option<Value> {
+    parse(&fs::read_to_string(path).ok()?).ok()
+}
+
+fn version(value: &Value) -> Option<(String, [u64; 3])> {
+    let text = value["version"].as_str()?;
+    let mut parts = text.split('.');
+    let mut next = || {
+        parts
+            .next()
+            .filter(|p| p.bytes().all(|b| b.is_ascii_digit()))?
+            .parse()
+            .ok()
+    };
+    let order = [next()?, next()?, next()?];
+    parts.next().is_none().then(|| (text.into(), order))
+}
+
+/// The adapter's own choice for a new session: the selected runtime, unless
+/// it is incomplete or older than the plugin's seed.
+fn selected(dir: &Path, data: &Path) -> Option<PathBuf> {
+    let (_, seed) = version(&json(&dir.join("seed/runtime.json"))?)?;
+    let (name, current) = version(&json(&data.join("runtime/current.json"))?)?;
+    let root = data.join("versions").join(&name);
+    let manifest = json(&root.join("runtime.json"))?;
+    let files = manifest["files"].as_object()?;
+    let regular = |file: &str| {
+        root.join(file)
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file())
+    };
+    (seed <= current
+        && manifest["version"].as_str() == Some(name.as_str())
+        && files.get(RUNTIME).is_some()
+        && files
+            .iter()
+            .all(|(file, _)| file.as_str().is_some_and(regular)))
+    .then_some(root)
+}
+
+/// Plans the plugin folder `dir`; false where its adapter does not hand over.
+pub(super) fn plan(plan: &mut Plan, dir: &Path, binary: &Path) -> Result<bool> {
+    let Some(data) = data(dir) else {
+        return Ok(false);
+    };
+    let Some(selected) = selected(dir, &data) else {
+        return Ok(false);
+    };
+    let native = runtime(binary)?;
+    // A session keeps the runtime it started with: every tree gets ours.
+    for root in children(&data.join("versions"))? {
+        let path = root.join(RUNTIME);
+        let shipped = json(&root.join("runtime.json"))
+            .and_then(|m| Some(m["files"][RUNTIME]["sha256"].as_str()?.to_owned()));
+        let known = match Node::read(&path)? {
+            Missing => continue,
+            node if node == native => true,
+            File(bytes, _) => shipped == Some(digest(&bytes)),
+            Node::Link(_) => false,
+        };
+        plan.insert(
+            path,
+            CodexRuntime {
+                native: native.clone(),
+                known,
+                selected: root == selected,
+            },
+        );
+    }
+    // The files that earlier betas wrote here go back to Codex's own.
+    let files = EVENTS.iter().map(|event| format!("dist/{event}.mjs"));
+    for file in files.chain(["bin/squeal".into(), "bin/squeal-launcher".into()]) {
+        plan.insert(dir.join(file), Restore);
+    }
+    Ok(true)
+}
+
+/// Whether the adapter in `file`'s plugin folder runs only the native
+/// program: every runtime a session can have started with is ours.
+pub(super) fn settled(file: &Path, binary: &Path) -> Result<bool> {
+    let Some(data) = file.ancestors().nth(2).and_then(data) else {
+        return Ok(false);
+    };
+    let native = runtime(binary)?;
+    for root in children(&data.join("versions"))? {
+        let node = Node::read(&root.join(RUNTIME))?;
+        if node != Missing && node != native {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}

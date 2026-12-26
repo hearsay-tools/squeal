@@ -2301,6 +2301,71 @@ function codexAdapter(source,event) {
   return body==='29fdee917e90164b2503c34bb18d455893902d3744ff8b598167628cf4a2a7ff' ||
     body==='066ca69e00b2ab1a9701fcac40794fedd61ee9531b48558cb90f240f413c05c1';
 }
+// Codex hashes its plugin folder and renews it at any marketplace commit
+// (032-987). Leave it as shipped where its adapter hands over by itself: it
+// loads dist/runtime.mjs of the selected runtime from Codex's data folder,
+// which Codex neither hashes nor renews. A session keeps the runtime it
+// started with, so every tree there gets the native one.
+// Mirrors update/codex.rs, byte for byte.
+const codexRuntime = regular(`// Written by Squeal's native installation, which puts the original back on rollback.
+import { spawnSync } from 'node:child_process';
+export async function runRuntimeHook(name, stdin, env) {
+  process.exitCode = spawnSync(${JSON.stringify(exe)}, ['hook', 'codex', name], {
+    input: stdin,
+    env: { ...env, PLUGIN_ROOT: env.SQUEAL_ADAPTER_ROOT },
+    stdio: ['pipe', 'inherit', 'inherit'],
+  }).status ?? 1;
+}
+`);
+const parsed = path => { try { return JSON.parse(text(path)); } catch {} };
+const plainVersion = v => typeof v==='string' && /^\d+\.\d+\.\d+$/.test(v);
+const newer = (a,b) => {
+  const [x,y] = [a,b].map(v=>v.split('.').map(Number));
+  const at = x.findIndex((n,i)=>n!==y[i]);
+  return at>=0 && x[at]>y[at];
+};
+// The adapter's own choice for a new session: the selected runtime, unless
+// it is incomplete or older than the plugin's seed.
+function codexSelected(dir,data) {
+  const seed = parsed(join(dir,'seed/runtime.json'))?.version;
+  const version = parsed(join(data,'runtime/current.json'))?.version;
+  if (!plainVersion(seed) || !plainVersion(version) || newer(seed,version)) return;
+  const root = join(data,'versions',version);
+  const manifest = parsed(join(root,'runtime.json'));
+  const whole = manifest?.version===version && manifest.files?.['dist/runtime.mjs'] &&
+    Object.keys(manifest.files).every(f=>stat(join(root,f))?.isFile());
+  return whole ? root : undefined;
+}
+function codexRuntimes(data,selected) {
+  let native = true;
+  for (const root of children(join(data,'versions'))) {
+    const path = join(root,'dist/runtime.mjs');
+    const before = snapshot(path);
+    if (!before) continue;
+    if (!same(before,codexRuntime)) native = false;
+    const shipped = parsed(join(root,'runtime.json'))?.files?.['dist/runtime.mjs']?.sha256;
+    const known = records.has(path) || same(before,codexRuntime) ||
+      before.file && hash(Buffer.from(before.file,'base64'))===shipped;
+    check(known || root!==selected,'refusing to overwrite '+path);
+    if (known) manage(path,codexRuntime,true,before);
+  }
+  return native;
+}
+// The files that earlier betas wrote into the plugin go back to Codex's own.
+let codexApproval = false;
+const approveCodex = "Codex runs Squeal's hooks after you approve them once more: start codex and enter /hooks. Later updates keep them.";
+function codexPlugin(dir,events,native) {
+  for (const [path,r] of records) {
+    if (!path.startsWith(dir+'/') || path===join(dir,'hooks/hooks.json')) continue;
+    const actual = snapshot(path);
+    check(same(actual,r.value),'modified since installation: '+path);
+    replace(path,actual,r.original);
+    records.delete(path);
+    codexApproval = true;
+  }
+  // An adapter that started after every runtime was native runs no TS code.
+  if (native) for (const event of events) settled.add(join(dir,'dist',event+'.mjs'));
+}
 function codexForwarder(dir,event) {
   const path = join(dir,'dist',event+'.mjs');
   const before = snapshot(path);
@@ -2397,8 +2462,11 @@ function hooks(name,version) {
       if (typeof installPath==='string' && resolve(installPath).startsWith(plugins+'/')) dirs.add(resolve(installPath));
     }
   }
+  const selected = claude ? new Map() : new Map(cache.map(dir=>[dir,codexSelected(dir,data)]).filter(([,root])=>root));
+  const native = selected.size>0 && codexRuntimes(data,[...selected.values()][0]);
   for (const dir of dirs) {
     stableTree(dir);
+    if (selected.has(dir)) { codexPlugin(dir,actions,native); continue; }
     pluginLaunchers(dir,claude ? launcherScript : codexLauncher);
     if (claude) claudeRunner(dir);
   }
@@ -2421,7 +2489,7 @@ function hooks(name,version) {
         'unrecognized Squeal plugin hooks: '+path);
     }
     if (claude) manage(path,regular(json({hooks:declarations})),true);
-    else for (const action of actions) codexForwarder(dir,action);
+    else if (!selected.has(dir)) for (const action of actions) codexForwarder(dir,action);
     replaced = true;
   }
   if (!replaced) config(join(root,claude?'settings.json':'hooks.json'),'hooks',add=>{
@@ -2530,6 +2598,7 @@ async function run() {
     await stop(processes);
     await commit(usable);
     console.log('Installed native Squeal '+version+'. Restart open harness sessions.');
+    if (codexApproval) console.log(approveCodex);
   } finally { fs.rmSync(tmp,{recursive:true,force:true}); }
 }
 run().catch(e=>{ console.error('squeal install: '+e.message); process.exitCode=1; });

@@ -3,7 +3,7 @@
 use super::{Change, Node, Node::*, Result};
 use squeal_json::{Value, object, parse, to_string};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
@@ -284,7 +284,13 @@ fn shell_value(node: &Node) -> Result<Value> {
     })
 }
 
-pub(super) fn sync(owned: &Node, changes: &[Change], rollback: bool) -> Result<Option<Node>> {
+/// `restored` paths hold their original again and are no longer ours.
+pub(super) fn sync(
+    owned: &Node,
+    changes: &[Change],
+    restored: &BTreeSet<PathBuf>,
+    rollback: bool,
+) -> Result<Option<Node>> {
     let input = text(owned)?;
     let mut output = String::new();
     for line in input.split_inclusive('\n') {
@@ -294,7 +300,7 @@ pub(super) fn sync(owned: &Node, changes: &[Change], rollback: bool) -> Result<O
         };
         let entry = parse(json)?;
         let path = path(&entry)?;
-        if entry.get("value").is_some() && removed(&path) {
+        if entry.get("value").is_some() && (removed(&path) || restored.contains(&path)) {
             continue;
         }
         let Some(change) = changes.iter().find(|c| c.path == path) else {
