@@ -50,7 +50,12 @@ impl Live {
     }
 
     /// What the host says of a run by now. A cancelled one has a while for it.
-    pub fn said(&mut self, asked: &mut Asked, target: &Target, job: &Job) -> Option<Result<Value, ClientError>> {
+    pub fn said(
+        &mut self,
+        asked: &mut Asked,
+        target: &Target,
+        job: &Job,
+    ) -> Option<Result<Value, ClientError>> {
         self.hear();
         if let Some(reply) = asked.call.try_take() {
             self.hear();

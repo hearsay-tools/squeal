@@ -22,6 +22,7 @@ pub use guard::{MANAGED_LABEL, guarded};
 pub use key::ContainerKey;
 pub use preflight::{ImageInfo, Ready, Refusal, State};
 pub use runner::{Admission, ContainerOptions, ContainerRunner};
+pub use wrapper::mark;
 
 use std::{
     fs::File,
