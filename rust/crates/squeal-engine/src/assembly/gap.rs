@@ -186,9 +186,15 @@ impl WorktreeEngine {
     /// Try the failed runners again now, not at their next backoff.
     pub fn retry_failed(&mut self) {
         let now = self.now;
-        for gap in self.gaps.values_mut().filter(|g| g.attempt.is_none()) {
-            gap.asked = true;
-            gap.due = gap.due.min(now);
+        for gap in self.gaps.values_mut() {
+            match &gap.attempt {
+                Some(Attempt::Routed(_, _, Some(retry))) => retry.activity(),
+                Some(_) => (),
+                None => {
+                    gap.asked = true;
+                    gap.due = gap.due.min(now);
+                }
+            }
         }
         self.retry_at = self.retry_at.min(self.retry_from);
     }

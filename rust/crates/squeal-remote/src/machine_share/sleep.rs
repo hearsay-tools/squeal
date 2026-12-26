@@ -52,6 +52,12 @@ impl Drop for ListingRetry {
     }
 }
 impl ListingRetry {
+    /// A real request joined this retry while it was connecting or listing.
+    pub fn activity(&self) {
+        if let Some(machine) = &self.0 {
+            machine.activity();
+        }
+    }
     pub(crate) fn begin(machine: Option<Arc<SharedMachine>>) -> Option<Arc<Self>> {
         // Never block the engine on a sleep hook. A local pool has no such barrier.
         if let Some(m) = &machine {
