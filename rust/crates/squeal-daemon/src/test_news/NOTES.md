@@ -109,6 +109,12 @@ receipt, side-store read or writes here. No consumer means no plan.
   epoch, so its guard compares like that of a new read. All of 47,000 checks
   is about 0.24 s of a hook, this comparison about 0.02 s. Only one projection
   is held: two agents that take turns in one daemon still build each time.
+- Four rows of `rows::prior` hold a slot for each consumer of the worktree:
+  the generation, the registration, the registered keys and the view mark. The
+  digest takes the slot of its own pin, the keys by value (032-895). With the
+  whole rows, any session that started or ended ended the read of all others,
+  and a Stop beside it let its session go. A row that does not decode counts
+  whole.
 - `images.rs` keeps the decoded rows of a worktree over later commits. See
   "Kept images".
 - No disk or engine check, side check, deadline, immediate action or held vote

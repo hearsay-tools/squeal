@@ -25,7 +25,7 @@ pub(super) fn prior(
     )?;
     let mut rows = q.query([w])?;
     while let Some(row) = rows.next()? {
-        b.row(row)?;
+        b.shared(row, |name, text| pin.own_part(name, text))?;
     }
     let mut q = tx.prepare(
         "SELECT check_id,outcome,fingerprint,told_at FROM consumer_views

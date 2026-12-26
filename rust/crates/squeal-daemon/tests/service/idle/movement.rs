@@ -33,9 +33,13 @@ fn armed(l: &Rc<Live>) -> (Session<'_>, WaitId) {
 fn move_main(l: &Rc<Live>) {
     let other = l.clone();
     Step::before_idle_check(move || {
-        // A different session changes the shared consumer-generation row
-        // in test_news's digest, not this consumer, turn or result.
-        other.session("other", Harness::ClaudeCode);
+        // A peer's result of the failing test is in test_news's digest, but
+        // it is not this consumer, its turn or the result it waits for.
+        let peer = "INSERT INTO results(check_id,key,outcome,duration_ms,worktree_id,revision,
+             dirty,run_id,recorded_at,last_used_at)
+             SELECT check_id,'peer','pass',1,'peer',1,0,'peer',1,1 FROM known_states
+             WHERE worktree_id='@wt' AND outcome='fail'";
+        super::withdrawn::write(&other, peer, false);
     });
 }
 

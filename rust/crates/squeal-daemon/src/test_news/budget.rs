@@ -96,6 +96,28 @@ impl Budget {
         Ok(())
     }
 
+    /// A meta row of all consumers: charged whole, before `own` decodes it.
+    /// Only the part of the reading consumer counts, if `own` finds one, else
+    /// the opening or end of any other session would end this read.
+    pub(super) fn shared(
+        &mut self,
+        row: &Row<'_>,
+        own: impl FnOnce(&str, &str) -> Option<Option<String>>,
+    ) -> Result<()> {
+        debug_assert!(self.recording.is_none());
+        let before = self.hash.clone();
+        self.row(row)?;
+        if let (Ok(name), Ok(text)) = (row.get_ref(0)?.as_str(), row.get_ref(1)?.as_str())
+            && let Some(part) = own(name, text)
+        {
+            self.hash = before;
+            if let Some(part) = part {
+                self.witness(name, &part);
+            }
+        }
+        Ok(())
+    }
+
     /// The walk of a failing file as last listed, maybe by a peer.
     pub(super) fn walk(&mut self, row: &Row<'_>) -> Result<()> {
         if self.marked {

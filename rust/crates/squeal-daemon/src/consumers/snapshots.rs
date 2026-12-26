@@ -1,11 +1,12 @@
 //! Key snapshots may change independently of a numbered revision. Preserve a
 //! parked consumer's original index by value while repacking shared snapshots.
 use super::{
-    Key, Pin,
+    Key, Pin, evidence,
     slots::{all, put, without},
+    view,
 };
 use rusqlite::{Error, Result, Transaction};
-use squeal_json::{JsString, Object, Value, object, parse, quote};
+use squeal_json::{JsString, Object, Value, object, parse, quote, to_string};
 use squeal_store::repos::{registered_meta_key, test_file_id};
 use std::collections::{BTreeMap, HashSet};
 
@@ -30,6 +31,26 @@ impl Pin {
             .and_then(|v| v.get(&self.key.slot()))
             .and_then(|i| snapshot(&row, i));
         Ok(keys.cloned().unwrap_or_else(|| object! {}))
+    }
+
+    /// What the shared row `name` holds of this consumer, for a digest. Every
+    /// other session's opening and end writes the row too. None: the row has
+    /// no slot per consumer, or cannot be read. Its whole text counts then.
+    pub(crate) fn own_part(&self, name: &str, text: &str) -> Option<Option<String>> {
+        let prefix = [KEYS, super::GENERATION, view::MARK, evidence::REGISTERED]
+            .into_iter()
+            .find(|p| name.strip_prefix(p) == Some(self.key.root()))?;
+        let row = parse(text).ok()?;
+        let row = row.as_object()?;
+        let slot = self.key.slot();
+        if prefix != KEYS {
+            return Some(row.get(&slot).map(to_string));
+        }
+        // By value: a repack may move the snapshot to another index.
+        let Some(idx) = row.get("slots").and_then(|v| v.get(&slot)) else {
+            return Some(None);
+        };
+        Some(Some(to_string(snapshot(row, idx)?)))
     }
 }
 
