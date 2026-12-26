@@ -344,6 +344,51 @@ module.exports = {
     },
   );
 
+  // Row 032-990: the end of a run ends every process with its mark, so also a
+  // transformer's service that the next batch in the same worker needs.
+  it("ends a worker whose batch left a process with the run's mark", SLOW, async () => {
+    const text = (left: string) => `const fs = require("fs");
+test("a", () => {
+  if (!fs.existsSync(${JSON.stringify(left)})) return;
+  const child = require("child_process").spawn("/bin/sleep", ["300"], { stdio: "ignore", detached: true });
+  child.unref();
+  fs.writeFileSync(${JSON.stringify(left)}, String(child.pid));
+});
+`;
+    const root = worktree(major);
+    const left = join(root, "..", `left-${made}`);
+    writeFileSync(join(root, A.path), text(left));
+    const adapter = await open(root);
+    const marked = (n: number) => ({ childEnv: { SQUEAL_DAEMON_CHILD: `t:jest#${n}` } });
+    const first = await run(adapter, [A], marked(1));
+    const second = await run(adapter, [A], marked(2));
+    expect(only(second)).toBe(only(first));
+
+    writeFileSync(left, "");
+    const leaving = await run(adapter, [A], marked(3));
+    const child = Number(readFileSync(left, "utf8"));
+    onTestFinished(() => void process.kill(child));
+    expect(outcomes(leaving.report)).toEqual({ "test/a.test.js > a": "pass" });
+    expect(only(leaving)).toBe(only(first));
+    expect(await gone(only(first))).toBe(true);
+    rmSync(left);
+    const next = await run(adapter, [A], marked(4));
+    expect(only(next)).not.toBe(only(first));
+    expect(outcomes(next.report)).toEqual({ "test/a.test.js > a": "pass" });
+  });
+
+  it("keeps a worker beside another one whose test still uses a process", SLOW, async () => {
+    const root = worktree(major);
+    const child = `require("child_process").execFileSync("/bin/sleep", ["1.5"]);`;
+    writeFileSync(join(root, A.path), `test("a", () => { ${child} });\n`);
+    const adapter = await open(root, { ...PROJECT, batchSize: 1 }, { concurrency: () => 2 });
+    const marked = (n: number) => ({ childEnv: { SQUEAL_DAEMON_CHILD: `t:jest#${n}` } });
+    const first = await run(adapter, [A, MOCK], marked(1));
+    expect(new Set(first.workers).size).toBe(2);
+    const second = await run(adapter, [A, MOCK], marked(2));
+    expect(new Set(second.workers)).toEqual(new Set(first.workers));
+  });
+
   it("replaces a worker above its memory limit after the batch", SLOW, async () => {
     const root = worktree(major);
     const adapter = await open(root, { ...PROJECT, warmMemoryLimitMb: 1 });

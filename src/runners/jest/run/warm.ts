@@ -18,6 +18,7 @@ import { OBSERVE_VARIABLE } from "../../observe/runtime.js";
 import type { ProcessExit } from "../../process/group.js";
 import { KILL_GRACE_MS } from "../../process/pool.js";
 import type { JestInstall } from "../resolve.js";
+import { leftSome, processes } from "./left.js";
 
 /** D7.4: an idle warm worker exits after this long. */
 export const DEFAULT_WARM_IDLE_MS = 60_000;
@@ -317,7 +318,8 @@ function tail(file: string): string {
  * Spec 028 D7: warm Jest workers (`warm-worker.cjs`) for one project. A
  * batch takes an idle worker of the same start (`WarmStart`), else starts
  * one, which reads the config and builds the haste map once. After a batch
- * a worker above the memory limit, or one a `recycle` retired, is shut
+ * a worker above the memory limit, one a `recycle` retired, or one whose
+ * batch left a process that the end of its run ends (`left.ts`), is shut
  * down; the others wait, idle, until the next batch, `idleMs`, or `close`.
  * A killed or crashed worker is never used again. An idle worker does not
  * keep this process alive.
@@ -411,12 +413,15 @@ export class JestWarmPool {
   async #runOn(worker: WarmWorker, batch: WarmBatch): Promise<Ended> {
     const failed = await worker.ready;
     const id = ++this.#batches;
+    const earlier = processes();
     const reply = failed === null ? await this.#batch(worker, batch, id) : null;
     if (reply?.type === "done") {
       worker.noteModules(reply.hostModules);
       if (worker.loads(worker.changedWhileBusy)) worker.retired = true;
       worker.changedWhileBusy.clear();
       const limit = this.#options.memoryLimitBytes?.() ?? defaultWarmMemoryLimitBytes();
+      const others = new Set(this.pids().filter((pid) => pid !== worker.pid));
+      if (leftSome(batch.env, earlier, others)) worker.retired = true;
       if (worker.retired || reply.rssBytes > limit) void this.#shutdown(worker);
       else this.#idle(worker);
       const runtimeHostModules = (reply.runtimeHostModules ?? []) as readonly AbsolutePath[];
