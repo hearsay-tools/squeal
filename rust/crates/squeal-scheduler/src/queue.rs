@@ -210,6 +210,7 @@ impl Scheduler {
         let seq = self.sequence();
         let open = self.runs(work.id);
         let asked = self.asked_only(&work);
+        let names = self.moved_names(&work);
         let old = self.files.get_mut(&work.id);
         if let Some(e) = old.as_deref()
             && e.work.revision > work.revision
@@ -229,8 +230,12 @@ impl Scheduler {
                 entry.keep(old, news);
             }
             // Without a run of the file somebody else moved the key: an edit.
-            if !same && open && !entry.work.forced && !entry.work.edited {
-                entry.carry(old, asked);
+            // Names that come and go in the worktree itself are none.
+            let names_only =
+                old.by_names && old.phase != Phase::Settled && entry.work.same_but_names(&old.work);
+            let ours = open || names_only;
+            if !same && ours && !entry.work.forced && !entry.work.edited {
+                entry.carry(old, asked, names.as_ref());
                 if entry.rest.is_some() {
                     entry.origin = origin.kept();
                     self.files.insert(entry.work.id, entry);
@@ -247,7 +252,7 @@ impl Scheduler {
                 }
                 if same {
                     entry.cap = old.cap;
-                    entry.refused = old.refused;
+                    entry.count_on(old);
                     entry.requested = old.requested;
                     entry.lost_starts = old.lost_starts;
                     entry.commit_asked = old.commit_asked;
@@ -299,6 +304,8 @@ impl Entry {
             phase,
             cap: usize::MAX,
             refused: 0,
+            by_names: false,
+            tried: vec![],
             rest: None,
             batch: None,
             cut: false,

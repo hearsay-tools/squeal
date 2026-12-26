@@ -119,6 +119,21 @@ cannot be told apart is run after that rest at the latest.
 - Not covered: a test that writes its own code with every run, and two tests
   that each write what the other reads. Each looks like an edit.
 
+## 032-910: names that come and go in the worktree itself
+
+A test that lists the worktree itself has the names there in its key. If other
+tests make and remove entries there, its key moves and moves back during each
+run. `note_names` tells the names, and `Work::bare` is the key without them. So a
+run refused for them alone can be told from one refused for an edit.
+
+- Three such runs in a row, then the file rests, without a time of its own
+  (`Resting::names`). A key that moved for the names alone does not start the row
+  again, also while no run of the file is open.
+- Names that none of its refused runs began with end the rest: once no other run
+  is open and the wait of 032-585 is over, one run. An edit, a request and a
+  commit do so as in 032-585. So a test beside others that make and remove the
+  same names gets no more runs, and an entry that stays gets one.
+
 ## 032-551: lanes and slots
 
 The rules are the stable's (001 "Order", `slots.ts`, `beside.ts`,
