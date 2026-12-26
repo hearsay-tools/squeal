@@ -32,12 +32,16 @@ fallback to history here. Registration text itself is always historical.
 - A start that has less than twice the time its own registration took tells
   that record, as history, and does not read a second time (032-604). A hook
   that ends inside that read tells nothing.
-- Known limit: the code store's write follows the registration, and its read is
-  one place on the disk for each source file. The first registration of a
-  worktree in a daemon therefore has these rows read beside it
-  (`lifecycle::beside`, 032-714). On a disk that gives 2,500 reads in a second
-  that is not enough; the start is then silent and the next hook tells the
-  record.
+- The registration reads every recorded check of the worktree and which source
+  files are counted, one page after the other. On a cold disk that alone was
+  longer than a hook. So eight threads read the same rows ahead of it, from the
+  first question of a hook on (`lifecycle::beside`, 032-714). They fill only the
+  memory of the operating system. Each daemon does it once for a worktree.
+- Which files are counted is asked of the index `counts_keys`, by name. The
+  planner prefers the primary key of `counts`, whose rows hold the counts.
+- Known limit: a hook that comes while a registration runs waits behind it. On a
+  disk so slow that even this takes over 1.8 s, the start is silent and a later
+  hook tells the record.
 
 ## A read whose evidence moved (032-521)
 

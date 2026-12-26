@@ -14,7 +14,6 @@ pub(crate) use stop::Guarded;
 use stop::Seed;
 pub use stop::{StopEvidence, StopSides};
 
-pub(crate) use code::read_code;
 pub use code::{Alongside, Code, Complexity, prepare_code, seed_code};
 pub(crate) use lint::seed_lint_with;
 pub use lint::{Lint, LintCheck, prepare_lint, seed_lint};

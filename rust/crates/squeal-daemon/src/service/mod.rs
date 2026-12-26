@@ -228,6 +228,11 @@ impl Service {
             Request::Native { settings, op, hook } => {
                 let settings = self.hook_inputs(settings, op.engine(), end)?;
                 if matches!(op, Operation::Preflight | Operation::EnginePreflight(_)) {
+                    // The registration that follows reads the same rows.
+                    if let Some(root) = settings.root.to_str() {
+                        let id = squeal_store::layout::worktree_id_of_real_path(root);
+                        self.lifecycle.read_beside(&id);
+                    }
                     // A start revokes its session in every worktree, which
                     // moves this read's mark too. Read again, but only once:
                     // different settings stay a Conflict.
