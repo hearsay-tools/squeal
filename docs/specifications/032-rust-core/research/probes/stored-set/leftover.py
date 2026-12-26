@@ -13,7 +13,7 @@ for i in range(rounds):
     for w in W: b.cli(w,'start')
     for w in W: b.settle(w)
     out['from_import']+=sum(str(b.files(w)[x].get('run')).startswith('import:') for w in W for x in F)
-    open(f'{b.r}/home/red','w').close(); b.cli(a,'run','--all','--force','--wait','60000'); b.settle(a)
+    open(os.path.join(b.r,'home','red'),'w').close(); b.cli(a,'run','--all','--force','--wait','60000'); b.settle(a)
     def look(l,ws=W):
         for w in ws:
             z=b.settle(w,25); out['looks']+=1; out['unsettled']+=bool(z.get('NOTSETTLED')); bad=[x for x in b.compare(w)[0] if x[2]=='pass' or x[3]=='fail']
