@@ -134,3 +134,55 @@ if(v!==0||w!==2)throw Error(v+' '+w);",
     assert_ne!(batch.files[0].decision, Decision::Accepted);
     e.shutdown().unwrap();
 }
+
+/// Vite answers the second test from what it keeps for the run, though a file
+/// that takes the import over has come since the first one asked.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_file_that_takes_an_import_over_during_the_run_leaves_no_pass() {
+    for (import, name) in [
+        ("./lib/box", "lib/box.ts"),
+        ("./lib/box", "lib/box/package.json"),
+        ("./lib/x", "lib/x.mjs"),
+        ("./lib/x", "lib/x"),
+    ] {
+        for look in ["load", "(await import('./lib/look.mjs')).load"] {
+            println!("{name} {look}");
+            let t = Scratch::new("missed-imports-taken");
+            let text = match name {
+                "lib/box/package.json" => r#"{"main":"other.mjs"}"#,
+                _ => "export default 2;",
+            };
+            put(&t, "lib/x.ts", "export default 1;");
+            put(&t, "lib/box/other.mjs", "export default 2;");
+            put(
+                &t,
+                "lib/look.mjs",
+                "export const load=p=>import(/* @vite-ignore */ p.replace('./lib','.')).then(m=>m.default,()=>0);",
+            );
+            put(&t, "../text", text);
+            // A program puts it there, once, after the first test has asked.
+            let first = format!(
+                "const v=await {look}('{import}');if(!fs.existsSync('../there')){{\
+if(v!==1)throw Error('v '+v);execFileSync('/bin/sh',['-c','while read -r l||[ -n \"$l\" ];do echo \"$l\";done <../text >{name};: >../there'])}}"
+            );
+            let second = format!(
+                "{LOAD}for(let i=0;i<1000&&!fs.existsSync('../there');i++)await new Promise(r=>setTimeout(r,10));\
+if(await {look}('{import}')!==1)throw Error('found');"
+            );
+            super::scratch::spec(&t, "b.test.mjs", &second);
+            let mut e = start(&t, &first);
+            let states = loop {
+                let batch = result(&mut e, 0);
+                let mut files = batch.files.into_iter();
+                let b = files.find(|f| f.file.path == "b.test.mjs");
+                if let Some(b) = b.filter(|b| b.decision == Decision::Accepted) {
+                    break b.states;
+                }
+            };
+            assert!(t.0.join("repo").join(name).exists());
+            assert_eq!(states[0].outcome, Outcome::Fail, "{name} {look}");
+            e.shutdown().unwrap();
+        }
+    }
+}
