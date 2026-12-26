@@ -332,13 +332,7 @@ export async function createPytestAdapter(
       if (built === null) return unavailable(`${label}: ${failure ?? "not started"}`);
       if (environment.state !== "ready") return unavailable(environment.note);
       const outcome = await runProject(
-        {
-          root,
-          project,
-          environment,
-          names: settings.names,
-          options,
-        },
+        { root, project, environment, names: settings.names, options },
         testFiles,
         runOptions,
       );

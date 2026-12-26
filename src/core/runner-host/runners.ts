@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SITECUSTOMIZE, SQUEAL_PYTEST } from "../../runners/pytest/embedded.js";
@@ -103,18 +103,20 @@ const BUILD: Record<RunnerKind, AdapterBuilder> = {
       });
       if (runtimeDir === undefined) return adapter;
       const close = adapter.close.bind(adapter);
-      return {
-        ...adapter,
-        close: async () => {
+      Object.defineProperty(adapter, "close", {
+        configurable: true,
+        value: async () => {
           try {
             await close();
           } finally {
-            rmSync(runtimeDir, { recursive: true, force: true });
+            removePytestRuntime(runtimeDir);
           }
         },
-      };
+        writable: true,
+      });
+      return adapter;
     } catch (error) {
-      if (runtimeDir !== undefined) rmSync(runtimeDir, { recursive: true, force: true });
+      if (runtimeDir !== undefined) removePytestRuntime(runtimeDir);
       throw error;
     }
   },
@@ -188,23 +190,44 @@ function perRun(start: HostStart, hooks: AdapterHooks): { concurrency?: () => nu
  * writes into the bundle or changes its validity inputs. Stale directories from a
  * killed host are removed by the next host using the same temp root.
  */
+const PYTEST_RUNTIME_PREFIX = "squeal-pytest-runtime-";
+
+export function reapStalePytestRuntime(parent: string): void {
+  const uid = process.getuid?.();
+  try {
+    for (const name of readdirSync(parent)) {
+      const match = new RegExp(`^${PYTEST_RUNTIME_PREFIX}(\\d+)-`).exec(name);
+      if (match === null) continue;
+      try {
+        const path = join(parent, name);
+        const info = lstatSync(path);
+        if (!info.isDirectory() || (uid !== undefined && info.uid !== uid)) continue;
+        if (!processAlive(Number(match[1]))) rmSync(path, { recursive: true, force: true });
+      } catch {
+        // A stale folder may belong to another user or be disappearing; keep starting.
+      }
+    }
+  } catch {
+    // The temp root may be concurrently removed; creation below remains authoritative.
+  }
+}
+
 function materializePytestRuntime(tempDir: AbsolutePath | undefined): AbsolutePath | undefined {
   if (SQUEAL_PYTEST === undefined || SITECUSTOMIZE === undefined) return undefined;
-  const parent = join(tempDir ?? tmpdir(), "squeal-pytest-runtime");
-  mkdirSync(parent, { recursive: true });
-  for (const name of readdirSync(parent)) {
-    const match = /^squeal-pytest-runtime-(\d+)-/.exec(name);
-    if (match !== null && !processAlive(Number(match[1])))
-      rmSync(join(parent, name), { recursive: true, force: true });
-  }
-  const dir = join(
-    parent,
-    `squeal-pytest-runtime-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-  ) as AbsolutePath;
-  mkdirSync(dir);
+  const parent = tempDir ?? tmpdir();
+  reapStalePytestRuntime(parent);
+  const dir = mkdtempSync(join(parent, `${PYTEST_RUNTIME_PREFIX}${process.pid}-`)) as AbsolutePath;
   writeFileSync(join(dir, "squeal_pytest.py"), SQUEAL_PYTEST);
   writeFileSync(join(dir, "sitecustomize.py"), SITECUSTOMIZE);
   return dir;
+}
+
+function removePytestRuntime(path: AbsolutePath): void {
+  try {
+    rmSync(path, { recursive: true, force: true });
+  } catch {
+    // Cleanup is best effort; a close or start failure remains the useful error.
+  }
 }
 
 function processAlive(pid: number): boolean {
