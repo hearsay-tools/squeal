@@ -45,6 +45,9 @@ import sys
 
 import pytest
 
+# A subtest can report while os.getpid is patched. Keep the function, not
+# its result: a forked process must still report its own pid.
+_getpid = os.getpid
 _ROOT = os.path.join(os.path.realpath(os.environ.get("SQUEAL_PYTEST_ROOT", os.getcwd())), "")
 _PREFIXES = tuple(
     {os.path.join(os.path.realpath(p), "") for p in (sys.prefix, sys.base_prefix, sys.exec_prefix)}
@@ -65,7 +68,7 @@ def _write(record):
 _write(
     {
         "type": "start",
-        "pid": os.getpid(),
+        "pid": _getpid(),
         "python": sys.version.split()[0],
         "pytest": pytest.__version__,
     }
@@ -357,7 +360,7 @@ def pytest_runtest_logreport(report):
     _write(
         {
             "type": "phase",
-            "pid": os.getpid(),
+            "pid": _getpid(),
             "nodeid": report.nodeid,
             "when": report.when,
             "outcome": report.outcome,
@@ -384,7 +387,7 @@ def pytest_warning_recorded(warning_message, when, nodeid, location):
 
 @pytest.hookimpl(trylast=True)
 def pytest_sessionfinish(session, exitstatus):
-    _write({"type": "session", "pid": os.getpid(), "exitstatus": int(exitstatus)})
+    _write({"type": "session", "pid": _getpid(), "exitstatus": int(exitstatus)})
 
 
 @pytest.hookimpl(trylast=True)
