@@ -152,7 +152,7 @@ impl Fixture {
         self.write(path, path);
         self.closures.push(Closure {
             test_file: file(path),
-            paths: paths.iter().map(|s| s.to_string()).collect(),
+            paths: paths.iter().map(|&s| s.into()).collect(),
             imports: None,
             globs: None,
             packages: None,

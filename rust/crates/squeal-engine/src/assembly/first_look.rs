@@ -87,8 +87,8 @@ impl WorktreeEngine {
     fn unread(&self, files: &HashSet<&str>) -> bool {
         !files.is_empty()
             && self.scan.closures.iter().any(|c| {
-                let read = |p: &str| c.imports.iter().flatten().any(|i| i.path == p);
-                let named = c.paths.iter().map(String::as_str);
+                let read = |p: &str| c.imports.iter().flatten().any(|i| &*i.path == p);
+                let named = c.paths.iter().map(|p| &**p);
                 named.filter(|p| files.contains(p)).any(|p| !read(p))
             })
     }

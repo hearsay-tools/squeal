@@ -21,7 +21,7 @@ use squeal_hosts::process::pool::ProcessPoolOptions;
 use squeal_keys::environment::RunnerEnvironment;
 use squeal_wire::{
     ClientError, HostRunner,
-    runner::{CancelDelivery, Closure, Environment, Pending},
+    runner::{CancelDelivery, Closure, Environment, Pending, Shared},
 };
 use std::sync::{
     Arc,
@@ -164,7 +164,7 @@ impl Discovery {
             .into_iter()
             .map(|path| Closure {
                 test_file: TestFileRef::new(&runner.project, &path),
-                paths: vec![path],
+                paths: vec![path.into()],
                 packages: None,
                 imports: None,
                 globs: None,

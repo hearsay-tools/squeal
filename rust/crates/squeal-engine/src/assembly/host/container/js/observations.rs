@@ -3,7 +3,7 @@
 use super::*;
 use python::string;
 use squeal_keys::packages::{PackageImport, RunnerPackages};
-use squeal_wire::runner::{FileImports, ModuleGlobs};
+use squeal_wire::runner::{ModuleGlobs, Shared};
 
 fn list<T>(v: &Value, f: impl Fn(&Value) -> io::Result<T>) -> io::Result<Vec<T>> {
     v.as_array()
@@ -45,16 +45,6 @@ fn packages(v: &Value) -> io::Result<RunnerPackages> {
             .unwrap_or_default(),
     })
 }
-fn imports(v: &Value) -> io::Result<Vec<FileImports>> {
-    list(v, |i| {
-        Ok(FileImports {
-            path: string(&i["path"])?,
-            sha1: string(&i["sha1"])?,
-            static_paths: strings(&i["static"])?,
-            dynamic: strings(&i["dynamic"])?,
-        })
-    })
-}
 fn globs(v: &Value) -> io::Result<Vec<ModuleGlobs>> {
     list(v, |i| {
         Ok(ModuleGlobs {
@@ -84,6 +74,8 @@ pub(super) fn decode(
     {
         return Err(invalid());
     }
+    let shared = Shared::default();
+    let imports = |v: &Value| shared.imports(v).map_err(io::Error::other);
     let environment = Environment {
         runner: RunnerEnvironment {
             project: string(&env["project"])?,
@@ -110,7 +102,7 @@ pub(super) fn decode(
         }
         closures.push(Closure {
             test_file,
-            paths: strings(&c["paths"])?,
+            paths: shared.names(strings(&c["paths"])?.iter().map(String::as_str)),
             packages: c.get("packages").map(packages).transpose()?,
             imports: c.get("imports").map(imports).transpose()?,
             globs: c.get("globs").map(globs).transpose()?,

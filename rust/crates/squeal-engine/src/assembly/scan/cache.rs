@@ -4,6 +4,7 @@ use super::*;
 use crate::keying::Identity;
 use squeal_keys::packages::{PackageImport, RunnerPackages};
 use squeal_wire::runner::{Affected, Change, FileImports};
+use std::sync::Arc;
 
 pub(in crate::assembly) type Cache = HashMap<usize, Part>;
 
@@ -302,7 +303,7 @@ impl Part {
         self.closures.retain(|file, c| {
             !files.contains(file)
                 && !paths.contains(file.path.as_str())
-                && !c.paths.iter().any(|p| paths.contains(p.as_str()))
+                && !c.paths.iter().any(|p| paths.contains(&**p))
         });
         if self
             .environments
@@ -322,7 +323,7 @@ impl Part {
         }
         let edits = edited(changes);
         let edits: HashSet<_> = edits.iter().map(String::as_str).collect();
-        let names = |paths: &[String]| paths.iter().any(|p| edits.contains(p.as_str()));
+        let names = |paths: &[Arc<str>]| paths.iter().any(|p| edits.contains(&**p));
         let mut found = Affected::default();
         for file in &self.files {
             let walk = &self.closures[file];
@@ -330,8 +331,8 @@ impl Part {
             if !own && !names(&walk.paths) {
                 continue;
             }
-            let hop = |i: &FileImports| {
-                i.path == file.path && (names(&i.static_paths) || names(&i.dynamic))
+            let hop = |i: &Arc<FileImports>| {
+                *i.path == *file.path && (names(&i.static_paths) || names(&i.dynamic))
             };
             if own || walk.imports.iter().flatten().any(hop) {
                 found.direct.push(file.clone());
@@ -386,7 +387,7 @@ pub(in crate::assembly) fn same_environment(a: &Environment, b: &Environment) ->
         && a.observed_loads == b.observed_loads
         && a.filters_from == b.filters_from
         && same_packages(a.packages.as_ref(), b.packages.as_ref())
-        && same_imports(a.imports.as_deref(), b.imports.as_deref())
+        && a.imports == b.imports
 }
 
 fn same_packages(a: Option<&RunnerPackages>, b: Option<&RunnerPackages>) -> bool {
@@ -400,21 +401,6 @@ fn same_packages(a: Option<&RunnerPackages>, b: Option<&RunnerPackages>) -> bool
         (None, None) => true,
         (Some(a), Some(b)) => {
             a.builtins == b.builtins && same(&a.imports, &b.imports) && same(&a.runner, &b.runner)
-        }
-        _ => false,
-    }
-}
-fn same_imports(a: Option<&[FileImports]>, b: Option<&[FileImports]>) -> bool {
-    match (a, b) {
-        (None, None) => true,
-        (Some(a), Some(b)) => {
-            a.len() == b.len()
-                && a.iter().zip(b).all(|(x, y)| {
-                    x.path == y.path
-                        && x.sha1 == y.sha1
-                        && x.static_paths == y.static_paths
-                        && x.dynamic == y.dynamic
-                })
         }
         _ => false,
     }

@@ -1,9 +1,11 @@
 //! Runner-side key inputs. No hashing or inference of missing evidence here.
+use super::shared::{FileImports, Shared};
 use crate::{WireError, WireError::Invalid, text};
 use squeal_json::Value;
 use squeal_keys::environment::RunnerEnvironment;
 use squeal_keys::packages::{PackageImport, RunnerPackages};
 use squeal_store::repos::TestFileRef;
+use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub struct Environment {
@@ -14,25 +16,27 @@ pub struct Environment {
     /// (032-899). Never a hash input.
     pub filters_from: Option<String>,
     pub packages: Option<RunnerPackages>,
-    pub imports: Option<Vec<FileImports>>,
+    pub imports: Option<Vec<Arc<FileImports>>>,
     pub roots: Option<Vec<String>>,
 }
 
 #[derive(Debug)]
 pub struct Closure {
     pub test_file: TestFileRef,
-    pub paths: Vec<String>,
+    pub paths: Vec<Arc<str>>,
     pub packages: Option<RunnerPackages>,
-    pub imports: Option<Vec<FileImports>>,
+    pub imports: Option<Vec<Arc<FileImports>>>,
     pub globs: Option<Vec<ModuleGlobs>>,
 }
 
-#[derive(Clone, Debug)]
-pub struct FileImports {
-    pub path: String,
-    pub sha1: String,
-    pub static_paths: Vec<String>,
-    pub dynamic: Vec<String>,
+impl Closure {
+    /// The paths as text of their own, for a command that works on one list.
+    pub fn own_paths(&self) -> Vec<String> {
+        self.paths.iter().map(|p| p.to_string()).collect()
+    }
+    pub fn names(&self, path: &str) -> bool {
+        self.paths.iter().any(|p| **p == *path)
+    }
 }
 
 #[derive(Debug)]
@@ -54,20 +58,22 @@ pub struct Invalidation {
     pub relist: Option<bool>,
 }
 
-fn string(v: &Value, field: &'static str) -> Result<String, WireError> {
+pub(super) fn string(v: &Value, field: &'static str) -> Result<String, WireError> {
     v.as_str().map(str::to_owned).ok_or(Invalid(field))
 }
 
-fn list<T>(
+pub(super) fn list<T>(
     v: &Value,
     field: &'static str,
-    item: impl Fn(&Value) -> Result<T, WireError>,
+    mut item: impl FnMut(&Value) -> Result<T, WireError>,
 ) -> Result<Vec<T>, WireError> {
-    v.as_array()
-        .ok_or(Invalid(field))?
-        .iter()
-        .map(item)
-        .collect()
+    let items = v.as_array().ok_or(Invalid(field))?;
+    // `collect` cannot know the length, and leaves up to twice the room.
+    let mut all = Vec::with_capacity(items.len());
+    for v in items {
+        all.push(item(v)?);
+    }
+    Ok(all)
 }
 
 fn strings(v: &Value, field: &'static str) -> Result<Vec<String>, WireError> {
@@ -104,17 +110,6 @@ fn packages(v: &Value) -> Result<Option<RunnerPackages>, WireError> {
     }))
 }
 
-fn imports(v: &Value) -> Result<Vec<FileImports>, WireError> {
-    list(v, "imports", |item| {
-        Ok(FileImports {
-            path: string(&item["path"], "imports.path")?,
-            sha1: string(&item["sha1"], "imports.sha1")?,
-            static_paths: strings(&item["static"], "imports.static")?,
-            dynamic: strings(&item["dynamic"], "imports.dynamic")?,
-        })
-    })
-}
-
 fn globs(v: &Value) -> Result<Vec<ModuleGlobs>, WireError> {
     list(v, "globs", |item| {
         Ok(ModuleGlobs {
@@ -125,7 +120,7 @@ fn globs(v: &Value) -> Result<Vec<ModuleGlobs>, WireError> {
     })
 }
 
-pub fn environment_entry(item: &Value) -> Result<Environment, WireError> {
+pub fn environment_entry(item: &Value, shared: &Shared) -> Result<Environment, WireError> {
     Ok(Environment {
         runner: RunnerEnvironment {
             project: string(&item["project"], "environment.project")?,
@@ -149,29 +144,29 @@ pub fn environment_entry(item: &Value) -> Result<Environment, WireError> {
             .map(|r| strings(r, "environment.roots"))
             .transpose()?,
         packages: packages(item)?,
-        imports: item.get("imports").map(imports).transpose()?,
+        imports: item.get("imports").map(|v| shared.imports(v)).transpose()?,
     })
 }
 
-pub fn environments(v: Value) -> Result<Vec<Environment>, WireError> {
+pub fn environments(v: Value, shared: &Shared) -> Result<Vec<Environment>, WireError> {
     list(&v, "environment", |item| {
         // A remote-key override needs a different core. Never treat it as local.
         if item.get("core").is_some() {
             return Err(Invalid("core override on local host"));
         }
-        environment_entry(item)
+        environment_entry(item, shared)
     })
 }
 
-pub fn closure(v: Value, requested: TestFileRef) -> Result<Closure, WireError> {
+pub fn closure(v: Value, requested: TestFileRef, shared: &Shared) -> Result<Closure, WireError> {
     if TestFileRef::from_json(&v["testFile"]).as_ref() != Some(&requested) {
         return Err(Invalid("closure.testFile"));
     }
     Ok(Closure {
         test_file: requested,
-        paths: strings(&v["paths"], "closure.paths")?,
+        paths: shared.strings(&v["paths"], "closure.paths")?,
         packages: packages(&v)?,
-        imports: v.get("imports").map(imports).transpose()?,
+        imports: v.get("imports").map(|v| shared.imports(v)).transpose()?,
         globs: v.get("globs").map(globs).transpose()?,
     })
 }

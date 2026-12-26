@@ -3,7 +3,7 @@ use super::*;
 use crate::keying::{Identity, Producer};
 use squeal_wire::{
     HostRunner, Launch,
-    runner::{Closure, Pending},
+    runner::{Closure, Pending, Shared},
 };
 use std::{
     fs::{self, File, TryLockError},
@@ -178,6 +178,7 @@ impl Job {
         } else {
             HashMap::new()
         };
+        let shared = Shared::default();
         for test_file in files {
             let paths = saved.remove(&test_file).unwrap_or_else(|| {
                 scan.incomplete.insert(
@@ -188,7 +189,7 @@ impl Job {
             });
             scan.closures.push(Closure {
                 test_file,
-                paths,
+                paths: shared.names(paths.iter().map(String::as_str)),
                 imports: None,
                 packages: None,
                 globs: None,

@@ -102,12 +102,12 @@ fn exact_registration_needs_ack_and_impact_is_transitive() {
 fn imports_need_the_sha1_of_the_same_bytes_not_a_blob_id() {
     let mut t = Fixture::new();
     t.add("a", &["z", "m"]);
-    t.closures[0].imports = Some(vec![FileImports {
+    t.closures[0].imports = Some(vec![std::sync::Arc::new(FileImports {
         path: "a".into(),
         sha1: squeal_keys::digest::sha1_hex(&[b"a"]),
         static_paths: vec!["z".into(), "m".into()],
         dynamic: vec![],
-    }]);
+    })]);
     t.pass();
     let i = t.index();
     assert_eq!(

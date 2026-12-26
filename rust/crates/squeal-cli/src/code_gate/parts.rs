@@ -147,7 +147,7 @@ fn certify(
         return None;
     }
     super::set(reason, "reason", "input");
-    let mut inputs = c.paths.clone();
+    let mut inputs = c.own_paths();
     inputs.push(c.test_file.path.clone());
     inputs.extend(strings(&f["observed"]["paths"]));
     inputs.extend(

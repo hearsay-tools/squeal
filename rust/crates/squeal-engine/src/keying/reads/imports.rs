@@ -5,6 +5,7 @@ use squeal_keys::{
     files::{ObjectFormat, blob_hash},
 };
 use squeal_wire::runner::FileImports;
+use std::sync::Arc;
 
 impl Inputs<'_> {
     pub(super) fn verify(&self, source: &DiskInstall, name: &str) -> io::Result<String> {
@@ -47,7 +48,7 @@ impl Inputs<'_> {
     pub(super) fn imports(
         &self,
         source: &DiskInstall,
-        reported: &Option<Vec<FileImports>>,
+        reported: &Option<Vec<Arc<FileImports>>>,
         imports: &Option<Vec<Imports>>,
         hashes: &mut HashMap<PathId, String>,
     ) -> io::Result<()> {

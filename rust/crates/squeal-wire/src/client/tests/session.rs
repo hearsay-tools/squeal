@@ -164,7 +164,7 @@ fn closure_checks_identity_keeps_utf16_and_never_guesses_packages_or_imports() {
     assert!(empty.packages.unwrap().imports.is_empty());
     assert!(empty.imports.unwrap().is_empty());
     let full = closure().unwrap();
-    assert_eq!(full.paths, ["z", "a"]);
+    assert_eq!(full.paths, ["z".into(), "a".into()]);
     let packages = full.packages.unwrap();
     assert_eq!(packages.builtins, ["module"]);
     assert_eq!(

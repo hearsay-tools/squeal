@@ -194,12 +194,12 @@ pub fn native(
         if named.contains("made.js") {
             let walk = &mut listing.closures[0];
             walk.paths.push("made.js".into());
-            walk.imports = Some(vec![FileImports {
+            walk.imports = Some(vec![Arc::new(FileImports {
                 path: "made.js".into(),
                 sha1: ONE.into(),
                 static_paths: vec![],
                 dynamic: vec![],
-            }]);
+            })]);
         }
         listing
     };

@@ -138,11 +138,11 @@ fn prove(mut a: Args, io: &Io<'_>, words: &[String]) -> Result<(u8, Value), Stri
                         continue;
                     }
                 };
-                loads.extend(c.paths.clone());
+                loads.extend(c.own_paths());
                 if !changed.contains(path) {
                     let read = unsettled
                         .iter()
-                        .filter(|p| c.paths.contains(p))
+                        .filter(|p| c.names(p))
                         .cloned()
                         .collect::<Vec<_>>();
                     let sources = candidates
@@ -164,7 +164,7 @@ fn prove(mut a: Args, io: &Io<'_>, words: &[String]) -> Result<(u8, Value), Stri
                     }
                 }
                 if a.case.is_none() {
-                    let chosen = proof.default_case(path, &c.paths)?;
+                    let chosen = proof.default_case(path, &c.own_paths())?;
                     if kind.is_some_and(|k| k != chosen) {
                         return Err("the named files need different cases; give --case or prove them in separate calls".into());
                     }

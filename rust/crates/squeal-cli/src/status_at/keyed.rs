@@ -93,7 +93,7 @@ fn read(
                 continue;
             }
             let closure = runner.closure(&file)?;
-            let mut loads = closure.paths.clone();
+            let mut loads = closure.own_paths();
             loads.push(file.path.clone());
             loads.extend(cache::observed(&call.root, &file).ok_or("cannot read observed inputs")?);
             let rules = cache::declared(&runner.policy["inputs"], &file.path);

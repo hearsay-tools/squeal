@@ -23,8 +23,9 @@ impl Graph {
     pub fn discovery(self, producer: Producer, runner: RunnerEnvironment) -> Discovery {
         let mut d = Discovery::new(producer, runner, self.files);
         d.incomplete = self.incomplete;
+        let shared = Shared::default();
         for (c, paths) in d.closures.iter_mut().zip(self.paths) {
-            c.paths = paths;
+            c.paths = shared.names(paths.iter().map(String::as_str));
         }
         d
     }
