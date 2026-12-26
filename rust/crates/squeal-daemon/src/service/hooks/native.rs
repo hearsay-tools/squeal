@@ -22,7 +22,7 @@ fn paired_stop(hook: &Hook) -> bool {
             Event::Stop { guarded: false, .. } | Event::StopSlow { guarded: false }))
 }
 
-fn stop_turn(gate: &Mutex<()>, end: Instant) -> Result<MutexGuard<'_, ()>> {
+pub(super) fn stop_turn(gate: &Mutex<()>, end: Instant) -> Result<MutexGuard<'_, ()>> {
     crate::service::in_turn(end, || {
         gate.try_lock().map_err(|_| {
             #[cfg(test)]
@@ -68,7 +68,7 @@ impl Service {
                 self.drive_engine(engine, Some(settings), hook, Some(prior), end, |ctx| {
                     // Slow's RecordWait can refuse Fast at either comparison or
                     // claim (032-934). Take turns for this consumer's first step
-                    // only, never across a parked wait, output or a vote.
+                    // only. A later vote takes its own turn after output.
                     let stop = match &ctx.pins {
                         Some((_, pin)) if paired_stop(hook) => {
                             Some(ctx.book.stop_step(pin).map_err(refusal)?)

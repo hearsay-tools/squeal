@@ -62,7 +62,19 @@ pub(in crate::service) fn drive(ctx: &mut Live<'_>, hook: &Hook) -> Result<Reply
             checked(&reply)?;
             ctx.recheck()?;
             // The message is out. Without its vote it would be told again.
-            ctx.deadline = ctx.deadline.max(Instant::now() + VOTE_STORED);
+            let by = Instant::now() + VOTE_STORED;
+            ctx.deadline = ctx.deadline.max(by);
+            // Slow can start RecordWait after Fast offers the report but before
+            // its vote arrives. Wait before consuming the token, never retry it.
+            let (stop, _step);
+            if ctx.history.is_none()
+                && hook.agent == "main"
+                && matches!(hook.harness, Harness::ClaudeCode | Harness::Codex)
+            {
+                stop = ctx.book.stop_step(pin(ctx)?).map_err(refusal)?;
+                _step = super::native::stop_turn(&stop, by)?;
+                ctx.recheck()?;
+            }
             let result = ctx
                 .book
                 .verdict(pin(ctx)?, report, *accepted, now()?, ctx.deadline)?;
