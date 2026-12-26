@@ -19,7 +19,13 @@ use squeal_hooks::{
 };
 use squeal_scheduler::Phase;
 use squeal_store::StoreKind;
-use std::io;
+use std::{
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 pub(super) fn run<'a>(ctx: &mut Live<'a>, step: Step<'a>) -> Result<Reply> {
     match step.prepare().event {
@@ -96,6 +102,10 @@ fn end_turn(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
         // got here. An end already recorded keeps its own scope and hand-off.
         // No hook may have run since that Stop, checked here again at the write.
         let at = late.clone();
+        // The write is refused as stale when what was read has moved, but also
+        // for a lost turn. Only the first of these is read again (032-918).
+        let moved = Arc::new(AtomicBool::new(false));
+        let seen = moved.clone();
         let open = move |tx: &rusqlite::Transaction<'_>| match &at {
             Some((c, scratch, stop))
                 if c.turn(tx)?.idle.is_some()
@@ -106,14 +116,21 @@ fn end_turn(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
             {
                 Ok(false)
             }
-            _ => guard.revalidate(tx),
+            _ => {
+                let same = guard.revalidate(tx)?;
+                seen.store(!same, Ordering::Relaxed);
+                Ok(same)
+            }
         };
         #[cfg(test)]
         if let Some(run) = hook_read::BEFORE_END.take() {
             run();
         }
-        if immediate(ctx, action, open)? == Applied::Done {
-            break;
+        match immediate(ctx, action, open) {
+            Ok(Applied::Done) => break,
+            Ok(Applied::Moved) => (),
+            Err(Refusal::Conflict) if moved.load(Ordering::Relaxed) => (),
+            Err(refusal) => return Err(refusal),
         }
         // Nothing was written. A late end has its own retry, in the waiter.
         let miss = Miss {
