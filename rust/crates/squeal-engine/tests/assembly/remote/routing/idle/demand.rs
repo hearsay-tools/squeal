@@ -25,7 +25,7 @@ fn fresh_demand_reaches_the_machine_before_lane_backoff() {
         let clock = Arc::new(AtomicI64::new(0));
         let mut e = denied(&t, clock.clone());
         fs::remove_file(t.0.join("fail-wake")).unwrap();
-        clock.store(1500, SeqCst);
+        clock.store(1100, SeqCst);
         if edit {
             t.write("a.test.mjs", "export default 3;");
         } else {
@@ -34,7 +34,7 @@ fn fresh_demand_reaches_the_machine_before_lane_backoff() {
         e.reconcile();
         let mut body = None;
         until(|| {
-            body = pump(&mut e, 2500);
+            body = pump(&mut e, 1100);
             body.is_some()
         });
         assert_eq!(operations(&t), "acquire\nsleep\nwake\nwake\n");
@@ -50,7 +50,7 @@ fn fresh_demand_is_bounded_and_does_not_move_the_automatic_retry() {
     let clock = Arc::new(AtomicI64::new(0));
     let mut e = denied(&t, clock.clone());
     // A burst of requests can only buy one more reach per five seconds.
-    // The last two polls carry no new request at all.
+    // The edit at 3001 owes a wake exactly at 7000, without more input.
     for (now, ask, count) in [
         (2000, true, 2),
         (3001, true, 2),
@@ -82,7 +82,9 @@ fn fresh_demand_is_bounded_and_does_not_move_the_automatic_retry() {
         if now == 6001 {
             assert_eq!(e.remote().unwrap().wake_retry_in(), Some(999));
             // The watcher may be due sooner, never sleep past the chance.
-            assert!(e.step(now, 7000).unwrap() <= 7000);
+            clock.store(6999, SeqCst);
+            assert!(e.step(6999, 7999).unwrap() <= 7000);
+            assert_eq!(operations(&t).matches("wake").count(), 2);
         }
     }
     e.shutdown().unwrap();
@@ -146,4 +148,31 @@ fn recreated_gap_lanes_share_the_same_early_budget() {
     assert_eq!(b.files[0].remote.as_deref(), Some("cmd:one"));
     assert_eq!(operations(&t).matches("wake").count(), 3);
     e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn another_tree_neither_spends_nor_receives_the_chance() {
+    let one = Scratch::new("first-tree");
+    let two = Scratch::new("second-tree");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut a = denied(&one, clock.clone());
+    let mut b = denied(&two, clock.clone());
+    clock.store(2000, SeqCst);
+    for t in [&one, &two] {
+        fs::remove_file(t.0.join("fail-wake")).unwrap();
+    }
+    a.retry_failed();
+    until(|| {
+        assert!(pump(&mut b, 2000).is_none());
+        pump(&mut a, 2000).is_some()
+    });
+    assert_eq!(operations(&two).matches("wake").count(), 1);
+    b.retry_failed();
+    until(|| pump(&mut b, 2000).is_some());
+    for t in [&one, &two] {
+        assert_eq!(operations(t).matches("wake").count(), 2);
+    }
+    a.shutdown().unwrap();
+    b.shutdown().unwrap();
 }
