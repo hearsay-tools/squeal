@@ -298,3 +298,27 @@ fn raw_children_count_in_their_own_directory_only() {
         ])
     );
 }
+
+#[test]
+fn computed_folder_inputs() {
+    if !isolated("computed_folder_inputs") {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, cmd) = checkout(tmp.path(), false);
+    fs::create_dir_all(root.join("box/nested")).unwrap();
+    fs::write(root.join("box/package.json"), r#"{"main":"nested/box.js"}"#).unwrap();
+    fs::write(root.join("box/nested/box.js"), "module.exports = 1;").unwrap();
+    fs::write(
+        root.join("a.test.mjs"),
+        r#"import test from 'node:test';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+test('box', () => { if (require(['.', 'box'].join('/')) !== 1) throw Error('wrong main'); });"#,
+    )
+    .unwrap();
+    let [ts, rs] = record(&root, &cmd);
+    let file = &ts["testFiles"][0];
+    assert!(to_string(file).contains("box/package.json"), "{file:?}");
+    assert_eq!(rs["testFiles"][0]["observed"], file["observed"]);
+}

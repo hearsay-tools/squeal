@@ -233,3 +233,39 @@ fn nested_duplicate_names_keep_every_code_unit() {
         r#"["suite\udc00 > x\ud800","suite\udc00 > x\ud800 (line 7)","suite\udc00 > x\ud800 (line 7, 2)"]"#
     );
 }
+
+#[test]
+fn folder_inputs_follow_the_asking_process_and_preload() {
+    let dir = fixture();
+    let root = dir.path();
+    let url = |name: &str| format!("file://{}/{name}", root.display());
+    for folder in ["box", "plain", "pre"] {
+        fs::create_dir(root.join(folder)).unwrap();
+    }
+    let main = [
+        object! {"url"=>url("test.js")},
+        object! {"url"=>url("plain.js"),"parent"=>url("test.js"),"specifier"=>"./plain"},
+        object! {"url"=>url("pre/index.js"),"parent"=>url("setup.js"),"specifier"=>"./pre/","preload"=>true},
+    ].iter().map(to_string).collect::<Vec<_>>().join("\n");
+    let child =
+        object! {"url"=>url("box/index.js"),"specifier"=>root.join("box").display().to_string()};
+    let (observed, first) = graph::closure(
+        root,
+        &root.join("test.js"),
+        &[main, to_string(&child)],
+        &HashSet::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        observed["direct"],
+        array![
+            "box.js",
+            "box.json",
+            "box.node",
+            "box/index.js",
+            "box/package.json"
+        ]
+    );
+    assert_eq!(first, vec!["pre/index.js", "pre/package.json"]);
+    assert!(!to_string(&observed).contains("plain/package.json"));
+}
