@@ -8,6 +8,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod asleep;
+
 pub(crate) fn configure(root: &Path, home: &Path, planning: &str) -> std::ffi::OsString {
     let config = home.join(".config/squeal");
     fs::create_dir_all(&config).unwrap();
