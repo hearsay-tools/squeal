@@ -96,13 +96,17 @@ impl Drop for Release {
     }
 }
 
-/// Runs `call` while Slow's RecordWait lies in the queue of a store that does
-/// not write. The store goes on when `call` waits for its turn or gave up.
-fn during_record<T>(c: &Case, slow: &Hook, stamp: Stamp, call: impl FnOnce() -> T) -> T {
+/// Runs `call` while the write of `first` lies in the queue of a store that
+/// does not write. The store goes on when `call` waits for its turn or gave up.
+fn during_write<F: Send, T>(
+    c: &Case,
+    first: impl FnOnce() -> F + Send,
+    call: impl FnOnce() -> T,
+) -> (F, T) {
     let (waiting, notice) = channel();
     std::thread::scope(|scope| {
         let release = scope.spawn(|| c.f.stall()).join().unwrap();
-        let slow = scope.spawn(|| start_slow(c, slow, stamp));
+        let first = scope.spawn(first);
         wait(|| c.f.service.writers[0].stats().depth > 0);
         scope.spawn(move || {
             let _: std::result::Result<(), _> = notice.recv();
@@ -112,8 +116,7 @@ fn during_record<T>(c: &Case, slow: &Hook, stamp: Stamp, call: impl FnOnce() -> 
         let free = Release;
         let result = call();
         drop(free);
-        pending_slow(slow.join().unwrap());
-        result
+        (first.join().unwrap(), result)
     })
 }
 
@@ -124,12 +127,34 @@ fn a_vote_during_record_wait_pays_only_delivered_news() {
         for accepted in [true, false] {
             let (c, slow, stamp) = owed(harness);
             let report = failure(stop(&c, &slow, stamp.clone()));
-            let voted = during_record(&c, &slow, stamp, || vote(&c, &slow, report, accepted));
+            let (waits, voted) = during_write(
+                &c,
+                || start_slow(&c, &slow, stamp),
+                || vote(&c, &slow, report, accepted),
+            );
+            pending_slow(waits);
             assert!(
                 matches!(voted.expect("vote lost to RecordWait"), Reply::Verdict { accepted: a, .. } if a == accepted)
             );
             next_turn(&c, &slow, !accepted);
         }
+    }
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn slow_during_the_write_of_a_vote_keeps_its_wait() {
+    for harness in BOTH {
+        let (c, slow, stamp) = owed(harness);
+        let report = failure(stop(&c, &slow, stamp.clone()));
+        let (voted, waits) = during_write(
+            &c,
+            || vote(&c, &slow, report, true),
+            || start_slow(&c, &slow, stamp),
+        );
+        voted.expect("vote lost to Slow");
+        pending_slow(waits);
+        next_turn(&c, &slow, false);
     }
 }
 
