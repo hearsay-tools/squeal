@@ -218,7 +218,8 @@ impl Owner {
                 )?;
                 Ok(())
             },
-        );
+        )
+        .declared(writer::Effect::no_result);
         self.persist(&self.main, save, end)
     }
 }
