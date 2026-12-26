@@ -39,3 +39,85 @@ fn process_that_outlasts_the_deadline_is_reaped() {
     assert_eq!(error.kind(), std::io::ErrorKind::TimedOut, "{error}");
     until(|| !alive(pid) && names(&t) == temp);
 }
+
+fn vitest_server(delay_ms: u64, detached: bool) {
+    let t = Scratch::new("server");
+    discovery::install(&t);
+    t.write(
+        "squeal.config.json",
+        r#"{"coverage":{"enabled":false},"baseline":{"onStart":"lookup-then-run-missing"}}"#,
+    );
+    t.write("a.test.mjs", "import {it} from 'vitest'; it('a',()=>{});");
+    t.write(
+        "vitest.config.mjs",
+        "export default {test:{include:['a.test.mjs'],globalSetup:['./boot.mjs']}};",
+    );
+    t.write(
+        "boot.mjs",
+        &r#"import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {writeFileSync} from 'node:fs';
+import {setTimeout as wait} from 'node:timers/promises';
+export default async function() {
+  const server = spawn(process.execPath, ['-e', `
+    const server = require('node:net').createServer();
+    server.listen(0, '127.0.0.1', () => console.log('ready'));
+    setTimeout(() => process.exit(), 30000);`], {detached:DETACHED, stdio:['ignore','pipe','ignore']});
+  await once(server.stdout, 'data');
+  writeFileSync('../server', String(server.pid));
+  return async () => {
+    writeFileSync('../closing', '');
+    await wait(DELAY);
+    server.kill();
+    await once(server, 'exit');
+    writeFileSync('../closed', '');
+  };
+}"#
+        .replace("DELAY", &delay_ms.to_string())
+        .replace("DETACHED", &detached.to_string()),
+    );
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    result(&mut e, 0);
+    let pid = fs::read_to_string(t.0.join("server"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(alive(pid));
+    let stopped = e.shutdown();
+    let left = alive(pid);
+    if left {
+        signal(pid, "-KILL");
+    }
+    assert!(t.0.join("closing").exists());
+    if delay_ms < 5000 {
+        stopped.unwrap();
+        assert!(t.0.join("closed").exists(), "teardown cut short");
+        assert!(!left);
+    } else {
+        assert!(!left || stopped.is_err(), "success with a live server");
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn vitest_server_two_seconds() {
+    vitest_server(2000, false);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn vitest_server_three_and_a_half_seconds() {
+    vitest_server(3500, false);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn vitest_server_past_deadline() {
+    vitest_server(6000, false);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn vitest_server_in_another_group_past_deadline() {
+    vitest_server(6000, true);
+}
