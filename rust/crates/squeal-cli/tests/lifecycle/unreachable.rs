@@ -97,8 +97,10 @@ impl Bed {
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        let event =
-            r#"{"cwd":".","session_id":"s","hook_event_name":"PostToolBatch","tool_calls":[]}"#;
+        let event = concat!(
+            r#"{"cwd":".","#,
+            r#""session_id":"s","hook_event_name":"PostToolBatch","tool_calls":[]}"#
+        );
         let mut input = hook.stdin.take().unwrap();
         input.write_all(event.as_bytes()).unwrap();
         drop(input);
