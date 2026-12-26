@@ -201,7 +201,13 @@ impl Owner<'_> {
     }
     fn idle_wait(&self, retries: Option<usize>) -> Option<Duration> {
         let idle = self.idle_ms();
-        if retries != Some(0) || idle <= 0 || !self.awake() || self.ended() {
+        if retries != Some(0) || idle <= 0 || self.ended() {
+            return None;
+        }
+        // A dropped connection leaves the machine running. Only sleep
+        // (retries == None) or losing ownership ends its idle timer.
+        let m = self.machine.as_ref()?;
+        if self.provider.traits().shareable(m.capabilities()) && !self.lease.holds(&m.id().into()) {
             return None;
         }
         let due = self
@@ -223,6 +229,7 @@ impl Owner<'_> {
         let id = m.id().to_owned();
         let shared = self.provider.traits().shareable(m.capabilities());
         let minutes = self.idle_ms() as f64 / 60_000.;
+        let awake = self.awake();
         match self.sleep_lanes(&mut retries) {
             Ok(None) => {
                 self.log(format!("remote machine {id}: idle {minutes} min; asleep"));
@@ -233,7 +240,7 @@ impl Owner<'_> {
             other => {
                 if let Err(e) = other {
                     self.log(format!("remote machine {id} did not sleep when idle: {e}"));
-                    self.publish(true);
+                    self.publish(awake);
                 }
                 self.shared.last.store((self.o.now)(), Ordering::Release);
             }
