@@ -266,6 +266,82 @@ assert 'NODE_COMPILE_CACHE' not in os.environ
 }
 
 #[test]
+fn collect_records_include_the_writer_pid() {
+    let (_dir, w) = tree();
+    let r = w.root();
+    harness(r);
+    write(
+        r,
+        "pytest/__main__.py",
+        r#"import json, os
+from pathlib import Path
+from types import SimpleNamespace as Record
+import squeal_pytest as plugin
+collector = Record(path='collect.py')
+hook = plugin.pytest_make_collect_report(collector)
+next(hook)
+try:
+    hook.send(Record(nodeid='collect.py', result=[], outcome='passed', longrepr=None))
+except StopIteration:
+    pass
+records = [json.loads(line) for line in Path(os.environ['SQUEAL_PYTEST_EVENTS']).read_text().splitlines()]
+assert any(record['type'] == 'collect' and record['pid'] == os.getpid() for record in records), records
+plugin.pytest_collection_finish(Record(items=[]))
+plugin.pytest_sessionfinish(None, 0)
+"#,
+    );
+    write(r, "collect.py", "pass");
+    let project = Project::default();
+    let env = read_environment(&w, &project).unwrap();
+    let run = run_pytest(&env, &["collect.py".into()], &Default::default()).unwrap();
+    assert!(run.failure.is_none(), "{run:?}");
+    assert_eq!(run.completed.len(), 1, "{run:?}");
+}
+
+#[test]
+fn a_forked_reporter_reads_its_pid_again_in_the_child() {
+    let (_dir, w) = tree();
+    let r = w.root();
+    harness(r);
+    write(
+        r,
+        "pytest/__main__.py",
+        r#"import json, os
+from pathlib import Path
+from types import SimpleNamespace as Record
+import squeal_pytest as plugin
+
+def collect():
+    collector = Record(path='fork.py')
+    hook = plugin.pytest_make_collect_report(collector)
+    next(hook)
+    try:
+        hook.send(Record(nodeid='fork.py', result=[], outcome='passed', longrepr=None))
+    except StopIteration:
+        pass
+
+collect()
+child = os.fork()
+if child == 0:
+    collect()
+    os._exit(0)
+_, status = os.waitpid(child, 0)
+assert os.waitstatus_to_exitcode(status) == 0
+records = [json.loads(line) for line in Path(os.environ['SQUEAL_PYTEST_EVENTS']).read_text().splitlines()]
+assert any(record['type'] == 'collect' and record['pid'] == child for record in records), records
+plugin.pytest_collection_finish(Record(items=[]))
+plugin.pytest_sessionfinish(None, 0)
+"#,
+    );
+    write(r, "fork.py", "pass");
+    let project = Project::default();
+    let env = read_environment(&w, &project).unwrap();
+    let run = run_pytest(&env, &["fork.py".into()], &Default::default()).unwrap();
+    assert!(run.failure.is_none(), "{run:?}");
+    assert_eq!(run.completed.len(), 1, "{run:?}");
+}
+
+#[test]
 fn a_test_cannot_change_the_reporter_pid_by_mocking_os_getpid() {
     let (_dir, w) = tree();
     let r = w.root();
