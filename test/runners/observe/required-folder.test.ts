@@ -61,15 +61,23 @@ describe("observe recorder: a required folder (row 032-886)", { timeout: 60_000 
     expect(seen.paths).toEqual(["main.cjs", "src/a b.js", "src/box/other.js", "src/plain.js"]);
   });
 
-  it("is one where the folder and its file share a name", () => {
-    const seen = observe(
-      {
-        "src/box/box.js": "",
-        "src/box/package.json": '{"main":"box.js"}',
-        "main.cjs": 'require("./src/box");',
-      },
-      "main.cjs",
-    );
-    expect(seen.paths).toContain("src/box/package.json");
+  // Only the file that the name itself says needs no package.json (032-886, second round).
+  it.each([
+    ["box.js", "src/box/box.js"],
+    ["nested/box.js", "src/box/nested/box.js"],
+    ["src/box.js", "src/box/src/box.js"],
+    ["../box.main.js", "src/box.main.js"],
+  ])("is one where its file has the name of the folder: main %s", (main, file) => {
+    const asks = {
+      "main.cjs": 'require("./src/box");',
+      "src/beside.cjs": 'require("./box");',
+      "src/in/above.cjs": 'require("../box");',
+      "absolute.cjs": 'require(require("node:path").join(__dirname, "src/box"));',
+    };
+    const files = { ...asks, [file]: "", "src/box/package.json": JSON.stringify({ main }) };
+    for (const ask of Object.keys(asks)) {
+      const decides = [file, "src/box/package.json", "src/box.js"];
+      expect.soft(observe(files, ask).paths, ask).toEqual(expect.arrayContaining(decides));
+    }
   });
 });
