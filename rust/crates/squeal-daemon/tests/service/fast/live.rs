@@ -248,6 +248,8 @@ mod first_dispatch_delivery;
 #[path = "moved.rs"]
 mod moved;
 
+#[path = "moved_opening.rs"]
+mod moved_opening;
 #[path = "moved_sides.rs"]
 mod moved_sides;
 #[path = "races.rs"]

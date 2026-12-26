@@ -46,6 +46,10 @@ impl FirstRequest<'_> {
         owner: &'a Owner<'a>,
         sample: impl FnOnce() -> io::Result<Presence>,
     ) -> io::Result<FirstPlan<'a>> {
+        #[cfg(test)]
+        if let Some(run) = super::BEFORE_FRESH.take() {
+            run();
+        }
         let cut = owner.fresh(self.end)?;
         let presence = sample()?;
         let started = live_start(&presence)?;
@@ -150,6 +154,10 @@ impl FirstPlan<'_> {
                 Proof::Recorded(history.main_guard()?)
             }
         };
+        #[cfg(test)]
+        if let Some(run) = super::BEFORE_OPENING.take() {
+            run();
+        }
         if Instant::now() >= self.inputs.end {
             return Err(io::ErrorKind::TimedOut.into());
         }

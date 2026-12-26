@@ -38,7 +38,7 @@ fn comparisons(f: impl Fn(usize) + 'static) -> Rc<Cell<usize>> {
     seen
 }
 
-fn failures(c: &Case) -> [u64; 3] {
+pub(super) fn failures(c: &Case) -> [u64; 3] {
     [0, 1, 2].map(|i| c.f.service.writers[i].stats().failures)
 }
 

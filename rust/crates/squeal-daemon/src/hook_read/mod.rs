@@ -171,6 +171,8 @@ thread_local! {
     pub(crate) static BEFORE_QUESTION: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     /// Before a Stop reads the code and lint facts of its answer again.
     pub(crate) static BEFORE_SIDES: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    /// Between the last comparison of a first Stop and its registration.
+    pub(crate) static BEFORE_OPENING: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     /// The next sample of the engine meets one that looks at an edit.
     pub(crate) static LOOKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// After the read of a hook whose engine did not answer.
