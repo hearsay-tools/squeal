@@ -221,6 +221,15 @@ impl Outcomes {
         flight.launch = launch;
     }
 
+    /// Those of the key that a run of this test file was sent with.
+    pub(crate) fn inputs(&self, seq: u64, file: &Value) -> &[PathId] {
+        let file = TestFileRef::from_json(file);
+        let flight = self.active.get(&seq);
+        let mut files = flight.into_iter().flat_map(|f| &f.files);
+        let selected = files.find(|s| Some(&s.file) == file.as_ref());
+        selected.map_or(&[], |s| &s.inputs)
+    }
+
     /// The files whose next run waits if this one is refused
     /// (`Scheduler::rests_if_refused`). It must then say why and how long. The
     /// scheduler alone counts.
