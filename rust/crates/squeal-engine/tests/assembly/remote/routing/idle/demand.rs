@@ -157,7 +157,9 @@ fn another_tree_neither_spends_nor_receives_the_chance() {
     let two = Scratch::new("second-tree");
     let clock = Arc::new(AtomicI64::new(0));
     let mut a = denied(&one, clock.clone());
-    let mut b = denied(&two, clock.clone());
+    let other = Arc::new(AtomicI64::new(0));
+    let mut b = denied(&two, other.clone());
+    other.store(2000, SeqCst);
     clock.store(2000, SeqCst);
     for t in [&one, &two] {
         fs::remove_file(t.0.join("fail-wake")).unwrap();

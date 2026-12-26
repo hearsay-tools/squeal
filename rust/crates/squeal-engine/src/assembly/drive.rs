@@ -91,7 +91,13 @@ impl WorktreeEngine {
         self.remote.retry_discovery = self.remote().is_some_and(|r| !r.wake_failed());
         self.state = State::Dirty;
         self.watch.request_reconcile();
-        self.retry_from = self.now.saturating_add(1_000);
+        // A new request after a failed wake already has a machine-wide
+        // limit. Do not make it wait for the discovery floor as well.
+        self.retry_from = if self.remote().is_some_and(|r| r.wake_failed()) {
+            self.now
+        } else {
+            self.now.saturating_add(1_000)
+        };
         // A start costs seconds of CPU. The third failure is no accident.
         let longer = self.failures.saturating_sub(2).min(5);
         let delay = (1_000 << longer).min(30_000);

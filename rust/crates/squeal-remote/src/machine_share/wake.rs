@@ -38,7 +38,9 @@ impl SharedMachine {
     /// shares the same budget as lanes that remember their last refusal.
     pub(crate) fn allow_wake_retry(&self, fresh: bool, force: bool) -> bool {
         let mut wake = self.shared.wake.lock().unwrap();
-        let Some(w) = wake.as_mut() else { return fresh || force };
+        let Some(w) = wake.as_mut() else {
+            return fresh || force;
+        };
         let now = (self.now)();
         if w.running || now < w.next {
             return false;

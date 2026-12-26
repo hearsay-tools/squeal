@@ -97,11 +97,14 @@ impl Lane {
         if s.report.next_check_at.is_some() {
             return false;
         }
-        let Some(m) = &self.o.share else { return fresh || force };
-        if fresh || s.waiting_for_wake {
-            return s.waiting_for_wake && m.awake() || m.allow_wake_retry(fresh, force);
+        let Some(m) = &self.o.share else {
+            return fresh || force;
+        };
+        // A sibling may have answered the wake for this lane too.
+        if s.waiting_for_wake && m.awake() {
+            return true;
         }
-        force
+        (fresh || s.waiting_for_wake || force) && m.allow_wake_retry(fresh, force)
     }
     fn start(self: &Arc<Self>, force: bool, first: bool) {
         let mut s = self.state.lock().unwrap();
