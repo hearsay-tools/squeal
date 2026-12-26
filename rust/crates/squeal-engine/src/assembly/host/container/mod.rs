@@ -223,7 +223,9 @@ fn execute(
             if let Some(e) = r.cleanup_error.take() {
                 return Err(refused(e));
             }
-            if matches!(r.outcome, HostOutcome::Error(_)) {
+            // Only a runner that froze its evidence can report a partial cut.
+            let cut = batch.before_signal.is_some() && (r.expired || r.cancelled);
+            if !cut && matches!(r.outcome, HostOutcome::Error(_)) {
                 let mut report = report::Report::default();
                 report.command(
                     &job.files[0],

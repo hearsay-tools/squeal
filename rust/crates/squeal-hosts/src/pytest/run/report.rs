@@ -169,12 +169,20 @@ pub(super) fn read_files(
     let mut deselected = std::collections::BTreeSet::new();
     let mut items = None;
     let mut counts = &Value::Null;
+    let mut started = false;
     for event in &events {
         match event["type"].as_str() {
             Some("session") => {
                 report.session_finished = true;
                 finished_collection = matches!(event["exitstatus"].as_i64(), Some(0 | 1 | 5));
             }
+            // Events carry no worker id. Never join one reporter's collection
+            // to another's teardown (for example, two xdist workers).
+            Some("start") if started => {
+                report.unmatched_failure = true;
+                return report;
+            }
+            Some("start") => started = true,
             Some("refused") => report.refused.extend(
                 event["flags"]
                     .as_array()

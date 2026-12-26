@@ -79,6 +79,13 @@ impl Report {
             "fileErrors"=>squeal_json::array![],"results"=>squeal_json::array![]
         }
     }
+    pub fn interrupted(end: RunEnd, failure: String) -> Self {
+        Self {
+            end,
+            failure: Some(failure.into()),
+            ..Self::default()
+        }
+    }
     pub fn pytest(r: RunReport) -> Self {
         let mut report = Self {
             end: r.end,

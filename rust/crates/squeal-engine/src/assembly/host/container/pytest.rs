@@ -3,9 +3,9 @@
 use super::*;
 use squeal_hosts::pytest::{
     Project,
-    run::{Outcome, read_batch},
+    run::{Outcome, RunEnd, read_batch},
 };
-use std::{io::Read, time::Instant};
+use std::{io::Read, sync::OnceLock, time::Instant};
 
 pub(super) fn runtime(dir: &Path) -> io::Result<()> {
     fs::write(
@@ -160,18 +160,40 @@ pub(super) fn run(
         .write(true)
         .create_new(true)
         .open(logs.join("events"))?;
+    // The reporter appends. Stopping docker exec does not stop pytest: the
+    // daemon may let it write more records before the container is removed.
+    let cutoff = Arc::new(OnceLock::new());
+    let snapshot = cutoff.clone();
+    let pinned = events.try_clone()?;
+    batch.before_signal = Some(Box::new(move |_| {
+        snapshot.get_or_init(|| pinned.metadata().map(|m| m.len()));
+    }));
     let result = match execute(runner, &batch, job)? {
         Ok(r) => r,
         Err(value) => return Ok(value),
     };
-    if result.exit.as_ref().and_then(|e| e.code) == Some(86) {
+    // An interrupted Docker client's own exit code says nothing about pytest.
+    let cut = result.cancelled || result.expired;
+    let code = result.exit.as_ref().filter(|_| !cut).and_then(|e| e.code);
+    if code == Some(86) {
         return Ok(report::Report::rekey(
             &job.files,
             "in-image Python environment changed".into(),
         ));
     }
     let mut stream = String::new();
-    events.take((64 << 20) + 1).read_to_string(&mut stream)?;
+    let limit = if cut {
+        match cutoff.get() {
+            Some(Ok(len)) => *len,
+            Some(Err(e)) => return Err(io::Error::other(format!("pytest cutoff: {e}"))),
+            None => 0, // stopped before launch
+        }
+    } else {
+        u64::MAX
+    };
+    events
+        .take(limit.min((64 << 20) + 1))
+        .read_to_string(&mut stream)?;
     if stream.len() > 64 << 20 {
         return Err(io::Error::other("container pytest event limit exceeded"));
     }
@@ -184,22 +206,59 @@ pub(super) fn run(
         &Default::default(),
         &stream,
     );
-    let failed = parsed.completed.iter().any(|file| {
-        file.file_error.is_some() || file.results.iter().any(|r| r.outcome == Outcome::Fail)
-    });
-    let code = result.exit.and_then(|e| e.code);
-    if !parsed.session_finished
-        || parsed.unmatched_failure
-        || !parsed.refused.is_empty()
-        || parsed.completed.len() != files.len()
-        || !matches!((code, failed), (Some(0), false) | (Some(1), true))
-    {
-        return Err(io::Error::other(format!(
+    let mut report = report::Report::default();
+    let invalid = || {
+        format!(
             "{}: incomplete or unattributed pytest report (exit {code:?}): {:?}",
             result.remote, result.failure
-        )));
+        )
+    };
+    if parsed.unmatched_failure || !parsed.refused.is_empty() || matches!(code, Some(3 | 4)) {
+        return Ok(report::Report::interrupted(RunEnd::Crashed, invalid()).finish());
     }
-    let mut report = report::Report::default();
+    let missing = files
+        .iter()
+        .filter(|path| !parsed.completed.iter().any(|f| f.path == **path))
+        .cloned()
+        .collect::<Vec<_>>();
+    if result.expired {
+        report = report::Report::interrupted(
+            RunEnd::TimedOut,
+            format!(
+                "deadline of {} ms passed with {} of {} test files unfinished",
+                job.timeout,
+                missing.len(),
+                files.len()
+            ),
+        );
+    } else if let Some(code @ 1..) = code
+        && !parsed.session_finished
+        && !missing.is_empty()
+    {
+        // The wrapper confirmed a non-zero payload exit, not a lost host.
+        let end = if parsed.completed.is_empty() {
+            RunEnd::Crashed
+        } else {
+            RunEnd::Completed
+        };
+        report = report::Report::interrupted(
+            end,
+            format!(
+                "pytest ended without a complete report for {} (exit code {code})",
+                missing.join(", ")
+            ),
+        );
+    } else if !result.cancelled {
+        let failed = parsed.completed.iter().any(|file| {
+            file.file_error.is_some() || file.results.iter().any(|r| r.outcome == Outcome::Fail)
+        });
+        if !parsed.session_finished
+            || !missing.is_empty()
+            || !matches!((code, failed), (Some(0), false) | (Some(1), true))
+        {
+            return Err(io::Error::other(invalid()));
+        }
+    }
     report.files(
         &p.name,
         parsed.session,
