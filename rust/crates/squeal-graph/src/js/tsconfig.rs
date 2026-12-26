@@ -18,50 +18,10 @@ pub(super) fn normalize(path: &Path) -> PathBuf {
     out
 }
 
-/// Ignore comments and trailing commas outside strings. A missing or malformed
-/// config supplies no options, but remains a read of the resolution.
+/// A missing or malformed config supplies no options, but remains a read of the
+/// resolution.
 pub(super) fn read_json(path: &Path) -> Option<Value> {
-    let text = fs::read_to_string(path).ok()?;
-    if let Ok(value) = squeal_json::parse(&text) {
-        return Some(value);
-    }
-    let mut out = String::new();
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '"' => {
-                out.push(c);
-                while let Some(ch) = chars.next() {
-                    out.push(ch);
-                    if ch == '\\' {
-                        out.push(chars.next()?);
-                    } else if ch == '"' {
-                        break;
-                    }
-                }
-            }
-            '/' if chars.peek() == Some(&'/') => {
-                chars.find(|c| *c == '\n');
-                out.push('\n');
-            }
-            '/' if chars.peek() == Some(&'*') => {
-                chars.next();
-                loop {
-                    if chars.next()? == '*' && chars.next_if_eq(&'/').is_some() {
-                        break;
-                    }
-                }
-            }
-            '}' | ']' => {
-                if let Some(prefix) = out.trim_end().strip_suffix(',') {
-                    out.truncate(prefix.len());
-                }
-                out.push(c);
-            }
-            _ => out.push(c),
-        }
-    }
-    squeal_json::parse(&out).ok()
+    squeal_json::parse_jsonc(&fs::read_to_string(path).ok()?)
 }
 
 fn locate(dir: &Path, base: &str) -> Option<PathBuf> {

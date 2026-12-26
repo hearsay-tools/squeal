@@ -3,7 +3,10 @@
 //! run starts, proves the opposite. See "The run's own scratch" in NOTES.md
 //! for what this does not prove.
 use super::{Listing, git, inspect::Entry, inspect::Root, path};
-use crate::{paths::validate, revision::Ledger};
+use crate::{
+    paths::{PathId, validate},
+    revision::Ledger,
+};
 use rustix::fs::{self, Dir, FileType, Mode};
 use squeal_json::Value;
 use squeal_store::repos::TestFileRef;
@@ -206,6 +209,11 @@ fn strings<'a>(row: &'a Value, field: &str) -> impl Iterator<Item = &'a str> {
 }
 
 impl Listing {
+    /// Tracked and untracked files of the last pass, also deleted ones.
+    pub(crate) fn members(&self) -> impl Iterator<Item = PathId> + '_ {
+        let names = self.names.iter();
+        names.flat_map(|n| n.members.ids.iter().copied())
+    }
     /// Call before the run is sent. `None` is no knowledge, never an empty tree.
     pub(crate) fn launch(&self) -> Option<Launch> {
         self.read_launch(TOTAL).ok().flatten()

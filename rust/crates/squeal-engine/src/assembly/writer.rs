@@ -361,6 +361,15 @@ impl WorktreeEngine {
             });
             impact.invalidations.extend(edited);
         }
+        if let Some(told) = &mut impact {
+            let led = self.led_configs(&told.invalidations)?;
+            // Like the edit of a tsconfig itself, before there is a listing.
+            let restart = self.inventory.index.is_none() && !led.is_empty();
+            told.invalidations.extend(led);
+            if restart {
+                impact = None;
+            }
+        }
         // The list and the walks of this scan hold: it goes on to its keys.
         let first = self.state == State::Key
             && pass.first_seen()

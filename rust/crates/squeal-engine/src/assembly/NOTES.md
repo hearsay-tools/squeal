@@ -403,6 +403,25 @@ has more than `whole_listing` tests to walk again. Differences to the above:
   where the key did not move: an import or another worktree's pass that came
   during the first part counts. Not for a run that somebody asked for.
 
+## An edited tsconfig (032-614)
+
+Vite reads a `tsconfig.json` once and keeps it, and each import that its `paths` led.
+Its own watcher would drop them, and Squeal never starts that one. So the Vitest
+adapter begins a new instance when a file of that name moves (`isTsconfig`).
+
+The aliases can stand in a file of any name that the tsconfig extends. To the runner
+the edit of such a file is an edit of the tsconfig: `led_configs` names each one that
+the file leads, next to the file itself. That name also makes the engine withdraw the
+whole listing and ask for all walks again. It is looked up only when a `.json` moved
+that no tool finds by its name. A tsconfig that is not understood counts as led.
+Those below a `node_modules` that git does not ignore are not the project's (032-701).
+
+A tsconfig that Vite is told by path (`tsconfig` in its configuration) is a file of the
+environment with its bases, like the configuration itself: an edit re-keys all tests.
+
+Not covered: options that change the code but no import (`jsx`, `experimentalDecorators`).
+No key holds them, so the results before the edit still count.
+
 ## Several tiers at once (032-551)
 
 `flights` holds every open run in order of start; there is no special first

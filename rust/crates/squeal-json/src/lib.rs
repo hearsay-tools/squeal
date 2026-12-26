@@ -7,12 +7,14 @@
 //! [`to_string_pretty`] is `JSON.stringify(v, null, 2)`, and [`parse`] is `JSON.parse`.
 
 mod from;
+mod jsonc;
 mod number;
 mod object;
 mod parse;
 mod string;
 mod write;
 
+pub use jsonc::parse_jsonc;
 pub use number::number;
 pub use object::Object;
 pub use parse::{ParseError, parse};

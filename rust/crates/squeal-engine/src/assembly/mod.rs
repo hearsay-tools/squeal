@@ -31,6 +31,7 @@ mod scan;
 mod standing;
 mod status;
 mod times;
+mod tsconfigs;
 mod writer;
 pub use run::{PendingRun, Unresolved};
 pub use standing::Standing;
