@@ -1548,8 +1548,30 @@ function argvOf(pid) {
     if (argv.length>1 || !argv[0]?.includes(' ')) return argv;
   } catch {}
 }
+// 032-876: the host's process list also shows the processes in containers.
+// The container's id, none for a process beside this one. The runtime starts
+// them, so a daemon's runner host in one is no child of that daemon.
+function container(pid) {
+  if (!linux) return;
+  try {
+    if (fs.readlinkSync(`/proc/${pid}/ns/mnt`)===fs.readlinkSync('/proc/self/ns/mnt')) return;
+    return text(`/proc/${pid}/cgroup`).match(/(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/)?.[0];
+  } catch {}
+}
+// Another file at the same path there is another installation. One that is
+// gone, or that this cannot read, may still be ours.
+function foreign(pid,entry) {
+  try {
+    const ours = stat(entry) && fs.statSync(entry);
+    if (!ours) return false;
+    const there = fs.statSync(`/proc/${pid}/root${entry}`);
+    return there.dev!==ours.dev || there.ino!==ours.ino;
+  } catch (e) { return e.code==='ENOENT' && Boolean(stat(entry)) && alive(pid); }
+}
 // Before the confirmed stop, the stop census owns its daemons and their
-// children (runner hosts, workers), all of them stable code.
+// children (runner hosts, workers), all of them stable code. A daemon holds
+// its container's runner host by a `docker exec` child that names the
+// container, and removes the container when it stops.
 function loaded(census=[]) {
   const table = new Map();
   for (const row of command('ps','-ww','-U',String(process.getuid()),'-o','pid=,ppid=,args=').split('\n')) {
@@ -1565,6 +1587,11 @@ function loaded(census=[]) {
       seen.add(pid);
     }
   };
+  const held = new Set();
+  for (const [pid,{args}] of table) {
+    const id = args.match(/ exec --interactive ([0-9a-f]{64}) /)?.[1];
+    if (id && covered(pid)) held.add(id);
+  }
   const found = [];
   for (const [pid,{args}] of table) {
     if (callers.has(pid) || covered(pid) || !loadedEntry(args)) continue;
@@ -1574,8 +1601,10 @@ function loaded(census=[]) {
     const code = argv && codeArgs(kind==='node',argv);
     const entry = code ? code.map(a=>a && loadedEntry(a)).find(Boolean) : loadedEntry(args);
     if (!entry || settled.has(entry)) continue;
-    let where = '';
-    if (linux) try { where = ' in '+fs.readlinkSync(`/proc/${pid}/cwd`); } catch {}
+    const box = container(pid);
+    if (box && (held.has(box) || foreign(pid,entry))) continue;
+    let where = box ? ' in container '+box.slice(0,12) : '';
+    if (linux && !box) try { where = ' in '+fs.readlinkSync(`/proc/${pid}/cwd`); } catch {}
     const name = entry.split('/').at(-1);
     const what = entry===launcher || /\/bin\/squeal/.test(entry) ? 'launcher' : name==='run' ? 'hook runner' :
       name==='waiter.mjs' ? 'idle waiter' : /\/dist\/cli\//.test(entry) ? 'command' : 'hook '+name.replace(/\.[cm]?js$/,'');
