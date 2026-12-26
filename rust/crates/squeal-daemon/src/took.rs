@@ -1,6 +1,7 @@
 //! Where the time of one hook went, for a person who asks why a tool call was
 //! slow (032-715): one line in the daemon's log, never part of a message. All
 //! work of a hook runs on the thread of its request, so the stopwatch is there.
+use rustix::time::{ClockId, clock_gettime};
 use std::{
     cell::RefCell,
     time::{Duration, Instant},
@@ -23,8 +24,42 @@ const NAMES: [&str; 5] = ["HEAD", "turn", "reads", "engine", "stored"];
 
 struct Watch {
     parts: [Duration; NAMES.len()],
+    reads: Used,
     now: Option<Part>,
     since: Instant,
+    /// At `since`, during a read.
+    used: Used,
+}
+
+/// What a thread has used. A read that took long without either waited: for
+/// another thread, or for a machine that is busy.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Used {
+    cpu: Duration,
+    /// Bytes from the disk, not from memory. Only Linux counts them by thread.
+    disk: Option<u64>,
+}
+
+impl Used {
+    fn now() -> Self {
+        let t = clock_gettime(ClockId::ThreadCPUTime);
+        Self {
+            cpu: Duration::new(t.tv_sec as u64, t.tv_nsec as u32),
+            disk: disk(),
+        }
+    }
+
+    fn add(&mut self, from: Self, to: Self) {
+        self.cpu += to.cpu.saturating_sub(from.cpu);
+        let more = (to.disk.zip(from.disk)).map(|(to, from)| to.saturating_sub(from));
+        self.disk = more.map(|more| more + self.disk.unwrap_or(0));
+    }
+}
+
+fn disk() -> Option<u64> {
+    let text = std::fs::read_to_string("/proc/thread-self/io").ok()?;
+    let line = text.lines().find_map(|l| l.strip_prefix("read_bytes: "))?;
+    line.parse().ok()
 }
 
 thread_local! {
@@ -32,12 +67,30 @@ thread_local! {
 }
 
 impl Watch {
+    fn new(since: Instant) -> Self {
+        Self {
+            parts: Default::default(),
+            reads: Used::default(),
+            now: None,
+            since,
+            used: Used::default(),
+        }
+    }
+
     /// Each moment counts for one part, so they never add up to more than the
     /// whole.
     fn turn_to(&mut self, next: Option<Part>) -> Option<Part> {
         let at = Instant::now();
         if let Some(part) = self.now {
             self.parts[part as usize] += at - self.since;
+        }
+        let reads = Some(Part::Reads);
+        if self.now == reads || next == reads {
+            let used = Used::now();
+            if self.now == reads {
+                self.reads.add(self.used, used);
+            }
+            self.used = used;
         }
         self.since = at;
         std::mem::replace(&mut self.now, next)
@@ -81,6 +134,8 @@ pub(crate) mod hook {
     const SLOW: Duration = Duration::from_millis(150);
     /// An older start is of a clock that was set, or of a hook that waits.
     const START: Duration = Duration::from_secs(10);
+    /// Reads that took longer say what they used.
+    const SLOW_READS: Duration = Duration::from_millis(50);
 
     pub(crate) struct Hook {
         root: PathBuf,
@@ -161,16 +216,11 @@ pub(crate) mod hook {
 
         /// Runs the hook, and logs where its time went if it was slow.
         pub fn run<T>(self, scratch: &Scratch, work: impl FnOnce() -> T) -> T {
-            let watch = Watch {
-                parts: Default::default(),
-                now: None,
-                since: self.began,
-            };
-            WATCH.set(Some(watch));
+            WATCH.set(Some(Watch::new(self.began)));
             let reply = work();
             let took = self.began.elapsed();
-            let parts = WATCH.take().map(|w| w.parts).unwrap_or_default();
-            if let Some(line) = line(self.name, self.before, took, parts) {
+            let spent = WATCH.take().map(|w| (w.parts, w.reads)).unwrap_or_default();
+            if let Some(line) = line(self.name, self.before, took, spent) {
                 #[cfg(test)]
                 LINES.with_borrow_mut(|lines| lines.push(line.clone()));
                 let root = self.root.to_string_lossy();
@@ -185,16 +235,28 @@ pub(crate) mod hook {
         name: &str,
         before: Duration,
         took: Duration,
-        parts: [Duration; NAMES.len()],
+        (parts, reads): ([Duration; NAMES.len()], Used),
     ) -> Option<String> {
         if before + took <= SLOW {
             return None;
         }
         let other = took.saturating_sub(parts.iter().sum());
         let parts = NAMES.iter().zip(parts).chain([(&"other", other)]);
-        let parts = parts
+        let slow = parts.clone().any(|(n, t)| *n == "reads" && t > SLOW_READS);
+        let mut parts = parts
             .map(|(name, took)| format!("{name} {}", took.as_millis()))
             .collect::<Vec<_>>();
+        if slow {
+            let disk = reads
+                .disk
+                .map(|b| format!(", {} KB from the disk", b >> 10));
+            let used = format!(
+                " (CPU {}{})",
+                reads.cpu.as_millis(),
+                disk.unwrap_or_default()
+            );
+            parts[Part::Reads as usize] += &used;
+        }
         Some(format!(
             "slow hook, {name}, {} ms: {} before the daemon, {}",
             (before + took).as_millis(),
@@ -211,12 +273,23 @@ pub(crate) mod hook {
     #[test]
     fn only_a_slow_hook_has_a_line_and_its_parts_add_up() {
         let ms = Duration::from_millis;
+        let used = |disk| Used { cpu: ms(18), disk };
         let parts = [ms(10), ms(0), ms(20), ms(60), ms(5)];
-        assert_eq!(line("vote", ms(50), ms(100), parts), None);
+        let spent = (parts, used(None));
+        assert_eq!(line("vote", ms(50), ms(100), spent), None);
         assert_eq!(
-            line("vote", ms(50), ms(101), parts).unwrap(),
+            line("vote", ms(50), ms(101), spent).unwrap(),
             "slow hook, vote, 151 ms: 50 before the daemon, HEAD 10, turn 0, reads 20, engine 60, stored 5, other 6"
         );
+        // Only a read that was slow itself says why.
+        let parts = [ms(0), ms(0), ms(51), ms(0), ms(0)];
+        for (disk, says) in [
+            (None, "reads 51 (CPU 18),"),
+            (Some(4096), "reads 51 (CPU 18, 4 KB from the disk),"),
+        ] {
+            let line = line("vote", ms(50), ms(101), (parts, used(disk))).unwrap();
+            assert!(line.contains(says), "{line}");
+        }
     }
 
     #[test]
@@ -224,11 +297,7 @@ pub(crate) mod hook {
         let ms = Duration::from_millis;
         let sleep = || std::thread::sleep(ms(20));
         let began = Instant::now();
-        WATCH.set(Some(Watch {
-            parts: Default::default(),
-            now: None,
-            since: began,
-        }));
+        WATCH.set(Some(Watch::new(began)));
         part(Part::Reads, || {
             sleep();
             part(Part::Engine, sleep);
@@ -244,5 +313,48 @@ pub(crate) mod hook {
         // Without a hook there is nothing to count.
         part(Part::Reads, || ());
         assert!(WATCH.take().is_none());
+    }
+
+    /// A wait uses neither, and what is outside the read is not counted.
+    #[test]
+    fn a_read_counts_its_own_cpu_time() {
+        let ms = Duration::from_millis;
+        let busy = || {
+            let from = Used::now();
+            while Used::now().cpu < from.cpu + ms(30) {}
+        };
+        WATCH.set(Some(Watch::new(Instant::now())));
+        busy();
+        part(Part::Reads, || {
+            busy();
+            part(Part::Engine, busy);
+            std::thread::sleep(ms(60));
+        });
+        let watch = WATCH.take().unwrap();
+        assert!(watch.parts[Part::Reads as usize] >= ms(90));
+        let cpu = watch.reads.cpu;
+        assert!((ms(30)..ms(60)).contains(&cpu), "{cpu:?}");
+        assert_eq!(watch.reads.disk.is_some(), cfg!(target_os = "linux"));
+    }
+
+    /// Of a file that is not in memory.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_read_counts_what_came_from_the_disk() {
+        use rustix::fs::{Advice, fadvise};
+        use std::io::{Read, Seek, Write};
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target");
+        let mut file = tempfile::tempfile_in(dir).unwrap();
+        file.write_all(&[7; 1 << 20]).unwrap();
+        file.sync_all().unwrap();
+        fadvise(&file, 0, None, Advice::DontNeed).unwrap();
+        let mut read = || {
+            file.rewind().unwrap();
+            WATCH.set(Some(Watch::new(Instant::now())));
+            part(Part::Reads, || file.read_to_end(&mut vec![]).unwrap());
+            WATCH.take().unwrap().reads.disk.unwrap()
+        };
+        assert!(read() >= 1 << 20);
+        assert_eq!(read(), 0);
     }
 }
