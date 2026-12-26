@@ -251,3 +251,38 @@ fn checked_out_cancel_and_same_ms_end_both_defeat_peer_hold() {
         .unwrap();
     }
 }
+
+#[test]
+fn stopped_pair_waits_for_the_other_requester() {
+    use crate::lifecycle::PIN_WAIT;
+    use std::sync::mpsc::channel;
+    let c = required(Harness::Codex);
+    let (hook, stamp) = peer(&c);
+    let owner = &c.f.service.lifecycle;
+    let (start, started) = channel();
+    let (wait, waiting) = channel();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            owner
+                .live_requester(end(), || {
+                    start.send(()).unwrap();
+                    // Disconnect if the other Stop gave up instead of waiting.
+                    let _ = waiting.recv();
+                    Ok(())
+                })
+                .unwrap();
+        });
+        started.recv().unwrap();
+        PIN_WAIT.set(Some(wait));
+        let result = dispatch(
+            &c,
+            &hook,
+            Operation::Admit {
+                engine: None,
+                prior: Prior::Expected(stamp),
+            },
+        );
+        drop(PIN_WAIT.take());
+        pending(result.unwrap().1);
+    });
+}
