@@ -92,11 +92,16 @@ fn copies_need_a_whole_session_and_one_unique_item() {
     let input = log("s1 s2 p1 p2 t1 t2");
     no_result(input.trim_end().rsplit_once('\n').unwrap().0);
     let extra = input.replace("b.py::b", "b.py::other");
-    let mut stray = input.clone();
-    for line in extra.lines().filter(|line| line.contains("phase")) {
-        stray.push_str(line);
-        stray.push('\n');
-    }
+    let phases = extra
+        .lines()
+        .filter(|line| line.contains("phase"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let stray = input.replacen(
+        r#"{"type":"session""#,
+        &format!("{phases}\n{{\"type\":\"session\""),
+        1,
+    );
     no_result(&stray);
     // Two distinct phase streams, but the same id twice in the collection.
     no_result(&stray.replace(B, &format!("{B},{B}")));
@@ -112,9 +117,12 @@ fn only_the_controller_and_one_worker_can_report_an_item() {
     );
     no_result(&three); // two workers, no controller copy
     let split = log("s1 s2 p1 p3 t1 t2");
-    let split = format!(
-        "{split}{{\"type\":\"start\",\"pid\":3}}\n{{\"type\":\"session\",\"pid\":3,\"exitstatus\":0}}\n"
+    let split = split.replace(
+        r#"{"type":"start","pid":2}"#,
+        r#"{"type":"start","pid":2}
+{"type":"start","pid":3}"#,
     );
+    let split = format!("{split}{{\"type\":\"session\",\"pid\":3,\"exitstatus\":0}}\n");
     no_result(&split); // no one worker reported the whole item
     no_result(
         &input
@@ -125,4 +133,28 @@ fn only_the_controller_and_one_worker_can_report_an_item() {
     no_result(&input.replace("\"start\",\"pid\":2", "\"start\",\"pid\":1"));
     no_result(&input.replace("{\"type\":\"start\",\"pid\":2}\n", ""));
     no_result(&log("s1 p2 t1").replace("{\"type\":\"start\",\"pid\":2}\n", ""));
+}
+
+#[test]
+fn each_pid_reports_phases_between_its_own_start_and_session() {
+    let input = log("s1 s2 p1 p2 t1 t2");
+    let start = "{\"type\":\"start\",\"pid\":2}\n";
+    let end = "{\"type\":\"session\",\"pid\":2,\"exitstatus\":0}\n";
+    no_result(
+        &input
+            .replace(start, "")
+            .replace(end, &format!("{start}{end}")),
+    );
+    no_result(
+        &input
+            .replace(end, "")
+            .replace(start, &format!("{start}{end}")),
+    );
+    no_result(&format!("{input}{end}"));
+    no_result(&input.replace(start, &start.repeat(2)));
+    no_result(
+        &log("s1 p1 t1")
+            .replace(",\"pid\":1", "")
+            .replace(",\"pid\":2", ""),
+    );
 }
