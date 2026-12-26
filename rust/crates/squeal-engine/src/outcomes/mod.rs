@@ -42,6 +42,9 @@ pub struct Words {
     pub runner: String,
     /// Why the run was lost, if it was.
     pub loss: Option<String>,
+    /// The kernel ended a process of this machine meanwhile, as the memory ran
+    /// out. Nothing says if it was one of the run.
+    pub starved: bool,
     /// The run's own time limit, in milliseconds.
     pub limit: Option<u64>,
     /// Past that limit, the files without a result run again in smaller runs.
@@ -66,6 +69,9 @@ pub struct Outcomes {
     running: HashMap<Id, u64>,
     known: HashMap<Id, Known>,
     pending: Option<ResultBatch>,
+    /// Failed in a run that can have lost a process, each at this key. The
+    /// next failure counts, so that a real one never waits for longer.
+    doubted: HashMap<Id, String>,
 }
 
 impl Outcomes {
@@ -78,6 +84,7 @@ impl Outcomes {
             running: HashMap::new(),
             known: HashMap::new(),
             pending: None,
+            doubted: HashMap::new(),
         }
     }
 
@@ -388,10 +395,16 @@ impl Outcomes {
                         });
                     }
                 }
+                let mut words = flight.words.clone();
+                words.starved &= s.remote.is_none();
+                words.starved = doubted(&mut self.doubted, &id, &out, words.starved);
+                if words.starved {
+                    out = FileOutcome::new(&s, id.1);
+                    out.decision = Decision::Unstable;
+                }
                 let refused = matches!(out.decision, Decision::Stale | Decision::Unstable);
                 if refused && let Some(rest) = flight.rests.get(&s.file) {
-                    let reason =
-                        reply.refusal(&s, ledger, &moved, flight.epoch, rest, &flight.words);
+                    let reason = reply.refusal(&s, ledger, &moved, flight.epoch, rest, &words);
                     out.rest(previous, reason, &self.roots);
                 }
             }
@@ -432,6 +445,24 @@ impl Outcomes {
             }
         }
         Ok(())
+    }
+}
+
+/// Is this what the loss of a process can look like, and not told before?
+fn doubted(failed: &mut HashMap<Id, String>, id: &Id, out: &FileOutcome, starved: bool) -> bool {
+    use Decision::*;
+    match out.decision {
+        Accepted => {
+            let before = failed.remove(id);
+            let fails = out.states.iter().any(|s| s.outcome == Outcome::Fail);
+            let doubt = starved && fails && before.as_ref() != Some(&out.key);
+            if doubt {
+                failed.insert(id.clone(), out.key.clone());
+            }
+            doubt
+        }
+        Unknown | Missing | TimedOut | Lost => starved,
+        _ => false,
     }
 }
 

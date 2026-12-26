@@ -279,6 +279,11 @@ impl<'a> Report<'a> {
                 let lost = format!("{runs} runs in a row were lost ({runner}: {why})");
                 (lost, BTreeSet::new())
             }
+            None if words.starved => {
+                let runs = rest.runs;
+                let ended = format!("{runs} runs in a row ended as the system ran out of memory");
+                (ended, BTreeSet::new())
+            }
             None => (reason, paths),
         };
         let shown: Vec<_> = paths.iter().take(3).map(String::as_str).collect();
