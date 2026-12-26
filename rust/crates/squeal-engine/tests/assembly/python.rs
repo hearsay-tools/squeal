@@ -105,7 +105,8 @@ if __name__ == '__main__':
             error=None
         except AssertionError as e:
             error='E   AssertionError: '+str(e)
-        for phase in ['call','teardown']:
+        # Real pytest always reports the setup too, and a pass needs it.
+        for phase in ['setup','call','teardown']:
             failed=phase=='call' and error
             plugin.pytest_runtest_logreport(Record(nodeid=item.nodeid,when=phase,outcome='failed' if failed else 'passed',duration=.005,location=(item.path,0,''),longrepr=error if failed else None))
         next(protocol,None)
