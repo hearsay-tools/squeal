@@ -161,7 +161,10 @@ impl WorktreeEngine {
         if files.is_empty() {
             return Ok(false);
         }
-        self.owe(files.iter().cloned());
+        // Not `owe`: a debt that was paid stays until the next publication, and
+        // an earlier loss at this key has left one (a second clean-up).
+        let owed = files.iter().cloned().map(|f| (f, owed::Debt::Inherited));
+        self.owed.extend(owed);
         self.restore_keys(&files, false)?;
         Ok(true)
     }
