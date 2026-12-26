@@ -329,7 +329,25 @@ impl WorktreeEngine {
                 if owed {
                     owed::consume(&mut self.owed, &mut self.scheduler, id, &file, &key.key);
                 }
-                if !baseline && moved && !self.changed.is_empty() && work.group.is_none() {
+                let alone = work.group.is_none();
+                // As in the stable: a runner's settings and the installed
+                // packages name no test, so all of them run in the background.
+                let old = (self.inventory.index.as_ref()).and_then(|i| i.get(&self.ledger, &file));
+                if alone
+                    && self
+                        .keying
+                        .by_settings(&self.ledger, &file, index, old, &self.changed)
+                {
+                    self.scheduler.enqueue(self.now, work, Origin::Backlog);
+                    continue;
+                }
+                if baseline && edited && alone {
+                    work.older = self.is_older(&key.inputs);
+                    let late = late && work.older;
+                    edits.push((file, work, late));
+                    continue;
+                }
+                if !baseline && moved && !self.changed.is_empty() && alone {
                     let late = moved_late.as_ref().is_some_and(|late| {
                         let of = key.inputs.iter().filter(|p| self.changed.contains(p));
                         self.moves
@@ -342,7 +360,7 @@ impl WorktreeEngine {
                 // nobody waits for that (032-760). An edit made while its runner
                 // had failed is seen only now that the file is listed again.
                 let origin = if baseline && edited {
-                    self.first_edit_of(&key.inputs, late, &mut work)
+                    Origin::Edit
                 } else if (baseline && !follows) || (self.changed.is_empty() && !owed && !back) {
                     Origin::Backlog
                 } else {

@@ -1,0 +1,95 @@
+//! What a changed path is to a test file: its code, data or the settings.
+use super::*;
+use std::collections::HashSet;
+
+impl Keying {
+    /// Which of the changed paths a run of this file has read.
+    pub(crate) fn observed_of(
+        &self,
+        ledger: &Ledger,
+        file: &TestFileRef,
+        changed: &HashSet<PathId>,
+    ) -> Vec<PathId> {
+        let test = ledger.paths().lookup(file.path.as_bytes());
+        let reads = test.and_then(|t| self.observed.files.get(&(file.project.clone(), t)));
+        let paths = reads.into_iter().flat_map(|r| r.paths.iter().copied());
+        paths.filter(|p| changed.contains(p)).collect()
+    }
+
+    /// Whether only its runner's settings or packages moved the key of this
+    /// file: it names one of them that changed, and no other changed path. What
+    /// it loads or reads itself is no setting here.
+    pub(crate) fn by_settings(
+        &self,
+        ledger: &Ledger,
+        file: &TestFileRef,
+        index: &Index,
+        old: Option<&FileKey>,
+        changed: &HashSet<PathId>,
+    ) -> bool {
+        let Some(key) = index.get(ledger, file) else {
+            return false;
+        };
+        let environment = &index.projects[&file.project].environment.descriptor;
+        let setting = |p: PathId| {
+            let Some(name) = ledger
+                .paths()
+                .resolve(p)
+                .and_then(|n| str::from_utf8(n).ok())
+            else {
+                return false;
+            };
+            let walked = |i: &index::Imports| {
+                i.path == p || i.static_paths.contains(&p) || i.dynamic.contains(&p)
+            };
+            (crate::install::lockfile(name) || environment.files.iter().any(|f| f.0 == name))
+                && name != file.path
+                && !key.declared.contains(&p)
+                && !self.observed_path(ledger, file, p)
+                && (key.imports.as_ref()).is_some_and(|i| !i.iter().any(walked))
+        };
+        let before = old.into_iter().flat_map(|k| &k.inputs);
+        let mut named = key
+            .inputs
+            .iter()
+            .chain(before)
+            .filter(|p| changed.contains(p));
+        let mut any = false;
+        named.all(|&p| {
+            any = true;
+            setting(p)
+        }) && any
+            && old.is_none_or(|k| k.listings == key.listings)
+    }
+
+    /// The test file, a module it loads or its configuration, not data that it
+    /// reads or that the settings declare. The two can be one file: then code.
+    pub(crate) fn is_code(
+        &self,
+        ledger: &Ledger,
+        file: &TestFileRef,
+        index: &Index,
+        path: PathId,
+    ) -> bool {
+        let Some(test) = ledger.paths().lookup(file.path.as_bytes()) else {
+            return false;
+        };
+        let Some(key) = index.get(ledger, file) else {
+            return false;
+        };
+        let walked = |i: &index::Imports| {
+            i.path == path || i.static_paths.contains(&path) || i.dynamic.contains(&path)
+        };
+        if test == path || key.imports.iter().flat_map(|i| i.iter()).any(walked) {
+            return true;
+        }
+        match self.observed.files.get(&(file.project.clone(), test)) {
+            Some(reads) if reads.modules.contains(&path) => true,
+            Some(reads) if reads.paths.contains(&path) => {
+                let runner = &index.projects[&file.project].environment.descriptor;
+                loads(&runner.runner_name, ledger.paths().resolve(path))
+            }
+            _ => !key.declared.contains(&path),
+        }
+    }
+}

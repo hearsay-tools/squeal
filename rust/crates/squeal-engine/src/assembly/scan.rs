@@ -44,6 +44,8 @@ pub(super) struct Scan {
     pub affected: HashMap<usize, Affected>,
     pub cuts: HashMap<usize, edit::Cut>,
     pub bare: Vec<(usize, edit::Bare)>,
+    /// Questions about the edits that a new list left open. Asked once.
+    pub late: Option<Vec<(usize, edit::Bare)>>,
     pub parts: HashMap<String, u32>,
     pub environments: Vec<Environment>,
     pub admissions: HashMap<String, std::sync::Arc<host::Admission>>,
@@ -93,6 +95,9 @@ impl Scan {
         self.affected.remove(&part);
         self.cuts.remove(&part);
         self.bare.retain(|(p, _)| *p != part);
+        self.late
+            .iter_mut()
+            .for_each(|l| l.retain(|(p, _)| *p != part));
         self.cache.remove(&part);
         self.aside.remove(&part);
         if self.part == part {

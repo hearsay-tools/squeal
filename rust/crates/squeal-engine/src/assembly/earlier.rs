@@ -1,7 +1,6 @@
 //! 032-560. What changed since the daemon ran last is found by the pass that
 //! starts the engine. It runs too, but after an edit that is made now.
 use super::*;
-use squeal_scheduler::{Origin, Work};
 
 /// From so many paths of keys on, what a start or one revision changed is
 /// catch-up and no edit (TS `CATCH_UP_KEYED_PATHS`, 011-22).
@@ -80,15 +79,10 @@ impl Moves {
 }
 
 impl WorktreeEngine {
-    /// How a file waits that a first inventory finds with changed inputs. Behind
-    /// what an edit made now reaches, also when that is catch-up.
-    pub(super) fn first_edit_of(&self, inputs: &[PathId], late: bool, work: &mut Work) -> Origin {
+    /// Whether a file that a first inventory finds with changed inputs waits
+    /// behind what an edit made now reaches, also when that is catch-up.
+    pub(super) fn is_older(&self, inputs: &[PathId]) -> bool {
         let mut changed = inputs.iter().filter(|p| self.changed.contains(p));
-        // A group has its own moments.
-        if work.group.is_some() || !changed.all(|p| self.earlier.0.contains(p)) {
-            return Origin::Edit;
-        }
-        work.older = true;
-        if late { Origin::CatchUp } else { Origin::Edit }
+        changed.all(|p| self.earlier.0.contains(p))
     }
 }

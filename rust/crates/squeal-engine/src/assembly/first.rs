@@ -177,7 +177,7 @@ impl WorktreeEngine {
             self.state = State::Dirty;
         }
     }
-    fn restore_first(&mut self) -> scan::Cache {
+    pub(super) fn restore_first(&mut self) -> scan::Cache {
         self.first.keep(&mut self.scan);
         let first = &mut self.first;
         self.changed.extend(first.changed.drain());
