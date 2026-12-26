@@ -5,7 +5,7 @@ mod scratch;
 mod subscription;
 mod trees;
 mod views;
-pub(crate) use scratch::{Launch, Scratch, gone};
+pub(crate) use scratch::{Launch, Own, Scratch, Unmoved, gone};
 use subscription::Synced;
 
 use crate::{
@@ -228,7 +228,12 @@ impl Listing {
             rules.links.remove(&id);
             // To a read that found nothing a directory is something. Its key
             // moves and what runs is not accepted, though no bytes changed.
-            let stands = self.exact(id) && matches!(entry, Entry::Directory(_));
+            let stands = self.exact(id)
+                && match entry {
+                    Entry::Directory(_) => true,
+                    Entry::Outside => root.repository(rel)?,
+                    _ => false,
+                };
             let turned = if stands {
                 rules.standing.insert(id)
             } else {
@@ -247,7 +252,8 @@ impl Listing {
                 // An exact input needs an answer even beyond a boundary.
                 let exact = self.extras.as_ref().is_some_and(|ids| ids.contains(&id));
                 if exact || ledger.record(id).is_some() {
-                    candidates.push(Candidate::absent(id).ignored(excluded));
+                    let candidate = Candidate::absent(id).ignored(excluded);
+                    candidates.push(candidate.turned(turned));
                 }
                 if exact {
                     unseen.push(id);

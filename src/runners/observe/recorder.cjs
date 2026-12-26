@@ -36,7 +36,10 @@
 // listed, `r` listed with `recursive: true` (each also in `l`), `w` written, `d`
 // loaded in a `started` process: its entry point and the modules Node resolved
 // for it (each also in `f`), what puts the test file in `direct` (spec 016 D4,
-// row 016-22). Its file reads are no import, so they stay `f` alone. Not only at
+// row 016-22). Its file reads are no import, so they stay `f` alone. `g` holds the
+// worktree's `.git` when more than its presence or kind was asked for: its key says
+// no more (032-787). A name below `.git` counts, and so does a link to it. `n` holds
+// what `mkdtemp` made (each also in `w`). Not only at
 // exit: Vitest stops a fork with SIGTERM and a thread with `terminate()`, and
 // neither runs an exit hook. Also at once before a process or thread sends a
 // message it can be stopped at (`process.send`, a thread's
@@ -61,7 +64,7 @@ const VARIABLE = "SQUEAL_OBSERVE";
 // from (`ci-runtime/children.cjs`), read only when the thread's env holds none; no daemon sets it.
 const SHARED = "squeal.observe.settings";
 const SELF = __filename;
-const KINDS = ["f", "l", "r", "w", "d", "m"];
+const KINDS = ["f", "l", "r", "w", "d", "m", "g", "n"];
 /**
  * Spec 028 D3.2: the test file a runner's in-process sandbox works for now, set by that runner's
  * own code around each file (one process runs several files in turn), and read before any other.
@@ -131,7 +134,8 @@ function install(settings) {
   }
   const withSep = (p) => (p.endsWith(path.sep) ? p : p + path.sep);
   let skip = [settings.out, ...settings.skip].map(withSep);
-  const gitDir = `${root}.git${path.sep}`;
+  const gitEntry = `${root}.git`;
+  const gitDir = `${gitEntry}${path.sep}`;
   const nodeModules = `${path.sep}node_modules${path.sep}`;
   let outputs = 0;
   const outputIn = (out) =>
@@ -164,6 +168,7 @@ function install(settings) {
     !skip.some((prefix) => abs.startsWith(prefix) || `${abs}${path.sep}` === prefix);
   const scoped = (p) => {
     const abs = toPath(p);
+    if (abs?.startsWith(gitDir)) usesGit();
     return abs !== null && kept(abs) ? abs : null;
   };
 
@@ -195,6 +200,8 @@ function install(settings) {
         w: new Set(),
         d: new Set(),
         m: new Set(),
+        g: new Set(),
+        n: new Set(),
       };
       seen.set(file, known);
     }
@@ -202,7 +209,7 @@ function install(settings) {
     known[kind].add(abs);
     let sets = pending.get(file);
     if (sets === undefined) {
-      sets = { f: [], l: [], r: [], w: [], d: [], m: [] };
+      sets = { f: [], l: [], r: [], w: [], d: [], m: [], g: [], n: [] };
       pending.set(file, sets);
     }
     sets[kind].push(abs);
@@ -213,13 +220,23 @@ function install(settings) {
     return true;
   };
 
-  /** Records `p` under each of `kinds`, resolving any symlink target at most once for the call. */
-  const recordKinds = (kinds, p, real = false) => {
+  /** The current file used more of `.git` than its kind. */
+  const usesGit = () => {
+    const file = current();
+    if (typeof file === "string") add(file, "g", gitEntry);
+  };
+
+  /**
+   * Records `p` under each of `kinds`, resolving any symlink target at most once for the call.
+   * `asked`: whether it is there and its kind, nothing more.
+   */
+  const recordKinds = (kinds, p, real = false, asked = false) => {
     try {
       const file = current();
       if (typeof file !== "string") return;
       const abs = scoped(p);
       if (abs === null) return;
+      if (abs === gitEntry && !asked) usesGit();
       const added = [];
       for (const kind of kinds) if (add(file, kind, abs)) added.push(kind);
       if (added.length === 0 || real) return;
@@ -228,6 +245,8 @@ function install(settings) {
       if (realRoot !== root && target.startsWith(realRoot)) {
         target = root + target.slice(realRoot.length);
       }
+      // Asked through a link too: a later read through it adds nothing new and would go unseen.
+      if (target !== abs && `${target}${path.sep}`.startsWith(gitDir)) usesGit();
       if (target !== abs && kept(target)) {
         for (const kind of added) add(file, kind, target);
       }
@@ -256,7 +275,10 @@ function install(settings) {
   };
 
   /** Records `p`, and the kept target of any symlink on its way; `real` when it is one already. */
-  const record = (kind, p, real = false) => recordKinds([kind], p, real);
+  const record = (kind, p, real = false) => {
+    if (kind === "s") recordKinds(["f"], p, real, true);
+    else recordKinds(kind === "g" ? [] : [kind], p, real);
+  };
 
   /** A module load or the entry point: in a process the test file started, `d` too. */
   const load = (p, real = false) =>

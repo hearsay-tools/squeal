@@ -132,7 +132,8 @@ found, `whole` whether that is all of them.
 A test may create, read and remove its own files in the worktree. They must
 not count as its inputs. Another process's write must. The runner reports
 calls, not success and not their order: `rewritten` is a path the run both
-read and wrote, `written` a directory it wrote, created or removed.
+read and wrote, `written` a directory it wrote, created or removed,
+`temporary` those of them that `mkdtemp` named.
 `mkdir -p` on an old directory also reports it. So the report alone does not
 prove that a file was new.
 
@@ -196,10 +197,55 @@ were read keep their proof.
   stable has the same limit.
 - An overlapping run that finishes later and wrote the same name. Its report
   does not exist yet when the first one is judged.
-- A file created later under a scratch name does not re-key the result.
-  The stable has the same limit.
+- A file created later under a scratch name does not re-key the result, if the
+  run itself both read and wrote that name (B). The stable has the same limit.
 - A file the run left behind but only wrote, never read. The report does not
   name it, so nothing here sees it.
+
+**A name that is missing is an input (032-784).** A `written` folder does not
+say that the run made each ignored name below it: `mkdir -p tmp` reports `tmp`
+too. A run that only did not find `tmp/bad` depends on it. So a name of rule A
+is accepted, and also learned as an absent input (`Own::again`): the file that
+appears later moves the key. Two kinds are not learned:
+
+- A name that was loaded (`modules`), or any name of node:test and pytest,
+  which report only what they have loaded. It was there, so the run made it.
+- A name below a folder that `mkdtemp` named (`temporary` in the report). No
+  later run asks for it.
+
+A name made unique in another way (pid, `Math.random`) is learned. It costs one
+absent input for each accepted run, no more.
+
+**`.git` (032-787).** The key has `.git` only by kind: file, folder, missing.
+So a run that asked for more is refused. `gitKind: true` in the report says
+that the test did not: it only looked if `.git` is there and of which kind
+(stat, lstat, access, exists), or listed the root. A report without the field
+is refused, also one of an older recorder. A `.git` that a test asked for below
+the root is an absent name like any other. When it appears, also as a folder,
+the key moves (`Root::repository`). Known limits:
+
+- A test that names only something below `.git` (`.git/HEAD`) keeps its result
+  when that changes. The recorder does not report the name. The stable and the
+  betas before have the same limit.
+- `stat('.git').size` counts as a question for the kind.
+- A process such as `git rev-parse` is not seen.
+- A nested `.git` that was there and later leaves moves no key, as with every
+  folder that a test only looked at.
+
+**No change at all (032-784, `scratch/unmoved.rs`).** These stay inputs, but
+do not refuse the run that read them:
+
+- A folder in `rewritten` that stood at launch and stands when the run is
+  judged, and that git does not track by this name: `mkdir -p` on an old
+  folder. The run did not list it (`unlisted`): the report names no listing of
+  a folder that the run also wrote, so a run that looked at one and listed it is
+  refused. Known limit, as in the stable: a run that only wrote and listed such
+  a folder is accepted, and a new name in it does not move the key.
+- A name that nothing had at launch, that no pass has looked at yet and that
+  git does not ignore, for example `--dir=/tmp/x` taken for a path. The folder
+  that lacks its topmost part must have the same times and inode at both ends.
+  That proves it for the whole run, whoever writes. A folder that changed less
+  than 50 ms before the launch proves nothing.
 
 **Still refused, on purpose:**
 
@@ -211,7 +257,7 @@ were read keep their proof.
 - A temporary file in a directory the test lists. The listing moves and
   moves back, which looks the same as another process doing it. The stable
   saves this case. The refusal of a reverted listing wins here.
-- A scratch path that already stood at launch, for example a fixed name that
+- A scratch file that already stood at launch, for example a fixed name that
   every run rewrites, or a new file in an existing subdirectory of an ignored
   directory. The stable saves these. Whether the run read the old bytes first
   is unknown.

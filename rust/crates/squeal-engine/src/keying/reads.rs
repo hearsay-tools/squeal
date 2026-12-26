@@ -247,6 +247,7 @@ impl Inputs<'_> {
         };
 
         Ok(FileKey {
+            git: closure.contains(&ClosurePath::Git),
             closure: closure.into(),
             key,
             inputs: inputs.into_iter().collect(),

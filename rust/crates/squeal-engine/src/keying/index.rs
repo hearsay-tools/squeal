@@ -94,6 +94,9 @@ pub struct FileKey {
     pub pack: Pack,
     pub view: Option<String>,
     pub(crate) globs: bool,
+    /// It says what kind of entry the worktree's `.git` is. No path id stands
+    /// for that one.
+    pub(crate) git: bool,
     pub unmade: Vec<PathId>,
     pub(crate) declared: Vec<PathId>,
     pub(crate) created: Vec<PathId>,
