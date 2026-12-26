@@ -8,6 +8,7 @@ import type { TestFileRef } from "../../core/types/keys.js";
 import { ComputedImports } from "./computed-imports.js";
 import { resolutionCandidates } from "./graph.js";
 import { resolveExtensions } from "./project.js";
+import { sourceOf } from "./sources.js";
 import { fileOfUrl } from "./urls.js";
 
 /** What a worker asks for a module: the same function in every project that shares a server. */
@@ -95,7 +96,10 @@ export class RuntimeImports {
       // that the worker holds: this run asked for it before.
       if (importer !== undefined && served.id !== undefined) {
         if (!this.#computed.note(served.id, importer, environment)) return served;
-        const paths = this.#targets(url, root).flatMap((target) => deciding(target, extensions));
+        const file = sourceOf(served.id, this.paths);
+        const paths = this.#targets(url, root).flatMap((target) =>
+          deciding(target, file, extensions),
+        );
         this.#look(paths, importer, environment);
       }
       return served;
@@ -168,14 +172,22 @@ export class RuntimeImports {
 
 /**
  * Row 032-886: what decides which file `target` stands for. A folder's
- * `package.json`, there or not, and each missing path that would be found
- * first. A file named in full is what the import means.
+ * `package.json`, there or not, and each path that would be found first. A
+ * file named in full is what the import means.
+ *
+ * Also a path that is there (032-957): Vite can have answered from what it
+ * keeps for the run, and that file has come since.
  */
-function deciding(target: AbsolutePath, extensions: readonly string[]): AbsolutePath[] {
-  const stat = statSync(target, { throwIfNoEntry: false });
-  if (stat?.isFile() === true) return [];
-  const missing = resolutionCandidates(target, extensions).filter((path) => !existsSync(path));
-  return stat?.isDirectory() === true ? [join(target, "package.json"), ...missing] : missing;
+function deciding(
+  target: AbsolutePath,
+  served: AbsolutePath | null,
+  extensions: readonly string[],
+): AbsolutePath[] {
+  if (target === served) return [];
+  const others = resolutionCandidates(target, extensions).filter((path) => path !== served);
+  return isFolder(target) ? [join(target, "package.json"), ...others] : others;
 }
 
 const isFile = (path: AbsolutePath) => statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+const isFolder = (path: AbsolutePath) =>
+  statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
