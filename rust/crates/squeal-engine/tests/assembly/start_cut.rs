@@ -169,24 +169,7 @@ impl Bed {
     }
     /// What the next daemon finds in the store.
     pub(super) fn stop(self) -> Seed {
-        let e = self.e;
-        let ledger = e.ledger();
-        let row = |id| {
-            let name = ledger.paths().require(id).unwrap().to_vec();
-            (name, ledger.record(id).unwrap().clone())
-        };
-        let mut rows: Vec<_> = ledger.present().map(row).collect();
-        rows.sort_by(|a, b| b.0.cmp(&a.0));
-        let known = e.status().files.into_iter();
-        let known = known.filter_map(|f| Some((f.file, f.known?))).collect();
-        let seed = Seed {
-            revision: ledger.number(),
-            rows,
-            known,
-            ..Seed::default()
-        };
-        e.shutdown().unwrap();
-        seed
+        stored(self.e)
     }
     /// The files of the edit's own runs, and the largest run of each kind.
     pub(super) fn kinds(&self) -> (BTreeSet<&str>, BTreeMap<String, usize>) {
@@ -203,6 +186,27 @@ impl Bed {
         let all = self.tiers.iter().flat_map(|t| &t.1);
         all.map(String::as_str).collect()
     }
+}
+
+/// What the store has of this engine for the next one.
+pub(super) fn stored(e: WorktreeEngine) -> Seed {
+    let ledger = e.ledger();
+    let row = |id| {
+        let name = ledger.paths().require(id).unwrap().to_vec();
+        (name, ledger.record(id).unwrap().clone())
+    };
+    let mut rows: Vec<_> = ledger.present().map(row).collect();
+    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    let known = e.status().files.into_iter();
+    let known = known.filter_map(|f| Some((f.file, f.known?))).collect();
+    let seed = Seed {
+        revision: ledger.number(),
+        rows,
+        known,
+        ..Seed::default()
+    };
+    e.shutdown().unwrap();
+    seed
 }
 
 /// Makes the edit at this moment, and lets everything run that it moved.

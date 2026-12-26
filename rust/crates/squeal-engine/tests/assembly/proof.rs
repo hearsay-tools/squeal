@@ -198,6 +198,8 @@ fn slot_shadow_withdraws_pass_at_second_inventory() {
 mod computed;
 #[path = "proof/graph.rs"]
 mod graph;
+#[path = "proof/restored.rs"]
+mod restored;
 #[path = "proof/stored.rs"]
 mod stored;
 #[path = "proof/unresolved.rs"]
@@ -242,27 +244,6 @@ fn local_selection_change_at_same_key_needs_fresh_settlement() {
     assert!(!e.status().files[0].current);
     let fresh = result(&mut e, 0);
     assert_eq!(fresh.files[0].decision, Decision::Accepted);
-    assert!(e.status().files[0].current);
-    e.shutdown().unwrap();
-}
-
-#[test]
-fn seed_without_local_selection_cannot_settle_pytest() {
-    let t = Scratch::new("missing-selection");
-    python(&t);
-    let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
-    result(&mut e, 0);
-    let file = e.status().files.remove(0);
-    e.shutdown().unwrap();
-    let seed = Seed {
-        known: vec![(file.file, file.known.unwrap())],
-        ..Seed::default()
-    };
-    let mut e = WorktreeEngine::start(registration(&t), seed, 0).unwrap();
-    inventory(&mut e, |_| {});
-    assert_eq!(e.status().files[0].key, file.key);
-    assert!(!e.status().files[0].current);
-    result(&mut e, 0);
     assert!(e.status().files[0].current);
     e.shutdown().unwrap();
 }
