@@ -8,7 +8,7 @@ use std::{
     path::Path,
     sync::atomic::Ordering,
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 /// A client that gives up closes with the greeting unread, which resets us.
@@ -180,7 +180,15 @@ pub(super) fn relay(
                 }
                 Some(Instead::Lose) | None => up.write_all(&frame),
             };
-            if log.record("forward request", sent).is_ok() {
+            // The daemon hangs up on a connection that brings no request for 2 s
+            // (`socket/desk.rs`), and a rule may hold one longer.
+            let held = started.elapsed() - log.calls.lock().unwrap()[index].at;
+            let late = |e: &io::Error| left(e) && held >= Duration::from_secs(2);
+            let sent = match sent {
+                Err(e) if late(&e) => Err(e),
+                sent => log.record("forward request", sent),
+            };
+            if sent.is_ok() {
                 log.calls.lock().unwrap()[index].forwarded = true;
                 let _ = mark.send((index, flip, answer));
             }

@@ -287,6 +287,8 @@ fn a_rekey_between_cuts_replaces_a_failure_only_on_a_fresh_cut() {
     .unwrap();
     let failing = r.status(&["--wait=10000", "x.test.mjs"], 1);
     assert_eq!(failing["knownFailures"][0]["summary"], "withdrawn");
+    // While it lasts, the file has no result or a pending one (032-984).
+    r.looked_again();
     let db = publication::store(&r);
     let old = publication::key(&db, None);
     let writer = Arc::clone(&r);
