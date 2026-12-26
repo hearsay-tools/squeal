@@ -1,3 +1,4 @@
+mod alive;
 mod boundary;
 mod busy;
 mod guard;

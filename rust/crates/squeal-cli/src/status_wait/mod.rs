@@ -71,19 +71,13 @@ pub(super) fn daemon(cwd: &Path) -> Daemon {
             reply => reply.map(Ok),
         };
         match serving::answered(end, report) {
-            // It serves this worktree, and only the limit ended the question.
-            Err(_) if Instant::now() + serving::AGAIN >= end => Err(serving::busy()),
+            Err(e) if live::overdue(&e, end) => Err(serving::busy()),
             reply => Ok(reply.ok()),
         }
     });
     match read {
         Ok(reply) => snapshot::daemon(reply.as_ref()),
-        Err(e) if serving::is_busy(&e) => Daemon {
-            busy: true,
-            ..snapshot::daemon(None)
-        },
-        Err(e) if live::silent(&e) => snapshot::daemon(None),
-        Err(_) => Daemon::default(),
+        Err(e) => snapshot::unanswered(&e),
     }
 }
 
@@ -128,15 +122,11 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     };
     // A listener can be up before its writer has initialized the v1 stores.
     // Give that registration time to finish before opening any read transaction.
-    let (live, silent) = match Live::discover(&root, end) {
-        Ok(live) => (Some(live), true),
-        Err(silent) => (None, silent),
-    };
-    // What the store alone tells beside a daemon that has not said its queue.
-    let unasked = if silent {
-        snapshot::daemon(None)
-    } else {
-        Daemon::default()
+    // `unasked`: what the store alone tells beside a daemon that has not said
+    // its queue.
+    let (live, unasked) = match Live::discover(&root, end) {
+        Ok(live) => (Some(live), snapshot::daemon(None)),
+        Err(e) => (None, snapshot::unanswered(&e)),
     };
     let mut asks = ask::Wait::default();
     let mut refreshed = false;
@@ -178,7 +168,15 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             end.min(Instant::now() + Duration::from_secs(5))
         };
         let refreshing = !refreshed;
-        let observation = live.as_ref().and_then(|l| l.status(!refreshed, by).ok());
+        // It serves this worktree and runs, but had no time for this pass (032-1022).
+        let mut busy = false;
+        let mut heard = |reply: std::io::Result<Value>, by| {
+            busy = reply.as_ref().is_err_and(|e| live::overdue(e, by));
+            reply.ok()
+        };
+        let observation = live
+            .as_ref()
+            .and_then(|l| heard(l.status(!refreshed, by), by));
         let call = pass.elapsed();
         refreshed |= observation.is_some();
         if probing && refreshed {
@@ -219,9 +217,16 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let before = live
             .as_ref()
             .filter(|_| observation.is_some())
-            .and_then(|l| l.report(by).ok());
-        let told = before.as_ref().map(|b| snapshot::daemon(Some(b)));
-        let mut status = snapshot::read(io, opts, told.as_ref().unwrap_or(&unasked));
+            .and_then(|l| heard(l.report(by), by));
+        let told = match (&before, &live) {
+            (None, Some(_)) => Some(Daemon {
+                busy,
+                ..snapshot::daemon(None)
+            }),
+            (reply, _) => reply.as_ref().map(|b| snapshot::daemon(Some(b))),
+        };
+        let told = told.as_ref().unwrap_or(&unasked);
+        let mut status = snapshot::read(io, opts, told);
         // The socket may answer ping while registration still creates the schema.
         if (!yes(&status["available"]) || selection.is_err())
             && Instant::now() < end
@@ -414,7 +419,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             asks.unheard(io);
             // The read above was for the wait: it says current of what no look confirmed.
             if !refreshed && !no_daemon && !look::confirmed(&root) {
-                status = snapshot::read(io, opts, told.as_ref().unwrap_or(&unasked));
+                status = snapshot::read(io, opts, told);
                 if let Ok(read) = store.read(&readers, live.is_none(), &mut asks) {
                     selected = read;
                 }

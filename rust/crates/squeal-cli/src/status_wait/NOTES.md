@@ -3,7 +3,10 @@
 `status.rs` still owns pathless snapshots and timing. `status_wait::live` pins
 one clone incarnation and registration. A read never launches or registers one.
 A `starting` greeting extends discovery beyond the 750 ms snapshot window
-only within the requested wait. Missing and stopped daemons do not.
+only within the requested wait, and so does a daemon that refuses as busy.
+Missing and stopped daemons do not. A daemon that serves this worktree and has
+no time for the question is told as alive, with and without a path (032-1022):
+`live::overdue` tells it from one that ended. Its selection stays `unsynced`.
 A test-relevant named wait checks for dormancy and sends tag 15 `Wake`
 before `Refresh`, using the same registration and deadline. It also checks
 the first snapshot for a remote summary still being published at startup.

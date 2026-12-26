@@ -49,7 +49,7 @@ fn said(out: Output) -> (Option<i32>, String) {
     (out.status.code(), String::from_utf8(text).unwrap())
 }
 
-fn one(r: &Repo, relay: &Relay, at: &Path, args: &[&str]) -> (Option<i32>, String) {
+pub(super) fn one(r: &Repo, relay: &Relay, at: &Path, args: &[&str]) -> (Option<i32>, String) {
     said(spawn(r, relay, at, args).wait_with_output().unwrap())
 }
 
@@ -67,6 +67,10 @@ fn taken(r: &Repo, tag: u8, ms: u64) -> Relay {
 
 fn tells_busy(text: &str) {
     assert!(text.contains("the daemon is busy"), "{text}");
+    not_absent(text);
+}
+
+pub(super) fn not_absent(text: &str) {
     for wrong in ["no daemon", "No daemon", "starts one", "reached or started"] {
         assert!(!text.contains(wrong), "{wrong}: {text}");
     }
