@@ -35,10 +35,45 @@ fn fresh_demand_reaches_the_machine_before_lane_backoff() {
         let mut body = None;
         until(|| {
             body = pump(&mut e, 2500);
-            body.is_some() || e.step(2500, 3500).unwrap() > 2510 && e.control().problem.is_some()
+            body.is_some()
         });
         assert_eq!(operations(&t), "acquire\nsleep\nwake\nwake\n");
         assert_eq!(body.unwrap().files[0].remote.as_deref(), Some("cmd:one"));
         e.shutdown().unwrap();
     }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn fresh_demand_is_bounded_and_does_not_move_the_automatic_retry() {
+    let t = Scratch::new("many-wakes");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = denied(&t, clock.clone());
+    // A burst of requests can only buy one more reach per five seconds.
+    // The last two polls carry no new request at all.
+    for (now, ask, count) in [
+        (2000, true, 2),
+        (3000, true, 2),
+        (6999, true, 2),
+        (8000, true, 3),
+        (24_000, false, 3),
+        (31_000, false, 4),
+    ] {
+        clock.store(now, SeqCst);
+        if ask {
+            e.retry_failed();
+            e.reconcile();
+        }
+        let now = now as u64;
+        until(|| {
+            let next = e.step(now, now as i64 + 1000).unwrap();
+            if let Some((token, write)) = e.pending() {
+                assert!(matches!(write, Write::Revision(_)));
+                e.ack(token).unwrap();
+            }
+            next > now + 10 && e.control().problem.is_some()
+        });
+        assert_eq!(operations(&t).matches("wake").count(), count, "at {now}");
+    }
+    e.shutdown().unwrap();
 }
