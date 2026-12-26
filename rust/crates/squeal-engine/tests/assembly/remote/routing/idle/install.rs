@@ -49,14 +49,20 @@ fn tick(e: &mut WorktreeEngine, now: u64) {
 fn a_sleeping_machine_defers_the_check_until_a_request_not_its_next_tick() {
     for quiet in [false, true] {
         let t = Scratch::new("install-asleep");
-        let clock = Arc::new(AtomicI64::new(0));
-        let mut e = passing(&t, clock.clone(), quiet);
-        clock.store(601, SeqCst);
-        until_in(4, || operations(&t).contains("sleep"));
+        let mut e = passing(&t, Arc::default(), quiet);
+        // Wait for sleep to finish, not just for the provider to log its start.
+        assert!(matches!(
+            e.remote().unwrap().sleep_remote().unwrap(),
+            squeal_remote::machine_share::SleepOutcome::Slept { .. }
+        ));
         fs::write(t.0.join("py-hash"), "different").unwrap();
         tick(&mut e, 30_000);
         assert_eq!(operations(&t), "acquire\nsleep\n");
-        assert!(!e.confirm_inputs(31_001).unwrap());
+        // Only the peer sees py-hash. A hook compares the sleeping snapshot;
+        // an explicit refresh must still wake and prove the install anew.
+        assert!(e.confirm_inputs(31_001).unwrap(), "quiet={quiet}");
+        assert_eq!(operations(&t), "acquire\nsleep\n");
+        e.retry_failed();
         e.reconcile();
         changed(&t, &mut e, 30_001);
         assert_eq!(operations(&t), "acquire\nsleep\nwake\n");
