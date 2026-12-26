@@ -24,8 +24,10 @@ ps)
     *'--filter=id=beef'*)
       if [ -f stale ]; then echo beef; fi
       if [ -f revoke-id ]; then /bin/rm user/squeal/containers.json; fi ;;
+    *'--filter=id=left'*) /usr/bin/cut -f1 left ;;
     *'--filter=id='*) if [ -f live ] && [ ! -f unlabelled ]; then echo abcd; fi ;;
     *'--filter=name='*) if [ -f live ]; then /usr/bin/cut -f1,2 live; fi ;;
+    *org.squeal.git*) if [ -f left ]; then /bin/cat left; fi ;;
     *'--filter=label=com.docker.compose.service='*) echo postgres:16 ;;
     *)
       if [ -f live ]; then /bin/cat live; fi
@@ -50,6 +52,7 @@ rm)
     if [ -f revoke-rm ]; then /bin/rm user/squeal/containers.json; fi
     exit 0
   fi
+  case $4 in left*) exit ;; esac
   [ "$4" = abcd ]
   if [ -f refuse-rm ]; then echo busy >&2; exit 1; fi
   if [ -f active ] && [ -f daemon-child ]; then
