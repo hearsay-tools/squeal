@@ -40,7 +40,8 @@
 // worktree's `.git` when more than its presence or kind was asked for: its key says
 // no more (032-787). A name below `.git` counts, and so does a link to it. `n` holds
 // what `mkdtemp` made (each also in `w`), and each path up to a part that holds what
-// this process got from `randomUUID` (032-784). Not only at
+// this process got from `randomUUID` (032-784). `a` holds a name that was not there when
+// Node looked for it, and is in `f` only if another read asked for it too. Not only at
 // exit: Vitest stops a fork with SIGTERM and a thread with `terminate()`, and
 // neither runs an exit hook. Also at once before a process or thread sends a
 // message it can be stopped at (`process.send`, a thread's
@@ -65,7 +66,7 @@ const VARIABLE = "SQUEAL_OBSERVE";
 // from (`ci-runtime/children.cjs`), read only when the thread's env holds none; no daemon sets it.
 const SHARED = "squeal.observe.settings";
 const SELF = __filename;
-const KINDS = ["f", "l", "r", "w", "d", "m", "g", "n"];
+const KINDS = ["f", "l", "r", "w", "d", "m", "g", "n", "a"];
 /**
  * Spec 028 D3.2: the test file a runner's in-process sandbox works for now, set by that runner's
  * own code around each file (one process runs several files in turn), and read before any other.
@@ -123,10 +124,12 @@ if (settings !== null && !workerThreads.isInternalThread && !globalThis.__squeal
 }
 
 function install(settings) {
-  const { appendFileSync } = fs;
+  const { appendFileSync, statSync } = fs;
   const realpath = fs.realpathSync.native;
   const realSetImmediate = setImmediate;
   const root = settings.root.endsWith(path.sep) ? settings.root : settings.root + path.sep;
+  /** The worktree itself: a listing of it is an input, any other access to it is none. */
+  const top = root.slice(0, -1);
   let realRoot = root;
   try {
     realRoot = realpath(root) + path.sep;
@@ -163,10 +166,11 @@ function install(settings) {
   };
 
   const kept = (abs) =>
-    abs.startsWith(root) &&
-    !abs.startsWith(gitDir) &&
-    !abs.includes(nodeModules) &&
-    !skip.some((prefix) => abs.startsWith(prefix) || `${abs}${path.sep}` === prefix);
+    abs === top ||
+    (abs.startsWith(root) &&
+      !abs.startsWith(gitDir) &&
+      !abs.includes(nodeModules) &&
+      !skip.some((prefix) => abs.startsWith(prefix) || `${abs}${path.sep}` === prefix));
   const scoped = (p) => {
     const abs = toPath(p);
     if (abs?.startsWith(gitDir)) usesGit();
@@ -192,6 +196,7 @@ function install(settings) {
 
   /** Adds `abs` under `file`; false when it was already there. */
   const add = (file, kind, abs) => {
+    if (abs === top && kind !== "l" && kind !== "r") return false;
     let known = seen.get(file);
     if (known === undefined) {
       known = {
@@ -203,6 +208,7 @@ function install(settings) {
         m: new Set(),
         g: new Set(),
         n: new Set(),
+        a: new Set(),
       };
       seen.set(file, known);
     }
@@ -210,7 +216,7 @@ function install(settings) {
     known[kind].add(abs);
     let sets = pending.get(file);
     if (sets === undefined) {
-      sets = { f: [], l: [], r: [], w: [], d: [], m: [], g: [], n: [] };
+      sets = { f: [], l: [], r: [], w: [], d: [], m: [], g: [], n: [], a: [] };
       pending.set(file, sets);
     }
     sets[kind].push(abs);
@@ -250,8 +256,8 @@ function install(settings) {
       addRandom(file, abs);
       let target = resolveOnce(realpath, abs)();
       if (target === null) return;
-      if (realRoot !== root && target.startsWith(realRoot)) {
-        target = root + target.slice(realRoot.length);
+      if (realRoot !== root && `${target}${path.sep}`.startsWith(realRoot)) {
+        target = path.join(top, target.slice(realRoot.length));
       }
       // Asked through a link too: a later read through it adds nothing new and would go unseen.
       if (target !== abs && `${target}${path.sep}`.startsWith(gitDir)) usesGit();
@@ -311,6 +317,39 @@ function install(settings) {
   };
   const withoutQuery = (url) => new URL(url.href.replace(/[?#].*$/, ""));
 
+  /**
+   * Row 032-886: for a folder that `specifier` names, its `package.json` says which file is
+   * loaded, and `box.js` beside `box/` would be loaded in its place. Node asks for them without
+   * an `fs` call. There or not, they are reads. `loaded` is a URL's path. One that is not there
+   * is an `a`, and beside a folder that `mkdtemp` named its name is as random (`n`).
+   */
+  const folder = (specifier, parentURL, loaded) => {
+    if (typeof specifier !== "string" || !/^(\.{0,2}\/|\.\.?$|file:)/.test(specifier)) return;
+    const last = specifier.slice(specifier.lastIndexOf("/") + 1);
+    const dots = /^\.\.?$/.test(last);
+    const target = named(dots ? `${specifier}/` : specifier, parentURL);
+    if (target === null) return;
+    // Nearly every load names its file by its path. The file's name alone does not prove
+    // that: `main` of `box/` can be `nested/box.js`.
+    const asks = target instanceof URL ? target.pathname : target;
+    if (loaded.startsWith(asks) && /^(\.(js|json|node))?$/.test(loaded.slice(asks.length))) return;
+    const asked = path.resolve(target instanceof URL ? fileURLToPath(target) : target);
+    if (statSync(asked, { throwIfNoEntry: false })?.isDirectory() !== true) return;
+    const beside = last !== "" && !dots ? [".js", ".json", ".node"].map((e) => asked + e) : [];
+    const file = current();
+    const random = seen.get(file)?.n.has(asked) === true;
+    for (const name of [path.join(asked, "package.json"), ...beside]) {
+      let kind = "f";
+      try {
+        if (statSync(name, { throwIfNoEntry: false }) === undefined) kind = "a";
+      } catch {
+        // a link that nobody can follow: Node goes on to the next name too
+      }
+      record(kind, name);
+      if (random) add(file, "n", name);
+    }
+  };
+
   if (typeof module_.registerHooks === "function") {
     module_.registerHooks({
       resolve(specifier, context, nextResolve) {
@@ -331,7 +370,9 @@ function install(settings) {
         if (typeof resolved?.url === "string" && resolved.url.startsWith("file:")) {
           try {
             // Node resolves through symlinks already
-            load(withoutQuery(new URL(resolved.url)), true);
+            const loaded = withoutQuery(new URL(resolved.url));
+            load(loaded, true);
+            folder(specifier, context?.parentURL, loaded.pathname);
           } catch {
             // never the test's failure
           }
