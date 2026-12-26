@@ -42,6 +42,8 @@ pub struct Entries {
     pub names: BTreeMap<PathBuf, Kinds>,
     /// There may have been more.
     pub lost: bool,
+    /// Not all events were read. If one is about the root, its times tell.
+    pub more: bool,
 }
 
 /// What came or went under one name.
@@ -125,6 +127,12 @@ impl Feed {
         let kinds = known.entry(name.to_owned()).or_default();
         kinds.file |= !folder;
         kinds.folder |= folder;
+    }
+
+    /// A read brings at most 512 events, and `drain` still needs room for its
+    /// own reads until the next batch goes out.
+    fn has_room(&self) -> bool {
+        self.pending.len() < MAX_HINTS / 8
     }
 
     pub fn report_loss(&mut self, reason: Loss) {
