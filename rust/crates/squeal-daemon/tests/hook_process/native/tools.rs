@@ -125,6 +125,31 @@ fn transitions() {
     });
 }
 
+/// 032-919: a worktree's packages are often a link to those of another
+/// checkout. The listing never looks behind one.
+#[test]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
+fn linked_packages_are_installed() {
+    fixture::with_clone(|pair| {
+        let root = pair.roots[0].path.clone();
+        let packages = root.parent().unwrap().join("packages");
+        fs::rename(root.join("node_modules"), &packages).unwrap();
+        let lock = r#"{"name":"x","lockfileVersion":3,"requires":true,"packages":{}}"#;
+        fs::write(packages.join(".package-lock.json"), lock).unwrap();
+        std::os::unix::fs::symlink(&packages, root.join("node_modules")).unwrap();
+        crate::git(&root, &["config", "core.excludesFile", "../excludes"]);
+        fs::write(root.join("../excludes"), "node_modules\n").unwrap();
+        let d = empty_start(pair);
+        C.start(pair, "startup", &header(0, true));
+        pair.roots[0].edit("broken", "fail");
+        pair.produced(&d, 0, 1, 1);
+        let without = " No dependencies are installed in this worktree; failures that cannot find a package are expected until an install.";
+        assert!(FAIL.contains(without));
+        transition(pair, C, 1, &FAIL.replace(without, ""));
+        pair.shutdown(d);
+    });
+}
+
 pub(super) const FAIL: &str = "SQUEAL · 1 check changed (1 test) at revision 1
 Revision 1 (changed helper.mjs). No dependencies are installed in this worktree; failures that cannot find a package are expected until an install.
 
