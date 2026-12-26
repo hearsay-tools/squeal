@@ -125,6 +125,11 @@ impl Context<'_, '_> {
         extras::imports(&mut out, s)?;
         let n = resolve::check_id(s, c)?;
         let state = self.state(c, n)?;
+        if let Some(reason) =
+            squeal_store::failed_runners::FailedRunners::read(s, id)?.why(&c.project)
+        {
+            out.insert("unknownReason", reason);
+        }
         out.insert("knownState", state.clone());
         let rules = state::rules();
         if let Some(recorded) = self.recorded(c, &state, revision.unwrap_or_default(), &rules)? {

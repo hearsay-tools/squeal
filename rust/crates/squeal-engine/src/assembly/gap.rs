@@ -11,6 +11,8 @@ const REASON_CHARS: usize = 400;
 
 pub(super) struct Gap {
     reason: String,
+    /// A remote lane answered without a listing. Its adapter is still live.
+    pub(super) unplanned: bool,
     delay: u64,
     due: u64,
     pub(super) attempt: Option<Attempt>,
@@ -119,12 +121,14 @@ impl WorktreeEngine {
             .any(|g| g.attempt.is_some() || g.recovering || g.due <= self.now);
         (self.gaps.len().max(self.unlisted.iter().len()), retrying)
     }
-    fn is_failed(&self, part: usize) -> bool {
-        self.gaps.contains_key(&part)
-            && self
-                .hosts
-                .get(part)
-                .is_none_or(|h| matches!(h, Host::Failed))
+    pub(super) fn is_failed(&self, part: usize) -> bool {
+        self.gaps.get(&part).is_some_and(|gap| {
+            gap.unplanned && !gap.recovering
+                || self
+                    .hosts
+                    .get(part)
+                    .is_none_or(|h| matches!(h, Host::Failed))
+        })
     }
     pub fn withheld(&self) -> Withheld {
         if self.none_left() {
@@ -210,7 +214,7 @@ impl WorktreeEngine {
                     .starts_with_machine
         };
         self.barred.contains(&part)
-            || self.gaps.contains_key(&part)
+            || self.gaps.get(&part).is_some_and(|g| !g.unplanned)
                 && self.gaps.len() < self.config.hosts.len()
                 && !starts_with_machine()
     }
@@ -287,6 +291,7 @@ impl WorktreeEngine {
             .and_modify(|g| g.delay = g.delay.saturating_mul(2).min(RETRY_CAP_MS))
             .or_insert(Gap {
                 reason: String::new(),
+                unplanned: false,
                 delay: RETRY_MS,
                 due: 0,
                 attempt: None,
@@ -369,6 +374,12 @@ impl WorktreeEngine {
         }
         let mut listed = false;
         for part in self.gaps.keys().copied().collect::<Vec<_>>() {
+            // A not-planned reply left the adapter in place. Retry on that
+            // lane, never through the local host attempt below.
+            if matches!(self.hosts.get(part), Some(Host::Routed(_))) {
+                listed |= self.gaps[&part].due <= self.now;
+                continue;
+            }
             if !matches!(self.hosts.get(part), Some(Host::Failed)) {
                 continue;
             }

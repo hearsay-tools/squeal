@@ -2,6 +2,44 @@ use super::*;
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
+fn an_unreachable_pytest_does_not_cost_another_runner_its_runs() {
+    let t = Scratch::new("unplanned");
+    t.write("squeal.config.json", r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],"pytest":[{"name":"py","python":"./forbidden","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
+    t.write("test_sample.py", "def test_case(): assert False\n");
+    script(
+        &t.0.join("repo/forbidden"),
+        ": > \"$HOME/local-python\";exit 1",
+    );
+    let Value::Object(mut entry) = lane("down", "not-run") else {
+        unreachable!()
+    };
+    entry.insert("runners", array!["pytest"]);
+    let mut e = setup(&t, entry.into(), single());
+    e.wake_remote(true).unwrap();
+    for now in [0, 2000] {
+        if now > 0 {
+            t.write("n.mjs", "export default 2;");
+            e.reconcile();
+        }
+        let b = result(&mut e, now);
+        assert_eq!(b.files[0].decision, Decision::Accepted);
+        assert_eq!(
+            b.files[0].states[0].outcome,
+            if now == 0 {
+                Outcome::Pass
+            } else {
+                Outcome::Fail
+            }
+        );
+        assert!(e.withheld().covers("py"));
+        assert!(!e.withheld().covers("app"));
+        assert!(!t.0.join("local-python").exists());
+    }
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
 fn pytest_remote_and_offline_never_start_local_python() {
     for target in ["box", "down"] {
         let t = Scratch::new(target);

@@ -210,7 +210,9 @@ impl Owner<'_> {
             .handle
             .last()
             .ok()
-            .filter(|o| o.ready || o.stands && waits);
+            // The live proof cannot cover the unkeyed files kept for a
+            // failed runner. Read recorded news, as during discovery.
+            .filter(|o| o.failed_runners == 0 && (o.ready || o.stands && waits));
         if self.answers && (self.handle.late(false) || last.is_none()) {
             self.handle.live()?;
             return Ok(false);

@@ -156,6 +156,21 @@ fn a_stored_clean_checkpoint_does_not_outlive_its_runner() {
     assert_ne!(file["state"], "current");
     let reason = file["reason"].as_str().unwrap();
     assert!(reason.contains(GONE), "{reason}");
+    // The live listing has only the healthy project. Registration must
+    // still account for the stored file of the other project.
+    let event = squeal_json::object! {
+        "cwd"=>r.root.to_str().unwrap(), "session_id"=>"s",
+        "hook_event_name"=>"SessionStart", "source"=>"startup"
+    };
+    r.put("../event", &squeal_json::to_string(&event));
+    let hook = r
+        .cmd(env!("CARGO_BIN_EXE_squeal"))
+        .args(["hook", "claude-code", "session-start"])
+        .stdin(fs::File::open(r.root.join("../event")).unwrap())
+        .output()
+        .unwrap();
+    let text = String::from_utf8(hook.stdout).unwrap();
+    assert!(text.contains("unknown") && text.contains(GONE), "{text}");
     // The link is outside git: the next request finds it.
     back(&r, "one");
     let all = r.cli(&["run", "--all", "--wait", "30000"], 0);

@@ -107,6 +107,10 @@ impl Scan {
             self.window = window::Window::default();
         }
     }
+    pub fn skip_unplanned(&mut self) {
+        self.forget(self.part);
+        self.part += 1;
+    }
     pub fn part(&self) -> usize {
         self.part
     }

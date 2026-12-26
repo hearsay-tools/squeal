@@ -8,6 +8,7 @@ use squeal_states::{
 };
 use squeal_store::{
     StoreKind,
+    failed_runners::FailedRunners,
     layout::{StorePaths, worktree_id_for},
     repos,
 };
@@ -15,6 +16,7 @@ use std::{collections::HashSet, path::Path};
 
 pub(super) struct StoreView {
     pub revision: Option<i64>,
+    pub failed: FailedRunners,
     /// The daemon has not listed all test files of `revision` yet.
     pub unlisted: bool,
     /// Indexed by PolicyFacts::owner_of, not by the config index (defaults have none).
@@ -66,6 +68,7 @@ pub(super) fn read(root: &Path, common: &Path, view: &PolicyFacts) -> Option<Sto
             .is_some_and(|(latest, refined)| latest as f64 > refined);
         Ok(Some(StoreView {
             revision,
+            failed: FailedRunners::read(snapshot, &id)?,
             unlisted,
             counts,
             listed,

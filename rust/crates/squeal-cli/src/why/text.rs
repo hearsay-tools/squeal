@@ -206,6 +206,10 @@ pub(super) fn format(d: &Value, io: &Io<'_>) -> String {
     lines.join("\n")
 }
 fn state(lines: &mut Vec<String>, d: &Value) {
+    if let Some(reason) = d["unknownReason"].as_str() {
+        lines.push(format!("Known state: unknown: {reason}"));
+        return;
+    }
     let s = &d["knownState"];
     if s.is_null() {
         lines.push("Known state: none in this worktree".into());

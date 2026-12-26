@@ -257,7 +257,9 @@ impl Handle {
     /// discovery. Only the owner can prove a publication, never this hint.
     pub(crate) fn published(&self, deadline: Instant) -> io::Result<Evidence> {
         let last = self.last()?;
-        if !last.ready || last.quiet {
+        // The live listing excludes a failed runner's stored files. Only
+        // the recorded registration can account for them and say why.
+        if !last.ready || last.quiet || last.failed_runners > 0 {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         self.read_evidence(Command::Confirm { pin_idle: true }, deadline)

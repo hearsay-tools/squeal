@@ -57,6 +57,9 @@ pub(crate) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         &lint,
         &command,
     ));
+    if let Some(reason) = store.as_ref().and_then(|s| s.failed.text()) {
+        blocks.push(format!("Test files unknown: {reason}"));
+    }
     blocks.extend(lint.implicit(&command));
     blocks.extend(containers.line(&command));
     if !typed.coverage.enabled || !typed.complexity.enabled {

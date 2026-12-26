@@ -314,7 +314,8 @@ impl WorktreeEngine {
                 } else if let Some(e) = self.all_failed() {
                     return Err(e);
                 } else {
-                    let budget = self.call_budget(self.scan.part());
+                    let part = self.scan.part();
+                    let budget = self.call_budget(part);
                     self.scan.withdrawals = self.withdrawals;
                     self.scan.first = self.inventory.lanes.clone();
                     let polled = match self.scan.poll(
@@ -335,11 +336,29 @@ impl WorktreeEngine {
                     };
                     match polled {
                         scan::Poll::NotPlanned(error) => {
+                            self.record_gap(part, &error.to_string());
+                            self.gaps.get_mut(&part).unwrap().unplanned = true;
                             // The adapter answered. Retiring it would discard the lane's
                             // reconnect deadline and wake the same guest on every poll.
                             if self.restart {
                                 return Err(io::Error::other(error));
                             }
+                            // Finish listing the others. Only runs of this part
+                            // lost their proof; its adapter owns the retry.
+                            if self.hosts.iter().enumerate().any(|(i, h)| {
+                                !matches!(h, Host::Failed) && (i > part || !self.is_failed(i))
+                            }) {
+                                for f in self
+                                    .flights
+                                    .iter_mut()
+                                    .filter(|f| f.part == part && !f.active())
+                                {
+                                    f.lost(&self.hosts);
+                                }
+                                self.scan.skip_unplanned();
+                                return Ok(now);
+                            }
+                            self.count_listing_failure();
                             // Nothing can judge a run that has ended. Another
                             // lane's open run goes on, and this lane's own
                             // answers for itself (032-551).
@@ -350,7 +369,15 @@ impl WorktreeEngine {
                             self.problem = Some(error.to_string());
                             return Ok(self.retry_discovery());
                         }
-                        scan::Poll::Progressed => return Ok(now),
+                        scan::Poll::Progressed => {
+                            if self.scan.part() > part
+                                && let Some(gap) = self.gaps.get_mut(&part)
+                                && gap.unplanned
+                            {
+                                gap.recovering = true;
+                            }
+                            return Ok(now);
+                        }
                         scan::Poll::Waiting => return Ok(wake.min(soon)),
                         scan::Poll::Done => {
                             match self.edit_cuts() {

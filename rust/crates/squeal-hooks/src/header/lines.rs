@@ -93,7 +93,7 @@ impl Header {
     /// The counts never cover the files of a runner that cannot list.
     pub(super) fn with_failed(&self, line: J) -> J {
         match &self.failed {
-            Some(why) => js![line, " Not every test file is counted: ", why, "."],
+            Some(why) => js![line, " Some test files are unknown: ", why, "."],
             None => line,
         }
     }
