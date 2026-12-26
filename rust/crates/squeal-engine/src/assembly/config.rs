@@ -76,7 +76,7 @@ impl Config {
                     hosts.push(Spec::Container(kind, project.clone()));
                     continue;
                 }
-                if kind == HostRunner::Pytest {
+                if host::facts::runner(host::facts::kind(kind)).native {
                     hosts.push(Spec::Pytest(project.clone()));
                     continue;
                 }

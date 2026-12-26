@@ -80,11 +80,7 @@ fn reason(error: &str) -> String {
 
 impl Spec {
     pub(super) fn runner(&self) -> &str {
-        match self {
-            Self::Js(kind, _) | Self::Container(kind, _) => kind.as_str(),
-            Self::Pytest(_) => squeal_wire::HostRunner::Pytest.as_str(),
-            Self::Process(_) => "process",
-        }
+        self.at().runner.map_or("process", squeal_policy::Kind::id)
     }
 }
 

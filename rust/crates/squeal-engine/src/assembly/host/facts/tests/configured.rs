@@ -4,6 +4,7 @@ use crate::assembly::{
     host::{HostRunner, Spec, facts::*},
     *,
 };
+use squeal_policy::Kind;
 use std::{fs, os::unix::fs::symlink};
 
 fn read(home: &Home, at: At, more: &str, node: bool) -> (Registration, Config) {
@@ -24,12 +25,18 @@ fn native_and_the_two_names_of_a_part() {
         };
         let place = configured(at);
         assert_eq!(spec.at(), At { place, ..at });
+        // What a person reads when this part fails.
+        let name = match at.runner {
+            Some(Kind::Vitest) => "vitest",
+            Some(Kind::NodeTest) => "node-test",
+            Some(Kind::Jest) => "jest",
+            Some(Kind::Pytest) => "pytest",
+            None => "process",
+        };
+        assert_eq!(spec.runner(), name, "{at:?}");
         let Some(kind) = at.runner else { continue };
         assert_eq!(config.facts.runner_kind("p"), kind);
-        if place != Place::Container {
-            let js = matches!(spec, Spec::Js(..));
-            assert_eq!(runner(kind).native, !js, "{at:?}");
-        }
+        assert_eq!(runner(kind).native, kind == Kind::Pytest, "{at:?}");
     }
 }
 /// The wire's four runners are the policy's four, each by its own name.
