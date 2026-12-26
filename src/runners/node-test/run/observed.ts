@@ -1,4 +1,5 @@
-import { realpathSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { compare } from "../../../core/fs/compare.js";
 import type { WorktreePaths } from "../../../core/fs/worktree-paths.js";
@@ -30,6 +31,7 @@ export interface ObservedClosure {
 interface Edge {
   readonly parent: string | null;
   readonly url: string;
+  readonly inputs: readonly string[];
   /** The specifier as the importer wrote it. */
   readonly specifier: string | null;
   /** Resolved before the test file's own entry point, so a project preload made it (the recorder's phase). */
@@ -92,16 +94,16 @@ export function observedClosure(
  */
 function rooted(edges: readonly Edge[], ofPreload: (e: Edge) => boolean, entry: string | null) {
   const children = new Map<string, string[]>();
-  for (const { parent, url } of edges) {
+  for (const { parent, url, inputs } of edges) {
     if (parent === null) continue;
-    children.set(parent, [...(children.get(parent) ?? []), url]);
+    children.set(parent, [...(children.get(parent) ?? []), url, ...inputs]);
   }
   const loaded = new Set(edges.map((e) => e.url));
   const fileRoots = entry === null ? [] : [entry];
   const preloadRoots: string[] = [];
   for (const edge of edges) {
     if (edge.url === entry || (edge.parent !== null && loaded.has(edge.parent))) continue;
-    (ofPreload(edge) ? preloadRoots : fileRoots).push(edge.url);
+    (ofPreload(edge) ? preloadRoots : fileRoots).push(edge.url, ...edge.inputs);
   }
   return { fileRoots, preloadRoots, children };
 }
@@ -117,22 +119,49 @@ function parseLines(text: string): Lines {
   const written: AbsolutePath[] = [];
   for (const line of text.split("\n")) {
     if (line.trim() === "") continue;
+    let value: Record<string, unknown>;
     try {
-      const value = JSON.parse(line) as Record<string, unknown>;
-      if (typeof value.written === "string") written.push(value.written);
-      const { parent, url, specifier, preload } = value;
-      if (typeof url !== "string") continue;
-      edges.push({
-        parent: typeof parent === "string" ? parent : null,
-        url,
-        specifier: typeof specifier === "string" ? specifier : null,
-        preload: preload === true,
-      });
+      value = JSON.parse(line) as Record<string, unknown>;
     } catch {
       // a partial last line of a killed process
+      continue;
     }
+    if (typeof value.written === "string") written.push(value.written);
+    const { parent, url, specifier, preload } = value;
+    if (typeof url !== "string") continue;
+    edges.push({
+      parent: typeof parent === "string" ? parent : null,
+      url,
+      inputs: folderInputs(specifier, parent, url),
+      specifier: typeof specifier === "string" ? specifier : null,
+      preload: preload === true,
+    });
   }
   return { edges, written };
+}
+
+/** Node consults these paths without loading them. Keep them on the asking edge,
+ * not as loaded modules: a createRequire parent can itself be a package.json. */
+function folderInputs(specifier: unknown, parent: unknown, url: string): string[] {
+  if (typeof specifier !== "string" || !url.startsWith("file:")) return [];
+  let asked: string;
+  if (isAbsolute(specifier)) asked = resolve(specifier);
+  else {
+    if (!/^\.{1,2}(?:\/|$)/.test(specifier)) return [];
+    if (typeof parent !== "string" || !parent.startsWith("file:")) return [];
+    asked = resolve(dirname(fileURLToPath(parent)), specifier);
+  }
+  // Ordinary file, including its extensionless spelling. A basename match alone
+  // is not enough: box/package.json can point to nested/box.js (032-886).
+  const loaded = fileURLToPath(url);
+  if (loaded.startsWith(asked) && /^(\.(js|json|node))?$/.test(loaded.slice(asked.length)))
+    return [];
+  if (!statSync(asked, { throwIfNoEntry: false })?.isDirectory()) return [];
+  const files = [join(asked, "package.json")];
+  if (!/(^|\/)\.{0,2}$/.test(specifier)) {
+    for (const ext of [".js", ".json", ".node"]) files.push(asked + ext);
+  }
+  return files.map((file) => pathToFileURL(file).href);
 }
 
 function reach(roots: readonly string[], children: ReadonlyMap<string, readonly string[]>) {
