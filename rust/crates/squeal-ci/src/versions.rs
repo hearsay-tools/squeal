@@ -7,7 +7,7 @@ use squeal_keys::environment::config_field_hash;
 pub const VITEST: &str = "4";
 /// Vitest under the recorder: `<VITEST>+observe.<RECORDER>`.
 pub const OBSERVED_VITEST: &str = "4+observe.9";
-pub const NODE_TEST: &str = "13";
+pub const NODE_TEST: &str = "14";
 pub const JEST: &str = "1";
 pub const PYTEST: &str = "4";
 /// Jest keys the recorder as a config field, not in its adapter version.
