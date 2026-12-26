@@ -56,7 +56,10 @@ pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<
         return None;
     }
     // Older single-reporter streams can omit setup, never the call.
-    if !mirrored && let [call, _] = phases && call["when"] == "call" {
+    if !mirrored
+        && let [call, _] = phases
+        && call["when"] == "call"
+    {
         return (call["outcome"] != "retried").then_some(attempt);
     }
     // Subtests emit calls immediately. With pytest-rerunfailures, setup
