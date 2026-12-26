@@ -404,6 +404,12 @@ export interface VitestInput {
     readonly closures: readonly TestFileRef[];
   };
   /**
+   * Row 032-994: these files' closures asked at one time after `closures`,
+   * the path heard touched once the fixture's plugin holds a walk, and asked
+   * again after the adapter closed: the case's keys too.
+   */
+  readonly together?: { readonly closures: readonly TestFileRef[]; readonly touched: string };
+  /**
    * Row 032-700: after `closures`, these files written in turn, each with its
    * `invalidate`, `affected` and the closures read again, as a daemon follows
    * a tree that ends as it began. There it knows the key it had, so the key

@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Reporter } from "vitest/node";
 import { WorktreePaths } from "../../../../src/core/fs/worktree-paths.js";
@@ -12,7 +11,8 @@ import { VitestAdapter } from "../../../../src/runners/vitest/adapter.js";
 import { loadVitest, type VitestNode } from "../../../../src/runners/vitest/load.js";
 import type { CaseOutput, VitestInput } from "../case.js";
 import { selectedOf, storedOf } from "./reported.js";
-import { goneLogDir, tell, writeTree } from "./shared.js";
+import { goneLogDir, tell, until, writeTree } from "./shared.js";
+import { closuresClosed, closuresTogether } from "./together.js";
 
 /*
  * The `adapter:vitest` kind (011 C14, task 011-37 section 2, row 011-41):
@@ -29,12 +29,6 @@ import { goneLogDir, tell, writeTree } from "./shared.js";
  * gate's listener for Vitest's teardown timeout line, ignored the same way;
  * what it hears is wording.
  */
-
-async function until(holds: () => boolean, what: string): Promise<void> {
-  for (const end = Date.now() + 60_000; !holds(); await delay(20)) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
-  }
-}
 
 /**
  * Rows 011-175 and 011-176: `node`, its instances given a reporter after the
@@ -345,6 +339,7 @@ export async function vitestCase(input: VitestInput, scratch: string): Promise<C
     environments = await openedReads(adapter, input);
     listing = await listingOf(adapter, input);
     closures = await caseClosures(adapter, root, input);
+    closures = await closuresTogether(adapter, input, { started, hold }, closures);
     affected = await affectedOf(adapter, input.affected);
     for (const [at, run] of input.runs.entries()) {
       writeFileSync(hold, "");
@@ -386,6 +381,7 @@ export async function vitestCase(input: VitestInput, scratch: string): Promise<C
     rmSync(hold, { force: true });
     await adapter.close();
   }
+  closures = await closuresClosed(adapter, input, closures);
   return {
     ...keysOf(environments, closures),
     outputs: { ...listing.outputs, runs: reports.map(storedOf), ...affected },

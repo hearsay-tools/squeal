@@ -84,6 +84,7 @@ import { invalidateStale, SourceStamps } from "./sources.js";
 import { invalidateStructural } from "./stale.js";
 import { closeRejected, startupFailure, withStartup } from "./startup.js";
 import { hearTeardowns } from "./teardown.js";
+import { Together } from "./together.js";
 import { sortTouched, Touches } from "./touched.js";
 import { relistFor } from "./unlisted.js";
 import { VITEST_ADAPTER_VERSION } from "./version.js";
@@ -161,6 +162,8 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
   /** Bumped per instance, so hooks from an abandoned instance never reach a later run. */
   #generation = 0;
   readonly #gate = new Gate();
+  /** Row 032-994: the closures that wait in the runner part are walked in one turn of it. */
+  readonly #closures = new Together<TestFileRef, RunnerClosure>();
   /** A run is between its first load and its last check: what the runner part invalidates is logged for it. */
   #running = false;
   #closed = false;
@@ -390,6 +393,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
   }
 
   #part<T>(fn: (vitest: Vitest, hold: Hold) => Promise<T>): Promise<T> {
+    this.#closures.close();
     return this.#gate.part(this.#call(async (hold) => fn(await this.#instance(hold), hold)));
   }
 
@@ -405,12 +409,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
    */
   async #instance(hold: Hold): Promise<Vitest> {
     let replaced = false;
-    const stale = async (vitest: Vitest) =>
-      this.#observer.stale() ||
-      (!replaced && this.#unsure.length > 0) ||
-      // Row 015-70: another adapter on the same coverage found the provider failing.
-      (this.#coverageOn && providerFailed(this.#coverage)) ||
-      (await this.#counts(vitest));
+    const stale = (vitest: Vitest) => this.#stale(vitest, replaced);
     for (;;) {
       if (this.#closed) throw new Error("vitest adapter: closed");
       // Policy `observe.runtimeInputs` moved: the workers' env is set at creation.
@@ -426,6 +425,17 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
         }
       });
     }
+  }
+
+  /** Whether the next call replaces `vitest`; one just `replaced` stays, unsure or not. */
+  async #stale(vitest: Vitest, replaced = false): Promise<boolean> {
+    return (
+      this.#observer.stale() ||
+      (!replaced && this.#unsure.length > 0) ||
+      // Row 015-70: another adapter on the same coverage found the provider failing.
+      (this.#coverageOn && providerFailed(this.#coverage)) ||
+      (await this.#counts(vitest))
+    );
   }
 
   /**
@@ -573,37 +583,51 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     });
   }
 
+  /** Row 032-994: with every other closure that waits; what the turn finds stale is walked again. */
   closure(testFile: TestFileRef): Promise<RunnerClosure> {
-    return this.#part(async (vitest) => {
-      const project = findProject(vitest, testFile);
-      const abs = this.paths.toAbsolute(testFile.path);
-      const graph = await importClosure(project, [abs]);
-      // Spec 001 D3: the snapshot path whether or not the file exists, and
-      // every resolution candidate of an unresolved import, so the key
-      // changes when one appears, incrementally and at bootstrap (review B1).
-      // Row 023-14: the manifests its `#` and workspace imports read (`resolution-inputs.ts`).
-      const parse = this.#node.parseAst;
-      const files = new Set([
-        ...graph.files,
-        ...missingCandidates(graph, resolveExtensions(project)),
-        ...(await resolutionInputs(project, graph, this.paths, parse)),
-      ]);
-      files.add(snapshotPath(project, abs));
-      const paths = [...files]
-        .filter((f) => this.paths.isProjectFile(f))
-        .map((f) => this.paths.toRelative(f))
-        .filter((p): p is RelativePath => p !== null)
-        .sort();
-      // Task 001-105: the installed packages the closure imports, for the key.
-      const packages = closurePackages(graph, this.paths);
-      // Spec 015 D11: each walked file's imports, by the bytes Vite read; no key reads them.
-      const read = (file: AbsolutePath) =>
-        this.#sources.readHash(project.vite.environments.ssr, file);
-      const imports = fileImports(graph, this.paths, read, this.#imports);
-      // Row 023-13: the folders its modules' globs list, which the core keys it with.
-      const globs = await moduleGlobs(project, graph, this.paths, parse);
-      return { testFile, paths, packages, imports, ...(globs.length > 0 ? { globs } : {}) };
-    });
+    return this.#closures.ask(testFile, (begin) =>
+      this.#part(async (vitest, hold) => {
+        const turn = begin();
+        const walk = (on: Vitest) =>
+          turn.answer(
+            (ref) => this.#closureOn(on, ref),
+            () => this.#stale(on),
+          );
+        await walk(vitest);
+        while (turn.left > 0) await walk(await this.#instance(hold));
+      }),
+    );
+  }
+
+  async #closureOn(vitest: Vitest, testFile: TestFileRef): Promise<RunnerClosure> {
+    const project = findProject(vitest, testFile);
+    const abs = this.paths.toAbsolute(testFile.path);
+    const graph = await importClosure(project, [abs]);
+    // Spec 001 D3: the snapshot path whether or not the file exists, and
+    // every resolution candidate of an unresolved import, so the key
+    // changes when one appears, incrementally and at bootstrap (review B1).
+    // Row 023-14: the manifests its `#` and workspace imports read (`resolution-inputs.ts`).
+    const parse = this.#node.parseAst;
+    const files = new Set([
+      ...graph.files,
+      ...missingCandidates(graph, resolveExtensions(project)),
+      ...(await resolutionInputs(project, graph, this.paths, parse)),
+    ]);
+    files.add(snapshotPath(project, abs));
+    const paths = [...files]
+      .filter((f) => this.paths.isProjectFile(f))
+      .map((f) => this.paths.toRelative(f))
+      .filter((p): p is RelativePath => p !== null)
+      .sort();
+    // Task 001-105: the installed packages the closure imports, for the key.
+    const packages = closurePackages(graph, this.paths);
+    // Spec 015 D11: each walked file's imports, by the bytes Vite read; no key reads them.
+    const read = (file: AbsolutePath) =>
+      this.#sources.readHash(project.vite.environments.ssr, file);
+    const imports = fileImports(graph, this.paths, read, this.#imports);
+    // Row 023-13: the folders its modules' globs list, which the core keys it with.
+    const globs = await moduleGlobs(project, graph, this.paths, parse);
+    return { testFile, paths, packages, imports, ...(globs.length > 0 ? { globs } : {}) };
   }
 
   enumerate(testFile: TestFileRef): Promise<readonly EnumeratedCheck[]> {
