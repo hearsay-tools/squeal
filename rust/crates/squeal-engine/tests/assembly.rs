@@ -370,6 +370,8 @@ mod start_cut;
 mod times;
 #[path = "assembly/unanswered.rs"]
 mod unanswered;
+#[path = "assembly/unwalked.rs"]
+mod unwalked;
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
