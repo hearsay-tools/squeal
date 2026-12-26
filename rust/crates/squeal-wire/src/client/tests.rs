@@ -1,4 +1,5 @@
 //! A scripted peer, so even the Node-free Rust matrix covers pipe and process loss.
+mod ended;
 mod session;
 
 use super::*;

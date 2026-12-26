@@ -76,7 +76,12 @@ export default async function() {
         .replace("DELAY", &delay_ms.to_string())
         .replace("DETACHED", &detached.to_string()),
     );
-    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    let mut reg = t.reg();
+    let (log, said) = std::sync::mpsc::channel();
+    let log = std::sync::Mutex::new(log);
+    reg.log_host =
+        std::sync::Arc::new(move |line| log.lock().unwrap().send(line.to_owned()).unwrap());
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
     result(&mut e, 0);
     let pid = fs::read_to_string(t.0.join("server"))
         .unwrap()
@@ -94,7 +99,13 @@ export default async function() {
         assert!(t.0.join("closed").exists(), "teardown cut short");
         assert!(!left);
     } else {
-        assert!(!left || stopped.is_err(), "success with a live server");
+        assert_eq!(left, stopped.is_err(), "{stopped:?}");
+        let said: Vec<_> = said.try_iter().collect();
+        assert_eq!(
+            left,
+            said.iter().any(|l| l.contains(&format!("PID {pid} "))),
+            "{said:?}"
+        );
     }
 }
 
