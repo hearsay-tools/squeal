@@ -4,21 +4,21 @@ use super::scratch::{paused, project, saves, start};
 use super::*;
 
 const READS: [&str; 6] = [
-    "fs.existsSync(p)",
-    "fs.statSync(p)",
-    "fs.accessSync(p)",
-    "fs.readFileSync(p)",
-    "fs.readdirSync(p)",
-    "execFileSync(process.execPath,['-e','fs.readFileSync(process.argv[1])',p],{stdio:'ignore'})",
+    "each(fs.existsSync)",
+    "each(fs.statSync)",
+    "each(fs.accessSync)",
+    "each(fs.readFileSync)",
+    "each(fs.readdirSync)",
+    // One child for all names. A child for each took most of this module's time.
+    "ps=>execFileSync(process.execPath,['-e','for(const p of process.argv.slice(1))try{fs.readFileSync(p)}catch{}',...ps],{stdio:'ignore'})",
 ];
 
 /// Reads `d`, then every name in it that is not there, in each of these ways.
 fn looks(reads: &[&str], names: usize) -> String {
-    let reads: Vec<_> = reads.iter().map(|r| format!("p=>{r}")).collect();
     format!(
         "fs.mkdirSync(d,{{recursive:true}});fs.writeFileSync(d+'/own','1');\
-for(const f of [{}])for(let n=0;n<{names};n++)try{{f(d+'/none'+n)}}catch{{}};\
-if(fs.readFileSync(d+'/own','utf8')!=='1')throw Error('own');",
+const ps=Array.from({{length:{names}}},(_,n)=>d+'/none'+n),each=f=>ps=>ps.map(p=>{{try{{f(p)}}catch{{}}}});\
+for(const f of [{}])f(ps);if(fs.readFileSync(d+'/own','utf8')!=='1')throw Error('own');",
         reads.join(",")
     )
 }
@@ -52,6 +52,22 @@ fn edit(t: &Scratch, e: &mut WorktreeEngine, n: usize) {
     e.reconcile();
 }
 
+/// With both ways to clean up: the folder goes, or the one above it as well.
+fn refuses_none(name: &str, reads: &[&str], inputs: usize) {
+    for remove in ["d.slice(0,-2)", "'tmp'"] {
+        println!("{name} {remove} {reads:?}");
+        let body = format!(
+            "const d='tmp/'+{name}+'/a';{}fs.rmSync({remove},{{recursive:true}});",
+            looks(reads, 30)
+        );
+        let stood: &[&str] = if remove == "'tmp'" { &[] } else { &["tmp/old"] };
+        let t = Scratch::new("own-names");
+        let mut e = start(&t, "tmp/\n", &[], stood, &body);
+        stores(&t, &mut e, inputs);
+        e.shutdown().unwrap();
+    }
+}
+
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_folder_with_a_new_name_each_time_refuses_no_run() {
@@ -65,20 +81,15 @@ fn a_folder_with_a_new_name_each_time_refuses_no_run() {
             1,
         ),
     ] {
-        for remove in ["d.slice(0,-2)", "'tmp'"] {
-            for reads in READS.iter().map(std::slice::from_ref).chain([&READS[..]]) {
-                println!("{name} {remove} {reads:?}");
-                let body = format!(
-                    "const d='tmp/'+{name}+'/a';{}fs.rmSync({remove},{{recursive:true}});",
-                    looks(reads, 30)
-                );
-                let stood: &[&str] = if remove == "'tmp'" { &[] } else { &["tmp/old"] };
-                let t = Scratch::new("own-names");
-                let mut e = start(&t, "tmp/\n", &[], stood, &body);
-                stores(&t, &mut e, inputs);
-                e.shutdown().unwrap();
-            }
-        }
+        refuses_none(name, &READS, inputs);
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn no_single_way_to_look_in_a_folder_with_a_new_name_refuses_a_run() {
+    for read in READS {
+        refuses_none("crypto.randomUUID()", &[read], 0);
     }
 }
 
