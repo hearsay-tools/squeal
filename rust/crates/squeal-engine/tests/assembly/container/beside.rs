@@ -1,0 +1,215 @@
+//! Runs beside each other in one container (032-982).
+use super::kept::{calls, count, forget, js_with};
+use super::*;
+use crate::lanes::{FAIL, PASS, Watched, file, hold, ran, release};
+use std::collections::BTreeSet;
+
+const FILES: [&str; 2] = ["test_a.py", "test_b.py"];
+
+/// Each file imports `m.py`, says that it runs with that value and in which
+/// slot, and goes on once `hold-<name>` is gone. It fails at 0.
+fn pytest(t: &Scratch, settings: &str) -> Watched {
+    let reg = fixture(t);
+    t.write(
+        "squeal.config.json",
+        &format!(
+            r#"{{"pytest":[{{"name":"py","include":["test_[ab].py"],"python":".venv/bin/python","container":"backend","batchSize":1{settings}}}],"containers":{{"backend":{{"image":"demo","keyMode":"image-id"}}}},"baseline":{{"onStart":"lookup-then-run-missing"}},"env":{{"allowlist":["PATH"]}}}}"#
+        ),
+    );
+    t.write("m.py", "V = 1\n");
+    let top = t.0.to_str().unwrap();
+    for name in ["a", "b"] {
+        t.write(
+            &format!("test_{name}.py"),
+            &format!(
+                "import os, time, m\ndef test_it():\n    slot = os.environ['SQUEAL_SLOT']\n\
+                 \x20   with open('{top}/ran', 'a') as f: f.write(f'{name}{{m.V}} {{slot}}\\n')\n\
+                 \x20   end = time.time() + 15\n\
+                 \x20   while os.path.exists('{top}/hold-{name}'):\n\
+                 \x20       assert time.time() < end\n        time.sleep(.01)\n\
+                 \x20   assert m.V\n"
+            ),
+        );
+    }
+    allow(t, true);
+    Watched::new(WorktreeEngine::start(reg, Seed::default(), 0).unwrap())
+}
+/// Both files at once, in a slot each.
+fn both(t: &Scratch, w: &mut Watched, value: u8) {
+    w.until("both", |_| ran(t).len() == 2);
+    let ran = ran(t);
+    let part = |n: usize| ran.iter().map(move |r| r.split(' ').nth(n).unwrap());
+    assert_eq!(
+        part(0).map(str::to_owned).collect::<BTreeSet<_>>(),
+        [format!("a{value}"), format!("b{value}")].into()
+    );
+    assert_eq!(part(1).collect::<BTreeSet<_>>(), ["1", "2"].into());
+    fs::remove_file(t.0.join("ran")).unwrap();
+}
+
+#[test]
+fn pytest_files_run_at_once_in_the_first_pass_and_after_an_edit() {
+    let t = Scratch::new("beside-pytest");
+    hold(&t, &["a", "b"]);
+    let mut w = pytest(&t, "");
+    both(&t, &mut w, 1);
+    assert!(w.batches.is_empty());
+    release(&t, "a");
+    release(&t, "b");
+    w.settled();
+    // One edit of what both import, in one run of two batches.
+    hold(&t, &["a", "b"]);
+    forget(&t);
+    t.write("m.py", "V = 0\n");
+    both(&t, &mut w, 0);
+    assert_eq!(w.e.active_tiers().count(), 1);
+    release(&t, "a");
+    release(&t, "b");
+    w.settled();
+    for file in FILES {
+        assert_eq!(w.said(file), [PASS, FAIL], "{file}");
+    }
+    assert_eq!(count(&t, "run") + count(&t, "rm"), 0, "{:?}", calls(&t));
+    w.e.shutdown().unwrap();
+}
+
+/// The graph and the digest of the packages are those of slot 1.
+#[test]
+fn a_python_environment_of_a_slot_has_one_run_at_a_time() {
+    let t = Scratch::new("beside-slot");
+    hold(&t, &["a", "b"]);
+    let mut w = pytest(&t, r#","env":{"PYTHONPATH":"lib{slot}"}"#);
+    w.until("one", |_| ran(&t).len() == 1);
+    w.until("the other waits", |w| w.e.active_tiers().count() == 2);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(ran(&t).len(), 1);
+    release(&t, "a");
+    release(&t, "b");
+    w.settled();
+    let ran = ran(&t);
+    assert!(ran.iter().all(|r| r.ends_with(" 1")), "{ran:?}");
+    for file in FILES {
+        assert_eq!(w.said(file), [PASS], "{file}");
+    }
+    w.e.shutdown().unwrap();
+}
+
+#[test]
+fn an_edit_is_listed_and_run_beside_a_run() {
+    let t = Scratch::new("beside-listing");
+    fs::write(t.0.join("hold-a"), "").unwrap();
+    let mut w = pytest(&t, "");
+    w.until("the first", |w| w.said(FILES[1]) == [PASS]);
+    let test = fs::read_to_string(t.0.join("repo").join(FILES[1])).unwrap();
+    t.write(FILES[1], &format!("{test}\ndef test_more(): assert False\n"));
+    w.until("the edit", |w| w.said(FILES[1]).len() == 2);
+    assert!(w.said(FILES[0]).is_empty(), "{:?}", w.batches);
+    release(&t, "a");
+    w.settled();
+    assert_eq!(w.said(FILES[0]), [PASS]);
+    w.e.shutdown().unwrap();
+}
+
+/// A cut run of pytest takes the container along, and the run beside it.
+#[test]
+fn a_run_whose_container_was_closed_leaves_no_result() {
+    let t = Scratch::new("beside-closed");
+    fs::write(t.0.join("ids"), "").unwrap();
+    hold(&t, &["a", "b"]);
+    let mut w = pytest(&t, "");
+    both(&t, &mut w, 1);
+    forget(&t);
+    let test = fs::read_to_string(t.0.join("repo").join(FILES[1])).unwrap();
+    t.write(FILES[1], &format!("{test}\ndef test_more(): pass\n"));
+    w.until("closed", |_| count(&t, "rm") == 1);
+    w.until("again", |_| ran(&t).len() == 2);
+    release(&t, "a");
+    release(&t, "b");
+    w.settled();
+    for file in FILES {
+        let said = w.said(file);
+        let (last, before) = said.split_last().unwrap();
+        assert_eq!(last, &PASS, "{file}: {:?}", w.batches);
+        assert!(
+            !before.is_empty() && before.iter().all(|s| s.0 != Decision::Accepted && s.1.is_none()),
+            "{file}: {:?}",
+            w.batches
+        );
+    }
+    w.e.shutdown().unwrap();
+}
+
+/// Two node:test files, that both run.
+fn nodes(t: &Scratch) -> Watched {
+    fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
+    for name in ["x", "y"] {
+        file(t, &format!("{name}.test.mjs"));
+    }
+    hold(t, &["x", "y"]);
+    Watched::new(js_with(t, |_| ()))
+}
+fn both_nodes(t: &Scratch, w: &mut Watched) {
+    w.until("both", |_| {
+        ran(t).into_iter().collect::<BTreeSet<_>>() == ["x".to_owned(), "y".to_owned()].into()
+    });
+    fs::remove_file(t.0.join("ran")).unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE inside the fake container only"]
+fn node_files_run_at_once_on_the_open_host() {
+    let t = Scratch::new("beside-node");
+    let mut w = nodes(&t);
+    both_nodes(&t, &mut w);
+    release(&t, "x");
+    w.until("one", |w| w.said("x.test.mjs") == [PASS]);
+    assert!(w.said("y.test.mjs").is_empty(), "{:?}", w.batches);
+    release(&t, "y");
+    w.settled();
+    assert_eq!(w.said("y.test.mjs"), [PASS]);
+    assert_eq!(count(&t, "hosted"), 1, "{:?}", calls(&t));
+    w.e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE inside the fake container only"]
+fn runs_that_were_lost_with_one_host_all_run_again() {
+    let t = Scratch::new("beside-lost");
+    let mut w = nodes(&t);
+    both_nodes(&t, &mut w);
+    let host = fs::read_to_string(t.0.join("host-pid")).unwrap();
+    let killed = Command::new("/bin/kill")
+        .args(["-KILL", host.trim()])
+        .status();
+    assert!(killed.unwrap().success());
+    both_nodes(&t, &mut w);
+    release(&t, "x");
+    release(&t, "y");
+    w.settled();
+    for file in ["x.test.mjs", "y.test.mjs"] {
+        assert_eq!(w.said(file), [PASS], "{:?}", w.batches);
+    }
+    // Both in hosts of their own, after one loss.
+    assert_eq!(count(&t, "payload"), 2, "{:?}", calls(&t));
+    assert_eq!(count(&t, "rm"), 1, "{:?}", calls(&t));
+    w.e.shutdown().unwrap();
+}
+
+/// A cut run ends on the host, and the one beside it goes on there.
+#[test]
+#[ignore = "requires SQUEAL_NODE inside the fake container only"]
+fn an_edit_cuts_only_its_own_run() {
+    let t = Scratch::new("beside-cut");
+    let mut w = nodes(&t);
+    both_nodes(&t, &mut w);
+    t.write("x.mjs", "export default 2;");
+    release(&t, "x");
+    w.until("the edit", |w| w.said("x.test.mjs").last() == Some(&FAIL));
+    assert!(w.said("y.test.mjs").is_empty(), "{:?}", w.batches);
+    release(&t, "y");
+    w.settled();
+    assert_eq!(w.said("y.test.mjs"), [PASS]);
+    assert_eq!(count(&t, "hosted"), 1, "{:?}", calls(&t));
+    assert_eq!(count(&t, "rm"), 0, "{:?}", calls(&t));
+    w.e.shutdown().unwrap();
+}
