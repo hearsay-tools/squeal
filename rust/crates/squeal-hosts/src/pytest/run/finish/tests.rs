@@ -154,3 +154,26 @@ fn exit_one_keeps_the_subtest_crash_ahead_of_the_pytest_summary_and_the_neighbou
     );
     assert_eq!(run.completed[1].results[0].outcome, Outcome::Pass);
 }
+
+#[test]
+fn a_skip_in_an_empty_module_is_a_skip_not_a_pass() {
+    let module = r#"{"type":"collect","path":"/repo/a.py","nodeid":"a.py","outcome":"passed","hasItems":false}"#;
+    for child in ["a.py::Test", "a.py::Outer::Test"] {
+        let skip = format!(
+            r#"{{"type":"collect","path":"/repo/a.py","nodeid":"{child}","outcome":"skipped","hasItems":false,"longrepr":"no data"}}"#
+        );
+        let input = format!("{module}\n{skip}\n{END}");
+        let run = container(5, &["a.py"], &input);
+        assert!(run.failure.is_none(), "{run:?}");
+        assert_eq!(run.completed[0].skipped.as_ref().unwrap(), "no data");
+        let sibling = r#"{"type":"collect","path":"/repo/a.py","nodeid":"a.py::Other","outcome":"passed","hasItems":true}"#;
+        let deselected = r#"{"type":"deselected","nodeids":["a.py::Other::test_x"]}"#;
+        for other in [sibling, deselected] {
+            let hidden = format!("{module}\n{skip}\n{other}\n{END}");
+            assert!(container(5, &["a.py"], &hidden).failure.is_some());
+            assert!(!batch(&["a.py".into()], &hidden).completed[0].is_complete());
+        }
+        let wrong = input.replace(child, "b.py::Test");
+        assert!(container(5, &["a.py"], &wrong).failure.is_some());
+    }
+}
