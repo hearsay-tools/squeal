@@ -65,11 +65,13 @@ pub(in crate::assembly) struct RunnerFacts {
     /// A complete walk of a file says what each module imports. Only then can
     /// a run be compared with the walk, and need no new listing (032-602).
     pub closure_names_imports: bool,
-    /// A file can start with the result that another worktree stored.
+    /// A file can start with a stored result: another worktree's, or its own of
+    /// an earlier state. Yes for all four since pytest's key names the install
+    /// that its listing read (032-736), so the place alone decides today.
     pub takes_stored_results: bool,
     /// But not if its walk names no imports: the walk is incomplete then, and
-    /// the loads can differ at the same key. Not asked of a runner that takes
-    /// no stored results.
+    /// the loads can differ at the same key. Never for pytest and Jest, whose
+    /// walks name none.
     pub missing_imports_block_reuse: bool,
 }
 
@@ -108,7 +110,7 @@ pub(in crate::assembly) fn runner(kind: Kind) -> RunnerFacts {
             wake_globs: true,
             dormant_listing: false,
             closure_names_imports: false,
-            takes_stored_results: false,
+            takes_stored_results: true,
             missing_imports_block_reuse: false,
         },
         Kind::Jest => RunnerFacts {
