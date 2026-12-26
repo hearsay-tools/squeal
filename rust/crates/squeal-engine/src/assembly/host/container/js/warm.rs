@@ -246,7 +246,18 @@ impl Warm {
                 "container JS host changed".into(),
             )));
         }
-        let value = match live.report(target, logs, job) {
+        let mark = Mark::of_run(place.tree.root(), target.kind.as_str(), &job.run_id);
+        let said = live.report(target, logs, job, &mark);
+        // This host started the tests and stays. Any other end of a run takes
+        // the container along.
+        if matches!(
+            said,
+            Ok(_) | Err(ClientError::Rejected(_) | ClientError::Invalid(_))
+        ) && let Err(e) = place.runner.end_left(&mark, Some(&target.stop))
+        {
+            return not_run(e, job).map(Some);
+        }
+        let value = match said {
             Ok(value) => own(value)?,
             Err(_) if job.cancel.load(Ordering::Acquire) => {
                 self.live = None;

@@ -24,7 +24,7 @@ pub(super) struct Verified {
     command: String,
     ready: Ready,
     /// Of this start: a look after its first answer found the same one.
-    shell: Option<Shell>,
+    pub shell: Option<Shell>,
 }
 
 /// For what takes 3 ms. Then it costs less to ask with a command of its own.
