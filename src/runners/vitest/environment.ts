@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TestProject } from "vitest/node";
 import { coverageMarker } from "../../core/code/coverage/record.js";
@@ -48,6 +49,9 @@ export function projectEnvironment(
   context: EnvironmentContext,
 ): RunnerEnvironment {
   const { paths } = context;
+  const { dir, root } = project.config;
+  const from = resolve(paths.root, dir || root) as AbsolutePath;
+  const filtersFrom = from === paths.root ? "" : paths.toRelative(from);
   return {
     project: project.name,
     runnerName: "vitest",
@@ -67,6 +71,7 @@ export function projectEnvironment(
       context.children,
     ),
     files: environmentFiles(inputs.configFiles, inputs, paths),
+    ...(filtersFrom === null ? {} : { filtersFrom }),
   };
 }
 

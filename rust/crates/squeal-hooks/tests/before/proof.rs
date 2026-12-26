@@ -312,8 +312,8 @@ fn a_filter_selects_what_vitest_runs_from_its_own_folder() {
     for filter in ["app/t/a.test.mjs", "./app/t/a.test.mjs", full] {
         assert_eq!(select("app", &[filter]), Some(vec![A, B, F]), "{filter}");
     }
-    assert_eq!(select("app", &["app/t"]), Some(vec![A, B, C, F]));
-    for folder in ["app", "app/", "/repo/app"] {
+    // The `t` of `app/t` is in every `.test.mjs`.
+    for folder in ["app/t", "app", "app/", "/repo/app"] {
         assert_eq!(select("app", &[folder]), Some(all.to_vec()), "{folder}");
     }
     assert_eq!(select("app", &["app/none"]), None);

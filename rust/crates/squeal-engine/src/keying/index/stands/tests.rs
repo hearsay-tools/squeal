@@ -159,6 +159,7 @@ fn steps(declared: bool, linked: bool, lock: bool) -> io::Result<()> {
             },
             root: None,
             observed_loads: false,
+            filters_from: None,
             packages: None,
             imports: None,
             roots: None,

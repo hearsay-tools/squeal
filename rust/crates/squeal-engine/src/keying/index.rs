@@ -55,6 +55,8 @@ impl std::fmt::Debug for Pack {
 pub struct ProjectKey {
     pub(super) replay: Option<super::reads::InstallReplay>,
     pub environment: EnvironmentRecord,
+    /// `Environment::filters_from`, never a hash input.
+    pub filters_from: Option<String>,
     pub(super) walk_files: Option<Box<[ClosurePath]>>,
     pub(crate) installed_inputs: Vec<String>,
     pub installed: String,

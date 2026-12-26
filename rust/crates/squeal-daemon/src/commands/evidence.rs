@@ -40,6 +40,7 @@ impl Selection<'_> {
             || view.worktree != pin.key().identity().worktree_id
             || self.source.facts.policy.as_object() != Some(view.policy())
             || self.omitted != view.omitted
+            || self.filters_from != view.filters_from
             || self.files.len() != view.files.len()
             || self.files.iter().zip(&view.files).any(|(name, f)| {
                 name.project.as_str() != Some(&f.project) || name.path.as_str() != Some(&f.path)
@@ -158,6 +159,7 @@ impl Proposal<'_> {
                     configured: &source.configured(),
                     omitted: now.omitted,
                     vitest_excludes: !facts.policy["vitest"]["exclude"].as_array()?.is_empty(),
+                    filters_from: &now.filters_from,
                     matching: &s.matching,
                 },
                 evidence: &evidence,

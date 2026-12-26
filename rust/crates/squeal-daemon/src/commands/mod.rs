@@ -30,6 +30,7 @@ pub struct Selection<'a> {
     source: &'a Source<'a>,
     files: &'a [TestFileRef],
     omitted: Option<usize>,
+    filters_from: &'a [(String, String)],
     matching: MatchingFacts,
     selected: Vec<usize>,
     end: Instant,
@@ -67,6 +68,7 @@ impl<'a> Source<'a> {
         &'a self,
         files: &'a [TestFileRef],
         omitted: Option<usize>,
+        filters_from: &'a [(String, String)],
         end: Instant,
     ) -> Option<Selection<'a>> {
         if Instant::now() >= end || files.len() > crate::test_news::FILES {
@@ -105,6 +107,7 @@ impl<'a> Source<'a> {
                 vitest_excludes: !self.facts.policy["vitest"]["exclude"]
                     .as_array()?
                     .is_empty(),
+                filters_from,
                 matching: &MatchingFacts::default(),
             };
             let matching = matcher::gather(self.env, command, &listing, end)?;
@@ -120,6 +123,7 @@ impl<'a> Source<'a> {
                 source: self,
                 files,
                 omitted,
+                filters_from,
                 matching,
                 selected,
                 end,

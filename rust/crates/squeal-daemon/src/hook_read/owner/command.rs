@@ -37,7 +37,7 @@ impl Cut<'_> {
                 path: f.path.as_str().into(),
             })
             .collect();
-        let Some(selection) = source.select(&listing, e.omitted, self.end) else {
+        let Some(selection) = source.select(&listing, e.omitted, &e.filters_from, self.end) else {
             return Ok(None);
         };
         // A fresh inventory can already have withdrawn a selected result.

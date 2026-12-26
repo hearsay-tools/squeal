@@ -95,6 +95,7 @@ pub(super) fn decode(
         },
         root: env.get("root").map(string).transpose()?,
         observed_loads: flag(env, "observedLoads")?,
+        filters_from: env.get("filtersFrom").map(string).transpose()?,
         packages: env.get("packages").map(packages).transpose()?,
         imports: env.get("imports").map(imports).transpose()?,
         roots: env.get("roots").map(strings).transpose()?,

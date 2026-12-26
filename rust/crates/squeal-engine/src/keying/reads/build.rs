@@ -110,6 +110,7 @@ pub(in crate::keying) fn build(
             patch_inodes: BTreeSet::new(),
             patch_unbounded: false,
             environment,
+            filters_from: host.filters_from.clone(),
             installed,
             note,
             patches,

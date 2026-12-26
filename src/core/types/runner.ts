@@ -180,6 +180,13 @@ export interface RunnerEnvironment {
    * enters no environment hash.
    */
   readonly observedLoads?: true;
+  /**
+   * Row 032-899: the folder a file filter of a typed `vitest run` is matched
+   * from, `test.dir` or else the root, relative to the worktree root (`""`).
+   * It says which files such a command runs, and enters no environment hash.
+   * Absent: outside the worktree, or a runner with no such rule.
+   */
+  readonly filtersFrom?: RelativePath;
   /** Canonical JSON of the resolved config, absolute paths relativized. */
   readonly resolvedConfig: string;
   /**

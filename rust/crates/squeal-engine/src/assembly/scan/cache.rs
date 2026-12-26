@@ -384,6 +384,7 @@ pub(in crate::assembly) fn same_environment(a: &Environment, b: &Environment) ->
         && a.root == b.root
         && a.roots == b.roots
         && a.observed_loads == b.observed_loads
+        && a.filters_from == b.filters_from
         && same_packages(a.packages.as_ref(), b.packages.as_ref())
         && same_imports(a.imports.as_deref(), b.imports.as_deref())
 }

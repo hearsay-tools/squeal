@@ -329,6 +329,16 @@ impl<'a> StatusView<'a> {
             .iter()
             .try_fold(0usize, |n, h| n.checked_add(h.omitted()?))
     }
+    /// Of each project that says so, the folder from which its runner matches
+    /// the filters of a typed command (032-899). By name.
+    pub fn filters_from(&self) -> Vec<(String, String)> {
+        let projects = self.engine.inventory.index.iter().flat_map(|i| &i.projects);
+        let mut from: Vec<_> = projects
+            .filter_map(|(name, key)| Some((name.clone(), key.filters_from.clone()?)))
+            .collect();
+        from.sort_unstable();
+        from
+    }
     pub fn groups(&self) -> &'a [squeal_policy::ResolvedGroup] {
         self.engine.config.facts.groups()
     }

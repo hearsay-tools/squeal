@@ -9,6 +9,9 @@ pub struct Listing<'a> {
     pub configured: &'a [&'a str],
     pub omitted: Option<usize>,
     pub vitest_excludes: bool,
+    /// By project, the folder from which Vitest matches a filter: `test.dir`, or
+    /// else the root, from the worktree. No entry: not known.
+    pub filters_from: &'a [(String, String)],
     pub matching: &'a dyn Matching,
 }
 
@@ -87,17 +90,27 @@ fn vitest(root: &str, listing: &Listing<'_>, filters: &[String]) -> Option<Vec<u
     if filters.is_empty() {
         return Some(own);
     }
+    let known = listing
+        .filters_from
+        .iter()
+        .find(|(p, _)| Some(p.as_str()) == project);
+    let from = known.map_or(root.to_owned(), |(_, dir)| absolute(root, dir));
+    let from = from.into();
     let m = listing.matching;
     let mut paths = Vec::new();
     for &i in &own {
-        let path = listing.files[i].path.as_str()?;
-        paths.push((absolute(root, path), m.lower(path)?));
+        let file = absolute(root, listing.files[i].path.as_str()?);
+        let path = posix_relative(&from, &file.as_str().into());
+        paths.push((file, m.lower(path.as_str()?)?));
     }
-    let shared = shared_folders(&paths);
+    let shared = match known {
+        Some(_) => Vec::new(),
+        None => shared_folders(&paths),
+    };
     let mut selected = HashSet::new();
     let mut elsewhere = HashSet::new();
     for filter in filters {
-        let rel = posix_relative(&root.into(), &absolute(root, filter).into());
+        let rel = posix_relative(&from, &absolute(root, filter).into());
         let mut rel = rel.as_str()?.to_owned();
         if filter.ends_with('/') {
             rel.push('/');
@@ -122,7 +135,7 @@ fn vitest(root: &str, listing: &Listing<'_>, filters: &[String]) -> Option<Vec<u
             return None;
         }
     }
-    // Row 032-899: Vitest may run more than the answer would name.
+    // Vitest may run more than the answer would name.
     if !elsewhere.is_subset(&selected) {
         return None;
     }
@@ -130,8 +143,8 @@ fn vitest(root: &str, listing: &Listing<'_>, filters: &[String]) -> Option<Vec<u
     Some(own)
 }
 
-/// The folders, each with its `/`, that hold every one of the lowercase `paths`. Vitest matches
-/// a filter from the project's `test.dir` or root, which can be any of them, not the worktree.
+/// The folders, each with its `/`, that hold every one of the lowercase `paths`. Where no runner
+/// said from which folder Vitest matches a filter, it can be any of them, not the worktree.
 fn shared_folders(paths: &[(String, String)]) -> Vec<&str> {
     let Some((_, first)) = paths.first() else {
         return Vec::new();

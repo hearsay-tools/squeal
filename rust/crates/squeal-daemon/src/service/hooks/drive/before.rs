@@ -199,7 +199,7 @@ fn pending(ctx: &Live<'_>, source: &commands::Source<'_>) -> Result<bool> {
         })
         .collect();
     Ok(source
-        .select(&files, status.omitted, ctx.deadline)
+        .select(&files, status.omitted, &status.filters_from, ctx.deadline)
         .is_none_or(|selection| {
             selection
                 .indices()

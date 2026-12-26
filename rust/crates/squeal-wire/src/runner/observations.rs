@@ -10,6 +10,9 @@ pub struct Environment {
     pub runner: RunnerEnvironment,
     pub root: Option<String>,
     pub observed_loads: bool,
+    /// The folder that a filter of a typed `vitest run` is matched from
+    /// (032-899). Never a hash input.
+    pub filters_from: Option<String>,
     pub packages: Option<RunnerPackages>,
     pub imports: Option<Vec<FileImports>>,
     pub roots: Option<Vec<String>>,
@@ -137,6 +140,10 @@ pub fn environment_entry(item: &Value) -> Result<Environment, WireError> {
             .map(|r| string(r, "environment.root"))
             .transpose()?,
         observed_loads: flag(item, "observedLoads")?,
+        filters_from: item
+            .get("filtersFrom")
+            .map(|f| string(f, "environment.filtersFrom"))
+            .transpose()?,
         roots: item
             .get("roots")
             .map(|r| strings(r, "environment.roots"))
