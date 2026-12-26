@@ -5,6 +5,8 @@ use super::*;
 use squeal_hooks::Harness::Antigravity;
 use squeal_json::{array, to_string};
 
+#[path = "native/settings.rs"]
+mod settings;
 #[path = "native/starts.rs"]
 mod starts;
 #[path = "native/tools.rs"]

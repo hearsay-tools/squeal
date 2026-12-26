@@ -107,6 +107,8 @@ pub struct Live {
     pub server: Server,
     owner: Pong,
     launches: Vec<i64>,
+    /// The test starts engines that cannot run, such as with broken settings.
+    pub engines_fail: bool,
 }
 
 impl Pair<'_> {
@@ -202,7 +204,7 @@ impl Pair<'_> {
         assert_eq!(stats["server"], d.server.id.as_str());
         assert_eq!(children::pid(&stats["pid"]), d.server.pid);
         assert_eq!(self.launcher.launches(), d.launches);
-        assert_eq!(stats["ownerFailures"], 0);
+        assert!(d.engines_fail || stats["ownerFailures"] == 0);
         assert_eq!(
             stats["cleanupFailures"], 0,
             "cleanup: {:?}",

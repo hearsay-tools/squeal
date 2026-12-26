@@ -163,6 +163,7 @@ impl Attempt {
                 server,
                 owner,
                 launches,
+                engines_fail: false,
             },
             registration,
         ))
@@ -364,5 +365,6 @@ fn launched(pair: &Pair<'_>) -> Live {
         server,
         owner,
         launches,
+        engines_fail: false,
     }
 }
