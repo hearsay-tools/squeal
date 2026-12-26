@@ -28,11 +28,21 @@ pub(super) struct Root {
     fd: OwnedFd,
 }
 
+#[derive(Debug)]
+struct Escape;
+impl std::fmt::Display for Escape {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("install path escapes worktree")
+    }
+}
+impl std::error::Error for Escape {}
+
 fn escape() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::PermissionDenied,
-        "install path escapes worktree",
-    )
+    io::Error::new(io::ErrorKind::PermissionDenied, Escape)
+}
+
+pub(super) fn escapes(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|e| e.is::<Escape>())
 }
 
 /// Packages may be anywhere, as for Node. Nothing else is read out there, and

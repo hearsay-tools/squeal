@@ -6,7 +6,7 @@ import type { TestFileRef } from "../../../../src/core/types/keys.js";
 import { createNodeTestAdapter } from "../../../../src/runners/node-test/adapter.js";
 import type { CaseOutput, NodeTestInput } from "../case.js";
 import { type Decided, decided, Kept, storedRun } from "./reported.js";
-import { goneLogDir, tell, traitsAsked, writeTree } from "./shared.js";
+import { goneLogDir, linkOutside, tell, traitsAsked, writeTree } from "./shared.js";
 
 /*
  * The `adapter:node-test` kind (011 C14, spec 003 D1 to D6, row 016-17): the
@@ -95,6 +95,7 @@ async function withInherited<T>(
 
 async function runCase(input: NodeTestInput, scratch: string): Promise<CaseOutput> {
   const root = realpathSync(writeTree(join(scratch, "worktree"), input.files)) as AbsolutePath;
+  linkOutside(root, scratch, input.linkedOutside);
   const tempDir = join(scratch, "tmp") as AbsolutePath;
   mkdirSync(tempDir, { recursive: true });
   const notes: string[] = [];

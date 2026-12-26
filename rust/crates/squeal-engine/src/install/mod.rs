@@ -118,8 +118,15 @@ impl DiskInstall {
 
     /// Something a read of this path would find. The listing records a path
     /// outside git's scope as absent, and a key must not rest on that alone.
+    /// Where a link leads out of the worktree is not read, so it can be there.
     pub(crate) fn holds(&self, path: &str) -> io::Result<bool> {
-        Ok(self.modified(path)?.is_some() && !self.is_directory(path)?)
+        let result = self.root.at(path, true, |_, _, s| {
+            Ok(FileType::from_raw_mode(s.st_mode) != FileType::Directory)
+        });
+        match optional(result) {
+            Err(e) if root::escapes(&e) => Ok(true),
+            result => Ok(self.observe("look for", path, result)? == Some(true)),
+        }
     }
 
     fn observe<T>(&self, op: &str, path: &str, result: io::Result<T>) -> io::Result<T> {

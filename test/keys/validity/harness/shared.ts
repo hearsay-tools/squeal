@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { isStoreOpenFailure, openStore } from "../../../../src/core/store/open.js";
@@ -77,6 +77,22 @@ export function git(root: string, args: readonly string[]): string {
     ["-c", "user.name=validity", "-c", "user.email=validity@example.com", ...args],
     { cwd: root, encoding: "utf8" },
   );
+}
+
+/**
+ * Row 032-880: a folder beside the worktree, which holds `linked`'s files and
+ * is `sub` in it by a link. Its first file is `link.mjs` too, by one of its own.
+ */
+export function linkOutside(
+  root: string,
+  scratch: string,
+  linked: Readonly<Record<string, string>> | undefined,
+): void {
+  const [first] = Object.keys(linked ?? {});
+  if (linked === undefined || first === undefined) return;
+  const outside = writeTree(join(scratch, "outside"), linked);
+  symlinkSync(outside, join(root, "sub"), "dir");
+  symlinkSync(join(outside, first), join(root, "link.mjs"));
 }
 
 /** A row as a decision reads it: identity, outcome, fingerprint (compared through `sameFingerprint`). */

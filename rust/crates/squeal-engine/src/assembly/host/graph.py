@@ -132,6 +132,11 @@ def imports(path, node, issues):
 
 @functools.lru_cache(None)
 def edges(path):
+    if inside(path) and path.parent.resolve() != path.parent:
+        # Behind a link. The key tells that from the name, for the tests that
+        # import it alone; one inside is followed too, so a new file is seen.
+        target = path.resolve()
+        return ((target,) if inside(target) else ()), ()
     if not inside(path) or path.resolve() != path:
         raise ValueError('unproven pytest path: ' + str(path))
     try:

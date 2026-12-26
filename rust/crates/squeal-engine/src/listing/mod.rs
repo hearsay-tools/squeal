@@ -118,6 +118,9 @@ impl Listing {
         self.rules.standing.contains(&id)
     }
 
+    pub(crate) fn has_nested(&self) -> bool {
+        !self.rules.nested.is_empty()
+    }
     /// Whether this input, a file or a listing, is in a nested repository.
     pub(crate) fn nested(&self, ledger: &Ledger, input: &str) -> bool {
         if input.ends_with('/') {

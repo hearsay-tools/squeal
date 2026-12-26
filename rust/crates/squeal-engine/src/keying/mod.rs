@@ -3,6 +3,7 @@ pub(crate) mod changes;
 mod forget;
 mod identity;
 mod index;
+mod instead;
 mod modules;
 mod names;
 mod observed;

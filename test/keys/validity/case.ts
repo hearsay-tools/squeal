@@ -664,6 +664,8 @@ export interface NodeTestInput {
    * hook, whose calls are wording. The runs must store alike.
    */
   readonly gate?: { readonly slots: number };
+  /** Row 032-880: the files of a folder outside the worktree, which is `sub` in it by a link (`linkOutside`). */
+  readonly linkedOutside?: Readonly<Record<string, string>>;
   /** The project's flags before `--test`; default none. */
   readonly argv?: readonly string[];
   /**

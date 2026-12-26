@@ -1,6 +1,8 @@
 //! One attempt's transient paths, never kept in a running selection.
 use super::{
-    Directory, Imports, Observation, Producer, invalid,
+    Directory, Imports, Observation, Producer,
+    instead::Instead,
+    invalid,
     modules::Modules,
     names::{Marks, Name, Names, normal},
     observed::{Folders, Observed},
@@ -42,6 +44,8 @@ pub(super) struct File<'a> {
     pub closure: &'a Closure,
     pub paths: Vec<Name>,
     pub declared: Vec<Name>,
+    /// What its runs loaded as a module, by a name that no walk could know.
+    loaded: Vec<Name>,
     pub imports: Option<Vec<Arc<Imports>>>,
     pub runtime: BTreeMap<String, bool>,
     /// Observed reads that no closure can hold, which its key names instead
@@ -186,6 +190,7 @@ impl<'a> Plan<'a> {
                 share(seen, &mut project.shared, table.of(ledger, i.path)?.0);
             }
         }
+        let mut instead = Instead::default();
         for closure in read.closures {
             let imports = rows.graph(ledger, &closure.imports)?;
             let file = &closure.test_file;
@@ -196,6 +201,9 @@ impl<'a> Plan<'a> {
             let mut names = vec![table.add(&file.path)?];
             for name in &closure.paths {
                 names.push(table.reported(name)?);
+            }
+            for i in 0..names.len() {
+                names.extend(instead.of(ledger, listing, table, names[i])?);
             }
             names.sort_unstable();
             names.dedup();
@@ -226,6 +234,7 @@ impl<'a> Plan<'a> {
             let mut refused = vec![];
             let mut extra = vec![];
             let mut top = false;
+            let mut loaded = vec![];
             for &(name, module) in globs.get(&file.project).into_iter().flatten() {
                 if !holds(&names, name) {
                     continue;
@@ -252,6 +261,13 @@ impl<'a> Plan<'a> {
                         refused.push(table.text(name).to_owned());
                     } else if runtime.is_empty() || !runtime.contains_key(table.text(name)) {
                         extra.push(name);
+                        let module = reads.modules.contains(&id);
+                        if module || project.source.observed_loads {
+                            loaded.push(name);
+                        }
+                        if module {
+                            extra.extend(instead.of(ledger, listing, table, name)?);
+                        }
                     }
                 }
                 refused.extend(reads.unnamed.iter().cloned());
@@ -310,6 +326,7 @@ impl<'a> Plan<'a> {
                 closure,
                 paths: names,
                 declared,
+                loaded,
                 imports,
                 runtime,
                 refused,
@@ -355,6 +372,10 @@ impl File<'_> {
             || self.declared.contains(&name)
             || (self.closure.paths.iter()).any(|p| normal(p).is_ok_and(|p| p == text))
     }
+    /// With what a run loaded as a module, as an import with a computed name.
+    fn imports(&self, table: &Names, name: Name) -> bool {
+        self.loaded.contains(&name) || self.needs(table, name)
+    }
 }
 
 impl Project<'_> {
@@ -378,9 +399,10 @@ impl Project<'_> {
         let shared = shared.map(|(text, b)| format!("its project reads {text}, a file {b}"));
         for file in &mut self.files {
             let test = file.closure.test_file.path.as_str();
-            // A read that only a run made is left out below.
-            let own = file.paths.iter().filter(|&&p| file.needs(table, p));
-            let own = own.copied().find_map(place).map(|(text, b)| match text {
+            // A read that only a run made is left out below, but not an import.
+            let own = file.paths.iter().copied();
+            let own = own.filter(|p| beyond.contains_key(p) && file.imports(table, *p));
+            let own = own.filter_map(place).next().map(|(text, b)| match text {
                 _ if text == test => format!("it is a file {b}"),
                 _ => format!("it imports {text}, a file {b}"),
             });
@@ -394,8 +416,10 @@ impl Project<'_> {
             if file.paths.iter().any(|&p| unproved.contains(p)) {
                 let mut paths = std::mem::take(&mut file.paths);
                 // A file stays an input, held as absent. A listing has no such value.
-                let stays =
-                    |p| file.needs(table, p) && !(table.listing(p) && beyond.contains_key(&p));
+                let stays = |p| match beyond.contains_key(&p) {
+                    true => !table.listing(p) && file.imports(table, p),
+                    false => file.needs(table, p),
+                };
                 paths.retain(|&p| !unproved.contains(p) || stays(p));
                 file.paths = paths;
                 file.partial = true;
