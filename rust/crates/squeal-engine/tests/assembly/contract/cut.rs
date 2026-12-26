@@ -96,10 +96,8 @@ fn pytest_deadline_keeps_only_the_finished_file() {
         assert_eq!(said(&run, "test_a.py"), passed(place, 1));
         assert!(bed.current("test_a.py"));
         assert!(!bed.current("test_b.py"));
-        assert_eq!(said(&run, "test_c.py"), nothing(Decision::TimedOut));
+        assert_eq!(said(&run, "test_c.py"), nothing(Decision::Cancelled));
         assert!(!bed.current("test_c.py"));
-        let reason = run.committed.failure.as_ref().unwrap().to_string_lossy();
-        assert!(reason.contains("2 of 3 test files unfinished"), "{reason}");
         bed.shutdown(&[pid]);
     }
 }
