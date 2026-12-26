@@ -67,7 +67,7 @@ fn a_file_that_no_test_reads_is_named_by_the_hook_after_its_edit_is_known() {
 }
 
 /// A failure at a state without a result: `FAIL` itself has run (032-655).
-fn again() -> String {
+pub(super) fn again() -> String {
     format!("{FAIL}\n// again")
 }
 

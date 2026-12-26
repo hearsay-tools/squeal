@@ -543,6 +543,7 @@ fn serve_layout(
         thread::sleep(TICK);
     }
     server.stopping();
+    service.lifecycle.read_no_more();
     let began = service.registry.lock().unwrap().stopped_at;
     let began = began.unwrap_or_else(Instant::now);
     let mut stop = Start::stopping(&scratch, None, began);

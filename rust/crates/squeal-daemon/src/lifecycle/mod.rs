@@ -1,4 +1,5 @@
 //! Clone-wide authority for hook lifecycle operations, independent of engine readiness.
+mod again;
 mod beside;
 mod client;
 mod departure;
@@ -6,6 +7,8 @@ mod open;
 mod prior;
 mod sides;
 
+#[cfg(test)]
+pub(crate) use again::WatchAgain;
 #[cfg(test)]
 pub(crate) use beside::Watch;
 pub(crate) use client::checked;
@@ -50,6 +53,7 @@ pub struct Owner {
     closed: AtomicBool,
     forget: Forget,
     beside: beside::Beside,
+    again: again::Again,
     /// Holds the next registration inside its transaction, then commits or not.
     #[cfg(test)]
     pub(crate) hold: std::sync::Mutex<Option<std::sync::mpsc::Receiver<bool>>>,
@@ -72,6 +76,7 @@ impl Owner {
             closed: AtomicBool::new(false),
             forget,
             beside: Default::default(),
+            again: Default::default(),
             #[cfg(test)]
             hold: Default::default(),
         }

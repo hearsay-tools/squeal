@@ -6,31 +6,30 @@ use crate::writer::Ahead;
 use squeal_store::StoreKind;
 use std::{collections::HashSet, sync::Mutex, thread};
 
-const PARTS: [Ahead; 2] = [
-    Ahead {
-        store: StoreKind::Main,
-        // By number, some may be empty: the list of the ids is itself as
-        // slow to read as a third of the rows.
-        parts: "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<255),
-            e(first,last) AS (SELECT
-                (SELECT min(check_id) FROM known_states WHERE worktree_id=?1),
-                (SELECT max(check_id) FROM known_states WHERE worktree_id=?1))
-            SELECT first+i*(last-first+256)/256,first+(i+1)*(last-first+256)/256-1
-            FROM e CROSS JOIN n WHERE first IS NOT NULL",
-        rows: "SELECT count(*),sum(length(s.validity)+length(c.full_name))
-            FROM known_states s CROSS JOIN checks c ON c.id=s.check_id
-            WHERE s.worktree_id=? AND s.check_id BETWEEN ? AND ?",
-    },
-    Ahead {
-        store: StoreKind::Code,
-        parts: "SELECT min(path),max(path) FROM
-            (SELECT path,row_number() OVER (ORDER BY path)/128 AS part
-             FROM files WHERE worktree_id=?1) GROUP BY part",
-        rows: "SELECT count(c.blob)
-            FROM files f LEFT JOIN counts c INDEXED BY counts_keys USING(blob,language,counter_version)
-            WHERE f.worktree_id=? AND f.path BETWEEN ? AND ?",
-    },
-];
+pub(super) const STATES: Ahead = Ahead {
+    store: StoreKind::Main,
+    // By number, some may be empty: the list of the ids is itself as
+    // slow to read as a third of the rows.
+    parts: "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<255),
+        e(first,last) AS (SELECT
+            (SELECT min(check_id) FROM known_states WHERE worktree_id=?1),
+            (SELECT max(check_id) FROM known_states WHERE worktree_id=?1))
+        SELECT first+i*(last-first+256)/256,first+(i+1)*(last-first+256)/256-1
+        FROM e CROSS JOIN n WHERE first IS NOT NULL",
+    rows: "SELECT count(*),sum(length(s.validity)+length(c.full_name))
+        FROM known_states s CROSS JOIN checks c ON c.id=s.check_id
+        WHERE s.worktree_id=? AND s.check_id BETWEEN ? AND ?",
+};
+const COUNTED: Ahead = Ahead {
+    store: StoreKind::Code,
+    parts: "SELECT min(path),max(path) FROM
+        (SELECT path,row_number() OVER (ORDER BY path)/128 AS part
+         FROM files WHERE worktree_id=?1) GROUP BY part",
+    rows: "SELECT count(c.blob)
+        FROM files f LEFT JOIN counts c INDEXED BY counts_keys USING(blob,language,counter_version)
+        WHERE f.worktree_id=? AND f.path BETWEEN ? AND ?",
+};
+const PARTS: [Ahead; 2] = [STATES, COUNTED];
 
 #[derive(Default)]
 pub(super) struct Beside {
@@ -46,6 +45,12 @@ pub(super) struct Beside {
 pub(crate) struct Watch {
     pub hold: std::sync::mpsc::Receiver<crate::scratch::Scratch>,
     pub ended: std::sync::mpsc::Sender<Option<Vec<i64>>>,
+}
+
+impl Beside {
+    pub(super) fn of_service(&self) -> bool {
+        self.begun.is_some()
+    }
 }
 
 impl Owner {
@@ -67,12 +72,21 @@ impl Owner {
         #[cfg(test)]
         let watch = self.beside.watch.lock().unwrap().take();
         let (scratch, worktree) = (self.scratch.clone(), worktree.to_owned());
+        let ended = self.again.ended.clone();
+        let file = self.ahead(&worktree);
         let read = move || {
             #[cfg(test)]
             let scratch = (watch.as_ref()).map_or(scratch, |w| w.hold.recv().unwrap());
             let _read = thread::scope(|scope| {
                 let read = |part: &'static Ahead| {
-                    let read = || part.read(&scratch, &worktree);
+                    let read = || {
+                        // Eight readers of a store in good order are slower than
+                        // one: the system no longer sees what comes next.
+                        if let (StoreKind::Main, Some((job, _one))) = (part.store, &file) {
+                            let _ = job.file();
+                        }
+                        part.read(&scratch, &worktree, &ended)
+                    };
                     thread::Builder::new().spawn_scoped(scope, read).ok()
                 };
                 let parts = PARTS.each_ref().map(read);

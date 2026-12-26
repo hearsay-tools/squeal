@@ -7,7 +7,7 @@ use rusqlite::{Transaction, params, types::Value};
 use squeal_store::StoreKind;
 use std::{
     io,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -29,8 +29,14 @@ pub(crate) struct Ahead {
 }
 
 impl Ahead {
-    /// Returns when all is read: how many rows. Their content goes nowhere.
-    pub(crate) fn read(&self, scratch: &Scratch, worktree: &str) -> io::Result<i64> {
+    /// Returns when all is read, or soon after `ended`: how many rows. Their
+    /// content goes nowhere.
+    pub(crate) fn read(
+        &self,
+        scratch: &Scratch,
+        worktree: &str,
+        ended: &AtomicBool,
+    ) -> io::Result<i64> {
         let parts = self.snapshot(scratch, |db| {
             let mut parts = db.prepare(self.parts)?;
             let parts = parts.query_map([worktree], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -41,7 +47,9 @@ impl Ahead {
             self.snapshot(scratch, |db| {
                 let mut rows = db.prepare(self.rows)?;
                 let mut read = 0;
-                while let Some((first, last)) = parts.get(next.fetch_add(1, Ordering::Relaxed)) {
+                while !ended.load(Ordering::Relaxed)
+                    && let Some((first, last)) = parts.get(next.fetch_add(1, Ordering::Relaxed))
+                {
                     read +=
                         rows.query_row(params![worktree, first, last], |r| r.get::<_, i64>(0))?;
                 }

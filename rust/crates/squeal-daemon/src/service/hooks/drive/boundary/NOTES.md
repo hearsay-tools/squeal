@@ -39,6 +39,17 @@ fallback to history here. Registration text itself is always historical.
   memory of the operating system. Each daemon does it once for a worktree.
 - Which files are counted is asked of the index `counts_keys`, by name. The
   planner prefers the primary key of `counts`, whose rows hold the counts.
+- A tool hook with news reads the same states again, and after a pause the system
+  has often dropped them from memory. So the hook has another thread look
+  (`lifecycle::again`, 032-871). If a sample of 32 states takes 1 ms, that thread
+  reads the store's file once from its start to its end, up to 256 MB, and then
+  the eight threads read the states. A larger store has the states read only; the
+  log says so once. There is one such read at a time in a daemon. The hook does
+  not wait for it and does not use what it returns, so no answer depends on it. A
+  stop ends it between two pieces and does not wait for it either. The file's
+  handle is never closed: closing it would drop SQLite's locks on the store.
+- The read beside a registration begins with the same look and the same read of
+  the file.
 - Known limit: a hook that comes while a registration runs waits behind it. On a
   disk so slow that even this takes over 1.8 s, the start is silent and a later
   hook tells the record.

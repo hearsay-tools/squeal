@@ -188,12 +188,14 @@ fn tell(
             Asked::Quiet(quiet) => short = Some(quiet),
             Asked::Fixes(before) => {
                 path.doubt = Some("news of tests");
+                ctx.owner.read_again(&ctx.key.identity().worktree_id);
                 if let Some(news) = passes(ctx, &step, before)? {
                     return settle(ctx, step, lease, news, path);
                 }
             }
             Asked::Doubt(doubt) => path.doubt = Some(doubt),
         }
+        ctx.owner.read_again(&ctx.key.identity().worktree_id);
         if let Some(quiet) = short {
             // Without an answer there is only a commit, which waits (032-690).
             path.reads += 1;
