@@ -26,6 +26,8 @@ fn leaves(marks: Marks, mark: &Mark, trap: &str, body: &str) -> Client {
     client.marks = Some(marks);
     client
 }
+/// Every test has an `id` of its own: one mark is shared by the whole process,
+/// and a sweep would end what the test beside it left.
 fn run(client: &mut Client, id: &str) -> Call {
     let options = object! {"runId" => id};
     client
@@ -80,14 +82,14 @@ fn a_run_beside_another_on_one_mark_ends_nothing_of_it() {
 
 #[test]
 fn a_run_without_an_answer_leaves_nothing_either() {
-    let mark = marks(HostRunner::Jest).run(&object! {"runId" => "one"});
+    let mark = marks(HostRunner::Jest).run(&object! {"runId" => "lost"});
     let body = r#"
         read -r a; leave; printf '%s{"ev":"fileEnded","run":%s,"testFile":{}}\n' "$marker" $!
         read -r tail; exit 7
     "#;
     for lost in [true, false] {
         let mut client = leaves(marks(HostRunner::Jest), &mark, "trap '' TERM; ", body);
-        let call = run(&mut client, "one");
+        let call = run(&mut client, "lost");
         let Event::FileEnded { run: pid, .. } = client.events().recv_timeout(WAIT).unwrap() else {
             panic!()
         };
@@ -107,7 +109,7 @@ fn a_run_without_an_answer_leaves_nothing_either() {
 #[test]
 fn a_stop_beside_a_run_is_no_error_for_a_detached_child_that_it_ended() {
     for trap in ["", "trap '' TERM; "] {
-        let mark = marks(HostRunner::Jest).run(&object! {"runId" => "one"});
+        let mark = marks(HostRunner::Jest).run(&object! {"runId" => "stopped"});
         let body = format!(
             r#"
             {VARIABLE}='{}' /usr/bin/setsid /bin/sh -c "{trap}/bin/sleep 60; :" </dev/null >/dev/null 2>&1 &
@@ -117,7 +119,7 @@ fn a_stop_beside_a_run_is_no_error_for_a_detached_child_that_it_ended() {
             mark.value()
         );
         let mut client = leaves(marks(HostRunner::Jest), &mark, "", &body);
-        let _call = run(&mut client, "one");
+        let _call = run(&mut client, "stopped");
         let Event::FileEnded { run: pid, .. } = client.events().recv_timeout(WAIT).unwrap() else {
             panic!()
         };
