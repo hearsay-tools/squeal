@@ -24,3 +24,51 @@ describe("observedInputs: folders that `mkdtemp` named", { timeout: 60_000 }, ()
     expect(row?.temporary).toEqual([seen.stdout]);
   });
 });
+
+describe("observedInputs: names that hold a value of `randomUUID`", { timeout: 60_000 }, () => {
+  const run = (make: string) =>
+    observe({
+      "main.mjs": [
+        'import * as fs from "node:fs";',
+        'import * as own from "node:crypto";',
+        'import { randomUUID } from "node:crypto";',
+        `const id = ${make};`,
+        "const d = `t/a-${id}`;",
+        "fs.mkdirSync(`${d}/b`, { recursive: true });",
+        "fs.existsSync(`${d}/b/c`);",
+        "fs.existsSync(`none-${id}`);",
+        'fs.existsSync("t/12345678-9abc-4def-8123-456789abcdef/c");',
+        "process.stdout.write(id);",
+      ].join("\n"),
+    });
+
+  it.each([
+    "randomUUID()",
+    "own.randomUUID()",
+    "crypto.randomUUID()",
+    "globalThis.crypto.randomUUID().toUpperCase()",
+    "randomUUID({ disableEntropyCache: true }).slice(0, 8)",
+    'randomUUID().replaceAll("-", "")',
+  ])("%s", (make) => {
+    const seen = run(make);
+    const [row] = seen.inputs;
+    const d = `t/a-${seen.stdout}`;
+    expect(row?.paths).toEqual(expect.arrayContaining([`${d}/b/c`, `none-${seen.stdout}`]));
+    expect(row?.temporary).toEqual([`none-${seen.stdout}`, d].sort());
+  });
+
+  it.each([
+    "String(Date.now())",
+    '"12345678-9abc-4def-8123-456789abcdef"',
+    "randomUUID().slice(0, 7)",
+    'own.randomBytes(8).toString("hex")',
+  ])("not %s", (make) => {
+    expect(run(make).inputs[0]?.temporary).toBeUndefined();
+  });
+
+  it("not a value that a test put in its place", () => {
+    const fixed = '"12345678-9abc-4def-8123-456789abcdef"';
+    const make = `(own.default.randomUUID = () => ${fixed}, own.default.randomUUID())`;
+    expect(run(make).inputs[0]?.temporary).toBeUndefined();
+  });
+});

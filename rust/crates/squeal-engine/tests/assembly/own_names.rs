@@ -1,7 +1,6 @@
 //! 032-784. A test looks for names in a folder that it makes and removes
 //! itself. No run is refused because the one before it had other names there.
-use super::later_names::follows;
-use super::scratch::{project, saves, start};
+use super::scratch::{paused, project, saves, start};
 use super::*;
 
 const READS: [&str; 6] = [
@@ -24,21 +23,24 @@ if(fs.readFileSync(d+'/own','utf8')!=='1')throw Error('own');",
     )
 }
 
-/// The first run can be refused, once. No later one is, also of a test file that
-/// has changed, and its names are no more inputs.
-fn stores(t: &Scratch, e: &mut WorktreeEngine) {
-    saves(e);
-    for n in 0..3 {
-        edit(t, e, n);
-        let (mut batch, mut taught) = (None, false);
+/// Each run is stored at the first go, also one of a test file that has changed.
+/// It teaches no more than `inputs` names or folders of its own.
+fn stores(t: &Scratch, e: &mut WorktreeEngine, inputs: usize) {
+    for n in 0..4 {
+        let (mut batch, mut own, mut seen) = (None, 0, String::new());
         until(|| {
-            let learned = e.learned().map(|v| v["observed"].to_string());
-            taught |= learned.is_some_and(|v| v.contains("/none"));
+            if let Some(learned) = e.learned() {
+                seen = learned.to_string();
+                let paths = learned["observed"][0]["paths"].as_array().unwrap();
+                let names = paths.iter().filter_map(|p| p.as_str());
+                own = names.filter(|p| p.starts_with("tmp/")).count();
+            }
             batch = pump(e, 0);
             batch.is_some()
         });
         assert_eq!(batch.unwrap().files[0].decision, Decision::Accepted, "{n}");
-        assert!(!taught, "{n}");
+        assert!(own <= inputs, "{n} {own} {seen}");
+        edit(t, e, n);
     }
 }
 
@@ -51,11 +53,15 @@ fn edit(t: &Scratch, e: &mut WorktreeEngine, n: usize) {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_folder_with_a_new_name_each_time_refuses_no_run() {
-    for name in [
-        "crypto.randomUUID()",
-        "Date.now()",
-        "process.pid",
-        "(fs.appendFileSync('../count','x'),fs.statSync('../count').size)",
+    for (name, inputs) in [
+        ("crypto.randomUUID()", 0),
+        ("'a-'+crypto.randomUUID().slice(0,8)", 0),
+        ("Date.now()", 1),
+        ("process.pid", 1),
+        (
+            "(fs.appendFileSync('../count','x'),fs.statSync('../count').size)",
+            1,
+        ),
     ] {
         for remove in ["d.slice(0,-2)", "'tmp'"] {
             for reads in READS.iter().map(std::slice::from_ref).chain([&READS[..]]) {
@@ -67,7 +73,7 @@ fn a_folder_with_a_new_name_each_time_refuses_no_run() {
                 let stood: &[&str] = if remove == "'tmp'" { &[] } else { &["tmp/old"] };
                 let t = Scratch::new("own-names");
                 let mut e = start(&t, "tmp/\n", &[], stood, &body);
-                stores(&t, &mut e);
+                stores(&t, &mut e, inputs);
                 e.shutdown().unwrap();
             }
         }
@@ -94,34 +100,175 @@ test('works',async()=>{{const d='tmp/'+crypto.randomUUID()+'/a';{}fs.rmSync(d.sl
         ),
     );
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
-    stores(&t, &mut e);
+    stores(&t, &mut e, 0);
     e.shutdown().unwrap();
 }
 
-/// More names than one run alone teaches. The second run asks for them again.
+/// What a test did not find in a folder that it made comes later, from outside.
+/// The review's cases of 032-784-b first: many names, beside random ones, and
+/// names that only some runs ask for.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn many_names_in_a_folder_with_a_fixed_name_are_inputs_after_two_runs() {
-    let body = format!(
-        "const d='tmp';{}fs.rmSync(d,{{recursive:true}});",
-        looks(&["{if(fs.existsSync(p))throw Error('found')}"], 30)
-            .replace("try{f(d+'/none'+n)}catch{}", "f(d+'/none'+n)")
-            .replace("fs.mkdirSync", "fs.existsSync(d)||fs.mkdirSync")
-    );
-    let t = Scratch::new("own-names-fixed");
-    let mut e = start(&t, "tmp/\n", &[], &[], &body);
-    saves(&mut e);
-    edit(&t, &mut e, 0);
-    saves(&mut e);
-    let tmp = t.0.join("repo/tmp");
-    follows(
-        &mut e,
-        true,
-        || {
-            fs::create_dir(&tmp).unwrap();
-            fs::write(tmp.join("none29"), "").unwrap();
-        },
-        || fs::remove_dir_all(&tmp).unwrap_or_default(),
-    );
+fn a_folder_that_a_run_made_is_an_input_for_all_names_in_it() {
+    let many = "const many=(d,n)=>{fs.mkdirSync(d,{recursive:true});for(let i=0;i<n;i++)\
+if(fs.existsSync(d+'/n'+i))throw Error('found');fs.rmSync(d,{recursive:true})};";
+    let flag = "const on=fs.readFileSync('flag','utf8')=='on';";
+    for (body, flagged, name) in [
+        (
+            "many('tmp/many',14);fs.existsSync('tmp/absent-'+crypto.randomUUID());".to_owned(),
+            false,
+            "tmp/many/n13",
+        ),
+        (
+            format!("{flag}if(on)many('tmp/many',14);else many('tmp/other'+Date.now(),14);"),
+            true,
+            "tmp/many/n13",
+        ),
+        (
+            format!("{flag}if(on)many('tmp/one',1);else many('tmp/many',14);"),
+            true,
+            "tmp/one/n0",
+        ),
+        (
+            "many('tmp/12345678-9abc-4def-8123-456789abcdef',3);".to_owned(),
+            false,
+            "tmp/12345678-9abc-4def-8123-456789abcdef/n2",
+        ),
+        (
+            "fs.mkdirSync('tmp/l');let l=0;try{l=fs.readdirSync('tmp/l/no')}catch{}\
+fs.rmSync('tmp/l',{recursive:true});if(l)throw Error('found');"
+                .to_owned(),
+            false,
+            "tmp/l/no/x",
+        ),
+    ] {
+        for stood in [&["tmp/old"][..], &[]] {
+            println!("{stood:?} {body}");
+            let t = Scratch::new("own-names-later");
+            let make = if stood.is_empty() {
+                "fs.mkdirSync('tmp',{recursive:true});"
+            } else {
+                ""
+            };
+            let last = if stood.is_empty() {
+                "fs.rmdirSync('tmp');"
+            } else {
+                ""
+            };
+            let body = format!("{make}{many}{body}{last}");
+            let mut e = start(&t, "tmp/\n", &["flag"], stood, &body);
+            saves(&mut e);
+            if flagged {
+                for n in 0..2 {
+                    edit(&t, &mut e, n);
+                    saves(&mut e);
+                }
+                t.write("flag", "on");
+                e.reconcile();
+                saves(&mut e);
+            }
+            let at = t.0.join("repo").join(name);
+            let top = match stood {
+                [] => t.0.join("repo/tmp"),
+                _ => {
+                    let part = name.split('/').nth(1).unwrap();
+                    t.0.join("repo/tmp").join(part)
+                }
+            };
+            let key = e.status().files[0].key.clone();
+            fs::create_dir_all(at.parent().unwrap()).unwrap();
+            fs::write(&at, "").unwrap();
+            e.reconcile();
+            until(|| {
+                pump(&mut e, 0);
+                let file = &e.status().files[0];
+                let known = file.known.as_ref();
+                known.is_some_and(|k| k.states[0].outcome != Outcome::Pass)
+                    || file.current && file.key != key
+            });
+            assert_ne!(e.status().files[0].key, key, "{name}");
+            let _ = fs::remove_dir_all(&top);
+            e.shutdown().unwrap();
+        }
+    }
+}
+
+/// The folder stands for a while, and the engine looks meanwhile. Two tests
+/// that make folders beside each other do not end each other's results.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_folder_that_stands_only_while_a_run_lasts_moves_no_result() {
+    let t = Scratch::new("own-names-beside");
+    let body = |d: &str| {
+        format!(
+            "fs.mkdirSync('tmp/{d}',{{recursive:true}});if(fs.existsSync('tmp/{d}/no'))throw Error('no');\
+await new Promise(r=>setTimeout(r,700));fs.rmSync('tmp/{d}',{{recursive:true}});try{{fs.rmdirSync('tmp')}}catch{{}}"
+        )
+    };
+    project(&t, "tmp/\n", &[], &[], &body("a"));
+    let text = fs::read_to_string(t.0.join("repo/a.test.mjs")).unwrap();
+    t.write("b.test.mjs", &text.replace("tmp/a", "tmp/b"));
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    let begun = Instant::now();
+    let (mut runs, mut looked) = (0, Instant::now());
+    until(|| {
+        if looked.elapsed() > Duration::from_millis(300) {
+            e.reconcile();
+            looked = Instant::now();
+        }
+        runs += usize::from(pump(&mut e, begun.elapsed().as_millis() as u64).is_some());
+        e.status().ready && e.status().files.iter().all(|f| f.current)
+    });
+    println!("{runs}");
+    assert!(runs <= 4, "{runs}");
+    e.shutdown().unwrap();
+}
+
+/// (a) A random name that a run keeps in a file is a fixed one for the next run.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_random_name_that_a_later_run_reads_from_a_file_is_an_input() {
+    for keep in ["tmp/name", "name"] {
+        println!("{keep}");
+        let t = Scratch::new("own-names-kept");
+        let body = format!(
+            "let id;try{{id=fs.readFileSync('{keep}','utf8')}}catch{{id=crypto.randomUUID();fs.writeFileSync('{keep}',id)}}\
+fs.mkdirSync('tmp/'+id,{{recursive:true}});if(fs.existsSync('tmp/'+id+'/no'))throw Error('no');fs.rmSync('tmp/'+id,{{recursive:true}});"
+        );
+        let mut e = start(&t, "tmp/\nname\n", &[], &["tmp/old"], &body);
+        until(|| {
+            pump(&mut e, 0);
+            e.status().ready && e.status().files[0].current
+        });
+        let key = e.status().files[0].key.clone();
+        let id = fs::read_to_string(t.0.join("repo").join(keep)).unwrap();
+        let folder = t.0.join("repo/tmp").join(id);
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("no"), "").unwrap();
+        e.reconcile();
+        until(|| {
+            pump(&mut e, 0);
+            e.status().files[0].key != key
+        });
+        e.shutdown().unwrap();
+    }
+}
+
+/// (b) Somebody else makes the folder while the run lasts, and it stays.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_folder_that_somebody_else_makes_during_the_run_leaves_no_result() {
+    let t = Scratch::new("own-names-other");
+    fs::write(t.0.join("gate"), "").unwrap();
+    let body = "fs.mkdirSync('tmp/x',{recursive:true});if(fs.existsSync('tmp/x/no'))throw Error('no');\
+fs.rmSync('tmp/x',{recursive:true});await pause();";
+    let mut e = start(&t, "tmp/\n", &[], &["tmp/old"], body);
+    paused(&t, &mut e);
+    let at = t.0.join("repo/tmp/x");
+    fs::create_dir(&at).unwrap();
+    fs::write(at.join("no"), "").unwrap();
+    fs::remove_file(t.0.join("gate")).unwrap();
+    let batch = result(&mut e, 0);
+    assert_ne!(batch.files[0].decision, Decision::Accepted, "{batch:?}");
     e.shutdown().unwrap();
 }
