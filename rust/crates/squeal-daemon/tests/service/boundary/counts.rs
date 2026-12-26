@@ -8,7 +8,12 @@ use std::sync::mpsc;
 const A: &str = "a.test.mjs";
 const B: &str = "b.test.mjs";
 const COUNTED: &str = "2 of 4 test files are current (run on the files as they are now)";
-const OWN: &str = "the 2 test files your edits affect have all run";
+
+/// The two edits are one revision or two: "your edits", or "your edits since
+/// this session began".
+fn all_run(text: &str) -> bool {
+    text.contains("the 2 test files your edits") && text.contains(" affect have all run")
+}
 
 /// Writes this worktree's row `name` of the store, made from another one.
 fn plant(f: &Fixture, t: &Tree, name: &str, value: impl Fn(&str) -> String + Send + 'static) {
@@ -112,11 +117,11 @@ fn a_word_about_all_edited_tests_waits_when_one_of_them_moves() {
             format!(r#"{{"app\u0000{A}":[null,2],"app\u0000{B}":[null,2]}}"#)
         });
         let text = told(batch(&f, &first, &t, moves), FAILED, A);
-        assert_eq!(text.contains(OWN), !moves, "{text}");
+        assert_eq!(all_run(&text), !moves, "{text}");
         if moves {
             // Its proof is back, and the next hook says it.
             let text = t.batch(&f).unwrap().unwrap();
-            assert!(text.contains(OWN) && !text.contains(FAILED), "{text}");
+            assert!(all_run(&text) && !text.contains(FAILED), "{text}");
         }
         t.silent(&f);
     }
