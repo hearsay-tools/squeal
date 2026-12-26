@@ -116,7 +116,7 @@ impl Journal {
             results::copy_legacy(writer, &id)?;
             start.done("copying the results of the stable release");
         }
-        let (mut seed, unproved, cursor, stamp, owed, unanswered, looks) =
+        let (mut seed, unproved, cursor, stamp, owed, unanswered, looks, alone) =
             main_snapshot(scratch, |tx| {
                 let ledger = ledger::load(tx, &id)?;
                 let shared = inventory::load(tx)?;
@@ -131,6 +131,8 @@ impl Journal {
                 };
                 let owed = owed::load(tx, &id)?;
                 let unanswered = ledger::unanswered::load(tx, &id, !owed.is_empty())?;
+                let others = "SELECT EXISTS(SELECT 1 FROM worktrees WHERE id<>?)";
+                let others: bool = tx.query_row(others, [&id], |r| r.get(0))?;
                 Ok((
                     seed,
                     unproved,
@@ -139,6 +141,7 @@ impl Journal {
                     owed,
                     unanswered,
                     results::again::owed(tx, &id)?,
+                    !others,
                 ))
             })?;
         start.done("reading what is recorded");
@@ -162,6 +165,9 @@ impl Journal {
         reg.log_host = Arc::new(move |text| log.log(&worktree, text));
         let mut engine = WorktreeEngine::start(reg, seed, now)?;
         engine.restore_inherited(inherited)?;
+        if alone {
+            engine.alone();
+        }
         engine.owe(owed);
         engine.unanswered(unanswered)?;
         engine.owe_second_looks(looks);

@@ -4,16 +4,23 @@
 use super::fixture::*;
 use squeal_daemon::journal::Journal;
 use squeal_engine::outcomes::Outcome;
-use std::{fs, os::unix::fs::symlink, path::Path, time::Duration};
+use std::{
+    fs,
+    os::unix::fs::symlink,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 /// The names hold the worktree's own mode, or the time.
 const MODE: &str = "`tmp/opt-${mode}-${i}`";
-const TIME: &str = "`tmp/opt-${at}-${i}`";
+const TIME: &str = "`data/opt-${at}-${i}`";
+/// Git ignores the folder, so nothing says that the new names were not there.
+const REFUSED: &str = "`tmp/opt-${at}-${i}`";
 
 struct Trees {
     trees: Vec<(std::path::PathBuf, Journal)>,
     repo: Repo,
-    now: std::time::Instant,
+    now: Instant,
 }
 
 impl Trees {
@@ -24,6 +31,7 @@ test('t',()=>{{const mode=fs.readFileSync('mode','utf8'),at=Date.now();fs.append
 for(let i=0;i<{names};i++)if(fs.existsSync({name}))throw Error('found')}});"
         );
         let repo = Repo::init(|root| {
+            fs::create_dir(root.join("data")).unwrap();
             for (name, text) in [
                 ("package.json", r#"{"type":"module"}"#),
                 (".gitignore", "node_modules/\ntmp/\n"),
@@ -36,6 +44,7 @@ for(let i=0;i<{names};i++)if(fs.existsSync({name}))throw Error('found')}});"
                     r#"{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#,
                 ),
                 ("mode", "0"),
+                ("data/one", ""),
                 ("a.test.mjs", &test),
             ] {
                 fs::write(root.join(name), text).unwrap();
@@ -44,7 +53,7 @@ for(let i=0;i<{names};i++)if(fs.existsSync({name}))throw Error('found')}});"
         let mut trees = Self {
             trees: vec![],
             repo,
-            now: std::time::Instant::now(),
+            now: Instant::now(),
         };
         for n in 0..count {
             let root = match n {
@@ -74,31 +83,40 @@ for(let i=0;i<{names};i++)if(fs.existsSync({name}))throw Error('found')}});"
     fn settle(&mut self) -> Vec<usize> {
         let ran = self.repo.root.parent().unwrap().join("ran");
         let _ = fs::remove_file(&ran);
-        let mut runs = vec![];
-        let mut calm = std::time::Instant::now();
-        let start = calm;
+        let (start, mut calm) = (Instant::now(), Instant::now());
         while calm.elapsed() < Duration::from_millis(1200) {
-            let now = self.now.elapsed().as_millis() as u64;
-            for (_, j) in &mut self.trees {
-                if j.engine().pending().is_none() {
-                    j.sync_shared().unwrap();
-                }
-                j.engine_mut().step(now, 1000 + now as i64).unwrap();
-                j.poll(1000 + now as i64).unwrap();
-                let status = j.engine().status();
-                if !status.ready || !status.files.iter().all(|f| f.current) {
-                    calm = std::time::Instant::now();
-                }
+            if !self.step() {
+                calm = Instant::now();
             }
-            let text = fs::read_to_string(&ran).unwrap_or_default();
-            runs = (0..self.trees.len())
-                .map(|n| text.lines().filter(|l| *l == n.to_string()).count())
-                .collect();
+            let runs = self.runs();
             assert!(runs.iter().sum::<usize>() < 20, "without end: {runs:?}");
-            assert!(start.elapsed() < Duration::from_secs(40), "{runs:?}");
-            std::thread::sleep(Duration::from_millis(2));
+            assert!(start.elapsed() < Duration::from_secs(30), "{runs:?}");
         }
-        runs
+        self.runs()
+    }
+
+    /// Whether each has a result for what is there.
+    fn step(&mut self) -> bool {
+        std::thread::sleep(Duration::from_millis(2));
+        let now = self.now.elapsed().as_millis() as u64;
+        let mut current = true;
+        for (_, j) in &mut self.trees {
+            if j.engine().pending().is_none() {
+                j.sync_shared().unwrap();
+            }
+            j.engine_mut().step(now, 1000 + now as i64).unwrap();
+            j.poll(1000 + now as i64).unwrap();
+            let status = j.engine().status();
+            current &= status.ready && status.files.iter().all(|f| f.current);
+        }
+        current
+    }
+
+    fn runs(&self) -> Vec<usize> {
+        let ran = self.repo.root.parent().unwrap().join("ran");
+        let text = fs::read_to_string(ran).unwrap_or_default();
+        let of = |n: usize| text.lines().filter(|l| *l == n.to_string()).count();
+        (0..self.trees.len()).map(of).collect()
     }
 
     fn outcome(&self, n: usize) -> Outcome {
@@ -148,10 +166,9 @@ fn worktrees_with_other_names_do_not_start_each_others_runs() {
         t.edit(0);
         assert_eq!(t.settle(), one, "after a restart and an edit");
         // What each asked for is still an input of it.
-        for n in 0..count {
-            let name = t.trees[n].0.join(format!("tmp/opt-{n}-{}", names - 1));
-            fs::create_dir(t.trees[n].0.join("tmp")).unwrap();
-            fs::write(name, "").unwrap();
+        for (n, (root, _)) in t.trees.iter().enumerate() {
+            fs::create_dir(root.join("tmp")).unwrap();
+            fs::write(root.join(format!("tmp/opt-{n}-{}", names - 1)), "").unwrap();
         }
         t.settle();
         for n in 0..count {
@@ -174,9 +191,61 @@ fn names_that_are_new_in_each_run_start_no_runs_without_end() {
             t.edit(0);
             let runs = t.settle();
             println!("{turn} {runs:?}");
-            assert_eq!(runs[0], 1, "{turn} {runs:?}");
-            assert!(runs.iter().all(|&n| n <= 1), "{turn} {runs:?}");
+            // The run that forgets the names of the one before is run once more.
+            assert!((1..=2).contains(&runs[0]), "{turn} {runs:?}");
+            assert!(runs[1..].iter().all(|&n| n <= 1), "{turn} {runs:?}");
         }
+        t.end();
+    }
+}
+
+/// Such a run is refused, and the file waits for the next time after three of
+/// them. The other worktree gives it no reason to go on.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn refused_runs_with_new_names_wait_in_each_worktree() {
+    let mut t = Trees::new(2, REFUSED, 300);
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(6) {
+        assert!(!t.step());
+    }
+    assert_eq!(t.runs(), [3, 3]);
+    t.end();
+}
+
+/// What one worktree forgets, the result of another can depend on.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_name_that_another_worktree_forgets_leaves_no_old_pass() {
+    let mut t = Trees::new(2, MODE, 300);
+    fs::write(t.trees[1].0.join("mode"), "0").unwrap();
+    t.settle();
+    fs::write(t.trees[0].0.join("mode"), "9").unwrap();
+    t.settle();
+    let tmp = t.trees[1].0.join("tmp");
+    fs::create_dir(&tmp).unwrap();
+    fs::write(tmp.join("opt-0-299"), "").unwrap();
+    t.settle();
+    assert_eq!(t.outcome(1), Outcome::Fail);
+    t.end();
+}
+
+/// A worktree knows the names of its earlier starts only from the store, where
+/// they can be those of another one too.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn names_from_before_a_start_go_when_there_is_no_other_worktree() {
+    for count in [1, 2] {
+        let mut t = Trees::new(count, MODE, 300);
+        t.settle();
+        t.restart("again");
+        fs::write(t.trees[0].0.join("mode"), "9").unwrap();
+        t.settle();
+        let known = t.repo.read(squeal_daemon::inventory::load).observed;
+        let known = squeal_json::to_string(&known.unwrap());
+        assert!(known.contains("tmp/opt-9-299"));
+        assert_eq!(known.contains("tmp/opt-0-299"), count > 1);
+        assert_eq!(known.contains("tmp/opt-1-299"), count > 1);
         t.end();
     }
 }

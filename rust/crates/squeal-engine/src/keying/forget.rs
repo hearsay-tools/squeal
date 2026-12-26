@@ -3,12 +3,19 @@
 //! names that its last run did not ask for, they are forgotten. Results of
 //! before may depend on one of them, so the file's key gets a mark that no key
 //! had before: none of those results is taken again.
+//!
+//! All worktrees of a clone share the names and the marks, so a mark also ends
+//! the results of the others. Two rules keep them from answering each other:
+//! - A worktree forgets only what its own runs asked for. Another one may still
+//!   need the rest. One that is alone when it starts takes all as its own.
+//! - It does so only after an edit: a file that the test reads has other content
+//!   than at the last run here. The run that a mark starts makes no new mark.
 use super::{
     Keying,
     observed::{Reads, strings},
 };
 use crate::{
-    paths::PathId,
+    paths::{PathId, validate},
     revision::{Content, Ledger},
 };
 use squeal_json::{Value, object};
@@ -29,8 +36,13 @@ impl Reads {
         })
     }
 
-    /// `incoming` has all that is known since its mark: forget the rest too.
+    /// `incoming` says what it forgets if a run here has read it. In the store's
+    /// rows is all that is known since their mark: forget the rest too.
     pub fn follow(&mut self, ledger: &Ledger, test: PathId, incoming: &Reads) {
+        if !incoming.forgotten.is_empty() {
+            self.paths.retain(|p| !incoming.forgotten.contains(p));
+            return;
+        }
         let below = |dir: &Option<PathId>| {
             let name = dir.and_then(|d| ledger.paths().resolve(d));
             let test = ledger.paths().resolve(test);
@@ -48,28 +60,70 @@ impl Reads {
 }
 
 impl Keying {
-    /// `row` is what a run of a test file read. With too many other names held
-    /// for this file, the row also says which ones to forget, and has the mark:
-    /// a folder below the test file itself, which can never be there, so its
-    /// listing is always that of a missing folder.
-    pub(crate) fn bound(&self, ledger: &Ledger, row: &mut Value, run: &str) -> io::Result<()> {
-        let paths = ledger.paths();
-        let Some(file) = TestFileRef::from_json(&row["testFile"]) else {
+    /// No other worktree can need any of the names that the store has. Which of
+    /// them are missing is not known yet.
+    pub(crate) fn alone(&mut self, ledger: &Ledger) {
+        for held in self.observed.files.values_mut() {
+            let there = |p: &PathId| matches!(ledger.hash(*p), Content::Present(_));
+            let names = held.paths.iter().filter(|p| !there(p));
+            let all: BTreeSet<_> = names.copied().collect();
+            if all.len() > HELD {
+                held.own = all;
+            }
+        }
+    }
+
+    /// `row` is what a run of a test file read, and `inputs` are those of its
+    /// key. With too many other names of runs here held for this file, the row
+    /// also says which ones to forget, and has the mark: a folder below the test
+    /// file itself, which can never be there, so its listing is always that of a
+    /// missing folder.
+    pub(crate) fn bound(
+        &mut self,
+        ledger: &mut Ledger,
+        row: &mut Value,
+        run: &str,
+        inputs: &[PathId],
+    ) -> io::Result<()> {
+        let file = TestFileRef::from_json(&row["testFile"]);
+        let Some(file) = file.filter(|f| validate(f.path.as_bytes()).is_ok()) else {
             return Ok(());
         };
-        let held = paths
-            .lookup(file.path.as_bytes())
-            .and_then(|test| self.observed.files.get(&(file.project.clone(), test)));
-        let Some(held) = held else { return Ok(()) };
         let mut asked = BTreeSet::new();
         for field in ["paths", "modules", "direct", "rewritten"] {
-            let names = strings(row, field)?;
-            asked.extend(names.iter().filter_map(|p| paths.lookup(p.as_bytes())));
+            for name in strings(row, field)? {
+                if validate(name.as_bytes()).is_ok() {
+                    asked.insert(ledger.intern(name.as_bytes())?);
+                }
+            }
         }
-        let forgotten: Vec<_> = held.missing(ledger, &asked).collect();
-        if forgotten.len() <= HELD {
+        let id = (file.project, ledger.intern(file.path.as_bytes())?);
+        let held = self.observed.files.entry(id).or_default();
+        let missing = held.missing(ledger, &asked);
+        let forgotten: Vec<_> = missing.filter(|p| held.own.contains(p)).collect();
+        let there = |p: &PathId| matches!(ledger.hash(*p), Content::Present(_));
+        held.own.retain(|p| held.paths.contains(p));
+        held.own.extend(asked.into_iter().filter(|p| !there(p)));
+        // An input that is new to the key is no edit: only a run found it.
+        let mut before = held.read.iter();
+        let edited = held.read.is_empty()
+            || before.any(|(p, was)| match ledger.hash(*p) {
+                Content::Present(now) => *now != **was,
+                Content::Absent => true,
+                Content::Unknown => false,
+            });
+        held.read.clear();
+        if held.own.len() > HELD {
+            let there = inputs.iter().filter_map(|&p| match ledger.hash(p) {
+                Content::Present(now) => Some((p, now.into())),
+                _ => None,
+            });
+            held.read.extend(there);
+        }
+        if forgotten.len() <= HELD || !edited {
             return Ok(());
         }
+        held.own.retain(|p| forgotten.binary_search(p).is_err());
         let names = forgotten.into_iter().map(|p| super::path(ledger, p));
         let names = names.collect::<io::Result<Vec<_>>>()?;
         let id = squeal_keys::digest::sha1_hex(&[run.as_bytes()]);
