@@ -145,7 +145,10 @@ fn damaged(runner: Runner, own: bool) {
     let first = two.start(main);
     let mut there: Vec<Known> = vec![];
     for (n, (red, _)) in states.iter().enumerate() {
-        two.write(main, &text(n, *red));
+        // A save ends an open run of the file, also with the same text.
+        if n > 0 {
+            two.write(main, &text(n, *red));
+        }
         let known = current(&first, there.last());
         assert_eq!(failed(&known), *red);
         there.push(known);
@@ -159,11 +162,12 @@ fn damaged(runner: Runner, own: bool) {
     let (told, mut ran) = (news(&two, root).len(), two.runs(root));
     two.write(root, &text(3, false));
     let h = two.start(root);
-    wait(|| h.last().is_ok_and(|o| o.running));
     let mut last = None;
     for n in [3, 0, 1, 2] {
         let (red, sql) = &states[n];
-        two.write(root, &text(n, *red));
+        if last.is_some() {
+            two.write(root, &text(n, *red));
+        }
         let here = current(&h, last.as_ref());
         let case = format!("{runner:?} {own} {sql}");
         assert_eq!(here.key, there[n].key, "{case}");
