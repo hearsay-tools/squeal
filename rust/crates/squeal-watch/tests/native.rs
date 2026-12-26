@@ -327,3 +327,22 @@ fn entries_of_the_root_are_all_told_behind_a_burst_of_others() {
     let names: Vec<_> = came.names.keys().map(|n| n.to_str().unwrap()).collect();
     assert_eq!((names, came.lost), (vec!["aside", "file", "other"], false));
 }
+
+/// 032-762 again: a folder that somebody fills costs no look at everything.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_look_at_the_entries_of_the_root_loses_no_event_of_a_busy_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    fs::create_dir(root.join("data")).unwrap();
+    let mut live = Live::start(root, WatchSpec::default());
+    live.watch.entries();
+    let names: Vec<_> = (0..4_500).map(|n| format!("data/{n}")).collect();
+    for name in &names {
+        fs::write(root.join(name), "").unwrap();
+    }
+    for _ in 0..3 {
+        live.watch.entries();
+    }
+    live.until(&names.iter().map(String::as_str).collect::<Vec<_>>());
+}
