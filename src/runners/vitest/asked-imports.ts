@@ -25,7 +25,7 @@ interface Container {
 }
 
 /** Vite's own memory of what a URL led to, also when it led nowhere. */
-interface UrlMemory {
+export interface UrlMemory {
   readonly urlToModuleMap: Map<string, unknown>;
   readonly _unresolvedUrlToModuleMap?: unknown;
 }
