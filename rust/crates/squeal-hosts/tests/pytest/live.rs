@@ -264,3 +264,24 @@ assert 'NODE_COMPILE_CACHE' not in os.environ
         assert!(run.completed.is_empty());
     }
 }
+
+#[test]
+fn a_test_cannot_change_the_reporter_pid_by_mocking_os_getpid() {
+    let (_dir, w) = tree();
+    let r = w.root();
+    harness(r);
+    let env = read_environment(&w, &Project::default()).unwrap();
+    for replacement in ["lambda: 42", "iter([1, 2]).__next__"] {
+        write(
+            r,
+            "patched.py",
+            &format!("import os\nos.getpid={replacement}\nassert False, 'hidden'\n"),
+        );
+        let run = run_pytest(&env, &["patched.py".into()], &Default::default()).unwrap();
+        assert_eq!(run.completed.len(), 1, "{run:?}");
+        let result = &run.completed[0].results[0];
+        assert_eq!(result.outcome, Outcome::Fail);
+        assert_eq!(result.failure.as_ref().unwrap().summary, "hidden");
+        assert!(run.failure.is_none(), "{run:?}");
+    }
+}

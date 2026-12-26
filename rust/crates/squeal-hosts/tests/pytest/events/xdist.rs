@@ -160,3 +160,12 @@ fn each_pid_reports_phases_between_its_own_start_and_session() {
             .replace(",\"pid\":2", ""),
     );
 }
+
+#[test]
+fn a_failed_subtest_from_an_unknown_or_incomplete_stream_blocks_a_pass() {
+    for sequence in ["s1 f42 p1 t1", "s1 f2 p1 t1", "s1 s2 f3 p1 p2 t1 t2"] {
+        let report = batch(&log(sequence));
+        assert!(report.unmatched_failure, "{sequence}");
+        assert!(report.completed.is_empty());
+    }
+}
