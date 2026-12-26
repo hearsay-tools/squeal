@@ -64,6 +64,17 @@ describe("observedInputs: names that a load looked for in vain", { timeout: 60_0
     expect(seen?.absent).toContain("lib/box.node");
   });
 
+  // Node skips a link that nobody can follow. What it is, nobody knows, and the names after it count.
+  it("hold those after a name that cannot be looked at", () => {
+    const seen = observe(
+      { "lib/box/index.js": "", "main.cjs": 'require("./lib/box");' },
+      "main.cjs",
+      { links: { "lib/box.js": "box.js" } },
+    ).inputs[0];
+    expect(seen?.paths).toEqual(expect.arrayContaining([...beside("lib/box"), "lib/box/index.js"]));
+    expect(seen?.absent).toEqual(["lib/box.json", "lib/box.node", "lib/box/package.json"]);
+  });
+
   it("are rewritten if the run wrote one", () => {
     const seen = row(run('load("lib/box"); fs.writeFileSync("lib/box.js", "");'));
     expect(seen?.rewritten).toEqual(["lib/box.js"]);
