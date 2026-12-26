@@ -257,3 +257,6 @@ fn a_pytest_edit_on_the_lane_restored_by_a_retry_counts_as_activity() {
 
 #[path = "idle/install.rs"]
 mod install;
+
+#[path = "idle/edits.rs"]
+mod edits;
