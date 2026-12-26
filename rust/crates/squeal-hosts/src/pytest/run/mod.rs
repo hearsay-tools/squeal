@@ -11,6 +11,8 @@ mod bytecode;
 mod command;
 mod finish;
 mod slots;
+pub use finish::InContainer;
+pub use slots::ProjectSlots;
 use super::{
     batches::{BatchFile, split},
     environment::Environment,
@@ -147,10 +149,7 @@ pub fn run_pytest(
     let keep_going = || scratch.check().is_ok() && opts.pool.should_continue.is_none_or(|f| f());
     let root = real(tree.root());
     let rootdir = real(env.config.as_ref().map_or(&env.cwd, |c| c.rootdir()));
-    let defaults = slots::ProjectSlots {
-        key: (root.clone(), env.project.name.clone()),
-        max: env.project.slot_max,
-    };
+    let defaults = ProjectSlots::of(tree, env.project);
     // The plugin opens the stream in append mode. Hold its original inode only
     // while the batch runs and consume it before external exit/cleanup hooks.
     let streams = RefCell::new(BTreeMap::new());

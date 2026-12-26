@@ -176,9 +176,6 @@ impl<'a> Busy<'a> {
     }
 
     fn holds(&self, e: &Entry) -> bool {
-        if self.scheduler.occupied(&e.work) {
-            return true;
-        }
         let Some(held) = self.lanes.get(&e.work.lane) else {
             return false;
         };
@@ -214,15 +211,6 @@ impl Scheduler {
     pub fn answered(&mut self, id: RunId) -> bool {
         let slot = self.flights.get_mut(&id).filter(|f| f.slot);
         slot.map(|f| f.answered = true).is_some()
-    }
-
-    /// Its host takes one run at a time and has one.
-    pub(super) fn occupied(&self, work: &Work) -> bool {
-        work.alone
-            && self
-                .flights
-                .values()
-                .any(|f| f.selected[&f.tier.files[0]].part == work.part)
     }
 
     /// One admission per call. The offer callback must not acquire resources:

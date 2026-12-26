@@ -169,10 +169,7 @@ fn loss_owner() {
         assert_eq!(bed.host().place().is_none(), engine, "{at:?}");
         bed.end();
 
-        // A run of each part is under way. A container runs nothing beside it.
-        if at.place.facts().exclusive {
-            return;
-        }
+        // A run of each part is under way.
         let mut bed = Bed::beside(at, "", true);
         // Neither is sent before its claim, so neither can end meanwhile.
         bed.e.require_claims();

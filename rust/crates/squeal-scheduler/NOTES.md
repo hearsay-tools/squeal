@@ -16,8 +16,7 @@ poll for jumps of the calendar. No sleep is needed in a test.
    Intern distinct runner/group lane identities as `Lane(u32)`. Use the same
    slot trait for a whole lane (`Some(1)` for node:test, `None` for a runner
    with cancellable tiers). Lanes run at once; see "Lanes and slots" for what
-   one lane may have open. `Work.alone` marks a host that takes one run at a
-   time (a container): its part never has two.
+   one lane may have open.
 2. Install slow policies with `configure_group` before queueing, in increasing
    group-id order. `Group::slow` follows the fast queue. Supply the group's
    `max_defer_ms` and update `set_overloaded` from its load guard. Supply

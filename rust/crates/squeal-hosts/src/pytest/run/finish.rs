@@ -43,35 +43,52 @@ pub(super) enum Source<'a> {
     Container,
 }
 
+/// One pytest process in a container.
+pub struct InContainer {
+    pub parsed: BatchReport,
+    pub files: Vec<String>,
+    pub result: crate::container::ContainerReport,
+}
+
 impl RunReport {
-    /// One wrapper-confirmed payload or a stream frozen before stopping Docker.
-    /// The interrupted client's exit is not an exit of pytest.
+    /// Wrapper-confirmed payloads or streams frozen before stopping Docker.
+    /// The interrupted client's exit is not an exit of pytest. `left` never started.
     pub fn container(
         project: &str,
-        parsed: BatchReport,
-        files: Vec<String>,
-        result: &crate::container::ContainerReport,
+        ended: Vec<InContainer>,
+        left: &[&Vec<String>],
+        (cancelled, expired): (bool, bool),
         timeout_ms: u64,
     ) -> io::Result<Self> {
         let mut report = Self::new(project);
-        let unit = UnitExit {
-            exit: if result.expired || result.cancelled {
-                Default::default()
-            } else {
-                result.exit.clone().unwrap_or_default()
-            },
-            // No signal was sent to pytest. Only the pre-cut prefix was read.
-            signalled: false,
-        };
-        let total = files.len();
-        let unfinished = report.merge(parsed, &unit, files, &result.stderr, Source::Container)?;
-        report.finish(
-            result.cancelled,
-            result.expired,
-            Some(timeout_ms),
-            total,
-            unfinished.into_iter().collect(),
-        );
+        let mut total = left.iter().map(|files| files.len()).sum();
+        let mut unfinished = vec![];
+        for InContainer {
+            parsed,
+            files,
+            result,
+        } in ended
+        {
+            total += files.len();
+            let unit = UnitExit {
+                exit: if result.expired || result.cancelled {
+                    Default::default()
+                } else {
+                    result.exit.unwrap_or_default()
+                },
+                // No signal was sent to pytest. Only the pre-cut prefix was read.
+                signalled: false,
+            };
+            unfinished.extend(report.merge(
+                parsed,
+                &unit,
+                files,
+                &result.stderr,
+                Source::Container,
+            )?);
+        }
+        unfinished.extend((left.iter()).map(|f| format!("{} (not started)", f.join(", "))));
+        report.finish(cancelled, expired, Some(timeout_ms), total, unfinished);
         Ok(report)
     }
 

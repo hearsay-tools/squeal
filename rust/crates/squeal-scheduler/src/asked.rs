@@ -13,22 +13,15 @@ struct Need {
     group: u32,
     /// Nothing else may run on this machine.
     here: bool,
-    /// Nothing else may run on this part's host.
-    part: Option<u32>,
 }
 
 impl Need {
-    fn blocked_by(&self, here: bool, part: u32) -> bool {
-        (self.here && here) || self.part == Some(part)
-    }
-
     fn blocked_by_run(&self, f: &Flight) -> bool {
-        let here = !matches!(f.tier.allocation, Allocation::Remote(_));
-        self.blocked_by(here, f.selected[&f.tier.files[0]].part)
+        self.here && !matches!(f.tier.allocation, Allocation::Remote(_))
     }
 
     fn blocked_by_file(&self, e: &Entry) -> bool {
-        self.blocked_by(!e.work.remote(), e.work.part)
+        self.here && !e.work.remote()
     }
 }
 
@@ -89,11 +82,10 @@ impl Scheduler {
         let need = |group| {
             // As if every run in flight had ended.
             let next = self.next_asked(group, &self.ready(group, now));
-            let first = next.first().filter(|e| !e.lost())?;
+            next.first().filter(|e| !e.lost())?;
             Some(Need {
                 group,
                 here: !next.iter().all(|e| e.work.remote()),
-                part: first.work.alone.then_some(first.work.part),
             })
         };
         Asked(groups.into_iter().filter_map(need).collect())

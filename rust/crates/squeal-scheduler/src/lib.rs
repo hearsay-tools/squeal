@@ -92,8 +92,6 @@ pub struct Work {
     pub max_workers: usize,
     /// Some(n) for a non-cancelling runner with up to n light files per backlog slot.
     pub slot: Option<usize>,
-    /// Its part's host takes one run at a time, whatever its lane allows.
-    pub alone: bool,
     /// Set by the scheduler until its key changes: it came back from the
     /// remote machine, which can refuse it again, so it runs here.
     pub here: bool,
@@ -129,7 +127,6 @@ impl Work {
             min_workers: 1,
             max_workers: usize::MAX,
             slot: None,
-            alone: false,
             here: false,
             older: false,
             many: false,

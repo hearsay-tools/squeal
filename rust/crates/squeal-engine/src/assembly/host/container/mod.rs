@@ -4,13 +4,14 @@ mod discover;
 mod js;
 mod kept;
 mod mounted;
+mod place;
 mod pytest;
 use super::*;
 use logs::RunLogs;
 pub(in crate::assembly) use mounted::Proof;
 use squeal_hosts::{
     container::{
-        Batch, ContainerKey, ContainerOptions, ContainerReport, ContainerRunner, Ready, Refusal,
+        Batch, Beside, ContainerKey, ContainerOptions, ContainerReport, ContainerRunner, Ready, Refusal,
         State,
     },
     process::command::HostOutcome,
@@ -100,6 +101,15 @@ fn git_dirs(tree: &WorktreeEnv, dir: &Path, stop: &AtomicBool) -> io::Result<(Pa
 }
 
 impl Target {
+    /// A report says that its files ran in this container.
+    fn here(&self, report: Value) -> io::Result<Value> {
+        let Value::Object(mut fields) = report else {
+            return Err(io::Error::other("bad container report"));
+        };
+        let target = python::string(&self.project["container"])?;
+        fields.insert("remote", format!("container {target}"));
+        Ok(Value::Object(fields))
+    }
     fn serve(&self, tree: &Arc<WorktreeEnv>, dir: &Path, rx: Receiver<Request>) -> io::Result<()> {
         let target = python::string(&self.project["container"])?;
         let cache = dir.join("cache");
@@ -134,44 +144,7 @@ impl Target {
         let mut runner = ContainerRunner::new(tree, opts);
         runner.probe_timeout_ms = self.budget.min(15000);
         runner.nice = self.nice;
-        let mut selected = None;
-        let mut listed = discover::Listed::default();
-        for request in rx {
-            match request {
-                Request::Discover(asked, tx) => {
-                    let result = self
-                        .discover(tree, &mut runner, dir, &asked, &mut listed)
-                        .and_then(|(mut discovery, ready)| {
-                            let admission = runner
-                                .admission()
-                                .ok_or_else(|| io::Error::other("missing container admission"))?;
-                            discovery.admission = Some(Arc::new(Admission::Container(
-                                tree.clone(),
-                                admission,
-                                ready.pytest.clone(),
-                            )));
-                            discovery.remark = listed.remark(self);
-                            selected = Some(ready);
-                            Ok(discovery)
-                        });
-                    let _ = tx.send(result);
-                }
-                Request::Run(job, tx) => {
-                    let ready = selected.as_ref().unwrap();
-                    let result = self
-                        .run(tree, &mut runner, ready, dir, &job, &mut listed)
-                        .and_then(|value| {
-                            let Value::Object(mut fields) = value else {
-                                return Err(io::Error::other("bad container report"));
-                            };
-                            fields.insert("remote", format!("container {target}"));
-                            Ok(Value::Object(fields))
-                        });
-                    let _ = tx.send(result);
-                }
-            }
-        }
-        runner.close().map_err(refused)
+        place::Placed::new(self, tree, dir, runner).serve(&rx)
     }
     fn producer(&self, tree: &WorktreeEnv, ready: &Ready) -> io::Result<Producer> {
         let core = &ready.key.core;
@@ -211,63 +184,30 @@ impl Target {
             env: env.into(),
         })
     }
-    fn run(
-        &self,
-        tree: &WorktreeEnv,
-        runner: &mut ContainerRunner<'_>,
-        ready: &Selection,
-        dir: &Path,
-        job: &Job,
-        listed: &mut discover::Listed,
-    ) -> io::Result<Value> {
-        let scratch = RunLogs::create(&dir.join("logs"))?;
-        let result = if self.kind == HostRunner::Pytest {
-            pytest::run(tree, runner, ready, dir, &scratch.path, &self.project, job)
-        } else {
-            let mut place = listed.place(tree, runner, dir);
-            match place
-                .1
-                .run(self, &mut place.0, &ready.ready, &scratch.path, job)
-            {
-                // Lost with its host. The files get a host of their own.
-                Ok(None) => self.js_run(tree, runner, &ready.ready, &scratch.path, job),
-                Ok(Some(value)) => Ok(value),
-                Err(e) => Err(e),
-            }
-        };
-        scratch.cleanup_with_bytecode()?;
-        result
-    }
 }
 
-fn execute(
-    runner: &mut ContainerRunner<'_>,
-    batch: &Batch,
-    job: &Job,
-) -> io::Result<Result<ContainerReport, Value>> {
-    match runner.run_batch(batch, Some(&job.cancel)) {
-        Ok(mut r) => {
-            if let Some(e) = r.cleanup_error.take() {
-                return Err(refused(e));
-            }
-            // Only a runner that froze its evidence can report a partial cut.
-            let cut = batch.before_signal.is_some() && (r.expired || r.cancelled);
-            if !cut && matches!(r.outcome, HostOutcome::Error(_)) {
-                let mut report = report::Report::default();
-                report.command(
-                    &job.files[0],
-                    r.outcome,
-                    r.expired,
-                    r.cancelled,
-                    Duration::ZERO,
-                );
-                return Ok(Err(report.finish()));
-            }
-            Ok(Ok(r))
-        }
-        Err(e) => not_run(e, job).map(Err),
-    }
+/// What the commands of one run came to.
+struct Ended {
+    report: io::Result<Value>,
+    /// One did not end by itself. What it started can go on in there.
+    cut: bool,
+    /// The container that they ran in.
+    ready: Ready,
 }
+
+/// The report of a command that did not end by itself.
+fn failed(job: &Job, result: ContainerReport) -> Value {
+    let mut report = report::Report::default();
+    report.command(
+        &job.files[0],
+        result.outcome,
+        result.expired,
+        result.cancelled,
+        Duration::ZERO,
+    );
+    report.finish()
+}
+
 /// The report of files that did not run, or whose run counts for nothing.
 fn not_run(why: Refusal, job: &Job) -> io::Result<Value> {
     match why.state {
