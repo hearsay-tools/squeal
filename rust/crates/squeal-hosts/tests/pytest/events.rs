@@ -257,6 +257,7 @@ fn rerun_exhaustion_reports_the_last_failure_or_skip() {
 fn rerun_needs_a_fresh_complete_attempt_with_known_outcomes() {
     for partial in [
         "",
+        "teardown:passed",
         "setup:passed",
         "setup:passed call:passed",
         "setup:passed call:failed",
