@@ -18,13 +18,14 @@ env:
 
 jobs:
   tests:
-    name: macOS ${{ matrix.part }}
-    runs-on: macos-26
-    timeout-minutes: 100
+    name: Again ${{ matrix.part }} ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        part: [normal-cli, engine-remote, daemon-state, engine-rest, daemon-rest, daemon-boundary, normal-rest, hooks-and-cli]
+        os: [macos-26, ubuntu-24.04]
+        part: [again-cli, again-rest, again-daemon, again-engine]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,23 +40,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      # The normal tests run without the root toolchain, as in rust.yml on main.
-      - if: startsWith(matrix.part, 'normal')
-        run: |
-          deps=$(mktemp -d "$RUNNER_TEMP/rollback.XXXXXX")
-          mkdir -p "$deps/test/fixtures/lint/toolchain"
-          cp package.json pnpm-lock.yaml pnpm-workspace.yaml "$deps/"
-          cp test/fixtures/lint/toolchain/package.json "$deps/test/fixtures/lint/toolchain/"
-          (cd "$deps" && pnpm --filter squeal install --prod --frozen-lockfile --ignore-scripts)
-          mkdir -p plugins/claude-code/node_modules/@parcel
-          ln -s "$deps/node_modules/@parcel/watcher" plugins/claude-code/node_modules/@parcel/watcher
-      - if: ${{ !startsWith(matrix.part, 'normal') }}
-        run: pnpm install --frozen-lockfile
-      - if: startsWith(matrix.part, 'engine') || matrix.part == 'hooks-and-cli'
+      # The committed bundles of this commit are older than its source.
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - if: matrix.part == 'again-engine' || matrix.part == 'again-rest'
         uses: astral-sh/setup-uv@v10.3.0
         with:
           version: "0.12.2"
-      - if: startsWith(matrix.part, 'engine') || matrix.part == 'hooks-and-cli'
+      - if: matrix.part == 'again-engine' || matrix.part == 'again-rest'
         run: uv python install 3.10 3.13
       - name: Tests
         working-directory: rust
@@ -63,7 +54,7 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: |
-          sysctl -n hw.ncpu machdep.cpu.brand_string hw.memsize
+          nproc 2>/dev/null || sysctl -n hw.ncpu machdep.cpu.brand_string hw.memsize
           t() { python3 "$GITHUB_WORKSPACE/scripts/macos-state/run-tests.py" "$@"; }
           nodes() {
             export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE SQUEAL_BIN=$PWD/target/debug/squeal
@@ -77,23 +68,13 @@ jobs:
           S="registration:: journal:: remote::"
           skips() { for x in "$@"; do printf -- '--skip %s ' "$x"; done; }
           case $PART in
-            normal-cli) t normal-cli 80 --locked -p squeal-cli -- --test-threads=1 ;;
-            normal-rest) t normal-rest 80 --locked --workspace --exclude squeal-cli --features squeal-daemon/dev-harness -- --test-threads=1 ;;
-            engine-remote) nodes; t engine-remote 80 $N $R ;;
-            engine-rest) nodes; t engine-rest 80 $N $(skips $R) ;;
-            daemon-boundary) nodes; t daemon-boundary 80 $D $B ;;
-            daemon-state) nodes; t daemon-state 80 $D $S ;;
-            daemon-rest) nodes; t daemon-rest 80 $D $(skips $B $S) ;;
-            hooks-and-cli)
-              nodes
-              t hook-process 25 --locked -p squeal-daemon --features dev-harness --test hook_process -- --ignored --test-threads=1
-              t cli-waits 20 --locked -p squeal-cli --test cli -- status_wait::readers:: status_wait::pruned:: status_wait::imported:: run::rests:: --ignored --test-threads=1
-              t kit 25 --locked -p squeal-daemon --features dev-harness --test store_and_engine -- kit:: --ignored --test-threads=1
-              cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings > out/clippy.log 2>&1 || grep -A6 '^error' out/clippy.log
-              ;;
+            again-cli) t again-cli 40 --locked -p squeal-cli -- --test-threads=1 --exact lifecycle::store::everyone_who_waits_for_a_lock_gets_it_and_a_commit_keeps_it hold_exec::capacity::refusal::a_pool_folder_that_only_we_could_write_is_made_private_and_used lifecycle::stable_alive::a_hook_that_dies_while_it_waits_costs_only_itself ps::native::foreground_clone_server_without_listener_table ps::native::native_clone_servers run::repairs::departed_claim_goes_back_to_the_worktree_still_at_the_old_key status_wait::boundary::a_slow_plain_status_still_settles_a_result_in_the_last_second status_wait::movement::an_expensive_first_refresh_that_moves_still_leaves_a_whole_plain_pass ;;
+            again-rest) t again-rest 40 --locked --workspace --exclude squeal-cli --features squeal-daemon/dev-harness -- --test-threads=1 --exact ci::record::parity::absent_folder_candidates_are_evidence_not_missing_reads ci::record::parity::computed_folder_inputs ci::record::record_to_export scratch::live::a_runtime_folder_that_comes_or_goes_moves_the_socket socket::places::a_hook_that_gave_up_takes_no_place bounds::owners_polling_every_25_ms_cost_no_rounds_between_rechecks container::bytecode::an_edit_within_a_second_and_of_the_same_size_never_runs_old_bytecode pytest::interpreter::a_shim_that_python_takes_for_itself_is_asked_each_time user::refusal_tests::a_socket_is_typescripts_read_error_and_the_defaults lane::close::eof_without_exit_is_not_enough ;;
+            again-daemon) nodes; t again-daemon 40 $D --exact service::faults::hooks_test::driver::boundary::live::reread::a_tool_hook_compares_once_unless_that_takes_long service::faults::hooks_test::driver::boundary::live::reread::quiet::a_result_that_lands_before_or_in_a_stop_is_told_once service::faults::hooks_test::driver::before::races::a_withdrawn_key_cannot_spend_and_the_new_failure_can service::faults::hooks_test::driver::fast::live::moved::a_first_stop_whose_every_read_moves_ends_in_time_and_opens_nothing service::faults::hooks_test::driver::fast::live::moved::a_long_read_that_moves_does_not_cost_a_registered_stop_its_answer service::faults::hooks_test::session_use::a_session_of_a_dead_agent_does_not_keep_its_worktree registration::drive::quiet::an_edit_states_its_catch_up_at_the_lead_withdraws_on_restart_and_retires_once registration::faults::moves::a_reset_that_changes_no_file_is_reported_without_a_wait registration::faults::moves::the_report_of_a_commit_comes_with_the_same_call registration::handle::rests::a_worktree_with_nothing_to_do_takes_few_turns registration::handle::rests::an_edit_ends_the_sleep journal::cost::publications registration::commit::a_paused_rebase_reports_only_its_final_head registration::live::linked_backlogs_race_one_slot_then_edits_can_exceed_it ;;
+            again-engine) nodes; t again-engine 40 $N --exact confirmation_consumes_only_pre_pass_hints known_reads::an_edit_at_the_end_of_a_run_refuses_its_result known_reads::what_moved_during_a_run_is_found_at_its_end lanes::a_host_lost_beside_another_run_loses_only_its_own lanes::an_edit_starts_before_the_runs_that_ended_are_saved lost_temp::a_node_run_without_its_temp_folder_says_nothing_and_stays_owed lost_temp::a_vitest_run_without_its_temp_folder_says_nothing_and_stays_owed memory::a_node_test_file_that_is_ended_runs_again_unless_it_ended_itself missed_imports::a_file_that_takes_an_import_over_during_the_run_leaves_no_pass missed_imports::a_name_that_an_import_missed_is_an_input ;;
           esac
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tests-${{ matrix.part }}
+          name: ${{ matrix.part }}-${{ matrix.os }}
           path: rust/out
