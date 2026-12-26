@@ -6,6 +6,7 @@ mod left_out;
 mod looks;
 mod move_up;
 mod movement;
+mod no_result;
 mod pace;
 mod pruned;
 mod queue;
