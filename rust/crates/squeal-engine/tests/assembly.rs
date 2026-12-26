@@ -272,6 +272,8 @@ mod beyond_boundary;
 mod cancel;
 #[path = "assembly/edit_first.rs"]
 mod edit_first;
+#[path = "assembly/empty_files.rs"]
+mod empty_files;
 #[path = "assembly/failed_runner.rs"]
 mod failed_runner;
 #[path = "assembly/first_ignored.rs"]

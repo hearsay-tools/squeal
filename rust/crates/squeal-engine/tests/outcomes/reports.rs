@@ -67,7 +67,6 @@ fn a_completed_envelope_never_proves_a_missing_check_or_an_incomplete_file() {
     let reference = object! {"testFile"=>file().json()};
     let cases = [
         (with(pass(), "completedFiles", array![]), Decision::Missing),
-        (with(pass(), "results", array![]), Decision::Missing),
         (
             with(pass(), "withheld", array![file().json()]),
             Decision::Unstable,
@@ -115,6 +114,28 @@ fn a_completed_envelope_never_proves_a_missing_check_or_an_incomplete_file() {
         assert_eq!(out.decision, decision, "{report}");
         assert!(out.states.is_empty());
     }
+}
+
+/// 032-915, TS `recordsForFile`: the file loaded, and that is its one result.
+#[test]
+fn a_file_without_a_test_passes_unless_it_failed_to_load() {
+    let mut t = Tree::new("empty");
+    t.run(0, &pass());
+    let empty = with(pass(), "results", array![]);
+    let out = t.run(1, &empty);
+    assert_eq!(out.decision, Decision::Accepted);
+    let said: Vec<_> = out.states.iter().map(|s| (&s.check, s.outcome)).collect();
+    assert_eq!(said, [(&Check::File, Outcome::Pass)]);
+    assert_eq!(out.retired, [Check::Test("works".into())]);
+    let error = object! {"message"=>"no such module","name"=>"Error","stack"=>Value::Null,"location"=>Value::Null,"diff"=>Value::Null};
+    let errors = array![object! {"testFile"=>file().json(),"errors"=>array![error]}];
+    let out = t.run(2, &with(empty.clone(), "fileErrors", errors));
+    assert_eq!(out.decision, Decision::Accepted);
+    assert_eq!(out.states[0].outcome, Outcome::Fail);
+    // An unfinished one says nothing.
+    let out = t.run(3, &with(empty, "completedFiles", array![]));
+    assert_eq!(out.decision, Decision::Missing);
+    assert!(out.states.iter().all(|s| s.outcome == Outcome::Unknown));
 }
 
 #[test]

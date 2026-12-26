@@ -1,0 +1,68 @@
+//! 032-915: a file with no test in it has a result like any other. It runs
+//! once, and does not hide a file that could not load.
+use super::lanes::{FAIL, PASS, Watched};
+use super::native::registration;
+use super::python::python;
+use super::*;
+
+/// Every file says once that it ran, before anything in it can go wrong.
+fn check(t: &Scratch, reg: Registration, expected: &[(&str, (Decision, Option<Outcome>))]) {
+    let mut w = Watched::new(WorktreeEngine::start(reg, Seed::default(), 0).unwrap());
+    w.settled();
+    // Nothing is left to run for whoever asks for the whole suite.
+    let files: Vec<_> = (w.e.status().files.iter())
+        .map(|f| f.file.clone())
+        .collect();
+    assert_eq!(files.len(), expected.len());
+    w.e.request(&files, 500).unwrap();
+    w.settled();
+    for (path, said) in expected {
+        assert_eq!(w.said(path), [*said], "{path}");
+        let ran = fs::read_to_string(t.0.join(path)).unwrap_or_default();
+        assert!(ran.len() <= 1, "{path}: {ran}");
+    }
+    w.e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_node_test_file_without_a_test_runs_once() {
+    let t = Scratch::new("empty-node");
+    let says = |name: &str| {
+        let at = squeal_json::Value::from(t.0.join(name).to_str().unwrap());
+        format!("import fs from 'node:fs';fs.appendFileSync({at},'x');")
+    };
+    t.write("b.test.mjs", &says("b.test.mjs"));
+    t.write(
+        "c.test.mjs",
+        &(says("c.test.mjs") + "throw Error('at load');"),
+    );
+    t.write("d.test.mjs", "import './nothing.mjs';");
+    let expected = [
+        ("a.test.mjs", PASS),
+        ("b.test.mjs", PASS),
+        ("c.test.mjs", FAIL),
+        ("d.test.mjs", FAIL),
+    ];
+    check(&t, t.reg(), &expected);
+}
+
+#[test]
+#[ignore = "requires Python"]
+fn a_pytest_file_without_a_test_runs_once() {
+    let t = Scratch::new("empty-pytest");
+    python(&t);
+    t.write("squeal.config.json", r#"{"pytest":[{"name":"py","include":["test_?.py"]}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    let at = squeal_json::Value::from(t.0.join("test_b.py").to_str().unwrap());
+    t.write("test_a.py", "def test_a(): pass\n");
+    t.write("test_b.py", &format!("open({at}, 'a').write('x')\n"));
+    t.write("test_c.py", "import nothing_like_this\n");
+    t.write("test_d.py", "def test_d(:\n");
+    let expected = [
+        ("test_a.py", PASS),
+        ("test_b.py", PASS),
+        ("test_c.py", FAIL),
+        ("test_d.py", FAIL),
+    ];
+    check(&t, registration(&t), &expected);
+}

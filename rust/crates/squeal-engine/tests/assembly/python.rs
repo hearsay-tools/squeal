@@ -85,7 +85,8 @@ if __name__ == '__main__':
         if report.outcome == 'failed':
             bad = True
             continue
-        sample = next(f for name, f in tests.items() if name.startswith('test_') and callable(f))
+        sample = next((f for name, f in tests.items() if name.startswith('test_') and callable(f)), None)
+        if sample is None: continue
         items.append(Record(nodeid=path+'::'+sample.__name__,name=sample.__name__,path=path,sample=sample))
     plugin.pytest_collection_finish(Record(items=items))
     for item in items:
