@@ -34,18 +34,22 @@ fn recovered(e: &mut WorktreeEngine, now: u64) {
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn timed_discovery_does_not_postpone_idle_sleep() {
+    retry_before_sleep(false);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn timed_node_discovery_does_not_postpone_idle_sleep() {
+    retry_before_sleep(true);
+}
+
+fn retry_before_sleep(js: bool) {
     let t = Scratch::new("solo-idle");
     let clock = Arc::new(AtomicI64::new(0));
-    let mut e = failed(&t, clock.clone(), false);
+    let mut e = failed(&t, clock.clone(), js);
     clock.store(500, SeqCst);
     failed_at(&mut e, 2000);
-    assert_eq!(
-        fs::read_to_string(t.0.join("calls"))
-            .unwrap()
-            .matches("failed pytest listing")
-            .count(),
-        2
-    );
+    assert_eq!(e.listing_failures(), 2);
     clock.store(601, SeqCst);
     until_in(4, || operations(&t).contains("sleep"));
     assert_eq!(operations(&t), "acquire\nsleep\n");
@@ -186,12 +190,42 @@ done"#,
     fs::remove_file(t.0.join("lose")).unwrap();
     clock.store(30_000, SeqCst);
     until(|| {
-        assert!(pump(&mut e, 1000).is_none());
-        e.control().ready
+        e.step(1000, 2000).unwrap();
+        match e.pending() {
+            Some((_, Write::Inventory(_))) => return true,
+            Some((token, Write::Revision(_))) => e.ack(token).unwrap(),
+            Some(_) => panic!("a lookup-only discovery ran tests"),
+            None => (),
+        }
+        false
     });
     // The guest was lost, not asleep. Its reconnect deadline elapsed,
-    // and so did its idle deadline. The retry owes it sleep now.
+    // and so did its idle deadline. It can sleep before the writer replies.
     until_in(4, || operations(&t).contains("sleep"));
+    e.ack(e.pending().unwrap().0).unwrap();
     assert_eq!(operations(&t), "acquire\nwake\nsleep\n");
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_interrupts_a_timed_scan_without_losing_the_machine() {
+    let t = Scratch::new("solo-interrupt");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = failed(&t, clock.clone(), false);
+    let hold = hold_retry(&t, &mut e, "testFiles");
+    let before = e.control().revision;
+    clock.store(500, SeqCst);
+    t.write("test_sample.py", "def test_case(): assert True\n");
+    e.reconcile();
+    until(|| {
+        assert!(pump(&mut e, 2000).is_none());
+        e.control().revision > before
+    });
+    clock.store(601, SeqCst);
+    fs::remove_file(t.0.join("fail-py-list")).unwrap();
+    fs::remove_file(hold).unwrap();
+    recovered(&mut e, 2000);
+    assert_eq!(operations(&t), "acquire\n");
     e.shutdown().unwrap();
 }
