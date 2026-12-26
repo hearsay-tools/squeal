@@ -79,3 +79,22 @@ fn comparing_an_install_leaves_the_idle_deadline_alone() {
         e.shutdown().unwrap();
     }
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_change_just_before_sleep_is_seen_on_refresh_before_the_next_tick() {
+    let t = Scratch::new("install-last");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = passing(&t, clock.clone(), false);
+    clock.store(590, SeqCst);
+    fs::write(t.0.join("py-hash"), "different").unwrap();
+    clock.store(601, SeqCst);
+    until_in(4, || operations(&t).contains("sleep"));
+    // The full refresh that a checkpoint asks for. No earlier comparison,
+    // watched file change or periodic poll to invalidate the old proof.
+    e.retry_failed();
+    e.reconcile();
+    changed(&t, &mut e, 1000);
+    assert_eq!(operations(&t), "acquire\nsleep\nwake\n");
+    e.shutdown().unwrap();
+}
