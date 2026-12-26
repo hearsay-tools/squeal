@@ -301,3 +301,6 @@ fn native_shell_misses_resume_without_a_host_or_git() {
         assert!(!trap.with_extension("called").exists());
     }
 }
+
+#[path = "history/resting.rs"]
+mod resting;

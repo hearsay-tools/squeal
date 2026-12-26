@@ -4,11 +4,17 @@ use super::*;
 use crate::lifecycle::{PIN_ENTER, PIN_WAIT};
 use std::sync::mpsc::channel;
 
+#[path = "resting/others.rs"]
+mod others;
+
 const BOTH: [Harness; 2] = [Harness::ClaudeCode, Harness::Codex];
 
-/// A failure is recorded and owed, then the root loses its engine.
 fn owed(harness: Harness) -> (Case, Hook, Stamp) {
-    let c = live(harness, 10000, RED);
+    rested(live(harness, 10000, RED))
+}
+
+/// A failure is recorded and owed, then the root loses its engine.
+fn rested(c: Case) -> (Case, Hook, Stamp) {
     c.write(Write::Prompt);
     c.event(|ctx| {
         let h = ctx.engine().unwrap();
