@@ -350,6 +350,8 @@ mod reloaded;
 mod rests;
 #[path = "assembly/reverted_inputs.rs"]
 mod reverted_inputs;
+#[path = "assembly/root_names.rs"]
+mod root_names;
 #[path = "assembly/scratch.rs"]
 mod scratch;
 #[path = "assembly/start_cut.rs"]

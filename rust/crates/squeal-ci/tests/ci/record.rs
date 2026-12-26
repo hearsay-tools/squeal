@@ -1,5 +1,6 @@
 mod parity;
 mod signal;
+mod tops;
 use squeal_ci::{
     endpoints, export,
     parts::read_parts_in,
