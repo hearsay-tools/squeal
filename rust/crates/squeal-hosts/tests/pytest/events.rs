@@ -146,3 +146,21 @@ fn a_failure_in_an_unfinished_file_still_needs_one_owner() {
         assert_eq!(report.unmatched_failure, unmatched, "{items}");
     }
 }
+
+#[test]
+fn a_collector_failure_can_belong_to_an_unfinished_file() {
+    for (event, unmatched) in [
+        (r#"{"type":"collect","path":"/repo/b.py","nodeid":"b.py::Test","outcome":"failed"}"#, false),
+        (r#"{"type":"collect","path":"/repo/other.py","outcome":"failed"}"#, true),
+        (r#"{"type":"phase","nodeid":"b.py::unknown","when":"call","outcome":"failed"}"#, true),
+    ] {
+        let report = batch(&format!(
+            r#"{event}
+{{"type":"collected","items":[{{"nodeid":"a.py::a","path":"/repo/a.py"}},{{"nodeid":"b.py::b","path":"/repo/b.py"}}]}}
+{{"type":"phase","nodeid":"a.py::a","when":"teardown","outcome":"passed"}}"#,
+        ));
+        assert_eq!(report.unmatched_failure, unmatched, "{event}");
+        assert_eq!(report.completed.len(), 1);
+        assert_eq!(report.completed[0].path, "a.py");
+    }
+}
