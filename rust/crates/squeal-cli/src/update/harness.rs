@@ -90,6 +90,11 @@ impl Paths {
     pub fn harnesses(&self, io: &Io<'_>, bundle: &Bundle) -> Result<Plan> {
         let mut plan = Plan::new();
         for (dir, harness) in self.plugin_dirs(io)? {
+            if harness == "codex" {
+                codex::seed(&dir)?;
+            }
+        }
+        for (dir, harness) in self.plugin_dirs(io)? {
             self.wrappers(&mut plan, &dir, harness)?;
         }
         for name in ["pi", "opencode"] {

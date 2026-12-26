@@ -15,6 +15,7 @@ use super::{
 use squeal_json::{Value, parse, to_string};
 use std::{
     fs,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
 };
 
@@ -95,6 +96,57 @@ fn selected(dir: &Path, data: &Path) -> Option<PathBuf> {
             .iter()
             .all(|(file, _)| file.as_str().is_some_and(regular)))
     .then_some(root)
+}
+
+/// A plugin whose hooks never ran has no runtime to put ours in. Publish its
+/// seed, as its adapter does at the first hook (spec 002 D9). It stays after a
+/// rollback: stable's first hook would have made the same.
+pub(super) fn seed(dir: &Path) -> Result<()> {
+    let from = dir.join("seed");
+    let (Some(data), Some(manifest)) = (data(dir), json(&from.join("runtime.json"))) else {
+        return Ok(());
+    };
+    let chosen = data.join("runtime/current.json");
+    let (Some((name, _)), Some(listed)) = (version(&manifest), manifest["files"].as_object())
+    else {
+        return Ok(());
+    };
+    if Node::read(&chosen)? != Missing {
+        return Ok(());
+    }
+    let mut files = vec![];
+    for (file, entry) in listed.iter() {
+        let (Some(file), Some(mode)) = (file.as_str(), entry["mode"].as_i64()) else {
+            return Ok(());
+        };
+        match Node::read(&from.join(file))? {
+            File(bytes, _) if entry["sha256"].as_str() == Some(&digest(&bytes)) => {
+                files.push((file, File(bytes, mode as u32 & 0o777)));
+            }
+            _ => return Ok(()),
+        }
+    }
+    files.push((
+        "runtime.json",
+        File(fs::read(from.join("runtime.json"))?, 0o644),
+    ));
+    let root = data.join("versions").join(&name);
+    // Refuses a link on the way.
+    Node::read(&root.join(RUNTIME))?;
+    if !root.try_exists()? {
+        let versions = data.join("versions");
+        fs::create_dir_all(&versions)?;
+        let stage = tempfile::Builder::new()
+            .prefix(".squeal-")
+            .tempdir_in(&versions)?;
+        for (file, node) in files {
+            node.replace(&stage.path().join(file))?;
+        }
+        fs::set_permissions(stage.path(), fs::Permissions::from_mode(0o755))?;
+        fs::rename(stage.path(), &root)?;
+    }
+    let record = format!("{{\"schema\":1,\"version\":\"{name}\"}}\n");
+    File(record.into_bytes(), 0o644).replace(&chosen)
 }
 
 /// Plans the plugin folder `dir`; false where its adapter does not hand over.

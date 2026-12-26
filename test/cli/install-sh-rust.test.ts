@@ -292,6 +292,8 @@ for (const way of ["install.sh", "squeal update"]) {
     const { home, env, pack, run } = files;
     const plugin = join(home, ".codex/plugins/cache/hearsay/squeal/1.0.4");
     cpSync("plugins/codex", plugin, { recursive: true });
+    // Without a seed its adapter has no runtime to hand over to.
+    rmSync(join(plugin, "seed"), { recursive: true });
     const folder = () =>
       Object.fromEntries(
         readdirSync(plugin, { recursive: true, withFileTypes: true })
@@ -503,6 +505,13 @@ esac
         });
       const answer = (n: number, event = "session-start", session = "s1") =>
         `0.2.0-beta.${n} hook codex ${event} ${plugin} ${input(session)}\n`;
+      // As every beta up to 0.2.0-beta.190: the files go into the plugin itself.
+      const earlier = (n: number) => {
+        const [seed, away] = [join(plugin, "seed"), join(home, "seed")];
+        renameSync(seed, away);
+        update(n, "install.sh");
+        renameSync(away, seed);
+      };
       // Ends the installer as a kill does, just before its write number `at`.
       const crash = (at: number, act: () => unknown) => {
         const hook = join(home, "crash.cjs");
@@ -542,6 +551,7 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
         refresh,
         publish,
         update,
+        earlier,
         rollback,
         crash,
         hook,
@@ -599,9 +609,7 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
       },
       (state) => {
         const t = world();
-        // Without a selected runtime the installer still writes the files that
-        // every beta up to 0.2.0-beta.190 wrote into the plugin.
-        t.update(1, "install.sh");
+        t.earlier(1);
         const start = join(t.plugin, "dist/session-start.mjs");
         expect(contents(start)).toBe(
           rustForwarder(join(t.env.SQUEAL_NATIVE_HOME, "current"), "session-start"),
@@ -698,6 +706,25 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
       expect(contents(t.runtime(seed))).toBe(contents("plugins/codex/seed/dist/runtime.mjs"));
     });
 
+    it("stay as shipped where stable's hooks never ran", { timeout: 60000 }, () => {
+      const t = world();
+      expect(existsSync(t.data)).toBe(false);
+      expect(t.update(1)).not.toMatch(approve);
+      t.shipped();
+      expect(t.hook()).toBe(t.answer(1));
+      t.refresh();
+      expect(t.hook()).toBe(t.answer(1));
+      t.rollback();
+      t.shipped();
+      // What the adapter makes by itself at the first hook of a new user.
+      const ours = (path: string) => !/^runtime\/(sessions\/|current\.json\.sqlite)/.test(path);
+      const made = () => Object.entries(tree(t.data)).filter(([path]) => ours(path));
+      const installed = made();
+      rmSync(t.data, { recursive: true });
+      t.hook("session-start", "s2", t.home);
+      expect(installed).toEqual(made());
+    });
+
     it("take over a runtime that stable published again", { timeout: 60000 }, () => {
       const t = world();
       t.publish(released);
@@ -726,7 +753,7 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
 
     it("refuse a selected runtime that nobody knows", { timeout: 60000 }, () => {
       const t = world();
-      t.update(1);
+      t.earlier(1);
       t.publish(released);
       writeFileSync(t.runtime(released), "// mine\n");
       expect(() => t.update(2)).toThrow(t.runtime(released));
