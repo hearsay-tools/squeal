@@ -40,6 +40,8 @@ describe("squeal code keeps no file whose run replaced a tracked file it read wi
           written: new Set([abs]),
           direct: new Set(),
           modules: new Set(),
+          used: new Set(),
+          temporary: new Set(),
         };
         const [seen] = observedInputs(
           new Map([[join(at.root, A.path), entry]]),
