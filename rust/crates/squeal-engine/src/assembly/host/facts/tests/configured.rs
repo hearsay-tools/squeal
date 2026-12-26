@@ -116,15 +116,21 @@ fn own_node() {
 fn slot() {
     for at in everywhere() {
         let options = object! {
-            "batchSize"=>3, "process"=>object!{"project"=>object!{"batchSize"=>3}},
+            "batchSize"=>4, "process"=>object!{"project"=>object!{"batchSize"=>3}},
         };
         let (_, files) = Spec::lane(&[spec(at, options)], 0);
-        let expected = match at.slot() {
-            Slot::None => None,
-            Slot::One => Some(1),
-            Slot::Batch => Some(3),
+        let (slot, expected) = match at.runner {
+            Some(Kind::Vitest) => (Slot::None, None),
+            Some(Kind::NodeTest) | None => (Slot::One, Some(1)),
+            // A project in a Node host is part of the host's options.
+            Some(Kind::Jest | Kind::Pytest) => {
+                let js = configured(at) == Place::JsHere;
+                (Slot::Batch, Some(if js { 3 } else { 4 }))
+            }
         };
         assert_eq!(files, expected, "{at:?}");
+        // The line asks the project, which is never on a machine.
+        assert_eq!(at.slot(), slot, "{at:?}");
     }
 }
 

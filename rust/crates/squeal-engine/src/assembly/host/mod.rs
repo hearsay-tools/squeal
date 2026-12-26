@@ -105,16 +105,14 @@ impl Spec {
         let own = &hosts[part];
         let first = |kind| hosts.iter().position(|h| h.kind() == Some(kind));
         let lane = own.kind().and_then(first).unwrap_or(part);
-        let slot = match (own.kind(), own) {
-            (Some(HostRunner::Vitest), _) => None,
-            (Some(HostRunner::Jest | HostRunner::Pytest), Self::Js(_, v)) => {
-                Some(batch_size(&v["process"]["project"]))
-            }
-            (
-                Some(HostRunner::Jest | HostRunner::Pytest),
-                Self::Pytest(v) | Self::Container(_, v),
-            ) => Some(batch_size(v)),
-            _ => Some(1),
+        let slot = match own.at().slot() {
+            facts::Slot::None => None,
+            facts::Slot::One => Some(1),
+            facts::Slot::Batch => Some(match own {
+                Self::Js(_, v) => batch_size(&v["process"]["project"]),
+                Self::Pytest(v) | Self::Container(_, v) => batch_size(v),
+                Self::Process(_) => 1,
+            }),
         };
         (lane, slot)
     }
