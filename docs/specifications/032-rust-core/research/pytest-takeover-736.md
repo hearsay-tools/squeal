@@ -198,6 +198,10 @@ For the release notes:
 >
 > pytest in a container runs all its files once more after the update if the mounted environment names its worktree, as one made with `python -m venv` does, or if a variable that the key holds names it. `squeal import` also counts for pytest and for tests in a container, where the install is equal.
 
+With row 741, which comes in a later beta than 736, also this:
+
+> After a restart of the daemon, `squeal run --all` no longer runs the pytest files again whose results still hold, as in the stable version. Before, it ran all of them. This also means that it no longer repairs a result that an install changed without a trace in the key, for example other code behind an editable install at the same version. A restart is routine: the daemon also ends by itself after 30 to 60 minutes without use. If the daemon is killed after it noticed such a change and before the runs for it have started, the old result stays too. Use `squeal run --all --force` after such an install, or `squeal retry <file> --reason environment` for one file.
+
 ## Limits
 
 - A data file that a test only opens is in no key, on either side: the pass is taken over and `run --all` does not run the test. With `inputs` naming the file both sides run it (proven by the review of `c5e9ae53da`).
