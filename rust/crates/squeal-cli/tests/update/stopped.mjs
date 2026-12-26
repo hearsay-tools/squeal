@@ -167,7 +167,7 @@ const common = execFileSync("git", ["rev-parse", "--path-format=absolute", "--gi
   encoding: "utf8",
 }).trim();
 function query(sql, ...args) {
-  const db = new DatabaseSync(`${common}/squeal/store.sqlite`, { readOnly: true });
+  const db = new DatabaseSync(`${common}/squeal/store.sqlite`, { readOnly: true, timeout: 5000 });
   try {
     return db.prepare(sql).all(...args);
   } finally {
