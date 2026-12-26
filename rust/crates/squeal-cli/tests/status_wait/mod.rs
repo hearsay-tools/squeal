@@ -69,8 +69,12 @@ impl Repo {
     }
     fn cmd(&self, bin: &str) -> Command {
         let mut cmd = Command::new(bin);
+        // A test can put a stand-in for a command there.
+        let mut path = self.home.join("bin").into_os_string();
+        path.push(":");
+        path.push(std::env::var_os("PATH").unwrap());
         cmd.env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("PATH", path)
             .env("HOME", &self.home)
             .env("TMPDIR", &self.home)
             .env("XDG_RUNTIME_DIR", &self.home)

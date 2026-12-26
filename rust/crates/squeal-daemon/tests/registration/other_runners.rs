@@ -16,6 +16,7 @@ use std::{
     process::Command,
 };
 
+mod pruned;
 #[path = "../../../squeal-engine/tests/assembly/python.rs"]
 mod python;
 mod reasons;
@@ -31,47 +32,7 @@ impl Scratch {
 
 /// The Docker commands of a container for each worktree. The commands inside
 /// run here, in the worktree that the call names. `$HOME/js` holds its Node.
-const DOCKER: &str = r#"#!/bin/sh
-set -eu
-dir=$HOME
-for x in "$@"; do case "$x" in --workdir=*) dir=${x#*=};; esac; done
-cd "$dir"
-case $1 in
-version) echo 26;;
-image) echo '{"Id":"sha256:abc","Architecture":"arm64","Os":"linux","Config":{"Env":["PATH=/image/bin"]}}';;
-ps) for f in "$HOME"/live.*; do if [ -f "$f" ]; then case "$*" in
-    *--filter=name=*) /usr/bin/cut -f1,2 "$f";;
-    *--filter=id=*) /usr/bin/cut -f1 "$f";;
-    *) /bin/cat "$f";;
-  esac; fi; done;;
-run)
-  for x in "$@"; do case "$x" in
-    --name=*) name=${x##*=};;
-    --label=org.squeal.worktree=*) wt=${x##*=};;
-    --label=org.squeal.target=*) target=${x##*=};;
-    --label=org.squeal.pid=*) pid=${x##*=};;
-    --label=org.squeal.config=*) stamp=${x##*=};;
-    sha256:*) image=$x;;
-  esac; done
-  id=$(echo "$wt" | /usr/bin/cut -c1-12)
-  printf '%s\t%s\trunning\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$wt" "$target" "$image" "$pid" "$stamp" > "$HOME/live.$id"
-  echo "$id";;
-rm) /bin/rm -f "$HOME/live.$4";;
-exec)
-  shift; while case $1 in -*) true;; *) false;; esac; do shift; done; shift
-  case $1 in
-    stat) /usr/bin/stat -c '%d:%i' . 2>/dev/null || /usr/bin/stat -f '%d:%i' .;;
-    sh)
-      if [ "${4##*/}" = exit ]; then
-        if [ -f "$HOME/js" ]; then read -r PATH < "$HOME/js"; export PATH; fi
-        shift; exec /bin/sh "$@"
-      fi
-      echo executable;;
-    *) exit 92;;
-  esac;;
-*) exit 95;;
-esac
-"#;
+const DOCKER: &str = include_str!("other_runners/docker.sh");
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Runner {
@@ -184,9 +145,12 @@ impl Two {
     fn settings(&self, root: &Path) -> Settings {
         let mut s = settings(root);
         s.node = PathBuf::new();
-        let bin = self.repo.root.parent().unwrap().join("bin");
-        s.env = [("PATH".into(), bin.into())].into();
+        s.env = [("PATH".into(), self.bin().into())].into();
         s
+    }
+
+    fn bin(&self) -> PathBuf {
+        self.repo.root.parent().unwrap().join("bin")
     }
 
     fn start(&self, root: &Path) -> Handle {
