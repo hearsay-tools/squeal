@@ -119,7 +119,7 @@ if (settings !== null && !workerThreads.isInternalThread && !globalThis.__squeal
 }
 
 function install(settings) {
-  const { appendFileSync } = fs;
+  const { appendFileSync, statSync } = fs;
   const realpath = fs.realpathSync.native;
   const realSetImmediate = setImmediate;
   const root = settings.root.endsWith(path.sep) ? settings.root : settings.root + path.sep;
@@ -281,6 +281,29 @@ function install(settings) {
   };
   const withoutQuery = (url) => new URL(url.href.replace(/[?#].*$/, ""));
 
+  /**
+   * Row 032-886: for a folder that `specifier` names, its `package.json` says which file is
+   * loaded, and `box.js` beside `box/` would be loaded in its place. Node asks for them without
+   * an `fs` call. There or not, they are reads. `loaded` is a URL's path.
+   */
+  const folder = (specifier, parentURL, loaded) => {
+    if (typeof specifier !== "string" || !/^(\.{0,2}\/|\.\.?$|file:)/.test(specifier)) return;
+    // Nearly every file is loaded by its own name, `box/box.js` through `./box` aside: no more work.
+    const last = specifier.slice(specifier.lastIndexOf("/") + 1);
+    const at = loaded.lastIndexOf("/");
+    const next = loaded[at + 1 + last.length];
+    const own =
+      last !== "" && loaded.startsWith(last, at + 1) && (next === undefined || next === ".");
+    if (own && !loaded.endsWith(`/${last}`, at)) return;
+    const dots = /^\.\.?$/.test(last);
+    const target = named(dots ? `${specifier}/` : specifier, parentURL);
+    if (target === null) return;
+    const asked = path.resolve(target instanceof URL ? fileURLToPath(target) : target);
+    if (statSync(asked, { throwIfNoEntry: false })?.isDirectory() !== true) return;
+    record("f", path.join(asked, "package.json"));
+    if (last !== "" && !dots) for (const e of [".js", ".json", ".node"]) record("f", asked + e);
+  };
+
   if (typeof module_.registerHooks === "function") {
     module_.registerHooks({
       resolve(specifier, context, nextResolve) {
@@ -301,7 +324,9 @@ function install(settings) {
         if (typeof resolved?.url === "string" && resolved.url.startsWith("file:")) {
           try {
             // Node resolves through symlinks already
-            load(withoutQuery(new URL(resolved.url)), true);
+            const loaded = withoutQuery(new URL(resolved.url));
+            load(loaded, true);
+            folder(specifier, context?.parentURL, loaded.pathname);
           } catch {
             // never the test's failure
           }

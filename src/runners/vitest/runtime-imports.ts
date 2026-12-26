@@ -1,4 +1,4 @@
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { DevEnvironment } from "vite";
 import type { TestProject, Vitest } from "vitest/node";
@@ -18,8 +18,9 @@ type Fetcher = (
   ...rest: unknown[]
 ) => Promise<unknown>;
 
-interface Failed {
-  /** Every path that would have resolved it, or the one file that is there and did not load. */
+/** An import that found no file, or one that another file can take over. */
+interface Looked {
+  /** Every path that would have resolved it or would now, or the one file that is there and did not load. */
   readonly paths: readonly AbsolutePath[];
   readonly importer: string | undefined;
   readonly environment: DevEnvironment;
@@ -51,13 +52,13 @@ export class RuntimeImports {
   readonly #wrappers = new WeakMap<Fetcher, Fetcher>();
   readonly #ours = new WeakSet<Fetcher>();
   readonly #computed = new ComputedImports();
-  #failed: Failed[] = [];
+  #looked: Looked[] = [];
 
   constructor(private readonly paths: WorktreePaths) {}
 
   /** Before each run: a project server can come later. A Vitest without this function is left alone. */
   attach(vitest: Vitest): void {
-    this.#failed = [];
+    this.#looked = [];
     this.#computed.clear();
     for (const project of vitest.projects) {
       const owner = project as TestProject & { _fetcher?: Fetcher };
@@ -82,13 +83,15 @@ export class RuntimeImports {
           // A file that is there failed for what it holds.
           isFile(target) ? [target] : resolutionCandidates(target, extensions),
         );
-        if (paths.length > 0) this.#failed.push({ paths, importer, environment });
+        if (paths.length > 0) this.#looked.push({ paths, importer, environment });
         throw error;
       }
       // None for an external module, which Node loads where the recorder sees it, nor for one
       // that the worker holds: this run asked for it before.
       if (importer !== undefined && served.id !== undefined) {
-        this.#computed.note(served.id, importer, environment);
+        if (!this.#computed.note(served.id, importer, environment)) return served;
+        const paths = this.#targets(url, root).flatMap((target) => deciding(target, extensions));
+        if (paths.length > 0) this.#looked.push({ paths, importer, environment });
       }
       return served;
     };
@@ -109,14 +112,14 @@ export class RuntimeImports {
    */
   take(): (completed: readonly TestFileRef[]) => Map<AbsolutePath, ImportReads> {
     const asked: Asked[] = [
-      ...this.#failed.map(({ paths, importer, environment }) => ({
+      ...this.#looked.map(({ paths, importer, environment }) => ({
         paths,
         loaded: false,
         above: this.#computed.above(importer, environment),
       })),
       ...this.#computed.take().map(({ files, above }) => ({ paths: files, loaded: true, above })),
     ];
-    this.#failed = [];
+    this.#looked = [];
     this.#computed.clear();
     return (completed) => {
       const reads = new Map<AbsolutePath, ImportReads>();
@@ -135,6 +138,18 @@ export class RuntimeImports {
       return reads;
     };
   }
+}
+
+/**
+ * Row 032-886: what decides which file `target` stands for. A folder's
+ * `package.json`, there or not, and each missing path that would be found
+ * first. A file named in full is what the import means.
+ */
+function deciding(target: AbsolutePath, extensions: readonly string[]): AbsolutePath[] {
+  const stat = statSync(target, { throwIfNoEntry: false });
+  if (stat?.isFile() === true) return [];
+  const missing = resolutionCandidates(target, extensions).filter((path) => !existsSync(path));
+  return stat?.isDirectory() === true ? [join(target, "package.json"), ...missing] : missing;
 }
 
 const isFile = (path: AbsolutePath) => statSync(path, { throwIfNoEntry: false })?.isFile() === true;
