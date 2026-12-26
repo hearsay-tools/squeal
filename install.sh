@@ -1296,13 +1296,13 @@ async function probe(pid, args) {
   if (linux) {
     // exit_mm can deny this open before stat says zombie. Retry here so
     // both discovery and the last probe before stopping get a second look.
-    const read = () => text(proc+'/environ').split('\0');
+    const environment = () => text(proc+'/environ').split('\0');
     try {
-      try { variables = read(); }
+      try { variables = environment(); }
       catch (e) {
         if (!denied(e)) throw e;
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,25);
-        variables = read();
+        variables = environment();
       }
     } catch (e) { throw denied(e) ? Object.assign(e,{hidden:{pid,kind,roots:[rawRoot],common:rawRoot,args}}) : e; }
   }

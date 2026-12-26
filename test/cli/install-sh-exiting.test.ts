@@ -41,7 +41,8 @@ fs.readFileSync = (path,...args) => {
       f.install({ NODE_OPTIONS: `--require=${preload}`, EXIT_NOW: exit }, ["--rollback", "--yes"]);
     const denied = rollback("");
     expect(denied.status).toBe(1);
-    expect(denied.stderr).toContain("denied environ");
+    expect(denied.stderr).toContain(`cannot inspect TS daemon PID ${child.pid}`);
+    expect(denied.stderr).toContain("(EACCES)");
     expect(f.state()).toEqual(before);
     writeFileSync(attempts, "");
     const done = rollback("yes");
