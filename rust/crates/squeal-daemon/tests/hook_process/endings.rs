@@ -321,5 +321,7 @@ mod claude;
 mod codex;
 #[path = "endings/gate.rs"]
 mod gate;
+#[path = "endings/readers.rs"]
+mod readers;
 #[path = "endings/slow.rs"]
 mod slow;

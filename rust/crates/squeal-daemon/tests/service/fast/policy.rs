@@ -91,7 +91,7 @@ fn codex_child_empty_output_still_owns_its_vote_and_departure() {
             ..
         }
     ));
-    c.open("child");
+    c.editor("child");
     c.fail();
     for accepted in [false, true] {
         let reply = c.child(true, false);
@@ -122,7 +122,7 @@ fn blocked_child_clears_exact_mark_only_with_accepted_delta_then_fork_cleans_up(
     let config = format!(r#"{REQUIRED},"stop":{{"requireFullSuite":true}}"#);
     let c = Case::new(Harness::ClaudeCode, &config, RED);
     c.open("main");
-    c.open("child");
+    c.editor("child");
     c.fail();
     for accepted in [false, true] {
         let (text, id) = block(c.child(false, false));
@@ -173,7 +173,7 @@ fn idle_poll_after_record_timeout_counts_no_news_hold_on_own_new_turn() {
 #[ignore = "requires paired Node executables"]
 fn resumed_child_cannot_be_removed_by_late_acceptance() {
     let c = Case::new(Harness::ClaudeCode, REQUIRED, RED);
-    c.open("child");
+    c.editor("child");
     c.act("child", settlement::Action::Prompt);
     c.fail();
     let Reply::Answer {
@@ -209,7 +209,7 @@ fn resumed_child_cannot_be_removed_by_late_acceptance() {
 #[ignore = "requires paired Node executables"]
 fn real_child_marks_anew_even_after_an_unsettled_departure() {
     let c = Case::new(Harness::ClaudeCode, REQUIRED, RED);
-    c.open("child");
+    c.editor("child");
     c.act("child", settlement::Action::Leaving(Some(1)));
     c.fail();
     let Reply::Answer {

@@ -173,7 +173,7 @@ pub(in crate::service) fn run(
         && reader::ends_unheard(ctx)?
     {
         return if win() {
-            reader::end(ctx).map(Break)
+            reader::end(ctx, leave.ok_or(Refusal::Conflict)?).map(Break)
         } else {
             Err(Refusal::Conflict)
         };

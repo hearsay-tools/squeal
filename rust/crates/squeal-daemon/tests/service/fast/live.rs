@@ -229,6 +229,21 @@ impl Case {
             })
             .unwrap();
     }
+    /// A subagent that has changed something: it hears everything (032-900).
+    /// Its turn stays as `open` left it.
+    fn editor(&self, agent: &str) {
+        self.open(agent);
+        let mut ticket = self.f.service.writers[0]
+            .submit(writer::Job::new("editor", writer::Priority::Edit, |tx| {
+                tx.execute("DELETE FROM meta WHERE key GLOB 'reader:*'", [])
+            }))
+            .unwrap();
+        wait(|| match ticket.poll() {
+            None => false,
+            Some(writer::Completion::Committed(rows)) => rows == 1,
+            _ => panic!("the subagent has no such row"),
+        });
+    }
     fn refused(&self, mut hook: Hook) -> Refusal {
         hook.harness = self.who;
         call(&self.f, &self.id, hook)

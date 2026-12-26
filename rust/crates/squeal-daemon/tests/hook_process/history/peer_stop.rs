@@ -187,6 +187,7 @@ fn child_leave_survives_loss_until_policy_block_then_departs() {
             "SubagentStart"
         );
         let pin = resolve(pair, "child");
+        pair.child_edited();
         assert!(pin.generation() != main.generation());
         pair.roots[0].edit("broken", "before-loss");
         pair.produced(&d, 0, 1, 1);

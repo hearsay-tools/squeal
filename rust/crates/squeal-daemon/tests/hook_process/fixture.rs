@@ -16,7 +16,7 @@ use squeal_daemon::{
 };
 use squeal_hooks::Harness;
 use squeal_json::{Value, array, object, to_string};
-use squeal_store::{layout::worktree_id_for, repos::TestFileRef};
+use squeal_store::{StoreKind, layout::worktree_id_for, repos::TestFileRef};
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
@@ -233,6 +233,15 @@ impl Pair<'_> {
         let root = &mut self.roots[i];
         assert_ne!(root.reg, reg);
         root.reg = reg.into();
+    }
+    /// The only subagent has changed something: it hears everything (032-900).
+    /// Its turn stays as its start left it.
+    pub fn child_edited(&self) {
+        let path = self.scratch.database(StoreKind::Main).unwrap();
+        let db = rusqlite::Connection::open(path).unwrap();
+        db.busy_timeout(Duration::from_secs(5)).unwrap();
+        let rows = db.execute("DELETE FROM meta WHERE key GLOB 'reader:*'", []);
+        assert_eq!(rows.unwrap(), 1);
     }
     /// Asks for the check of `edit`, which is the first one. The agent is in
     /// its turn, so a check for the Stop does not start by itself (032-903).

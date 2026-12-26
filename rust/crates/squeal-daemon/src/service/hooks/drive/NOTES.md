@@ -75,6 +75,29 @@ including guarded Stop, Interrupt, EndTurn and Wait.
   ticket leaves the slot quarantined even if it later commits. Revoke and
   drain under lifecycle exclusion before reuse. No replay on any lost reply.
 
+## A subagent that has changed nothing (032-900)
+
+- `reader.rs` keeps such a subagent out of all news, blocks and required
+  groups after its start message. `Slot::Reader` (`reader:<worktree>` in
+  `meta`) holds one entry for each. No entry: today's rules, also after any
+  doubt. Only `consumers/evidence.rs` makes one, at a SubagentStart; a parked
+  subagent takes its own up again.
+- Three doors: `reader::before` in `before.rs`, `reader::hears` in
+  `boundary/ordinary.rs`, `reader::ends_unheard` at the end. The last is in
+  `fast_after_leave` and in `fast/history.rs`, not in `fast::run`: a real
+  SubagentStop is marked by its hook process and enters through `native.rs`.
+- A silent answer marks nothing as told, so the first edit brings all of it,
+  each item in its latest state. `Action::Reader` counts as contact and
+  resumes the turn.
+- "Changed something": an edit tool, at once. Any other tool that is not known
+  to only read: when the worktree has a new revision made between the call's
+  PreToolUse and 2 s after its end. A process that writes later is not seen
+  until the next such call. Beside another agent's edit a reader can count as
+  an editor. The denial of a test command at PreToolUse stays: it answers the
+  agent's own call.
+- Fixtures that need a subagent with news use `Case::editor` or
+  `Pair::child_edited`; both leave its turn as its start left it.
+
 ## Test seam
 
 `tests/service/driver.rs` is a child of `hooks_test` in `--lib service::`

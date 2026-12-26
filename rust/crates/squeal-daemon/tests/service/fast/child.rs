@@ -100,7 +100,7 @@ fn stale_prelude_cannot_retarget_silent_contact_or_departure() {
 #[ignore = "requires paired Node executables"]
 fn busy_preparation_and_veto_never_reacquire_or_remove_the_mark() {
     let c = Case::new(Harness::ClaudeCode, REQUIRED, RED);
-    c.open("child");
+    c.editor("child");
     c.fail();
     let mark = c.prelude(hooks::now().unwrap());
     let report = held(c.admit(mark).unwrap());
@@ -120,7 +120,7 @@ fn busy_preparation_and_veto_never_reacquire_or_remove_the_mark() {
 fn same_ms_remark_vetoes_block_clear_without_paying_for_news() {
     let config = format!(r#"{REQUIRED},"stop":{{"requireFullSuite":true}}"#);
     let c = Case::new(Harness::ClaudeCode, &config, RED);
-    c.open("child");
+    c.editor("child");
     c.fail();
     let (_, report) = policy::block(c.child(false, false));
     let replacement = c.prelude(c.turn("child").unwrap().1.unwrap());
@@ -137,7 +137,7 @@ fn same_ms_remark_vetoes_block_clear_without_paying_for_news() {
 fn changed_child_after_positive_vote_survives_final_removal() {
     for race in ["resume", "remark", "replace"] {
         let c = Case::new(Harness::ClaudeCode, REQUIRED, RED);
-        c.open("child");
+        c.editor("child");
         c.fail();
         let report = held(c.child(true, false));
         let at = c.turn("child").unwrap().1.unwrap();

@@ -242,6 +242,7 @@ fn real_child(block: bool) {
         let text = squeal_json::parse(&out.out.unwrap()).unwrap();
         assert_eq!(text["hookSpecificOutput"]["hookEventName"], "SubagentStart");
         let pin = resolve(pair, "child");
+        pair.child_edited();
         assert!(pin.generation() != main.generation());
         pair.roots[0].edit("broken", "before-loss");
         pair.produced(&d, 0, 1, 1);

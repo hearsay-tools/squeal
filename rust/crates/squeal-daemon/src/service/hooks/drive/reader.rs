@@ -168,9 +168,10 @@ pub(super) fn ends_unheard(ctx: &Live<'_>) -> Result<bool> {
     Ok(settle(ctx, ENDS) && load(ctx)?.is_some_and(|r| !r.changed))
 }
 
-pub(super) fn end(ctx: &mut Live<'_>) -> Result<Reply> {
+/// `leave`: a subagent that came back since then stays.
+pub(super) fn end(ctx: &mut Live<'_>, leave: crate::consumers::LeaveStamp) -> Result<Reply> {
     let generation = ctx.pins.as_ref().map(|(c, _)| c.generation().clone());
-    ctx.end_child()?;
+    ctx.end_marked_child(leave)?;
     Ok(Reply::Answer {
         generation,
         report: None,

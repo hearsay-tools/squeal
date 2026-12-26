@@ -252,7 +252,7 @@ fn expired_wait_cannot_open_or_prevent_a_new_wait() {
 #[ignore = "requires paired Node executables"]
 fn a_parked_child_rejects_an_equal_ms_replacement_mark() {
     let c = gated();
-    c.open("child");
+    c.editor("child");
     let token = pending(c.child(false, false));
     let at = c.turn("child").unwrap().1.unwrap();
     c.act("child", settlement::Action::Leaving(Some(at)));

@@ -30,6 +30,9 @@ impl Live<'_> {
         }
         self.recheck()?;
         self.book.quiescent(pin(self)?).map_err(refusal)?;
+        if reader::ends_unheard(self)? {
+            return reader::end(self, stamp);
+        }
         drive_step(
             self,
             step,

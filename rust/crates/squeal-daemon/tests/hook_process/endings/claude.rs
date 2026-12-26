@@ -25,6 +25,7 @@ fn child_block_and_release() {
             child(pair, "SubagentStart", false),
         );
         assert!(pin.generation() != main.generation());
+        pair.child_edited();
         pair.roots[0].edit("broken", "child");
         pair.produced(&d, 0, 1, 1);
         let parent = state(pair, &main);
