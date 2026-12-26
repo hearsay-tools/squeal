@@ -1,17 +1,21 @@
 """A clone with worktrees, Vitest and node:test, in a home of its own, and direct runs to compare with. README.md says what WORK holds."""
-import hashlib, json, os, shutil, signal, sqlite3, subprocess as sp, sys, time, uuid, xml.etree.ElementTree as ET
+import hashlib, json, os, re, shutil, signal, sqlite3, subprocess as sp, sys, time, uuid, xml.etree.ElementTree as ET
 H=os.path.abspath(os.environ['WORK']); NODE=os.environ.get('NODEV','26.13.0'); ND=f'{H}/node/{NODE}/bin'
+AGENT='''import sys,json,subprocess as s
+for l in sys.stdin:
+    q=json.loads(l); r=s.run(q["cmd"],cwd=q["cwd"],env=q["env"],input=q["inp"],capture_output=True,text=True)
+    print(json.dumps([r.returncode,r.stdout,r.stderr]),flush=True)'''
 def sha(p): return hashlib.sha256(open(p,'rb').read()).hexdigest()
 class Bed:
     def __init__(s, root, product, mode='lookup-then-run-missing', keep=False):
         s.r=root; s.mode=mode
         if not keep and os.path.exists(root): shutil.rmtree(root)
-        s.use(product)
+        s.use(product); s.agents={}
         for d in ('home','cfg','data','cache','state','run','t'): os.makedirs(f'{root}/{d}',mode=0o700,exist_ok=True)
         s.main=f'{root}/w0'
     def use(s, product):
-        s.product=product; s.stable=product=='stable'
-        s.pk=f'{H}/src/stable/plugins/claude-code' if s.stable else f'{H}/pk/{product}'
+        s.product=product; s.stable=product in ('stable','ts')
+        s.pk=f'{H}/src/{product}/plugins/claude-code' if s.stable else f'{H}/pk/{product}'
         s.sq=f'{s.pk}/bin/squeal'
         R=s.r
         s.env=dict(HOME=f'{R}/home',XDG_CONFIG_HOME=f'{R}/cfg',XDG_DATA_HOME=f'{R}/data',XDG_CACHE_HOME=f'{R}/cache',XDG_STATE_HOME=f'{R}/state',XDG_RUNTIME_DIR=f'{R}/run',TMPDIR=f'{R}/t',PATH=f'{ND}:/usr/bin:/bin',GIT_CONFIG_NOSYSTEM='1',GIT_NO_REPLACE_OBJECTS='1',LANG='C.UTF-8',GIT_AUTHOR_NAME='b',GIT_AUTHOR_EMAIL='b@b.invalid',GIT_COMMITTER_NAME='b',GIT_COMMITTER_EMAIL='b@b.invalid')
@@ -26,6 +30,25 @@ class Bed:
             r=d.execute(q,p).fetchall(); d.commit(); return r
         finally: d.close()
     def wid(s,w): return s.db('SELECT id FROM worktrees WHERE root=?',(os.path.realpath(w),))[0][0]
+    # sessions
+    def hook(s,w,ev,sid,**kw):
+        k=(w,sid)
+        if k not in s.agents: s.agents[k]=sp.Popen([sys.executable,'-c',AGENT],stdin=sp.PIPE,stdout=sp.PIPE,text=True)
+        name={'SessionStart':'session-start','PostToolBatch':'post-tool-batch','PreToolUse':'pre-tool-use','Stop':'stop'}[ev]
+        cmd=[f'{ND}/node','--disable-warning=ExperimentalWarning',f'{s.pk}/dist/{name}.mjs'] if s.stable else [s.sq,'hook','claude-code',name]
+        body=dict(session_id=sid,transcript_path=f'{s.r}/t/{sid}.jsonl',cwd=w,permission_mode='default',hook_event_name=ev,**kw)
+        env={**s.env,'CLAUDE_PROJECT_DIR':w,'CLAUDE_PLUGIN_ROOT':s.pk}
+        a=s.agents[k]; a.stdin.write(json.dumps(dict(cmd=cmd,cwd=w,env=env,inp=json.dumps(body)))+'\n'); a.stdin.flush()
+        c,o,e=json.loads(a.stdout.readline())
+        if c or e.strip(): s.log('HOOK',ev,c,e[-300:])
+        try:
+            j=json.loads(o) if o.strip() else {}
+            return (j.get('hookSpecificOutput') or {}).get('additionalContext') or j.get('reason') or j.get('systemMessage') or ''
+        except ValueError: return o
+    def start_session(s,w):
+        sid=str(uuid.uuid4()); t=s.hook(w,'SessionStart',sid,source='startup'); return sid,t
+    def tool(s,w,sid,path='package.json'):
+        return s.hook(w,'PostToolBatch',sid,tool_calls=[dict(tool_name='Read',tool_input=dict(file_path=f'{w}/{path}'),tool_use_id='r',tool_response='x')])
     def log(s,*a): print(time.strftime('%H:%M:%S'),*a,flush=True)
     def pids(s):
         out=[]
@@ -125,6 +148,8 @@ class Bed:
     def stop(s):
         for w in [s.main]: s.cli(w,'stop')
     def close(s):
+        for a in s.agents.values(): a.stdin.close(); a.wait()
+        s.agents={}
         for w in s.worktrees():
             s.cli(w,'stop')
         for p,*_ in s.pids():
