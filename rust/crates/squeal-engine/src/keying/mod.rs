@@ -59,11 +59,6 @@ pub struct Keying {
     observed: Observed,
     names: names::Names,
     selection: policy::Selection,
-    /// The project has, or had since the start, a place that git does not
-    /// describe (`listing::leads`). Its keys say so: a result from before
-    /// 032-880 can rest on a file there that its run did not name. That it had
-    /// one counts too, so a repository that a test makes runs all once.
-    marked: bool,
     /// How often this made an index. Diagnostic only.
     pub(crate) steps: u64,
 }
@@ -185,7 +180,6 @@ impl Keying {
             &mut self.names,
             &mut self.selection,
             &mut self.modules,
-            &mut self.marked,
         )?;
         let mut extras = BTreeSet::new();
         let mut unobserved = listing.declare(&self.selection.reach);

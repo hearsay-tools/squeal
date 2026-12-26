@@ -53,7 +53,7 @@ pub(super) struct File<'a> {
     /// that is watched under its literal name, and false for one that cannot
     /// be in the worktree or that a run may not count on.
     pub refused: Vec<(String, bool)>,
-    /// `Keying::marked`.
+    /// `Observed::marked`.
     pub marked: bool,
     /// Roots its runs read recursively, to follow on disk.
     pub trees: Vec<Directory>,
@@ -108,7 +108,6 @@ impl<'a> Plan<'a> {
         table: &mut Names,
         selection: &mut Selection,
         modules: &mut Modules,
-        marked: &mut bool,
     ) -> io::Result<Self> {
         let mut rows = modules.rows();
         let mut producers = read.bindings(listing.root())?;
@@ -199,7 +198,7 @@ impl<'a> Plan<'a> {
         let see = || listing.leads(ledger);
         let nested = listing.has_nested();
         let mut instead = Instead::new(nested.then(|| leads.get_or_init(see)));
-        *marked = *marked || leads.get_or_init(see).any();
+        observed.marked |= leads.get_or_init(see).any();
         for closure in read.closures {
             let imports = rows.graph(ledger, &closure.imports)?;
             let file = &closure.test_file;
@@ -343,7 +342,7 @@ impl<'a> Plan<'a> {
                 paths: names,
                 declared,
                 loaded,
-                marked: *marked,
+                marked: observed.marked,
                 imports,
                 runtime,
                 refused,

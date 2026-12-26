@@ -55,7 +55,7 @@ struct Fact {
 }
 /// The TypeScript name of a key's refused observed reads.
 const REFUSED_OBSERVED: &str = "squeal-refused-observed/1";
-/// See `Keying::marked`.
+/// See `Observed::marked`.
 const MARK: &str = "squeal-outside-git/1";
 /// The hash of a directory where an input names a file. No key had it before:
 /// a test that found nothing there kept its pass when one appeared (032-609).

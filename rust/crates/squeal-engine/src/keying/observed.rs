@@ -20,6 +20,11 @@ pub(super) struct Observed {
     pub files: HashMap<Id, Reads>,
     pub globs: HashMap<Id, Module>,
     pub expansions: HashMap<Id, Vec<Directory>>,
+    /// The project has, or had since the start, a place that git does not
+    /// describe (`listing::leads`). Its keys say so: a result from before
+    /// 032-880 can rest on a file there that its run did not name. That it had
+    /// one counts too, so a repository that a test makes runs all once.
+    pub marked: bool,
 }
 
 /// Expanded listing markers for one entry of `globListings.<project>`.
