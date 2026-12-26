@@ -1,10 +1,16 @@
-PASS 7fa2828a53f83f8e5bc7cbe52bc92b23f8ae3489
+FAIL 7fa2828a53f83f8e5bc7cbe52bc92b23f8ae3489
 
 # Row 032-613 joined onto the line: independent review
 
 Range `7f5b705814..7fa2828a53`, 33 commits. Head and base were release builds from git's exact trees, made after `pnpm run build`, on rented sandboxes (Linux). The judge of every case is a plain `node --test` or `vitest run`. Node 26.13.0 unless a line says 22.19.0.
 
-No blocker.
+**The first verdict was PASS. It changed to FAIL on 2026-12-26**, when the review of row 1005 found a case that this review did not run.
+
+## Blocker: a false failure that stays after a branch switch and a restart
+
+Vitest, and a plain git link to a folder outside the worktree. The test fails on a branch without the link, which is right. Back on the first branch it has no result, which is right too. After `squeal stop` and `squeal start` it is a fail, marked as current, while a plain run passes. `run --all` and a second restart do not end it; an edit of the test does. 5 of 5 on this head, 0 of 2 on the base, 0 of 1 on stable 0.1.812. The base and stable keep an old pass on the branch without the link instead. A package from outside (npm `file:`, pnpm `link:`) and node:test do not show it. The steps are in `row-1005.md`.
+
+The rest of this file is the first review, unchanged.
 
 ## A. A linked package
 
