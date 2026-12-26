@@ -152,7 +152,7 @@ impl Watch {
             Ok(native) => {
                 gap = self.native.is_none();
                 // The old one may still hold what no batch tells.
-                self.pump();
+                self.feed.entries.more |= self.pump();
                 self.native = Some(native);
             }
             Err(e) if limit.is_none() => return Err(e),
@@ -234,27 +234,35 @@ impl Watch {
         (batch.reconcile || !batch.paths.is_empty()).then_some(batch)
     }
 
-    /// All that is there now. The kernel's queue holds 16,384 events or what
-    /// the user has set, a read some hundreds of them.
-    fn pump(&mut self) {
+    /// All that is there now, as long as the next batch has room for it: with
+    /// too many paths it would become a look at everything. The kernel's queue
+    /// holds 16,384 events or what the user has set. True: more may wait.
+    fn pump(&mut self) -> bool {
         let Some(native) = &mut self.native else {
-            return;
+            return false;
         };
         for _ in 0..256 {
+            if !self.feed.has_room() {
+                break;
+            }
             match native.pump(&mut self.feed) {
                 Ok(true) => (),
-                Ok(false) => return,
-                Err(e) => return self.feed.report_loss(Loss::Watch(e)),
+                Ok(false) => return false,
+                Err(e) => {
+                    self.feed.report_loss(Loss::Watch(e));
+                    return false;
+                }
             }
         }
-        self.feed.entries.lost = true;
+        true
     }
 
     /// Since the last call, up to now, whether or not a batch has them. At a
     /// limit of the system no name is told, since there may be others.
     pub fn entries(&mut self) -> Entries {
-        self.pump();
+        let more = self.pump();
         let mut entries = std::mem::take(&mut self.feed.entries);
+        entries.more |= more;
         if self.limit.is_some() {
             entries.names.clear();
         }

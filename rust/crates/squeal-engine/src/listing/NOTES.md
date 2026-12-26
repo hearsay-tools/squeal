@@ -353,7 +353,10 @@ if it is the first run that reported the listing.
 - An entry that came and went between two looks, or that was moved away and is
   back, is in no listing. The watch tells each such entry with its kind
   (`Watch::entries`), ignored or not. If the times of the folder moved and it
-  tells none, or it may have lost one, the names count as moved. On macOS it
+  tells none, or it may have lost one, the names count as moved. So they do if
+  the times moved while more events wait than the next batch has room for
+  (`Entries::more`): with all of them read, a busy folder would cost a look at
+  everything each time (032-762). On macOS it
   never tells one, since the system names a change later: there ignored entries
   refuse a run too.
 - A glob of a module, the runner's settings and a walk list the root with all
