@@ -111,9 +111,10 @@ There is no store connection, socket, shared capacity manager or runtime here.
   Re-admit after a slow completion inventory write, then compare fresh keys.
   A changed image or Python install requires selection under the new key.
   A comparison of published Python inputs with the disk starts Python only
-  if the environment's link or the program behind it changed, or if another
-  program answers for it (a script, a shim). Discovery always starts it
-  (032-745).
+  if the environment's link or the program behind it changed, or if nothing
+  proves that this very program answered: a script or a shim started another
+  one, the answer is of a shared libpython, or there is no `/proc` (macOS).
+  Discovery always starts it (032-745).
   Explicit shutdown reports cleanup errors. Drop is a fallback.
 
 ## Quiet and owner-loop observations (032-59 for 68)

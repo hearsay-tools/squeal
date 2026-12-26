@@ -20,6 +20,10 @@ fn asks(w: &WorktreeEnv, known: &Interpreter) -> bool {
     fs::rename(&away, temp).unwrap();
     asked.is_err()
 }
+/// Only Linux names the file that runs; elsewhere Python is asked each time.
+fn keeps(w: &WorktreeEnv, known: &Interpreter) -> bool {
+    !asks(w, known) || cfg!(not(target_os = "linux"))
+}
 fn read(w: &WorktreeEnv) -> Interpreter {
     let p = Project::default();
     read_environment(w, &p).unwrap().interpreter
@@ -49,12 +53,12 @@ fn copied() -> (tempfile::TempDir, WorktreeEnv, std::path::PathBuf) {
 fn an_answer_is_kept_while_its_program_stays() {
     let (_dir, w, copy) = copied();
     let known = read(&w);
-    assert!(!asks(&w, &known));
+    assert!(keeps(&w, &known));
 
     // The same file, with its old time put back.
     by("touch", &["-r".as_ref(), &copy, &copy]);
     assert!(asks(&w, &known));
-    assert!(!asks(&w, &read(&w)));
+    assert!(keeps(&w, &read(&w)));
 }
 
 #[test]
@@ -69,7 +73,7 @@ fn a_new_interpreter_behind_the_same_path_is_asked() {
 
     // The link of the environment leads to another program.
     let known = read(&w);
-    assert!(!asks(&w, &known));
+    assert!(keeps(&w, &known));
     let link = w.root().join(".venv/bin/python");
     fs::remove_file(&link).unwrap();
     symlink(python(), link).unwrap();
@@ -81,13 +85,13 @@ fn an_environment_that_is_made_again_is_asked() {
     let (_dir, w) = tree();
     venv(w.root());
     let known = read(&w);
-    assert!(!asks(&w, &known));
+    assert!(keeps(&w, &known));
     // It leads to the same program as before.
     let old = w.root().join(".venv");
     fs::rename(&old, w.root().join("old")).unwrap();
     venv(w.root());
     assert!(asks(&w, &known));
-    assert!(!asks(&w, &read(&w)));
+    assert!(keeps(&w, &read(&w)));
 }
 
 /// `.venv/bin/python` is a shim that starts another program.

@@ -186,6 +186,23 @@ fn program(python: &Path, real_path: &Path) -> Option<Program> {
     ])
 }
 
+/// Its fourth word names the file that runs, by device and inode. What Python
+/// calls sys.executable is only the name it was started by, and a shim can pass
+/// its own. None without /proc, so macOS is asked each time, and None with a
+/// shared libpython: the answer is of the library, which our file does not name.
+const QUERY: &str = r#"
+import sys, json, os
+try:
+    own = os.stat("/proc/self/exe")
+    own = "%d:%d" % (own.st_dev, own.st_ino)
+    with open("/proc/self/maps", "rb") as maps:
+        if b"/libpy" in maps.read():
+            own = None
+except OSError:
+    own = None
+print(json.dumps([sys.version, sys.implementation.name, sys.implementation.cache_tag, own]))
+"#;
+
 /// 007 D2: asked once, and again when the program or its environment changes. `known` is
 /// an earlier answer of the same worktree.
 pub(super) fn query(
@@ -207,10 +224,6 @@ pub(super) fn query(
     let mut opts =
         GroupProcessOptions::new(tree, python, scratch.0.join("out"), scratch.0.join("err"));
     opts.env.clear();
-    const QUERY: &str = concat!(
-        "import sys,json; print(json.dumps([sys.version, ",
-        "sys.implementation.name, sys.implementation.cache_tag, sys.executable]))"
-    );
     opts.args = ["-I", "-S", "-c", QUERY].map(Into::into).into();
     let result = run_process_pool(
         &[()],
@@ -237,12 +250,12 @@ pub(super) fn query(
         .map_err(|_| bad())?;
     let part = |i: usize| value[i].as_str().map(str::to_owned).ok_or_else(bad);
     let real_path = python.canonicalize()?;
-    // Not if another program answered: what a script or a version manager's
-    // shim starts can change while its own file does not. Nor if the program
-    // was replaced while it answered.
-    let own = value[3].as_str().and_then(|p| fs::canonicalize(p).ok());
+    // Only if this very file answered: what a script or a shim starts can
+    // change while its own file does not. Nor if it was replaced meanwhile.
     let program = before.filter(|b| {
-        own.as_ref() == Some(&real_path) && self::program(python, &real_path).as_ref() == Some(b)
+        let [_, [dev, ino, ..]] = b;
+        value[3].as_str() == Some(&format!("{dev}:{ino}"))
+            && self::program(python, &real_path).as_ref() == Some(b)
     });
     Ok(Interpreter {
         real_path,

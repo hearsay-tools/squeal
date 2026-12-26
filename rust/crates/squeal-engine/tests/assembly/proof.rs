@@ -104,13 +104,16 @@ fn producer_venv_pass_withdrawn_through_revert_and_ack() {
     python(&t);
     let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
     result(&mut e, 0);
-    // The comparison starts no Python: it has no place for the answer.
-    let (tmp, away) = (t.0.join("tmp"), t.0.join("away"));
-    fs::rename(&tmp, &away).unwrap();
-    fs::write(&tmp, "").unwrap();
+    if cfg!(target_os = "linux") {
+        // The comparison starts no Python: it has no place for the answer.
+        let (tmp, away) = (t.0.join("tmp"), t.0.join("away"));
+        fs::rename(&tmp, &away).unwrap();
+        fs::write(&tmp, "").unwrap();
+        assert!(e.confirm_inputs(1233).unwrap());
+        fs::remove_file(&tmp).unwrap();
+        fs::rename(&away, &tmp).unwrap();
+    }
     assert!(e.confirm_inputs(1233).unwrap());
-    fs::remove_file(&tmp).unwrap();
-    fs::rename(&away, &tmp).unwrap();
     let old = e.status_view().withdrawals();
     let path = install(&t);
     assert!(!e.confirm_inputs(1234).unwrap());
