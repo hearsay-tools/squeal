@@ -208,6 +208,11 @@ fn an_old_result_without_a_record_is_not_waited_for() {
     aged(&repo, 33_000);
     let h = start(&pool);
     wait(|| summaries(&repo, "pending", Some("record")) == 1);
+    // It is no work that a checkpoint would wait for.
+    wait(|| {
+        let p = h.last().unwrap().analysis[0];
+        p.wake_at.is_some() && !p.pending
+    });
     wait(|| unknown(&repo));
     assert_eq!(runs(&repo), 1);
     // The next run gives it.
@@ -229,6 +234,7 @@ fn a_payload_of_node_test_at_another_place_is_not_taken() {
         "file.payload=out;",
         "const up=file.payload.split('/node-test/')[0]; fs.copyFileSync(out,up+'/a.json'); file.payload=up+'/a.json';",
         "file.payload=file.payload.replace(/[^/]+$/,'../../../../outside.json');",
+        "const up=file.payload.split('/node-test/')[0]; fs.copyFileSync(out,up+'/a.json'); for(const d of ['jest','cov'])fs.mkdirSync(up+'/'+d); file.payload=up+'/jest/../cov/../a.json';",
         "file.payload=file.payload.replace('/.writer-run-','/.writer-run-0');",
         "file.ownRoot='/';",
     ] {
