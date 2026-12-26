@@ -127,3 +127,19 @@ fn a_cut_teardown_after_a_passing_call_is_not_a_pass() {
     assert_eq!(report.completed.len(), 1);
     assert_eq!(report.completed[0].path, "a.py");
 }
+
+#[test]
+fn a_failure_in_an_unfinished_file_still_needs_one_owner() {
+    for (items, unmatched) in [
+        ("", true),
+        (r#",{"nodeid":"b.py::b","path":"/repo/b.py"}"#, false),
+        (r#",{"nodeid":"b.py::b","path":"/repo/b.py"},{"nodeid":"b.py::b","path":"/repo/b.py"}"#, true),
+    ] {
+        let report = batch(&format!(
+            r#"{{"type":"collected","items":[{{"nodeid":"a.py::a","path":"/repo/a.py"}}{items}]}}
+{{"type":"phase","nodeid":"a.py::a","when":"teardown","outcome":"passed"}}
+{{"type":"phase","nodeid":"b.py::b","when":"call","outcome":"failed"}}"#,
+        ));
+        assert_eq!(report.unmatched_failure, unmatched, "{items}");
+    }
+}

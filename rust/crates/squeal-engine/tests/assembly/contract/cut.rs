@@ -163,3 +163,28 @@ fn pytest_deadline_after_the_last_teardown_keeps_both_files() {
     assert_eq!(said(&run, "test_b.py"), passed(Pytest, 2));
     bed.shutdown(&[pid]);
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
+fn pytest_failure_in_an_unfinished_file_does_not_cost_another_file() {
+    for place in [Pytest, Container] {
+        for end in [End::Completed, End::TimedOut, End::Cancelled] {
+            let (t, reg) = Bed::project(place, r#"{"timeoutMs":3000}"#, 5);
+            let body = python_file(&t, "b").replace("test_ends(): pass", "test_ends(): assert False");
+            t.write("test_b.py", &body);
+            let mut bed = Bed::start(place, (t, reg), Seed::default());
+            let pid = bed.running("b");
+            match end {
+                End::TimedOut => wait_for_timeout(pid),
+                End::Cancelled => assert!(bed.e.cancel_with(Stop).unwrap()),
+                _ => assert!(signal(pid, "-KILL")),
+            }
+            let run = bed.ended("test_b.py");
+            assert_eq!(run.committed.end, end, "{:?}", run.committed);
+            assert_eq!(said(&run, "test_a.py"), passed(place, 1));
+            assert!(said(&run, "test_b.py").unwrap().1.is_empty());
+            assert!(!bed.current("test_b.py"));
+            bed.shutdown(&[pid]);
+        }
+    }
+}
