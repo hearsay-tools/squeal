@@ -148,7 +148,10 @@ fn sleep_after_the_listing_answer_is_not_a_failed_wake() {
 #[ignore = "requires SQUEAL_NODE"]
 fn an_edit_survives_another_tree_holding_the_only_slot() {
     use squeal_remote::{
-        lease::{LeaseClock, Liveness, slot::{SlotClaim, SlotClaimant, SlotKey}},
+        lease::{
+            LeaseClock, Liveness,
+            slot::{SlotClaim, SlotClaimant, SlotKey},
+        },
         prune::registry_path,
         registry::Registry,
     };
@@ -161,9 +164,15 @@ fn an_edit_survives_another_tree_holding_the_only_slot() {
     until_in(4, || operations(&t).contains("sleep") && slots(&t) == 0);
     let path = registry_path(&t.reg().env);
     let db = Registry::new(&path);
-    let lease = LeaseClock { here: "another-scope", now: 601, daemon_live: &|_| Liveness::Unknown };
+    let lease = LeaseClock {
+        here: "another-scope",
+        now: 601,
+        daemon_live: &|_| Liveness::Unknown,
+    };
     let other = SlotClaimant::new("guests", "other", "other", &t.0);
-    let SlotClaim::Held(slot) = db.claim_slot(other, lease, || Some(1)).unwrap() else { panic!() };
+    let SlotClaim::Held(slot) = db.claim_slot(other, lease, || Some(1)).unwrap() else {
+        panic!()
+    };
     t.write("a.test.mjs", "export default 2;");
     e.reconcile();
     until(|| {
@@ -172,9 +181,15 @@ fn an_edit_survives_another_tree_holding_the_only_slot() {
     });
     assert!(e.control().problem.unwrap().contains("pool guests is full"));
     assert_eq!(operations(&t), "acquire\nsleep\n");
-    assert!(db.release_slot(SlotKey(slot.id.as_str()), lease.owner("other")).unwrap());
+    assert!(
+        db.release_slot(SlotKey(slot.id.as_str().unwrap()), lease.owner("other"))
+            .unwrap()
+    );
     clock.store(31_000, SeqCst);
-    assert_eq!(result(&mut e, 32_000).files[0].remote.as_deref(), Some("cmd:one"));
+    assert_eq!(
+        result(&mut e, 32_000).files[0].remote.as_deref(),
+        Some("cmd:one")
+    );
     assert_eq!(operations(&t), "acquire\nsleep\nwake\n");
     e.shutdown().unwrap();
 }
