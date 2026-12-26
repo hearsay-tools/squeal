@@ -22,13 +22,15 @@ pub(super) struct Folder {
 
 /// What stood in the worktree when a run was launched.
 pub(crate) struct Launch {
-    pub(in crate::listing) root: PathBuf,
+    pub(crate) root: PathBuf,
     pub(in crate::listing) names: Arc<Names>,
     /// Each directory that was read to its end. Any other one proves nothing
     /// about what is in it.
     pub(super) read: Vec<Folder>,
     /// Names an overlapping run says it wrote.
     shared: BTreeSet<PathBuf>,
+    /// The worktree's `.git`, if it is a file that had settled.
+    pub(crate) git: Option<Stamp>,
 }
 
 /// Bounds of one launch: entries of one directory, entries in all, and depth.
@@ -211,6 +213,7 @@ impl Listing {
             return Ok(None);
         };
         let root = Root::open(&self.repo.root)?;
+        let git = Stamp::settled_pointer(&root);
         let mut walk = Walk {
             opaque: &names.opaque,
             left: total,
@@ -224,6 +227,7 @@ impl Listing {
             names,
             read,
             shared: BTreeSet::new(),
+            git,
         }))
     }
 }

@@ -162,9 +162,11 @@ impl Selection {
 
     /// `path` is the worktree's `.git`, and the run that reports `row` asked for
     /// no more than the key says of it: that it is there, and its kind. No path
-    /// id stands for it. A row that does not say so may have read its text.
+    /// id stands for it. A row that does not say so may have read its text. That
+    /// is well if it is a file that nobody wrote while the run lasted.
     pub(super) fn names_git(&self, path: &str, row: &Value) -> bool {
-        self.git && path == ".git" && row["gitKind"].as_bool() == Some(true)
+        let kind = row["gitKind"].as_bool() == Some(true);
+        self.git && path == ".git" && (kind || self.unmoved.git.is_some())
     }
 
     /// What `now` holds beyond this selection, if the two keys can differ only
