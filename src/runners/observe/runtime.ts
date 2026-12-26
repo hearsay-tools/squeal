@@ -14,9 +14,10 @@ import { ownNodeOptions, UNOBSERVED } from "../process/recorders.js";
  * for outcomes: a test that forgets to await a failing `open` or `mkdtemp` was
  * stored as a pass, so each observed result runs once more (the human,
  * 2026-12-24: "Drop them once"). 032-886 made it 9: what decides which file of
- * a folder a computed name loads is a read, its `package.json` first.
+ * a folder a computed name loads is a read, its `package.json` first. 032-910 made
+ * it 10: a listing of the worktree itself is named.
  */
-export const RECORDER_VERSION = "9";
+export const RECORDER_VERSION = "10";
 
 /** The env variable carrying the recorder's settings (`recorder.cjs`). */
 export const OBSERVE_VARIABLE = "SQUEAL_OBSERVE";
