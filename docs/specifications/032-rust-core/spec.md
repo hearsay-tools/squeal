@@ -226,6 +226,18 @@ Approved by the human, 2026-12-25 (task `c15c0ec0`, decision 528). The full text
 - **Speed.** Timing gates no beta. Before a stable Rust release, every runner (Vitest, node:test, Jest, pytest, and Vitest with pytest) is as fast as the TypeScript stable, with 10% slack (the human, 2026-12-25): the median of `bench/runners/run.sh --measure 3` is at most 1.1 times stable's, for the first full pass and for a branch switch. The coordinator reads the limit as holding for the hook times of that report too. Beta.99 meets it for a branch switch on Vitest and node:test. Its first full pass is slower on node:test and pytest, and has no valid time yet on Vitest, Jest and the mixed project, because `run --all` ended without a verdict there (rows 032-723, 032-734, 032-735).
 - **Coverage of node:test and Jest** (row 032-726) must work as in stable before a stable Rust release. It is not started now.
 
+### D18. Finish line for the stable Rust version (2026-12-26)
+
+Accepted by the human on 2026-12-26 ("This list looks good"). The stable Rust version is ready to be released, when the human asks for it, once all five hold:
+
+1. The changes that were already built on 2026-12-26 are in a beta, or dropped with a reason.
+2. Every runner takes at most 1.1 times the time of the current stable, shown in one full run of the benchmark and in the runner measurement of D17.
+3. One independent review has read everything that is not on main.
+4. macOS works: the packages install, take over from stable and roll back, and the tests pass there.
+5. The human has used it for a week without a new serious fault.
+
+Until then only serious faults of normal use are repaired: a wrong test result, a message that never comes, damage to files or machines, a rollback that fails. Every other find is a board row for after this release. Coverage of node:test and Jest (D17, row 032-726) was not on the list that the human saw; the human is asked about it separately.
+
 ## Testing
 
 - Wave 0: the contract files regenerate identically (`test/contracts/**/*.test.ts`), and a deliberate edit of one key input fails the Vitest drift test; the `Rust` job runs green on all three runners on the scaffold; a push touching only `rust/` starts no TypeScript run; with `SQUEAL_BIN` pointing at the TypeScript bundle, the parity harness passes against itself.
