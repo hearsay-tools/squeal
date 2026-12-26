@@ -1,4 +1,5 @@
 //! Content keys from an acknowledged worktree and a complete host observation.
+mod changes;
 mod identity;
 mod index;
 mod names;
@@ -113,37 +114,6 @@ impl Keying {
             .lookup(file.path.as_bytes())
             .and_then(|test| self.observed.files.get(&(file.project.clone(), test)))
             .is_some_and(|reads| reads.paths.contains(&path))
-    }
-
-    /// The test file, a module it loads or its configuration, not data that it
-    /// reads or that the settings declare. The two can be one file: then code.
-    pub(crate) fn is_code(
-        &self,
-        ledger: &Ledger,
-        file: &TestFileRef,
-        index: &Index,
-        path: PathId,
-    ) -> bool {
-        let Some(test) = ledger.paths().lookup(file.path.as_bytes()) else {
-            return false;
-        };
-        let Some(key) = index.get(ledger, file) else {
-            return false;
-        };
-        let walked = |i: &index::Imports| {
-            i.path == path || i.static_paths.contains(&path) || i.dynamic.contains(&path)
-        };
-        if test == path || key.imports.iter().flat_map(|i| i.iter()).any(walked) {
-            return true;
-        }
-        match self.observed.files.get(&(file.project.clone(), test)) {
-            Some(reads) if reads.modules.contains(&path) => true,
-            Some(reads) if reads.paths.contains(&path) => {
-                let runner = &index.projects[&file.project].environment.descriptor;
-                loads(&runner.runner_name, ledger.paths().resolve(path))
-            }
-            _ => !key.declared.contains(&path),
-        }
     }
 
     /// The pass now due looks at some directories for the first time, and no

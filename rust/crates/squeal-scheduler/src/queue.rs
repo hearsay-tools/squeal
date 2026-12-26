@@ -217,8 +217,9 @@ impl Scheduler {
             return;
         }
         let mut entry = Entry::new(work, seq, origin, Phase::Queued);
-        // Whoever names it backlog has no edit that moved the key (032-760).
-        entry.by_edit = origin != Origin::Backlog;
+        // Whoever names it backlog has no edit that moved the key (032-760),
+        // unless its settings were edited (032-761).
+        entry.by_edit = origin != Origin::Backlog || entry.work.edited;
         let news = entry.by_edit;
         let mut was_catch_up = false;
         if let Some(old) = old {

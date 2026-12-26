@@ -186,7 +186,7 @@ fn edited(t: &Scratch, when: When, edit: impl Fn()) -> (Bed, u64) {
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn the_first_list_cuts_an_edit_as_every_other_one() {
-    for vitest in [false, true] {
+    for vitest in [true, false] {
         for when in [When::Up, When::Listing, When::Down] {
             let label = format!("vitest {vitest}, {when:?}");
             let t = repo(&format!("cut-{vitest}-{when:?}").to_lowercase(), vitest);
@@ -194,10 +194,13 @@ fn the_first_list_cuts_an_edit_as_every_other_one() {
             let (edits, sizes) = b.kinds();
             // The namesake, then the shortest others, whoever loads it first.
             let own = ["core.test.mjs", "own.test.mjs", "t00.test.mjs"];
-            assert_eq!(edits, own.into(), "{label}: {:?}", b.tiers);
+            // Vitest's second run has a free place, and the next one gets it.
+            let filled = vitest.then_some("t01.test.mjs");
+            let first = own.into_iter().chain(filled).collect();
+            assert_eq!(edits, first, "{label}: {:?}", b.tiers);
             assert!(b.tiers[0].1.iter().any(|f| f == own[0]), "{:?}", b.tiers);
             // All the others run too, together where the runner can.
-            let together = if vitest { TESTS - 1 } else { 1 };
+            let together = if vitest { TESTS - 2 } else { 1 };
             assert_eq!(sizes["Backlog"], together, "{label}: {:?}", b.tiers);
             assert_eq!(b.ran().len(), TESTS + 2, "{label}");
             // Nobody edits now what changed before the start.
