@@ -293,6 +293,39 @@ fn a_hook_that_fails_does_not_use_up_the_third_wake() {
     third(When::Never);
 }
 
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_request_during_a_wake_starts_the_count_after_it() {
+    let t = Scratch::new("owed-during");
+    configured(&t, "node");
+    let mut o = Owed::start(t);
+    until(|| {
+        assert!(pump(&mut o.e, 0).is_none());
+        o.e.control().ready
+    });
+    o.sleeps(MINUTE);
+    o.gate("no-ssh", true);
+    o.gate("slow-wake", true);
+    edit(&o.t, "node", 2);
+    o.e.reconcile();
+    o.drive(|o| o.woken() == 1);
+    edit(&o.t, "node", 3);
+    o.e.reconcile();
+    assert!(pump(&mut o.e, o.now).is_none());
+    o.gate("slow-wake", false);
+    o.drive(|o| o.tries() > 0 && o.e.listing_failures() > 0);
+    o.sleeps(MINUTE);
+    for pause in [MINUTE / 2, MINUTE / 2, MINUTE] {
+        o.clock.fetch_add(pause, SeqCst);
+        o.wakes();
+        o.sleeps(MINUTE);
+    }
+    o.clock.fetch_add(30 * MINUTE, SeqCst);
+    o.asleep_for_a_while();
+    assert_eq!(o.woken(), 4);
+    o.ends();
+}
+
 /// A command wakes the machine after the last wake for an edit.
 fn command(alive: bool) {
     let mut o = Owed::new("node", "no-ssh");
