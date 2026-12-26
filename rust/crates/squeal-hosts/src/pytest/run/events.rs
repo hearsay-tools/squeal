@@ -14,14 +14,20 @@ pub fn parse_events(text: &str) -> impl Iterator<Item = Value> + '_ {
 
 /// pytest-rerunfailures may finish logging the discarded attempt after
 /// `rerun`. Never borrow its teardown to complete the next attempt.
-fn complete_attempt<'a>(attempt: &'a [&'a Value], mirrored: bool) -> Option<&'a [&'a Value]> {
+fn complete_attempt<'a>(
+    attempt: &'a [&'a Value],
+    phases: &'a [&'a Value],
+    mirrored: bool,
+) -> Option<&'a [&'a Value]> {
     let (teardown, body) = attempt.split_last()?;
     if teardown["when"] != "teardown" {
         return None;
     }
-    // Older single-reporter streams can omit setup, never the call.
+    // Older single-reporter streams can omit setup, never the call. This
+    // exception applies only to the whole legacy stream, not a retry suffix.
     if !mirrored
-        && let [call, _] = attempt
+        && phases.len() == 2
+        && let [call, _] = phases
         && call["when"] == "call"
     {
         return (call["outcome"] != "retried").then_some(attempt);
@@ -42,7 +48,22 @@ fn complete_attempt<'a>(attempt: &'a [&'a Value], mirrored: bool) -> Option<&'a 
     (body_call
         && last["outcome"] != "retried"
         && before.iter().all(|p| p["outcome"] != "retried")
-        && before.iter().chain(after).all(|p| p["when"] == "call")).then_some(attempt)
+        && before.iter().chain(after).all(|p| p["when"] == "call"))
+        .then_some(attempt)
+}
+
+fn discarded_attempt(attempt: &[&Value]) -> bool {
+    let Some((teardown, body)) = attempt.split_last() else {
+        return false;
+    };
+    teardown["when"] == "teardown"
+        && teardown["outcome"] == "passed"
+        && body.iter().enumerate().all(|(i, p)| {
+            p["when"] == if i == 0 { "setup" } else { "call" }
+                && p["outcome"].as_str().is_some_and(|o| {
+                    matches!(o, "passed" | "skipped" | "failed" | "rerun")
+                })
+        })
 }
 
 pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<&'a [&'a Value]> {
@@ -50,7 +71,7 @@ pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<
         Some("passed" | "skipped" | "failed" | "rerun") => true,
         Some("retried") => p["when"] == "call",
         _ => false,
-    }) {
+    }) || phases.last().is_none_or(|p| p["when"] != "teardown") {
         return None;
     }
     let start = if let Some(last) = phases.iter().rposition(|p| p["outcome"] == "rerun") {
@@ -62,15 +83,19 @@ pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<
         start
     } else {
         // flaky suppresses discarded calls but still closes each attempt with
-        // teardown. Select the suffix after the previous completed attempt.
-        let last = phases.iter().rposition(|p| p["when"] == "teardown")?;
-        phases[..last]
-            .iter()
-            .rposition(|p| p["when"] == "teardown")
-            .map_or(0, |previous| previous + 1)
+        // teardown. Validate every complete prefix before the final attempt.
+        let mut start = 0;
+        for (index, phase) in phases.iter().enumerate() {
+            if phase["when"] == "teardown" && index + 1 < phases.len() {
+                if !discarded_attempt(&phases[start..=index]) {
+                    return None;
+                }
+                start = index + 1;
+            }
+        }
+        start
     };
-    let attempt = phases.get(start..)?;
-    let attempt = complete_attempt(attempt, mirrored)?;
+    let attempt = complete_attempt(phases.get(start..)?, phases, mirrored)?;
     // An earlier failure cannot be hidden by a later passing attempt. A final
     // failure remains the test's result and carries only its final-attempt data.
     if attempt.iter().all(|p| p["outcome"] != "failed")
