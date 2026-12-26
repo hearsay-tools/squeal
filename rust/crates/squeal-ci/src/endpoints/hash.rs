@@ -1,5 +1,5 @@
 use crate::{
-    git_names::{byte_names, decoded_name, git, git_bytes, text_name},
+    git_names::{byte_names, decoded_name, git, git_bytes, ignored_tops, text_name},
     withheld::strings,
 };
 use squeal_json::{Value, number, object};
@@ -125,6 +125,14 @@ fn read_file(
     let same = signature(&file.metadata()?) == before;
     Ok((Some(blob_hash(&data, format)), same.then_some(before)))
 }
+/// 032-910. The names in the checkout itself that a key holds: without those
+/// that git ignores, and without `.git`, as the commit has them.
+pub fn kept_tops(root: &Path, mut names: Vec<String>) -> Result<Vec<String>, String> {
+    names.retain(|n| n != ".git");
+    let ignored = ignored_tops(root, &names)?;
+    names.retain(|n| !ignored.contains(n));
+    Ok(names)
+}
 pub fn here(
     root: &Path,
     p: &str,
@@ -144,6 +152,10 @@ pub fn here(
             d.map(|e| Ok(e?.file_name().to_string_lossy().into_owned()))
                 .collect::<Result<Vec<_>, std::io::Error>>()
         });
+        let names = match names {
+            Ok(names) if p == "./" => Ok(kept_tops(root, names)?),
+            names => names,
+        };
         return Ok((
             Some(
                 names

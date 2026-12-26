@@ -253,7 +253,20 @@ fn raw_paths_keep_endpoints() {
             let [expected, actual] = exports(&root, dir, "Exported 2 test files, 6 results");
             assert_eq!(to_string(&actual), to_string(&expected));
         }
-        for field in ["stable", "unstable", "touched", "evidence"] {
+        // Only TypeScript counts `.git` among the names in the checkout itself,
+        // so only Rust finds them as in the commit; which has one name for two.
+        let tops = |part: &Value| {
+            let fields = part["stable"].as_object().unwrap().iter();
+            let mut kept = squeal_json::Object::new();
+            for (path, hash) in fields.filter(|(path, _)| path != &"./") {
+                kept.insert(path.clone(), hash.clone());
+            }
+            (kept, part["stable"].get("./").is_some())
+        };
+        let ((ts_kept, ts_tops), (rs_kept, rs_tops)) = (tops(&ts), tops(&rs));
+        assert_eq!(rs_kept, ts_kept);
+        assert_eq!((ts_tops, rs_tops), (true, literal));
+        for field in ["unstable", "touched", "evidence"] {
             assert!(ts.get(field).is_some());
             assert_eq!(rs[field], ts[field], "{field}");
         }
