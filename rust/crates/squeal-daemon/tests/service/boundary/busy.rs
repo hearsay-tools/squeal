@@ -13,6 +13,8 @@ exec /usr/bin/git "$@"
 mod again;
 #[path = "busy/commit.rs"]
 mod commit;
+#[path = "busy/overtaken.rs"]
+mod overtaken;
 #[path = "busy/own_proof.rs"]
 mod own_proof;
 #[path = "busy/refused.rs"]

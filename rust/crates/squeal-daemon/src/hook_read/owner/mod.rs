@@ -264,11 +264,6 @@ impl Owner<'_> {
         }
     }
 
-    #[cfg(feature = "daemon-allocator")]
-    pub(crate) fn uncompared(&self) -> bool {
-        self.once.is_some()
-    }
-
     /// Whether the one comparison after this read found a change, or did not
     /// end in time.
     #[cfg(feature = "daemon-allocator")]

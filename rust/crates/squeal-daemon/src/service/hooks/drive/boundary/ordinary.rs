@@ -422,11 +422,8 @@ pub(super) fn read(
             short::waited(ctx)?;
         }
         if answers {
-            path.uncompared = live.uncompared();
             mode = hook_read::Mode::Fresh(owner.insert(live));
-        } else if path.reads > 1 && !path.uncompared
-            || matches!(compare, Compare::Once | Compare::Soon)
-        {
+        } else if matches!(compare, Compare::Once | Compare::Soon) {
             return Err(Refusal::Unavailable.into());
         } else {
             mode = hook_read::Mode::Unanswered(ctx.env);

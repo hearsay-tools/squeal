@@ -21,8 +21,6 @@ pub(super) struct Path {
     /// Why the store alone could not end the hook.
     pub doubt: Option<crate::context::Doubt>,
     pub told: bool,
-    /// The last read compared nothing before it.
-    pub uncompared: bool,
     /// The one comparison of the last read did not prove it. The next one reads
     /// what is recorded.
     pub recorded: bool,
@@ -42,7 +40,6 @@ impl Path {
             held: None,
             doubt: None,
             told: false,
-            uncompared: false,
             recorded: false,
         }
     }
