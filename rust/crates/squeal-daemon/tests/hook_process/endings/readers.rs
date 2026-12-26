@@ -15,9 +15,14 @@ fn call(pair: &Pair<'_>, h: Harness, agent: &str, tool: &str, change: impl FnOnc
     let input = object! {"command"=>"true", "file_path"=>"helper.mjs"};
     let mut before = event(pair, agent, "PreToolUse");
     before.insert("tool_name", tool);
-    before.insert("tool_input", input.clone());
-    let mut out = stdout(pair.native(0, h, "pre-tool-use", before.into(), Capture));
+    before.insert("tool_input", input);
+    let out = stdout(pair.native(0, h, "pre-tool-use", before.into(), Capture));
     change();
+    out + &after(pair, h, agent, tool)
+}
+
+fn after(pair: &Pair<'_>, h: Harness, agent: &str, tool: &str) -> String {
+    let input = object! {"command"=>"true", "file_path"=>"helper.mjs"};
     let (entry, name) = match h {
         Codex => ("post-tool-use", "PostToolUse"),
         _ => ("post-tool-batch", "PostToolBatch"),
@@ -29,8 +34,24 @@ fn call(pair: &Pair<'_>, h: Harness, agent: &str, tool: &str, change: impl FnOnc
         "tool_calls",
         array![object! {"tool_name"=>tool,"tool_input"=>input,"tool_response"=>object!{},"tool_use_id"=>"1"}],
     );
-    out += &stdout(pair.native(0, h, entry, after.into(), Capture));
-    out
+    stdout(pair.native(0, h, entry, after.into(), Capture))
+}
+
+/// The first calls of a subagent, four at once: each hook takes up its turn.
+fn at_once(pair: &Pair<'_>, h: Harness, agent: &str) {
+    let calls = ["Bash", "Read", "Bash", "Read"].map(|tool| {
+        let mut before = event(pair, agent, "PreToolUse");
+        before.insert("tool_name", tool);
+        before.insert("tool_input", object! {"command"=>"true"});
+        pair.native(0, h, "pre-tool-use", before.into(), Capture)
+    });
+    for call in calls {
+        assert_eq!(stdout(call), "");
+    }
+    // The hook after one of them speaks for all in Claude Code.
+    for _ in 0..if h == Codex { 4 } else { 1 } {
+        assert_eq!(after(pair, h, agent, "Bash"), "");
+    }
 }
 
 fn stops(pair: &Pair<'_>, h: Harness, agent: &str) -> String {
@@ -54,7 +75,7 @@ fn readers(h: Harness, edit: &str) {
         fs::write(config, orig.replacen('{', policy, 1)).unwrap();
         let d = empty_start(pair);
         register(pair, h);
-        for agent in ["reads", "edits", "shell"] {
+        for agent in ["reads", "edits", "shell", "one", "two", "three"] {
             let entry = if h == Codex {
                 "subagent-start"
             } else {
@@ -77,6 +98,10 @@ fn readers(h: Harness, edit: &str) {
         }
         assert_eq!(stops(pair, h, "reads"), "");
         assert!(!is_there(pair, "reads"));
+        for agent in ["one", "two", "three"] {
+            at_once(pair, h, agent);
+            assert_eq!(stops(pair, h, agent), "");
+        }
         let told = call(pair, h, "edits", edit, || ());
         assert!(told.contains("FAIL"), "{told}");
         for agent in ["edits", "shell"] {
