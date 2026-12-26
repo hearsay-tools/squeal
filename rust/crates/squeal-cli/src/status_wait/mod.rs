@@ -48,7 +48,7 @@ mod walks;
 use live::Live;
 use selection::{Selection, Store};
 use squeal_daemon::socket::{Checkpoint, Refusal};
-use squeal_json::{JsString, Value, object};
+use squeal_json::{Value, object};
 use squeal_states::{
     QUEUE_UNKNOWN,
     model::{Outcome, Validity},
@@ -75,18 +75,6 @@ pub(super) fn daemon(cwd: &Path) -> Daemon {
         Ok(reply) => snapshot::daemon(Some(&reply)),
         Err(e) => snapshot::unanswered(&root, &e),
     }
-}
-
-/// The notice that no daemon serves this worktree, for other commands than
-/// `status`. The store alone does not know the clone's daemon: ask that one.
-pub(super) fn unserved(cwd: &Path, now: f64, command: &JsString) -> Option<JsString> {
-    let notice = squeal_status::notice::no_daemon_notice(cwd, now, command)?;
-    let root = squeal_store::layout::find_worktree_root(cwd)?;
-    let alive = match Live::connect(&root, false, Instant::now() + SETTLE) {
-        Ok(_) => true,
-        Err(e) => live::lives(&root, &e),
-    };
-    (!alive).then_some(notice)
 }
 
 fn list(v: &Value) -> &[Value] {
