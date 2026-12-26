@@ -567,7 +567,9 @@ Discovery asks each host for inventory, environments and closures. A local JS
 session or a routed lane keeps the walks an edit did not touch, also over a
 pause or a second question. When a run ends, the lane is asked for its files
 and environment, and only for the walks of the files that ran (032-525,
-032-550). During a pause the walks are packed: every name once, a walk as
+032-550). A live walk points to names and modules that the walks of a session
+share (`squeal-wire`, `runner/shared.rs`, 032-890): with text of its own for each
+name, 2,920 walks took 560 MB. During a pause the walks are packed: a walk as
 numbers (`scan/packed.rs`), without the ones that have a glob (032-559). The
 engine rechecks discovery with a full pass, registers extra inputs and waits
 for their

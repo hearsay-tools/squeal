@@ -315,7 +315,7 @@ impl Adapter for Local {
             self.omitted.store(left, Ordering::Release);
         }
         if m == Method::Environment {
-            squeal_wire::runner::environments(answer.clone())?;
+            squeal_wire::runner::environments(answer.clone(), &Default::default())?;
         }
         Ok(answer)
     }

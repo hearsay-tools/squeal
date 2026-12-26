@@ -57,8 +57,10 @@ impl Pick {
         listed > self.over
     }
     fn covers(&self, c: &squeal_wire::runner::Closure) -> bool {
-        let named = |p: &String| self.paths.contains(p);
-        named(&c.test_file.path) || c.paths.iter().any(named) || self.read.contains(&c.test_file)
+        let named = |p: &str| self.paths.contains(p);
+        named(&c.test_file.path)
+            || c.paths.iter().any(|p| named(p))
+            || self.read.contains(&c.test_file)
     }
     /// The listed files that the edits name. Of a name that several tests have
     /// and none near the source, `covers` finds out which ones load it. They

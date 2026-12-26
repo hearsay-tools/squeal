@@ -3,13 +3,15 @@
 mod observations;
 mod pending;
 mod run;
+mod shared;
 
 pub use observations::{
-    Affected, Closure, Environment, FileImports, Invalidation, ModuleGlobs, affected, closure,
+    Affected, Closure, Environment, Invalidation, ModuleGlobs, affected, closure,
     environment_entry, environments, files, invalidation,
 };
 pub use pending::Pending;
 pub use run::{CancelCause, CancelDelivery};
+pub use shared::{FileImports, Shared};
 
 use crate::{
     Client, ClientError, Event, HostRunner, HostStarted, HostValues, Launch, Member, Method,
@@ -24,12 +26,17 @@ use std::time::Duration;
 pub struct Session {
     client: Client,
     values: HostValues,
+    shared: Shared,
 }
 
 impl From<Client> for Session {
     fn from(client: Client) -> Self {
         let values = client.started().values.clone();
-        Self { client, values }
+        Self {
+            client,
+            values,
+            shared: Shared::default(),
+        }
     }
 }
 
@@ -105,7 +112,10 @@ impl Session {
         timeout: Duration,
     ) -> Result<Pending<Vec<Environment>>, ClientError> {
         let call = self.client.request(Method::Environment, vec![], timeout)?;
-        Ok(Pending::new(call, observations::environments))
+        let shared = self.shared.clone();
+        Ok(Pending::new(call, move |v| {
+            observations::environments(v, &shared)
+        }))
     }
 
     pub fn closure(
@@ -116,8 +126,10 @@ impl Session {
         let call = self
             .client
             .request(Method::Closure, vec![file.json()], timeout)?;
-        let file = file.clone();
-        Ok(Pending::new(call, move |v| observations::closure(v, file)))
+        let (file, shared) = (file.clone(), self.shared.clone());
+        Ok(Pending::new(call, move |v| {
+            observations::closure(v, file, &shared)
+        }))
     }
 
     pub fn enumerate(

@@ -135,7 +135,7 @@ impl Adapter for Native {
                     .iter()
                     .find(|c| c.test_file.json() == args[0])
                     .ok_or("unknown local pytest file")?;
-                object! {"testFile"=>c.test_file.json(),"paths"=>&c.paths}
+                object! {"testFile"=>c.test_file.json(),"paths"=>c.paths.iter().map(|p| &**p).collect::<Vec<_>>()}
             }
             _ => return Err("unsupported native pytest call".into()),
         })

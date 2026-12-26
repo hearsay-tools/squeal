@@ -156,8 +156,7 @@ impl<T> Each<T> {
 /// Whether a walk names this path, so that a run's read of it adds nothing to
 /// the key: `Plan` joins both into one set of names.
 pub(crate) fn walks(closure: &squeal_wire::runner::Closure, path: &str) -> bool {
-    normal(path).is_ok_and(|p| p == path)
-        && (closure.test_file.path == path || closure.paths.iter().any(|p| p == path))
+    normal(path).is_ok_and(|p| p == path) && (closure.test_file.path == path || closure.names(path))
 }
 
 pub(super) fn normal(name: &str) -> io::Result<String> {

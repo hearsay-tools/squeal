@@ -38,12 +38,12 @@ impl Proof<'_> {
             Ok(c) => c,
             Err(e) => return e.evidence(),
         };
-        if let Some(path) = checkout.absent.iter().find(|p| c.paths.contains(p)) {
+        if let Some(path) = checkout.absent.iter().find(|p| c.names(p)) {
             return Evidence::unknown(format!("imports {path}, absent at {}", &checkout.code[..9]));
         }
         if let Err(e) = checkout
             .verify()
-            .and_then(|_| self.check_loads(checkout, &c.paths))
+            .and_then(|_| self.check_loads(checkout, &c.own_paths()))
         {
             return e.evidence();
         }

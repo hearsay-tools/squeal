@@ -100,12 +100,12 @@ fn a_key_step_notices_bytes_that_no_look_has_seen() {
     for name in ["edit", "put-back", "renamed"] {
         t.add(name, &[]);
         t.write(name, "old");
-        t.closures.last_mut().unwrap().imports = Some(vec![FileImports {
+        t.closures.last_mut().unwrap().imports = Some(vec![std::sync::Arc::new(FileImports {
             path: name.into(),
             sha1: sha1_hex(&[b"old"]),
             static_paths: vec![],
             dynamic: vec![],
-        }]);
+        })]);
     }
     t.pass();
     t.index();
@@ -130,7 +130,8 @@ fn a_key_step_notices_bytes_that_no_look_has_seen() {
         assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock, "{error}");
         t.pass();
         let row = t.closures.iter_mut().find(|c| c.test_file.path == name);
-        row.unwrap().imports.as_mut().unwrap()[0].sha1 = sha1_hex(&[b"new"]);
+        let module = &mut row.unwrap().imports.as_mut().unwrap()[0];
+        std::sync::Arc::get_mut(module).unwrap().sha1 = sha1_hex(&[b"new"]);
         let new = t.index();
         assert_ne!(t.key(&new, name), t.key(&old, name));
     }

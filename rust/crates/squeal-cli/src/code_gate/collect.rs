@@ -136,7 +136,7 @@ impl Collection {
             let mut work = vec![];
             for (file, left, group) in selected {
                 let c = r.closure(&file).ok();
-                let loads = c.as_ref().map(|c| c.paths.clone());
+                let loads = c.as_ref().map(|c| c.own_paths());
                 let part = if left {
                     None
                 } else {

@@ -112,7 +112,7 @@ fn key(r: &Runner, source: &Path, c: &Closure) -> Option<String> {
         return None;
     }
     let (_, hash, deps) = environment(r, c, true)?;
-    let mut inputs = c.paths.clone();
+    let mut inputs = c.own_paths();
     inputs.push(file.path.clone());
     inputs.extend(observed(source, file)?);
     let rules = declared(&r.policy["inputs"], &file.path);

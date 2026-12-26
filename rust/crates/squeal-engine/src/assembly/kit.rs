@@ -192,7 +192,7 @@ impl KitTrace {
             closures.insert(
                 f.clone(),
                 KitClosure {
-                    held: c.paths.clone(),
+                    held: c.own_paths(),
                     keyed: key.closure_paths(ledger)?,
                     imports: c
                         .packages

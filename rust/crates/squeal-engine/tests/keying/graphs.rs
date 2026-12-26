@@ -4,14 +4,14 @@ use super::*;
 use squeal_engine::keying::Packed;
 use squeal_wire::runner::ModuleGlobs;
 
-fn imports(t: &Fixture, path: &str, on: &[&str]) -> Vec<FileImports> {
+fn imports(t: &Fixture, path: &str, on: &[&str]) -> Vec<std::sync::Arc<FileImports>> {
     let bytes = std::fs::read(t.env.root().join(path)).unwrap();
-    vec![FileImports {
+    vec![std::sync::Arc::new(FileImports {
         path: path.into(),
         sha1: squeal_keys::digest::sha1_hex(&[&bytes]),
-        static_paths: on.iter().map(|p| p.to_string()).collect(),
+        static_paths: on.iter().map(|&p| p.into()).collect(),
         dynamic: vec![],
-    }]
+    })]
 }
 
 /// The hash of the pack: what `make` says, unless the graph has one already.

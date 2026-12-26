@@ -4,7 +4,7 @@ use host::facts::Routable;
 use squeal_remote::{daemon_lane::Runner, lane::PlanError};
 use squeal_wire::{
     ClientError, Method,
-    runner::{self, Affected, Closure, Environment},
+    runner::{self, Affected, Closure, Environment, Shared},
 };
 use std::{
     sync::{atomic::AtomicUsize, mpsc},
@@ -218,11 +218,12 @@ impl Discovery {
             };
             let mut projects = vec![];
             let mut peer = None;
+            let shared = Shared::default();
             for e in environments
                 .as_array()
                 .ok_or_else(|| io::Error::other("missing environments"))?
             {
-                let env = runner::environment_entry(e).map_err(io::Error::other)?;
+                let env = runner::environment_entry(e, &shared).map_err(io::Error::other)?;
                 let producer = if let Some(py) = &python {
                     let config = &env.runner.resolved_config;
                     let value = squeal_json::parse(config).map_err(io::Error::other)?;
@@ -284,7 +285,7 @@ impl Discovery {
                     let v = r
                         .plan(Method::Closure, vec![f.json()])
                         .map_err(io::Error::other)?;
-                    let walk = runner::closure(v, f.clone()).map_err(io::Error::other)?;
+                    let walk = runner::closure(v, f.clone(), &shared).map_err(io::Error::other)?;
                     // A lane that answers one by one still has its others to
                     // answer when the last call was sent.
                     advance(Some(Method::Closure))?;
@@ -458,7 +459,7 @@ mod tests {
         let walk = |path: &str| {
             let file = TestFileRef::new("app", path);
             let reply = squeal_json::object! {"testFile" => file.json(), "paths" => squeal_json::array![path], "imports" => squeal_json::array![]};
-            runner::closure(reply, file).unwrap()
+            runner::closure(reply, file, &Shared::default()).unwrap()
         };
         let progress = Arc::new(Mutex::new(Progress {
             method: Method::Closure,

@@ -13,6 +13,7 @@ use crate::{
 };
 use squeal_keys::{environment::RunnerEnvironment, js::sort_utf16};
 use squeal_wire::runner::{Closure, Environment, FileImports};
+use std::sync::Arc;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     io,
@@ -88,12 +89,12 @@ fn locks(mut root: &str) -> io::Result<Vec<String>> {
 /// Edge targets are graph metadata, not extra segments.
 fn intern_imports(
     ledger: &mut Ledger,
-    imports: &Option<Vec<FileImports>>,
+    imports: &Option<Vec<Arc<FileImports>>>,
 ) -> io::Result<Option<Vec<Imports>>> {
     let Some(imports) = imports else {
         return Ok(None);
     };
-    let mut ids = |names: &[String]| {
+    let mut ids = |names: &[Arc<str>]| {
         names
             .iter()
             .map(|p| ledger.intern(p.as_bytes()))
