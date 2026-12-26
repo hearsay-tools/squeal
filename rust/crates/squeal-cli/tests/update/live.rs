@@ -1,4 +1,5 @@
 mod cached;
+mod waiting;
 
 use super::*;
 use squeal_daemon::{
