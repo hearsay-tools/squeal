@@ -14,6 +14,8 @@
 // or Worker started with an env of its own gets the hook (`children.cjs`).
 "use strict";
 const fs = require("node:fs");
+const { statSync } = fs;
+const { fileURLToPath } = require("node:url");
 const path = require("node:path");
 const module_ = require("node:module");
 const workerThreads = require("node:worker_threads");
@@ -186,6 +188,24 @@ function manifest(evidence, location) {
   } catch {}
 }
 
+/** Node probes these without calling fs. Witness absence at resolution, not by
+ * guessing from the checkout at export. Writes still cancel the read (032-909). */
+function folder(evidence, specifier, parent, url) {
+  let asked;
+  if (path.isAbsolute(specifier)) asked = path.resolve(specifier);
+  else {
+    if (!/^\.{1,2}(?:\/|$)/.test(specifier) || !parent?.startsWith("file:")) return;
+    asked = path.resolve(path.dirname(fileURLToPath(parent)), specifier);
+  }
+  const loaded = fileURLToPath(url);
+  if (loaded.startsWith(asked) && /^(\.(js|json|node))?$/.test(loaded.slice(asked.length))) return;
+  if (!statSync(asked, { throwIfNoEntry: false })?.isDirectory()) return;
+  evidence.read(path.join(asked, "package.json"));
+  if (!/(^|\/)\.{0,2}$/.test(specifier)) {
+    for (const ext of [".js", ".json", ".node"]) evidence.read(asked + ext);
+  }
+}
+
 /**
  * Each module Node resolves is read, with the manifests scoping it and its
  * importer; a failed resolve reads the path it names, absent.
@@ -211,6 +231,7 @@ function wrapModules(evidence) {
           const url = withoutQuery(new URL(resolved.url));
           evidence.read(url);
           manifest(evidence, url);
+          folder(evidence, specifier, context?.parentURL, url);
         }
         const parent = context?.parentURL;
         if (typeof parent === "string" && parent.startsWith("file:")) {
