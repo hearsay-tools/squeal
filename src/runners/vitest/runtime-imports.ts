@@ -195,11 +195,11 @@ function deciding(
  * a link that takes the name over is itself what decides.
  */
 function inPlace(path: AbsolutePath): AbsolutePath {
-  if (!existsSync(path)) return path;
   try {
-    return join(realpathSync(dirname(path)), basename(path));
+    const folder = realpathSync(dirname(path));
+    return existsSync(path) ? join(folder, basename(path)) : path;
   } catch {
-    return path; // Its folder has just gone.
+    return path; // Its folder is missing, or has just gone.
   }
 }
 
