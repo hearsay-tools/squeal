@@ -120,7 +120,7 @@
       "mode": 493
     },
     "dist/cli/squeal.mjs": {
-      "sha256": "22e5b4040f2cbc7bd856063eb1fdba85c77873ebf23dc5120dcb56669beb5370",
+      "sha256": "5dbc0be0dc73f52062382c61a9828535093adf98df2bceaa417322f597149e5d",
       "mode": 493
     },
     "dist/cli/store-relay.mjs": {
@@ -192,7 +192,7 @@
       "mode": 420
     },
     "dist/pytest/squeal_pytest.py": {
-      "sha256": "d98ca21b9f0f89279ea805087bff2cc28fd0e5e878e82bda935cb0dad9c8b141",
+      "sha256": "dd3e9ba04d3d5e61d28edb2883d156444bcf7b00fc27f1ed77dc69267b7b30ef",
       "mode": 420
     },
     "dist/pytest/tree-sitter-python.wasm": {
