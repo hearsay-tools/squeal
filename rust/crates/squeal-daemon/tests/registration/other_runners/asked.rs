@@ -55,8 +55,11 @@ fn questions_that_keep_coming_do_not_restart_the_listing_beside_pytest() {
     let (pool, _) = single_slot(&repo);
     let h = pool.start(settings(&repo.root)).unwrap();
     let by = Instant::now() + Duration::from_secs(15);
-    // The file of `Repo::live` and that of pytest are the other two.
-    while !h.last().is_ok_and(|o| o.ready && o.files == FILES + 2) {
+    // The next question can start another listing before we sample `ready`.
+    // The first publication stays recorded. Count Repo::live's file and pytest too.
+    while h.telemetry().0["firstPublicationMs"].as_i64().is_none()
+        || !h.last().is_ok_and(|o| o.files == FILES + 2)
+    {
         assert!(Instant::now() < by, "never listed");
         let _ = h.refresh(false, Instant::now() + Duration::from_millis(15));
     }
