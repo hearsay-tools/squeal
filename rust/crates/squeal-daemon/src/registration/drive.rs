@@ -40,6 +40,7 @@ struct Driver {
     /// answers them all.
     askers: VecDeque<Call>,
     settled: Option<Settled>,
+    turns: turns::Turns,
     burst: u8,
     burst_at: u64,
     /// The last step's own next moment: the pool's retry, or the catch-up that
@@ -140,7 +141,11 @@ impl Owner {
             driver.retries.tick(self, j.engine_mut());
             driver.checkpoint.tick(self, j.engine_mut())?;
             driver.claims.tick(&self.pool, j.engine_mut())?;
+            driver.turns.expire(j.engine_mut(), self.pool.now());
             let mut wake = driver.step(j.engine_mut(), &self.pool, admission)?;
+            if driver.turns.answer(self, j.engine_mut()) {
+                wake = self.pool.now();
+            }
             driver.failed.tick(self, j.engine())?;
             if let Some(host) = &mut driver.host {
                 host.tick(self, self.pool.now(), epoch()?);
@@ -466,7 +471,7 @@ impl Driver {
                     Response::Queued(queued)
                 }),
             Command::Nudge => {
-                e.nudge_pending();
+                self.turns.forget(e);
                 analysis.nudge();
                 Ok(Response::Queued(0))
             }

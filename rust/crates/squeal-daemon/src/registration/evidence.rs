@@ -223,6 +223,14 @@ impl Handle {
         let deadline = deadline.min(Instant::now() + Duration::from_millis(100));
         self.send(Command::Nudge, deadline, false).map(drop)
     }
+    /// The same after a session went, without an answer to wait for.
+    pub(crate) fn look_again(&self) {
+        let _ = self.ask(
+            Command::Nudge,
+            Instant::now() + Duration::from_secs(2),
+            false,
+        );
+    }
 
     /// Force a full reconciliation, including a final check for shared growth.
     pub fn evidence(&self, deadline: Instant) -> io::Result<Evidence> {

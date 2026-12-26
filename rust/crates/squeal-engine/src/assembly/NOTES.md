@@ -49,8 +49,11 @@ There is no store connection, socket, shared capacity manager or runtime here.
   inventory, including lookup-only baseline misses. `hold_until(Some(t))`
   pauses admission and ordinary preemption, not deadlines or observation;
   `None` releases. Pass `set_load_per_cpu` the latest measurement (default
-  no pressure). Supply pause/idle and unused facts via `set_idle` and
-  `set_unused` at the engine's last step time. A policy reload resets planner
+  no pressure). Supply idle and unused facts via `set_idle` and
+  `set_unused` at the engine's last step time: only the exit counts from
+  them. Whether an agent is in a turn is another fact (032-903): when
+  `asks_paused()`, answer with `set_paused(Some(_))` and step again. A start
+  spends the answer, `set_paused(None)` takes it back. A policy reload resets planner
   clocks but keeps those facts, admission hold and queued misses. `idle_due`
   signals the effective worktree exit bound, not a clone shutdown command.
 * `status()` is a snapshot, **not** a synchronous disk read. `ready` means

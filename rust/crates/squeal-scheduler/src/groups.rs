@@ -55,7 +55,11 @@ impl GroupState {
         }
     }
 
-    fn moment(&self, now: u64, idle: bool, revision: Option<u64>, wake: &mut Wake) -> bool {
+    fn pauses(&self) -> bool {
+        matches!(self.policy.moment, Moment::Pause | Moment::Stop)
+    }
+
+    fn moment(&self, now: u64, idle: Option<bool>, revision: Option<u64>, wake: &mut Wake) -> bool {
         match self.policy.moment {
             Moment::Edit { quiet_ms } => {
                 if let Some(at) = revision
@@ -67,6 +71,7 @@ impl GroupState {
                 true
             }
             Moment::Pause | Moment::Stop => {
+                let idle = idle == Some(true);
                 if !idle {
                     wake.at(now.saturating_add(RECHECK));
                 }
@@ -99,8 +104,15 @@ impl Scheduler {
             .overloaded = overloaded;
     }
 
-    pub fn set_idle(&mut self, idle: bool) {
-        self.idle = idle;
+    /// Is no agent in a turn? None: the caller does not know now.
+    pub fn set_idle(&mut self, idle: impl Into<Option<bool>>) {
+        self.idle = idle.into();
+        self.asks_idle.set(false);
+    }
+
+    /// A group at `pause` or `stop` has files to start and `idle` is not known.
+    pub fn asks_idle(&self) -> bool {
+        self.asks_idle.get()
     }
 
     /// Every revision, even if no key changed, moves continuous quiet.
@@ -263,6 +275,9 @@ impl Scheduler {
                 }
                 queue = next;
             } else {
+                if self.idle.is_none() && group.pauses() {
+                    self.asks_idle.set(true);
+                }
                 if !group.moment(now, self.idle, self.revision_at, wake) {
                     queue.retain(|e| e.commit_asked);
                 }

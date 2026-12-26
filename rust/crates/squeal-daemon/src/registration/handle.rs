@@ -416,7 +416,7 @@ impl Handle {
         Ok(snapshot)
     }
     /// The owner does what is asked also when nobody waits for the reply.
-    fn ask(
+    pub(super) fn ask(
         &self,
         command: Command,
         deadline: Instant,

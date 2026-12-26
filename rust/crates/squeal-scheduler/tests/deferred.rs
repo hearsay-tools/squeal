@@ -185,6 +185,33 @@ fn an_unasked_manual_group_does_not_hold_a_follower_or_lend_it_capacity() {
     assert_eq!(s.queued().count(), 3);
 }
 
+/// 032-903: only a group that has files to start wants to know of a pause.
+#[test]
+fn a_group_at_pause_or_stop_asks_whether_an_agent_works() {
+    for moment in [Moment::Pause, Moment::Stop] {
+        let mut s = scheduler(moment);
+        step(&mut s, 0);
+        assert!(!s.asks_idle());
+        s.enqueue(0, slow(0), Origin::Edit);
+        assert_eq!(step(&mut s, 0), Step::Idle(Some(15_000)));
+        assert!(s.asks_idle());
+        s.set_idle(false);
+        assert_eq!(step(&mut s, 1), Step::Idle(Some(15_001)));
+        assert!(!s.asks_idle());
+        s.set_idle(None);
+        step(&mut s, 2);
+        assert!(s.asks_idle());
+        s.set_idle(true);
+        assert_eq!(start(&mut s, 3).kind, Kind::Slow);
+    }
+    for moment in [Moment::Edit { quiet_ms: 0 }, Moment::Commit, Moment::Manual] {
+        let mut s = scheduler(moment);
+        s.enqueue(0, slow(0), Origin::Edit);
+        step(&mut s, 0);
+        assert!(!s.asks_idle());
+    }
+}
+
 #[test]
 fn a_refused_group_leaves_files_pending_and_the_next_group_can_start() {
     let mut s = scheduler(Moment::Pause);

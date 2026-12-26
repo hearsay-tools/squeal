@@ -207,6 +207,18 @@ impl Fence for LiveFence<'_> {
             self.expected = None;
             self.release();
         }
+        // The last turn of the worktree may have ended with them. The owner
+        // looks again by itself when this does not reach it.
+        if let Some(pin) = pins.first() {
+            let worktree = &pin.key().identity().worktree_id;
+            for active in self.service.registry.lock().unwrap().bindings() {
+                if let Active::Engine(e) = active
+                    && e.binding.book.worktree() == worktree
+                {
+                    e.handle.look_again();
+                }
+            }
+        }
         Ok(())
     }
 }

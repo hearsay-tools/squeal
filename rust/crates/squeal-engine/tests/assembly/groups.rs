@@ -29,7 +29,7 @@ fn pending_nudge_obeys_stop_moment_and_load_but_a_group_request_releases_it() {
     pump(&mut e, 0);
     assert_eq!(e.status().files[0].phase, Some(Phase::Queued));
     e.set_load_per_cpu(3.).unwrap();
-    e.set_idle(true);
+    e.set_paused(Some(true));
     e.nudge_pending();
     assert_eq!(e.step(0, 1000).unwrap(), 20);
     assert!(e.quiet().unwrap());
@@ -46,6 +46,47 @@ fn pending_nudge_obeys_stop_moment_and_load_but_a_group_request_releases_it() {
     assert_eq!(tier.allocation, Allocation::Unleased);
     assert_eq!(result(&mut e, 1).files[0].decision, Decision::Accepted);
     assert_eq!(e.request_groups(&groups).unwrap(), 0);
+    e.shutdown().unwrap();
+}
+
+/// 032-903: closed runners open again for a pause, and stay open until the
+/// question that the opening asks once more has its answer.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_quiet_engine_asks_of_the_pause_and_does_not_close_before_the_answer() {
+    let t = Scratch::new("asks");
+    t.write(
+        "squeal.config.json",
+        r#"{
+        "nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],
+        "baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},
+        "checks":[{"name":"suite","runner":"nodeTest","at":"pause"}]
+    }"#,
+    );
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    until(|| {
+        pump(&mut e, 0);
+        e.asks_paused()
+    });
+    assert!(!e.quiet().unwrap());
+    e.set_paused(Some(false));
+    until(|| {
+        pump(&mut e, 0);
+        e.quiet().unwrap()
+    });
+    assert!(!e.asks_paused());
+    e.set_paused(None);
+    until(|| {
+        pump(&mut e, 0);
+        if e.control().ready {
+            assert!(e.control().quiet || !e.quiet().unwrap());
+        }
+        if e.asks_paused() {
+            e.set_paused(Some(true));
+        }
+        e.control().executing
+    });
+    assert_eq!(e.active_tier().unwrap().kind, Kind::Slow);
     e.shutdown().unwrap();
 }
 

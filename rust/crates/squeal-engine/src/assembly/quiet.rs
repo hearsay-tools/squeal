@@ -3,17 +3,23 @@
 use super::*;
 use crate::install::DiskInstall;
 use squeal_keys::packages::Fingerprints;
-use squeal_scheduler::{Ask, End, Grant, Step};
+use squeal_scheduler::{Ask, End, Grant, Kind, Step};
 
 /// How long a refused ask stands while other tiers run and are polled.
 const DENIED_MS: u64 = 25;
 
 impl WorktreeEngine {
+    /// Is no agent of the worktree in a turn? The moment of a group at `pause`
+    /// or `stop`. None: not known, a group that has files then asks for it.
+    pub fn set_paused(&mut self, paused: Option<bool>) {
+        self.planner_wake = None;
+        self.scheduler.set_idle(paused);
+    }
+    pub fn asks_paused(&self) -> bool {
+        self.scheduler.asks_idle()
+    }
+    /// Has this worktree nothing to do? Only its exit counts from here.
     pub fn set_idle(&mut self, idle: bool) {
-        if self.idle_since.is_some() != idle {
-            self.planner_wake = None;
-        }
-        self.scheduler.set_idle(idle);
         if idle {
             self.idle_since.get_or_insert(self.now);
         } else {
@@ -59,8 +65,9 @@ impl WorktreeEngine {
             return Ok(true);
         }
         // A still-expired idle timer must not close a freshly woken host
-        // between its inventory ack and dispatch.
-        if self.runnable() {
+        // between its inventory ack and dispatch. Nor before the answer to a
+        // group that asks whether an agent works.
+        if self.runnable() || self.asks_paused() {
             return Ok(false);
         }
         self.keying.invalidate();
@@ -185,6 +192,10 @@ impl WorktreeEngine {
         match next {
             Step::Start(tier) => {
                 let id = tier.id;
+                if tier.kind == Kind::Slow {
+                    // One pause starts one run: a prompt may have come since.
+                    self.scheduler.set_idle(None);
+                }
                 if let Err(e) = self.launch(tier, at, sample) {
                     // Paired sends that fail after slot installation settle
                     // through launch's terminal write, not this rollback.

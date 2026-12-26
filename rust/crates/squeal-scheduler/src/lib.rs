@@ -317,7 +317,8 @@ pub struct Scheduler {
     quiet: queue::Quiet,
     groups: BTreeMap<u32, groups::GroupState>,
     hold: Option<u64>,
-    idle: bool,
+    idle: Option<bool>,
+    asks_idle: std::cell::Cell<bool>,
     dormant: bool,
     revision_at: Option<u64>,
 }
@@ -336,7 +337,8 @@ impl Scheduler {
             quiet: queue::Quiet::default(),
             groups: BTreeMap::new(),
             hold: None,
-            idle: false,
+            idle: None,
+            asks_idle: Default::default(),
             dormant: false,
             revision_at: None,
         }

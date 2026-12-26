@@ -382,6 +382,17 @@ includes joined flights, not completion. Do not replay ambiguous submissions.
 `handle.nudge_pending(deadline)?` after successful end-turn (100 ms max)
 wakes the planner only. It does not record a turn or establish idleness.
 
+### A group at `pause` or `stop` (032-903)
+
+It starts when no session of the worktree is in a turn, or none is known: the
+stable's `consumersIdle`, for tests and lint (`turns.rs`). Until 032-903 the
+tests read "this engine has nothing to do", so they ran after each edit. The
+owner reads the turns in the store only when a group has files to start. An
+answer "in a turn" is good for 15 s, "no" for one start and at most 250 ms. A
+silent Stop, and each session that goes (its end, SubagentStop, the cleaner),
+make it look again at once. A turn without an end holds the group until the
+session is removed or was not heard for 12 h.
+
 ### Confirming a pinned SQL projection (032-111)
 
 `Handle::evidence(end)` acquires by full reconciliation (see 136 for a

@@ -21,7 +21,9 @@ poll for jumps of the calendar. No sleep is needed in a test.
 2. Install slow policies with `configure_group` before queueing, in increasing
    group-id order. `Group::slow` follows the fast queue. Supply the group's
    `max_defer_ms` and update `set_overloaded` from its load guard. Supply
-   `set_idle` for pause/stop. The scheduler does not infer a pause. Call
+   `set_idle` for pause/stop: is no agent in a turn? The scheduler does not
+   infer a pause. With None (not known) `asks_idle()` turns true when a group
+   has files to start; answer it and step again (032-903). Call
    `note_revision(at)` on every accepted revision, including unrelated changes.
 3. `cached(work)` seeds a trusted hit, `forget(id)` removes a deleted or
    unkeyable file. Supply final misses via `enqueue(now, work, origin)`.
