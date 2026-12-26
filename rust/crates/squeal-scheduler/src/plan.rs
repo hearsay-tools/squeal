@@ -296,7 +296,7 @@ impl Scheduler {
         }
     }
 
-    fn fast(
+    pub(super) fn fast(
         &self,
         now: u64,
         grant: &mut impl FnMut(Ask) -> Option<Grant>,
@@ -391,7 +391,7 @@ impl Scheduler {
             selected.insert(*file, self.files[file].work.clone());
             self.files.get_mut(file).unwrap().phase = Phase::Running(id);
         }
-        if !beside && next.kind != Kind::Slow {
+        if !(beside && next.kind == Kind::Edit) && next.kind != Kind::Slow {
             self.before_start = Some((id, self.turns));
             let lead = &self.files[&tier.files[0]];
             let waiting = self
@@ -420,6 +420,7 @@ impl Scheduler {
                 answered: false,
                 seq: self.seq,
                 cancelled: None,
+                hung: false,
                 ended: BTreeSet::new(),
             },
         );

@@ -26,23 +26,33 @@ impl Scheduler {
     /// A bounded edit pass beside a running batch, or beside a tier that has
     /// ended no file for far longer than its files take (TS `besideFiles`).
     /// Only a lane whose runner can cancel (Vitest) has the independent
-    /// adapter it needs. No backlog turn is spent. Idle names when a tier
+    /// adapter it needs. An edit's spends no backlog turn. Idle names when a tier
     /// that holds up queued work will count as hung.
-    pub fn start_beside(&mut self, now: u64) -> Step {
+    ///
+    /// Unlike TS, work nobody waits for goes beside a hung tier as an ordinary
+    /// background tier with a grant, so one file does not leave the lane four
+    /// files at a time until its deadline (032-777). Without a grant it is TS's.
+    pub fn start_beside(&mut self, now: u64, mut grant: impl FnMut(Ask) -> Option<Grant>) -> Step {
         let mut wake = Wake::default();
         if self.dormant || self.hold.is_some_and(|until| until > now) {
             return Step::Idle(None);
         }
         let held: Vec<_> = self.flights.keys().copied().collect();
         for id in held {
-            if let Some(next) = self.beside(now, id, &mut wake) {
+            if let Some(next) = self.beside(now, id, &mut grant, &mut wake) {
                 return Step::Start(self.begin(now, next, true));
             }
         }
         Step::Idle(wake.0)
     }
 
-    fn beside(&self, now: u64, id: RunId, wake: &mut Wake) -> Option<Candidate> {
+    fn beside(
+        &self,
+        now: u64,
+        id: RunId,
+        grant: &mut impl FnMut(Ask) -> Option<Grant>,
+        wake: &mut Wake,
+    ) -> Option<Candidate> {
         let held = &self.flights[&id];
         let lane = held.tier.lane;
         if held.beside
@@ -96,6 +106,19 @@ impl Scheduler {
         });
         files.first()?;
         files.sort_unstable_by_key(|e| e.order());
+        if hung && !files[0].first() {
+            let mut waits = false;
+            let mut ask = |ask| {
+                let offer = grant(ask);
+                waits |= offer.is_some_and(|g| g.wait);
+                offer
+            };
+            let next = self.fast(now, &mut ask, wake, Some(&held.tier));
+            // The pool's first answer can still be on its way.
+            if next.is_some() || waits {
+                return next;
+            }
+        }
         let selected = pick(&files, Kind::Edit, self.policy.tier_size);
         Some(Candidate::new(&selected, Kind::Edit, Allocation::Unleased))
     }
@@ -105,7 +128,7 @@ impl Flight {
     /// When this tier no longer holds its lane (TS `overrunAt`): no file of it
     /// has ended for ten times what each remaining one last took, and at least
     /// a minute. An unknown file gets a minute past the tier's longest one.
-    fn hung_at(&self) -> Option<u64> {
+    pub(super) fn hung_at(&self) -> Option<u64> {
         let known = |id: &FileId| self.selected[id].duration_ms;
         let longest = self.tier.files.iter().filter_map(known).max().unwrap_or(0);
         let left = self.tier.files.iter().filter(|id| !self.ended.contains(id));
@@ -124,7 +147,7 @@ mod tests {
         Work::new(FileId { project: 0, path }, path.to_string(), 1, Lane(0))
     }
     fn beside(s: &mut Scheduler, now: u64) -> Option<Tier> {
-        match s.start_beside(now) {
+        match s.start_beside(now, |_| None) {
             Step::Start(t) => Some(t),
             _ => None,
         }
@@ -248,13 +271,13 @@ mod tests {
     fn a_hung_tier_lets_any_queued_file_run_beside_it() {
         for (kind, at) in [(Origin::Edit, 75_000), (Origin::Backlog, 72_000)] {
             let (mut s, held) = hung(kind);
-            assert_eq!(s.start_beside(1), Step::Idle(Some(70_000)));
+            assert_eq!(s.start_beside(1, |_| None), Step::Idle(Some(70_000)));
             // A file that ends is progress. The unknown one gets the longest
             // known time and a minute.
             for n in 0..3 {
                 s.file_ended(5_000, held.id, work(n).id);
             }
-            assert_eq!(s.start_beside(70_000), Step::Idle(Some(at)));
+            assert_eq!(s.start_beside(70_000, |_| None), Step::Idle(Some(at)));
             let next = beside(&mut s, at).unwrap();
             assert_eq!(
                 (next.kind, &next.files[..]),
@@ -270,6 +293,65 @@ mod tests {
     }
 
     #[test]
+    fn beside_a_hung_tier_the_background_goes_on_in_full_batches() {
+        let (mut s, held) = hung(Origin::Backlog);
+        s.policy.backlog_size = 200;
+        for n in 10..40 {
+            s.enqueue(1, work(n), Origin::Backlog);
+        }
+        // A turn that is due is one tier of four, not all of them.
+        s.turns.batch_turn = true;
+        let four = |_: Ask| Some(Grant::local(4));
+        let Step::Start(turn) = s.start_beside(70_000, four) else {
+            panic!()
+        };
+        assert_eq!((turn.kind, turn.files.len()), (Kind::Turn, 4));
+        s.finish(turn.id, End::Completed, []);
+        // The pool has not answered yet: the batch waits for it.
+        let unanswered = |_: Ask| {
+            Some(Grant {
+                wait: true,
+                ..Grant::local(0)
+            })
+        };
+        assert!(matches!(
+            s.start_beside(70_000, unanswered),
+            Step::Idle(Some(_))
+        ));
+        let Step::Start(next) = s.start_beside(70_000, four) else {
+            panic!()
+        };
+        assert_eq!((next.kind, next.files.len()), (Kind::Backlog, 27));
+        assert_eq!(next.allocation, Allocation::Local(4));
+        assert!(s.is_beside(next.id));
+        // An edit cuts them both, as it cuts any background run.
+        s.enqueue(70_001, work(50), Origin::Edit);
+        let mut cut = vec![];
+        while let Step::Cancel(id, Cancel::Backlog) = s.step(70_001, four) {
+            cut.push(id);
+        }
+        assert_eq!(cut, [held.id, next.id]);
+        s.finish(next.id, End::Cancelled, []);
+        s.finish(held.id, End::Cancelled, []);
+        let Step::Start(edit) = s.step(70_002, |_| None) else {
+            panic!()
+        };
+        assert_eq!((edit.kind, edit.files[0]), (Kind::Edit, work(50).id));
+        // It takes other quick files along, but not what hung.
+        assert!(edit.files.iter().all(|f| f.path >= 13), "{edit:?}");
+    }
+
+    #[test]
+    fn beside_a_hung_tier_an_edit_needs_no_grant() {
+        let (mut s, _) = hung(Origin::Edit);
+        s.enqueue(2, work(50), Origin::Edit);
+        let Step::Start(next) = s.start_beside(70_000, |_| panic!("asked")) else {
+            panic!()
+        };
+        assert_eq!((next.kind, next.files[0]), (Kind::Edit, work(50).id));
+    }
+
+    #[test]
     fn a_hung_tier_of_a_slot_runner_a_group_or_a_cut_run_opens_nothing() {
         let mut s = Scheduler::new(Policy::new(1, 4, None));
         for n in 0..2 {
@@ -278,11 +360,11 @@ mod tests {
             s.enqueue(0, w, Origin::Edit);
         }
         assert!(matches!(s.step(0, |_| None), Step::Start(_)));
-        assert_eq!(s.start_beside(900_000), Step::Idle(None));
+        assert_eq!(s.start_beside(900_000, |_| None), Step::Idle(None));
 
         let (mut s, held) = hung(Origin::Backlog);
         s.enqueue(1, work(5), Origin::Edit);
         assert_eq!(s.step(1, |_| None), Step::Cancel(held.id, Cancel::Backlog));
-        assert_eq!(s.start_beside(900_000), Step::Idle(None));
+        assert_eq!(s.start_beside(900_000, |_| None), Step::Idle(None));
     }
 }

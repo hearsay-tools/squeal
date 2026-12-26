@@ -290,6 +290,8 @@ struct Flight {
     answered: bool,
     seq: u64,
     cancelled: Option<Cancel>,
+    /// It hung when it was cancelled.
+    hung: bool,
     ended: BTreeSet<FileId>,
     selected: BTreeMap<FileId, Work>,
 }

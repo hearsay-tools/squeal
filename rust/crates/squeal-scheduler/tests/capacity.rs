@@ -387,7 +387,7 @@ fn a_batch_ends_and_its_edit_keeps_its_own_charge() {
     };
     turn.finish(Some(&batch));
     planner.enqueue(1, work(1), Origin::Edit);
-    let Step::Start(edit) = planner.start_beside(1) else {
+    let Step::Start(edit) = planner.start_beside(1, |_| None) else {
         panic!()
     };
     seat.turn(1).finish([&batch, &edit]);
