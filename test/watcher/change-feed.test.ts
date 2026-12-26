@@ -245,6 +245,17 @@ describe("ChangeFeed", () => {
       expect(feed?.spec?.excluded).toContain(join(root, "out"));
       writeFileSync(join(root, ".gitignore"), "node_modules/\n*.log\nbuild/\n");
       await waitFor(() => feed?.spec?.excluded.includes(join(root, "out")) === false);
+      if (backend.name === "chokidar") {
+        // Row 032-1009: chokidar says nothing of a file written before its scan of the folder ends.
+        // So wait for the pass after the change, and then for the first new file it reports.
+        await waitFor(() => watchBatchWith("out/gen.js"));
+        const early: string[] = [];
+        while (!early.some(watchBatchWith)) {
+          early.push(`out/early-${early.length}.js`);
+          write(root, `out/early-${early.length - 1}.js`);
+          await delay(200);
+        }
+      }
       write(root, "out/later.js");
       await waitFor(() => watchBatchWith("out/later.js"));
     });
