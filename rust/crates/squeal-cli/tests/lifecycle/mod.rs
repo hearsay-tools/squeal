@@ -22,6 +22,7 @@ mod native_lock;
 mod other_version;
 mod overlap;
 mod ready_meanwhile;
+mod stable_alive;
 
 struct Repo {
     temp: tempfile::TempDir,
