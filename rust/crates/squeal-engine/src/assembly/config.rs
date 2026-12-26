@@ -193,7 +193,7 @@ impl Config {
     pub fn attempt(&self, reg: &Registration, id: usize) -> io::Result<host::Attempt> {
         let spec = &self.hosts[id];
         if let Spec::Js(kind, options) = spec {
-            if *kind == HostRunner::NodeTest {
+            if spec.at().own_node() {
                 self.project_node(&options["process"]["project"], &mut vec![])?;
             }
             return host::Attempt::js(

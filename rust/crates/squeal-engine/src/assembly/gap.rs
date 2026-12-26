@@ -295,10 +295,8 @@ impl WorktreeEngine {
     pub(super) fn record_bad_nodes(&mut self, bad: Vec<(String, io::Error)>) -> io::Result<()> {
         self.barred.clear();
         for (name, e) in bad {
-            let part = self.config.hosts.iter().position(|spec| {
-                matches!(spec, Spec::Js(squeal_wire::HostRunner::NodeTest, _))
-                    && spec.required_project() == Some(&name)
-            });
+            let own = |s: &Spec| s.at().own_node() && s.required_project() == Some(&name);
+            let part = self.config.hosts.iter().position(own);
             let Some(part) = part else { return Err(e) };
             self.barred.insert(part);
             let why = reason(&e.to_string());

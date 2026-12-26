@@ -92,18 +92,19 @@ fn own_node() {
         let bad = error
             .as_ref()
             .is_some_and(|e| e.contains("verify its Node"));
+        let node_test = at.runner == Some(Kind::NodeTest);
+        let own = node_test && at.place != Place::Container;
         // A container that is not there may give an error of its own.
-        assert_eq!(bad, at.own_node(), "{at:?}: {error:?}");
-        if at.place != Place::Container {
+        assert_eq!(bad, own, "{at:?}: {error:?}");
+        if let Some(kind) = at.runner {
             // Pytest's place says no as well, and would hide a wrong answer.
-            let own = at.runner.is_some_and(|kind| runner(kind).own_node);
-            assert_eq!(bad, own, "{at:?}: {error:?}");
+            assert_eq!(runner(kind).own_node, node_test, "{at:?}");
         }
 
         let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
         let recorded = e.record_bad_nodes(vec![("p".into(), io::Error::other("bad"))]);
-        assert_eq!(recorded.is_ok(), at.own_node(), "{at:?}");
-        assert_eq!(e.barred.contains(&0), at.own_node(), "{at:?}");
+        assert_eq!(recorded.is_ok(), own, "{at:?}");
+        assert_eq!(e.barred.contains(&0), own, "{at:?}");
         e.shutdown().unwrap();
     }
 }
