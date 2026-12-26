@@ -64,6 +64,8 @@ fn subtests_require_exactly_one_setup_an_outer_call_and_final_teardown() {
         "call:passed call:passed teardown:passed",
         "call:passed setup:passed teardown:passed",
         "call:passed setup:skipped teardown:passed",
+        "other:passed setup:passed call:passed teardown:passed",
+        "setup:passed call:passed call:passed",
         "setup:passed call:passed setup:passed call:passed teardown:passed",
         "setup:passed call:passed teardown:passed call:passed teardown:passed",
         "setup:passed call:passed call:passed teardown:passed call:passed",
