@@ -1,0 +1,23 @@
+2026-12-26T21:51:38.695Z [20412] store process: serving /home/user/results-pair-7GeNkw/leg/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results-pair-7GeNkw/leg/run/squeal-code-c010e389126342e2.sock
+2026-12-26T21:52:38.701Z [20412] store process: last minute: edit: 43 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 320 ms; record: 4 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 164 ms
+2026-12-26T21:54:38.702Z [20412] store process: last minute: record: 45 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1236 ms
+2026-12-26T21:56:38.703Z [20412] store process: last minute: record: 39 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 371 ms
+2026-12-26T21:58:38.755Z [20412] store process: last minute: edit: 190 written, 0 failed, queue wait p50 0 ms max 94 ms, busy 1836 ms; record: 123 written, 0 failed, queue wait p50 0 ms max 127 ms, busy 2638 ms
+2026-12-26T21:59:38.705Z [20412] store process: last minute: edit: 18 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 473 ms; record: 30 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 347 ms
+2026-12-26T22:00:38.708Z [20412] store process: last minute: edit: 45 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 479 ms; record: 113 written, 0 failed, queue wait p50 0 ms max 120 ms, busy 1113 ms
+2026-12-26T22:01:38.711Z [20412] store process: last minute: edit: 33 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 185 ms; record: 119 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1050 ms
+2026-12-26T22:02:38.712Z [20412] store process: last minute: edit: 36 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 299 ms; record: 125 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 1073 ms
+2026-12-26T22:03:38.712Z [20412] store process: last minute: edit: 39 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 277 ms; record: 141 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1230 ms
+2026-12-26T22:04:38.712Z [20412] store process: last minute: edit: 51 written, 0 failed, queue wait p50 0 ms max 7 ms, busy 429 ms; record: 132 written, 0 failed, queue wait p50 0 ms max 29 ms, busy 1011 ms
+2026-12-26T22:05:38.712Z [20412] store process: last minute: edit: 21 written, 0 failed, queue wait p50 0 ms max 8 ms, busy 171 ms; record: 143 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1667 ms
+2026-12-26T22:06:38.713Z [20412] store process: last minute: edit: 33 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 155 ms; record: 120 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1119 ms
+2026-12-26T22:07:38.713Z [20412] store process: last minute: edit: 24 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 163 ms; record: 83 written, 0 failed, queue wait p50 0 ms max 2 ms, busy 561 ms
+2026-12-26T22:08:38.713Z [20412] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 35 ms; record: 81 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 723 ms
+2026-12-26T22:09:25.618Z [20412] store process: long write: code.sqlite write lock held 304 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 5 rows written
+2026-12-26T22:09:38.713Z [20412] store process: last minute: edit: 18 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 57 ms; record: 67 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 1067 ms
+2026-12-26T22:10:38.713Z [20412] store process: last minute: edit: 9 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 66 ms; record: 53 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 410 ms
+2026-12-26T22:11:38.713Z [20412] store process: last minute: record: 4 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 56 ms
+2026-12-26T22:13:38.713Z [20412] store process: last minute: record: 84 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 116 ms
+2026-12-26T22:15:38.716Z [20412] store process: last minute: record: 68 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 323 ms
+2026-12-26T22:15:39.792Z [20412] store process: stopping (stopped): no batches since the last line
+2026-12-26T22:15:39.902Z [20412] store process: ended (stopped)

@@ -1,0 +1,11 @@
+2026-12-26T21:43:35.115Z [112640] store process: serving /home/user/results-pair-xPiIWP/leg/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results-pair-xPiIWP/leg/run/squeal-code-257bcb3b4d855d34.sock
+2026-12-26T21:44:35.116Z [112640] store process: last minute: edit: 119 written, 0 failed, queue wait p50 0 ms max 81 ms, busy 599 ms; record: 76 written, 0 failed, queue wait p50 0 ms max 51 ms, busy 950 ms
+2026-12-26T21:46:35.115Z [112640] store process: last minute: edit: 45 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 311 ms; record: 137 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 406 ms
+2026-12-26T21:47:35.115Z [112640] store process: last minute: edit: 57 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 129 ms; record: 195 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 850 ms
+2026-12-26T21:48:35.116Z [112640] store process: last minute: edit: 51 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 210 ms; record: 208 written, 0 failed, queue wait p50 0 ms max 34 ms, busy 1181 ms
+2026-12-26T21:49:35.115Z [112640] store process: last minute: edit: 18 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 66 ms; record: 51 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 354 ms
+2026-12-26T21:50:35.117Z [112640] store process: last minute: record: 65 written, 0 failed, queue wait p50 0 ms max 33 ms, busy 507 ms
+2026-12-26T21:51:35.116Z [112640] store process: last minute: record: 49 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 391 ms
+2026-12-26T21:52:35.125Z [112640] store process: last minute: record: 8 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 36 ms
+2026-12-26T21:58:38.085Z [112640] store process: stopping (stopped): no batches since the last line
+2026-12-26T21:58:38.108Z [112640] store process: ended (stopped)
