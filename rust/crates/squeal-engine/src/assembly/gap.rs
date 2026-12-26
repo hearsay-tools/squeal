@@ -407,12 +407,7 @@ impl WorktreeEngine {
             let attempt = match gap.attempt.take() {
                 Some(attempt) => attempt,
                 None if gap.due > self.now => continue,
-                None => match self.config.attempt(
-                    &self.reg,
-                    part,
-                    &self.remote,
-                    std::mem::take(&mut gap.asked),
-                ) {
+                None => match self.config.attempt(&self.reg, part, &self.remote, gap.asked) {
                     Ok(None) => {
                         gap.due = self.now.saturating_add(RETRY_MS);
                         continue;
@@ -427,11 +422,14 @@ impl WorktreeEngine {
             match attempt.poll() {
                 Polled::Pending(attempt) => gap.attempt = Some(attempt),
                 Polled::Listed(host) => {
+                    gap.asked = false;
                     gap.recovering = true;
                     self.hosts[part] = host;
                     listed = true;
                 }
                 Polled::Failed(why, worker) => {
+                    // A request owns the wake, not every later listing retry.
+                    gap.asked &= self.remote.handle.as_ref().is_some_and(|r| r.listing_retry().is_none());
                     gap.old = Some(worker);
                     self.record_gap(part, &why);
                 }
