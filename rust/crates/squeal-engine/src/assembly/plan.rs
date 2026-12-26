@@ -361,10 +361,10 @@ impl WorktreeEngine {
                 // had failed is seen only now that the file is listed again.
                 let origin = if baseline && edited {
                     Origin::Edit
-                } else if (baseline && !follows) || (self.changed.is_empty() && !owed && !back) {
-                    Origin::Backlog
                 } else if let Some(&before) = self.reschedule.get(&id) {
                     before
+                } else if (baseline && !follows) || (self.changed.is_empty() && !owed && !back) {
+                    Origin::Backlog
                 } else {
                     Origin::Edit
                 };
