@@ -8,7 +8,7 @@ use super::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use squeal_json::{Value, object, to_string};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs, io,
     os::unix::fs::{MetadataExt, PermissionsExt, symlink},
     path::{Path, PathBuf},
@@ -112,6 +112,14 @@ pub(super) enum Target {
     /// Without the guard: Codex trusts its plugin by the bytes of its files.
     CodexLauncher,
     Write(Node),
+    /// `known` is stable's own file or ours. Any other is the user's.
+    CodexRuntime {
+        native: Node,
+        known: bool,
+        selected: bool,
+    },
+    /// Back to the original, and no longer ours. Nothing where it is not ours.
+    Restore,
 }
 pub(super) type Plan = BTreeMap<PathBuf, Target>;
 struct Change {
@@ -213,7 +221,8 @@ esac
 
     pub(super) fn after(&self, target: Target) -> Node {
         let body = match target {
-            Target::Write(node) => return node,
+            Target::Write(node) | Target::CodexRuntime { native: node, .. } => return node,
+            Target::Restore => return Missing,
             Target::Launcher => self.native_exec(),
             Target::CodexLauncher => {
                 let bin = quote(&self.native.join("current/bin/squeal"));
@@ -231,7 +240,7 @@ esac
         mut plan: Plan,
         stop: impl FnOnce() -> Result<super::stop::Guards>,
         gate: impl FnOnce() -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let current = self.native.join("current");
         parents(&current)?;
         if bundle.is_none() && !current.is_symlink() {
@@ -249,6 +258,7 @@ esac
         let owned = Node::read(&self.owned)?;
         let mut originals = history::originals(&before, &owned, &current, active != Missing)?;
         let mut changes = vec![];
+        let mut restored = BTreeSet::new();
         let mut publish = None;
         let (after, target) = if let Some(bundle) = bundle {
             let versions = self.native.join("versions");
@@ -267,8 +277,32 @@ esac
             }
             plan.insert(self.launcher.clone(), Target::Launcher);
             for (path, target) in plan {
+                if matches!(target, Target::Restore) {
+                    if let Some(after) = originals.remove(&path) {
+                        restored.insert(path.clone());
+                        changes.push(Change {
+                            before: Node::read(&path)?,
+                            path,
+                            after,
+                        });
+                    }
+                    continue;
+                }
                 let before = Node::read(&path)?;
-                if !matches!(target, Target::Write(_)) && !originals.contains_key(&path) {
+                if let Target::CodexRuntime {
+                    known, selected, ..
+                } = target
+                    && !known
+                    && !originals.contains_key(&path)
+                {
+                    if selected {
+                        return Err(format!("refusing to overwrite {}", path.display()).into());
+                    }
+                    continue;
+                }
+                if matches!(target, Target::Launcher | Target::CodexLauncher)
+                    && !originals.contains_key(&path)
+                {
                     if before != Missing && !history::recognized(&path, &before) {
                         return Err(format!(
                             "refusing to overwrite unrecognized launcher at {}",
@@ -321,7 +355,7 @@ esac
             before: active,
             after: target,
         });
-        if let Some(after) = history::sync(&owned, &changes, bundle.is_none())? {
+        if let Some(after) = history::sync(&owned, &changes, &restored, bundle.is_none())? {
             changes.push(Change {
                 path: self.owned.clone(),
                 before: owned,
@@ -344,7 +378,7 @@ esac
             }
             return Err(e);
         }
-        Ok(())
+        Ok(!restored.is_empty())
     }
 }
 

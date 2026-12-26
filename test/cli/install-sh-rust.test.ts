@@ -408,6 +408,243 @@ for (const way of ["install.sh", "squeal update"]) {
   });
 }
 
+// 032-987: Codex hashes its plugin folder and renews it from the marketplace.
+// Its adapter loads the runtime from Codex's data folder, by its own design
+// (spec 002 D9), so the native program is put there and the plugin stays as
+// it was shipped. These tests run the real adapter as Codex does.
+for (const way of ["install.sh", "squeal update"]) {
+  describe.skipIf(!existsSync(native))(`Codex's own plugin files, ${way}`, () => {
+    const released = "0.1.812";
+    function world() {
+      const files = fixture();
+      const { home, env, assets, binary, packBinary, run } = files;
+      const plugins = join(home, ".codex/plugins");
+      const plugin = join(plugins, "cache/hearsay/squeal/1.0.4");
+      const data = join(plugins, "data/squeal-hearsay");
+      const runtime = (name: string) => join(data, "versions", name, "dist/runtime.mjs");
+      const launcher = join(env.SQUEAL_BIN_DIR, "squeal");
+      const repo = join(home, "repo");
+      mkdirSync(join(repo, ".git"), { recursive: true });
+      writeFileSync(join(repo, "squeal.config.json"), "{}");
+      mkdirSync(env.SQUEAL_BIN_DIR);
+      copyFileSync("plugins/codex/bin/squeal-launcher", launcher);
+      const refresh = () => {
+        rmSync(plugin, { recursive: true, force: true });
+        cpSync("plugins/codex", plugin, { recursive: true });
+      };
+      refresh();
+      // A stable release's tree, as its installer publishes it, except that
+      // its runtime only says that it ran.
+      const stable = (name: string) => `export async function runRuntimeHook(event) {
+  process.stdout.write("stable ${name} " + event + "\\n");
+}
+`;
+      const publish = (name: string, current = true) => {
+        const tree = join(data, "versions", name);
+        rmSync(tree, { recursive: true, force: true });
+        cpSync("plugins/codex/seed", tree, { recursive: true });
+        writeFileSync(runtime(name), stable(name));
+        for (const file of ["runtime.json", ".codex-plugin/plugin.json"]) {
+          const value = { ...doc(join(tree, file)), version: name };
+          if (value.files)
+            value.files["dist/runtime.mjs"].sha256 = digest(Buffer.from(stable(name)));
+          writeFileSync(join(tree, file), `${JSON.stringify(value, null, 2)}\n`);
+        }
+        if (!current) return;
+        mkdirSync(join(data, "runtime"), { recursive: true });
+        writeFileSync(
+          join(data, "runtime/current.json"),
+          JSON.stringify({ schema: 1, version: name }),
+        );
+      };
+      // The hook's event, its input and the plugin folder it was told.
+      const pack = (release: string) => {
+        rmSync(assets, { recursive: true, force: true });
+        writeFileSync(
+          binary,
+          `#!/bin/sh
+case "$1:$3" in
+--version:*) echo ${release} ;;
+hook:stop-slow) echo > "$PLUGIN_DATA/held"; while [ -e "$PLUGIN_DATA/held" ]; do sleep 0.05; done ;;
+*) echo "${release} $* $PLUGIN_ROOT $(cat)" ;;
+esac
+`,
+          { mode: 0o755 },
+        );
+        packBinary(release);
+      };
+      const args = (release: string) => ["--prerelease", "--version", release, "--yes"];
+      const rust = (...list: string[]) =>
+        execFileSync(native, ["update", ...list], {
+          env: { ...env, SQUEAL_RELEASE_SOURCE: assets },
+          cwd: home,
+          encoding: "utf8",
+          stdio: "pipe",
+        });
+      const update = (n: number, by = way) => {
+        const release = `0.2.0-beta.${n}`;
+        pack(release);
+        const out = by === "install.sh" ? run(...args(release), "--codex") : rust(...args(release));
+        expect(readlinkSync(join(env.SQUEAL_NATIVE_HOME, "current"))).toBe(`versions/${release}`);
+        return out;
+      };
+      const rollback = () =>
+        way === "install.sh" ? run("--rollback", "--yes") : rust("--rollback", "--yes");
+      const hookEnv = { ...env, PLUGIN_ROOT: plugin, PLUGIN_DATA: data };
+      const input = (session: string) => JSON.stringify({ session_id: session, cwd: repo });
+      const hook = (event = "session-start", session = "s1") =>
+        execFileSync(process.execPath, [join(plugin, "dist", `${event}.mjs`)], {
+          env: hookEnv,
+          input: input(session),
+          encoding: "utf8",
+        });
+      const answer = (n: number, event = "session-start", session = "s1") =>
+        `0.2.0-beta.${n} hook codex ${event} ${plugin} ${input(session)}\n`;
+      const shipped = () => expect(tree(plugin)).toEqual(tree("plugins/codex"));
+      return {
+        ...files,
+        plugin,
+        data,
+        runtime,
+        stable,
+        refresh,
+        publish,
+        update,
+        rollback,
+        hook,
+        hookEnv,
+        answer,
+        shipped,
+      };
+    }
+    const tree = (dir: string) =>
+      Object.fromEntries(
+        readdirSync(dir, { recursive: true, withFileTypes: true })
+          .filter((file) => file.isFile())
+          .map((file) => join(file.parentPath, file.name))
+          .map((path) => [relative(dir, path), contents(path)]),
+      );
+    const approve = /approve/;
+
+    it("never change from stable through betas, a refresh and a rollback", {
+      timeout: 60000,
+    }, () => {
+      const t = world();
+      // A session that started before the switch keeps its older runtime tree.
+      t.publish("0.1.700");
+      expect(t.hook("session-start", "old")).toBe("stable 0.1.700 session-start\n");
+      t.publish(released);
+      expect(t.hook()).toBe(`stable ${released} session-start\n`);
+      expect(t.update(1)).not.toMatch(approve);
+      t.shipped();
+      for (const event of readdirSync("plugins/codex/dist").map((f) => f.slice(0, -4)))
+        if (event !== "stop-slow") expect(t.hook(event)).toBe(t.answer(1, event));
+      expect(t.hook("stop", "old")).toBe(t.answer(1, "stop", "old"));
+      t.refresh();
+      expect(t.hook()).toBe(t.answer(1));
+      expect(t.update(2)).not.toMatch(approve);
+      t.shipped();
+      expect(t.hook()).toBe(t.answer(2));
+      t.rollback();
+      t.shipped();
+      for (const name of ["0.1.700", released])
+        expect(contents(t.runtime(name))).toBe(t.stable(name));
+      expect(t.hook()).toBe(`stable ${released} session-start\n`);
+    });
+
+    it.each(["kept", "renewed"])(
+      "come back once from an earlier beta's, %s",
+      {
+        timeout: 60000,
+      },
+      (state) => {
+        const t = world();
+        // Without a selected runtime the installer still writes the files that
+        // every beta up to 0.2.0-beta.190 wrote into the plugin.
+        t.update(1, "install.sh");
+        const start = join(t.plugin, "dist/session-start.mjs");
+        expect(contents(start)).toBe(
+          rustForwarder(join(t.env.SQUEAL_NATIVE_HOME, "current"), "session-start"),
+        );
+        expect(t.hook()).toBe(t.answer(1));
+        t.publish(released);
+        if (state === "renewed") {
+          t.refresh();
+          expect(t.hook()).toBe(`stable ${released} session-start\n`);
+        }
+        expect(t.update(2)).toMatch(approve);
+        t.shipped();
+        expect(t.hook()).toBe(t.answer(2));
+        for (const record of [
+          join(t.env.XDG_STATE_HOME, "squeal/installed"),
+          join(t.env.SQUEAL_NATIVE_HOME, "previous.json"),
+        ])
+          expect(contents(record)).not.toContain(`${t.plugin}/`);
+        expect(t.update(3)).not.toMatch(approve);
+        t.rollback();
+        t.shipped();
+        expect(contents(t.runtime(released))).toBe(t.stable(released));
+      },
+    );
+
+    it("take over a runtime that stable published again", { timeout: 60000 }, () => {
+      const t = world();
+      t.publish(released);
+      t.update(1);
+      t.publish(released);
+      t.update(2);
+      expect(t.hook()).toBe(t.answer(2));
+      t.rollback();
+      expect(contents(t.runtime(released))).toBe(t.stable(released));
+    });
+
+    it("leave a runtime that the user changed", { timeout: 60000 }, () => {
+      const t = world();
+      t.publish("0.1.700", false);
+      t.publish(released);
+      const mine = "// mine\n";
+      writeFileSync(t.runtime("0.1.700"), mine);
+      t.update(1);
+      expect(contents(t.runtime("0.1.700"))).toBe(mine);
+      expect(t.hook()).toBe(t.answer(1));
+      writeFileSync(t.runtime(released), mine);
+      expect(() => t.update(2)).toThrow(t.runtime(released));
+      expect(() => t.rollback()).toThrow(t.runtime(released));
+      expect(contents(t.runtime(released))).toBe(mine);
+    });
+
+    it("refuse a selected runtime that nobody knows", { timeout: 60000 }, () => {
+      const t = world();
+      t.update(1);
+      t.publish(released);
+      writeFileSync(t.runtime(released), "// mine\n");
+      expect(() => t.update(2)).toThrow(t.runtime(released));
+      expect(contents(t.runtime(released))).toBe("// mine\n");
+      expect(t.hook()).toBe(t.answer(1));
+    });
+
+    it("do not hold an update while a native Stop hook waits", { timeout: 60000 }, async () => {
+      const t = world();
+      t.publish(released);
+      t.update(1);
+      const slow = spawn(process.execPath, [join(t.plugin, "dist/stop-slow.mjs")], {
+        env: t.hookEnv,
+        stdio: ["pipe", "ignore", "ignore"],
+      });
+      const ended = once(slow, "exit");
+      const held = join(t.data, "held");
+      onTestFinished(async () => {
+        rmSync(held, { force: true });
+        await ended;
+      });
+      slow.stdin.end(JSON.stringify({ session_id: "s1", cwd: join(t.home, "repo") }));
+      await vi.waitFor(() => expect(existsSync(held)).toBe(true), 5000);
+      t.update(2);
+      expect(t.hook()).toBe(t.answer(2));
+    });
+  });
+}
+
 it.each(["fresh", "beta.2"])(
   "keeps trusted Codex commands through %s install, upgrade and rollback",
   { timeout: 30000 },

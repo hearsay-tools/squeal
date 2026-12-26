@@ -1,6 +1,7 @@
 //! Confirmed hard cutover (032-346). No stop marks, migrations or warmup.
 mod active;
 mod bundle;
+mod codex;
 mod container;
 mod harness;
 mod install;
@@ -199,7 +200,7 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
         Some(b) => paths.harnesses(io, b)?,
         None => install::Plan::new(),
     };
-    paths.switch(
+    let approve = paths.switch(
         bundle.as_ref(),
         plan,
         || host.stop(&list, io),
@@ -214,5 +215,8 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
         "Activated {}",
         bundle.as_ref().map_or("TypeScript", |b| b.version.as_str())
     )?;
+    if approve {
+        writeln!(io.stdout, "{}", codex::APPROVE)?;
+    }
     Ok(())
 }
