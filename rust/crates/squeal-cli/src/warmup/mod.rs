@@ -7,7 +7,7 @@ use crate::{
 };
 use squeal_daemon::socket::Checkpoint;
 use squeal_json::Value;
-use squeal_policy::{Kind, facts::PolicyFacts, load_policy};
+use squeal_policy::{Kind, LoadedPolicy, facts::PolicyFacts, load_policy};
 use squeal_text::words::plural;
 use std::{
     io,
@@ -36,24 +36,48 @@ fn runners(root: &Path) -> Vec<Kind> {
         return Vec::new();
     };
     let mut kinds = facts.listing_runners().to_vec();
-    if loaded
-        .policy
-        .get(Kind::Jest.key())
-        .and_then(Value::as_array)
-        .is_some_and(|projects| !projects.is_empty())
-    {
+    if !jest_projects(&loaded).is_empty() {
         kinds.push(Kind::Jest);
     }
     kinds
 }
 
+fn jest_projects(loaded: &LoadedPolicy) -> &[Value] {
+    loaded
+        .policy
+        .get(Kind::Jest.key())
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// Like setup's Jest probe, start at the project's cwd, not the worktree root.
+fn finds_jest(root: &Path, project: &Value) -> bool {
+    let cwd = project["cwd"].as_str().unwrap_or_else(|| {
+        let config = project["config"].as_str().unwrap_or_default();
+        config.rsplit_once('/').map_or("", |(dir, _)| dir)
+    });
+    root.join(squeal_text::posix::normalize(cwd))
+        .ancestors()
+        .take_while(|dir| dir.starts_with(root))
+        .any(|dir| dir.join("node_modules/jest/package.json").is_file())
+}
+
+fn needs_install(root: &Path) -> bool {
+    if root.join("node_modules").is_dir() {
+        return false;
+    }
+    let loaded = load_policy(root);
+    let Ok(facts) = PolicyFacts::of(root, &loaded) else {
+        return false;
+    };
+    let jest = jest_projects(&loaded);
+    facts.listing_runners().contains(&Kind::Vitest)
+        || (!jest.is_empty() && !jest.iter().any(|project| finds_jest(root, project)))
+}
+
 pub(crate) fn setup(root: &Path, io: &mut Io<'_>) -> u8 {
     let _ = writeln!(io.stdout);
-    if !root.join("node_modules").is_dir()
-        && runners(root)
-            .iter()
-            .any(|k| matches!(k, Kind::Vitest | Kind::Jest))
-    {
+    if needs_install(root) {
         let _ = writeln!(
             io.stdout,
             "squeal setup: skipped warm-up: install the repository's dependencies first, then run squeal warmup"
