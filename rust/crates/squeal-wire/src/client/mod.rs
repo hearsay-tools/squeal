@@ -278,16 +278,16 @@ impl Client {
 
     /// Wait for the close reply, then at most another `timeout` for the process.
     pub fn close(mut self, timeout: Duration) -> Result<(), ClientError> {
-        self.try_close(timeout)
+        self.try_close(timeout, None)
     }
 
     /// Retiring a local host needs proof of exit even if Close timed out.
-    /// Leave room in the worker's budget for both waits and the final reap.
+    /// The reply and exit share a deadline. Reaping starts after it.
     pub(crate) fn shutdown(mut self, budget: Duration) -> Result<(), ClientError> {
         if budget.is_zero() {
             return self.channel.stop();
         }
-        match self.try_close(budget / 3) {
+        match self.try_close(budget, Some(Instant::now())) {
             Err(ClientError::Lost {
                 timed_out: true, ..
             }) => self.channel.stop(),
@@ -295,11 +295,12 @@ impl Client {
         }
     }
 
-    fn try_close(&mut self, timeout: Duration) -> Result<(), ClientError> {
+    fn try_close(&mut self, timeout: Duration, start: Option<Instant>) -> Result<(), ClientError> {
         self.channel
             .request(Method::Close, vec![], timeout)?
             .wait()?;
-        match self.channel.done.recv_timeout(timeout) {
+        let left = start.map_or(timeout, |s| timeout.saturating_sub(s.elapsed()));
+        match self.channel.done.recv_timeout(left) {
             Ok(()) => match self.lost() {
                 Some(ClientError::Closed) => Ok(()),
                 other => Err(other.cloned().unwrap_or(ClientError::Closed)),

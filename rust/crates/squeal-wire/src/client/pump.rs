@@ -2,6 +2,7 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError};
 use std::thread::{self, JoinHandle};
@@ -49,7 +50,7 @@ impl Host {
         wake: UnixStream,
         events: SyncSender<Event>,
     ) -> io::Result<Self> {
-        let mut child = command.spawn().map_err(|error| {
+        let mut child = command.process_group(0).spawn().map_err(|error| {
             io::Error::new(
                 error.kind(),
                 format!(
@@ -288,18 +289,31 @@ impl Host {
         let Some(mut child) = self.child.take() else {
             return false;
         };
-        if self.status.is_some() {
-            return true;
-        }
-        // SIGKILL, never the CLI collector's unbounded SIGTERM wait.
-        let _ = child.kill();
-        match reap(child, DRAIN) {
-            Ok(waiter) => waiter.is_none(),
-            Err(error) => {
-                eprintln!("runner host: cannot start reaper: {error}");
-                false
+        let group = child.id() as i32;
+        let mut tree = Some(Vec::new());
+        if self.status.is_none() {
+            tree = unix::descendants(group, DRAIN);
+            unix::kill_group(&child);
+            let _ = child.kill();
+            match reap(child, DRAIN) {
+                Ok(None) => (),
+                Ok(Some(_)) => return false,
+                Err(error) => {
+                    eprintln!("runner host: cannot start reaper: {error}");
+                    return false;
+                }
             }
         }
+        let Some(tree) = tree else { return false };
+        let start = Instant::now();
+        // Init can take a moment to reap orphaned group members.
+        while !unix::gone(-group) || !tree.iter().copied().all(unix::gone) {
+            if start.elapsed() >= DRAIN {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        true
     }
 }
 

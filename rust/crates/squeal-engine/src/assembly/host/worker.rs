@@ -71,6 +71,7 @@ pub(in crate::assembly) struct Worker {
     tx: Option<Sender<Request>>,
     thread: Option<JoinHandle<()>>,
     done: Receiver<io::Result<()>>,
+    reap_group: bool,
     writers: Vec<PathBuf>,
     logs: Vec<logs::RunLogs>,
     /// Of every run that has not ended.
@@ -98,6 +99,7 @@ impl Worker {
             tx: Some(tx),
             thread: Some(thread),
             done,
+            reap_group: false,
             writers: vec![],
             logs: vec![],
             cancels: vec![],

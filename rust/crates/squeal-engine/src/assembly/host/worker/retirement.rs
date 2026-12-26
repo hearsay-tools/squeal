@@ -149,6 +149,13 @@ fn drain_workers(
     if workers.is_empty() && logs.is_empty() {
         return Ok(());
     }
+    // A local JS host can use the whole close deadline for teardown. Only
+    // then can the pump kill its group and confirm exit.
+    let budget = if workers.iter().any(|w| w.reap_group) {
+        budget.saturating_add(Duration::from_millis(500))
+    } else {
+        budget
+    };
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut result = Ok(());
@@ -174,9 +181,13 @@ fn retire(host: Host, budget: Duration, abort: bool) -> io::Result<Worker> {
             drop(h.tx);
             Ok(h.worker)
         }
-        Host::Js(h) => Worker::start(move |_, _| {
-            h.shutdown(if abort { Duration::ZERO } else { budget })
-                .map_err(io::Error::other)
-        }),
+        Host::Js(h) => {
+            let mut worker = Worker::start(move |_, _| {
+                h.shutdown(if abort { Duration::ZERO } else { budget })
+                    .map_err(io::Error::other)
+            })?;
+            worker.reap_group = true;
+            Ok(worker)
+        }
     }
 }

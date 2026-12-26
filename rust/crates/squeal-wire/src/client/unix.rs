@@ -39,3 +39,72 @@ pub(super) fn poll(read: &[i32], write: Option<i32>, timeout: Duration) -> io::R
     }
     Ok(())
 }
+
+/// Snapshot before the host disappears: a server can detach from the group,
+/// then be reparented on exit. Never signal a pid learned by observation.
+pub(super) fn descendants(leader: i32, budget: Duration) -> Option<Vec<i32>> {
+    let start = std::time::Instant::now();
+    let mut pids = vec![leader];
+    let mut next = 0;
+    while next < pids.len() {
+        if start.elapsed() >= budget {
+            return None;
+        }
+        children(pids[next], &mut pids)?;
+        next += 1;
+    }
+    Some(pids)
+}
+
+#[cfg(target_os = "linux")]
+fn children(pid: i32, pids: &mut Vec<i32>) -> Option<()> {
+    use std::fs;
+    let tasks = fs::read_dir(format!("/proc/{pid}/task")).ok()?;
+    for task in tasks {
+        let task_path = task.ok()?.path();
+        let file = task_path.join("children");
+        let contents = match fs::read_to_string(file) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound && !task_path.exists() => continue,
+            other => other.ok()?,
+        };
+        for child in contents.split_whitespace() {
+            pids.push(child.parse().ok()?);
+        }
+    }
+    Some(())
+}
+
+#[cfg(target_os = "macos")]
+fn children(pid: i32, pids: &mut Vec<i32>) -> Option<()> {
+    const PROC_PPID_ONLY: u32 = 6;
+    let mut buf = [0i32; 1024];
+    let size = std::mem::size_of_val(&buf) as i32;
+    // SAFETY: __error is thread-local and the writable buffer spans size bytes.
+    let bytes = unsafe {
+        *libc::__error() = 0;
+        let n = libc::proc_listpids(PROC_PPID_ONLY, pid as u32, buf.as_mut_ptr().cast(), size);
+        if n < 0 || (n == 0 && *libc::__error() != 0) || n >= size {
+            return None;
+        }
+        n as usize
+    };
+    pids.extend_from_slice(&buf[..bytes / size_of::<i32>()]);
+    Some(())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn children(_: i32, _: &mut Vec<i32>) -> Option<()> {
+    None
+}
+
+pub(super) fn kill_group(child: &std::process::Child) {
+    // SAFETY: the pump still owns the unreaped leader of this private group.
+    unsafe { libc::killpg(child.id() as i32, libc::SIGKILL) };
+}
+
+pub(super) fn gone(pid: i32) -> bool {
+    // SAFETY: signal zero only checks existence, including for a negative pgid.
+    unsafe {
+        libc::kill(pid, 0) == -1 && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+    }
+}
