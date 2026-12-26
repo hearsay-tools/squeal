@@ -141,6 +141,21 @@ fs.rmSync('tmp/l',{recursive:true});if(l)throw Error('found');"
             false,
             "tmp/l/no/x",
         ),
+        // Two folders that nothing has are above the one with a random name.
+        (
+            "fs.mkdirSync('tmp/a/b/'+crypto.randomUUID(),{recursive:true});\
+if(fs.existsSync('tmp/a/b/f'))throw Error('found');fs.rmSync('tmp/a',{recursive:true});"
+                .to_owned(),
+            false,
+            "tmp/a/b/f",
+        ),
+        (
+            "const d='tmp/a/b/'+crypto.randomUUID();fs.mkdirSync(d,{recursive:true});fs.existsSync(d+'/no');\
+if(fs.readdirSync('tmp/a/b').length>1)throw Error('found');fs.rmdirSync(d);fs.rmdirSync('tmp/a/b');fs.rmdirSync('tmp/a');"
+                .to_owned(),
+            false,
+            "tmp/a/b/f",
+        ),
     ] {
         for stood in [&["tmp/old"][..], &[]] {
             println!("{stood:?} {body}");
@@ -198,30 +213,35 @@ fs.rmSync('tmp/l',{recursive:true});if(l)throw Error('found');"
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_folder_that_stands_only_while_a_run_lasts_moves_no_result() {
-    let t = Scratch::new("own-names-beside");
-    let body = |d: &str| {
-        format!(
-            "fs.mkdirSync('tmp/{d}',{{recursive:true}});if(fs.existsSync('tmp/{d}/no'))throw Error('no');\
-await new Promise(r=>setTimeout(r,700));fs.rmSync('tmp/{d}',{{recursive:true}});try{{fs.rmdirSync('tmp')}}catch{{}}"
-        )
-    };
-    project(&t, "tmp/\n", &[], &[], &body("a"));
-    let text = fs::read_to_string(t.0.join("repo/a.test.mjs")).unwrap();
-    t.write("b.test.mjs", &text.replace("tmp/a", "tmp/b"));
-    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
-    let begun = Instant::now();
-    let (mut runs, mut looked) = (0, Instant::now());
-    until(|| {
-        if looked.elapsed() > Duration::from_millis(300) {
-            e.reconcile();
-            looked = Instant::now();
+    for name in ["'a'", "crypto.randomUUID()", "process.hrtime.bigint()"] {
+        let t = Scratch::new("own-names-beside");
+        let body = format!(
+            "const d='tmp/'+{name};fs.mkdirSync(d,{{recursive:true}});if(fs.existsSync(d+'/no'))throw Error('no');\
+await new Promise(r=>setTimeout(r,700));fs.rmSync(d,{{recursive:true}});try{{fs.rmdirSync('tmp')}}catch{{}}"
+        );
+        project(&t, "tmp/\n", &[], &[], &body);
+        t.write("squeal.config.json", r#"{"runner":{"tierSize":1},"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
+        let text = fs::read_to_string(t.0.join("repo/a.test.mjs")).unwrap();
+        for other in ["b", "c"] {
+            let text = text.replace("'a'", &format!("'{other}'"));
+            t.write(&format!("{other}.test.mjs"), &text);
         }
-        runs += usize::from(pump(&mut e, begun.elapsed().as_millis() as u64).is_some());
-        e.status().ready && e.status().files.iter().all(|f| f.current)
-    });
-    println!("{runs}");
-    assert!(runs <= 4, "{runs}");
-    e.shutdown().unwrap();
+        let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+        let begun = Instant::now();
+        let (mut runs, mut looked) = (0, Instant::now());
+        until(|| {
+            if looked.elapsed() > Duration::from_millis(300) {
+                e.reconcile();
+                looked = Instant::now();
+            }
+            let batch = pump(&mut e, begun.elapsed().as_millis() as u64);
+            runs += batch.map_or(0, |b| b.files.len());
+            e.status().ready && e.status().files.iter().all(|f| f.current)
+        });
+        println!("{name} {runs}");
+        assert!(runs <= 6, "{name} {runs}");
+        e.shutdown().unwrap();
+    }
 }
 
 /// (a) A random name that a run keeps in a file is a fixed one for the next run.
