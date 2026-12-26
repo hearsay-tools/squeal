@@ -33,6 +33,7 @@ fn rejects_conflicting_options_before_daemon_access() {
 
 mod failed_runner;
 mod ignored_inputs;
+mod link_away;
 mod linked_outside;
 mod lint_verdict;
 mod nested_absent;
