@@ -21,8 +21,11 @@ import { extractTree, lastRelease, type Overlay, ROOT } from "./trees.js";
 /** A full comparison bundles twice, runs the corpus in four drivers at once and decides in three. */
 export const SLOW = { timeout: 120_000 };
 
-/** A comparison that may run the whole corpus, the pytest cases on two Pythons among them (row 011-48). */
-export const FULL = { timeout: 300_000 };
+/**
+ * A comparison that may run the whole corpus, the pytest cases on two Pythons among them (row
+ * 011-48). In CI it takes 210 to 295 s.
+ */
+export const FULL = { timeout: 600_000 };
 
 /**
  * The work directory's removal at the end of a file (row 011-179): a full
