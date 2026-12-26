@@ -104,6 +104,9 @@ pub(crate) fn busy() -> io::Error {
 pub(crate) fn is_busy(e: &io::Error) -> bool {
     e.get_ref().is_some_and(|e| e.is::<Busy>())
 }
+pub(crate) fn is_ended(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|e| e.is::<Ended>())
+}
 pub(crate) fn refused(why: Refusal) -> io::Error {
     match why {
         Refusal::Busy => io::ErrorKind::WouldBlock.into(),

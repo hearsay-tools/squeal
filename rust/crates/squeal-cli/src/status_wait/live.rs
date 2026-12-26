@@ -33,24 +33,29 @@ pub(super) fn silent(e: &io::Error) -> bool {
     )
 }
 
+/// The daemon that serves this worktree left a question open: it refused as
+/// busy, or the question's own limit came first. One that ended did not.
+pub(super) fn overdue(e: &io::Error, by: Instant) -> bool {
+    super::move_up::busy(e) || !serving::is_ended(e) && Instant::now() + serving::AGAIN >= by
+}
+
 impl Live {
-    /// `Err`: whether a daemon that did not answer may still run.
-    pub(super) fn discover(root: &Path, end: Instant) -> Result<Self, bool> {
+    pub(super) fn discover(root: &Path, end: Instant) -> io::Result<Self> {
         let mut by = end.min(Instant::now() + super::SETTLE);
         loop {
-            let unanswered;
-            match Self::connect(root, false, by) {
+            let unanswered = match Self::connect(root, false, by) {
                 Ok((live, _)) => return Ok(live),
-                // The socket answers before the writers and initial root
-                // are ready. Keep waiting while startup progresses, without
-                // waiting out a long --wait on a missing or stopped daemon.
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    by = end.min(Instant::now() + super::SETTLE);
-                    unanswered = true;
-                }
-                Err(e) => unanswered = silent(&e),
+                Err(e) => e,
+            };
+            // The socket answers before the writers and initial root
+            // are ready. Keep waiting while startup progresses or while it
+            // is busy, without waiting out a long --wait on a missing or
+            // stopped daemon.
+            if unanswered.kind() == io::ErrorKind::WouldBlock || serving::is_busy(&unanswered) {
+                by = end.min(Instant::now() + super::SETTLE);
             }
-            if Instant::now() >= by {
+            // Another look would only be cut short, and say less than this one.
+            if Instant::now() + serving::AGAIN >= by {
                 return Err(unanswered);
             }
             std::thread::sleep(

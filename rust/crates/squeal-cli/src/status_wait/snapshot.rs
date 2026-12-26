@@ -1,7 +1,7 @@
 //! Read and format one snapshot. Never read a second time just to print `--full`.
-use super::{Io, Options};
+use super::{Io, Options, live};
 use crate::{
-    VERSION,
+    VERSION, serving,
     status::{pinned_node, wall_ms},
 };
 use squeal_json::{JsString, Value};
@@ -14,6 +14,18 @@ pub(super) fn daemon(reply: Option<&Value>) -> Daemon {
         heartbeat: reply.and_then(|r| r["heartbeat"].as_i64()),
         queue: reply.map_or(Queue::Untold, Queue::of),
         busy: false,
+    }
+}
+
+/// What a command knows of the daemon from a question without an answer.
+pub(super) fn unanswered(e: &std::io::Error) -> Daemon {
+    if serving::is_busy(e) || live::silent(e) {
+        Daemon {
+            busy: serving::is_busy(e),
+            ..daemon(None)
+        }
+    } else {
+        Daemon::default()
     }
 }
 
