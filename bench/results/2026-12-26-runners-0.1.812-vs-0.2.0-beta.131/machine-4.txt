@@ -1,0 +1,7 @@
+CPU(s):                                  4
+Model name:                              AMD Ryzen 9 9950X 16-Core Processor
+CPU family:                              26
+Model:                                   68
+BogoMIPS:                                8583.82
+MemTotal:        8127436 kB
+819200 bytes (819 kB, 800 KiB) copied, 0.298456 s, 2.7 MB/s

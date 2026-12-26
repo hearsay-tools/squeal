@@ -1,0 +1,63 @@
+READY
+stable mixed  first full pass {"ok":true,"ms":12586,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":100,"count":100,"verdictMs":12370,"exit":0,"text":"Checkpoint 44238386-5825-4f46-a0c5-ce11413b2b89 completed at revision 0: no known failures; 100 test files, 0 already current, 100 run n
+stable mixed  branch switch 1 {"ok":true,"ms":5748,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":30,"count":30,"verdictMs":5600,"exit":0,"text":"Checkpoint 12202bda-1cc7-41b5-87c0-aa557470942c completed at revision 1: no known failures; 100 test files, 70 already current, 30 run now\n
+stable mixed  branch switch 2 {"ok":true,"ms":6808,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":30,"count":30,"verdictMs":6646,"exit":0,"text":"Checkpoint 0ae3a523-d7a5-4329-b441-92fd54e474f8 completed at revision 2: no known failures; 100 test files, 70 already current, 30 run now\n
+stable mixed  branch switch 3 {"ok":true,"ms":4802,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":30,"count":30,"verdictMs":4586,"exit":0,"text":"Checkpoint aa139b98-1a6d-4048-8294-c12105d9b28e completed at revision 3: no known failures; 100 test files, 70 already current, 30 run now\n
+stable mixed  hooks while idle {"ok":true,"calls":120}
+stable mixed  hooks while tests run {"ok":true,"calls":120,"rounds":7,"after":{"ok":true,"ms":121,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100}}}
+stable mixed  edit, break {"kind":"vitest","edit":true,"ok":true,"exit":1,"ms":1454,"outcome":"settled","told":2041,"repeated":0}
+stable mixed  edit, fix {"kind":"vitest","edit":true,"ok":true,"exit":0,"ms":490,"outcome":"settled","told":1069,"repeated":0}
+stable mixed  edit, break {"kind":"pytest","edit":true,"ok":true,"exit":1,"ms":1496,"outcome":"settled","told":2070,"repeated":0}
+stable mixed  edit, fix {"kind":"pytest","edit":true,"ok":true,"exit":0,"ms":484,"outcome":"settled","told":1057,"repeated":0}
+beta mixed  first full pass {"ok":true,"ms":6240,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":100,"count":100,"verdictMs":6226,"exit":0,"text":"Checkpoint 8a51b683-3450-4fd2-a882-3dc20074c849 completed at revision 0: no known failures; 100 test files, 0 already current, 100 run now
+beta mixed  branch switch 1 {"ok":true,"ms":1890,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":30,"count":30,"verdictMs":1876,"exit":0,"text":"Checkpoint 2e6180cf-a2f0-40f1-a3ab-288a65dff74c completed at revision 1: no known failures; 100 test files, 70 already current, 30 run now\n
+beta mixed  branch switch 2 {"ok":true,"ms":2282,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":30,"count":30,"verdictMs":2270,"exit":0,"text":"Checkpoint cb8059af-6495-4aed-b7ed-1d1d2eef350c completed at revision 2: no known failures; 100 test files, 70 already current, 30 run now\n
+beta mixed  branch switch 3 {"ok":true,"ms":2027,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":30,"count":30,"verdictMs":2013,"exit":0,"text":"Checkpoint 34120e9a-7a39-42ff-b2a9-606c20b7a827 completed at revision 3: no known failures; 100 test files, 70 already current, 30 run now\n
+beta mixed  hooks while idle {"ok":true,"calls":120}
+beta mixed  hooks while tests run {"ok":true,"calls":120,"rounds":5,"after":{"ok":true,"ms":16,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100}}}
+beta mixed  edit, break {"kind":"vitest","edit":true,"ok":true,"exit":1,"ms":676,"outcome":"settled","told":1324,"repeated":0}
+beta mixed  edit, fix {"kind":"vitest","edit":true,"ok":true,"exit":0,"ms":578,"outcome":"settled","told":1214,"repeated":0}
+beta mixed  edit, break {"kind":"pytest","edit":true,"ok":true,"exit":1,"ms":687,"outcome":"settled","told":1317,"repeated":0}
+beta mixed  edit, fix {"kind":"pytest","edit":true,"ok":true,"exit":0,"ms":688,"outcome":"settled","told":1337,"repeated":0}
+beta mixed  first full pass {"ok":true,"ms":6898,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":100,"count":100,"verdictMs":6885,"exit":0,"text":"Checkpoint 8ee26df9-1878-4921-b7d7-dbdad2c6462f completed at revision 0: no known failures; 100 test files, 0 already current, 100 run now
+beta mixed  branch switch 1 {"ok":true,"ms":2257,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":30,"count":30,"verdictMs":2244,"exit":0,"text":"Checkpoint 84cfcf03-1860-4722-94b2-8b2c7bdcbc07 completed at revision 1: no known failures; 100 test files, 70 already current, 30 run now\n
+beta mixed  branch switch 2 {"ok":true,"ms":2731,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":30,"count":30,"verdictMs":2720,"exit":0,"text":"Checkpoint 1101ae04-6426-4574-9f86-fb6cfe8ef75a completed at revision 2: no known failures; 100 test files, 70 already current, 30 run now\n
+beta mixed  branch switch 3 {"ok":true,"ms":2133,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":30,"count":30,"verdictMs":2121,"exit":0,"text":"Checkpoint 480cc56f-0dab-46fc-936d-c7c248d1afd8 completed at revision 3: no known failures; 100 test files, 70 already current, 30 run now\n
+beta mixed  hooks while idle {"ok":true,"calls":120}
+beta mixed  hooks while tests run {"ok":true,"calls":120,"rounds":4,"after":{"ok":true,"ms":16,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100}}}
+beta mixed  edit, break {"kind":"vitest","edit":true,"ok":true,"exit":1,"ms":541,"outcome":"settled","told":1177,"repeated":0}
+beta mixed  edit, fix {"kind":"vitest","edit":true,"ok":true,"exit":0,"ms":572,"outcome":"settled","told":1220,"repeated":0}
+beta mixed  edit, break {"kind":"pytest","edit":true,"ok":true,"exit":1,"ms":667,"outcome":"settled","told":1286,"repeated":0}
+beta mixed  edit, fix {"kind":"pytest","edit":true,"ok":true,"exit":0,"ms":570,"outcome":"settled","told":1191,"repeated":0}
+stable mixed  first full pass {"ok":true,"ms":8675,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":100,"count":100,"verdictMs":8505,"exit":0,"text":"Checkpoint 5a9d02fb-2b35-42da-96ec-c450be5930c7 completed at revision 0: no known failures; 100 test files, 0 already current, 100 run now
+stable mixed  branch switch 1 {"ok":true,"ms":6353,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":30,"count":30,"verdictMs":6113,"exit":0,"text":"Checkpoint 86f93cac-e3b7-4af5-925b-71faccd8ba25 completed at revision 1: no known failures; 100 test files, 70 already current, 30 run now\n
+stable mixed  branch switch 2 {"ok":true,"ms":4913,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":30,"count":30,"verdictMs":4756,"exit":0,"text":"Checkpoint e391a396-2a56-4666-bbcc-616f63fbfd5c completed at revision 2: no known failures; 100 test files, 70 already current, 30 run now\n
+stable mixed  branch switch 3 {"ok":true,"ms":4623,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":30,"count":30,"verdictMs":4462,"exit":0,"text":"Checkpoint 99775b6f-9243-42e8-ac7d-0858b92fa588 completed at revision 3: no known failures; 100 test files, 70 already current, 30 run now\n
+stable mixed  hooks while idle {"ok":true,"calls":120}
+stable mixed  hooks while tests run {"ok":true,"calls":120,"rounds":7,"after":{"ok":true,"ms":190,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100}}}
+stable mixed  edit, break {"kind":"vitest","edit":true,"ok":true,"exit":1,"ms":1673,"outcome":"settled","told":2313,"repeated":0}
+stable mixed  edit, fix {"kind":"vitest","edit":true,"ok":true,"exit":0,"ms":645,"outcome":"settled","told":1303,"repeated":0}
+stable mixed  edit, break {"kind":"pytest","edit":true,"ok":true,"exit":1,"ms":1687,"outcome":"settled","told":2326,"repeated":0}
+stable mixed  edit, fix {"kind":"pytest","edit":true,"ok":true,"exit":0,"ms":655,"outcome":"settled","told":1340,"repeated":0}
+stable mixed  first full pass {"ok":true,"ms":8881,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":100,"count":100,"verdictMs":8697,"exit":0,"text":"Checkpoint 5c9214c4-9aaa-4856-b3e7-ccd17d1d1c74 completed at revision 0: no known failures; 100 test files, 0 already current, 100 run now
+stable mixed  branch switch 1 {"ok":true,"ms":4701,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":30,"count":30,"verdictMs":4558,"exit":0,"text":"Checkpoint 482cb81c-bb09-4aeb-b6fc-200bc535cb65 completed at revision 1: no known failures; 100 test files, 70 already current, 30 run now\n
+stable mixed  branch switch 2 {"ok":true,"ms":4760,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":30,"count":30,"verdictMs":4567,"exit":0,"text":"Checkpoint 98e0d20d-c51d-42f2-bc1e-5505d8e8fc14 completed at revision 2: no known failures; 100 test files, 70 already current, 30 run now\n
+stable mixed  branch switch 3 {"ok":true,"ms":7437,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":30,"count":30,"verdictMs":7090,"exit":0,"text":"Checkpoint b3e84dc7-092e-4468-8e7a-7ddb9b9f7d2f completed at revision 3: no known failures; 100 test files, 70 already current, 30 run now\n
+stable mixed  hooks while idle {"ok":true,"calls":120}
+stable mixed  hooks while tests run {"ok":true,"calls":120,"rounds":6,"after":{"ok":true,"ms":287,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100}}}
+stable mixed  edit, break {"kind":"vitest","edit":true,"ok":true,"exit":1,"ms":1979,"outcome":"settled","told":2678,"repeated":0}
+stable mixed  edit, fix {"kind":"vitest","edit":true,"ok":true,"exit":0,"ms":1847,"outcome":"settled","told":2532,"repeated":0}
+stable mixed  edit, break {"kind":"pytest","edit":true,"ok":true,"exit":1,"ms":1842,"outcome":"settled","told":2499,"repeated":0}
+stable mixed  edit, fix {"kind":"pytest","edit":true,"ok":true,"exit":0,"ms":753,"outcome":"settled","told":1415,"repeated":0}
+beta mixed  first full pass {"ok":true,"ms":12853,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":100,"count":100,"verdictMs":12822,"exit":0,"text":"Checkpoint 3c0312a0-87e1-449e-922a-a87288e2965d completed at revision 0: no known failures; 100 test files, 0 already current, 100 run n
+beta mixed  branch switch 1 {"ok":true,"ms":4439,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":30,"count":30,"verdictMs":4421,"exit":0,"text":"Checkpoint a1a4c8da-8bc8-4434-87b4-441b9a9805fa completed at revision 1: no known failures; 100 test files, 70 already current, 30 run now\n
+beta mixed  branch switch 2 {"ok":true,"ms":4500,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":30,"count":30,"verdictMs":4459,"exit":0,"text":"Checkpoint b7e5a1f1-6d25-4856-98e2-c2acfe391ac5 completed at revision 2: no known failures; 100 test files, 70 already current, 30 run now\n
+beta mixed  branch switch 3 {"ok":true,"ms":4390,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100},"ran":30,"count":30,"verdictMs":4370,"exit":0,"text":"Checkpoint 2289c134-01b8-47b7-87b6-fcc9bced5fea completed at revision 3: no known failures; 100 test files, 70 already current, 30 run now\n
+beta mixed  hooks while idle {"ok":true,"calls":120}
+beta mixed  hooks while tests run {"ok":true,"calls":120,"rounds":3,"after":{"ok":true,"ms":15,"counts":{"current":100,"pending":0,"stale":0,"unknown":0,"failing":0,"passing":100}}}
+beta mixed  edit, break {"kind":"vitest","edit":true,"ok":true,"exit":1,"ms":630,"outcome":"settled","told":1275,"repeated":0}
+beta mixed  edit, fix {"kind":"vitest","edit":true,"ok":true,"exit":0,"ms":645,"outcome":"settled","told":1296,"repeated":0}
+beta mixed  edit, break {"kind":"pytest","edit":true,"ok":true,"exit":1,"ms":882,"outcome":"settled","told":1548,"repeated":0}
+beta mixed  edit, fix {"kind":"pytest","edit":true,"ok":true,"exit":0,"ms":764,"outcome":"settled","told":1399,"repeated":0}
+FINISHED
+ended

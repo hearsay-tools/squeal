@@ -119,6 +119,22 @@ metrics.push([
       : null;
   },
 ]);
+/** One call in a run, before any daemon: with no phase, unlike the sessions at the end of a run. */
+const starts = (leg, phase) =>
+  (leg?.hooks ?? []).filter((h) => h.name === "session-start" && h.phase === phase);
+metrics.push(
+  [
+    "SessionStart, the first in the clone, no Squeal running, ms",
+    (leg) => starts(leg, null)[0]?.ms ?? null,
+  ],
+  [
+    "SessionStart, Squeal running and idle, median of 20, ms",
+    (leg) => {
+      const ms = starts(leg, "new session").map((h) => h.ms);
+      return ms.length === 20 ? median(ms) : null;
+    },
+  ],
+);
 for (const [name, title] of [
   ["post-tool-batch", "PostToolBatch"],
   ["pre-tool-use", "PreToolUse"],

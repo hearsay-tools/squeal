@@ -10,6 +10,7 @@ import { now, sleep } from "./side.mjs";
 const CALLS = 120;
 const SWITCHES = 3;
 const GAP_MS = 100;
+const SESSIONS = 20;
 
 export async function measure(leg) {
   const { side, plan, runner, files, first, second, git, step, until, allPass } = leg;
@@ -135,4 +136,14 @@ export async function measure(leg) {
   // The passes above count for nothing if this Squeal does not see a break.
   await leg.breakAndFix("edit", first, 6);
   if (runner === "mixed") await leg.breakAndFix("edit", first, 17);
+
+  // Last, because each new session is told again what the ones before it know.
+  await until(first, allPass, 300_000);
+  for (let i = 0; i < SESSIONS; i++) {
+    await sleep(GAP_MS);
+    side.sessions.delete(first);
+    side.phase = "new session";
+    await side.start(first);
+    side.phase = null;
+  }
 }

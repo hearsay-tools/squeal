@@ -47,3 +47,10 @@ test("files that went to a runner twice are shown, and an older record has no nu
   }
   expect(report(dir, "jest").stdout).toContain(`${label} -, -, - | 141.0, 142.0, 143.0 |`);
 });
+
+test("the first session start of each run is in the report", () => {
+  const { stdout } = report(RESULTS, "jest");
+  expect(stdout).toContain(
+    "| SessionStart, the first in the clone, no Squeal running, ms | 85.4, 60.7, 79.1 | 176.4, 223.9, 134.4 | ",
+  );
+});
