@@ -30,6 +30,12 @@ pub(crate) fn pending(tx: &Transaction<'_>, cursor: &Cursor) -> Result<()> {
     })
 }
 
+/// As `readRefined`: None for a marker that is no whole number.
+pub(super) fn read(raw: Option<&str>) -> Option<f64> {
+    raw.map(string_to_number)
+        .filter(|n| n.is_finite() && n.fract() == 0.0)
+}
+
 fn write(
     tx: &Transaction<'_>,
     cursor: &Cursor,
@@ -37,9 +43,7 @@ fn write(
     holds: impl Fn(f64, f64) -> bool,
 ) -> Result<()> {
     let key = format!("refined.{}", cursor.id);
-    let kept = get(tx, &key)?
-        .map(|raw| string_to_number(&raw))
-        .filter(|n| n.is_finite() && n.fract() == 0.0);
+    let kept = read(get(tx, &key)?.as_deref());
     #[allow(clippy::cast_precision_loss)] // Revisions are SQLite integers far below 2^53.
     if !kept.is_some_and(|n| holds(n, revision as f64)) {
         put(tx, &key, &revision.to_string())?;

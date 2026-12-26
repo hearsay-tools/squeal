@@ -478,6 +478,16 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   stable). One revision that changes ten or more paths of keys queues its files
   as catch-up, so they use the background slots. A path that a smaller revision
   changed after it is an edit again. Ten small edits do not add up to one.
+- **An edit that the last daemon left** (`unanswered`, 032-783). It can end
+  after it recorded a revision and before the tests ran. The next one finds the
+  files as they were recorded, so its pass sees no change. The journal hands
+  over the last revisions, and they count as changes that the start found:
+  cut, first part and catch-up as there. One that no inventory followed is a
+  reason for every file that reads its paths. One that an inventory followed is
+  a reason only for a file that was left waiting and has not run since.
+  What was left waiting and is no edit's work has no place in an edit's run
+  (`Scheduler::left_waiting`): it can be what hung when the daemon stopped, and
+  the results of a run are saved when it ends.
 - **One import graph for pytest runs in a row** (`Request::Discover`, 032-734).
   The worker answers a discovery from the graph it has while `withdrawals`
   is the number that the graph was built at and its environment is current.

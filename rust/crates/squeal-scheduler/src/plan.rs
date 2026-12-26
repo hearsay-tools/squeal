@@ -78,7 +78,10 @@ pub(super) fn pick<'a>(queue: &[&'a Entry], kind: Kind, mut size: usize) -> Vec<
             if first.slot.is_some() && !entry.first() {
                 continue;
             }
-            if head.cut != entry.cut || max.max(time) > min.min(time).saturating_mul(4).max(1_000) {
+            if head.cut != entry.cut
+                || head.left != entry.left
+                || max.max(time) > min.min(time).saturating_mul(4).max(1_000)
+            {
                 continue;
             }
         }

@@ -10,6 +10,7 @@ mod executable;
 mod first;
 mod first_look;
 mod gap;
+pub use earlier::Unanswered;
 pub use gap::{FailedRunner, NoRunner, Withheld};
 mod groups;
 mod host;

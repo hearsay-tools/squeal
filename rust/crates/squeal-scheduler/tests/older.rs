@@ -45,6 +45,33 @@ fn older_edits_wait_for_newer_ones() {
     assert_eq!(queue(true)[0], [1]);
 }
 
+/// What the last daemon left can be what hung there. An edit's results would
+/// wait for it in the same run (032-783).
+#[test]
+fn what_a_restart_found_waiting_takes_no_place_in_an_edits_run() {
+    for left in [false, true] {
+        let mut s = Scheduler::new(Policy::new(3, 10, None));
+        for i in [1, 2] {
+            s.enqueue(0, work(i), Origin::Backlog);
+            if left {
+                s.left_waiting(work(i).id);
+            }
+        }
+        s.enqueue(0, work(3), Origin::Edit);
+        let mut order = vec![];
+        while let Step::Start(run) = s.step(0, |ask| Some(Grant::local(ask.want))) {
+            order.push(run.files.iter().map(|f| f.path).collect::<Vec<_>>());
+            let files = run.files.iter().map(|f| (*f, Report::Accepted));
+            assert!(s.finish(run.id, End::Completed, files));
+        }
+        let expected = match left {
+            false => vec![vec![3, 1, 2]],
+            true => vec![vec![3], vec![1, 2]],
+        };
+        assert_eq!(order, expected);
+    }
+}
+
 fn older(path: u32, origin: Origin) -> (Work, Origin) {
     let mut w = work(path);
     (w.older, w.priority) = (true, Priority::Failing);

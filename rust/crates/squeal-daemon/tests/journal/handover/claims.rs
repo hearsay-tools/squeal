@@ -7,7 +7,7 @@ use super::*;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// No handover, no retire: the next registration fences the writer.
-fn kill(repo: &Repo, j: Journal) {
+pub(super) fn kill(repo: &Repo, j: Journal) {
     let wt = j.engine().worktree().to_owned();
     drop(j);
     fence(&repo.writer, &wt).unwrap();

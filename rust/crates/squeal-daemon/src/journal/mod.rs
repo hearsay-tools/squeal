@@ -116,27 +116,31 @@ impl Journal {
             results::copy_legacy(writer, &id)?;
             start.done("copying the results of the stable release");
         }
-        let (mut seed, unproved, cursor, stamp, owed, looks) = main_snapshot(scratch, |tx| {
-            let ledger = ledger::load(tx, &id)?;
-            let shared = inventory::load(tx)?;
-            let (known, unproved) = results::load_with(tx, &id)?;
-            let seed = Seed {
-                revision: ledger.revision,
-                rows: ledger.rows,
-                exact: ledger.exact,
-                known,
-                observed: shared.observed,
-                globs: shared.globs,
-            };
-            Ok((
-                seed,
-                unproved,
-                ledger.cursor,
-                shared.stamp,
-                owed::load(tx, &id)?,
-                results::again::owed(tx, &id)?,
-            ))
-        })?;
+        let (mut seed, unproved, cursor, stamp, owed, unanswered, looks) =
+            main_snapshot(scratch, |tx| {
+                let ledger = ledger::load(tx, &id)?;
+                let shared = inventory::load(tx)?;
+                let (known, unproved) = results::load_with(tx, &id)?;
+                let seed = Seed {
+                    revision: ledger.revision,
+                    rows: ledger.rows,
+                    exact: ledger.exact,
+                    known,
+                    observed: shared.observed,
+                    globs: shared.globs,
+                };
+                let owed = owed::load(tx, &id)?;
+                let unanswered = ledger::unanswered::load(tx, &id, !owed.is_empty())?;
+                Ok((
+                    seed,
+                    unproved,
+                    ledger.cursor,
+                    shared.stamp,
+                    owed,
+                    unanswered,
+                    results::again::owed(tx, &id)?,
+                ))
+            })?;
         start.done("reading what is recorded");
         if let Some(f) = unproved.first() {
             let (n, f) = (unproved.len(), f.id());
@@ -159,6 +163,7 @@ impl Journal {
         let mut engine = WorktreeEngine::start(reg, seed, now)?;
         engine.restore_inherited(inherited)?;
         engine.owe(owed);
+        engine.unanswered(unanswered)?;
         engine.owe_second_looks(looks);
         let mut journal = Self {
             scratch: scratch.clone(),
@@ -431,7 +436,12 @@ impl Journal {
         let id = self.engine.worktree().to_owned();
         drop(self.pending);
         // 032-394: never skip shutdown or the fence when the handover fails.
-        let handed = owed::hand_over(&self.writer, &id, self.engine.handover());
+        let handed = owed::hand_over(
+            &self.writer,
+            &id,
+            self.engine.handover(),
+            self.engine.scheduled(),
+        );
         let stopped = self.engine.shutdown_in_parts(&mut done);
         fence(&self.writer, &id)?;
         done("waiting for its last writes to store.sqlite");
