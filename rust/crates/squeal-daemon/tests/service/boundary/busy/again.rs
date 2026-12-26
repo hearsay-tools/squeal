@@ -93,7 +93,17 @@ impl Bed {
         vote(&self.f, &self.id, &hook, report, true);
         Some(text.as_str().unwrap().into())
     }
+    /// The hook gives the engine twice its last comparison and 0.1 s, at most
+    /// 0.6 s, and else tells the pass as recorded. A slow computer gets all of it,
+    /// and its engine has published the pass before.
     fn confirmed(&self) -> String {
+        let handle = {
+            let mut registry = self.f.service.registry.lock().unwrap();
+            let engine = registry.engine(&self.f.settings.root, end()).unwrap();
+            engine.unwrap().handle.clone()
+        };
+        wait(|| handle.last().is_ok_and(|o| o.ready || o.stands));
+        handle.compared_in(250);
         let told = self.hook().expect("the pass");
         assert!(told.contains("FAIL -> PASS"), "{told}");
         assert!(!told.contains("not confirmed"), "{told}");
