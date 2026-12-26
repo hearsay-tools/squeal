@@ -315,6 +315,28 @@ const TSX_KEYED: Readonly<Record<string, string>> = {
 export const NODE_TEST_RUNS: readonly Case[] = [
   {
     kind: "adapter:node-test",
+    name: "a computed folder require followed by an incomplete graph line (row 032-909)",
+    why: "The deciding manifest and earlier file choices join the observed closure. A partial last line must not lose the completed reads. The result is unchanged.",
+    input: {
+      files: {
+        "package.json": PACKAGE,
+        "box/package.json": '{"main":"nested/box.js"}',
+        "box/nested/box.js": "module.exports = 1;",
+        "test/folder.test.mjs": lines(
+          'import { test } from "node:test";',
+          'import { createRequire } from "node:module";',
+          'import { appendFileSync } from "node:fs";',
+          'test("folder", () => {',
+          '  createRequire(import.meta.url)(["..", "box"].join("/"));',
+          '  appendFileSync(process.env.SQUEAL_NODE_TEST_GRAPH + "-" + process.pid + ".ndjson", "{");',
+          "});",
+        ),
+      },
+      runs: [{ files: ["test/folder.test.mjs"] }],
+    },
+  },
+  {
+    kind: "adapter:node-test",
     name: "outcomes of a passing file, a failing one and one that fails to load",
     why: "003 D2 and D4: each test's outcome and fingerprint, and a file whose import fails, decide the rows a run stores",
     input: { files: OUTCOMES, runs: [{ files: OUTCOME_FILES }] },
