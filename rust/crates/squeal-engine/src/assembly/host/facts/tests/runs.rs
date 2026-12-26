@@ -65,6 +65,35 @@ fn separate_pass() {
     });
 }
 
+/// Only a Vitest session here holds a second fast run, and each of the two
+/// knows of the other.
+#[test]
+fn two_fast_runs_of_a_part() {
+    each(|at| {
+        let mut bed = Bed::new(at, "");
+        // Neither is sent before its claim, so neither can end meanwhile.
+        bed.e.require_claims();
+        bed.run();
+        let e = &mut bed.e;
+        // Only Vitest's lane would get the second one from the scheduler that
+        // knows of the first.
+        e.scheduler = e.config.scheduler().unwrap();
+        let (id, file) = e.inventory.files(&e.ledger).next().unwrap();
+        let work = e.work(&e.inventory, id, &file);
+        let origin = squeal_scheduler::Origin::Backlog;
+        e.scheduler.enqueue(e.now, work, origin);
+        let grant = |ask: squeal_scheduler::Ask| Some(squeal_scheduler::Grant::local(ask.want));
+        let squeal_scheduler::Step::Start(tier) = e.scheduler.step(e.now, grant) else {
+            panic!("{at:?}")
+        };
+        e.launch(tier, 1, || None).unwrap();
+        let seen: Vec<_> = e.flights.iter().map(|f| f.paired_batch).collect();
+        let pair = at.runner == Some(Kind::Vitest) && at.place == Place::JsHere;
+        assert_eq!(seen, [pair, pair], "{at:?}");
+        bed.end();
+    });
+}
+
 #[test]
 fn cancel() {
     each(|at| {
