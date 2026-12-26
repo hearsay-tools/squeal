@@ -15,6 +15,8 @@ it("keeps every failed call of the last attempt and all attempts' time", () => {
     { testFile: { project: "py", path: "b.py" }, real: "/repo/b.py" },
     { testFile: { project: "py", path: "c.py" }, real: "/repo/c.py" },
     { testFile: { project: "py", path: "d.py" }, real: "/repo/d.py" },
+    { testFile: { project: "py", path: "e.py" }, real: "/repo/e.py" },
+    { testFile: { project: "py", path: "f.py" }, real: "/repo/f.py" },
   ];
   const report = readBatch(events, files, "/repo", new WorktreePaths("/repo"));
   expect(report.files[0]?.results).toMatchObject(
@@ -32,4 +34,6 @@ it("keeps every failed call of the last attempt and all attempts' time", () => {
       errors: [{ message: "sub" }, { message: "own" }],
     },
   ]);
+  expect(report.files[3]?.results).toEqual([]);
+  expect(report.files[4]?.results).toEqual([]);
 });

@@ -45,7 +45,13 @@ fn shared_batch(input: &str) -> squeal_hosts::pytest::run::BatchReport {
         Path::new("/repo"),
         Path::new("/tmp"),
         Path::new("/scratch/0"),
-        &["b.py".into(), "c.py".into(), "d.py".into()],
+        &[
+            "b.py".into(),
+            "c.py".into(),
+            "d.py".into(),
+            "e.py".into(),
+            "f.py".into(),
+        ],
         &Default::default(),
         input,
     )
@@ -327,7 +333,7 @@ fn shared_attempts_keep_only_the_final_errors_and_all_the_time() {
     let report = shared_batch(include_str!(
         "../../../../../test/contracts/pytest/attempts.jsonl"
     ));
-    assert!(!report.unmatched_failure);
+    assert!(report.unmatched_failure); // e.py: two calls without a setup
     let b = report.completed.iter().find(|f| f.path == "b.py").unwrap();
     assert_eq!(b.results.len(), 4);
     for (test, (name, ms)) in b.results.iter().zip([
@@ -350,6 +356,8 @@ fn shared_attempts_keep_only_the_final_errors_and_all_the_time() {
         assert_eq!(test.duration_ms, ms);
     }
     assert!(!report.completed.iter().any(|f| f.path == "c.py"));
+    assert!(!report.completed.iter().any(|f| f.path == "e.py"));
+    assert!(!report.completed.iter().any(|f| f.path == "f.py"));
     let d = report.completed.iter().find(|f| f.path == "d.py").unwrap();
     assert_eq!(d.results[0].outcome, Outcome::Fail);
     assert_eq!(d.results[0].errors[0]["message"], "sub");
