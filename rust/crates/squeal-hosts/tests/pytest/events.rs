@@ -286,3 +286,24 @@ fn rerun_needs_a_fresh_complete_attempt_with_known_outcomes() {
 mod xdist;
 
 mod subtests;
+
+#[test]
+fn shared_attempts_keep_only_the_final_errors_and_all_the_time() {
+    let report = batch(include_str!(
+        "../../../../../test/contracts/pytest/attempts.jsonl"
+    ));
+    assert!(!report.unmatched_failure);
+    let b = report.completed.iter().find(|f| f.path == "b.py").unwrap();
+    assert_eq!(b.results.len(), 3);
+    for (test, (name, ms)) in
+        b.results
+            .iter()
+            .zip([("exhausted", 6.), ("subtests", 6.), ("buffered", 9.)])
+    {
+        assert_eq!(test.full_name, name);
+        assert_eq!(test.outcome, Outcome::Fail);
+        assert_eq!(test.errors.len(), 1);
+        assert_eq!(test.errors[0]["message"], "last");
+        assert_eq!(test.duration_ms, ms);
+    }
+}
