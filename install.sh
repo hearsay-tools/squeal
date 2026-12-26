@@ -1853,7 +1853,7 @@ function recover() {
   const look = path => { try { return snapshot(path); } catch {} };
   const [moved,record] = [current,history].map(path=>changes.find(c=>c.path===path));
   const known = c => !c || [c.before,c.after].some(node=>same(look(c.path),node));
-  // Another installation has finished since when neither record is known.
+  // Another installation has finished since when one record is not known.
   if (known(moved) && known(record)) {
     const finish = moved ? same(look(current),moved.after) : gone.length>0;
     for (const {path,before,after} of finish ? changes : changes.reverse()) {
@@ -1872,6 +1872,18 @@ function recover() {
       for (const name of record.files) if (ownedFile(record,name)) fs.unlinkSync(join(record.path,name));
       clear(record.path);
       empty(record.path);
+    }
+  } else {
+    // An older Squeal, which knows neither this file nor Codex's data folder,
+    // has moved on. What it recorded is its own. The rest there is ours.
+    const now = snapshot(history);
+    const kept = now ? JSON.parse(content(now)).originals.map(entry=>entry.path) : [];
+    for (const path of made) clear(dirname(path));
+    for (const {path,before,after} of changes.reverse()) {
+      if (removed(path)) continue;
+      clear(dirname(path));
+      const ours = path.includes('/plugins/data/squeal-hearsay/') && !kept.includes(path);
+      if (ours && same(look(path),after)) write(path,before);
     }
   }
   fs.unlinkSync(pending);

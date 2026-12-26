@@ -118,7 +118,7 @@ impl Paths {
         let known = |c: Option<&Change>| c.is_none_or(|c| is(c, &c.before) || is(c, &c.after));
         let moved = find("current");
         let gone = !list(&record, "gone")?.is_empty();
-        // Another installation has finished since when neither record is known.
+        // Another installation has finished since when one record is not known.
         if known(moved) && known(find("previous.json")) {
             let finish = moved.map_or(gone, |c| is(c, &c.after));
             if finish && gone {
@@ -146,9 +146,38 @@ impl Paths {
                     self.unmake(&path(dir)?)?;
                 }
             }
+        } else {
+            for dir in list(&record, "made")? {
+                clear(path(dir)?.parent().ok_or("missing install parent")?)?;
+            }
+            changes.reverse();
+            self.put_back(&changes)?;
         }
         fs::remove_file(file)?;
         Ok(true)
+    }
+
+    /// An older Squeal, which knows neither this file nor Codex's data folder,
+    /// has moved on. What it recorded is its own. The rest there is ours.
+    fn put_back(&self, changes: &[Change]) -> Result<()> {
+        let mut kept = vec![];
+        if let File(bytes, _) = Node::read(&self.native.join("previous.json"))? {
+            for entry in list(&parse(std::str::from_utf8(&bytes)?)?, "originals")? {
+                kept.push(path(&entry["path"])?);
+            }
+        }
+        for c in changes {
+            if removed(&c.path) {
+                continue;
+            }
+            clear(c.path.parent().ok_or("missing install parent")?)?;
+            let name = c.path.to_str().ok_or("invalid pending path")?;
+            let ours = name.contains("/plugins/data/squeal-hearsay/") && !kept.contains(&c.path);
+            if ours && Node::read(&c.path).is_ok_and(|now| now == c.after) {
+                c.before.replace(&c.path)?;
+            }
+        }
+        Ok(())
     }
 
     fn unmake(&self, dir: &Path) -> Result<()> {

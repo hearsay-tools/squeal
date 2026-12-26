@@ -515,8 +515,11 @@ esac
       const earlier = (n: number) => {
         const [seed, away] = [join(plugin, "seed"), join(home, "seed")];
         renameSync(seed, away);
-        update(n, "install.sh");
-        renameSync(away, seed);
+        try {
+          update(n, "install.sh");
+        } finally {
+          renameSync(away, seed);
+        }
       };
       // Ends the installer as a kill does, just before its write number `at`.
       const crash = (at: number, act: () => unknown) => {
@@ -732,6 +735,41 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
         expect(existsSync(join(t.env.SQUEAL_BIN_DIR, "squeal"))).toBe(false);
       },
     );
+
+    it("are whole again when an older beta moved on after the kill", {
+      timeout: 300000,
+    }, () => {
+      const t = world();
+      t.publish("0.1.700");
+      t.publish(released);
+      const before = theirs(t);
+      const pending = join(t.env.SQUEAL_NATIVE_HOME, "pending.json");
+      const aside = join(t.home, "aside.json");
+      let steps = 0;
+      for (let at = 0, killed = true; killed; at++, steps++) {
+        t.earlier(1);
+        killed = t.crash(at, () => t.update(2));
+        if (killed && existsSync(pending)) {
+          // It does not read the record, so it leaves it there.
+          renameSync(pending, aside);
+          try {
+            if (at % 3 === 2) t.run("--rollback", "--yes");
+            else t.earlier(3);
+          } catch (error) {
+            // Our records have moved: it changes nothing, and the next one ends the switch.
+            expect(String(error)).toMatch("current does not match rollback state");
+            killed = false;
+          }
+          renameSync(aside, pending);
+        }
+        if (at % 3 === 1) t.update(4);
+        t.rollback();
+        expect(theirs(t), `${at}`).toEqual(before);
+        for (const dir of [t.env.SQUEAL_NATIVE_HOME, t.env.XDG_STATE_HOME])
+          rmSync(dir, { recursive: true, force: true });
+      }
+      expect(steps).toBeGreaterThan(8);
+    });
 
     it("never save our own runtime as the original", { timeout: 60000 }, () => {
       const t = world();
