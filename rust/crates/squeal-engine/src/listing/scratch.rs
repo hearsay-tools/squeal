@@ -32,9 +32,10 @@ pub(crate) struct Own {
     /// Its topmost part that was missing at launch: the directory `tmp` of
     /// `tmp/f` must be gone too, or the next run differs.
     pub top: PathBuf,
-    /// The next run asks for the same name, and nothing says that this run made
-    /// it. It can be there by then, so it is an input too (032-784).
-    pub again: bool,
+    /// What is an input for this name, if the next run can ask for it again and
+    /// nothing says that this run made it (032-784): the folder that it would
+    /// be in, which nothing has now either, or else the name itself.
+    pub input: Option<String>,
 }
 
 /// Why a reported path may be the run's own.
@@ -42,7 +43,8 @@ enum Kind {
     /// (B) It is in `rewritten`. A folder there whose names the run did not ask
     /// for is `unlisted`.
     Rewritten { unlisted: bool },
-    /// (A) It lies below a folder in `written`. `again` as in `Own`.
+    /// (A) It lies below a folder in `written`. `again`: the next run can ask
+    /// for it, for all that the report says.
     Below { again: bool },
 }
 
@@ -96,21 +98,21 @@ impl Listing {
                 }
             }
             let written: HashSet<_> = strings(row, "written").map(Path::new).collect();
-            if written.is_empty() {
+            // No later run asks for a name that holds a random part of this one,
+            // and nobody else can have made it.
+            let random: HashSet<_> = strings(row, "temporary").map(Path::new).collect();
+            if written.is_empty() && random.is_empty() {
                 continue;
             }
+            let made_up = |p: &str| Path::new(p).ancestors().any(|dir| random.contains(dir));
             // What was loaded was there, so something made it during the run.
-            // No later run finds a name below a folder that `mkdtemp` named.
             let there: HashSet<_> = strings(row, "modules").collect();
-            let named: HashSet<_> = strings(row, "temporary").map(Path::new).collect();
             let loads = loads(&file);
             for p in strings(row, "paths").chain(strings(row, "directories")) {
-                let above = |of: &HashSet<&Path>| {
-                    let mut dirs = Path::new(p).ancestors().skip(1);
-                    dirs.any(|dir| of.contains(dir))
-                };
-                if above(&written) && seen.insert(p) {
-                    let again = !loads && !there.contains(p) && !above(&named);
+                let mut dirs = Path::new(p).ancestors().skip(1);
+                let own = dirs.any(|dir| written.contains(dir)) || made_up(p);
+                if own && seen.insert(p) {
+                    let again = !loads && !there.contains(p) && !made_up(p);
                     claims.push((file.clone(), p, Kind::Below { again }));
                 }
             }
@@ -180,8 +182,14 @@ impl Listing {
                 Kind::Below { again } => (true, again),
             };
             if !ask || ignored.contains(p.as_bytes()) {
+                let name = Path::new(p);
+                let input = match name.parent() {
+                    Some(folder) if name != top => folder,
+                    _ => name,
+                };
+                let input = again.then(|| input.to_string_lossy().into_owned());
                 let of = files.entry(file).or_default();
-                of.insert(p.to_owned(), Own { top, again });
+                of.insert(p.to_owned(), Own { top, input });
             }
         }
         for (file, p, lacks) in absent {

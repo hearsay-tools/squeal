@@ -86,6 +86,8 @@ pub struct Selection {
     pub(super) listings: Listings,
     /// Reported paths the run made itself, and has removed, or did not find.
     pub(super) scratch: HashSet<String>,
+    /// What is an input for them (`Own::input`).
+    folders: HashSet<String>,
     /// Those of which something is left, with what is left.
     pub(super) left: HashMap<String, Own>,
     /// Reported paths that are as they were at launch.
@@ -101,6 +103,7 @@ impl Selection {
         let paths = std::mem::take(&mut self.left);
         for (path, own) in paths {
             if crate::listing::gone(root, &own.top) {
+                self.folders.extend(own.input);
                 self.scratch.insert(path);
             } else {
                 self.left.insert(path, own);
@@ -108,10 +111,11 @@ impl Selection {
         }
     }
 
-    /// The run's own names among the inputs (`Own::again`). They may have come
-    /// and gone while it lasted.
+    /// The run's own names among the inputs, and those for them. They may have
+    /// come and gone while it lasted.
     pub(super) fn own(&self, ledger: &Ledger) -> HashSet<PathId> {
-        let ids = (self.scratch.iter()).filter_map(|p| ledger.paths().lookup(p.as_bytes()));
+        let names = self.scratch.iter().chain(&self.folders);
+        let ids = names.filter_map(|p| ledger.paths().lookup(p.as_bytes()));
         ids.filter(|&id| ledger.hash(id) == Content::Absent)
             .collect()
     }
@@ -160,6 +164,7 @@ impl Selection {
             remote: None,
             listings: Listings::default(),
             scratch: HashSet::new(),
+            folders: HashSet::new(),
             left: HashMap::new(),
             unmoved: Unmoved::default(),
             git: false,

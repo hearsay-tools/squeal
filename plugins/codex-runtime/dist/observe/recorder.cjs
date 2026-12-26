@@ -39,7 +39,8 @@
 // row 016-22). Its file reads are no import, so they stay `f` alone. `g` holds the
 // worktree's `.git` when more than its presence or kind was asked for: its key says
 // no more (032-787). A name below `.git` counts, and so does a link to it. `n` holds
-// what `mkdtemp` made (each also in `w`). Not only at
+// what `mkdtemp` made (each also in `w`), and each path up to a part that holds what
+// this process got from `randomUUID` (032-784). Not only at
 // exit: Vitest stops a fork with SIGTERM and a thread with `terminate()`, and
 // neither runs an exit hook. Also at once before a process or thread sends a
 // message it can be stopped at (`process.send`, a thread's
@@ -56,7 +57,7 @@ const path = require("node:path");
 const module_ = require("node:module");
 const workerThreads = require("node:worker_threads");
 const { fileURLToPath } = require("node:url");
-const { wrapFs } = require("./fs.cjs");
+const { watchRandom, wrapFs } = require("./fs.cjs");
 const { threadFile, wrapChildren } = require("./spawn.cjs");
 
 const VARIABLE = "SQUEAL_OBSERVE";
@@ -226,6 +227,12 @@ function install(settings) {
     if (typeof file === "string") add(file, "g", gitEntry);
   };
 
+  const randomPart = watchRandom();
+  const addRandom = (file, abs) => {
+    const made = randomPart(abs, root.length);
+    if (made !== null) add(file, "n", made);
+  };
+
   /**
    * Records `p` under each of `kinds`, resolving any symlink target at most once for the call.
    * `asked`: whether it is there and its kind, nothing more.
@@ -240,6 +247,7 @@ function install(settings) {
       const added = [];
       for (const kind of kinds) if (add(file, kind, abs)) added.push(kind);
       if (added.length === 0 || real) return;
+      addRandom(file, abs);
       let target = resolveOnce(realpath, abs)();
       if (target === null) return;
       if (realRoot !== root && target.startsWith(realRoot)) {
