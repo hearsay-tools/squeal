@@ -46,6 +46,9 @@ fn matching_copies_count_once_with_or_without_a_retry() {
         ),
         ("s1 r1 s2 t1 S1 r2 t2 f1 S2 T1 f2 T2", Outcome::Fail, 6),
         ("s1 s2 r1 r2 t1 S1 t2 S2 p2 p1 T2 T1", Outcome::Pass, 6),
+        ("s1 s2 p1 p2 t1 t2 s1 s2 p1 p2 t1 t2", Outcome::Pass, 6),
+        ("s1 s2 t1 t2 s1 s2 f1 f2 t1 t2", Outcome::Fail, 5),
+        ("t2 s2 t1 p2 t2 s1 p1 t1", Outcome::Pass, 4),
         // Two zero-duration unittest subtest reports (p) are identical, unlike the outer call (P).
         ("s1 s2 p2 p2 P2 t2 p1 p1 P1 t1", Outcome::Pass, 5),
         ("s2 p2 s1 p2 P2 t2 p1 p1 P1 t1", Outcome::Pass, 5),
@@ -81,7 +84,6 @@ fn never_piece_a_pass_together_from_disagreeing_or_cut_copies() {
         "s1 s2 p1 p1 t2 t2",       // two copies of each phase but neither process finished the item
         "s1 s1 p1 p1 t1 t1",       // no worker
         "s1 s3 p1 p3 t1 t3",       // unregistered worker
-        "s1 s2 p1 p2 t1 t2 s1 s2 p1 p2 t1 t2", // no rerun
     ] {
         no_result(&log(sequence));
     }

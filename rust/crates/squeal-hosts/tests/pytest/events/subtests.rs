@@ -89,3 +89,44 @@ fn a_failed_subtest_before_rerun_withholds_only_its_file() {
     assert_eq!(report.completed.len(), 1);
     assert_eq!(report.completed[0].path, "a.py");
 }
+
+#[test]
+fn flaky_can_withhold_the_call_or_both_setup_and_call() {
+    for previous in [
+        "setup:passed teardown:passed",
+        "teardown:passed",
+        "teardown:passed setup:passed teardown:passed",
+        "setup:passed call:passed teardown:passed",
+    ] {
+        for (outcome, expected) in [("passed", Outcome::Pass), ("failed", Outcome::Fail)] {
+            let sequence = format!("{previous} setup:passed call:{outcome} teardown:passed");
+            let report = retried(&sequence);
+            assert_eq!(report.completed.len(), 2, "{sequence}");
+            assert!(!report.unmatched_failure);
+            let result = &report.completed[1].results[0];
+            assert_eq!(result.outcome, expected);
+            assert_eq!(result.duration_ms, sequence.split_whitespace().count() as f64);
+            if expected == Outcome::Fail {
+                assert_eq!(result.errors.len(), 1);
+            }
+        }
+    }
+}
+
+#[test]
+fn flaky_cannot_hide_a_failure_or_malformed_attempt_behind_a_pass() {
+    for previous in [
+        "setup:passed call:failed teardown:passed",
+        "setup:passed teardown:failed",
+        "setup:failed teardown:passed",
+        "setup:passed call:rerun teardown:failed",
+        "setup:passed setup:passed teardown:passed",
+        "call:passed teardown:passed",
+        "other:passed teardown:passed",
+        "setup:passed teardown:passed setup:passed",
+    ] {
+        let report = retried(&format!("{previous} setup:passed call:passed teardown:passed"));
+        assert_eq!(report.completed.len(), 1, "{previous}");
+        assert_eq!(report.completed[0].path, "a.py");
+    }
+}
