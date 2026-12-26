@@ -5284,7 +5284,7 @@ import { basename as basename8 } from "node:path";
 // src/core/runner-host/remote/machines-store.ts
 import { mkdirSync as mkdirSync4, readFileSync as readFileSync18, renameSync as renameSync4, writeFileSync as writeFileSync4 } from "node:fs";
 import { homedir as homedir4 } from "node:os";
-import { dirname as dirname14, isAbsolute as isAbsolute11, join as join31 } from "node:path";
+import { dirname as dirname15, isAbsolute as isAbsolute11, join as join31 } from "node:path";
 
 // src/core/runner-host/remote/providers/agent37/index.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
@@ -5321,6 +5321,11 @@ var NO_TRAITS = declareTraits();
 
 // src/core/fs/command-line.ts
 var COMMAND_LINE_PATH_BYTES = 16 * 1024;
+
+// src/runners/observe/outside.ts
+import { dirname as dirname13, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+var OWN = `${dirname13(dirname13(fileURLToPath(import.meta.url)))}${sep}`;
 
 // src/runners/jest/run/wrapper-config.ts
 var INLINE_PROJECT_RULE = String.raw`
@@ -6153,9 +6158,9 @@ async function waitForSsh(target, options) {
   const deadline = Date.now() + deadlineMs;
   let lastResult;
   let lastDiagnostic;
-  const expired = (attempts) => new Error(
+  const expired = (attempts2) => new Error(
     sshFailure(
-      `SSH to ${target.destination} did not answer within ${deadlineMs} ms (${attempts} attempts)`,
+      `SSH to ${target.destination} did not answer within ${deadlineMs} ms (${attempts2} attempts)`,
       lastDiagnostic ?? lastResult
     )
   );
@@ -8337,7 +8342,7 @@ ${tail.join("\n")}`);
 
 // src/core/runner-host/remote/providers/proxmox/machine.ts
 import { mkdirSync as mkdirSync3, rmSync as rmSync5 } from "node:fs";
-import { basename as basename7, dirname as dirname13, isAbsolute as isAbsolute10, join as join30 } from "node:path";
+import { basename as basename7, dirname as dirname14, isAbsolute as isAbsolute10, join as join30 } from "node:path";
 
 // src/core/runner-host/remote/providers/proxmox/ip.ts
 var IGNORED_NAME = /^(?:lo|docker0|br-.*|veth.*)$/;
@@ -8503,16 +8508,16 @@ function machineId(state) {
   return `${PROXMOX}:${state.node}:${state.guestType}:${state.vmid}`;
 }
 function knownHostsPathOf(id, env) {
-  const dir = join30(dirname13(machinesPath(env)), "known-hosts");
+  const dir = join30(dirname14(machinesPath(env)), "known-hosts");
   mkdirSync3(dir, { recursive: true, mode: 448 });
   return join30(dir, id.replace(/[^A-Za-z0-9._-]/g, "_"));
 }
 function forgetHostKeys(path) {
-  if (basename7(dirname13(path)) === "known-hosts") rmSync5(path, { force: true });
+  if (basename7(dirname14(path)) === "known-hosts") rmSync5(path, { force: true });
 }
 function proxmoxSsh(settings, ip, knownHostsPath, env) {
-  if (basename7(dirname13(knownHostsPath)) === "known-hosts") {
-    mkdirSync3(dirname13(knownHostsPath), { recursive: true, mode: 448 });
+  if (basename7(dirname14(knownHostsPath)) === "known-hosts") {
+    mkdirSync3(dirname14(knownHostsPath), { recursive: true, mode: 448 });
   }
   return {
     destination: `${settings.sshUser}@${ip}`,
@@ -8541,19 +8546,19 @@ function apiOf2(settings, env, timing) {
 function jitterMs(jitter) {
   return jitter.min + Math.floor(Math.random() * Math.max(0, jitter.max - jitter.min));
 }
-async function retrying(attempts, jitter, run5, signal) {
+async function retrying(attempts2, jitter, run5, signal) {
   for (let attempt = 1; ; attempt++) {
     try {
       return await run5();
     } catch (error) {
-      if (attempt >= attempts || !isRetryableRace(error) || signal?.aborted === true) throw error;
+      if (attempt >= attempts2 || !isRetryableRace(error) || signal?.aborted === true) throw error;
       await pause(jitterMs(jitter), signal);
     }
   }
 }
-function powerTask(api, state, timing, action, form, signal, attempts = timing.configRetries) {
+function powerTask(api, state, timing, action, form, signal, attempts2 = timing.configRetries) {
   return retrying(
-    attempts,
+    attempts2,
     timing.retryJitter,
     async () => {
       signal?.throwIfAborted();

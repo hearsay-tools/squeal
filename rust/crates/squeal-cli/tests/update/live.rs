@@ -60,6 +60,8 @@ impl<'a> Repo<'a> {
         cmd.current_dir(&self.root);
         cmd
     }
+    // Only the tests with containers ask for it, and those are built on Linux alone.
+    #[cfg(target_os = "linux")]
     pub(super) fn stable(&self) -> Command {
         self.ts()
     }

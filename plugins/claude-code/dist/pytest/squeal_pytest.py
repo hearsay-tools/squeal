@@ -45,10 +45,14 @@ import sys
 
 import pytest
 
+# A subtest can report while os.getpid is patched. Keep the function, not
+# its result: a forked process must still report its own pid.
+_getpid = os.getpid
 _ROOT = os.path.join(os.path.realpath(os.environ.get("SQUEAL_PYTEST_ROOT", os.getcwd())), "")
 _PREFIXES = tuple(
     {os.path.join(os.path.realpath(p), "") for p in (sys.prefix, sys.base_prefix, sys.exec_prefix)}
 )
+_OWN = os.path.join(os.path.dirname(os.path.realpath(__file__)), "")
 _out = open(os.environ.get("SQUEAL_PYTEST_EVENTS", os.devnull), "a", encoding="utf-8")
 # Closed at `pytest_unconfigure`, or at exit when pytest stops before it, so
 # no unclosed-file warning reaches a project that shows them (task 007-36).
@@ -65,7 +69,7 @@ def _write(record):
 _write(
     {
         "type": "start",
-        "pid": os.getpid(),
+        "pid": _getpid(),
         "python": sys.version.split()[0],
         "pytest": pytest.__version__,
     }
@@ -76,6 +80,7 @@ _write(
 _ctx = [None]
 _seen = set()
 _files = {}
+_outside = {}
 
 
 def _enter(path):
@@ -102,16 +107,30 @@ def _project_file(path):
     return known or None
 
 
+def _outside_file(path):
+    """The real path of a file that is neither the project's nor installed (032-880), or None."""
+    if not path:
+        return None
+    known = _outside.get(path)
+    if known is None:
+        real = os.path.realpath(path)
+        own = real.startswith((_ROOT, _OWN) + _PREFIXES)
+        installed = "/site-packages/" in real or "/dist-packages/" in real
+        known = "" if own or installed or not os.path.isfile(real) else real
+        _outside[path] = known
+    return known or None
+
+
 def _module_file(name):
     module = sys.modules.get(name)
     return None if module is None else getattr(module, "__file__", None)
 
 
-def _edge(ctx, source, imported):
+def _edge(ctx, source, imported, kind="import"):
     key = (ctx, source, imported)
     if key not in _seen:
         _seen.add(key)
-        _write({"type": "import", "from": source, "to": imported, "ctx": ctx})
+        _write({"type": kind, "from": source, "to": imported, "ctx": ctx})
 
 
 def _calling_project_file(frame):
@@ -143,7 +162,8 @@ def _note(importer, ctx, target, fromlist, frame=None):
             names.append(target + "." + item)
     above = [f for f in (_project_file(_module_file(n)) for n in parents) if f is not None]
     files = [f for f in (_project_file(_module_file(n)) for n in names) if f is not None]
-    if not above and not files:
+    loaded = {_outside_file(_module_file(n)) for n in parents + names} - {None}
+    if not above and not files and not loaded:
         return
     source = _project_file(importer)
     if source is None and ctx is None and frame is not None:
@@ -154,6 +174,8 @@ def _note(importer, ctx, target, fromlist, frame=None):
         _edge(ctx, via, imported)
     for imported in files:
         _edge(ctx, source, imported)
+    for imported in loaded:
+        _edge(ctx, source, imported, "outside")
 
 
 _original_import = builtins.__import__
@@ -277,8 +299,11 @@ def pytest_make_collect_report(collector):
     _write(
         {
             "type": "collect",
+            "pid": _getpid(),
             "nodeid": report.nodeid,
             "kind": type(collector).__name__,
+            # Before a plugin can drop items without calling pytest_deselected.
+            "hasItems": any(isinstance(child, pytest.Item) for child in report.result or ()),
             "path": os.path.realpath(collector.path),
             "outcome": report.outcome,
             "longrepr": _text(report.longrepr) if report.outcome != "passed" else None,
@@ -355,8 +380,11 @@ def pytest_runtest_logreport(report):
     _write(
         {
             "type": "phase",
+            "pid": _getpid(),
             "nodeid": report.nodeid,
             "when": report.when,
+            # pytest 9 and pytest-subtests respectively. Both also log the enclosing call.
+            **({"subtest": True} if type(report).__name__ in ("SubtestReport", "SubTestReport") else {}),
             "outcome": report.outcome,
             "duration": report.duration,
             "location": {"path": path, "line": line, "domain": domain},
@@ -381,7 +409,7 @@ def pytest_warning_recorded(warning_message, when, nodeid, location):
 
 @pytest.hookimpl(trylast=True)
 def pytest_sessionfinish(session, exitstatus):
-    _write({"type": "session", "exitstatus": int(exitstatus)})
+    _write({"type": "session", "pid": _getpid(), "exitstatus": int(exitstatus)})
 
 
 @pytest.hookimpl(trylast=True)

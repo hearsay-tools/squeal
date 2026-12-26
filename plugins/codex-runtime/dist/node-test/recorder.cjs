@@ -6,7 +6,8 @@
 // Vitest's recorder, and a `--require` for a slow project. Node loads it once per process. CommonJS,
 // so it loads synchronously on any Node; it runs inside the project's Node and requires only Node
 // built-ins. Appends one `{"parent","url","specifier"[,"preload"]}` line per resolved import or require to
-// `<SQUEAL_NODE_TEST_GRAPH>-<pid>.ndjson`. A synchronous `module.registerHooks` resolve hook, since
+// `<SQUEAL_NODE_TEST_GRAPH>-<pid>.ndjson`. A path that was looked for and is not there gets such a
+// line too (row 032-880), so a file that comes there re-keys the test. A synchronous `module.registerHooks` resolve hook, since
 // `module.register` misses `require` (research, module-graph 2). Without the variable, or on a Node
 // without `registerHooks` (before 22.15), it records nothing.
 //
@@ -53,7 +54,7 @@
 const fs = require("node:fs");
 const module_ = require("node:module");
 const { isAbsolute, resolve } = require("node:path");
-const { fileURLToPath } = require("node:url");
+const { fileURLToPath, pathToFileURL } = require("node:url");
 const { isInternalThread, isMainThread } = require("node:worker_threads");
 
 const { appendFileSync } = fs;
@@ -88,10 +89,25 @@ if (main === null) hideCoverage();
 if (graphed) {
   const file = `${prefix}-${process.pid}.ndjson`;
   const seen = new Set();
+  const add = (parent, url, specifier) => {
+    // A file and its folder can resolve to the same URL with different inputs (032-909).
+    const key = `${parent}\n${url}\n${specifier}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const edge = { parent, url, specifier, ...(preload && { preload }) };
+    // written at once, so a process killed at the deadline keeps what it loaded
+    appendFileSync(file, `${JSON.stringify(edge)}\n`);
+  };
   module_.registerHooks({
     resolve(specifier, context, nextResolve) {
-      const resolved = nextResolve(specifier, context);
       const parent = context.parentURL ?? null;
+      let resolved;
+      try {
+        resolved = nextResolve(specifier, context);
+      } catch (error) {
+        for (const url of absent(specifier, context)) add(parent, url, specifier);
+        throw error;
+      }
       if (preload && parent === null && (specifier.startsWith("file:") || isAbsolute(specifier))) {
         preload = false;
         process.env[STARTED] = prefix;
@@ -102,17 +118,31 @@ if (graphed) {
           hideCoverage();
         }
       }
-      const key = `${parent}\n${resolved.url}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        const edge = { parent, url: resolved.url, specifier, ...(preload && { preload }) };
-        // written at once, so a process killed at the deadline keeps what it loaded
-        appendFileSync(file, `${JSON.stringify(edge)}\n`);
-      }
+      add(parent, resolved.url, specifier);
       return resolved;
     },
   });
   recordDirectories(file);
+}
+
+/**
+ * What a failed resolve looked for: the path that the specifier names, and for a `require` what
+ * Node tries after it. A bare specifier names no path of the project.
+ */
+function absent(specifier, { parentURL, conditions }) {
+  try {
+    if (!/^(file:|\.{0,2}\/)/.test(specifier)) return [];
+    const from = parentURL?.startsWith("file:") ? parentURL : undefined;
+    const url = isAbsolute(specifier) ? pathToFileURL(specifier) : new URL(specifier, from);
+    const path = url.href.replace(/[?#].*$/, "").replace(/\/$/, "");
+    // A folder in its place is no file that a test could have read.
+    const named = fs.existsSync(fileURLToPath(path)) ? [] : [path];
+    if (!conditions?.includes("require")) return named;
+    const ends = Object.keys(module_._extensions);
+    return [...named, ...["", "/index"].flatMap((base) => ends.map((end) => path + base + end))];
+  } catch {
+    return []; // never the test's failure
+  }
 }
 
 /** The paths the main script resolves to: as given, and real, as Node runs it without `--preserve-symlinks-main`. */

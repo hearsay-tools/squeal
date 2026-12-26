@@ -52,11 +52,11 @@
       "mode": 420
     },
     "dist/ci/evidence-hooks.cjs": {
-      "sha256": "aa95857996e8afdc4647ca3d9dee265c02506529bca1efdecfe1f0b7d1145eb5",
+      "sha256": "cca116cff16d35c3a5cb7e5f84b7925bb9f4be931eac954dc8f4923c14e04209",
       "mode": 420
     },
     "dist/ci/evidence.cjs": {
-      "sha256": "6cb6a013ea1965c7b5b4e50d7f6c1d8dd8dc6583b7f888865cf2cfab6bce9bda",
+      "sha256": "0d037b0a5f95a2572a7335dea1b5e1c9cb9ef04ed5c758c9b2f87a896da0c476",
       "mode": 420
     },
     "dist/ci/hidden.cjs": {
@@ -116,11 +116,11 @@
       "mode": 420
     },
     "dist/cli/ps.mjs": {
-      "sha256": "dbeb384aebb270050781e0c3383942ba6552a5a51fd582c42c60e0b1c77eea09",
+      "sha256": "f270e0b434db03bef8e7c0f89bb6b68ebae1186598ecdc4f3644b77da4971b21",
       "mode": 493
     },
     "dist/cli/squeal.mjs": {
-      "sha256": "a4777f1af32833e2cd172ac2b7c4b7deea31ac575eaaffdde8f2615ab3b4ccb3",
+      "sha256": "f7c568c9ff700545aeebeb0febd5cb72193120f89ec3815b88e3763b117c8518",
       "mode": 493
     },
     "dist/cli/store-relay.mjs": {
@@ -156,7 +156,7 @@
       "mode": 420
     },
     "dist/node-test/recorder.cjs": {
-      "sha256": "e3b45ee45c9f195c0605210054adc88a1ca0a3f2269921115dafb0a0fccf8a50",
+      "sha256": "9125a5595e5754bff749b9e118f04fbca168dc45623ea4ab8cb49c24306bebb1",
       "mode": 420
     },
     "dist/node-test/reporter.mjs": {
@@ -172,7 +172,7 @@
       "mode": 420
     },
     "dist/observe/recorder.cjs": {
-      "sha256": "d96b37c8305abf2c33b9b10bf1fe666267c8f9ca30d593c5dc02361436e283ff",
+      "sha256": "2a1fbf1d066145d5495d45d05791d475b29b626253e19566ac9aca106cbdbdbc",
       "mode": 420
     },
     "dist/observe/spawn.cjs": {
@@ -188,11 +188,11 @@
       "mode": 420
     },
     "dist/pytest/sitecustomize.py": {
-      "sha256": "5badeb8ee078bcc7120716005673996b3c07281684c30f46ce2e41eafb39a922",
+      "sha256": "58394f67df6fdebef201242e29120f2cf78255ad9377d05de3a6940d04f8fefa",
       "mode": 420
     },
     "dist/pytest/squeal_pytest.py": {
-      "sha256": "d98ca21b9f0f89279ea805087bff2cc28fd0e5e878e82bda935cb0dad9c8b141",
+      "sha256": "24d0fcbe833e5fea99a65b84d6ce056362add42cbf793387d2eb4ffe3bad0ec8",
       "mode": 420
     },
     "dist/pytest/tree-sitter-python.wasm": {
