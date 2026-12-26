@@ -160,11 +160,21 @@ fn launch_peer(pair: &mut Pair<'_>) -> Live {
     d
 }
 
+/// How long the slow Stop waits for its suite. Two daemons start inside this
+/// time, which took a busy machine over 6 s. A suite that ends ends the wait, so
+/// only the open one waits it out.
+fn limit(open: bool) -> Duration {
+    Duration::from_secs(if open { 12 } else { 30 })
+}
+
 fn prepare(pair: &mut Pair<'_>, open: bool) -> Pin {
     let path = pair.roots[0].path.join("squeal.config.json");
     let config = fs::read_to_string(&path).unwrap();
-    let policy = r#"{"stop":{"slowWaitMs":6000},"checks":[{"name":"suite","runner":"nodeTest","at":"stop"}],"#;
-    let config = config.replacen('{', policy, 1);
+    let policy = format!(
+        r#"{{"stop":{{"slowWaitMs":{}}},"checks":[{{"name":"suite","runner":"nodeTest","at":"stop"}}],"#,
+        limit(open).as_millis()
+    );
+    let config = config.replacen('{', &policy, 1);
     fs::write(&path, &config).unwrap();
     let d = empty_start(pair);
     let header = context("SessionStart", HEADER);
@@ -272,7 +282,7 @@ fn arrival(open: bool) {
             None
         };
         assert!(snapshot(pair, &pin).unwrap() == handoff);
-        assert!(earliest.elapsed() < Duration::from_secs(6));
+        assert!(earliest.elapsed() < limit(open));
         cli.resume();
         let out = slow.finish();
         let finished = Instant::now();
@@ -283,14 +293,16 @@ fn arrival(open: bool) {
         assert_eq!(taken.record, recorded.record);
         if open {
             // Even resetting only the group deadline at arrival would finish too late.
-            assert!(finished >= earliest + Duration::from_secs(6));
-            assert!(finished < arrival + Duration::from_secs(6));
+            assert!(finished >= earliest + limit(open));
+            assert!(finished < arrival + limit(open));
             assert_eq!(Some(gated(pair, &d)), owed, "owed work ran again");
             assert_eq!(
                 out.out.unwrap(),
                 to_string(&object! {"decision"=>"block","reason"=>OPEN})
             );
         } else {
+            // The engine's result ended it, not its time.
+            assert!(finished < earliest + limit(open));
             assert!(out.out.is_none() && taken.delivered.is_none());
         }
         check(pair, "stop-slow", event, "");
@@ -309,11 +321,11 @@ fn arrival(open: bool) {
     });
 }
 
-const OPEN: &str = "Squeal policy checks puts the suite group at stop and after 6 s 1 suite test file is still not current at revision 2: x.test.mjs. `squeal run suite --wait` waits for their results.
+const OPEN: &str = "Squeal policy checks puts the suite group at stop and after 12 s 1 suite test file is still not current at revision 2: x.test.mjs. `squeal run suite --wait` waits for their results.
 This is Stop's last hold this turn: no later Stop in it waits for the suite group, and `squeal run suite --wait` runs it and waits for its results.\n\nSQUEAL · status at revision 2
 Revision 2 (changed helper.mjs, squeal.config.json).
 Known failures: 0; 0 of 1 test file is current (run on the files as they are now), and `squeal status` counts the rest.
-suite: 1 test file; 1 pending. Squeal runs them when the agent pauses, and Stop waits up to 6 s for them; `squeal run suite --wait 60000` runs it now and waits for its result.";
+suite: 1 test file; 1 pending. Squeal runs them when the agent pauses, and Stop waits up to 12 s for them; `squeal run suite --wait 60000` runs it now and waits for its result.";
 
 const FAILURE: &str = "SQUEAL · 1 check changed (1 test) at revision 2
 Revision 2 (changed helper.mjs). No dependencies are installed in this worktree; failures that cannot find a package are expected until an install.
