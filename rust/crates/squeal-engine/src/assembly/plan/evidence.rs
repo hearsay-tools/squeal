@@ -75,16 +75,16 @@ impl WorktreeEngine {
             if !matches!(self.scheduler.state(work.id), Some((_, Phase::Settled))) {
                 continue;
             }
-            if self.tentative_inventory() || self.inventory.partial {
-                // The next full listing decides.
-                self.reschedule.insert(work.id);
-                continue;
-            }
-            self.scheduler.forget(work.id);
             let origin = match kind {
                 Kind::Edit | Kind::Turn => Origin::Edit,
                 _ => Origin::Backlog,
             };
+            if self.tentative_inventory() || self.inventory.partial {
+                // The next full listing decides.
+                self.reschedule.insert(work.id, origin);
+                continue;
+            }
+            self.scheduler.forget(work.id);
             self.scheduler.enqueue(self.now, work, origin);
         }
     }

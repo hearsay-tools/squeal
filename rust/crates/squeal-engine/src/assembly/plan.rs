@@ -303,10 +303,10 @@ impl WorktreeEngine {
                     || moved
                     || changed_selection
                     || owed
-                    || self.reschedule.contains(&id))
+                    || self.reschedule.contains_key(&id))
             {
                 // The scheduler otherwise coalesces a miss at a settled key.
-                if (changed_selection || self.reschedule.contains(&id))
+                if (changed_selection || self.reschedule.contains_key(&id))
                     && matches!(self.scheduler.state(id), Some((_, Phase::Settled)))
                 {
                     self.scheduler.forget(id);
@@ -363,6 +363,8 @@ impl WorktreeEngine {
                     Origin::Edit
                 } else if (baseline && !follows) || (self.changed.is_empty() && !owed && !back) {
                     Origin::Backlog
+                } else if let Some(&before) = self.reschedule.get(&id) {
+                    before
                 } else {
                     Origin::Edit
                 };

@@ -281,3 +281,35 @@ fn a_test_of_the_settings_stays_an_edits_work() {
         b.stop();
     }
 }
+
+/// What waits in the background when squeal.config.json changes goes on there,
+/// but for a file that somebody waits for.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn new_settings_of_squeal_make_no_edit_of_what_waits() {
+    let t = repo("reload", true);
+    let mut b = Bed::start(&t, Seed::default());
+    b.until(|b| b.e.status().ready);
+    t.write("core.mjs", "export default 2;");
+    b.e.reconcile();
+    b.until(|b| b.tiers.len() == 2 && !b.e.status().running);
+    let text = fs::read_to_string(t.0.join("repo/squeal.config.json")).unwrap();
+    let more = text.replacen('{', "{\"complexity\":{\"enabled\":false},", 1);
+    t.write("squeal.config.json", &more);
+    let files = b.e.status().files.into_iter().map(|f| f.file);
+    let asked: Vec<_> = files.filter(|f| f.path == test(20)).collect();
+    b.e.request(&asked, u64::MAX).unwrap();
+    b.e.reconcile();
+    b.step();
+    b.until(|b| b.e.status().ready);
+    b.rest();
+    assert!(b.tiers[2].1.contains(&test(20)), "{:?}", b.tiers);
+    let (edits, sizes) = b.kinds();
+    assert_eq!(
+        (edits.len(), sizes["Backlog"]),
+        (4 + TIER, TESTS - 2 - TIER),
+        "{:?}",
+        b.tiers
+    );
+    b.stop();
+}

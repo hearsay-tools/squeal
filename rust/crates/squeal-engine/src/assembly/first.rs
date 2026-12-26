@@ -180,7 +180,7 @@ impl WorktreeEngine {
         let affected = std::mem::take(&mut self.affected).into_iter();
         let left = affected.filter(|&id| !next.contains(id));
         self.first.affected.extend(left);
-        self.reschedule.retain(|&id| !next.contains(id));
+        self.reschedule.retain(|&id, _| !next.contains(id));
     }
 
     /// The first part has run, or cannot. List everything.
