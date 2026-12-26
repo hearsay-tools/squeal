@@ -174,11 +174,15 @@ process.kill = (pid, signal) => {
   let said = "";
   const install = async () => {
     try {
-      const done = await promisify(execFile)("sh", [script, "--native", "--version", version, "--pi", "--yes"], {
-        cwd: home,
-        env: { ...env, SQUEAL_RELEASE_SOURCE: assets, NODE_OPTIONS: `--require=${preload}` },
-        timeout: 40000,
-      });
+      const done = await promisify(execFile)(
+        "sh",
+        [script, "--native", "--version", version, "--pi", "--yes"],
+        {
+          cwd: home,
+          env: { ...env, SQUEAL_RELEASE_SOURCE: assets, NODE_OPTIONS: `--require=${preload}` },
+          timeout: 40000,
+        },
+      );
       said = done.stdout;
       return "";
     } catch (e) {
@@ -192,7 +196,14 @@ process.kill = (pid, signal) => {
     expect(existsSync(current)).toBe(false);
     expect(files()).toEqual(before);
   };
-  return { install, refused, said: () => said, current, shutdowns, exited: () => existsSync(join(home, "exited")) };
+  return {
+    install,
+    refused,
+    said: () => said,
+    current,
+    shutdowns,
+    exited: () => existsSync(join(home, "exited")),
+  };
 }
 
 const drained = { drained: true, writers: {} };
