@@ -2,7 +2,7 @@ use super::super::{real, text};
 use super::{
     BatchFile,
     errors::{error, location},
-    events::{Failures, Owners, final_attempt},
+    events::{Failures, Owners, final_attempt, pair_xdist},
     observed::{Graph, Observed},
     parse_events,
 };
@@ -77,14 +77,20 @@ struct Context<'a> {
     roots: TempRoots,
 }
 impl Context<'_> {
-    fn join(&self, item: &Value, file: &str, phases: &[&Value]) -> Option<CheckResult> {
+    fn join(
+        &self,
+        item: &Value,
+        file: &str,
+        phases: &[&Value],
+        mirrored: bool,
+    ) -> Option<CheckResult> {
         let id = item["nodeid"].as_js_str()?;
         let start = id
             .to_string_lossy()
             .split_once("::")
             .map_or(0, |(s, _)| s.encode_utf16().count() + 2);
         let full_name = id.slice(start, id.len_utf16());
-        let attempt = final_attempt(phases)?;
+        let attempt = final_attempt(phases, mirrored)?;
         let phase = |name: &str| attempt.iter().copied().find(|e| e["when"] == name);
         let setup = phase("setup");
         let call = phase("call");
@@ -229,6 +235,11 @@ pub(super) fn read_files(
     }
     report.unmatched_failure = failures.unmatched();
     let Some(items) = items else { return report };
+    let mirrored = report.multiple_reporters;
+    if mirrored && !pair_xdist(&events, items, &mut phases) {
+        return report;
+    }
+    let copies = if mirrored { 2 } else { 1 };
     let mut assigned = BTreeMap::<_, Vec<_>>::new();
     for item in items {
         let Some(id) = item["nodeid"].as_js_str() else {
@@ -259,7 +270,7 @@ pub(super) fn read_files(
         let own = assigned.remove(path.as_str()).unwrap_or_default();
         let Some(mut results) = own
             .iter()
-            .map(|(id, item, reports)| Some((*id, context.join(item, file, reports)?)))
+            .map(|(id, item, reports)| Some((*id, context.join(item, file, reports, mirrored)?)))
             .collect::<Option<Vec<_>>>()
         else {
             // Discharge only a collector of this exact path, never a parent.
@@ -292,7 +303,7 @@ pub(super) fn read_files(
         });
         if !results
             .iter()
-            .all(|(id, r)| failures.report_phases(id, r.errors.len()))
+            .all(|(id, r)| failures.report_phases(id, copies * r.errors.len()))
         {
             continue;
         }

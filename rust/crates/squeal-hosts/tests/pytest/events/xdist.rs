@@ -47,7 +47,10 @@ fn matching_copies_count_once_with_or_without_a_retry() {
 
 fn no_result(input: &str) {
     let report = batch(input);
-    assert!(report.completed.iter().all(|f| f.results.is_empty()), "{input}");
+    assert!(
+        report.completed.iter().all(|f| f.results.is_empty()),
+        "{input}"
+    );
 }
 
 #[test]
@@ -57,9 +60,9 @@ fn never_piece_a_pass_together_from_disagreeing_or_cut_copies() {
         "s s p t t p", // same fields in a different order
         "s s r r t t S S f F T T",
         "s s r r t t S S p f T T",
-        "s r t S p s r t", // no final teardown in either stream
+        "s r t S p s r t",       // no final teardown in either stream
         "s s r r t t S S p p T", // only one final teardown
-        "s s t t", // both missing a call
+        "s s t t",               // both missing a call
     ] {
         no_result(&log(sequence));
     }
@@ -69,7 +72,15 @@ fn never_piece_a_pass_together_from_disagreeing_or_cut_copies() {
 fn copies_need_a_whole_session_and_one_unique_item() {
     let input = log("s s p p t t");
     no_result(input.trim_end().rsplit_once('\n').unwrap().0);
-    no_result(&input.replace(B, &format!("{B},{B}")));
+    let extra = input.replace("b.py::b", "b.py::other");
+    let mut stray = input.clone();
+    for line in extra.lines().filter(|line| line.contains("phase")) {
+        stray.push_str(line);
+        stray.push('\n');
+    }
+    no_result(&stray);
+    no_result(&stray.replace(B, &format!("{B},{B}")));
+    no_result(&input.replace(B, r#"{"nodeid":"b.py::other","path":"/repo/b.py"}"#));
     no_result(&format!("{input}{{\"type\":\"collected\",\"items\":[]}}\n"));
     let failed = log("s s f f t t");
     no_result(failed.split_once('\n').unwrap().1);
