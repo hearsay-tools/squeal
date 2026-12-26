@@ -32,7 +32,7 @@ fn answer(e: &mut WorktreeEngine, known: &Known, meanwhile: impl Fn() + Send + S
     });
 }
 
-fn finder(t: &Scratch) -> PathBuf {
+pub(super) fn finder(t: &Scratch) -> PathBuf {
     let path = site(t).join("finder.py");
     fs::write(site(t).join("extra.pth"), "import finder\n").unwrap();
     fs::write(&path, "# initial\n").unwrap();
