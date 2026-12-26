@@ -285,3 +285,21 @@ do not refuse the run that read them:
   is unknown.
 - A routed guest's scratch: no launch evidence is taken for it.
 - An unignored file only a child process wrote. The stable refuses it too.
+
+## A file that a run did not find (032-566)
+
+A look before and one after a run do not see a file that was there only while
+the test asked for it. The folder it is missing in does: its inode and times
+change with its names, also when a name comes and goes again, and nobody can set
+the change time by hand. `Folders::absent` is true only if all of this holds:
+
+- Nothing has the name now. The nearest folder above it that is there vouches
+  for it, reached without a link.
+- That folder has the `Stamp` it had at the launch.
+- No other folder stood in its place for a while: of it and the one above it, one
+  is as it was at the launch, and so on up to the root.
+
+What the launch did not read, or what had changed just before, has no stamp and
+proves nothing: a folder of more than 4,096 entries, one in an ignored folder,
+times in whole seconds. Any other answer costs a second run, as before. If the
+watcher lost events, the engine bars the whole run before it comes to this.

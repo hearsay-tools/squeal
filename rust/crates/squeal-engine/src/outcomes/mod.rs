@@ -10,7 +10,7 @@ pub use selection::*;
 pub use state::*;
 
 use crate::{
-    listing::Scratch,
+    listing::{Launch, Scratch},
     paths::PathId,
     revision::{Batch, Candidate, Content, Ledger, Source, Trigger},
 };
@@ -29,6 +29,8 @@ struct Flight {
     files: Vec<Selection>,
     /// Where to look for what the run left behind.
     root: PathBuf,
+    /// The folders as they were when it started, if anybody looked.
+    launch: Option<Launch>,
     /// Files whose next run waits if this one is refused.
     rests: HashMap<TestFileRef, Rest>,
     words: Words,
@@ -191,6 +193,7 @@ impl Outcomes {
                 epoch: ledger.epoch(),
                 files,
                 root: PathBuf::new(),
+                launch: None,
                 rests: HashMap::new(),
                 words: Words::default(),
             },
@@ -206,14 +209,16 @@ impl Outcomes {
     }
 
     /// Only after the listing proved these paths absent at launch. `finish`
-    /// looks if the run has left any of them behind.
-    pub(crate) fn own_scratch(&mut self, seq: u64, mut scratch: Scratch) {
+    /// looks if the run has left any of them behind, and if what it did not
+    /// find was missing since `launch`.
+    pub(crate) fn own_scratch(&mut self, seq: u64, mut scratch: Scratch, launch: Option<Launch>) {
         let flight = self.active.get_mut(&seq).unwrap();
         for selected in &mut flight.files {
             selected.left = scratch.files.remove(&selected.file).unwrap_or_default();
             selected.unmoved = scratch.unmoved.remove(&selected.file).unwrap_or_default();
         }
         flight.root = scratch.root;
+        flight.launch = launch;
     }
 
     /// The files whose next run waits if this one is refused
@@ -302,6 +307,20 @@ impl Outcomes {
                 !moved.contains(p) && (before || absent.contains(p))
             })
         };
+        let mut folders = None;
+        // Nobody looks at the disk while a run is on. Of what it did not find
+        // only the folder that lacks it can say if it was there meanwhile.
+        let mut kept = |new: &[PathId], own: &HashSet<PathId>, same_key: bool| {
+            let absent = |id: &&PathId| ledger.hash(**id) == Content::Absent && !own.contains(id);
+            let mut absent = new.iter().filter(absent).peekable();
+            if absent.peek().is_none() {
+                return true;
+            }
+            match folders.get_or_insert_with(|| flight.launch.as_ref()?.folders(ledger)) {
+                Some(folders) => absent.all(|id| folders.absent(*id)),
+                None => !same_key,
+            }
+        };
         let mut files = Vec::new();
         for ((mut s, id), now) in flight.files.into_iter().zip(ids).zip(now) {
             s.settle_scratch(&flight.root);
@@ -310,11 +329,17 @@ impl Outcomes {
             let mut out = FileOutcome::new(&s, id.1);
             if self.running.get(&id) == Some(&seq) {
                 self.running.remove(&id);
+                // An absent file is an input, but no part of the key.
+                let grown = now.as_ref().is_some_and(|now| {
+                    (now.key != s.key || now.inputs.len() != s.inputs.len())
+                        && stood(&now.inputs, &s.absent(ledger), &own)
+                        && s.grown(now).is_some_and(|new| {
+                            reply.names(&s, now, ledger, &new) && kept(&new, &own, now.key == s.key)
+                        })
+                });
                 if let Some(now) = &now
                     && now.key != s.key
-                    && stood(&now.inputs, &s.absent(ledger), &own)
-                    && let Some(new) = s.grown(now)
-                    && reply.names(&s, now, ledger, &new)
+                    && grown
                 {
                     // It read what no key held, and that has not moved either:
                     // the run is one of the new key (032-671).
@@ -329,7 +354,10 @@ impl Outcomes {
                         out = FileOutcome::new(&s, id.1);
                     }
                 } else if let Some(now) = now.filter(|now| now.key == s.key) {
-                    out.decision = if stood(&s.inputs, &HashSet::new(), &own) {
+                    if grown {
+                        s.inputs.clone_from(&now.inputs);
+                    }
+                    out.decision = if stood(&s.inputs, &s.absent(ledger), &own) {
                         reply.decide(&mut out, &s, &now, ledger, previous, &self.roots)
                     } else {
                         Decision::Unstable
