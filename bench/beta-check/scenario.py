@@ -58,7 +58,7 @@ class Watch:
             log(s.w.name, f'+{at:.1f}', x); s.last, s.shown = x, now()
         return x
     def result(s, limit):
-        """Wait for a run's result of the edited test. No manual run, no wait command."""
+        """Wait for the result of the edited test, from a run or taken over. No manual run, no wait command."""
         while True:
             r = target(s.w, s.since)
             if r:
@@ -133,7 +133,8 @@ def scenario(tag, w, broken, stable=False, handoff=None, limit=900, batches=1):
         if broken:
             want = [x.strip("'()").split("'")[-1] for x in edits[w.name, stable]]
             check(all(x in (errors or '') for x in want), f'the failure text does not name {want}')
-        check(any(rid[-8:] == q[0] for q in selected(w, since).get((projects[w], files[w]), [])), 'the run journal does not name the file for this run')
+        right, words = source(w, since, r[-1]); note.append(words)
+        check(right, 'no completed run of this file gave the result')
     def guest():
         if opt.local:
             return

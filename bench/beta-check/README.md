@@ -100,6 +100,8 @@ What this mode does not cover:
 
 `<work>/result.json` is the short result: `verdict`, `exit`, `cleanup`, the exact version, commit and archive digest, `not_passed` with details, and `recorded`. Names, addresses and guest numbers are replaced in it, so it may be quoted. If the file is missing, there is no result.
 
+A step `automatic run: pass` says where the result came from. A fix gives the file the text it had before, so if the other worktree already passed that text, the beta takes the pass over and runs nothing (032-649). The step then says `TAKEN OVER without a run`, with the run, its worktree and its age, and the next step still asks that the pass is told exactly once. A failure is never taken from another worktree, and the stable's fix has new bytes, so it always needs a run.
+
 `recorded` never decides the verdict. It holds alert delays and hook times (`MEASURED`) and steps that are only compared, such as the stable's. `<work>/evidence/` has every step (`results.json`), each hook's output (`hooks.txt`), files without a saved result (`unsaved.txt`), unexpected exits (`commands.txt`), the timing samples (`measured.jsonl`, `activity.jsonl`) and the daemons' logs: at the end (`logs/`), and the beta's of both worktrees from before the rollback (`logs/beta/`). They say why a hook was refused or held news back.
 
 ## Clean up
