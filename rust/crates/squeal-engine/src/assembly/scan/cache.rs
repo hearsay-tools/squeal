@@ -404,18 +404,44 @@ fn same_packages(a: Option<&RunnerPackages>, b: Option<&RunnerPackages>) -> bool
         _ => false,
     }
 }
+fn sorted(list: &[FileImports]) -> Vec<(&str, &str, &[String], &[String])> {
+    let mut list: Vec<_> = list
+        .iter()
+        .map(|i| (&*i.path, &*i.sha1, &*i.static_paths, &*i.dynamic))
+        .collect();
+    list.sort_unstable();
+    list
+}
+/// In any order: the runner walks the files side by side, so two listings of
+/// the same files can name them in two orders (032-926).
 fn same_imports(a: Option<&[FileImports]>, b: Option<&[FileImports]>) -> bool {
     match (a, b) {
         (None, None) => true,
-        (Some(a), Some(b)) => {
-            a.len() == b.len()
-                && a.iter().zip(b).all(|(x, y)| {
-                    x.path == y.path
-                        && x.sha1 == y.sha1
-                        && x.static_paths == y.static_paths
-                        && x.dynamic == y.dynamic
-                })
-        }
+        (Some(a), Some(b)) => sorted(a) == sorted(b),
         _ => false,
     }
+}
+
+#[test]
+fn imports_named_in_another_order_are_the_same() {
+    let file = |path: &str, sha1: &str, to: &[&str]| FileImports {
+        path: path.into(),
+        sha1: sha1.into(),
+        static_paths: to.iter().map(|p| (*p).into()).collect(),
+        dynamic: vec![],
+    };
+    let same = |a: &[FileImports], b: &[FileImports]| same_imports(Some(a), Some(b));
+    let (setup, lib) = (file("setup.ts", "1", &["lib.ts"]), file("lib.ts", "2", &[]));
+    let was = [setup.clone(), lib.clone()];
+    assert!(same(&was, &[lib.clone(), setup.clone()]));
+    for other in [
+        vec![lib.clone(), file("setup.ts", "3", &["lib.ts"])],
+        vec![lib.clone(), file("setup.ts", "1", &["other.ts"])],
+        vec![lib.clone(), lib.clone()],
+        vec![setup],
+        vec![],
+    ] {
+        assert!(!same(&was, &other), "{other:?}");
+    }
+    assert!(!same_imports(Some(&was), None));
 }
