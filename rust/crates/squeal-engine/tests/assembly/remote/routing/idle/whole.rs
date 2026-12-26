@@ -76,3 +76,66 @@ fn lone_pytest_waits_for_a_request() {
 fn lone_node_test_waits_for_a_request() {
     sleeping(true);
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_wakes_discovery_and_reopens_automatic_retries() {
+    let t = Scratch::new("solo-edit");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = failed(&t, clock.clone(), false);
+    clock.store(601, SeqCst);
+    until_in(4, || operations(&t).contains("sleep"));
+    t.write("test_sample.py", "def test_case(): assert True\n");
+    e.reconcile();
+    failed_at(&mut e, 2000);
+    assert_eq!(operations(&t), "acquire\nsleep\nwake\n");
+    fs::remove_file(t.0.join("fail-py-list")).unwrap();
+    recovered(&mut e, 3000);
+    assert_eq!(operations(&t), "acquire\nsleep\nwake\n");
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn request_during_backoff_counts_before_the_next_discovery() {
+    let t = Scratch::new("solo-backoff");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = failed(&t, clock.clone(), false);
+    clock.store(500, SeqCst);
+    e.retry_failed();
+    clock.store(601, SeqCst);
+    // Wait for the idle check before giving the engine its next turn.
+    std::thread::sleep(Duration::from_millis(800));
+    assert_eq!(operations(&t), "acquire\n");
+    fs::remove_file(t.0.join("fail-py-list")).unwrap();
+    recovered(&mut e, 1000);
+    e.shutdown().unwrap();
+}
+
+fn during(call: &str) {
+    let t = Scratch::new("solo-during");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = failed(&t, clock.clone(), false);
+    let hold = hold_retry(&t, &mut e, call);
+    clock.store(500, SeqCst);
+    e.retry_failed();
+    clock.store(601, SeqCst);
+    fs::remove_file(hold).unwrap();
+    failed_at(&mut e, 2000);
+    fs::remove_file(t.0.join("fail-py-list")).unwrap();
+    recovered(&mut e, 3000);
+    assert_eq!(operations(&t), "acquire\n");
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn request_while_discovery_connects_counts_as_activity() {
+    during("start");
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn request_while_discovery_lists_counts_as_activity() {
+    during("testFiles");
+}
