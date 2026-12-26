@@ -103,3 +103,34 @@ fn exit_five_rejects_partial_or_filtered_skips() {
     let input = format!("{SKIP}\n{END}");
     assert!(container(5, &["a.py", "b.py"], &input).failure.is_some());
 }
+
+#[test]
+fn exit_one_keeps_the_subtest_crash_ahead_of_the_pytest_summary_and_the_neighbour() {
+    // pytest 9 reports each subtest, then a failed call for the parent.
+    let run = container(
+        1,
+        &["a.py", "b.py"],
+        r#"{"type":"collected","items":[{"nodeid":"a.py::a","path":"/repo/a.py"},{"nodeid":"b.py::b","path":"/repo/b.py"}]}
+{"type":"phase","nodeid":"a.py::a","when":"setup","outcome":"passed"}
+{"type":"phase","nodeid":"a.py::a","when":"call","outcome":"failed","crash":{"path":"/repo/a.py","line":3,"message":"AssertionError: FIRST"}}
+{"type":"phase","nodeid":"a.py::a","when":"call","outcome":"passed"}
+{"type":"phase","nodeid":"a.py::a","when":"call","outcome":"skipped"}
+{"type":"phase","nodeid":"a.py::a","when":"call","outcome":"failed","longrepr":"contains 1 failed subtest"}
+{"type":"phase","nodeid":"a.py::a","when":"teardown","outcome":"passed"}
+{"type":"phase","nodeid":"b.py::b","when":"setup","outcome":"passed"}
+{"type":"phase","nodeid":"b.py::b","when":"call","outcome":"passed"}
+{"type":"phase","nodeid":"b.py::b","when":"teardown","outcome":"passed"}
+{"type":"session","exitstatus":1}"#,
+    );
+    assert!(run.failure.is_none(), "{run:?}");
+    assert_eq!(run.completed.len(), 2);
+    let test = &run.completed[0].results[0];
+    assert_eq!(test.outcome, Outcome::Fail);
+    assert_eq!(test.errors[0]["location"]["line"].as_i64(), Some(3));
+    assert_eq!(test.errors[1]["message"], "contains 1 failed subtest");
+    assert_eq!(
+        test.failure.as_ref().unwrap().summary,
+        "FIRST (1 more error)"
+    );
+    assert_eq!(run.completed[1].results[0].outcome, Outcome::Pass);
+}
