@@ -78,3 +78,19 @@ fn a_name_filter_can_hide_every_node_test() {
     assert_eq!(w.said("a.test.mjs")[0].0, Decision::Missing);
     w.e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires Python"]
+fn silently_dropped_pytest_items_are_not_an_empty_pass() {
+    let t = Scratch::new("dropped-pytest");
+    python(&t);
+    t.write("test_sample.py", "def test_sample(): assert False\n");
+    t.write(
+        "conftest.py",
+        "def pytest_collection_modifyitems(items): items.clear()\n",
+    );
+    let mut w = Watched::new(WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap());
+    w.until("dropped items", |w| !w.batches.is_empty());
+    assert_eq!(w.said("test_sample.py")[0].0, Decision::Missing);
+    w.e.shutdown().unwrap();
+}

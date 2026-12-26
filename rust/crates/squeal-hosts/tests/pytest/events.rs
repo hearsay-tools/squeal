@@ -103,3 +103,14 @@ fn a_deselected_file_and_an_unreported_file_are_not_empty_passes() {
     );
     assert!(!cut.completed[0].empty_collection);
 }
+
+#[test]
+fn a_nested_collector_can_have_items_even_if_the_module_has_none() {
+    let report = batch(
+        r#"{"type":"collect","path":"/repo/a.py","nodeid":"a.py","outcome":"passed","hasItems":false}
+{"type":"collect","path":"/repo/a.py","nodeid":"a.py::Test","outcome":"passed","hasItems":true}
+{"type":"collected","items":[]}
+{"type":"session","exitstatus":5}"#,
+    );
+    assert!(!report.completed[0].empty_collection);
+}

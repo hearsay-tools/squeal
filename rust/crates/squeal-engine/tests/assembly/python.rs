@@ -88,6 +88,8 @@ if __name__ == '__main__':
         sample = next((f for name, f in tests.items() if name.startswith('test_') and callable(f)), None)
         if sample is None: continue
         items.append(Record(nodeid=path+'::'+sample.__name__,name=sample.__name__,path=path,sample=sample))
+    if hasattr(conftest, "pytest_collection_modifyitems"):
+        conftest.pytest_collection_modifyitems(items)
     plugin.pytest_collection_finish(Record(items=items))
     for item in items:
         protocol=plugin.pytest_runtest_protocol(item,None)
