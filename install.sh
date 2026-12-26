@@ -2731,12 +2731,25 @@ main() {
   TMP_DIR=
   STAGE=
   trap '[ -z "$TMP_DIR" ] || rm -rf "$TMP_DIR"; [ -z "$STAGE" ] || rm -rf "$STAGE"' EXIT
+  NATIVE_HOME=${SQUEAL_NATIVE_HOME:-${PI_HOME%/*}/native}
+  recovered=
+  # The native commands repair an interrupted installation themselves.
+  case "$*" in
+  "$COMPLETE" | "--uninstall $COMPLETE" | "--pi $COMPLETE" | "--opencode $COMPLETE" | "--antigravity $COMPLETE")
+    if [ -f "$NATIVE_HOME/pending.json" ]; then
+      native --recover "$COMPLETE"
+      recovered=yes
+    fi ;;
+  esac
   case "$*" in
   "$COMPLETE") install ;;
   "--uninstall $COMPLETE")
-    [ ! -f "${SQUEAL_NATIVE_HOME:-${PI_HOME%/*}/native}/pending.json" ] || native --recover "$COMPLETE"
-    if [ -f "${SQUEAL_NATIVE_HOME:-${PI_HOME%/*}/native}/previous.json" ] ||
-       { [ -f "$OWNED" ] && grep -q '^native ' "$OWNED"; }; then native "$@"; else uninstall; fi ;;
+    if [ -f "$NATIVE_HOME/previous.json" ] ||
+       { [ -f "$OWNED" ] && grep -q '^native ' "$OWNED"; }; then native "$@"
+    # The repair took the native version away, as one uninstall does.
+    elif [ -n "$recovered" ]; then
+      say "The native version of Squeal is removed. A Squeal installed before it stays; run install.sh --uninstall again to remove that too."
+    else uninstall; fi ;;
   "--pi $COMPLETE") install_pi_only ;;
   "--opencode $COMPLETE") install_opencode_only ;;
   "--antigravity $COMPLETE") install_antigravity_only ;;

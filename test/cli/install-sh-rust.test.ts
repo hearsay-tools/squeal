@@ -697,6 +697,42 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
       expect(steps).toBeGreaterThan(8);
     });
 
+    it.skipIf(way !== "install.sh")(
+      "stay when --uninstall runs again after it was killed",
+      { timeout: 300000 },
+      () => {
+        const t = world();
+        t.publish(released);
+        const state = join(t.env.XDG_STATE_HOME, "squeal");
+        const own = `launcher ${join(t.env.SQUEAL_BIN_DIR, "squeal")}\n`;
+        const mine = () => {
+          mkdirSync(state, { recursive: true });
+          writeFileSync(join(state, "installed"), own);
+        };
+        const all = () => [...theirs(t), contents(join(state, "installed"))];
+        mine();
+        const before = all();
+        const again = () => t.run("--uninstall");
+        const first = () => t.update(1);
+        let steps = 0;
+        for (const act of [again, first])
+          for (let at = 0, killed = true; killed; at++, steps++) {
+            if (act === again) first();
+            killed = t.crash(at, act);
+            // Nothing is left to repair after an uninstall that ended.
+            if (killed || act === first) again();
+            expect(all(), `${act === again ? "uninstall" : "update"}, ${at}`).toEqual(before);
+            expect(existsSync(join(t.env.SQUEAL_NATIVE_HOME, "current"))).toBe(false);
+            rmSync(t.env.SQUEAL_NATIVE_HOME, { recursive: true, force: true });
+            mine();
+          }
+        expect(steps).toBeGreaterThan(8);
+        // Asked once more, it removes the stable one as well.
+        again();
+        expect(existsSync(join(t.env.SQUEAL_BIN_DIR, "squeal"))).toBe(false);
+      },
+    );
+
     it("never save our own runtime as the original", { timeout: 60000 }, () => {
       const t = world();
       t.publish(released);
