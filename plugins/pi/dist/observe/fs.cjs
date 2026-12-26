@@ -57,8 +57,10 @@ const after = (result, see) =>
 
 /**
  * Wraps `fs` and `fs.promises` for `api`: `scoped(p)` the absolute path of a
- * recordable `p`, or `null`; `record(kind, abs)` with kind `f` read, `l`
- * listed, `r` listed with `recursive: true` (also `l`), `w` written.
+ * recordable `p`, or `null`; `record(kind, abs)` with kind `f` read, `s` asked
+ * whether it is there or of what kind (an `f` that did not see the content),
+ * `l` listed, `r` listed with `recursive: true` (also `l`), `w` written, `n` a
+ * folder with a name that the system made up (also `w`).
  */
 function wrapFs(api) {
   const { lstatSync } = fs;
@@ -207,6 +209,10 @@ function wrapFs(api) {
         },
     );
 
+  const made = (dir) => {
+    record("w", dir);
+    record("n", dir);
+  };
   /**
    * `mkdtemp` creates the directory it returns, so that path is written, as
    * `mkdir`'s is: what the test reads below it is its own scratch (016 D4,
@@ -219,18 +225,18 @@ function wrapFs(api) {
       (original) =>
         function (...args) {
           if (target === promises) {
-            return after(original.apply(this, args), (dir) => record("w", dir));
+            return after(original.apply(this, args), made);
           }
           if (name === "mkdtempSync") {
             const dir = original.apply(this, args);
-            record("w", dir);
+            made(dir);
             return dir;
           }
           const at = args.length - 1;
           const callback = args[at];
           if (typeof callback === "function") {
             args[at] = function (...results) {
-              if (!results[0]) record("w", results[1]);
+              if (!results[0]) made(results[1]);
               return callback.apply(this, results);
             };
           }
@@ -242,10 +248,10 @@ function wrapFs(api) {
     for (const name of ["mkdtemp", "mkdtempSync"]) wrapCreate(target, name);
     for (const name of ["readFile", "readFileSync", "createReadStream"]) wrap(target, name, "f");
     for (const name of ["stat", "statSync", "lstat", "lstatSync", "exists", "existsSync"]) {
-      wrap(target, name, "f");
+      wrap(target, name, "s");
     }
-    for (const name of ["access", "accessSync", "realpath", "realpathSync"])
-      wrap(target, name, "f");
+    for (const name of ["access", "accessSync"]) wrap(target, name, "s");
+    for (const name of ["realpath", "realpathSync"]) wrap(target, name, "f");
     for (const name of ["readdir", "readdirSync", "opendir", "opendirSync"]) list(target, name);
     for (const name of ["writeFile", "writeFileSync", "appendFile", "appendFileSync"]) {
       wrap(target, name, "w");

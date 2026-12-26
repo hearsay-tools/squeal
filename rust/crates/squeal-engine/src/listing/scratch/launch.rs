@@ -1,0 +1,219 @@
+//! What stood in the worktree when a run was sent, read from the disk.
+use super::super::git;
+use super::*;
+use rustix::fs::{self, Dir, FileType, Mode};
+use std::{collections::BTreeSet, sync::Arc};
+
+/// Git's names in the last pass. They never prove absence: git is silent about
+/// an empty directory, a pipe or a socket.
+pub(crate) struct Names {
+    /// Tracked and untracked, also a tracked file that is deleted.
+    pub members: Arc<git::Membership>,
+    /// What git did not look into: ignored entries and nested checkouts.
+    pub opaque: BTreeSet<PathBuf>,
+}
+
+/// A directory read to its end, with its entries, NUL-terminated.
+pub(super) struct Folder {
+    pub rel: PathBuf,
+    pub names: Vec<u8>,
+    pub stamp: Option<Stamp>,
+}
+
+/// What stood in the worktree when a run was launched.
+pub(crate) struct Launch {
+    names: Arc<Names>,
+    /// Each directory that was read to its end. Any other one proves nothing
+    /// about what is in it.
+    pub(super) read: Vec<Folder>,
+    /// Names an overlapping run says it wrote.
+    shared: BTreeSet<PathBuf>,
+}
+
+/// Bounds of one launch: entries of one directory, entries in all, and depth.
+/// What is beyond them stays unread, so nothing in it is scratch.
+pub(super) const ENTRIES: usize = 4096;
+const TOTAL: usize = 200_000;
+const DEPTH: usize = 64;
+
+/// Two spellings of one file on a caseless disk must not look like two files.
+pub(super) fn fold(path: &Path) -> PathBuf {
+    path.to_string_lossy().to_lowercase().into()
+}
+
+struct Walk<'a> {
+    opaque: &'a BTreeSet<PathBuf>,
+    left: usize,
+    read: Vec<Folder>,
+}
+
+impl Walk<'_> {
+    /// Descend by open parent, never by name, so no link can redirect it.
+    fn read(&mut self, rel: PathBuf, dir: OwnedFd, depth: usize) -> io::Result<()> {
+        let stamp = Stamp::settled(&dir);
+        let mut dir = Dir::new(dir)?;
+        let mut names = vec![];
+        let mut below = vec![];
+        let mut count = 0;
+        for item in dir.by_ref() {
+            let item = item?;
+            let name = item.file_name().to_bytes();
+            match name {
+                b"." | b".." => continue,
+                b".git" if depth == 0 => continue,
+                // A nested checkout is a boundary, as in every listing.
+                b".git" => return Ok(()),
+                _ => (),
+            }
+            count += 1;
+            if count > ENTRIES || self.left == 0 {
+                return Ok(());
+            }
+            self.left -= 1;
+            names.extend_from_slice(item.file_name().to_bytes_with_nul());
+            // No recorder reports a path below node_modules.
+            if matches!(item.file_type(), FileType::Directory | FileType::Unknown)
+                && name != b"node_modules"
+            {
+                below.push(path(name).to_owned());
+            }
+        }
+        // An ignored directory can hold a whole build. Its entries are enough.
+        if depth < DEPTH && !self.opaque.contains(&rel) {
+            for name in below {
+                // One that cannot be opened or read stays unread, no more.
+                if let Ok(fd) = fs::openat(
+                    dir.fd()?,
+                    &name,
+                    super::super::inspect::FLAGS,
+                    Mode::empty(),
+                ) {
+                    let _ = self.read(rel.join(name), fd, depth + 1);
+                }
+            }
+        }
+        self.read.push(Folder { rel, names, stamp });
+        Ok(())
+    }
+}
+
+impl Launch {
+    /// The run overlapped another that says it wrote `scratch`.
+    pub fn share(&mut self, scratch: &Scratch) {
+        let names = scratch.files.values().flat_map(HashMap::keys);
+        self.shared.extend(names.map(|p| fold(Path::new(p))));
+    }
+}
+
+/// `Launch` with folded names, built only for a run with scratch.
+pub(super) struct Stood<'a> {
+    shared: &'a BTreeSet<PathBuf>,
+    read: HashMap<PathBuf, HashSet<PathBuf>>,
+    members: HashSet<PathBuf>,
+    above: HashSet<PathBuf>,
+}
+
+impl<'a> Stood<'a> {
+    pub fn new(ledger: &Ledger, launch: &'a Launch) -> io::Result<Self> {
+        let mut read = HashMap::new();
+        let mut twice = vec![];
+        for folder in &launch.read {
+            let dir = fold(&folder.rel);
+            let mut names = HashSet::new();
+            for name in folder.names.split_inclusive(|&b| b == 0) {
+                let name = fold(path(&name[..name.len() - 1]));
+                // Two directories under one folded name: neither speaks for both.
+                if names.contains(&name) {
+                    twice.push(dir.join(&name));
+                }
+                names.insert(name);
+            }
+            read.insert(dir, names);
+        }
+        for dir in twice {
+            read.remove(&dir);
+        }
+        let mut members = HashSet::new();
+        let mut above = HashSet::new();
+        for &id in &launch.names.members.ids {
+            let name = fold(path(ledger.paths().require(id)?));
+            for dir in name.ancestors().skip(1) {
+                // A known directory was added with every directory above it.
+                if !above.insert(dir.to_owned()) {
+                    break;
+                }
+            }
+            members.insert(name);
+        }
+        Ok(Self {
+            shared: &launch.shared,
+            read,
+            members,
+            above,
+        })
+    }
+
+    /// Did a folder stand here that is no part of git's own names?
+    pub fn folder(&self, name: &Path) -> bool {
+        let rel = fold(name);
+        self.read.contains_key(&rel) && !self.members.contains(&rel)
+    }
+
+    /// The topmost part of this name that nothing had at launch. Proved by its
+    /// directory, which was read to its end and does not have it.
+    pub fn missing(&self, name: &Path) -> Option<PathBuf> {
+        // A caseless disk also ignores how Unicode composes a name.
+        if cfg!(target_os = "macos") && !name.as_os_str().is_ascii() {
+            return None;
+        }
+        let rel = &fold(name);
+        // A deleted tracked file is absent, but git still tracks it.
+        if self.above.contains(rel)
+            || rel
+                .ancestors()
+                .any(|p| self.members.contains(p) || self.shared.contains(p))
+            || self
+                .shared
+                .range(rel.clone()..)
+                .next()
+                .is_some_and(|p| p.starts_with(rel))
+        {
+            return None;
+        }
+        let mut dir = PathBuf::new();
+        for (depth, part) in rel.iter().enumerate() {
+            if !self.read.get(&dir)?.contains(Path::new(part)) {
+                return Some(name.iter().take(depth + 1).collect());
+            }
+            dir.push(part);
+        }
+        None
+    }
+}
+
+impl Listing {
+    /// Call before the run is sent. `None` is no knowledge, never an empty tree.
+    pub(crate) fn launch(&self) -> Option<Launch> {
+        self.read_launch(TOTAL).ok().flatten()
+    }
+
+    pub(super) fn read_launch(&self, total: usize) -> io::Result<Option<Launch>> {
+        let Some(names) = self.names.clone() else {
+            return Ok(None);
+        };
+        let root = Root::open(&self.repo.root)?;
+        let mut walk = Walk {
+            opaque: &names.opaque,
+            left: total,
+            read: vec![],
+        };
+        walk.read(PathBuf::new(), root.fd.try_clone()?, 0)?;
+        let read = walk.read;
+        root.verify(&self.repo.root)?;
+        Ok(Some(Launch {
+            names,
+            read,
+            shared: BTreeSet::new(),
+        }))
+    }
+}

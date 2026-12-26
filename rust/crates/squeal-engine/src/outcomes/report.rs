@@ -251,11 +251,13 @@ impl<'a> Report<'a> {
         let unread: BTreeSet<_> = reported("paths")
             .filter(|p| {
                 let id = ledger.paths().lookup(p.as_bytes());
-                id.is_none_or(|id| !s.inputs.contains(&id))
+                !row.is_some_and(|row| s.names_git(p, row))
+                    && id.is_none_or(|id| !s.inputs.contains(&id))
             })
             .collect();
         let (reason, paths) = if changed.is_empty() && unread.is_empty() && !s.left.is_empty() {
-            let left = s.left.values().map(|p| p.to_string_lossy().into_owned());
+            let left = s.left.values();
+            let left = left.map(|own| own.top.to_string_lossy().into_owned());
             ("left files behind that they had made", left.collect())
         } else if changed.is_empty() && !unread.is_empty() {
             ("read paths no earlier run had read", unread)
@@ -394,11 +396,14 @@ impl Evidence<'_> {
             return Some(true);
         }
         let inputs: HashSet<_> = selected.inputs.iter().copied().collect();
+        // A name that nothing had is in the inputs from now on, but the key says
+        // nothing of it, so it is the same key.
+        let absent = selected.absent(ledger);
         let own = |p: &str| selected.scratch.contains(p);
         let named = |v: &Value| {
             v.as_str().is_some_and(|p| {
                 let id = ledger.paths().lookup(p.as_bytes());
-                own(p) || id.is_some_and(|id| inputs.contains(&id))
+                own(p) || id.is_some_and(|id| inputs.contains(&id) || absent.contains(&id))
             })
         };
         if !environment.iter().all(named) {
@@ -414,7 +419,10 @@ impl Evidence<'_> {
                 .covers_tree(&now.listings, ledger, start, dir)
         };
         Some(
-            v["paths"].as_array()?.iter().all(named)
+            v["paths"]
+                .as_array()?
+                .iter()
+                .all(|p| named(p) || p.as_str().is_some_and(|p| selected.names_git(p, v)))
                 && optional(v, "modules")?.iter().all(named)
                 && optional(v, "direct")?.iter().all(named)
                 && v["directories"]
@@ -424,9 +432,10 @@ impl Evidence<'_> {
                 && optional(v, "recursive")?
                     .iter()
                     .all(|read| read.as_str().is_some_and(|dir| own(dir) || tree(dir)))
-                && optional(v, "rewritten")?
-                    .iter()
-                    .all(|p| p.as_str().is_some_and(own)),
+                && optional(v, "rewritten")?.iter().all(|v| {
+                    let folder = |p: &str| selected.unmoved.folders.contains(p) && named(v);
+                    v.as_str().is_some_and(|p| own(p) || folder(p))
+                }),
         )
     }
 }

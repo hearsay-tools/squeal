@@ -1,4 +1,4 @@
-use super::*;
+use super::{launch::ENTRIES, *};
 use squeal_json::{array, object};
 use squeal_watch::{Batch, Watch};
 use squeal_worktree::WorktreeEnv;
@@ -80,8 +80,12 @@ impl Tree {
     fn launch(&self) -> Launch {
         self.listing.launch().unwrap()
     }
+    fn scratch(&self, launch: &Launch, rows: &[Value]) -> Scratch {
+        let scratch = self.listing.scratch(&self.ledger, launch, rows, |_| false);
+        scratch.unwrap()
+    }
     fn own(&self, launch: &Launch, rows: &[Value]) -> Vec<String> {
-        let own = self.listing.scratch(&self.ledger, launch, rows).unwrap();
+        let own = self.scratch(launch, rows);
         let mut own: Vec<_> = own
             .files
             .into_iter()
@@ -128,7 +132,8 @@ fn a_name_two_runs_claim_is_no_runs_own() {
     }
     // A run that overlapped this one wrote it.
     let other = row("b", &[], &[], &["new"]);
-    launch.share(&t.listing.scratch(&t.ledger, &launch, &[other]).unwrap());
+    let other = t.scratch(&launch, &[other]);
+    launch.share(&other);
     assert_eq!(t.own(&launch, &[a]), ["a mine", "a tmp/x"]);
 }
 
@@ -160,7 +165,7 @@ fn only_a_complete_view_of_the_launch_proves_absence() {
     let launch = t.launch();
     shut(0o755);
     // Not entered: a checkout can hold as much as this one.
-    assert!(!launch.read.iter().any(|(dir, _)| dir.starts_with("nested")));
+    assert!(!launch.read.iter().any(|f| f.rel.starts_with("nested")));
     let stood = [
         "a",
         "src",
@@ -277,18 +282,18 @@ fn a_directory_too_costly_to_read_at_launch_proves_nothing() {
 fn only_a_name_proved_gone_is_gone() {
     let t = Tree::new("gone", "", &["a", "src/f"]);
     let new = row("a", &[], &[], &["made/deep/f", "src/deep/f", "f"]);
-    let own = t.listing.scratch(&t.ledger, &t.launch(), &[new]).unwrap();
+    let own = t.scratch(&t.launch(), &[new]);
     let tops = &own.files[&TestFileRef::new("", "a")];
     for (p, top) in [
         ("made/deep/f", "made"),
         ("src/deep/f", "src/deep"),
         ("f", "f"),
     ] {
-        assert_eq!(tops[p], Path::new(top));
-        assert!(gone(&own.root, &tops[p]));
+        assert_eq!(tops[p].top, Path::new(top));
+        assert!(gone(&own.root, &tops[p].top));
         // The directory alone, without the file.
         fs::create_dir(own.root.join(top)).unwrap();
-        assert!(!gone(&own.root, &tops[p]));
+        assert!(!gone(&own.root, &tops[p].top));
     }
     assert!(!gone(&t.dir.join("no-such-root"), Path::new("f")));
 }

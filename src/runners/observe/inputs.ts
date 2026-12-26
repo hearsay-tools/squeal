@@ -16,11 +16,14 @@ import type { RecordedFile } from "./read.js";
  * and a listed directory kept as a listing, a recursive one among
  * `recursive` too. `written` names the directories the run wrote, created
  * (`mkdtemp` too) or removed that hold a kept path or listing, for the core's
- * written-directory bound (spec 016 D4). `direct` names the kept paths a
+ * written-directory bound (spec 016 D4), `temporary` those of them that
+ * `mkdtemp` named (032-784). `direct` names the kept paths a
  * process the test file started loaded, which put the file in `direct`
  * (spec 016 D4, row 016-22). `rewritten` names the paths the run read and
  * also wrote, which `paths` leaves out, whatever stands there after the run,
- * for the core to key the ones git tracks as files (row 023-47).
+ * for the core to key the ones git tracks as files (row 023-47), `unlisted`
+ * the directories of them whose names the run did not ask for (032-784).
+ * `gitKind` says that `.git` was asked for its presence or kind alone (032-787).
  * Files of two projects at one path share their observations: the recorder
  * attributes by path.
  */
@@ -59,17 +62,26 @@ export function observedInputs(
     const rewritten = rewrittenOf(entry, paths);
     if (read.length > 0 || listed.length > 0 || rewritten.length > 0) {
       const written = writtenAbove([...read, ...listed], entry.written, paths);
+      const temporary = writtenAbove([...read, ...listed], entry.temporary, paths);
       const direct = read.filter((path) => entry.direct.has(paths.toAbsolute(path)));
       const modules = read.filter((path) => entry.modules.has(paths.toAbsolute(path)));
+      // A listing of a directory the run wrote is in no other field.
+      const unlisted = rewritten.filter((path) => {
+        const abs = paths.toAbsolute(path);
+        return isDirectory(abs) && !entry.listed.has(abs) && !entry.recursive.has(abs);
+      });
       out.push({
         testFile,
         paths: read,
         directories: listed,
         ...(recursive.length > 0 ? { recursive } : {}),
         ...(written.length > 0 ? { written } : {}),
+        ...(temporary.length > 0 ? { temporary } : {}),
         ...(rewritten.length > 0 ? { rewritten } : {}),
+        ...(unlisted.length > 0 ? { unlisted } : {}),
         ...(direct.length > 0 ? { direct } : {}),
         ...(modules.length > 0 ? { modules } : {}),
+        ...(read.includes(".git") && !entry.used.has(git) ? { gitKind: true } : {}),
       });
     }
   }

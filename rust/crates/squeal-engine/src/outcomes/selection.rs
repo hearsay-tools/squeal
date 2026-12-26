@@ -1,8 +1,12 @@
 use super::{Ledger, PathId, TestFileRef, Value};
-use crate::keying::FileKey;
+use crate::{
+    keying::FileKey,
+    listing::{Own, Unmoved},
+    revision::Content,
+};
 use std::{
     collections::{HashMap, HashSet},
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 /// Supplied only by the key index, never by a runner report. None names root.
@@ -80,23 +84,52 @@ pub struct Selection {
     facts: Facts,
     pub(super) remote: Option<String>,
     pub(super) listings: Listings,
-    /// Reported paths the run made itself, and has removed: never an input.
+    /// Reported paths the run made itself, and has removed, or did not find.
     pub(super) scratch: HashSet<String>,
     /// Those of which something is left, with what is left.
-    pub(super) left: HashMap<String, PathBuf>,
+    pub(super) left: HashMap<String, Own>,
+    /// Reported paths that are as they were at launch.
+    pub(super) unmoved: Unmoved,
+    /// The key names the worktree's `.git`.
+    git: bool,
 }
 
 impl Selection {
     /// Look now, not earlier: a run can leave what it made behind.
     pub(super) fn settle_scratch(&mut self, root: &Path) {
+        self.unmoved.settle(root);
         let paths = std::mem::take(&mut self.left);
-        for (path, top) in paths {
-            if crate::listing::gone(root, &top) {
+        for (path, own) in paths {
+            if crate::listing::gone(root, &own.top) {
                 self.scratch.insert(path);
             } else {
-                self.left.insert(path, top);
+                self.left.insert(path, own);
             }
         }
+    }
+
+    /// The run's own names among the inputs (`Own::again`). They may have come
+    /// and gone while it lasted.
+    pub(super) fn own(&self, ledger: &Ledger) -> HashSet<PathId> {
+        let ids = (self.scratch.iter()).filter_map(|p| ledger.paths().lookup(p.as_bytes()));
+        ids.filter(|&id| ledger.hash(id) == Content::Absent)
+            .collect()
+    }
+
+    /// The names that nothing had while the run lasted. The ledger has looked
+    /// at them only since.
+    pub(super) fn absent(&self, ledger: &Ledger) -> HashSet<PathId> {
+        let names = self.unmoved.absent.keys();
+        let ids = names.filter_map(|p| ledger.paths().lookup(p.as_bytes()));
+        ids.filter(|&id| ledger.hash(id) == Content::Absent)
+            .collect()
+    }
+
+    /// `path` is the worktree's `.git`, and the run that reports `row` asked for
+    /// no more than the key says of it: that it is there, and its kind. No path
+    /// id stands for it. A row that does not say so may have read its text.
+    pub(super) fn names_git(&self, path: &str, row: &Value) -> bool {
+        self.git && path == ".git" && row["gitKind"].as_bool() == Some(true)
     }
 
     /// The files that `now` holds beyond this selection, if the two keys can
@@ -128,11 +161,14 @@ impl Selection {
             listings: Listings::default(),
             scratch: HashSet::new(),
             left: HashMap::new(),
+            unmoved: Unmoved::default(),
+            git: false,
         }
     }
 
     pub(crate) fn with_key(mut self, epoch: u64, environment: &str, key: &FileKey) -> Self {
         self.listings = Listings::of(epoch, key);
+        self.git = key.git;
         self.facts = facts(environment, key);
         self
     }

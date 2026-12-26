@@ -211,6 +211,7 @@ impl Outcomes {
         let flight = self.active.get_mut(&seq).unwrap();
         for selected in &mut flight.files {
             selected.left = scratch.files.remove(&selected.file).unwrap_or_default();
+            selected.unmoved = scratch.unmoved.remove(&selected.file).unwrap_or_default();
         }
         flight.root = scratch.root;
     }
@@ -294,22 +295,24 @@ impl Outcomes {
         };
         let flight = self.active.remove(&seq).unwrap();
         // As it was before the run began, also if it changed and came back.
-        let stood = |inputs: &[PathId]| {
-            let mut inputs = inputs.iter();
+        let stood = |inputs: &[PathId], absent: &HashSet<PathId>, own: &HashSet<PathId>| {
+            let mut inputs = inputs.iter().filter(|p| !own.contains(p));
             inputs.all(|p| {
-                !moved.contains(p) && ledger.moved_at(*p).is_some_and(|at| at <= flight.epoch)
+                let before = ledger.moved_at(*p).is_some_and(|at| at <= flight.epoch);
+                !moved.contains(p) && (before || absent.contains(p))
             })
         };
         let mut files = Vec::new();
         for ((mut s, id), now) in flight.files.into_iter().zip(ids).zip(now) {
             s.settle_scratch(&flight.root);
+            let own = s.own(ledger);
             let previous = self.known.get(&id).map_or(&[][..], |k| &k.states);
             let mut out = FileOutcome::new(&s, id.1);
             if self.running.get(&id) == Some(&seq) {
                 self.running.remove(&id);
                 if let Some(now) = &now
                     && now.key != s.key
-                    && stood(&now.inputs)
+                    && stood(&now.inputs, &s.absent(ledger), &own)
                     && let Some(new) = s.grown(now)
                     && reply.names(&s, now, ledger, &new)
                 {
@@ -326,7 +329,7 @@ impl Outcomes {
                         out = FileOutcome::new(&s, id.1);
                     }
                 } else if let Some(now) = now.filter(|now| now.key == s.key) {
-                    out.decision = if stood(&s.inputs) {
+                    out.decision = if stood(&s.inputs, &HashSet::new(), &own) {
                         reply.decide(&mut out, &s, &now, ledger, previous, &self.roots)
                     } else {
                         Decision::Unstable
