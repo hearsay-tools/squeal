@@ -114,6 +114,21 @@ impl WorktreeEngine {
         let charged = self.flights.iter().filter(|f| !f.left_place);
         charged.map(|f| &f.tier)
     }
+    /// Those with fewer files that still run than workers they started with,
+    /// and how many (011 C10, row 011-97). One sent away can run here again. A
+    /// slow tier's workers are not counted in files.
+    pub fn tails(&self) -> impl Iterator<Item = (squeal_scheduler::RunId, usize)> {
+        use squeal_scheduler::{Allocation, Kind};
+        self.charged_tiers().filter_map(|tier| {
+            let workers = match tier.allocation {
+                Allocation::Local(workers) => workers,
+                Allocation::Remote(_) => tier.files.len(),
+                Allocation::Unleased => return None,
+            };
+            let left = self.scheduler.left_of(tier.id);
+            (tier.kind != Kind::Slow && left < workers).then_some((tier.id, left))
+        })
+    }
     /// The tier of a lone run, else the first that is not beside another.
     pub fn active_tier(&self) -> Option<&squeal_scheduler::Tier> {
         self.flights

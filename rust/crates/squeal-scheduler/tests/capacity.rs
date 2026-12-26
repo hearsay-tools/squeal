@@ -300,6 +300,43 @@ fn narrow_batch_grant_is_not_a_lease_when_the_planner_falls_back() {
     }
 }
 
+/// The permits of files that ended go to others while the run goes on, and
+/// come back only by a new ask (011 C10, 032-777).
+#[test]
+fn a_runs_tail_returns_its_permits_once() {
+    let capacity = pool(4);
+    let mut a = capacity.register().unwrap();
+    let mut b = capacity.register().unwrap();
+    let mut planner = Scheduler::new(Policy::new(4, 4, None));
+    for path in 0..4 {
+        planner.enqueue(0, work(path), Origin::Backlog);
+    }
+    let mut turn = a.turn(0);
+    let Step::Start(tier) = planner.step(0, |q| turn.offer(q)) else {
+        panic!()
+    };
+    turn.finish(Some(&tier));
+    a.tail(tier.id, 4);
+    assert_eq!(capacity.usage().local, 4);
+    denied(&mut b, 1, ask(Kind::Backlog, 4, 1));
+    for path in 0..3 {
+        planner.file_ended(2, tier.id, work(path).id);
+    }
+    a.tail(tier.id, planner.left_of(tier.id));
+    assert_eq!(capacity.usage().local, 1);
+    let mut peer = b.turn(3);
+    assert_eq!(peer.offer(ask(Kind::Backlog, 4, 1)).unwrap().workers, 3);
+    peer.finish(None);
+    // Its next steps take nothing back, and one permit stays up to the ack.
+    a.turn(4).finish(Some(&tier));
+    a.tail(tier.id, 4);
+    a.tail(tier.id, 0);
+    assert_eq!(capacity.usage().local, 1);
+    a.turn(5).finish(None);
+    a.tail(tier.id, 1);
+    assert_eq!(capacity.usage().local, 0);
+}
+
 #[test]
 fn remote_releases_and_reacquires_a_local_slot_until_terminal_ack() {
     use squeal_scheduler::capacity::{Back, Entitlement};

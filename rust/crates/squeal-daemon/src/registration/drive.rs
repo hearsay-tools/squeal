@@ -281,6 +281,9 @@ impl Driver {
         } else {
             turn.finish(e.charged_tiers())
         };
+        for (tier, files) in e.tails() {
+            admission.tail(tier, files);
+        }
         self.counters.unsatisfiable = decision.unsatisfiable;
         let retry = decision.retry_at.unwrap_or(u64::MAX);
         if let Some(host) = &mut self.host {

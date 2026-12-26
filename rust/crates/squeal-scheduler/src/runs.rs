@@ -77,6 +77,12 @@ impl Scheduler {
         ended
     }
 
+    /// The files of a run that have not ended yet.
+    pub fn left_of(&self, run: RunId) -> usize {
+        let left = |f: &Flight| f.tier.files.len() - f.ended.len();
+        self.flights.get(&run).map_or(0, left)
+    }
+
     pub(super) fn cancellations(&mut self, now: u64, wake: &mut Wake) -> Option<Step> {
         for (&run, f) in &self.flights {
             if f.cancelled.is_some() {

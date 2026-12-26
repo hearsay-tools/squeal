@@ -52,6 +52,9 @@ the registration removes all its accounting. This does not stop children.
 - `finish` replaces the reservation atomically with `Allocation::Local(n)`
   or returns it all on no launch or other allocation. A local width larger
   than this owner's reservation or continuing charge is a programming error.
+  `Admission::tail` lowers it to the files that still run (032-777, TS
+  `executeTier`): never below one before the ack, and nothing raises it again
+  but a new ask. The caller leaves out slow tiers, whose workers are not files.
   `usage().local + reserved <= limit` in one snapshot. `Unleased` starts
   without permission (edits, requested groups and batch fallback). Charge
   `tier.files.len()` separately as `unleased`, like `tiers.ts:unleasedCpu`.
