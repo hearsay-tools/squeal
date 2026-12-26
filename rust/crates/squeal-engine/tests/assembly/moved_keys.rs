@@ -12,7 +12,7 @@ const OTHER: &str = "other.test.mjs";
 /// still here until `../done`.
 const LIST: &str = "const names=fs.readdirSync('out');fs.writeFileSync('../listed','');
 while(!fs.existsSync('../done'))await new Promise(r=>setTimeout(r,10));
-expect(names).not.toContain('bad');";
+expect(names).not.toContain('bad');expect(n).toBe(1);";
 
 fn other(name: &str, does: &str) -> String {
     format!(
@@ -184,32 +184,72 @@ fn a_key_that_moved_by_itself_cancels_no_run() {
     }
 }
 
-/// The opposite: `path` is edited during the run, with or without a new file
-/// in the folder. The run is cancelled, and `first` has the next one.
+/// When a test writes another file into the folder that `lists` lists.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Scratched {
+    Never,
+    BeforeTheEdit,
+    WithTheEdit,
+    AfterTheEdit,
+    /// Then the first run of the edit does not count for `lists`.
+    DuringItsRun,
+}
+
+/// The opposite: `path` is edited during the run, also when the same test has
+/// moved by itself. The run is cancelled, `first` has the next one, and its
+/// failure is told.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn an_edit_during_the_run_cancels_it_and_goes_first() {
+    use Scratched::*;
     for (path, first) in [("other.mjs", "other"), ("lists.mjs", "lists")] {
-        for folder in [None, Some(false), Some(true)] {
-            let what = format!("{path}, folder {folder:?}");
-            let mut b = Bed::new(&format!("edit-{first}-{folder:?}"));
-            // At one look with the edit, or at one before it.
-            if let Some(before) = folder {
-                b.t.write("out/new", "");
-                if before {
-                    b.look();
-                    assert_eq!(b.ends(), [], "{what}");
-                }
+        for scratched in [
+            Never,
+            BeforeTheEdit,
+            WithTheEdit,
+            AfterTheEdit,
+            DuringItsRun,
+        ] {
+            let what = format!("{path}, {scratched:?}");
+            let mut b = Bed::new(&format!("edit-{first}-{scratched:?}"));
+            let make = |b: &Bed| b.t.write("out/new", "");
+            if scratched == BeforeTheEdit {
+                make(&b);
+                b.look();
+                assert_eq!(b.ends(), [], "{what}");
+            }
+            if scratched == WithTheEdit {
+                make(&b);
             }
             b.t.write(path, "export default 2;");
+            if scratched == AfterTheEdit {
+                b.e.reconcile();
+                b.until(|b| b.e.status().revision > 0);
+                make(&b);
+            }
             b.look();
             b.until(|b| !b.ends().is_empty());
             assert_eq!(b.ends()[0].0, End::Cancelled, "{what}");
+            if scratched == DuringItsRun {
+                fs::remove_file(b.t.0.join("listed")).unwrap();
+                b.until(|b| b.t.0.join("listed").exists());
+                make(&b);
+                b.look();
+            }
             b.release();
-            b.until(|b| b.ends().len() > 1);
-            // The rest fills up its run.
-            let (end, files) = &b.ends()[1];
-            assert_eq!((*end, files[0]), (End::Completed, first), "{what}");
+            let told = |b: &Bed| {
+                let files = b.batches[1..].iter().flat_map(|b| &b.files);
+                let mut files = files.filter(|f| f.file.path.starts_with(first));
+                files.any(|f| {
+                    f.decision == Decision::Accepted
+                        && f.states.iter().any(|s| s.outcome == Outcome::Fail)
+                })
+            };
+            b.until(told);
+            // The rest fills up its runs, and has none before it.
+            for (end, files) in &b.ends()[1..] {
+                assert_eq!((*end, files[0]), (End::Completed, first), "{what}");
+            }
             b.e.shutdown().unwrap();
         }
     }
