@@ -80,6 +80,7 @@ fn fresh_demand_is_bounded_and_does_not_move_the_automatic_retry() {
         });
         assert_eq!(operations(&t).matches("wake").count(), count, "at {now}");
         if now == 6001 {
+            assert_eq!(e.remote().unwrap().wake_retry_in(), Some(999));
             // The watcher may be due sooner, never sleep past the chance.
             assert!(e.step(now, 7000).unwrap() <= 7000);
         }
@@ -126,9 +127,11 @@ fn recreated_gap_lanes_share_the_same_early_budget() {
     until_in(4, || operations(&t).contains("sleep"));
     fs::remove_file(t.0.join("fail-py-list")).unwrap();
     fs::write(t.0.join("fail-wake"), "").unwrap();
-    for (now, count) in [(1000, 1), (2000, 2), (3000, 2)] {
+    for (now, count) in [(1000, 1), (2000, 2), (3000, 2), (6001, 2)] {
         clock.store(now, SeqCst);
-        e.retry_failed();
+        if now <= 3000 {
+            e.retry_failed();
+        }
         let now = now as u64;
         until(|| {
             assert!(pump(&mut e, now).is_none());

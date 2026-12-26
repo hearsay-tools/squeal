@@ -107,7 +107,12 @@ impl Owner<'_> {
     pub fn reach(&mut self, retry: bool) -> Result<Machine> {
         let waking = !retry && self.shared.retries.lock().unwrap().is_none();
         if waking {
-            self.shared.wake.lock().unwrap().get_or_insert_default().begin();
+            self.shared
+                .wake
+                .lock()
+                .unwrap()
+                .get_or_insert_default()
+                .begin();
         }
         let answer = self.try_reach(retry);
         if waking {
@@ -118,7 +123,7 @@ impl Owner<'_> {
             if answer.is_ok() {
                 *wake = None;
             } else {
-                wake.as_mut().unwrap().failed = true;
+                wake.as_mut().unwrap().denied();
             }
         }
         answer

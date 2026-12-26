@@ -148,7 +148,12 @@ impl SharedMachine {
         self.shared.current.lock().unwrap().clone()
     }
     pub(crate) fn wake_failed(&self) -> bool {
-        self.shared.wake.lock().unwrap().as_ref().is_some_and(|w| w.failed)
+        self.shared
+            .wake
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|w| w.failed)
     }
     /// A lost lease also closes the lanes and clears `awake`. Only the
     /// provider's successful sleep preserves a listed machine's evidence.

@@ -89,15 +89,19 @@ impl Lane {
         self.wait_while(None, |s| s.connecting);
         self.report()
     }
-    fn retry_early(&self, s: &State, force: bool) -> bool {
+    fn may_connect(&self, s: &State, force: bool) -> bool {
+        let fresh = s.retry == 0;
+        if !fresh && (self.o.now)() >= s.retry {
+            return true;
+        }
         if s.report.next_check_at.is_some() {
             return false;
         }
-        let Some(m) = &self.o.share else { return force };
-        if m.wake_failed() {
-            return m.take_wake_retry(force);
+        let Some(m) = &self.o.share else { return fresh || force };
+        if fresh || s.waiting_for_wake {
+            return s.waiting_for_wake && m.awake() || m.allow_wake_retry(fresh, force);
         }
-        force || s.waiting_for_wake && m.awake()
+        force
     }
     fn start(self: &Arc<Self>, force: bool, first: bool) {
         let mut s = self.state.lock().unwrap();
@@ -110,7 +114,7 @@ impl Lane {
             || (force
                 && (!matches!(state, LaneState::Unreachable | LaneState::Refused)
                     || s.report.next_check_at.is_some()))
-            || ((self.o.now)() < s.retry && !self.retry_early(&s, force))
+            || !self.may_connect(&s, force)
         {
             return;
         }
@@ -271,7 +275,8 @@ impl Lane {
         });
         s.report.reason = Some(e.to_string());
         s.report.next_check_at = recheck;
-        s.waiting_for_wake = recheck.is_none() && self.o.share.as_ref().is_some_and(|m| m.wake_failed());
+        s.waiting_for_wake =
+            recheck.is_none() && self.o.share.as_ref().is_some_and(|m| m.wake_failed());
         s.retry = recheck.unwrap_or_else(|| {
             // A failed early wake must not push the ordinary deadline out.
             if s.waiting_for_wake && now < s.retry {
