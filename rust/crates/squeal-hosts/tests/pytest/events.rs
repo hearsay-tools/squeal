@@ -280,3 +280,5 @@ fn rerun_needs_a_fresh_complete_attempt_with_known_outcomes() {
         assert_eq!(report.completed[0].path, "a.py");
     }
 }
+
+mod xdist;
