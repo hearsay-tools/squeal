@@ -143,3 +143,38 @@ fn sleep_after_the_listing_answer_is_not_a_failed_wake() {
     assert_eq!(operations(&t), "acquire\nsleep\nwake\nsleep\n");
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_survives_another_tree_holding_the_only_slot() {
+    use squeal_remote::{
+        lease::{LeaseClock, Liveness, slot::{SlotClaim, SlotClaimant, SlotKey}},
+        prune::registry_path,
+        registry::Registry,
+    };
+    let t = Scratch::new("no-slot");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = with_limit(&t, clock.clone(), single(), true);
+    result(&mut e, 0);
+    assert_eq!(slots(&t), 1);
+    clock.store(601, SeqCst);
+    until_in(4, || operations(&t).contains("sleep") && slots(&t) == 0);
+    let path = registry_path(&t.reg().env);
+    let db = Registry::new(&path);
+    let lease = LeaseClock { here: "another-scope", now: 601, daemon_live: &|_| Liveness::Unknown };
+    let other = SlotClaimant::new("guests", "other", "other", &t.0);
+    let SlotClaim::Held(slot) = db.claim_slot(other, lease, || Some(1)).unwrap() else { panic!() };
+    t.write("a.test.mjs", "export default 2;");
+    e.reconcile();
+    until(|| {
+        assert!(pump(&mut e, 1000).is_none());
+        e.control().problem.is_some()
+    });
+    assert!(e.control().problem.unwrap().contains("pool guests is full"));
+    assert_eq!(operations(&t), "acquire\nsleep\n");
+    assert!(db.release_slot(SlotKey(slot.id.as_str()), lease.owner("other")).unwrap());
+    clock.store(31_000, SeqCst);
+    assert_eq!(result(&mut e, 32_000).files[0].remote.as_deref(), Some("cmd:one"));
+    assert_eq!(operations(&t), "acquire\nsleep\nwake\n");
+    e.shutdown().unwrap();
+}

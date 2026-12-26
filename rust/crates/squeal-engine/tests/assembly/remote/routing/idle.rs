@@ -24,6 +24,10 @@ fn machine(t: &Scratch, clock: Arc<AtomicI64>) -> WorktreeEngine {
 }
 
 fn machine_with(t: &Scratch, clock: Arc<AtomicI64>, peer: Value) -> WorktreeEngine {
+    with_limit(t, clock, peer, false)
+}
+
+fn with_limit(t: &Scratch, clock: Arc<AtomicI64>, peer: Value, capped: bool) -> WorktreeEngine {
     let provider = t.0.join("provider");
     script(
         &provider,
@@ -32,13 +36,16 @@ if [ "$1" = wake ] && [ -f "$HOME/fail-wake" ]; then exit 1; fi
 if [ "$1" = acquire ]; then echo '{"v":1,"id":"one","destination":"box","sleepOnIdle":true}'; fi"#,
     );
     let hook = |op: &str| array![provider.to_str().unwrap(), op];
-    let pool = object! {
+    let mut pool = object! {
         "provider"=>"command", "providerConfig"=>object! {
             "acquire"=>hook("acquire"), "wake"=>hook("wake"), "release"=>hook("release"), "sleep"=>hook("sleep")
         },
         "idleSleepMinutes"=>0.01, "runners"=>"all", "lanes"=>"all", "planning"=>"remote",
         "whenLost"=>"not-run", "environmentMode"=>"remote-key", "diskCheck"=>object!{"enabled"=>false}
     };
+    if capped && let Value::Object(ref mut options) = pool {
+        options.insert("maxLeases", 1);
+    }
     let config = t.0.join(".config/squeal");
     fs::create_dir_all(&config).unwrap();
     let settings = object! {
