@@ -47,7 +47,14 @@ impl External {
         }
         let holds = states::read_holds(s, id, self.live.started, self.at, self).map_err(store)?;
         let told = slot(tx, pin, Slot::Holds)?;
-        if !holds.is_empty() || told.as_array().is_some_and(|told| !told.is_empty()) {
+        // Settings that did not load at the last hook too are no news.
+        let settings = self.settings_hold().map(|(id, _)| id);
+        let told = told.as_array().into_iter().flatten();
+        if !holds.is_empty()
+            || !told
+                .map(|h| h["id"].as_js_str())
+                .eq(settings.iter().map(Some))
+        {
             return Ok(Err("a hold"));
         }
         let commit = match states::commit_line(s, id).map_err(store)? {

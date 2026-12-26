@@ -47,7 +47,6 @@ impl Shell {
         for part in line {
             assert_eq!(text.matches(part).count(), 1, "{}: {text:?}", self.session);
         }
-        assert_eq!(text.matches("squeal.config.json").count(), 1, "{text}");
         self.silent(pair);
     }
 }
@@ -67,13 +66,15 @@ fn repaired(host: Shell) {
         let good = fs::read_to_string(file(pair)).unwrap();
         pair.unregister(&d, 0);
         d.engines_fail = true;
-        for bad in BAD {
+        for (bad, waits) in BAD.into_iter().zip([true, false]) {
             fs::write(file(pair), bad).unwrap();
             // A start that the end of the engine cut short is told by the next hook.
             let said = [true, false, false, false].map(|starts| host.says(pair, starts));
             let said = said.concat();
             assert_eq!(said.matches(BROKEN[1]).count(), 1, "{said}");
-            ended(pair, &d);
+            if waits {
+                ended(pair, &d);
+            }
             fs::write(file(pair), &good).unwrap();
             host.told(pair, LOADS);
             pair.bind(&d, 0);

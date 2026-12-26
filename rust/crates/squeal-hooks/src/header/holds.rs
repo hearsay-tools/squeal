@@ -74,6 +74,10 @@ fn ended(e: &Value) -> Option<J> {
         _ => None,
     }
 }
+/// The mark of a hold for settings that did not load.
+fn settings(mark: &Value) -> bool {
+    mark["ended"]["cause"] == "settings"
+}
 
 impl Header {
     pub fn hold_mark(&self, ids: &[J]) -> Decoded<Value> {
@@ -131,18 +135,43 @@ impl Header {
         b: &Boundary,
         out: &mut Changes,
     ) -> Decoded<bool> {
-        if !matches!(self.daemon, Some(Daemon::Alive(_))) {
+        // The hook reads the settings itself, and an engine that starts does not
+        // know them yet. Only an engine that answers knows of the other holds.
+        let (alive, starting) = match &self.daemon {
+            Some(Daemon::Alive(_)) => (true, false),
+            Some(Daemon::Down(d)) => (false, d.starting_since.is_some()),
+            None => (false, false),
+        };
+        if !alive && !starting {
             return Ok(false);
         }
-        let mark = self.hold_mark(b.hold_ids)?;
+        let engine = alive && !b.alone;
+        let mut mark = self.hold_mark(b.hold_ids)?;
+        if !engine {
+            let kept = b.prior_holds.as_array().into_iter().flatten();
+            let now = mark.as_array().into_iter().flatten();
+            let marks: Vec<_> = kept
+                .filter(|h| !settings(h))
+                .chain(now.filter(|h| settings(h)))
+                .cloned()
+                .collect();
+            mark = if marks.is_empty() {
+                Value::Null
+            } else {
+                Value::Array(marks)
+            };
+        }
         let ids: HashSet<_> = b.hold_ids.iter().collect();
         let mut told = HashSet::new();
         let mut ends = vec![];
         for prior in b.prior_holds.as_array().into_iter().flatten() {
+            if !engine && !settings(prior) {
+                continue;
+            }
             if let (Some(id), Some(text)) = (prior["id"].as_js_str(), ended(&prior["ended"])) {
                 told.insert(id);
                 // Another reason is not the end of this hold.
-                let unloaded = self.settings_held() && prior["ended"]["cause"] == "settings";
+                let unloaded = self.settings_held() && settings(prior);
                 if !ids.contains(id) && !unloaded {
                     ends.push(text)
                 }
@@ -150,7 +179,15 @@ impl Header {
         }
         let rev = self.revision();
         for (i, text) in ends.iter().enumerate() {
-            let line = if self.holds.is_empty() && i + 1 == ends.len() {
+            let line = if !engine && self.holds.is_empty() {
+                js![
+                    "SQUEAL · validating again at revision ",
+                    rev,
+                    ": ",
+                    text,
+                    ", so edits run their tests again."
+                ]
+            } else if self.holds.is_empty() && i + 1 == ends.len() {
                 let running = if b.running == 0 {
                     String::new()
                 } else {
@@ -180,7 +217,7 @@ impl Header {
         }
         let mut now = false;
         for (id, h) in b.hold_ids.iter().zip(&self.holds) {
-            if told.contains(id) {
+            if told.contains(id) || !engine && !matches!(h, Hold::Settings { .. }) {
                 continue;
             }
             now |= matches!(h, Hold::Merge { .. } | Hold::Settings { .. });

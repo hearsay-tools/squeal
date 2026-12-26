@@ -30,6 +30,8 @@ pub struct Boundary<'a> {
     pub prior_live: &'a Value,
     pub prior_holds: &'a Value,
     pub hold_ids: &'a [J],
+    /// The message proves its own files only: the engine gave no answer.
+    pub alone: bool,
     pub queued: usize,
     pub running: usize,
 }

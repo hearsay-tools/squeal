@@ -54,8 +54,10 @@ server projections, **not** JSON fields to accept from a hook client.
    separately. The producer owns heartbeat/start mark evaluation, slow or
    stopped start, death, handoff, rest and feed facts. Supply the actual
    `short.of`, unique hold ids parallel to `header.holds`, raw prior slots,
-   queued/running counts and whether Stop has test transitions. No hold
-   comparison while down. `Changes` gates both marks together. `forget_rest`
+   queued/running counts and whether Stop has test transitions. Holds are
+   compared only with an engine that answers. The settings are the exception:
+   the hook reads them itself, so with `alone`, or while an engine starts,
+   their hold is still told and ended, without counts (032-908). `Changes` gates both marks together. `forget_rest`
    is independent housekeeping, even if both changes stay untold.
 5. `header.late_notes(prior_slot, delivery, &edits, at, command)` needs the
    latest revision, all own files owed in source order, first edit revision

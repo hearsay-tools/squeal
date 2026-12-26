@@ -92,7 +92,7 @@ impl External {
             .transpose()?;
         let h = &status.header;
         let stop = event == Event::Stop;
-        let mut changes = if event.live() {
+        let changes = if event.live() {
             let live = slot(tx, pin, Slot::Liveness)?;
             let mut raw = status.raw.as_object().ok_or(Error::InvalidQuery)?.clone();
             raw.insert("daemon", self.live.news.to_json());
@@ -116,6 +116,7 @@ impl External {
                     prior_live: &live,
                     prior_holds: &slot(tx, pin, Slot::Holds)?,
                     hold_ids: &status.hold_ids,
+                    alone: report.alone,
                     queued: phases["queued"].as_i64().unwrap_or_default() as usize,
                     running: phases["running"].as_i64().unwrap_or_default() as usize,
                 },
@@ -124,10 +125,6 @@ impl External {
         } else {
             Changes::default()
         };
-        if report.alone {
-            changes.holds = None;
-            changes.hold_lines.clear();
-        }
         let mut held = Vec::new();
         if let Some(v) = &changes.liveness {
             held.push(pin.patch(tx, Change::Liveness(v.clone()))?)

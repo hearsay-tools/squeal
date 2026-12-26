@@ -61,6 +61,10 @@ impl Mailbox {
             Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => None,
         }
     }
+    /// Back to the end of the queue. A full one loses it, as an end would.
+    pub fn again(&self, call: Call) {
+        let _ = self.tx.try_send(Mail::Call(call));
+    }
     /// `next` for a worktree with nothing under way (032-591): also ends at
     /// input on one of `inputs` and at each ring of the bell.
     pub fn rest(&self, inputs: &[BorrowedFd<'_>], at_most: Duration) -> Option<Call> {
@@ -117,6 +121,9 @@ impl Mailbox {
         let last = Duration::from_millis(self.shared.compared.load(Ordering::Relaxed));
         let ms = u64::try_from(counted(last, took, whole).as_millis()).unwrap_or(u64::MAX);
         self.shared.compared.store(ms, Ordering::Relaxed);
+    }
+    pub fn asked(&self) -> bool {
+        self.shared.asked.load(Ordering::Acquire)
     }
     pub fn stopped(&self) -> bool {
         self.stopped_at().is_some()

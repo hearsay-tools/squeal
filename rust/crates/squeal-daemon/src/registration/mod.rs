@@ -202,6 +202,9 @@ impl Settings {
     }
 }
 
+/// A hook ends within 1.8 s, and its vote soon after.
+const UNLOADED: Duration = Duration::from_secs(3);
+
 struct Owner {
     pool: Arc<Pool>,
     id: String,
@@ -221,6 +224,27 @@ impl Owner {
             self.pool.now(),
             epoch()?,
         )
+    }
+
+    /// No engine starts with settings that do not load. The hook that began this
+    /// one names the reason, and its vote needs the engine: at an end before
+    /// that, the next hook tells the same again. Settings that load meanwhile
+    /// start it. A command that asks ends the wait: it reads the reason that the
+    /// end puts on record.
+    fn await_settings(&self, root: &Path) {
+        let end = Instant::now() + UNLOADED;
+        let broken = || {
+            let loaded = squeal_policy::load_bounded_policy(root);
+            loaded.is_ok_and(|p| squeal_policy::status::config_problems(&p).is_some())
+        };
+        let over = || self.mail.stopped() || self.mail.asked() || Instant::now() >= end;
+        while !over() && broken() {
+            // As after the end: a hook that asks the engine now gets no answer.
+            let call = self.mail.next(Duration::from_millis(50));
+            if let Some(call) = call.filter(|call| call.command.commanded()) {
+                return self.mail.again(call);
+            }
+        }
     }
 
     fn run(self, settings: Settings, admission: Admission) -> io::Result<Exit> {
@@ -249,6 +273,7 @@ impl Owner {
                     }
                 }
             }
+            self.await_settings(&settings.root);
             let mut start = Start::new(&self.pool.scratch, Some(&self.id));
             if live {
                 let common = self.pool.scratch.common_dir();

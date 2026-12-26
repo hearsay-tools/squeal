@@ -237,6 +237,7 @@ fn changes(row: &Value, d: &Display) -> Value {
                 prior_live: &input["prior"],
                 prior_holds: &input["before"],
                 hold_ids: &ids,
+                alone: false,
                 queued: 2,
                 running: 1,
             },

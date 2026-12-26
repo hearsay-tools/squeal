@@ -74,6 +74,18 @@ impl Command {
             Self::Fresh { .. } | Self::Confirm { .. } | Self::Named(_)
         )
     }
+    /// A command waits for this answer, or for the reason why there is none.
+    pub fn commanded(&self) -> bool {
+        matches!(
+            self,
+            Self::Status
+                | Self::Refresh(_)
+                | Self::Run(..)
+                | Self::Explicit(_)
+                | Self::Checkpoint(_)
+                | Self::Remote(_)
+        )
+    }
 }
 pub(super) struct Call {
     pub command: Command,
@@ -104,6 +116,8 @@ struct Shared {
     seen: Arc<Published>,
     /// Since when.
     stopped: OnceLock<Instant>,
+    /// A command asked for a status before there was one.
+    asked: AtomicBool,
     last: Mutex<Option<Observation>>,
     /// How long a comparison with the disk takes, in ms: `mailbox::counted`.
     compared: AtomicU64,
@@ -168,6 +182,7 @@ impl Handle {
             seen: Default::default(),
             unwatched: AtomicBool::new(false),
             stopped: Default::default(),
+            asked: Default::default(),
             last: Default::default(),
             compared: Default::default(),
             late: Default::default(),
@@ -367,8 +382,12 @@ impl Handle {
     }
     fn compact<T>(&self, deadline: Instant) -> io::Result<Snapshot<T>> {
         remaining(deadline)?;
+        let last = self.last();
+        if last.is_err() {
+            self.0.shared.asked.store(true, Ordering::Release);
+        }
         Ok(Snapshot {
-            observation: self.last()?,
+            observation: last?,
             detail: None,
         })
     }

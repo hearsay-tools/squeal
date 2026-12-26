@@ -1,5 +1,5 @@
 use squeal_hooks::header::*;
-use squeal_json::{Value, object, parse};
+use squeal_json::{JsString, Value, object, parse, to_string};
 use squeal_text::zone::UTC;
 
 #[test]
@@ -57,6 +57,7 @@ fn keyed_command_hold_waits_at_stop_and_is_only_acked_once_shown() {
                 prior_live: &Value::Null,
                 prior_holds,
                 hold_ids: &["one".into()],
+                alone: false,
                 queued: 0,
                 running: 0,
             },
@@ -75,4 +76,65 @@ fn keyed_command_hold_waits_at_stop_and_is_only_acked_once_shown() {
         r#"[{"id":"one","ended":{"cause":"command","command":"run","pid":4}}]"#
     );
     assert!(probe(false, &mark).holds.is_none());
+}
+
+/// Of a hook that no engine answers, only the settings are its own evidence (032-908).
+#[test]
+fn without_an_engine_only_the_hold_for_the_settings_moves() {
+    let d = Display {
+        command: &"sq".into(),
+        zone: &UTC,
+    };
+    let says = |daemon: &str, holds: &str, before: &str, ids: &[JsString], alone| {
+        let header = format!(r#"{{"revision":7,"daemon":{daemon},"holds":[{holds}]}}"#);
+        let h = Header::decode(&parse(&header).unwrap(), true).unwrap();
+        let boundary = Boundary {
+            stop: false,
+            transitions: false,
+            rest: Rest::None,
+            prior_live: &Value::Null,
+            prior_holds: &parse(before).unwrap(),
+            hold_ids: ids,
+            alone,
+            queued: 2,
+            running: 0,
+        };
+        let changes = h.changes(&d, boundary).unwrap();
+        let lines: Vec<_> = changes
+            .hold_lines
+            .iter()
+            .map(|l| l.to_string_lossy().into_owned())
+            .collect();
+        (lines, changes.holds.map(|v| to_string(&v)))
+    };
+    let alive = r#"{"state":"alive","lastHeartbeatAt":90000}"#;
+    let starts = r#"{"state":"down","since":null,"startingSince":90000,"startMark":"start"}"#;
+    let stopped = r#"{"state":"down","since":null,"stopped":true}"#;
+    let settings = r#"{"cause":"settings","reason":"x"}"#;
+    let merge = r#"{"cause":"merge","revision":7,"since":1,"paths":["a"],"pathCount":1}"#;
+    let (s, m) = (
+        r#"{"id":"s","ended":{"cause":"settings"}}"#,
+        r#"{"id":"merge","ended":{"cause":"merge"}}"#,
+    );
+    for (daemon, alone) in [(alive, true), (starts, false)] {
+        // The merge has ended, or begun, for all that this hook knows.
+        let (lines, mark) = says(daemon, "", &format!("[{m},{s}]"), &[], alone);
+        let loads = "SQUEAL · validating again at revision 7: squeal.config.json loads, so edits run their tests again.";
+        assert_eq!(lines, [loads]);
+        assert_eq!(mark.unwrap(), format!("[{m}]"));
+        let ids = ["merge".into(), "s".into()];
+        let (lines, mark) = says(daemon, &format!("{merge},{settings}"), "[]", &ids, alone);
+        let [line] = &lines[..] else {
+            panic!("{lines:?}")
+        };
+        assert!(line.contains("on hold at revision 7: squeal.config.json does not load: x"));
+        assert_eq!(mark.unwrap(), format!("[{s}]"));
+        assert_eq!(
+            says(daemon, merge, &format!("[{m}]"), &ids[..1], alone),
+            (vec![], None)
+        );
+        assert_eq!(says(daemon, merge, "[]", &ids[..1], alone), (vec![], None));
+    }
+    let (lines, mark) = says(stopped, "", &format!("[{s}]"), &[], false);
+    assert_eq!((lines, mark), (vec![], None));
 }
