@@ -43,9 +43,17 @@ enum Kind {
     /// (B) It is in `rewritten`. A folder there whose names the run did not ask
     /// for is `unlisted`.
     Rewritten { unlisted: bool },
-    /// (A) It lies below a folder in `written`. `again`: the next run can ask
-    /// for it, for all that the report says.
-    Below { again: bool },
+    /// (A) It lies below a folder in `written`, or no later run asks for it.
+    /// `again`: the part of it that a later run can ask for, for all that the
+    /// report says.
+    Below { again: Option<PathBuf> },
+}
+
+/// `name` up to its first random part.
+fn fixed<'a>(name: &'a str, random: &HashSet<&Path>) -> Option<&'a Path> {
+    let name = Path::new(name);
+    let made_up = name.ancestors().filter(|dir| random.contains(dir));
+    made_up.last().map_or(Some(name), Path::parent)
 }
 
 /// True only for what is proved gone. An error is no proof.
@@ -104,15 +112,16 @@ impl Listing {
             if written.is_empty() && random.is_empty() {
                 continue;
             }
-            let made_up = |p: &str| Path::new(p).ancestors().any(|dir| random.contains(dir));
             // What was loaded was there, so something made it during the run.
             let there: HashSet<_> = strings(row, "modules").collect();
             let loads = loads(&file);
             for p in strings(row, "paths").chain(strings(row, "directories")) {
                 let mut dirs = Path::new(p).ancestors().skip(1);
-                let own = dirs.any(|dir| written.contains(dir)) || made_up(p);
+                let fixed = fixed(p, &random);
+                let own = dirs.any(|dir| written.contains(dir)) || fixed != Some(Path::new(p));
                 if own && seen.insert(p) {
-                    let again = !loads && !there.contains(p) && !made_up(p);
+                    let again = fixed.filter(|_| !loads && !there.contains(p));
+                    let again = again.map(Path::to_owned);
                     claims.push((file.clone(), p, Kind::Below { again }));
                 }
             }
@@ -178,16 +187,16 @@ impl Listing {
         let mut files = HashMap::<_, HashMap<_, _>>::new();
         for ((file, p, kind), top) in own {
             let (ask, again) = match kind {
-                Kind::Rewritten { .. } => (false, false),
+                Kind::Rewritten { .. } => (false, None),
                 Kind::Below { again } => (true, again),
             };
             if !ask || ignored.contains(p.as_bytes()) {
-                let name = Path::new(p);
-                let input = match name.parent() {
-                    Some(folder) if name != top => folder,
-                    _ => name,
-                };
-                let input = again.then(|| input.to_string_lossy().into_owned());
+                let input = again.filter(|part| part.starts_with(&top));
+                let input = input.map(|part| match part.parent() {
+                    Some(folder) if part == Path::new(p) && part != top => folder.to_owned(),
+                    _ => part,
+                });
+                let input = input.map(|part| part.to_string_lossy().into_owned());
                 let of = files.entry(file).or_default();
                 of.insert(p.to_owned(), Own { top, input });
             }

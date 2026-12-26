@@ -224,7 +224,9 @@ Nothing is learned for these:
   `crypto.randomUUID`, or its first 8 characters or more. The recorder sees the
   call. So a fixed name that only looks random is an input, and so is one from
   a mock, or one that a run kept in a file for the next. Nobody else can have
-  such a name, so it is the run's own even in a folder that stood.
+  such a name, so it is the run's own even in a folder that stood. The folder
+  above it is an input if nothing has it now either: of `a/b/<uuid>/f` with no
+  `a` that is `a/b`.
 
 A name made unique in another way (the time, a pid, `Math.random`, a counter) is
 learned. It costs one input for each new folder and run, never a refused run.
