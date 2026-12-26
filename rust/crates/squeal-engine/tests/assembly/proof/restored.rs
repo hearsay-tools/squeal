@@ -62,6 +62,19 @@ fn result_from_before_a_restart_is_current_without_a_run() {
 
 #[test]
 fn change_while_the_daemon_was_down_needs_a_run() {
+    changed_while_down(python);
+}
+
+/// The same behind a link that leaves the worktree (032-925).
+#[test]
+fn change_of_a_linked_environment_while_the_daemon_was_down_needs_a_run() {
+    changed_while_down(|t| {
+        python(t);
+        crate::linked_python::move_out(t, "one");
+    });
+}
+
+fn changed_while_down(environment: fn(&Scratch)) {
     type Change = fn(&Scratch);
     let cases: [(&str, bool, Change); 6] = [
         ("package", false, |t| {
@@ -90,7 +103,7 @@ fn change_while_the_daemon_was_down_needs_a_run() {
     ];
     for (name, red, change) in cases {
         let t = Scratch::new("restored-changed");
-        python(&t);
+        environment(&t);
         python::plugin(&t);
         t.write(
             "test_sample.py",

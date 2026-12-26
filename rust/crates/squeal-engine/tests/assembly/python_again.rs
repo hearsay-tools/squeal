@@ -87,7 +87,15 @@ fn an_edit_builds_the_graph_again() {
 /// The Python changes while a run is open. No file of git shows it.
 #[test]
 fn a_python_that_changed_during_a_run_is_read_again() {
+    for linked in [false, true] {
+        changed_during_a_run(linked);
+    }
+}
+fn changed_during_a_run(linked: bool) {
     let t = project("py-moved");
+    if linked {
+        super::linked_python::move_out(&t, "one");
+    }
     let wait = t.0.join("hold");
     fs::write(&wait, "").unwrap();
     t.write(

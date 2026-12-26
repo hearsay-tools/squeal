@@ -300,6 +300,8 @@ mod lanes;
 mod left_out;
 #[path = "assembly/linked_modules.rs"]
 mod linked_modules;
+#[path = "assembly/linked_python.rs"]
+mod linked_python;
 #[path = "assembly/listings.rs"]
 mod listings;
 #[path = "assembly/look_again.rs"]
