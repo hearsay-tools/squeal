@@ -198,7 +198,7 @@ fn bind_after_ack_then_reuse_the_trusted_result() {
     assert!(e.ledger().head().unwrap().dirty);
     no_work(&e);
     for f in e.status_view().file_details() {
-        assert!(f.incomplete.is_some());
+        assert!(matches!(f.saving, Saving::NotYet(_)));
     }
     assert!(!t.0.join("calls").exists());
     bind(&e, gate);

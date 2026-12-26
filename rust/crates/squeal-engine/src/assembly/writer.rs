@@ -148,12 +148,6 @@ impl WorktreeEngine {
             .files(&self.ledger)
             .map(|(_, f)| f)
     }
-    /// The answer of the inventory that is about to be saved.
-    pub fn keeps_key(&self, file: &TestFileRef, key: &crate::keying::FileKey) -> bool {
-        let next = self.publishing.as_ref().unwrap_or(&self.inventory);
-        next.id(&self.ledger, file)
-            .is_some_and(|id| next.keeps_key(id, key, self.tentative_inventory()))
-    }
     pub fn learned(&self) -> Option<&Value> {
         self.flights.first()?.learned.as_ref()
     }

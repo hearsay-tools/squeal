@@ -5,8 +5,8 @@
 //!
 //! A predecessor's `queued` row is debt at no particular key: a revision may
 //! have withdrawn its key. Only this engine's complete inventory resolves it,
-//! with the planner's own hit decision. A hit, a delisting or a file with
-//! unmade inputs (0.1.812 `requeueFile` skips an unkeyed file) settles it;
+//! with the planner's own hit decision. A hit, a delisting or a file that can
+//! save no result here (0.1.812 `requeueFile` skips an unkeyed file) settles it;
 //! a miss runs once and stays `queued` at that key until dispatch. A
 //! tentative or incomplete inventory proves neither: the debt stays, and
 //! never schedules anything.
@@ -27,7 +27,7 @@ pub(super) enum Debt {
 enum Verdict {
     Hit,
     Miss,
-    /// Unmade inputs: no reusable key, so positively not owed.
+    /// It saves no key, and a later list says the same: positively not owed.
     Ineligible,
     /// Tentative or incomplete: still unknown, never a reason to run.
     Unresolved,
@@ -67,12 +67,15 @@ impl WorktreeEngine {
         file: &TestFileRef,
         key: &FileKey,
     ) -> bool {
-        let known = self.outcomes.known(&self.ledger, file);
-        next.incomplete(id).is_none()
-            && (self.tentative_inventory()
-                || key.unmade.is_empty()
-                || known.is_some_and(|k| k.remote.is_some()))
-            && known.is_some_and(|k| next.trusted(id, k, &key.key))
+        let Some(known) = self.outcomes.known(&self.ledger, file) else {
+            return false;
+        };
+        let counts = match next.saving(id, key, self.tentative_inventory()) {
+            Saving::Yes => true,
+            Saving::Elsewhere => known.remote.is_some(),
+            Saving::NotYet(_) | Saving::Never(_) => false,
+        };
+        counts && next.trusted(id, known, &key.key)
     }
 
     fn verdict(&self, next: &Inventory, id: FileId, file: &TestFileRef, key: &FileKey) -> Verdict {
@@ -80,12 +83,12 @@ impl WorktreeEngine {
             Verdict::Unresolved
         } else if self.hit(next, id, file, key) {
             Verdict::Hit
-        } else if next.incomplete(id).is_some() {
-            Verdict::Unresolved
-        } else if !key.unmade.is_empty() {
-            Verdict::Ineligible
         } else {
-            Verdict::Miss
+            match next.saving(id, key, false) {
+                Saving::Yes => Verdict::Miss,
+                Saving::NotYet(_) => Verdict::Unresolved,
+                Saving::Elsewhere | Saving::Never(_) => Verdict::Ineligible,
+            }
         }
     }
 

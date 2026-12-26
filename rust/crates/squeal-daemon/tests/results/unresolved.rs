@@ -20,7 +20,7 @@ fn record(db: &Connection) -> Vec<Value> {
 fn lost(db: &mut Connection, key: &str, id: &str, timed_out: bool) -> Captured {
     batch(db, "w", key, id, Completion::Lost).leaving(vec![Unresolved {
         file: file(),
-        key: key.into(),
+        key: Some(key.into()),
         reason: DIED.into(),
         ran: false,
         timed_out,
@@ -70,7 +70,7 @@ fn an_entry_of_another_key_or_of_a_file_that_left_is_not_kept() {
     let mut other = batch(&mut db, "w", "C", "other", Completion::Cancelled(None));
     other = other.leaving(vec![Unresolved {
         file: squeal_store::repos::TestFileRef::new("q", "y.js"),
-        key: "C".into(),
+        key: Some("C".into()),
         reason: "run crashed".into(),
         ran: false,
         timed_out: false,
@@ -107,4 +107,32 @@ fn a_state_that_a_crash_made_unknown_names_its_run() {
         .unwrap();
     assert_eq!(rows[0]["reason"], state.0.as_str());
     assert_eq!(rows[0]["revision"], state.1);
+}
+
+/// 032-767: the store has no key for a test that never gets a result.
+#[test]
+fn an_entry_without_a_key_stands_while_the_file_has_none() {
+    let mut db = store();
+    inventory(&mut db, "w", Some("A"));
+    let keyless = |db: &mut Connection, id: &str| {
+        batch(db, "w", "A", id, Completion::Lost).leaving(vec![Unresolved {
+            file: file(),
+            key: None,
+            reason: "no result of it is saved".into(),
+            ran: true,
+            timed_out: false,
+        }])
+    };
+    // It got a key before this write.
+    let late = keyless(&mut db, "late");
+    apply(&mut db, &late);
+    assert!(record(&db).is_empty());
+    db.execute("UPDATE test_file_keys SET key=NULL", [])
+        .unwrap();
+    let run = keyless(&mut db, "run");
+    apply(&mut db, &run);
+    let rows = record(&db);
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0]["key"].is_null());
+    assert_eq!(rows[0]["reason"], "no result of it is saved");
 }

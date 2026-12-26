@@ -193,13 +193,14 @@ impl WorktreeEngine {
             && f.tier.files.iter().zip(&f.files).all(|(&id, file)| {
                 self.inventory.id(&self.ledger, file) == Some(id)
                     && self.inventory.part(id) == f.part
-                    && self.inventory.incomplete(id).is_none()
                     && self
                         .scheduler
                         .state(id)
                         .is_some_and(|(_, phase)| phase == Phase::Running(f.tier.id))
                     && index.get(&self.ledger, file).is_some_and(|key| {
-                        key.unmade.is_empty()
+                        // A run of a file that saves no result waits for a
+                        // new list, as any run whose keys may have moved.
+                        self.inventory.saving(id, key, false).keeps_key()
                             && self
                                 .scheduler
                                 .selected(f.tier.id, id)
@@ -374,9 +375,9 @@ impl WorktreeEngine {
             })
             || self.inventory.files(&self.ledger).any(|(id, f)| {
                 self.scan.incomplete.get(&f) != self.inventory.gap(id)
-                    || index
-                        .get(&self.ledger, &f)
-                        .is_none_or(|k| k.key != self.inventory.key(&self.ledger, &f))
+                    || (index.get(&self.ledger, &f))
+                        .zip(old.get(&self.ledger, &f))
+                        .is_none_or(|(k, old)| k.key != old.key || k.outside != old.outside)
             })
         {
             self.invalidate_hosts();

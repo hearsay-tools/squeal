@@ -27,11 +27,13 @@ mod rest;
 pub use rest::Rest;
 mod run;
 pub use remote::heals;
+mod saving;
 mod scan;
 mod standing;
 mod status;
 mod writer;
 pub use run::{PendingRun, Unresolved};
+pub use saving::Saving;
 pub use standing::Standing;
 pub use status::{Control, FileDetailView, FileStatus, FileView, Status, StatusView};
 

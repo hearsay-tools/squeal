@@ -249,7 +249,7 @@ pub struct FileDetailView<'a> {
     pub view: Option<&'a str>,
     pub unmade: usize,
     /// Why the file can keep no result: nothing answers for some of its inputs.
-    pub incomplete: Option<&'a str>,
+    pub saving: Saving<'a>,
     /// The source does not name every import, with source lines. What the runs
     /// import is in the key, so this is a note and no reason to lack a result.
     pub learned: Option<&'a str>,
@@ -337,7 +337,7 @@ impl<'a> StatusView<'a> {
                 runtime: &key.runtime,
                 view: key.view.as_deref(),
                 unmade: key.unmade.len(),
-                incomplete: e.inventory.incomplete(id),
+                saving: e.inventory.saving(id, key, e.tentative_inventory()),
                 learned: match e.inventory.gap(id) {
                     Some(host::Gap::Learned(reason)) => Some(reason),
                     _ => None,
@@ -357,11 +357,13 @@ impl<'a> StatusView<'a> {
                 && !control.quiet
                 && !(stands && e.grown.contains(&id))
                 && (stands || e.inventory.index.as_ref().unwrap().fresh(&e.ledger))
-                && (e.inventory.keeps_key(id, key, e.tentative_inventory())
-                    || e.inventory.incomplete(id).is_none()
-                        && known.is_some_and(|k| {
-                            k.remote.is_some() && e.inventory.trusted(id, k, &key.key)
-                        }));
+                && match e.inventory.saving(id, key, e.tentative_inventory()) {
+                    Saving::Yes => true,
+                    Saving::Elsewhere => known.is_some_and(|k| {
+                        k.remote.is_some() && e.inventory.trusted(id, k, &key.key)
+                    }),
+                    Saving::NotYet(_) | Saving::Never(_) => false,
+                };
             let current = keyed
                 && phase == Some(Phase::Settled)
                 && known.is_some_and(|k| e.inventory.trusted(id, k, &key.key));

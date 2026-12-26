@@ -118,9 +118,6 @@ impl WorktreeEngine {
     pub fn tentative_inventory(&self) -> bool {
         self.remote.lookup.provisional
     }
-    pub fn unresolved_dormant(&self, file: &TestFileRef) -> bool {
-        self.tentative_inventory() && self.scan.incomplete.contains_key(file)
-    }
     pub(in crate::assembly) fn leave_dormant(&mut self) {
         let d = &mut self.remote.lookup;
         d.abort();

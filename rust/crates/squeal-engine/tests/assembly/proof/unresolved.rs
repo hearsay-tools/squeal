@@ -41,7 +41,7 @@ fn a_file_with_a_computed_import_names_the_end_of_its_run() {
         why.starts_with("pytest: pytest ended without a complete report for test_sample.py"),
         "{why}"
     );
-    assert_eq!(left[0].key, e.status().files[0].key);
+    assert_eq!(left[0].key.as_ref(), Some(&e.status().files[0].key));
     assert!(!left[0].ran && !left[0].timed_out);
     // A result, and nothing to explain.
     t.write("test_sample.py", &test("assert True"));

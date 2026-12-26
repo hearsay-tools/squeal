@@ -5,7 +5,7 @@ mod inventory;
 mod legacy;
 mod metadata;
 mod remote;
-mod unresolved;
+pub(crate) mod unresolved;
 mod write;
 
 pub use history::load;

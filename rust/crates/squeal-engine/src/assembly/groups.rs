@@ -184,10 +184,12 @@ impl WorktreeEngine {
         let mut queued = 0;
         let inventory = &self.inventory;
         for (id, _, key) in inventory.rows() {
-            if !owners.contains(&inventory.owner(id))
-                || (!key.unmade.is_empty() && self.remote().is_none())
-                || key.key.is_empty()
-            {
+            let runs = match inventory.saving(id, key, self.tentative_inventory()) {
+                Saving::Elsewhere => self.remote().is_some(),
+                // It was asked for, and its run says why no result is saved.
+                Saving::Yes | Saving::NotYet(_) | Saving::Never(_) => true,
+            };
+            if !owners.contains(&inventory.owner(id)) || !runs || key.key.is_empty() {
                 continue;
             }
             match self.scheduler.state(id).map(|(_, phase)| phase) {

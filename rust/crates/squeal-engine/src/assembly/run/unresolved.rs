@@ -6,8 +6,8 @@ use squeal_json::JsString;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unresolved {
     pub file: TestFileRef,
-    /// The key it was selected at.
-    pub key: String,
+    /// The key it was selected at. None if no key of it is saved.
+    pub key: Option<String>,
     pub reason: JsString,
     /// It ended, but its result could not be kept.
     pub ran: bool,
@@ -28,10 +28,14 @@ impl Flight {
 }
 
 impl WorktreeEngine {
+    fn saves(&self, id: FileId) -> Option<Saving<'_>> {
+        (self.inventory).saves(&self.ledger, id, self.tentative_inventory())
+    }
+
     /// What the scheduler hears of a file. `None` is no word of it.
     pub(in crate::assembly) fn heard(&self, id: FileId, decision: Decision) -> Option<Report> {
         match decision {
-            _ if self.inventory.incomplete(id).is_some() => Some(Report::Unknown),
+            _ if self.saves(id).and_then(Saving::refusal).is_some() => Some(Report::Unknown),
             Decision::Accepted => Some(Report::Accepted),
             Decision::Unstable | Decision::Stale => Some(Report::Unstable),
             Decision::Cancelled | Decision::TimedOut => None,
@@ -57,18 +61,15 @@ impl WorktreeEngine {
             .filter(|(file, id)| unknown(**id, file.decision))
             .map(|(file, &id)| {
                 let timed_out = end == Finish::TimedOut && self.config.timeout.is_some();
-                let incomplete = self.inventory.incomplete(id);
-                let (reason, ran) = match (&batch.failure, incomplete) {
+                let saving = self.saves(id);
+                let (reason, ran) = match (&batch.failure, saving.and_then(Saving::refusal)) {
                     (Some(failure), _) => (failure.clone(), false),
-                    (_, Some(why)) => (
-                        not_saved(why, self.inventory.gap(id).is_some()).into(),
-                        batch.end == End::Completed,
-                    ),
+                    (_, Some(why)) => (why.into(), batch.end == End::Completed),
                     _ => plain(batch.end, file.decision),
                 };
                 Unresolved {
                     file: file.file.clone(),
-                    key: file.key.clone(),
+                    key: (saving.is_some_and(Saving::keeps_key)).then(|| file.key.clone()),
                     reason,
                     ran,
                     timed_out,
@@ -76,15 +77,6 @@ impl WorktreeEngine {
             })
             .collect()
     }
-}
-
-fn not_saved(why: &str, open: bool) -> String {
-    let unknown = if open {
-        ", as not all of its imports are known"
-    } else {
-        ""
-    };
-    format!("no result of it is saved{unknown}: {why}")
 }
 
 /// The run gave no words of its own.

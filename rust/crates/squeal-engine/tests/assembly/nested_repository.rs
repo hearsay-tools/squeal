@@ -49,7 +49,12 @@ fn start(t: &Scratch) -> WorktreeEngine {
 fn row(e: &WorktreeEngine, path: &str) -> (bool, Option<String>) {
     let view = e.status_view();
     let row = view.file_details().find(|r| r.file.path == path).unwrap();
-    (row.file.current, row.incomplete.map(str::to_owned))
+    let why = match row.saving {
+        Saving::Never(why) => Some(why.to_owned()),
+        Saving::Yes => None,
+        other => panic!("{other:?}"),
+    };
+    (row.file.current, why)
 }
 fn settled(e: &WorktreeEngine) -> bool {
     e.control().ready && e.pending().is_none() && row(e, "a.test.mjs").0

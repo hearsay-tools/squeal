@@ -1,4 +1,4 @@
-use squeal_engine::assembly::{Registration, Seed, WorktreeEngine, Write};
+use squeal_engine::assembly::{Registration, Saving, Seed, WorktreeEngine, Write};
 use squeal_worktree::WorktreeEnv;
 use std::{
     fs,
