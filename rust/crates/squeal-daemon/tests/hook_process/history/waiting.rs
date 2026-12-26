@@ -131,6 +131,7 @@ This is Stop's last hold this turn: no later Stop in it waits for the suite grou
 
 #[derive(Clone, Copy, PartialEq)]
 enum Schedule {
+    Recovery,
     FastFirst,
     SlowFirst,
     Disconnect,
@@ -160,6 +161,9 @@ fn handoff(
         assert!(idle.handoff_at.is_some());
         assert_eq!(idle.files, ["app\0x.test.mjs"]);
         told(pair, pin, Outcome::Pass);
+    }
+    if schedule == Schedule::Recovery {
+        return recovery(pair, event);
     }
     let mut slow = pair.native(
         0,
@@ -289,4 +293,61 @@ fn private_during_record() {
     // Start Fast as soon as RecordWait is visible, without waiting for the
     // private writer to close. A busy lifetime probe must not lose End.
     required(true, Schedule::SlowFirst);
+}
+
+#[test]
+#[ignore = "needs both explicit Node pins, Python and Linux subreaper"]
+fn private_recovery() {
+    required(true, Schedule::Recovery);
+}
+
+fn recovery(pair: &Pair<'_>, event: Value) -> (command::Output, Option<i64>) {
+    use std::{
+        io::Read,
+        process::{Command, Stdio},
+    };
+    // SQLite's Unix WAL index: keep the dead-man switch shared and the
+    // write through recovery bytes exclusive with an unbuilt index.
+    let path = pair.scratch.database(StoreKind::Main).unwrap();
+    let mut lock = Command::new("python3")
+        .args([
+            "-c",
+            r#"
+import fcntl, os, sys
+os.umask(0o077)
+f = os.open(sys.argv[1] + '-shm', os.O_CREAT | os.O_RDWR, 0o600)
+fcntl.lockf(f, fcntl.LOCK_SH, 1, 128)
+fcntl.lockf(f, fcntl.LOCK_EX, 3, 120)
+os.ftruncate(f, 32768)
+os.write(f, bytes(96))
+print('!', flush=True)
+sys.stdin.read()
+"#,
+        ])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    lock.stdout.take().unwrap().read_exact(&mut [0]).unwrap();
+    let err = writer::snapshot(pair.scratch, StoreKind::Main, |_| Ok(())).unwrap_err();
+    let sql = err
+        .get_ref()
+        .unwrap()
+        .downcast_ref::<rusqlite::Error>()
+        .unwrap();
+    assert_eq!(
+        sql.sqlite_error().unwrap().extended_code.get(),
+        rusqlite::ffi::SQLITE_BUSY_RECOVERY
+    );
+    let slow = pair.native(0, Codex, "stop-slow", event.clone(), Capture);
+    let fast = pair.native(0, Codex, "stop", event, Capture);
+    std::thread::sleep(Duration::from_millis(20));
+    assert!(lock.wait().unwrap().success());
+    let out = fast.finish();
+    assert_eq!(
+        (out.code, out.err, out.out),
+        (0, String::new(), Some(String::new()))
+    );
+    (slow.finish(), None)
 }
