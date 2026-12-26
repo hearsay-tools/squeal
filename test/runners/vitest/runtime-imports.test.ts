@@ -61,6 +61,12 @@ describe.each(INSTALLS)("%s: an import that finds no file (032-609)", SLOW, (ins
     // The file itself is a read: the test sees another outcome once it is repaired (032-621).
     const broken = report.observed?.find((o) => o.testFile.path === "broken.test.ts");
     expect(broken?.paths.filter((p) => p.startsWith("src/broken"))).toEqual(["src/broken.ts"]);
+    // Whoever keys the run learns which of them were missing (032-957).
+    for (const { testFile, paths, absent } of report.observed ?? []) {
+      const missing = paths.filter((p) => /^src\/(value|broken)/.test(p) && p !== "src/broken.ts");
+      expect.soft(absent ?? [], testFile.path).toEqual(expect.arrayContaining(missing));
+      expect.soft(absent ?? [], testFile.path).not.toContain("src/broken.ts");
+    }
   });
 });
 
@@ -176,10 +182,13 @@ describe.each(INSTALLS)(
       expect(report.results.map((r) => r.outcome)).toEqual(tests.map(() => "pass"));
       const read = (name: string) => {
         const seen = report.observed?.find((o) => o.testFile.path === `${name}.test.ts`);
-        return { modules: seen?.modules ?? [], paths: seen?.paths ?? [] };
+        return { modules: seen?.modules ?? [], paths: seen?.paths ?? [], absent: seen?.absent };
       };
       for (const name of ["relative", "root"]) {
-        const { modules, paths } = read(name);
+        const { modules, paths, absent } = read(name);
+        // The runner missed them (032-957).
+        const missing = paths.filter((p) => p.startsWith("lib/") && p !== "lib/box/index.ts");
+        expect.soft(absent, name).toEqual(expect.arrayContaining(missing));
         expect.soft(modules, name).toEqual(["lib/box/index.ts"]);
         expect
           .soft(paths, name)

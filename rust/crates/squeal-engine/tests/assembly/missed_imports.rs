@@ -1,0 +1,136 @@
+//! 032-957. An import by a computed name can mean a file of the project, so
+//! Vite's names for it are inputs. The names that were missing refuse no run
+//! when they are new each time, and no pass hides one that is there later.
+use super::missed_names::{accepted, finds, put};
+use super::own_names::stores;
+use super::scratch::{git, project};
+use super::*;
+
+/// `load(p)` gives what the module at `p` says, and 0 if there is none.
+const LOAD: &str = "const load=p=>import(/* @vite-ignore */ p).then(m=>m.default,()=>0);";
+
+fn start(t: &Scratch, body: &str) -> WorktreeEngine {
+    project(t, "", &[], &[], &format!("{LOAD}{body}"));
+    put(t, "lib/box/index.mjs", "export default 1;");
+    git(t, &["add", "-A"]);
+    WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap()
+}
+
+/// Vite reads `/tmp/x/m.mjs` as a path below the project first. The entries of
+/// the worktree itself change too, so its time does not prove that none came.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_module_in_a_new_temporary_folder_refuses_no_run() {
+    for folder in [
+        "fs.mkdtempSync(tmp+'/x-')",
+        "fs.mkdtempSync(fs.mkdtempSync(tmp+'/x-')+'/y-')",
+        "(d=>(fs.mkdirSync(d),d))(tmp+'/x-'+crypto.randomUUID())",
+    ] {
+        for name in ["m.mjs", "m"] {
+            println!("{folder} {name}");
+            let t = Scratch::new("missed-imports");
+            let mut e = start(
+                &t,
+                &format!(
+                    "const tmp=(await import('node:os')).tmpdir();const d={folder};\
+fs.mkdirSync('own');fs.rmdirSync('own');\
+fs.writeFileSync(d+'/m.mjs','export default 1');\
+try{{if(await load(d+'/{name}')!==1)throw Error('v')}}finally{{fs.rmSync(d,{{recursive:true}})}}"
+                ),
+            );
+            stores(&t, &mut e, 0);
+            e.shutdown().unwrap();
+        }
+    }
+}
+
+/// What the test imports, what it finds, and the name that changes that.
+fn later(t: &Scratch) -> [(String, i32, String); 4] {
+    let out = t.0.join("out/m.mjs").display().to_string();
+    let inside = out.trim_start_matches('/').to_string();
+    [
+        // Outside of the project, until the same path is there below it.
+        (out, 1, inside),
+        ("/gen/deep/m.mjs".into(), 0, "gen/deep/m.mjs".into()),
+        ("./lib/none".into(), 0, "lib/none.mjs".into()),
+        // Beside the folder that it stands for.
+        ("./lib/box".into(), 1, "lib/box.mjs".into()),
+    ]
+}
+
+fn expects(t: &Scratch, n: usize) -> (WorktreeEngine, String) {
+    let (import, finds, name) = later(t)[n].clone();
+    println!("{import} {name}");
+    put(t, "../out/m.mjs", "export default 1;");
+    let body = format!("if(await load('{import}')!=={finds})throw Error('found');");
+    (start(t, &body), name)
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_name_that_an_import_missed_is_an_input() {
+    for n in 0..4 {
+        for saved in [false, true] {
+            let t = Scratch::new("missed-imports-later");
+            let (mut e, name) = expects(&t, n);
+            let (token, taught) = accepted(&mut e);
+            println!("saved {saved} {taught}");
+            let key = e.status().files[0].key.clone();
+            if saved {
+                e.ack(token).unwrap();
+                until(|| {
+                    e.step(0, 1000).unwrap();
+                    e.status().ready
+                });
+            }
+            put(&t, &name, "export default 2;");
+            if !saved {
+                e.ack(token).unwrap();
+            }
+            e.reconcile();
+            finds(&mut e, &key);
+            e.shutdown().unwrap();
+        }
+    }
+}
+
+/// The run itself, or a program that it starts, makes the name after the import
+/// has missed it. The next run finds it.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_name_that_the_run_made_after_the_import_is_an_input() {
+    for make in [
+        "fs.mkdirSync('gen',{recursive:true});fs.writeFileSync('gen/m.mjs','export default 2;');",
+        "fs.mkdirSync('gen');execFileSync('/bin/sh',['-c','echo \"export default 2;\" >gen/m.mjs']);",
+    ] {
+        println!("{make}");
+        let t = Scratch::new("missed-imports-made");
+        let mut e = start(
+            &t,
+            &format!("const v=await load('/gen/m.mjs');if(v!==0)throw Error('found');{make}"),
+        );
+        while result(&mut e, 0).files[0].decision != Decision::Accepted {}
+        let file = &e.status().files[0];
+        let states = &file.known.as_ref().unwrap().states;
+        assert_eq!(format!("{:?}", states[0].summary), "Some(\"found\")");
+        e.shutdown().unwrap();
+    }
+}
+
+/// It is missing before and after, but the second import found it.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_name_that_a_second_import_found_leaves_no_result() {
+    let t = Scratch::new("missed-imports-second");
+    let mut e = start(
+        &t,
+        "const v=await load('/gen/m.mjs');\
+fs.mkdirSync('gen');execFileSync('/bin/sh',['-c','echo \"export default 2;\" >gen/m.mjs']);\
+const w=await load('/gen/m.mjs?2');fs.rmSync('gen',{recursive:true});\
+if(v!==0||w!==2)throw Error(v+' '+w);",
+    );
+    let batch = result(&mut e, 0);
+    println!("{:?} {:?}", batch.files[0], e.learned());
+    assert_ne!(batch.files[0].decision, Decision::Accepted);
+    e.shutdown().unwrap();
+}

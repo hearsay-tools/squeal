@@ -256,7 +256,14 @@ fn a_name_that_a_load_missed_needs_no_ignore_rule() {
         fields.insert("temporary", list(random));
         Value::Object(fields)
     };
-    let names = ["gen/x.js", "gen.js", "src/x.js", "src/f", "tmp-1.js"];
+    let names = [
+        "gen/x.js",
+        "gen.js",
+        "new/1/x.js",
+        "src/x.js",
+        "src/f",
+        "tmp-1.js",
+    ];
     let a = missed("a", &names, &["tmp-1.js"]);
     // Two tests can look for one name, and a third can have written it.
     let b = missed("b", &["src/x.js"], &[]);
@@ -270,6 +277,7 @@ fn a_name_that_a_load_missed_needs_no_ignore_rule() {
     let want = [
         ("gen.js", Some("gen.js")),
         ("gen/x.js", Some("gen")),
+        ("new/1/x.js", Some("new")),
         ("src/x.js", Some("src/x.js")),
         ("tmp-1.js", None),
     ];

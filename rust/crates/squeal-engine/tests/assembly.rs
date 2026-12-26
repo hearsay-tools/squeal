@@ -326,6 +326,8 @@ mod lost_temp;
 mod many_names;
 #[path = "assembly/memory.rs"]
 mod memory;
+#[path = "assembly/missed_imports.rs"]
+mod missed_imports;
 #[path = "assembly/missed_names.rs"]
 mod missed_names;
 #[path = "assembly/moved_keys.rs"]

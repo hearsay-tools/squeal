@@ -39,14 +39,14 @@ fn loads(folder: &str) -> String {
     format!("{make}const v=load('{folder}');{leave}if(v!==1)throw Error('found');")
 }
 
-fn put(t: &Scratch, name: &str, text: &str) {
+pub(super) fn put(t: &Scratch, name: &str, text: &str) {
     let at = t.0.join("repo").join(name);
     fs::create_dir_all(at.parent().unwrap()).unwrap();
     fs::write(at, text).unwrap();
 }
 
 /// Until a run is accepted and only waits for the store. What the runs taught.
-fn accepted(e: &mut WorktreeEngine) -> (u64, squeal_json::Value) {
+pub(super) fn accepted(e: &mut WorktreeEngine) -> (u64, squeal_json::Value) {
     let (mut taught, mut token) = (None, 0);
     until(|| {
         e.step(0, 1000).unwrap();
@@ -65,7 +65,7 @@ fn accepted(e: &mut WorktreeEngine) -> (u64, squeal_json::Value) {
 }
 
 /// The next result is of a run that found the name.
-fn finds(e: &mut WorktreeEngine, key: &str) {
+pub(super) fn finds(e: &mut WorktreeEngine, key: &str) {
     while result(e, 0).files[0].decision != Decision::Accepted {}
     let file = &e.status().files[0];
     assert_ne!(file.key, key);
