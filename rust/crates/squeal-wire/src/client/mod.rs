@@ -4,6 +4,7 @@
 mod bundle;
 mod channel;
 mod launch;
+mod marks;
 mod pump;
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,7 @@ use std::time::{Duration, Instant};
 
 use channel::Channel;
 pub use launch::Launch;
+use marks::Marks;
 
 use crate::{
     Event, HostError, HostRunner, HostStart, HostStarted, Message, Method, Notice,
@@ -79,6 +81,8 @@ pub struct Call {
     id: i64,
     deadline: Instant,
     reply: mpsc::Receiver<Reply>,
+    /// The host has answered. What the run left behind is being ended.
+    answered: Arc<AtomicBool>,
     end: End,
 }
 
@@ -89,6 +93,11 @@ impl Call {
 
     pub fn deadline(&self) -> Instant {
         self.deadline
+    }
+
+    /// The host kept the deadline, and the reply comes shortly.
+    pub fn answered(&self) -> bool {
+        self.answered.load(Ordering::Acquire)
     }
 
     fn timeout(&self) -> ClientError {
@@ -110,7 +119,9 @@ impl Call {
         match self.reply.try_recv() {
             Ok(result) => Some(result),
             Err(mpsc::TryRecvError::Disconnected) => Some(Err(self.disconnected())),
-            Err(mpsc::TryRecvError::Empty) if self.deadline.elapsed() >= Duration::from_secs(1) => {
+            Err(mpsc::TryRecvError::Empty)
+                if self.deadline.elapsed() >= Duration::from_secs(1) && !self.answered() =>
+            {
                 Some(Err(self.timeout()))
             }
             Err(mpsc::TryRecvError::Empty) => None,
@@ -129,6 +140,9 @@ impl Call {
         {
             Ok(result) => result,
             Err(mpsc::RecvTimeoutError::Disconnected) => Err(self.disconnected()),
+            Err(mpsc::RecvTimeoutError::Timeout) if self.answered() => {
+                (self.reply.recv()).unwrap_or_else(|_| Err(self.disconnected()))
+            }
             Err(mpsc::RecvTimeoutError::Timeout) => Err(self.timeout()),
         }
     }
@@ -143,6 +157,7 @@ pub struct Client {
     started: HostStarted,
     events: mpsc::Receiver<Event>,
     channel: Channel,
+    marks: Option<Marks>,
 }
 
 impl Client {
@@ -154,11 +169,10 @@ impl Client {
         policy: Value,
         timeout: Duration,
     ) -> Result<Self, ClientError> {
-        Self::connect(
-            launch.command(runner)?,
-            Self::handshake(runner, options, policy),
-            timeout,
-        )
+        let marks = Marks::of(&launch, runner);
+        let handshake = Self::handshake(runner, options, policy, marks.as_ref());
+        let client = Self::open(launch.command(runner)?, handshake, timeout, Call::wait)?;
+        Ok(Self { marks, ..client })
     }
 
     /// Cancellation drops the same channel that owns the handshake. Shutdown
@@ -171,8 +185,9 @@ impl Client {
         timeout: Duration,
         stop: &AtomicBool,
     ) -> Result<Self, ClientError> {
-        let handshake = Self::handshake(runner, options, policy);
-        Self::open(launch.command(runner)?, handshake, timeout, |call| {
+        let marks = Marks::of(&launch, runner);
+        let handshake = Self::handshake(runner, options, policy, marks.as_ref());
+        let client = Self::open(launch.command(runner)?, handshake, timeout, |call| {
             loop {
                 if stop.load(Ordering::Acquire) {
                     return Err(ClientError::Closed);
@@ -185,10 +200,19 @@ impl Client {
                 }
                 std::thread::park_timeout(Duration::from_millis(5));
             }
-        })
+        })?;
+        Ok(Self { marks, ..client })
     }
 
-    fn handshake(runner: HostRunner, options: Value, policy: Value) -> HostStart {
+    fn handshake(
+        runner: HostRunner,
+        mut options: Value,
+        policy: Value,
+        marks: Option<&Marks>,
+    ) -> HostStart {
+        if let Some(mark) = marks.and_then(Marks::host) {
+            marks::tell(&mut options, mark);
+        }
         HostStart {
             protocol: RUNNER_HOST_PROTOCOL,
             version: BUNDLE_VERSION.into(),
@@ -198,6 +222,7 @@ impl Client {
         }
     }
 
+    #[cfg(test)]
     fn connect(
         command: Command,
         handshake: HostStart,
@@ -213,7 +238,7 @@ impl Client {
         wait: impl FnOnce(Call) -> Reply,
     ) -> Result<Self, ClientError> {
         let (mut channel, events) = Channel::open(command)?;
-        let value = wait(channel.submit(handshake.request(1), timeout)?)?;
+        let value = wait(channel.submit(handshake.request(1), timeout, None)?)?;
         let started = HostStarted::try_from(&value)?;
         if started.protocol != RUNNER_HOST_PROTOCOL || started.version != BUNDLE_VERSION {
             return Err(ClientError::Invalid(format!(
@@ -225,6 +250,7 @@ impl Client {
             started,
             events,
             channel,
+            marks: None,
         })
     }
 
@@ -253,7 +279,22 @@ impl Client {
         if matches!(method, Method::Start | Method::Close) {
             return Err(ClientError::Invalid("use Client::start or close".into()));
         }
-        self.channel.request(method, args, timeout)
+        self.channel.request(method, args, timeout, None)
+    }
+
+    /// A run, and the end of what its tests leave running, before its answer.
+    pub(crate) fn request_run(
+        &mut self,
+        files: Value,
+        mut options: Value,
+        timeout: Duration,
+    ) -> Result<Call, ClientError> {
+        let mark = self.marks.as_ref().map(|m| m.run(&options));
+        if let Some(mark) = &mark {
+            marks::tell(&mut options, mark);
+        }
+        let args = vec![files, options];
+        self.channel.request(Method::Run, args, timeout, mark)
     }
 
     pub fn notice(&self, notice: Notice) -> Result<(), ClientError> {
@@ -300,7 +341,7 @@ impl Client {
 
     fn try_close(&mut self, timeout: Duration, start: Option<Instant>) -> Result<(), ClientError> {
         self.channel
-            .request(Method::Close, vec![], timeout)?
+            .request(Method::Close, vec![], timeout, None)?
             .wait()?;
         let left = start.map_or(timeout, |s| timeout.saturating_sub(s.elapsed()));
         match self.channel.done.recv_timeout(left) {

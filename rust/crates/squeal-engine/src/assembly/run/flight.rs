@@ -251,7 +251,8 @@ impl Flight {
                 cut.delivered = answer.map_err(io::Error::other)?;
                 cut.delivery = None;
             }
-            if now >= cut.deadline && (self.call.is_some() || cut.delivery.is_some()) {
+            let runs = self.call.as_ref().is_some_and(|c| !c.answered());
+            if now >= cut.deadline && (runs || cut.delivery.is_some()) {
                 return Err(io::Error::other(
                     "run or receipt exceeded cancellation grace",
                 ));

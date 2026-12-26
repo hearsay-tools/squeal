@@ -113,7 +113,8 @@ fn mode(path: &Path, bits: u32) {
     fs::set_permissions(path, fs::Permissions::from_mode(bits)).unwrap();
 }
 
-/// A repository whose daemon was killed during a run. The orphan is alive.
+/// A repository whose daemon was killed during a run. The orphan is alive, and
+/// the next daemon does not end it: it has not the mark of a run (032-990).
 struct Crashed {
     repo: Repo,
     /// The folder of the killed registration.
@@ -135,7 +136,7 @@ impl Crashed {
         let test = format!(
             "import test from 'node:test';import {{existsSync}} from 'node:fs';import {{spawn}} from 'node:child_process';
              test('edit',async()=>{{if(existsSync('{home}/orphan'))return;
-             spawn(process.execPath,['{home}/orphan.cjs','{home}',process.env.TMPDIR],{{detached:true,stdio:'ignore'}}).unref();
+             spawn(process.execPath,['{home}/orphan.cjs','{home}',process.env.TMPDIR],{{detached:true,stdio:'ignore',env:{{PATH:process.env.PATH}}}}).unref();
              await new Promise(r=>setTimeout(r,5000))}});"
         );
         fs::write(repo.root.join("x.test.mjs"), test).unwrap();

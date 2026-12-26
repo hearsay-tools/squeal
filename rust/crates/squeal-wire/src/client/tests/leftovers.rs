@@ -1,0 +1,103 @@
+//! What a run left behind is ended before its caller hears of the answer.
+use super::*;
+use crate::leftovers::{Mark, VARIABLE};
+
+fn marks(runner: HostRunner) -> Marks {
+    let launch = Launch {
+        program: "/no/node".into(),
+        cli: "/no/cli".into(),
+        cwd: "/some/tree".into(),
+        temp: "/tmp".into(),
+        env: Default::default(),
+        nice: 0,
+        sweeps: true,
+    };
+    Marks::of(&launch, runner).unwrap()
+}
+/// Answers each run with the pid of a process that carries `mark`.
+fn leaves(marks: Marks, mark: &Mark, trap: &str, body: &str) -> Client {
+    let mut client = peer(&format!(
+        r#"
+        leave() {{ {VARIABLE}='{}' /bin/sh -c "{trap}exec /bin/sleep 60" </dev/null >/dev/null 2>&1 & }}
+        {body}
+        "#,
+        mark.value()
+    ));
+    client.marks = Some(marks);
+    client
+}
+fn run(client: &mut Client, id: &str) -> Call {
+    let options = object! {"runId" => id};
+    client
+        .request_run(squeal_json::array![], options, WAIT)
+        .unwrap()
+}
+fn alive(pid: &Value) -> bool {
+    let path = format!("/proc/{}/stat", pid.as_i64().unwrap());
+    std::fs::read_to_string(path).is_ok_and(|s| !s.contains(") Z"))
+}
+
+#[test]
+fn other_calls_go_on_while_a_deaf_process_ends() {
+    let marks = marks(HostRunner::NodeTest);
+    let mark = marks.run(&object! {"runId" => "one"});
+    let body = r#"
+        read -r a; leave; /bin/sleep 0.1; send "{\"id\":2,\"r\":$!}"
+        read -r b; send '{"id":3,"r":[]}'
+        read -r tail
+    "#;
+    let mut client = leaves(marks, &mark, "trap '' TERM; ", body);
+    let call = run(&mut client, "one");
+    while !call.answered() {
+        assert_eq!(call.try_take(), None);
+    }
+    let start = Instant::now();
+    let files = client.request(Method::TestFiles, vec![], WAIT).unwrap();
+    assert_eq!(files.wait().unwrap(), squeal_json::array![]);
+    assert!(start.elapsed() < Duration::from_millis(700));
+    assert!(call.try_take().is_none(), "its process still runs");
+    assert!(!alive(&call.wait().unwrap()));
+}
+
+/// The processes of both runs of a Vitest host carry one mark.
+#[test]
+fn a_run_beside_another_on_one_mark_ends_nothing_of_it() {
+    let marks = marks(HostRunner::Vitest);
+    let mark = marks.host().unwrap().clone();
+    let body = r#"
+        read -r a; read -r b; leave
+        send "{\"id\":2,\"r\":$!}"
+        read -r c; send "{\"id\":3,\"r\":$!}"
+        read -r tail
+    "#;
+    let mut client = leaves(marks, &mark, "", body);
+    let first = run(&mut client, "one");
+    let second = run(&mut client, "two");
+    assert!(alive(&first.wait().unwrap()));
+    let _ = client.request(Method::TestFiles, vec![], WAIT).unwrap();
+    assert!(!alive(&second.wait().unwrap()));
+}
+
+#[test]
+fn a_run_without_an_answer_leaves_nothing_either() {
+    let mark = marks(HostRunner::Jest).run(&object! {"runId" => "one"});
+    let body = r#"
+        read -r a; leave; printf '%s{"ev":"fileEnded","run":%s,"testFile":{}}\n' "$marker" $!
+        read -r tail; exit 7
+    "#;
+    for lost in [true, false] {
+        let mut client = leaves(marks(HostRunner::Jest), &mark, "trap '' TERM; ", body);
+        let call = run(&mut client, "one");
+        let Event::FileEnded { run: pid, .. } = client.events().recv_timeout(WAIT).unwrap() else {
+            panic!()
+        };
+        assert!(alive(&pid.into()));
+        if lost {
+            let _ = client.request(Method::TestFiles, vec![], WAIT).unwrap();
+            assert!(call.wait().is_err());
+        }
+        // The next host starts after this.
+        drop(client);
+        assert!(!alive(&pid.into()));
+    }
+}

@@ -68,14 +68,17 @@ fn foreign(t: &Scratch) -> Vec<Sleep> {
     let marks = [
         None,
         Some("0b7a43f2-token:vitest".to_owned()),
-        Some(format!("{own}-0123456789abcdef:vitest.1")),
+        Some(format!("{own}-0123456789abcdef.1:vitest")),
         Some(format!("{own}-{}:node-test#another-1", tree(t))),
     ];
     marks.into_iter().map(Sleep::new).collect()
 }
 fn ends_with_its_run(t: &Scratch, reg: Registration) {
+    let e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    ends_with_a_run_of(t, e);
+}
+fn ends_with_a_run_of(t: &Scratch, mut e: WorktreeEngine) {
     let mut others = foreign(t);
-    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
     let batch = result(&mut e, 0);
     let states = &batch.files[0].states;
     let passed = states.iter().all(|s| s.outcome == Outcome::Pass);
@@ -183,7 +186,18 @@ fn a_detached_child_of_pytest() {
     pytest(true);
 }
 
-/// The runner dies in the middle of the run, once. The file runs again.
+/// Its remote machine cannot be reached, so the tests run here.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_child_of_a_run_that_came_back_from_a_remote_machine() {
+    let t = Scratch::new("left-routed");
+    t.write("a.test.mjs", &js(NODE, true, ""));
+    let e = remote::offline(&t, "local");
+    e.wake_remote(true).unwrap();
+    ends_with_a_run_of(&t, e);
+}
+
+/// The runner dies in the middle of the run, once.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_child_of_a_run_whose_runner_died() {
@@ -200,13 +214,16 @@ fn a_child_of_a_run_whose_runner_died() {
     t.write("a.test.mjs", &js(VITEST, true, kill));
     let mut others = foreign(&t);
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
-    until_in(30, || {
+    until(|| {
         pump(&mut e, 0);
-        left(&t).len() == 2 && e.status().files.iter().any(|f| f.current)
+        !left(&t).is_empty()
+    });
+    // The loss itself ends it. Nothing has to run here again.
+    until(|| {
+        pump(&mut e, 0);
+        !alive(left(&t)[0])
     });
     e.shutdown().unwrap();
-    let pids = left(&t);
-    assert!(!pids.iter().any(|&p| alive(p)), "left running: {pids:?}");
     assert!(others.iter_mut().all(Sleep::runs));
 }
 
@@ -245,12 +262,12 @@ fn a_child_of_a_killed_daemon() {
     let tree = tree(&t);
     let mut stays = foreign(&t);
     stays.push(Sleep::new(Some(format!(
-        "{gone}-0123456789abcdef:vitest.1"
+        "{gone}-0123456789abcdef.1:vitest"
     ))));
     let mut other = Sleep::new(None);
     let live = daemon(other.0.id());
-    stays.push(Sleep::new(Some(format!("{live}-{tree}:vitest.1"))));
-    let mut ends = Sleep::new(Some(format!("{gone}-{tree}:vitest.1")));
+    stays.push(Sleep::new(Some(format!("{live}-{tree}.1:vitest"))));
+    let mut ends = Sleep::new(Some(format!("{gone}-{tree}.1:vitest")));
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
     result(&mut e, 0);
     assert!(!ends.runs(), "of a daemon that is gone");
