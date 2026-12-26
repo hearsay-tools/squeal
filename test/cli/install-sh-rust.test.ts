@@ -276,6 +276,28 @@ function beta2Codex({ home, env, pack, run, assets }: ReturnType<typeof fixture>
   return { hooks, dist };
 }
 
+it("keeps Codex's own hook commands byte-for-byte across a base install and update", {
+  timeout: 30000,
+}, () => {
+  const { home, env, assets, pack, run } = fixture();
+  const base = join(home, "install-base.sh");
+  writeFileSync(base, execFileSync("git", ["show", "4b890181b4:install.sh"]));
+  pack("0.2.0-beta.1", "0.2.0-beta.1");
+  execFileSync("sh", [base, "--prerelease", "--version", "0.2.0-beta.1", "--yes", "--codex"], {
+    cwd: home,
+    env: { ...env, SQUEAL_RELEASE_SOURCE: assets },
+    stdio: "pipe",
+  });
+  const hooks = join(home, ".codex/hooks.json");
+  const before = JSON.parse(contents(hooks));
+  expect(before.hooks).toBeDefined();
+  expect(Object.values(before.hooks).flat()).toHaveLength(10);
+  rmSync(assets, { recursive: true });
+  pack("0.2.0-beta.2", "0.2.0-beta.2");
+  run("--prerelease", "--version", "0.2.0-beta.2", "--yes", "--codex");
+  expect(JSON.parse(contents(hooks))).toEqual(before);
+});
+
 it.each(["fresh", "beta.2"])(
   "keeps trusted Codex commands through %s install, upgrade and rollback",
   { timeout: 30000 },
