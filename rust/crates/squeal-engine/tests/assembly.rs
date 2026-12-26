@@ -302,12 +302,12 @@ mod listings;
 mod look_again;
 #[path = "assembly/lost_root.rs"]
 mod lost_root;
+#[path = "assembly/lost_temp.rs"]
+mod lost_temp;
 #[path = "assembly/moved_keys.rs"]
 mod moved_keys;
 #[path = "assembly/moving_folder.rs"]
 mod moving_folder;
-#[path = "assembly/lost_temp.rs"]
-mod lost_temp;
 #[path = "assembly/nice.rs"]
 mod nice;
 #[path = "assembly/open_modules.rs"]

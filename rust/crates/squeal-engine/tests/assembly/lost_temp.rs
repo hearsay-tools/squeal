@@ -26,6 +26,8 @@ fn no_result_and_still_owed(t: &Scratch) {
     }
     let file = e.status().files.remove(0);
     assert!(file.known.is_none());
+    // A stop has nothing to wait for (032-739).
+    assert!(!e.has_unsaved_runs());
     let handed = e.handover();
     let claimed: Vec<_> = handed.claimed.iter().map(|c| (&c.file, &c.key)).collect();
     assert_eq!(claimed, [(&file.file, &file.key)], "{handed:?}");

@@ -93,10 +93,13 @@ impl WorktreeEngine {
     }
 
     /// A run that goes on, or one that ended with files whose results wait to
-    /// be saved. A run whose results cannot count is neither.
+    /// be saved. A run whose results cannot count is neither, as every run
+    /// whose temporary folder was deleted (032-713).
     pub fn has_unsaved_runs(&self) -> bool {
         let counts = |f: &&Flight| !f.bar_all && !f.lost_or_not_started();
-        (self.flights.iter().filter(counts)).any(|f| f.active() || !f.completions().is_empty())
+        !self.temp_deleted()
+            && (self.flights.iter().filter(counts))
+                .any(|f| f.active() || !f.completions().is_empty())
     }
 
     /// True means a first request was submitted, not that it interrupted the
