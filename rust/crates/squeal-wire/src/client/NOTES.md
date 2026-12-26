@@ -24,7 +24,8 @@ output. After exit it allows at most 200 ms to drain inherited pipes. Close
 has one deadline for the reply, then the same budget for exit. On loss or
 drop the pump kills the group, polls for reaping for up to 200 ms and then for
 up to 2 s until every member has at least begun to exit (032-993): the kernel
-frees a large heap first. A child in a group of its own is not killed and gets
+frees a large heap first. Between the kill and that look it ends what the runs
+left (032-990). Another child in a group of its own is not killed and gets
 200 ms. An error names what still runs.
 A child that has still not exited goes to a background waiter without its pipes.
 Neither the caller's final reply guard nor drop waits more than one extra

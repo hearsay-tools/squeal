@@ -31,8 +31,9 @@ use crate::{
 use squeal_json::{JsString, Value};
 
 pub const BUNDLE_VERSION: &str = env!("SQUEAL_VERSION");
-/// The most that a stop takes after the close deadline: `pump::EXIT` and margin.
-pub const AFTER_CLOSE: Duration = Duration::from_secs(3);
+/// The most that a stop takes after the close deadline: `pump::EXIT`, the end
+/// of what the runs left, and margin.
+pub const AFTER_CLOSE: Duration = Duration::from_secs(4);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ClientError {
