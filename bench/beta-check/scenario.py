@@ -2,6 +2,8 @@
 from observe import *
 STARTED = int(time.time() * 1000)
 
+suspects = {}                     # (worktree, test file) -> tests that failed beside the edited one
+
 def measure(tag, w, mark, saved_at, readable, index):
     """Recorded, never judged: how long each batch hook took, and what the daemon was doing meanwhile."""
     runs = store('select id,started_at,ended_at,test_files from runs where worktree_id=? order by started_at', ids[w])
@@ -193,6 +195,8 @@ def scenario(tag, w, broken, stable=False, handoff=None, limit=900, batches=1):
         check(not said, f'{other.name} got {len(said)} messages that name the edit in {w.name}')
     with step(names['clean']):
         bad = store("select c.test_path,c.full_name,k.outcome from known_states k join checks c on c.id=k.check_id where k.worktree_id=? and k.validity='current' and k.outcome='fail' and c.kind='test' and not (c.test_path=? and instr(c.full_name,?)>0)", ids[w], files[w], titles[w])
+        for path, name, _ in bad:
+            suspects.setdefault((w, path), set()).add(name)
         check(not bad, f'{len(bad)} other current failures: {bad[:8]}')
     if hurry:
         return since
