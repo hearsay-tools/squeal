@@ -5,7 +5,7 @@ use super::*;
 use crate::hook_read::BEFORE_HOLD;
 use std::rc::Rc;
 
-fn lifecycle(c: &Case, session: &str, action: Lifecycle) {
+pub(super) fn lifecycle(c: &Case, session: &str, action: Lifecycle) {
     let hook = Hook {
         harness: c.who,
         session: session.into(),
@@ -17,7 +17,7 @@ fn lifecycle(c: &Case, session: &str, action: Lifecycle) {
     c.f.service.dispatch(request, end()).unwrap();
 }
 
-fn starts(c: &Case, session: &str) {
+pub(super) fn starts(c: &Case, session: &str) {
     let origin = Origin::Start { source: None };
     let process = None;
     lifecycle(c, session, Lifecycle::Open { process, origin });
