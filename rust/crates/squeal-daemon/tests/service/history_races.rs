@@ -53,7 +53,8 @@ fn engine_arrival_closes_history_before_draining_all_three_fifos() {
                 s.register(f.settings.clone(), None, end()),
                 Err(Refusal::Busy)
             );
-            assert!(s.stats()["roots"].as_array().unwrap().is_empty());
+            // A hook waits for that engine instead of finding no worktree (032-996).
+            assert_eq!(s.stats()["roots"][0]["phase"], "starting");
             assert!(!start.is_finished());
             release.send(()).unwrap();
             let id = start.join().unwrap();

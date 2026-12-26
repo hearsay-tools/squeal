@@ -2,6 +2,7 @@
 //! consumer has one turn there too, for its votes as for its steps.
 use super::*;
 use crate::lifecycle::{PIN_ENTER, PIN_WAIT};
+use crate::service::hooks::peer_fast;
 use std::sync::mpsc::channel;
 
 #[path = "resting/others.rs"]
@@ -254,4 +255,35 @@ fn during_change<T>(c: &Case, call: impl FnOnce() -> T) -> T {
         PIN_WAIT.set(Some(wait));
         call()
     })
+}
+
+/// A step that is refused after its offer sends nothing, so no vote comes. The
+/// next Stop lost to that offer until it expired (032-996).
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_refused_stop_leaves_no_offer_behind() {
+    for harness in BOTH {
+        let (c, slow, stamp) = owed(harness);
+        let (service, settings, hook) = (&c.f.service, &c.f.settings, fast(&slow));
+        let expiry = peer_fast::expiry(&hook, end()).unwrap();
+        let slot = service
+            .observations
+            .reserve(settings, &hook, expiry)
+            .unwrap();
+        let input = peer_fast::Input::expected(&Prior::Expected(stamp.clone())).unwrap();
+        let refused = service.fast_observation(settings, slot, input, end(), |_, reply| {
+            assert!(matches!(
+                reply,
+                Reply::Answer {
+                    report: Some(_),
+                    ..
+                }
+            ));
+            Err(Refusal::Unavailable)
+        });
+        assert!(matches!(refused, Err(Refusal::Unavailable)));
+        let told = failure(stop(&c, &slow, stamp));
+        vote(&c, &slow, told, true).unwrap();
+        next_turn(&c, &slow, false);
+    }
 }

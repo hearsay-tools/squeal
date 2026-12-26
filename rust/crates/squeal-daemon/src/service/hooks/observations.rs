@@ -152,7 +152,7 @@ impl Service {
         }
     }
 
-    pub(super) fn fast_observation(
+    pub(in crate::service) fn fast_observation(
         &self,
         settings: &Settings,
         slot: Slot,

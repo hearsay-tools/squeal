@@ -21,6 +21,8 @@ mod idle_end;
 #[cfg(target_os = "linux")]
 mod lifetime;
 mod notice;
+#[cfg(target_os = "linux")]
+mod taken_over;
 mod terminals;
 #[cfg(target_os = "linux")]
 mod waiter;
