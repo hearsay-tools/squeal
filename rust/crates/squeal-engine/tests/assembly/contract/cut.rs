@@ -51,9 +51,7 @@ fn a_stop_in_the_middle_of_a_file_is_no_pass(place: Place) {
     until(|| !alive(pid));
     match place {
         // The file that ended before the cut keeps its result.
-        Pytest => assert_eq!(said(&run, "test_a.py"), passed(place, 1)),
-        // Today a container drops it, and that file runs again too.
-        Container => assert_eq!(said(&run, "test_a.py"), nothing(Decision::Cancelled)),
+        Pytest | Container => assert_eq!(said(&run, "test_a.py"), passed(place, 1)),
         Process => (),
     }
     bed.release("b");
@@ -73,4 +71,18 @@ fn container_stop_in_the_middle_of_a_file_is_no_pass() {
 #[test]
 fn process_stop_in_the_middle_of_a_file_is_no_pass() {
     a_stop_in_the_middle_of_a_file_is_no_pass(Process);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
+fn container_deadline_keeps_only_the_finished_file() {
+    let project = Bed::project(Container, r#"{"timeoutMs":3000}"#, 5);
+    let mut bed = Bed::start(Container, project, Seed::default());
+    let pid = bed.running("b");
+    let run = bed.ended("test_b.py");
+    assert_eq!(run.committed.end, End::TimedOut, "{:?}", run.committed);
+    assert_eq!(said(&run, "test_a.py"), passed(Container, 1));
+    assert!(bed.current("test_a.py"));
+    assert!(!bed.current("test_b.py"));
+    bed.shutdown(&[pid]);
 }
