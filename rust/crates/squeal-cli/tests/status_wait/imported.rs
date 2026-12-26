@@ -143,11 +143,13 @@ fn an_import_counts_where_a_start_runs_what_is_missing() {
 }
 
 #[test]
+#[ignore = "requires pnpm install"]
 fn an_import_of_vitest_before_a_start_counts_without_a_run() {
     counts("vitest", "lookup-only", false);
 }
 
 #[test]
+#[ignore = "requires pnpm install"]
 fn an_import_of_vitest_beside_a_daemon_counts_without_a_run() {
     counts("vitest", "lookup-only", true);
 }

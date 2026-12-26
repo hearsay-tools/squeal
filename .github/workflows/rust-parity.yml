@@ -149,7 +149,8 @@ jobs:
           for runtime in "$FLOOR_NODE" "$dev"; do
             "$runtime" --version
             PATH="${runtime%/*}:$PATH" cargo test --locked -j 2 -p squeal-cli \
-              --test cli -- status_wait::readers:: run::rests:: --ignored --test-threads=1
+              --test cli -- status_wait::readers:: status_wait::pruned:: \
+              status_wait::imported:: run::rests:: --ignored --test-threads=1
           done
       - name: Lint the development daemon and process tests
         working-directory: rust

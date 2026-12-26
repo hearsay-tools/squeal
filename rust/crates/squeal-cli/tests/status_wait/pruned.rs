@@ -172,12 +172,14 @@ fn hooks_tell_node_tests_after_the_clean_up_took_the_runs() {
 }
 
 #[test]
+#[ignore = "requires pnpm install"]
 fn hooks_tell_vitest_after_the_clean_up_took_the_runs() {
     told_after_the_clean_up("vitest");
 }
 
 /// The state stays the same, so what the first clean-up owed is of this key.
 #[test]
+#[ignore = "requires pnpm install"]
 fn each_clean_up_at_one_state_is_answered() {
     for runner in ["node:test", "vitest"] {
         let (main, peer) = bed(runner);
