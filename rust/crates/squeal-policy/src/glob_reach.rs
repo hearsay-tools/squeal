@@ -58,6 +58,13 @@ impl InputReach {
             && self.any(dir, |glob, _, below| glob.all.alive(below))
     }
 
+    /// Whether this file is an input: the last glob that matches decides.
+    pub fn takes(&self, file: &str) -> bool {
+        let file = units(file);
+        let last = self.0.iter().rfind(|glob| glob.all.matches(&file));
+        last.is_some_and(|glob| !glob.negated)
+    }
+
     fn any(&self, path: &str, reaches: impl Fn(&Glob, &[u16], &[u16]) -> bool) -> bool {
         let packages = path.split('/').any(|name| name == PACKAGES);
         let mut below = units(path);
@@ -109,6 +116,19 @@ mod tests {
             ("node_modules/a/**", "node_modules", true),
         ] {
             assert_eq!(reach(&[glob]).names(path), want, "{glob} {path}");
+        }
+    }
+
+    #[test]
+    fn the_last_glob_that_matches_takes_a_file_or_not() {
+        let globs = reach(&["dist/**", "!**/*.map", "dist/keep.map"]);
+        for (file, want) in [
+            ("dist/a/b.js", true),
+            ("dist/a.map", false),
+            ("dist/keep.map", true),
+            ("src/a.js", false),
+        ] {
+            assert_eq!(globs.takes(file), want, "{file}");
         }
     }
 

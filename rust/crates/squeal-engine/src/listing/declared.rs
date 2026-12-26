@@ -4,6 +4,7 @@
 use super::{
     Listing, Pass,
     inspect::{Entry, Root},
+    leads::real,
     path,
     views::look,
 };
@@ -127,6 +128,9 @@ impl Listing {
                 // `look` lists no folder with another name.
                 let name = str::from_utf8(&name).map_err(io::Error::other)?;
                 let path = format!("{dir}/{name}");
+                if kind == FileType::Symlink && self.leaves(&path) {
+                    folder.unread = Some(format!("the link {path} leads outside the project"));
+                }
                 match kind {
                     FileType::RegularFile | FileType::Symlink => {
                         folder.files.insert(path);
@@ -141,6 +145,20 @@ impl Listing {
             }
         }
         Ok(folder)
+    }
+
+    /// Nothing tells of an edit behind such a link. One that no glob takes, or
+    /// goes through, is no matter.
+    fn leaves(&self, link: &str) -> bool {
+        let rules = &self.declared.rules;
+        let target = real(&self.repo.root.join(link));
+        target.zip(real(&self.repo.root)).is_some_and(|(to, root)| {
+            let through = to.is_dir();
+            !to.starts_with(root)
+                && rules
+                    .iter()
+                    .any(|r| r.takes(link) || through && r.opens(link))
+        })
     }
 
     /// The ignored folders in which another file is there than before.

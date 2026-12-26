@@ -50,6 +50,9 @@
   one that git ignores: `Walk::into_nested` goes to the named paths and to
   nothing else, whatever the size of the repository. What is below its own
   `.git` stays outside.
+- A link in an ignored folder that `inputs` name, and that leads outside the
+  project, leaves the folder `unread` if a glob takes it or goes through it:
+  nothing tells of an edit there, so the test keeps no result (032-880).
 - Register each listing with `listing.name(&mut ledger, "src/")?` or `"./"`
   for root. After initial reconciliation, `listing.below(&ledger, "src")?`
   expands a recursive glob to listing paths including self (use `""` for
