@@ -267,6 +267,17 @@ jobs:
             --test assembly --test keying --test outcomes --test live \
             --test terminal --test peer -- --ignored --test-threads=2
           cargo test --locked -j 2 -p squeal-engine --lib facts:: -- --ignored
+      # The CLI exercises real hooks with pytest and, in the mixed case, Vitest.
+      # Keep the fixture install outside the checkout and use the selected Node.
+      - name: Sleeping remote pytest through CLI hooks
+        working-directory: rust
+        timeout-minutes: 5
+        run: |
+          export UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/idle-pytest"
+          uv sync --locked --python 3.13 --project ../test/keys/validity/python
+          PATH="${SQUEAL_NODE%/*}:$UV_PROJECT_ENVIRONMENT/bin:$PATH" \
+            cargo test --locked -j 2 -p squeal-cli --test cli -- \
+              daemon::remote::asleep:: --ignored --test-threads=1
 
   hook-processes:
     name: Native hook processes (${{ matrix.pair }})

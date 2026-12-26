@@ -7,6 +7,7 @@ pub struct LaneSpec {
     pub here: Option<Arc<dyn Adapter>>,
     pub tiers: Option<Vec<RemoteTier>>,
     pub per_pass: bool,
+    pub retry: machine_share::ListingScope,
     pub options: Value,
     pub policy: Arc<dyn Fn() -> Value + Send + Sync>,
     pub event: connect::EventHook,
@@ -29,6 +30,7 @@ impl LaneSpec {
             name: None,
             tiers: None,
             per_pass: false,
+            retry: Default::default(),
             event: Arc::new(|_| {}),
             listed: Arc::new(|_| {}),
             before_force: Arc::new(|_, _, done| done()),
@@ -116,6 +118,7 @@ impl Pool {
             self.connector(spec.clone()),
         );
         l.eager = false;
+        l.retry = spec.retry.clone();
         l.await_connect = spec.per_pass && self.share.awake();
         l.runner = spec.runner.id().into();
         l.here = spec.here();

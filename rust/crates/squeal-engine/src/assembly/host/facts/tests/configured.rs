@@ -89,7 +89,7 @@ fn own_node() {
         .unwrap();
         let config = Config::read(&reg).unwrap();
         let error = config
-            .attempt(&reg, 0, &remote::Remote::default())
+            .attempt(&reg, 0, &remote::Remote::default(), false)
             .err()
             .map(|e| e.to_string());
         let bad = error

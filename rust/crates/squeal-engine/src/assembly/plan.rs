@@ -246,7 +246,7 @@ impl WorktreeEngine {
         // A failed runner's files keep their history until it lists again.
         // A first part says nothing of any other file.
         let (back, held) = if next.partial {
-            (HashSet::new(), Withheld::all())
+            (HashMap::new(), Withheld::all())
         } else {
             (self.close_gaps(), self.withheld())
         };
@@ -299,7 +299,10 @@ impl WorktreeEngine {
         self.read_times(&next);
         for (id, file) in next.files(&self.ledger) {
             // Nothing of a runner's first listing is news, also when it failed at start.
-            let back = back.contains(&next.entries[&id].part);
+            let entry = &next.entries[&id];
+            let returning = back.get(&entry.part);
+            let back = returning.is_some();
+            let changed = returning.unwrap_or(&self.changed);
             let baseline = baseline || (back && self.outcomes.known(&self.ledger, &file).is_none());
             let key = next
                 .index
@@ -338,7 +341,7 @@ impl WorktreeEngine {
                 let ran = self.outcomes.known(&self.ledger, &file).map(|k| &k.run);
                 let ran = ran.and_then(|r| (r.worktree == self.worktree).then_some(r.revision));
                 let edits_of = (key.inputs.iter())
-                    .filter(|p| self.changed.contains(p) && self.earlier.is_reason(p, owed, ran));
+                    .filter(|p| changed.contains(p) && self.earlier.is_reason(p, owed, ran));
                 let edits_of: Vec<PathId> = edits_of.copied().collect();
                 let edited = !edits_of.is_empty();
                 let index = next.index.as_ref().unwrap();
@@ -354,6 +357,9 @@ impl WorktreeEngine {
                 if baseline && !warm && !edited && !owed && !follows && !waited {
                     continue;
                 }
+                if back && changed.contains(&entry.path) {
+                    work.priority = work.priority.min(Priority::Edited);
+                }
                 if owed {
                     owed::consume(&mut self.owed, &mut self.scheduler, id, &file, &key.key);
                 }
@@ -363,13 +369,13 @@ impl WorktreeEngine {
                 if alone
                     && self
                         .keying
-                        .by_settings(&self.ledger, &file, index, last, &self.changed)
+                        .by_settings(&self.ledger, &file, index, last, changed)
                 {
                     self.scheduler.enqueue(self.now, work, Origin::Backlog);
                     continue;
                 }
                 if alone && (baseline && edited || !baseline && moved && !self.changed.is_empty()) {
-                    work.older = baseline && self.is_older(&key.inputs);
+                    work.older = baseline && !back && self.is_older(&key.inputs);
                     let late = moved_late
                         .as_ref()
                         .is_some_and(|late| self.moves.catches_up(late, &edits_of));

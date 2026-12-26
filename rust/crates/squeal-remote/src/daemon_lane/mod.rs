@@ -180,6 +180,28 @@ impl DaemonRemote {
             Self::Stack(r) => r.reach_now(),
         }
     }
+    fn shared_machine(&self) -> Option<Arc<SharedMachine>> {
+        match self {
+            Self::Legacy(p) => Some(p.share.clone()),
+            Self::Stack(r) => r.remote().map(|p| p.share.clone()),
+        }
+    }
+    /// A request tried to reach a sleeping machine and has not reached it yet.
+    pub fn wake_failed(&self) -> bool {
+        self.shared_machine().is_some_and(|m| m.wake_failed())
+    }
+    /// Only edits and explicit requests, not another poll of discovery.
+    pub fn request_wake_retry(&self) {
+        if let Some(machine) = self.shared_machine() {
+            machine.request_wake_retry();
+        }
+    }
+    pub fn wake_retry_in(&self) -> Option<u64> {
+        self.shared_machine()?.wake_retry_in()
+    }
+    pub fn listing_retry(&self) -> Option<Arc<machine_share::ListingRetry>> {
+        machine_share::ListingRetry::begin(self.shared_machine())
+    }
     pub fn sleep_remote(&self) -> Result<SleepOutcome> {
         match self {
             Self::Legacy(p) => p.share().sleep(),

@@ -87,12 +87,25 @@ impl WorktreeEngine {
         self.keying.invalidate();
         self.stands = None;
         self.scan = Scan::default();
+        // A failed wake has not answered the request. Keep it through backoff.
+        let failed_wake = self.remote().is_some_and(|r| r.wake_failed());
+        self.remote.retry_discovery = self.remote().is_some() && !failed_wake;
         self.state = State::Dirty;
         self.watch.request_reconcile();
-        self.retry_from = self.now.saturating_add(1_000);
+        // A new request after a failed wake already has a machine-wide
+        // limit. Do not make it wait for the discovery floor as well.
+        self.retry_from = if failed_wake {
+            self.now
+        } else {
+            self.now.saturating_add(1_000)
+        };
         // A start costs seconds of CPU. The third failure is no accident.
         let longer = self.failures.saturating_sub(2).min(5);
-        self.retry_at = self.now.saturating_add((1_000 << longer).min(30_000));
+        let delay = (1_000 << longer).min(30_000);
+        let early = self.remote().and_then(|r| r.wake_retry_in());
+        self.retry_at = self
+            .now
+            .saturating_add(early.map_or(delay, |ms| ms.min(delay)));
         self.retry_at
     }
     /// An edit can repair what failed, so it ends a long pause.
@@ -283,12 +296,24 @@ impl WorktreeEngine {
             }
         }
         self.resume_remote()?;
-        self.poll_gaps();
+        let timed_gap = self.poll_gaps();
+        let permit = self.remote.discovery_permit(timed_gap);
+        // Keep the published siblings ready if the sleeping guest says no.
+        if timed_gap && permit.is_ok() {
+            self.reconcile();
+        }
         self.look_again_at_failures();
         match self.state {
             State::Dirty => {
+                let Ok(retry) = permit else {
+                    return Ok(wake.min(now.saturating_add(1_000)));
+                };
                 self.learn()?;
                 self.prepare()?;
+                if self.state == State::Discover {
+                    self.remote.retry_discovery = false;
+                    self.scan.retry = retry;
+                }
             }
             State::Discover => {
                 if self.hosts.len() < self.config.hosts.len() {
@@ -302,7 +327,12 @@ impl WorktreeEngine {
                     }
                     let host = match self.remote.prepared.remove(&part) {
                         Some(host) => Ok(host),
-                        None => self.config.start(&self.reg, part, Some(&self.remote)),
+                        None => self.config.start_with(
+                            &self.reg,
+                            part,
+                            Some(&self.remote),
+                            self.scan.retry.as_ref(),
+                        ),
                     };
                     match host {
                         Ok(host) => self.hosts.push(host),
@@ -337,8 +367,7 @@ impl WorktreeEngine {
                     };
                     match polled {
                         scan::Poll::NotPlanned(error) => {
-                            self.record_gap(part, &error.to_string());
-                            self.gaps.get_mut(&part).unwrap().unplanned = true;
+                            self.record_unplanned(part, &error.to_string());
                             // The adapter answered. Retiring it would discard the lane's
                             // reconnect deadline and wake the same guest on every poll.
                             if self.restart {
@@ -391,6 +420,7 @@ impl WorktreeEngine {
                                     return Err(io::Error::other(e));
                                 }
                             }
+                            self.scan.retry = None;
                             self.remote.listing = None;
                             if !self.scanned_first() {
                                 return Ok(now);

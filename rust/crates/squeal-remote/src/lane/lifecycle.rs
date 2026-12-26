@@ -12,6 +12,7 @@ impl Lane {
             failed: vec![],
             since: (o.now)(),
             retry: 0,
+            waiting_for_wake: false,
             failures: 0,
             not_run: 0,
             outage: false,
@@ -56,8 +57,10 @@ impl Lane {
     pub(super) fn ending(&self) -> bool {
         self.closed.load(Acquire) || self.o.share.as_ref().is_some_and(|s| s.ending())
     }
-    pub(super) fn touch(&self) {
-        if let Some(s) = &self.o.share {
+    pub(super) fn touch(&self, run: bool) {
+        if (run || self.o.retry.current().is_none())
+            && let Some(s) = &self.o.share
+        {
             s.activity()
         }
     }
@@ -86,6 +89,23 @@ impl Lane {
         self.wait_while(None, |s| s.connecting);
         self.report()
     }
+    fn may_connect(&self, s: &State, force: bool) -> bool {
+        let fresh = s.retry == 0;
+        if !fresh && (self.o.now)() >= s.retry {
+            return true;
+        }
+        if s.report.next_check_at.is_some() {
+            return false;
+        }
+        let Some(m) = &self.o.share else {
+            return fresh || force;
+        };
+        // A sibling may have answered the wake for this lane too.
+        if s.waiting_for_wake && m.awake() {
+            return true;
+        }
+        (fresh || s.waiting_for_wake || force) && m.allow_wake_retry(fresh, force)
+    }
     fn start(self: &Arc<Self>, force: bool, first: bool) {
         let mut s = self.state.lock().unwrap();
         let state = s.report.state;
@@ -97,7 +117,7 @@ impl Lane {
             || (force
                 && (!matches!(state, LaneState::Unreachable | LaneState::Refused)
                     || s.report.next_check_at.is_some()))
-            || (!force && (self.o.now)() < s.retry)
+            || !self.may_connect(&s, force)
         {
             return;
         }
@@ -105,7 +125,7 @@ impl Lane {
         s.connecting = true;
         s.pending.clear();
         drop(s);
-        self.touch();
+        self.touch(false);
         let lane = self.clone();
         thread::spawn(move || {
             lane.connect();
@@ -258,7 +278,13 @@ impl Lane {
         });
         s.report.reason = Some(e.to_string());
         s.report.next_check_at = recheck;
+        s.waiting_for_wake =
+            recheck.is_none() && self.o.share.as_ref().is_some_and(|m| m.wake_failed());
         s.retry = recheck.unwrap_or_else(|| {
+            // A failed early wake must not push the ordinary deadline out.
+            if s.waiting_for_wake && now < s.retry {
+                return s.retry;
+            }
             let sec = [30, 60, 120, 300, 600][s.failures.min(4)];
             s.failures += 1;
             now.saturating_add(sec * 1000)

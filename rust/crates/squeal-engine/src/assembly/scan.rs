@@ -22,6 +22,9 @@ pub(super) enum Poll {
 
 #[derive(Default)]
 pub(super) struct Scan {
+    /// Only a timed rediscovery owns this. Replacing or interrupting the
+    /// scan drops the permit, even if a listing is still in flight.
+    pub retry: Option<std::sync::Arc<squeal_remote::machine_share::ListingRetry>>,
     part: usize,
     call: Call,
     proof: Option<host::Reply<host::Discovery>>,
@@ -174,6 +177,7 @@ impl Scan {
             if let Host::Routed(h) = host {
                 match &self.call {
                     Call::Begin => {
+                        h.retry.set(self.retry.as_ref());
                         remote.listing = None;
                         let known = self.cache.remove(&self.part);
                         let pick = self.pick.clone().filter(|_| h.native.is_none());

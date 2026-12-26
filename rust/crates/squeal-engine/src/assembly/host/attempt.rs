@@ -1,6 +1,7 @@
 //! One retry of a failed runner (003-52). It starts a session, lists it and
 //! hands it over, or says why not. The owner loop only polls.
 use super::*;
+use squeal_remote::machine_share::ListingRetry;
 use std::{sync::mpsc, time::Instant};
 
 pub(in crate::assembly) enum Polled {
@@ -13,7 +14,7 @@ pub(in crate::assembly) enum Polled {
 pub(in crate::assembly) enum Attempt {
     Js(Worker, mpsc::Receiver<std::result::Result<Host, String>>),
     Native(Box<Host>, Reply<Discovery>),
-    Routed(Box<Routed>, remote::Discovery),
+    Routed(Box<Routed>, remote::Discovery, Option<Arc<ListingRetry>>),
 }
 
 impl Attempt {
@@ -45,10 +46,11 @@ impl Attempt {
         host: Box<Routed>,
         remote: &remote::Remote,
         budget: Duration,
+        retry: Option<Arc<ListingRetry>>,
     ) -> io::Result<Self> {
         let reply = remote::Discovery::submit(&host, &[], None, None, None, remote, budget)
             .map_err(io::Error::other)?;
-        Ok(Self::Routed(host, reply))
+        Ok(Self::Routed(host, reply, retry))
     }
     pub(in crate::assembly) fn poll(self) -> Polled {
         match self {
@@ -60,11 +62,11 @@ impl Attempt {
                     Polled::Failed("its retry stopped".into(), worker)
                 }
             },
-            Self::Routed(host, reply) => match reply.try_take() {
-                None => Polled::Pending(Self::Routed(host, reply)),
+            Self::Routed(host, reply, retry) => match reply.try_take() {
+                None => Polled::Pending(Self::Routed(host, reply, retry)),
                 Some(Ok(_)) => Polled::Listed(Host::Routed(host)),
                 Some(Err((e, _))) => {
-                    Polled::Failed(e.to_string(), Self::Routed(host, reply).stop())
+                    Polled::Failed(e.to_string(), Self::Routed(host, reply, retry).stop())
                 }
             },
             Self::Native(host, reply) => match reply.try_take() {
@@ -80,7 +82,7 @@ impl Attempt {
     pub(in crate::assembly) fn stop(self) -> Worker {
         let mut worker = match self {
             Self::Js(worker, _) => worker,
-            Self::Routed(host, _) => {
+            Self::Routed(host, _, _) => {
                 drop(host.tx);
                 host.worker
             }

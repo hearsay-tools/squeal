@@ -20,6 +20,7 @@ impl Routed {
         policy: Value,
         remote: &Remote,
         nice: u8,
+        retry: Option<&Arc<ListingRetry>>,
     ) -> io::Result<Host> {
         let Host::Pytest(worker) = Host::native(reg, Spec::Pytest(project.clone()), &policy, nice)?
         else {
@@ -32,7 +33,9 @@ impl Routed {
             options,
             Arc::new(move || policy.clone()),
         );
+        spec.retry.set(retry);
         let mut probe = spec.clone();
+        probe.retry = ListingScope::default();
         probe.per_pass = true;
         let native = Arc::new(Native {
             worker: Mutex::new(worker),
@@ -211,7 +214,19 @@ impl PeerInstall {
             .as_ref()
             .is_some_and(|(peer, generation)| peer.upgrade().is_some_and(|p| p.slept(*generation)))
     }
-    pub(in crate::assembly) fn current(&self, quiet: bool) -> io::Result<bool> {
+    fn probe_for(&self, retry: Option<&Arc<ListingRetry>>) -> LaneSpec {
+        let mut spec = self.probe.clone();
+        // A cancelled comparison can overlap its replacement. Do not
+        // change the scope of a probe that is still connecting.
+        spec.retry = ListingScope::default();
+        spec.retry.set(retry);
+        spec
+    }
+    pub(in crate::assembly) fn current(
+        &self,
+        quiet: bool,
+        retry: Option<&Arc<ListingRetry>>,
+    ) -> io::Result<bool> {
         // Sleep ended the session, not the listing. Only its own machine
         // can stand for that install until the next wake. The engine still
         // compares settings, local installations and the worktree on disk.
@@ -229,7 +244,7 @@ impl PeerInstall {
             let Some(machine) = self.machine.upgrade() else {
                 return Ok(false);
             };
-            let probe = machine.wrap(self.probe.clone());
+            let probe = machine.wrap(self.probe_for(retry));
             let reply = probe
                 .plan(Method::Environment, vec![])
                 .map_err(io::Error::other);
@@ -242,7 +257,10 @@ impl PeerInstall {
             let Some(lane) = live.lane() else {
                 return Ok(false);
             };
-            let Some(observed) = lane.recheck_environment().map_err(io::Error::other)? else {
+            let Some(observed) = lane
+                .recheck_environment_with(retry.map(Arc::as_ref))
+                .map_err(io::Error::other)?
+            else {
                 return Ok(false);
             };
             if !live
@@ -271,3 +289,6 @@ impl PeerInstall {
                 .all(|&key| observed["core"][key] == self.expected["core"][key]))
     }
 }
+
+#[cfg(test)]
+mod retry;

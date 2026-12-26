@@ -213,7 +213,15 @@ impl Lane {
     /// Confirm the live inventory only. Ordinary planning can reconnect or
     /// substitute a local adapter, neither of which proves this selection.
     pub fn recheck_environment(&self) -> Result<Option<Value>> {
-        let _activity = self.begin(false);
+        self.recheck_environment_with(None)
+    }
+    /// A watch probe holds the listing permit. Like any planning call it
+    /// is busy until its reply, but it does not extend the idle deadline.
+    pub fn recheck_environment_with(
+        &self,
+        retry: Option<&crate::machine_share::ListingRetry>,
+    ) -> Result<Option<Value>> {
+        let _activity = self.activity(false, retry);
         let session = {
             let state = self.state.lock().unwrap();
             if self.ending() || self.o.config.planning != Planning::Remote || state.unlisted {
