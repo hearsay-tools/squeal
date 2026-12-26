@@ -22,7 +22,11 @@ The only disk open takes a `Scratch` and `StoreKind`. Every open rechecks
 `scratch.database(kind)?`, then uses existing-only SQLite `NOFOLLOW` without
 URI support. Trust [58's private layout](../scratch/NOTES.md), including the
 no-concurrent-replacement rule. Only startup can initialize a zero-byte
-file. Use the complete corresponding section of `test/contracts/store/schema.sql`,
+file, or one cut off after its first page: no version, no table and at most
+4096 bytes (032-703, `squeal_store::unmade`, which `squeal start` asks too).
+Before that, a kill during nearly all of the creation left
+a store that every later start refused. Anything more in the file is somebody's
+data and never made again, however damaged. Use the complete corresponding section of `test/contracts/store/schema.sql`,
 including lazy objects. Set incremental auto-vacuum before the first page,
 WAL, foreign keys, NORMAL synchronous and 64 MiB journal limit. Compare file
 pragmas, user version and the SHA-256 of sorted schema objects against D5 at

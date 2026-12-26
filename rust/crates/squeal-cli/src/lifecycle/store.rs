@@ -89,6 +89,9 @@ impl Repo {
         }
         let db = open(&path, false, busy)?;
         let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version == 0 && squeal_store::unmade(&db, &path)? {
+            return Ok(None);
+        }
         if version != 1 {
             return Err(format!("unsupported store version {version}").into());
         }

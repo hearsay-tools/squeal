@@ -55,6 +55,7 @@ fn rollback_returns_the_owned_job_without_publishing_partial_state() {
     writers.close().unwrap();
 }
 
+mod creation;
 mod ordering;
 mod recovery;
 mod schema;

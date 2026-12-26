@@ -2,6 +2,8 @@ use squeal_daemon as daemon;
 mod common;
 mod confirmation;
 mod context_confirm;
+#[path = "common/disk.rs"]
+mod disk;
 #[path = "common/engine/mod.rs"]
 mod engine;
 mod hook_read;
