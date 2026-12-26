@@ -120,7 +120,7 @@ fn discover<'a>(
         }
     };
     let producer = Producer {
-        identity: Identity::pytest(&env.hash),
+        identity: Identity::pytest(&env.hash).linked(env.linked.clone()),
         env: activated(tree, p, &env.discovery.env)?,
     };
     let runner = env.runner_environment(std::mem::take(&mut graph.plugins));

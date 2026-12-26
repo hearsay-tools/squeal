@@ -153,6 +153,26 @@ fn a_change_behind_the_link_withdraws_the_result_and_runs_again() {
     }
 }
 
+/// As conda makes them. Its Python has the packages without that file.
+#[test]
+fn an_environment_without_settings_runs_until_it_gets_some() {
+    let t = project("linked-py-bare");
+    move_out(&t, "one");
+    let env = outside(&t, "one");
+    fs::rename(env.join("pyvenv.cfg"), env.join("off")).unwrap();
+    let packages = site(&env);
+    t.write("squeal.config.json", &format!(r#"{{"pytest":[{{"name":"py","python":".venv/bin/python","include":["test_sample.py"],"env":{{"PYTHONPATH":{packages:?}}}}}],"env":{{"allowlist":["PATH"]}},"baseline":{{"onStart":"lookup-then-run-missing"}}}}"#));
+    let mut e = Live::start(&t);
+    e.ends(Outcome::Pass);
+    let key = e.key();
+    assert_eq!(e.runs_of_a_pass(), 0);
+    fs::rename(env.join("off"), env.join("pyvenv.cfg")).unwrap();
+    assert!(!e.0.confirm_inputs(1234).unwrap());
+    e.ends(Outcome::Pass);
+    assert_ne!(e.key(), key);
+    e.0.shutdown().unwrap();
+}
+
 /// The key follows what is in the environment, not where it is.
 #[test]
 fn the_link_may_move_break_or_become_a_folder() {

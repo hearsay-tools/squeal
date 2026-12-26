@@ -1,4 +1,5 @@
 use super::*;
+use squeal_keys::files::blob_hash;
 pub(in crate::keying) fn build(
     ledger: &mut Ledger,
     listing: &Listing,
@@ -74,10 +75,22 @@ pub(in crate::keying) fn build(
             keys.as_ref().map_or(&installed, |k| &k.environment),
             producer.variables(&plan.policy.allowlist)?,
         );
+        // The key of a worktree that has the same environment in a folder.
+        let linked = producer.identity.linked.as_ref().map(|(name, text)| {
+            let mut runner = runner.clone();
+            runner.files.push(name.clone());
+            let hash = text
+                .as_ref()
+                .map(|text| blob_hash(text.as_bytes(), listing.format()));
+            (runner, name.as_str(), hash)
+        });
         let environment = environment_record(
             &core,
-            &runner,
-            |p| inputs.hash(p).ok(),
+            linked.as_ref().map_or(&runner, |(runner, ..)| runner),
+            |p| match &linked {
+                Some((_, name, hash)) if *name == p => Some(hash.clone()),
+                _ => inputs.hash(p).ok(),
+            },
             producer.ci(),
             KEY_FORMAT_VERSION,
         )

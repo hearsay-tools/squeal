@@ -49,6 +49,13 @@ absent. `lockfile` exempts exactly those names from the proofs of absence: the
 fingerprint is compared before each acceptance. `unreadable` and `dangling`
 word a fault for a person. The runner's gap carries them to every status.
 
+A Python environment behind a link needs no way out of the root (032-925). Its
+`pyvenv.cfg` is then no file of the worktree: no ledger holds it and no proof
+asks for it. `Environment::linked` has its text, and `build` puts its hash where
+the key of a real folder has it, so both key alike and take each other's
+results. The packages and the interpreter are in the hash and the fingerprint of
+the environment, which `is_current` reads again before each acceptance.
+
 ## Patch invalidation (032-51, Wave 5 R3 B1)
 
 `finish_patches` checks `finish` and returns physical evidence from the same

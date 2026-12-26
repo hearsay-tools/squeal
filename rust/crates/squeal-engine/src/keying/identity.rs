@@ -1,4 +1,5 @@
 use super::{Observation, invalid};
+use squeal_hosts::pytest::environment::Linked;
 use squeal_keys::environment::CoreEnvironment;
 use squeal_wire::{BUNDLE_VERSION, HostStarted, RUNNER_HOST_PROTOCOL};
 use squeal_worktree::WorktreeEnv;
@@ -83,6 +84,8 @@ pub fn ci_mode(vars: &BTreeMap<OsString, OsString>) -> bool {
 pub struct Identity {
     local_js: bool,
     pub(super) native_install: Option<String>,
+    /// A file of the environment behind a link, and its text (032-925).
+    pub(super) linked: Option<Linked>,
     version: String,
     platform: String,
     arch: String,
@@ -105,6 +108,7 @@ impl Identity {
         Ok(Self {
             local_js: true,
             native_install: None,
+            linked: None,
             version: version.into(),
             platform: platform.into(),
             arch: arch.into(),
@@ -115,6 +119,7 @@ impl Identity {
         Self {
             local_js: false,
             native_install: Some("none".into()),
+            linked: None,
             version: "native".into(),
             platform: if cfg!(target_os = "macos") {
                 "darwin"
@@ -139,6 +144,10 @@ impl Identity {
         }
     }
 
+    pub(crate) fn linked(self, linked: Option<Linked>) -> Self {
+        Self { linked, ..self }
+    }
+
     pub(crate) fn remote_pytest(hash: &str, platform: &str, arch: &str) -> io::Result<Self> {
         Ok(Self {
             native_install: Some(hash.into()),
@@ -158,6 +167,7 @@ impl Identity {
         Ok(Self {
             local_js: false,
             native_install: (version == "native").then(|| "container".into()),
+            linked: None,
             version: version.into(),
             platform: platform.into(),
             arch: arch.into(),

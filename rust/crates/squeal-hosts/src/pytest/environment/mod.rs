@@ -51,6 +51,22 @@ pub struct Environment<'a> {
     pub hash: String,
     pub fingerprint: String,
     pub version: String,
+    pub linked: Option<Linked>,
+}
+
+/// The name in the worktree and the text of a `pyvenv.cfg` that is there
+/// through a link only. No listing of the worktree has this file, so the
+/// environment answers for it (032-925). An environment of conda has none.
+pub type Linked = (String, Option<String>);
+
+/// Also when the link leads to another folder of the worktree: a listing never
+/// looks behind one.
+fn linked(root: &Path, discovery: &Discovery, files: &site::Files) -> Option<Linked> {
+    let env = discovery.env.strip_prefix(root).ok()?;
+    if real(&discovery.env) == real(root).join(env) {
+        return None;
+    }
+    Some((text(&env.join("pyvenv.cfg")), files.cfg.clone()))
 }
 
 impl Environment<'_> {
@@ -74,7 +90,10 @@ impl Environment<'_> {
             .chain([self.discovery.env.join("pyvenv.cfg")])
         {
             if let Ok(rel) = path.strip_prefix(root) {
-                plugin_paths.push(text(rel));
+                let rel = text(rel);
+                if self.linked.as_ref().is_none_or(|(name, _)| *name != rel) {
+                    plugin_paths.push(rel);
+                }
             }
         }
         RunnerEnvironment {
@@ -105,6 +124,7 @@ impl Environment<'_> {
         }
         let files = site::Files::read(&self.discovery)?;
         Ok(files.selection()?.2 == self.fingerprint
+            && linked(root, &self.discovery, &files) == self.linked
             && hash::editables(root, &files).is_ok()
             && installed(&files))
     }
@@ -163,6 +183,7 @@ pub fn read_environment_cancellable<'a>(
         &vars,
     );
     let (roots, plugins, fingerprint) = files.selection()?;
+    let linked = linked(tree.root(), &discovery, &files);
     Ok(Environment {
         bytecode: Default::default(),
         tree,
@@ -177,5 +198,6 @@ pub fn read_environment_cancellable<'a>(
         roots,
         plugins,
         fingerprint,
+        linked,
     })
 }
