@@ -141,15 +141,16 @@ export function fixture() {
       },
     };
   };
-  const install = (extra: NodeJS.ProcessEnv = {}) => {
+  const install = (extra: NodeJS.ProcessEnv = {}, args = ARGS) => {
     const started = Date.now();
-    const out = spawnSync("sh", [script, ...ARGS], {
+    const out = spawnSync("sh", [script, ...args], {
       env: { ...env, ...extra },
       cwd: home,
       encoding: "utf8",
     });
     return { ...out, seconds: (Date.now() - started) / 1000 };
   };
+  const rollback = () => install({}, ["--rollback", "--yes"]);
   // Every file and directory a switch publishes, to compare after a refusal.
   const state = () => {
     const read = (path: string) => {
@@ -171,7 +172,7 @@ export function fixture() {
     };
   };
   const current = join(env.SQUEAL_NATIVE_HOME as string, "current");
-  return { home, env, plugin, codex, marks, hold, install, state, current };
+  return { home, env, plugin, codex, marks, hold, install, rollback, state, current };
 }
 
 export const node = (entry: string) => ["node", "--disable-warning=ExperimentalWarning", entry];

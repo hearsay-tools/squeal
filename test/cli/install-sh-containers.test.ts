@@ -1,9 +1,19 @@
 // 032-876: the host's process list shows the processes in containers too. The
-// installer ends a daemon's runner host in its container with that daemon,
-// leaves another installation's process there alone, and refuses only for one
-// that runs this installation's own files. Needs Docker with a local Node image.
+// installer ends a daemon's runner host in its container with that daemon. Any
+// other process in a container is never signalled. It refuses the switch when it
+// runs this installation's files or works in a repository of this machine, and
+// is left alone otherwise. Needs Docker with a local Node image.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -16,80 +26,195 @@ const until = async (what: string, done: () => boolean) => {
 };
 
 describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("containers", () => {
-  /** A stable command in a container that Squeal did not start, with `files` at the plugin's path. */
-  async function beside(f: ReturnType<typeof fixture>, files: string) {
-    const [name, go] = [`sq-876-${process.pid}-${Date.now()}`, join(f.marks, "box.go")];
-    const loaded = join(f.marks, "box.loaded");
-    const box: ChildProcess = spawn(
+  type Fixture = ReturnType<typeof fixture>;
+  const run = (f: Fixture, cwd: string, command: string, ...args: string[]) => {
+    const out = spawnSync(command, args, { cwd, env: f.env, encoding: "utf8" });
+    expect(out.status, `${out.stdout}${out.stderr}`).toBe(0);
+  };
+  /** The project of a fixture on this machine, with one test file. */
+  function project(f: Fixture, config: object = {}) {
+    const root = join(f.home, "app");
+    mkdirSync(root);
+    const files = {
+      "squeal.config.json": JSON.stringify({
+        nodeTest: [{ name: "app", include: ["*.test.mjs"] }],
+        baseline: { onStart: "lookup-then-run-missing" },
+        coverage: { enabled: false },
+        ...config,
+      }),
+      "a.test.mjs": "import { it } from 'node:test'; it('a', () => {});\n",
+    };
+    for (const [path, text] of Object.entries(files)) writeFileSync(join(root, path), text);
+    const git = "git init -qb main && git add -A && git -c user.name=t -c user.email=t@example.org";
+    run(f, root, "sh", "-c", `${git} commit -qm x`);
+    return root;
+  }
+  /** Starts the real stable daemon there, in place of the entry that only holds. */
+  function start(f: Fixture, root: string) {
+    cpSync(join(f.plugin, "dist/cli/squeal.mjs"), join(f.plugin, "dist/held.mjs"));
+    cpSync(resolve("plugins/claude-code/dist"), join(f.plugin, "dist"), { recursive: true });
+    run(f, root, "node", join(f.plugin, "dist/cli/squeal.mjs"), "start");
+  }
+  /** Another copy of the plugin, which a container has at the plugin's path. */
+  const copied = (f: Fixture) => {
+    const copy = join(f.home, "copy");
+    cpSync(f.plugin, copy, { recursive: true });
+    return copy;
+  };
+
+  interface Box {
+    /** The folder of this machine that the container has at the plugin's path. */
+    files: string;
+    /** The project's path there. */
+    app: string;
+    /** The folder of this machine there. Without it the container has its own. */
+    mount?: string;
+    daemon: boolean;
+  }
+  /**
+   * A stable process in a container that Squeal did not start: a command that
+   * waits, or one with the arguments, HOME and open lock of a daemon.
+   */
+  async function beside(f: Fixture, { files, app, mount, daemon }: Box) {
+    const name = `sq-876-${process.pid}-${Date.now()}`;
+    const made = docker(
+      ...["run", "-d", "--rm", "--pull=never", "--init", `--name=${name}`, "--user=0"],
+      ...["-v", `${files}:${f.plugin}:ro`, "-v", `${f.marks}:${f.marks}`],
+      ...(mount === undefined ? [] : ["-v", `${mount}:${app}`]),
+      ...["--entrypoint=sleep", NODE_IMAGE as string, "600"],
+    );
+    expect(made.status, made.stderr).toBe(0);
+    onTestFinished(() => void docker("rm", "-f", name));
+    const user = `${process.getuid?.()}`;
+    const locks = join(app, ".git/squeal/locks");
+    const own = `mkdir -p '${app}' && chown ${user} '${app}'`;
+    if (mount === undefined) expect(docker("exec", name, "sh", "-c", own).status).toBe(0);
+    const entry = join(f.plugin, "dist/cli/squeal.mjs");
+    const id = createHash("sha256").update(app).digest("hex").slice(0, 16);
+    const command = daemon
+      ? `exec node '${entry}' daemon '${app}' 3>>'${locks}/${id}.sqlite'`
+      : `exec node '${entry}' hold`;
+    const inside = await enter(f, name, app, `mkdir -p '${locks}' && ${command}`);
+    return { id: made.stdout.trim(), ...inside };
+  }
+  /** Runs a command that holds in a container that has `marks`. */
+  async function enter(f: Fixture, box: string, cwd: string, command: string, marks = f.marks) {
+    const [loaded, go] = [join(marks, "box.loaded"), join(marks, "box.go")];
+    const child: ChildProcess = spawn(
       "docker",
-      ["run", "--rm", "--pull=never", `--name=${name}`, `--user=${process.getuid?.()}`]
-        .concat(["-v", `${files}:${f.plugin}:ro`, "-v", `${f.marks}:${f.marks}`])
-        .concat(["-e", `LOADED=${loaded}`, "-e", `GO=${go}`, "--entrypoint=node"])
-        .concat([NODE_IMAGE as string, join(f.plugin, "dist/cli/squeal.mjs")]),
+      ["exec", `--user=${process.getuid?.()}`, `--workdir=${cwd}`, "-e", `HOME=${f.home}`].concat([
+        "-e",
+        `LOADED=${loaded}`,
+        "-e",
+        `GO=${go}`,
+        box,
+        "sh",
+        "-c",
+        command,
+      ]),
       { stdio: "ignore" },
     );
-    const exited = new Promise((done) => box.once("exit", done));
-    onTestFinished(() => void docker("rm", "-f", name));
-    await until("loaded", () => spawnSync("test", ["-e", loaded]).status === 0);
-    const id = docker("inspect", "-f", "{{.Id}}", name).stdout.trim();
-    const running = () => docker("ps", "-q", "--no-trunc", "--filter", `id=${id}`).stdout !== "";
+    const exited = new Promise((done) => child.once("exit", done));
+    await until("loaded", () => existsSync(loaded));
     const release = () => {
       writeFileSync(go, "");
       return exited;
     };
-    return { id, running, release };
+    return { running: () => child.exitCode === null, release };
   }
 
-  it("leaves another installation at the same path alone", { timeout: 60_000 }, async () => {
-    const f = fixture();
-    const copy = join(f.home, "copy");
-    cpSync(f.plugin, copy, { recursive: true });
-    const box = await beside(f, copy);
+  /** Runs the installer and records every signal that it sends. */
+  function install(f: Fixture) {
+    const [log, record] = [join(f.home, "signals"), join(f.home, "record.cjs")];
+    writeFileSync(log, "");
+    writeFileSync(
+      record,
+      `const kill = process.kill;
+      process.kill = (pid, signal) => {
+        const args = require("fs").readFileSync("/proc/" + pid + "/cmdline", "utf8");
+        const box = /[0-9a-f]{64}/.test(require("fs").readFileSync("/proc/" + pid + "/cgroup"));
+        if (signal !== 0) require("fs").appendFileSync(${JSON.stringify(log)},
+          (box ? "container " : "own ") + args.replaceAll("\\0", " ").trim() + "\\n");
+        return kill.call(process, pid, signal);
+      };`,
+    );
+    const node = join(f.home, "tools/node");
+    rmSync(node);
+    writeFileSync(node, `#!/bin/sh\nexec '${process.execPath}' --require '${record}' "$@"\n`, {
+      mode: 0o755,
+    });
     const done = f.install();
+    return { ...done, signals: readFileSync(log, "utf8").split("\n").filter(Boolean) };
+  }
+
+  it("leaves another installation in its own project alone", { timeout: 60_000 }, async () => {
+    const f = fixture();
+    const box = await beside(f, { files: copied(f), app: "/tmp/app", daemon: false });
+    const done = install(f);
     expect(done.status, done.stderr).toBe(0);
+    expect([done.signals, box.running()]).toEqual([[], true]);
     expect(done.seconds).toBeLessThan(4);
+    await box.release();
+  });
+
+  it("signals no daemon of a container, not at an equal path", { timeout: 90_000 }, async () => {
+    const f = fixture();
+    const [files, root] = [copied(f), project(f)];
+    const box = await beside(f, { files, app: root, daemon: true });
+    // Alone at first, as beside a project of this machine without a daemon.
+    const alone = install(f);
+    expect(alone.status, alone.stderr).toBe(0);
+    expect([alone.signals, box.running()]).toEqual([[], true]);
+    expect(alone.stderr).not.toContain("TS daemon");
+    expect(f.rollback().status).toBe(0);
+    start(f, root);
+    const done = install(f);
+    expect(done.status, done.stderr).toBe(0);
+    expect(done.signals.map((line) => line.split(" ")[0])).not.toContain("container");
+    expect(done.signals.length).toBeGreaterThan(0);
+    expect(done.stderr.match(/TS daemon/g)).toHaveLength(1);
     expect(box.running()).toBe(true);
     await box.release();
   });
 
-  it("names the container that runs this installation", { timeout: 60_000 }, async () => {
-    const f = fixture();
-    const before = f.state();
-    const box = await beside(f, f.plugin);
-    const refused = f.install();
-    expect(refused.status, refused.stderr).toBe(1);
-    expect(refused.stderr).toContain(`in container ${box.id.slice(0, 12)}`);
-    expect(refused.stderr).toContain("Nothing changed.");
-    expect(f.state()).toEqual(before);
-    await box.release();
-    expect(f.install().status).toBe(0);
-  });
+  for (const daemon of [false, true])
+    for (const [what, theirs, at] of [
+      ["this installation", false, undefined],
+      ["a project of this machine", true, undefined],
+      ["a project of this machine at another path", true, "/work"],
+    ] as const)
+      it(`refuses beside a ${daemon ? "daemon" : "command"} of a container with ${what}`, {
+        timeout: 60_000,
+      }, async () => {
+        const f = fixture();
+        const [before, root] = [f.state(), project(f)];
+        const app = at ?? root;
+        const box = await beside(
+          f,
+          theirs
+            ? { files: copied(f), app, mount: root, daemon }
+            : { files: f.plugin, app, daemon },
+        );
+        const refused = install(f);
+        expect(refused.status, refused.stderr).toBe(1);
+        expect(refused.stderr).toContain(`in container ${box.id.slice(0, 12)}`);
+        expect(refused.stderr).toContain("Nothing changed.");
+        expect([refused.signals, box.running(), f.state()]).toEqual([[], true, before]);
+        await box.release();
+        expect(install(f).status).toBe(0);
+      });
 
   it("ends a running daemon together with its container", { timeout: 120_000 }, async () => {
     const f = fixture();
-    // The real stable CLI in place of the one that only holds.
-    cpSync(resolve("plugins/claude-code/dist"), join(f.plugin, "dist"), { recursive: true });
-    const root = join(f.home, "app");
-    mkdirSync(root);
-    const write = (path: string, value: unknown) =>
-      writeFileSync(path, typeof value === "string" ? value : JSON.stringify(value));
-    write(join(root, "squeal.config.json"), {
+    const root = project(f, {
       nodeTest: [{ name: "app", include: ["*.test.mjs"], container: "box" }],
       containers: { box: { image: NODE_IMAGE, keyMode: "image-id" } },
-      baseline: { onStart: "lookup-then-run-missing" },
-      coverage: { enabled: false },
     });
-    write(join(root, "a.test.mjs"), "import { it } from 'node:test'; it('a', () => {});\n");
-    mkdirSync(join(f.env.XDG_CONFIG_HOME as string, "squeal"), { recursive: true });
+    const config = join(f.env.XDG_CONFIG_HOME as string, "squeal");
+    mkdirSync(config, { recursive: true });
     const allow = { [root]: { enabled: true, targets: "all" } };
-    write(join(f.env.XDG_CONFIG_HOME as string, "squeal/containers.json"), { allow });
-    const git = "git init -qb main && git add -A && git -c user.name=t -c user.email=t@example.org";
-    const run = (command: string, args: string[]) => {
-      const out = spawnSync(command, args, { cwd: root, env: f.env, encoding: "utf8" });
-      expect(out.status, `${out.stdout}${out.stderr}`).toBe(0);
-    };
-    run("sh", ["-c", `${git} commit -qm x`]);
-    run("node", [join(f.plugin, "dist/cli/squeal.mjs"), "start"]);
+    writeFileSync(join(config, "containers.json"), JSON.stringify({ allow }));
+    start(f, root);
     const hosts = () => {
       const rows = spawnSync("ps", ["-ww", "-eo", "args="], { encoding: "utf8" }).stdout;
       const own = rows.split("\n").filter((row) => row.includes(f.plugin));
@@ -100,6 +225,14 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
       if (boxes() !== "") docker("rm", "-f", ...boxes().split("\n"));
     });
     await until("in its container", () => hosts().length === 1);
+    // A session that someone started in that container by hand would go with it.
+    const held = `exec node '${join(f.plugin, "dist/held.mjs")}'`;
+    const inside = await enter(f, boxes(), root, held, join(root, ".git"));
+    const refused = install(f);
+    expect(refused.status, refused.stderr).toBe(1);
+    expect(refused.stderr).toContain(`in container ${boxes()}`);
+    expect([refused.signals, inside.running(), hosts().length]).toEqual([[], true, 1]);
+    await inside.release();
     const done = f.install();
     expect(done.status, done.stderr).toBe(0);
     expect(done.stderr).toContain("TS daemon");
