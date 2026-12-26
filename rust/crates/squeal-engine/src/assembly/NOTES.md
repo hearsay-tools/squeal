@@ -110,6 +110,10 @@ There is no store connection, socket, shared capacity manager or runtime here.
   exact handshake and root stat. Docker success alone proves no results.
   Re-admit after a slow completion inventory write, then compare fresh keys.
   A changed image or Python install requires selection under the new key.
+  A comparison of published Python inputs with the disk starts Python only
+  if the environment's link or the program behind it changed, or if another
+  program answers for it (a script, a shim). Discovery always starts it
+  (032-745).
   Explicit shutdown reports cleanup errors. Drop is a fallback.
 
 ## Quiet and owner-loop observations (032-59 for 68)

@@ -2,6 +2,7 @@
 mod discovery;
 mod editables;
 mod events;
+mod interpreter;
 mod live;
 mod options;
 mod path_bounds;

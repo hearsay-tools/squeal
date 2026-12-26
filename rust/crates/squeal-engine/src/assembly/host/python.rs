@@ -105,7 +105,7 @@ fn discover<'a>(
     let (env, mut graph) = match same {
         Some(old) => (old.env.clone(), old.graph.unpack()),
         None => {
-            let env = Arc::new(read_environment_cancellable(tree, p, Some(stop))?);
+            let env = Arc::new(read_environment_cancellable(tree, p, None, Some(stop))?);
             if let Some(old) = selected.as_ref() {
                 env.warm_from(&old.env);
             }
@@ -130,6 +130,7 @@ fn discover<'a>(
         project: p.clone(),
         hash: env.hash.clone(),
         fingerprint: Arc::from(env.fingerprint.as_str()),
+        interpreter: env.interpreter.clone(),
     }));
     Ok(discovery)
 }

@@ -4,7 +4,10 @@ use super::*;
 use kit::Confirmation;
 use squeal_hosts::{
     container,
-    pytest::{Project, environment::read_environment_cancellable},
+    pytest::{
+        Project,
+        environment::{Interpreter, read_environment_cancellable},
+    },
 };
 use std::{
     sync::mpsc::{self, TryRecvError},
@@ -17,6 +20,9 @@ pub(in crate::assembly) enum Admission {
         project: Project,
         hash: String,
         fingerprint: Arc<str>,
+        /// A comparison asks it again only if its program changed. A start of
+        /// Python is a third of a session's start (032-745).
+        interpreter: Interpreter,
     },
     PeerPython(Box<super::routed::PeerInstall>),
     Container(
@@ -64,8 +70,10 @@ impl Admission {
                 project,
                 hash,
                 fingerprint,
+                interpreter,
             } => {
-                let env = read_environment_cancellable(tree, project, Some(stop))?;
+                let known = Some(interpreter);
+                let env = read_environment_cancellable(tree, project, known, Some(stop))?;
                 Ok(fingerprint.as_ref() == env.fingerprint
                     && *hash == env.hash
                     && env.is_current()?)

@@ -1,4 +1,5 @@
 //! One worktree-local admission snapshot. No daemon-global environment or interpreter cache.
+//! A later read of the same worktree may name the interpreter of an earlier one (032-745).
 mod config;
 mod discover;
 mod hash;
@@ -120,11 +121,13 @@ pub fn read_environment<'a>(
     tree: &'a WorktreeEnv,
     project: &'a Project,
 ) -> io::Result<Environment<'a>> {
-    read_environment_cancellable(tree, project, None)
+    read_environment_cancellable(tree, project, None, None)
 }
+/// `known`: what the interpreter said in an earlier read of this worktree.
 pub fn read_environment_cancellable<'a>(
     tree: &'a WorktreeEnv,
     project: &'a Project,
+    known: Option<&Interpreter>,
     cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> io::Result<Environment<'a>> {
     let cwd = project.directory(tree)?;
@@ -137,7 +140,7 @@ pub fn read_environment_cancellable<'a>(
         )));
     }
     let stems = hash::editables(tree.root(), &files)?;
-    let interpreter = discover::query(tree, &discovery.python, cancel)?;
+    let interpreter = discover::query(tree, &discovery.python, known, cancel)?;
     let vars = hash::activate(tree.vars().clone(), project, &discovery.env)?;
     let config = find_config(tree.root(), &cwd)?;
     let version = files

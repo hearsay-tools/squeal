@@ -182,6 +182,7 @@ pub fn native(
                 project: Default::default(),
                 hash: "hash".into(),
                 fingerprint: "one".into(),
+                interpreter: Default::default(),
             })
         });
         let named = fs::read_to_string(&walk).unwrap();

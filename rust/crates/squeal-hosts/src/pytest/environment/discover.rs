@@ -7,6 +7,7 @@ use crate::process::{
 use squeal_worktree::WorktreeEnv;
 use std::{
     fs, io,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
@@ -154,25 +155,61 @@ fn install_command(root: &Path, cwd: &Path, target: &Path) -> io::Result<String>
     Ok(cmd)
 }
 
+#[derive(Clone, Default)]
 pub struct Interpreter {
     pub real_path: PathBuf,
     pub version: String,
     pub implementation: String,
     pub cache_tag: String,
+    /// The program that gave this answer, None if it is to be asked each time.
+    program: Option<Program>,
 }
 
+/// What the environment names and the program that it leads to: for each its
+/// device, inode, size, and the times of its content and its inode.
+type Program = [[i128; 5]; 2];
+
+fn program(python: &Path, real_path: &Path) -> Option<Program> {
+    let ns = |s: i64, ns: i64| i128::from(s) * 1_000_000_000 + i128::from(ns);
+    let file = |m: fs::Metadata| {
+        [
+            m.dev().into(),
+            m.ino().into(),
+            m.size().into(),
+            ns(m.mtime(), m.mtime_nsec()),
+            ns(m.ctime(), m.ctime_nsec()),
+        ]
+    };
+    Some([
+        file(fs::symlink_metadata(python).ok()?),
+        file(fs::metadata(real_path).ok()?),
+    ])
+}
+
+/// 007 D2: asked once, and again when the program or its environment changes. `known` is
+/// an earlier answer of the same worktree.
 pub(super) fn query(
     tree: &WorktreeEnv,
     python: &Path,
+    known: Option<&Interpreter>,
     cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> io::Result<Interpreter> {
+    let asked = python.canonicalize().ok();
+    let before = asked.as_deref().and_then(|real| program(python, real));
+    if let Some(known) = known
+        && before.is_some()
+        && known.program == before
+        && asked.as_ref() == Some(&known.real_path)
+    {
+        return Ok(known.clone());
+    }
     let scratch = Scratch::new(tree)?;
     let mut opts =
         GroupProcessOptions::new(tree, python, scratch.0.join("out"), scratch.0.join("err"));
     opts.env.clear();
     const QUERY: &str = concat!(
         "import sys,json; print(json.dumps([sys.version, ",
-        "sys.implementation.name, sys.implementation.cache_tag]))"
+        "sys.implementation.name, sys.implementation.cache_tag, sys.executable]))"
     );
     opts.args = ["-I", "-S", "-c", QUERY].map(Into::into).into();
     let result = run_process_pool(
@@ -199,8 +236,17 @@ pub(super) fn query(
     let value = squeal_json::parse(stdout.trim().lines().next_back().unwrap_or_default())
         .map_err(|_| bad())?;
     let part = |i: usize| value[i].as_str().map(str::to_owned).ok_or_else(bad);
+    let real_path = python.canonicalize()?;
+    // Not if another program answered: what a script or a version manager's
+    // shim starts can change while its own file does not. Nor if the program
+    // was replaced while it answered.
+    let own = value[3].as_str().and_then(|p| fs::canonicalize(p).ok());
+    let program = before.filter(|b| {
+        own.as_ref() == Some(&real_path) && self::program(python, &real_path).as_ref() == Some(b)
+    });
     Ok(Interpreter {
-        real_path: python.canonicalize()?,
+        real_path,
+        program,
         version: part(0)?,
         implementation: part(1)?,
         cache_tag: part(2)?,
