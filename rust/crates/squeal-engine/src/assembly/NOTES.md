@@ -405,6 +405,11 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   and the look is repeated with its hints after 50 ms to 1 s. The ninth in a
   row takes the way of every other error, as a path can be unreadable for ever.
   The look that judges a run has the same rule and a count of its own (032-579).
+  A folder that moves while it is read ends that count earlier (032-762): the
+  fourth look does without the proof that no folder moved. One that nobody can
+  read whole in it is `unlisted`, so only the tests that list it have no usable
+  key and no result. For the next second no hint is taken, or somebody who
+  writes all the time would hold up the listing and the edits of others.
 - **Loss.** A lost host (`lose_part`) settles the runs of its own part. The
   engine starts again only when it cannot tell whose fault it was. A lane
   that is away (`NotPlanned`) loses the runs that had ended there; open runs

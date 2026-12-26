@@ -131,8 +131,9 @@ impl WorktreeEngine {
         self.check_project_nodes();
         let soon = now.saturating_add(5);
         // Continue servicing the native feed during a slow write, but do not
-        // observe another pass against the same uncommitted ledger.
-        if self.deferred.is_none() {
+        // observe another pass against the same uncommitted ledger. Whoever writes
+        // all the time gives a hint for each step, and only a look for each.
+        if self.deferred.is_none() && now >= self.looks.calm {
             self.deferred = self.watch.drain(now);
             if self.deferred.as_ref().is_some_and(|b| b.reconcile) {
                 self.reconciling = false;
@@ -177,7 +178,7 @@ impl WorktreeEngine {
             return Ok(soon);
         }
         let batch = self.deferred.take();
-        let wake = self.watch.next_wake();
+        let wake = self.watch.next_wake().max(self.looks.calm);
         if let Some(mut batch) = batch {
             // A narrow hint cannot replace the full discovery fence.
             batch.reconcile |= self.state == State::Fence;

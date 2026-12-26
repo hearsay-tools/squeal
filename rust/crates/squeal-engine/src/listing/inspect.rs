@@ -33,6 +33,11 @@ const NOFOLLOW: AtFlags = AtFlags::SYMLINK_NOFOLLOW;
 pub(super) struct Root {
     pub(super) fd: OwnedFd,
     before: Stat,
+    /// Somebody writes into the folders all the time (032-762). Then a folder
+    /// may move from the look at one file to the look at the next. Each file
+    /// is still looked at without following a link, and what changed after its
+    /// look is news for the next pass, as with a file that is written then.
+    pub(super) moving: bool,
 }
 impl Root {
     pub fn open(path: &Path) -> io::Result<Self> {
@@ -40,6 +45,7 @@ impl Root {
         Ok(Self {
             before: fs::fstat(&fd)?,
             fd,
+            moving: false,
         })
     }
 
@@ -74,7 +80,17 @@ impl Root {
     }
 
     pub fn verify(&self, path: &Path) -> io::Result<()> {
-        verify(&self.before, fs::statat(fs::CWD, path, NOFOLLOW))
+        let now = fs::statat(fs::CWD, path, NOFOLLOW);
+        match &now {
+            Ok(b) if self.moving && self.before.st_dev == b.st_dev => {
+                if self.before.st_ino == b.st_ino {
+                    Ok(())
+                } else {
+                    Err(moved())
+                }
+            }
+            _ => verify(&self.before, now),
+        }
     }
 }
 
@@ -262,7 +278,9 @@ impl Walk {
             match descend(dir, part)? {
                 Entry::Directory(fd) => {
                     let stat = fs::fstat(&fd)?;
-                    if let Some(before) = self.closed.remove(&prefix) {
+                    if let Some(before) = self.closed.remove(&prefix)
+                        && !root.moving
+                    {
                         verify(&before, Ok(stat))?;
                     }
                     self.dirs.insert(prefix.clone(), (fd, stat));
@@ -292,6 +310,9 @@ impl Walk {
     // Reopen every edge without following links and recheck markers too:
     // one could appear before the first fstat.
     pub fn verify(mut self, root: &Root) -> io::Result<()> {
+        if root.moving {
+            return Ok(());
+        }
         self.spill();
         for (path, before) in self.closed {
             let Entry::Directory(fd) = root.resolve(&path, descend)? else {

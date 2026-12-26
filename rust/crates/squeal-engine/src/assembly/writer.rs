@@ -321,6 +321,7 @@ impl WorktreeEngine {
         if let Some(loss) = &batch.lost {
             self.loss(format!("watch: {loss:?}"));
         }
+        self.listing.set_moving(self.folders_move());
         let pass =
             self.listing
                 .stage_attached(&mut self.ledger, &mut self.watch, batch, self.now, at);
