@@ -66,9 +66,10 @@ fn one_host_answers_every_edit_with_the_key_of_a_fresh_one() {
     ready(&mut e, 4);
     assert_eq!(e.status().files.len(), 1);
     let seen = calls(&t);
-    // One look and one question for the Node, over and over: no process of ours.
-    let known = |c: &String| matches!(c.as_str(), "inspect" | "exec");
-    assert!(seen.iter().all(known), "{seen:?}");
+    // Looks, and no process of ours: the open shell tells the rest.
+    assert!(seen.iter().all(|c| c == "inspect"), "{seen:?}");
+    // One for the listing and one before the result counts, for four edits.
+    assert!(seen.len() <= 12, "{seen:?}");
     e.shutdown().unwrap();
     gone(&was);
 

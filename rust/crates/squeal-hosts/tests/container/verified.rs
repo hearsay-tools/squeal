@@ -5,12 +5,12 @@ use squeal_hosts::{
     process::command::HostOutcome,
 };
 
-fn batch(f: &Fixture) -> Batch {
+pub(super) fn batch(f: &Fixture) -> Batch {
     let logs = f.root().join("logs");
     Batch::new("tool", logs.join("out"), logs.join("err"), 3000)
 }
 /// The Docker commands since the last call.
-fn since(f: &Fixture) -> Vec<String> {
+pub(super) fn since(f: &Fixture) -> Vec<String> {
     let calls = f.read("calls");
     f.write("calls", "");
     let first = |l: &str| l.split(' ').next().unwrap_or_default().to_owned();
@@ -29,7 +29,8 @@ fn the_second_command_asks_once() {
     let first = r.preflight("tool").unwrap();
     since(&f);
     let second = r.preflight("tool").unwrap();
-    assert_eq!(since(&f), ["inspect"]);
+    // Its first answer opens the shell that the later ones come from.
+    assert_eq!(since(&f), ["exec", "inspect"]);
     assert_eq!(first.key.descriptor, second.key.descriptor);
     assert_eq!(first.image, second.image);
     let ran = r.run_batch(&batch(&f), None).unwrap();
@@ -47,6 +48,7 @@ fn another_start_state_or_answer_is_checked_in_full() {
         let f = Fixture::new();
         f.allow(true);
         let mut r = f.runner();
+        r.preflight("tool").unwrap();
         r.preflight("tool").unwrap();
         since(&f);
         match change {
@@ -137,6 +139,6 @@ fn the_key_is_of_this_moment() {
     assert_eq!(e.state, State::Rekey);
     let third = r.preflight("tool").unwrap().key.descriptor;
     assert_ne!(second["packages"], third["packages"]);
-    // One look, and one question for the packages.
-    assert_eq!(since(&f), ["inspect", "exec"].repeat(3));
+    // One look each, and one shell for all questions about the packages.
+    assert_eq!(since(&f), ["exec", "inspect", "inspect", "inspect"]);
 }

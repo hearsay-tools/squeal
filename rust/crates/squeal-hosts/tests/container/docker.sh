@@ -75,6 +75,12 @@ exec)
       if [ -f mismatch ]; then echo '0:1'; exit; fi
       /usr/bin/stat -c '%d:%i' . 2>/dev/null || /usr/bin/stat -f '%d:%i' . ;;
     sh)
+      if [ "$#" = 1 ]; then
+        if [ -f no-shell ]; then exit 126; fi
+        echo $$ >shell-pid
+        if [ -f mute ]; then /bin/cat >/dev/null; exit; fi
+        exec /bin/sh
+      fi
       # Execute the real completion wrapper, substituting only the fixture payload.
       if [ "$#" -ge 5 ] && [ "${4##*/}" = exit ]; then
         script=$3 status=$4
@@ -83,9 +89,7 @@ exec)
         exec /bin/sh -c "$script" "$status" /bin/sh payload.sh "$@"
       fi
       case "$*" in
-        *dpkg-query*)
-          printf 'dpkg\nz=2\na=1\n'
-          if [ -f installed ]; then /bin/cat installed; fi ;;
+        *dpkg-query*) shift; exec /bin/sh "$@" ;;
         *absent*) exit 0 ;;
         *) echo /bin/tool ;;
       esac ;;
