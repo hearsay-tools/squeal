@@ -257,8 +257,8 @@ fn a_command_in_the_background_is_named() {
         (true.into(), true),
     ] {
         let input = squeal_json::to_string(&object! {
-            "cwd" => "/repo", "session_id" => "s", "hook_event_name" => "PreToolUse",
-            "tool_name" => "Bash",
+            "cwd" => "/repo",
+            "session_id" => "s", "hook_event_name" => "PreToolUse", "tool_name" => "Bash",
             "tool_input" => object! {"command"=>"sleep 9", "run_in_background"=>background},
         });
         let options = Options::new(Harness::ClaudeCode, "squeal".into(), |_| None);
