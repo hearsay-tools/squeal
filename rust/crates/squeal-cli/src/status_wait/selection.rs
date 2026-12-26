@@ -2,7 +2,7 @@
 use super::*;
 use squeal_policy::InputMatcher;
 use squeal_states::{
-    model::{KeyRow, Outcome, Validity},
+    model::{KeyRow, KnownState, Outcome, Validity},
     states::{class_of, read_worktree_states},
     unsaved_run,
 };
@@ -20,6 +20,8 @@ pub(super) struct File {
     pub verdict: Option<&'static str>,
     /// What its last run saw, and at which revision, if that is not saved.
     pub seen: Option<(Outcome, i64)>,
+    /// Why its own runs gave no result. The status lists only the first files.
+    pub why: Option<String>,
     pub named: bool,
     /// Selected by a named source path (a reader), as TS `promotedWaitFiles` counts it.
     pub source: bool,
@@ -222,6 +224,11 @@ impl Store {
     ) -> Result<Selection, StoreError> {
         let rows = test_file_keys(db, &self.id)?;
         let states = read_worktree_states(db, &self.id)?;
+        let unknown = |st: &&KnownState| st.validity == Validity::Unknown;
+        let whys = states.notable.iter().filter(unknown);
+        let whys: HashMap<_, _> = whys
+            .filter_map(|st| Some((st.check.test_file().id(), st.summary.as_deref()?)))
+            .collect();
         let failed = FailedRunners::read(db, &self.id)?;
         let listed = rows
             .iter()
@@ -304,6 +311,7 @@ impl Store {
                     state,
                     verdict,
                     seen: last,
+                    why: whys.get(&row.id()).map(|why| why.to_string()),
                     named: self.names.iter().any(|(n, d)| !*d && n == p),
                     source,
                     folder: *dir,

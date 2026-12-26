@@ -17,6 +17,7 @@ fn current(fail: bool) -> Answer {
         state: Validity::Current,
         verdict: Some(if fail { "fail" } else { "pass" }),
         seen: None,
+        why: None,
         named: true,
         source: false,
         folder: false,
