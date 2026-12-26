@@ -160,7 +160,8 @@ fn a_step_after_a_lost_witness_is_from_the_stored_state() {
     for (before, after, step) in [
         ("fail", "oops", None),
         ("fail", "other", Some((FailChanged, Outcome::Fail))),
-        ("pass", "oops", Some((PassToFail, Outcome::Pass))),
+        // No hook could have said that it passes.
+        ("pass", "oops", Some((FirstSeenFail, Outcome::Unknown))),
         ("skip", "oops", Some((FirstSeenFail, Outcome::Skip))),
     ] {
         let mut db = store();

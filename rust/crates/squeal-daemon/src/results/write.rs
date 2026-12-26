@@ -148,6 +148,7 @@ impl<'a> Writer<'a> {
     /// A step from nothing is of a check that the engine did not know. The
     /// store can still know it: a start leaves out what it cannot prove. The
     /// step is then from what is stored, and the same failure is none (032-962).
+    /// A pass without a proof is no fix: it counts as unknown.
     fn stored_step(
         &mut self,
         wt: &str,
@@ -169,7 +170,10 @@ impl<'a> Writer<'a> {
             return Ok(Some(t.clone()));
         };
         let fingerprint = r.get::<_, Option<String>>(1)?.map(JsString::from);
-        let before = state(history::outcome(&r.get::<_, String>(0)?)?, fingerprint);
+        let before = match history::outcome(&r.get::<_, String>(0)?)? {
+            Outcome::Pass => state(Outcome::Unknown, None),
+            other => state(other, fingerprint),
+        };
         let next = state(t.to, t.to_fingerprint.clone());
         Ok(transitions(&[before], &[next], &TempRoots::new(&["/tmp"])).pop())
     }

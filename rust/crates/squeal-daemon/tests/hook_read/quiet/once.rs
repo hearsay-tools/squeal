@@ -100,7 +100,8 @@ impl Store {
                 (Some(Err(a)), Some(Err(b))) => {
                     (a != b).then_some(("fail-changed", Some("fail"), "fail"))
                 }
-                (None, Some(Err(_))) => Some(("first-seen-fail", None, "fail")),
+                // As each writer of steps does: only a new check has no start.
+                (None, Some(Err(_))) => Some(("first-seen-fail", from.map(|_| "skip"), "fail")),
                 (Some(Err(_)), Some(Ok(()))) => Some(("fail-to-pass", Some("fail"), "pass")),
                 _ => None,
             };
