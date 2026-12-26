@@ -1238,8 +1238,9 @@ function repositories(pid) {
   }
 }
 // The mounts of a process as [device, path there].
+const unescapeMount = p => p.replace(/\\([0-7]{3})/g,(_,n)=>String.fromCharCode(parseInt(n,8)));
 const mounted = pid => text('/proc/'+pid+'/mountinfo').split('\n').filter(Boolean).map(l=>l.split(' '))
-  .map(f=>[f[2],f[4].replace(/\\([0-7]{3})/g,(_,n)=>String.fromCharCode(parseInt(n,8)))]);
+  .map(f=>[f[2],unescapeMount(f[4]),unescapeMount(f[3])]);
 // Whether a container has a disk of its own and nothing else but what its
 // runtime mounts. No file of this host can be in use there.
 function alone(pid) {
@@ -1309,7 +1310,7 @@ async function probe(pid, args) {
   const line = linux ? '' : darwinProbe(pid,'ps','eww','-p',String(pid),'-o','command=')+' ';
   const has = (key,value) => variables ? variables.includes(key+'='+value) : line.includes(' '+key+'='+value+' ');
   const detached = !has('HOME',HOME);
-  if (detached && (!rust || role === 'daemon' || variables?.some(v=>v.startsWith('HOME=')))) return;
+  const separate = detached && (!rust || role === 'daemon' || variables?.some(v=>v.startsWith('HOME=')));
   let box;
   if (linux) {
     const argv = text(proc+'/cmdline').split('\0');
@@ -1317,10 +1318,15 @@ async function probe(pid, args) {
     if (start < 0 || argv[start+1] !== role || argv[start+2] !== rawRoot) return;
     if (rust && argv[0] !== rust[1]) return;
     box = container(pid);
-    if (box !== undefined && foreign(pid,node ? argv[start] : fs.readlinkSync(proc+'/exe').replace(/ \(deleted\)$/,''))) return;
+    if (box !== undefined) {
+      const program = node ? argv[start] : fs.readlinkSync(proc+'/exe').replace(/ \(deleted\)$/,'');
+      if (mountedEntry(pid,program)) return {pid,kind,roots:[rawRoot],common:rawRoot,args,box};
+      if (separate || foreign(pid,program)) return;
+    }
     // Its program and socket are the container's: it can only be named.
     if (box !== undefined && rust && !detached) return {pid,kind,roots:[rawRoot],common:rawRoot,args,box};
   }
+  if (separate) return;
   // A plugin update can remove the script while its TS writers still
   // hold the exact Squeal locks checked below.
   const opened = linux ? fs.readdirSync(proc+'/fd').flatMap(fd=>{
@@ -1642,6 +1648,44 @@ function stableTree(dir) {
   stableTrees.add(dir);
   try { stableTrees.add(fs.realpathSync(dir)); } catch {}
 }
+// 032-949: a bind mount can give the same entry a completely different
+// name. Use the installed name for the check of already native entries.
+const entries = new Map();
+function rememberEntries() {
+  if (!linux) return;
+  const add = path => {
+    const file = ourFile(path);
+    if (file) entries.set(file.dev+':'+file.ino,path);
+  };
+  add(launcher);
+  add(exe);
+  for (const tree of stableTrees) {
+    for (const name of ['bin/squeal','bin/squeal-launcher','hooks/run']) add(join(tree,name));
+    for (const dir of [join(tree,'dist'),join(tree,'dist/cli')]) {
+      if (!ourFile(dir)?.isDirectory()) continue;
+      for (const file of fs.readdirSync(dir)) if (/\.[cm]?js$/.test(file)) add(join(dir,file));
+    }
+  }
+}
+function mountedEntry(pid,program) {
+  const proc = '/proc/'+pid;
+  const path = isAbsolute(program) ? proc+'/root'+program : proc+'/cwd/'+program;
+  try {
+    const file = fileAt(path);
+    return file && entries.get(file.dev+':'+file.ino);
+  } catch (e) {
+    if (!denied(e) || !isAbsolute(program)) return;
+    // Another group hides /proc/PID/root. Match the device and path on
+    // that device, under the innermost mount on each side.
+    const onDisk = (mounts,path) => {
+      const match = mounts.filter(([,at])=>at==='/' || path===at || path.startsWith(at+'/'))
+        .sort((a,b)=>a[1].length-b[1].length).at(-1);
+      if (match) return match[0]+':'+join(match[2],path.slice(match[1].length));
+    };
+    const source = onDisk(mounted(pid),program), ours = mounted('self');
+    return source && [...entries.values()].find(entry=>onDisk(ours,entry)===source);
+  }
+}
 function loadedEntry(args) {
   let first;
   const consider = (at,path) => { if (!first || at<first.at) first = {at,path}; };
@@ -1722,19 +1766,25 @@ function loaded(census=[]) {
   }
   const found = [];
   for (const [pid,{args}] of table) {
-    if (callers.has(pid) || covered(pid) || !loadedEntry(args)) continue;
+    if (callers.has(pid) || covered(pid) || (!linux && !loadedEntry(args))) continue;
     const kind = interpreter(pid);
     if (!kind) continue;
-    const argv = kind!=='unknown' && argvOf(pid);
-    const code = argv && codeArgs(kind==='node',argv);
-    const entry = code ? code.map(a=>a && loadedEntry(a)).find(Boolean) : loadedEntry(args);
-    if (!entry || settled.has(entry)) continue;
+    const argv = argvOf(pid);
+    const code = kind!=='unknown' && argv && codeArgs(kind==='node',argv);
+    let entry = code ? code.map(a=>a && loadedEntry(a)).find(Boolean) : loadedEntry(args);
     let box;
-    // What this cannot decide counts.
+    // What this cannot decide counts for a known path. A different name
+    // requires proof by file identity, not just a matching suffix.
     try {
       box = container(pid);
-      if (box !== undefined && (held.has(box) && hosted(pid) || foreign(pid,entry))) continue;
+      if (box !== undefined) {
+        if (held.has(box) && hosted(pid)) continue;
+        const shared = (code || argv || []).map(a=>a && mountedEntry(pid,a)).find(Boolean);
+        if (shared) entry = shared;
+        else if (entry && foreign(pid,entry)) continue;
+      }
     } catch {}
+    if (!entry || settled.has(entry)) continue;
     let where = box === undefined ? '' : ' '+inContainer(box);
     if (linux && !where) try { where = ' in '+fs.readlinkSync(`/proc/${pid}/cwd`); } catch {}
     const name = entry.split('/').at(-1);
@@ -2434,6 +2484,7 @@ async function run() {
     tree(join(home,'versions',version),bundle);
     manageLauncher(launcher);
     integrations(v,bundle);
+    rememberEntries();
     saveHistory(before,version);
     const usable = changes.length;
     manage(current,symlink('versions/'+version));

@@ -4,7 +4,9 @@
 //! or, when it is another installation at work in another repository, counts
 //! for nothing. What cannot be read is an error, and that refuses. Mirrors
 //! install.sh.
+mod entries;
 use super::Result;
+pub(super) use entries::Entries;
 use std::{
     collections::BTreeSet,
     ffi::OsStr,
@@ -189,17 +191,21 @@ fn ours(path: &Path) -> io::Result<Option<File>> {
 /// Everything mounted below the root. Such a folder is not the container's own.
 fn mounts(info: &str) -> Vec<PathBuf> {
     let points = info.lines().filter_map(|l| l.split(' ').nth(4));
-    let points = points.map(|p| {
-        let escaped = [
-            ("\\040", " "),
-            ("\\011", "\t"),
-            ("\\012", "\n"),
-            ("\\134", "\\"),
-        ];
-        let plain = |p: String, (from, to): (&str, &str)| p.replace(from, to);
-        PathBuf::from(escaped.into_iter().fold(p.to_owned(), plain))
-    });
-    points.filter(|p| p != Path::new("/")).collect()
+    points
+        .map(unescape)
+        .filter(|p| p != Path::new("/"))
+        .collect()
+}
+
+fn unescape(p: &str) -> PathBuf {
+    let escaped = [
+        ("\\040", " "),
+        ("\\011", "\t"),
+        ("\\012", "\n"),
+        ("\\134", "\\"),
+    ];
+    let plain = |p: String, (from, to): (&str, &str)| p.replace(from, to);
+    PathBuf::from(escaped.into_iter().fold(p.to_owned(), plain))
 }
 
 /// The files of a process by its own paths.

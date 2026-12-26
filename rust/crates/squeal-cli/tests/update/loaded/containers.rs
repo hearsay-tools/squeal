@@ -70,6 +70,15 @@ impl Box {
         (app, mount): (&Path, Option<&Path>),
         (runs, group): (Runs, u32),
     ) -> Self {
+        Self::at(f, &f.plugin, (files, alone), (app, mount), (runs, group))
+    }
+    fn at(
+        f: &Fixture,
+        plugin: &Path,
+        (files, alone): (&Path, bool),
+        (app, mount): (&Path, Option<&Path>),
+        (runs, group): (Runs, u32),
+    ) -> Self {
         let n = BOXES.fetch_add(1, Relaxed);
         let name = format!("sq-876-{}-{n}", std::process::id());
         let marks = f.home().join("marks");
@@ -84,7 +93,7 @@ impl Box {
         ];
         args.extend([format!("--name={name}"), "--user=0".into()]);
         if !alone {
-            args.extend([volume(files, &f.plugin), volume(&marks, &marks)]);
+            args.extend([volume(files, plugin), volume(&marks, &marks)]);
         }
         args.extend(mount.map(|m| volume(m, app)));
         args.extend(["--entrypoint=sleep".into(), image().unwrap(), "600".into()]);
@@ -94,18 +103,18 @@ impl Box {
         let own = format!(
             "mkdir -p '{at}' '{0}' '{1}' && chown {user} '{at}' '{0}' && chmod a+x '{2}'",
             marks.display(),
-            f.plugin.parent().unwrap().display(),
+            plugin.parent().unwrap().display(),
             app.parent().unwrap().display(),
         );
         if mount.is_none() {
             docker(&["exec", &name, "sh", "-c", &own]).unwrap();
         }
         if alone {
-            let to = format!("{name}:{}", f.plugin.display());
+            let to = format!("{name}:{}", plugin.display());
             docker(&["cp", files.to_str().unwrap(), &to]).unwrap();
         }
         let id = squeal_store::layout::worktree_id_of_real_path(app.to_str().unwrap());
-        let entry = f.plugin.join("dist/cli/squeal.mjs");
+        let entry = plugin.join("dist/cli/squeal.mjs");
         let locks = format!("{at}/.git/squeal/locks");
         let run = format!("mkdir -p '{locks}' && exec node '{}'", entry.display());
         let run = match runs {
@@ -184,6 +193,41 @@ fn alive(f: &Fixture) -> bool {
     let app = f.home().join("app");
     let id = squeal_store::layout::worktree_id_of_real_path(app.to_str().unwrap());
     UnixStream::connect(f.home().join(format!("run/squeal-{id}.sock"))).is_ok()
+}
+
+#[test]
+fn refuses_a_remounted_plugin_in_an_independent_project() {
+    if image().is_none() {
+        return;
+    }
+    for group in [our_group(), 0] {
+        for run in [Session, Daemon] {
+            let f = Fixture::new();
+            let before = f.state();
+            let mut other = Box::at(
+                &f,
+                Path::new("/other plugin"),
+                (&f.plugin, false),
+                (Path::new("/tmp/app"), None),
+                (run, group),
+            );
+            let (refused, _) = f.update(&["--yes"]);
+            let stderr = text(&refused.stderr);
+            assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+            let id = docker(&["inspect", "-f", "{{.Id}}", &other.name]).unwrap();
+            assert!(
+                stderr.contains(&format!("in container {}", &id[..12])),
+                "{stderr}"
+            );
+            assert!(
+                stderr.contains("PID ") && stderr.contains("then retry"),
+                "{stderr}"
+            );
+            assert!(other.running());
+            assert_eq!(f.state(), before);
+            other.release();
+        }
+    }
 }
 
 #[test]

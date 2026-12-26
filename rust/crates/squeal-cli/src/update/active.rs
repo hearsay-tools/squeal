@@ -120,6 +120,7 @@ fn binary(prefix: &[String]) -> bool {
 
 pub(super) struct Host {
     pub ps: Box<dyn PsSource>,
+    pub entries: container::Entries,
     runtime: Option<PathBuf>,
     private_home: Option<PathBuf>,
 }
@@ -133,6 +134,7 @@ impl Host {
         let private_home =
             (runtime.is_some() && paths.home != Path::new(&home_dir())).then(|| paths.home.clone());
         Ok(Self {
+            entries: container::Entries::installed(paths, io)?,
             ps: squeal_ps::host_source().ok_or("process inspection unavailable")?,
             runtime,
             private_home,
@@ -255,14 +257,6 @@ impl Host {
                 Err(_) if ended() => continue,
                 known => known?,
             };
-            if container.is_some() {
-                let program = program(pid, &args, at);
-                match program.and_then(|p| container::foreign(pid, &p)) {
-                    Ok(false) => (),
-                    Err(why) if !ended() => return Err(why),
-                    _ => continue,
-                }
-            }
             let words = &args[at + 1..];
             let end = words
                 .iter()
@@ -270,10 +264,24 @@ impl Host {
                 .unwrap_or(words.len());
             let live = kind == Kind::Native && args[at] != "daemon";
             let path = PathBuf::from(words[..end].join(" "));
-            // Unproven, so it is only named: the update refuses beside it.
-            if container.is_some() && container::unseen(pid) {
+            let mut shared = false;
+            if container.is_some() {
+                let program = program(pid, &args, at);
+                shared = program
+                    .as_ref()
+                    .is_ok_and(|p| self.entries.mounted(pid, p).is_some());
+                if !shared {
+                    match program.and_then(|p| container::foreign(pid, &p)) {
+                        Ok(false) => (),
+                        Err(why) if !ended() => return Err(why),
+                        _ => continue,
+                    }
+                }
+            }
+            // Its clone need not exist here. Name it without probing a host socket.
+            if shared || container.is_some() && container::unseen(pid) {
                 let endpoint = self.endpoint(kind, &path);
-                if self.in_scope(&path, &endpoint) {
+                if shared || self.in_scope(&path, &endpoint) {
                     let item = Active::new(row, kind, path.clone(), path, endpoint);
                     list.push(Active { container, ..item });
                 }
@@ -534,6 +542,7 @@ pub(super) mod tests {
             symlink(lock, dir.join("fd/3")).unwrap();
         }
         Host {
+            entries: container::Entries::default(),
             ps: Box::new(squeal_ps::ProcSource::new(home)),
             runtime: Some(home.join("run")),
             private_home: Some(home.into()),

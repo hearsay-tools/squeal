@@ -73,6 +73,7 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
   interface Box {
     /** The folder of this machine that the container has at the plugin's path. */
     files: string;
+    plugin?: string;
     /** It has a copy of the files and no folder of this machine at all. */
     alone?: boolean | undefined;
     /** Its group, where that is not ours. */
@@ -88,11 +89,14 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
    * A stable process in a container that Squeal did not start: a command that
    * waits, or one with the arguments, HOME and open lock of a daemon.
    */
-  async function beside(f: Fixture, { files, alone, group, app, mount, daemon }: Box) {
+  async function beside(
+    f: Fixture,
+    { files, alone, group, app, mount, daemon, plugin = f.plugin }: Box,
+  ) {
     const name = `sq-876-${process.pid}-${Date.now()}`;
     const made = docker(
       ...["run", "-d", "--rm", "--pull=never", "--init", `--name=${name}`, "--user=0"],
-      ...(alone ? [] : ["-v", `${files}:${f.plugin}:ro`, "-v", `${f.marks}:${f.marks}`]),
+      ...(alone ? [] : ["-v", `${files}:${plugin}:ro`, "-v", `${f.marks}:${f.marks}`]),
       ...(mount === undefined ? [] : ["-v", `${mount}:${app}`]),
       ...["--entrypoint=sleep", NODE_IMAGE as string, "600"],
     );
@@ -100,10 +104,10 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
     onTestFinished(() => void docker("rm", "-f", name));
     const locks = join(app, ".git/squeal/locks");
     // The image's own folders above can be closed to us, on this machine too.
-    const own = `mkdir -p '${app}' '${f.marks}' '${dirname(f.plugin)}' && chown ${USER} '${app}' '${f.marks}' && chmod a+x '${dirname(app)}'`;
+    const own = `mkdir -p '${app}' '${f.marks}' '${dirname(plugin)}' && chown ${USER} '${app}' '${f.marks}' && chmod a+x '${dirname(app)}'`;
     if (mount === undefined) expect(docker("exec", name, "sh", "-c", own).status).toBe(0);
-    if (alone) expect(docker("cp", files, `${name}:${f.plugin}`).status).toBe(0);
-    const entry = join(f.plugin, "dist/cli/squeal.mjs");
+    if (alone) expect(docker("cp", files, `${name}:${plugin}`).status).toBe(0);
+    const entry = join(plugin, "dist/cli/squeal.mjs");
     const id = createHash("sha256").update(app).digest("hex").slice(0, 16);
     const copy = "cp $(which sh) /usr/local/bin/squeal && chmod 755 /usr/local/bin/squeal";
     if (daemon === "native") expect(docker("exec", name, "sh", "-c", copy).status).toBe(0);
@@ -176,6 +180,29 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
     const done = f.install();
     return { ...done, signals: readFileSync(log, "utf8").split("\n").filter(Boolean) };
   }
+
+  for (const group of new Set([GROUP, 0]))
+    for (const daemon of [false, true])
+      it(`refuses a remounted plugin running a ${daemon ? "daemon" : "command"} in group ${group}`, {
+        timeout: 60_000,
+      }, async () => {
+        const f = fixture();
+        const before = f.state();
+        const box = await beside(f, {
+          files: f.plugin,
+          plugin: "/other plugin",
+          group,
+          app: "/tmp/app",
+          daemon,
+        });
+        const refused = install(f);
+        expect(refused.status, refused.stderr).toBe(1);
+        expect(refused.stderr).toMatch(/PID \d+/);
+        expect(refused.stderr).toContain(`in container ${box.id.slice(0, 12)}`);
+        expect(refused.stderr).toContain("then retry");
+        expect([refused.signals, box.running(), f.state()]).toEqual([[], true, before]);
+        await box.release();
+      });
 
   it("leaves another installation in its own project alone", { timeout: 60_000 }, async () => {
     const f = fixture();

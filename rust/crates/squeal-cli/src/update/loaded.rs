@@ -156,7 +156,7 @@ impl Host {
                 continue;
             };
             let text = argv.join(" ");
-            if stable.entry(&text).is_none() {
+            if !cfg!(target_os = "linux") && stable.entry(&text).is_none() {
                 continue;
             }
             let Some(kind) = interpreter(pid) else {
@@ -170,18 +170,30 @@ impl Host {
             let code = exact
                 .then(|| code_args(kind == Interpreter::Node, &argv))
                 .flatten();
-            let entry = match code {
+            let id = container::of(pid).ok().flatten();
+            if id
+                .as_ref()
+                .is_some_and(|id| held.contains(id) && hosted(pid))
+            {
+                continue;
+            }
+            // A container can use our entry at a path outside every tree
+            // known to the host. Compare only code arguments, never data.
+            let mounted = id.as_ref().and_then(|_| {
+                let lookup = |arg: &str| self.entries.mounted(pid, arg.as_ref());
+                match &code {
+                    Some(args) => args.iter().find_map(|arg| lookup(arg)),
+                    None => argv.iter().find_map(|arg| lookup(arg)),
+                }
+            });
+            let entry = mounted.cloned().or_else(|| match code {
                 Some(code) => code.into_iter().find_map(|a| stable.entry(a)),
                 None => stable.entry(&text),
-            };
+            });
             let Some(entry) = entry.filter(|e| !stable.settled.contains(e)) else {
                 continue;
             };
-            // What this cannot decide counts.
-            let id = container::of(pid).ok().flatten();
-            if let Some(id) = &id
-                && (held.contains(id) && hosted(pid)
-                    || container::foreign(pid, &entry).unwrap_or(false))
+            if id.is_some() && mounted.is_none() && container::foreign(pid, &entry).unwrap_or(false)
             {
                 continue;
             }
