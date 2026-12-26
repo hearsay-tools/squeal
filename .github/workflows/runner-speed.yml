@@ -1,0 +1,157 @@
+name: Runner speed (branch only)
+
+# Rows 032-981 and 032-982: bench/runners on GitHub's machines, the refs of speed.json beside stable.
+on:
+  push:
+    branches: ["cez/60735288-speed-bench"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  TARGET: x86_64-unknown-linux-musl
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      refs: ${{ steps.read.outputs.refs }}
+      labels: ${{ steps.read.outputs.labels }}
+      limit: ${{ steps.read.outputs.limit }}
+      edits: ${{ steps.read.outputs.edits }}
+      rounds: ${{ steps.read.outputs.rounds }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        run: |
+          f=bench/runners/speed.json
+          {
+            echo "refs=$(jq -c '.refs | to_entries | map({label: .key, ref: .value})' $f)"
+            echo "labels=$(jq -r '.refs | keys_unsorted | join(" ")' $f)"
+            echo "limit=$(jq -c .limit $f)"
+            echo "edits=$(jq -c .edits $f)"
+            echo "rounds=$(jq .rounds $f)"
+          } >> "$GITHUB_OUTPUT"
+  build:
+    needs: plan
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        side: ${{ fromJSON(needs.plan.outputs.refs) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.side.ref }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - working-directory: rust
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+          sudo apt-get update -qq && sudo apt-get install -yqq musl-tools
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: runner-speed-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-${{ matrix.side.ref }}
+          restore-keys: |
+            runner-speed-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-
+      - name: Build and package as rust-release.yml does
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: |
+          (cd rust && cargo build --locked --release --target "$TARGET" -p squeal-cli)
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" \
+            --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$(git --no-replace-objects rev-parse HEAD)"
+          mv bundles/squeal-linux-x64.tar.gz "${{ matrix.side.label }}.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.side.label }}
+          path: ${{ matrix.side.label }}.tar.gz
+          if-no-files-found: error
+  limit:
+    name: D17 ${{ matrix.legs }}
+    needs: [plan, build]
+    if: needs.plan.outputs.limit != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        legs: ${{ fromJSON(needs.plan.outputs.limit) }}
+    steps:
+      - &checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - &bundles
+        uses: actions/download-artifact@v4
+        with:
+          path: bundles
+          merge-multiple: true
+      - &inputs
+        name: The files that run.sh pushes
+        run: |
+          sudo mkdir -p /home/user && sudo chown "$USER" /home/user && mkdir -p /home/user/in
+          cp bench/runners/*.mjs bench/runners/*.sh /home/user/in/
+          git archive --format=tar.gz squeal--v0.1.812 plugins/claude-code > /home/user/in/stable.tgz
+          cp bundles/beta.tar.gz /home/user/in/beta.tar.gz
+          echo "slug=$(echo '${{ matrix.legs }}' | tr ' ' '-')" >> "$GITHUB_ENV"
+      - run: HOME=/home/user MEASURE=${{ needs.plan.outputs.rounds }} bash /home/user/in/sandbox.sh 100 ${{ matrix.legs }}
+      - if: always()
+        run: |
+          cat /home/user/results/machine.txt
+          node bench/runners/measure-report.mjs /home/user/results ${{ needs.plan.outputs.rounds }} ${{ matrix.legs }} | tee /home/user/results/report.md >> "$GITHUB_STEP_SUMMARY" || true
+          cat /home/user/results/report.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: limit-${{ env.slug }}
+          path: /home/user/results
+  edits:
+    name: Edits ${{ matrix.leg }}
+    needs: [plan, build]
+    if: needs.plan.outputs.edits != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: ${{ fromJSON(needs.plan.outputs.edits) }}
+    steps:
+      - *checkout
+      - *bundles
+      - *inputs
+      - name: Set the machine up, without a leg
+        run: |
+          export HOME=/home/user
+          MEASURE=0 bash /home/user/in/sandbox.sh 100 ${{ matrix.leg }}
+          cd /home/user
+          for l in ${{ needs.plan.outputs.labels }}; do
+            [ "$l" = beta ] || { mkdir -p "$l"; tar xzf "$GITHUB_WORKSPACE/bundles/$l.tar.gz" -C "$l"; }
+          done
+          lscpu | grep -E '^(Model name|CPU\(s\)):'
+      - run: HOME=/home/user bash /home/user/in/edits.sh ${{ matrix.leg }} ${{ needs.plan.outputs.rounds }} stable ${{ needs.plan.outputs.labels }} | tee /home/user/results/edits.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edits-${{ matrix.leg }}
+          path: /home/user/results

@@ -1,0 +1,6 @@
+{
+  "refs": { "beta": "f1b21c147917049bc05b886d8de40f6e40411c0d" },
+  "limit": ["vitest mixed", "jest", "node-test", "pytest", "docker-jest", "docker-node-test", "docker-pytest"],
+  "edits": ["vitest", "jest", "node-test", "pytest", "docker-jest", "docker-node-test", "docker-pytest"],
+  "rounds": 3
+}
