@@ -172,3 +172,35 @@ fn a_named_folder_that_is_a_link_leaves_no_result() {
     assert!(status.contains("cannot be listed"), "{status}");
     r.cli(&["status", "--wait", "5000", "b.test.mjs"], 0);
 }
+
+/// Nothing tells of an edit there, so the test keeps no result. A link that no
+/// glob goes through is no matter, nor is one that stays in the project.
+#[test]
+fn a_link_that_leads_outside_leaves_no_result() {
+    let r = repo(false, r#"{"a.test.mjs":["local/**/*.txt"]}"#);
+    let out = r.root.with_file_name("out");
+    fs::create_dir(&out).unwrap();
+    fs::write(out.join("c.txt"), "good").unwrap();
+    symlink("../../out", r.root.join("local/deep")).unwrap();
+    all(&r, 3);
+    let status = r.cli(&["status", "--wait", "5000", "a.test.mjs"], 3);
+    assert!(status.contains("local/deep leads outside"), "{status}");
+    r.cli(&["status", "--wait", "5000", "b.test.mjs"], 0);
+    fs::write(out.join("c.txt"), "bad").unwrap();
+    assert!(all(&r, 1).contains("ouch"));
+    r.stop();
+    fs::write(out.join("c.txt"), "good").unwrap();
+    all(&r, 3);
+
+    fs::remove_file(r.root.join("local/deep")).unwrap();
+    for (link, to, code) in [
+        ("b.txt", "../../out/c.txt", 3),
+        ("b.log", "../../out/c.txt", 0),
+        ("deep", ".", 0),
+    ] {
+        let link = r.root.join("local").join(link);
+        symlink(to, &link).unwrap();
+        all(&r, code);
+        fs::remove_file(link).unwrap();
+    }
+}
