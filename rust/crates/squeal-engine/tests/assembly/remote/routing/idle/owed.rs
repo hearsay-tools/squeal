@@ -267,17 +267,12 @@ fn third(when: When) {
     if when == When::After {
         request(&mut o);
     }
-    if when == When::Never {
-        o.clock.fetch_add(30 * MINUTE, SeqCst);
-        o.asleep_for_a_while();
-        assert_eq!(o.woken(), 3);
-    } else {
-        // The machine's own limit for early tries.
-        o.clock.fetch_add(5_000, SeqCst);
-        o.now += 60_000;
-        ran_once(&mut o.e, o.now);
-        assert!(operations(&o.t).ends_with("sleep\nwake\nwake\n"));
-    }
+    // The machine's own limit for early tries, or the pause after three.
+    let pause = if when == When::Never { 2 * MINUTE } else { 5_000 };
+    o.clock.fetch_add(pause, SeqCst);
+    o.now += 60_000;
+    ran_once(&mut o.e, o.now);
+    assert!(operations(&o.t).ends_with("sleep\nwake\nwake\n"));
     o.ends();
 }
 
@@ -290,7 +285,7 @@ fn a_request_when_the_third_wake_fails_wakes_again() {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
-fn a_third_wake_that_fails_is_the_last_one() {
+fn a_hook_that_fails_does_not_use_up_the_third_wake() {
     third(When::Never);
 }
 
@@ -368,11 +363,10 @@ fn a_missing_part_wakes_three_times_beside_its_sibling() {
     o.ends();
 }
 
-#[test]
-#[ignore = "requires SQUEAL_NODE"]
-fn two_runners_share_the_three_wakes() {
+/// Asleep, and the wake hook fails for one edit.
+fn hook_fails(runners: &str) -> Owed {
     let t = Scratch::new("owed-hook");
-    configured(&t, "both");
+    configured(&t, runners);
     let mut o = Owed::start(t);
     until(|| {
         assert!(pump(&mut o.e, 0).is_none());
@@ -380,16 +374,68 @@ fn two_runners_share_the_three_wakes() {
     });
     o.sleeps(MINUTE);
     o.gate("fail-wake", true);
-    edit(&o.t, "node", 2);
+    edit(&o.t, runners, 2);
     o.e.reconcile();
-    for _ in 0..2 {
-        o.failed_again();
-        o.clock.fetch_add(10 * MINUTE, SeqCst);
+    o.failed_again();
+    o
+}
+
+/// The hook works again after this many tries. Each runner calls it once a try.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_runs_however_often_the_hook_failed() {
+    let pauses = [30_000, 60_000, 120_000, 300_000, 600_000, 600_000];
+    for (runners, calls) in [("node", 1), ("pytest", 1), ("both", 2)] {
+        for tries in [3, 6] {
+            let mut o = hook_fails(runners);
+            for (i, pause) in pauses[..tries].iter().enumerate() {
+                let hooks = "wake\n".repeat((i + 1) * calls);
+                assert_eq!(operations(&o.t), format!("acquire\nsleep\n{hooks}"));
+                o.clock.fetch_add(pause - 1, SeqCst);
+                o.asleep_for_a_while();
+                if i + 1 == tries {
+                    o.gate("fail-wake", false);
+                }
+                o.clock.fetch_add(1, SeqCst);
+                if i + 1 < tries {
+                    o.failed_again();
+                }
+            }
+            o.now += 60_000;
+            ran_once(&mut o.e, o.now);
+            assert_eq!(o.woken(), 1);
+            o.ends();
+        }
     }
-    o.asleep_for_a_while();
-    // No sleep between them: the hook failed.
-    assert_eq!(operations(&o.t), "acquire\nsleep\nwake\nwake\nwake\n");
-    o.ends();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_hook_that_failed_leaves_all_three_wakes() {
+    for runners in ["node", "both"] {
+        let mut o = hook_fails(runners);
+        o.clock.fetch_add(MINUTE / 2, SeqCst);
+        o.failed_again();
+        o.gate("fail-wake", false);
+        o.gate("no-ssh", true);
+        o.clock.fetch_add(MINUTE, SeqCst);
+        let tries = o.tries();
+        o.drive(|o| o.tries() > tries);
+        o.settled();
+        o.sleeps(MINUTE);
+        // The pauses go on where the failed hooks left them.
+        for pause in [2 * MINUTE, 5 * MINUTE] {
+            o.clock.fetch_add(pause - 1, SeqCst);
+            o.asleep_for_a_while();
+            o.clock.fetch_add(1, SeqCst);
+            o.wakes();
+            o.sleeps(MINUTE);
+        }
+        o.clock.fetch_add(30 * MINUTE, SeqCst);
+        o.asleep_for_a_while();
+        assert_eq!(o.slept(), 4, "{runners}");
+        o.ends();
+    }
 }
 
 #[test]
