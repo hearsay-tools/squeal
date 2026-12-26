@@ -333,6 +333,24 @@ impl<E, P> Authority<E, P> {
         })
     }
 
+    /// A record of the consumer that no turn owns: calls of one agent that run
+    /// at once all store theirs, whichever of them takes up the turn (032-900).
+    /// `apply` checks the generation. A drain waits for it as for the others.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn beside<T: Send + 'static>(
+        &self,
+        by: Instant,
+        apply: impl Fn(&Transaction<'_>) -> rusqlite::Result<T> + Send + 'static,
+    ) -> Result<T, Error> {
+        timely(by)?;
+        let job = Job::new(self.worktree.clone(), Priority::Edit, apply);
+        match self.enqueue(StoreKind::Main, job)?.settle(by) {
+            Some(crate::writer::Completion::Committed(value)) => Ok(value),
+            None => Err(Error::Busy),
+            Some(_) => Err(Error::Stale),
+        }
+    }
+
     /// Ends a silent hook whose write changes nothing that a later call reads or
     /// compares, so nobody waits for it and the slot stays free. The store can
     /// be held for longer than the time between two hooks: one such write is

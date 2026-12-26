@@ -10,8 +10,13 @@
 //! and `SEEN_MS` after its end. Who made the change is not known: beside another
 //! agent's edit a reader can hear more than it should, never less.
 use super::*;
-use crate::{consumers::Slot, context, service::unavailable, writer};
-use rusqlite::OptionalExtension;
+use crate::{
+    consumers::{self, Change, Slot},
+    context,
+    service::unavailable,
+    writer,
+};
+use rusqlite::Transaction;
 use squeal_json::{Value, object};
 use squeal_store::StoreKind;
 
@@ -26,6 +31,9 @@ const ENDS: Duration = Duration::from_millis(1000);
 struct Calls {
     /// The revision before them. None: there are none.
     from: Option<i64>,
+    /// The revision before the last calls of any kind. Of hooks that start at
+    /// once some are refused, after the one that got through has stored this.
+    seen: Option<i64>,
     open: i64,
     /// When the last one ended.
     ended: Option<i64>,
@@ -35,137 +43,185 @@ impl Calls {
     fn decode(v: &Value) -> Self {
         Self {
             from: v["from"].as_i64(),
+            seen: v["seen"].as_i64(),
             open: v["open"].as_i64().unwrap_or(0),
             ended: v["ended"].as_i64(),
         }
     }
     fn encode(self) -> Value {
-        match self.from {
-            None => squeal_json::Object::new().into(),
-            Some(from) => object! {"from"=>from,"open"=>self.open,"ended"=>self.ended},
-        }
+        object! {"from"=>self.from,"seen"=>self.seen,"open"=>self.open,"ended"=>self.ended}
     }
 }
 
 struct Reader {
     calls: Calls,
     changed: bool,
-    revision: i64,
+    latest: i64,
 }
 
-/// None: this agent hears everything.
-fn load(ctx: &Live<'_>) -> Result<Option<Reader>> {
-    let Some((c, _)) = &ctx.pins else {
-        return Ok(None);
-    };
-    if c.key().identity().agent_id == "main" {
-        return Ok(None);
-    }
-    writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
-        let Some(calls) = c.read(tx, Slot::Reader)?.stored().map(Calls::decode) else {
+impl Reader {
+    /// None: this agent hears everything. `acted`: a call ends now that may
+    /// have changed something.
+    fn read(
+        tx: &Transaction<'_>,
+        c: &consumers::Pin,
+        acted: bool,
+    ) -> rusqlite::Result<Option<Self>> {
+        let Some(mut calls) = c.read(tx, Slot::Reader)?.stored().map(Calls::decode) else {
             return Ok(None);
         };
+        if acted {
+            calls.from = calls.from.or(calls.seen);
+            calls.ended = None;
+        }
         let until = calls.ended.map_or(i64::MAX, |at| at + SEEN_MS);
         let changed = match calls.from {
             Some(from) => context::changed(tx, c, from, until)?,
             None => false,
         };
-        let revision = tx
-            .query_row(
-                "SELECT max(number) FROM revisions WHERE worktree_id=?",
-                [&c.key().identity().worktree_id],
-                |r| r.get::<_, Option<i64>>(0),
-            )
-            .optional()?;
-        Ok(Some(Reader {
+        let latest: Option<i64> = tx.query_row(
+            "SELECT max(number) FROM revisions WHERE worktree_id=?",
+            [&c.key().identity().worktree_id],
+            |r| r.get(0),
+        )?;
+        Ok(Some(Self {
             calls,
             changed,
-            revision: revision.flatten().unwrap_or(0),
+            latest: latest.unwrap_or(0),
         }))
+    }
+}
+
+fn subagent<'a>(ctx: &'a Live<'_>) -> Option<&'a consumers::Pin> {
+    let (c, _) = ctx.pins.as_ref()?;
+    (c.key().identity().agent_id != "main").then_some(c)
+}
+
+fn load(ctx: &Live<'_>, acted: bool) -> Result<Option<Reader>> {
+    let Some(c) = subagent(ctx) else {
+        return Ok(None);
+    };
+    writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
+        Reader::read(tx, c, acted)
     })
     .map_err(unavailable)
 }
 
-fn store(ctx: &mut Live<'_>, calls: Option<Calls>) -> Result<()> {
-    let action = settlement::Action::Reader {
-        at: now()?,
-        next: calls.map(Calls::encode),
+/// Reads and stores in one step: Claude Code starts the hooks of several calls
+/// at once, and none may undo what another one stored. `next` gives the calls
+/// from here on, or None for an agent that hears everything. The answer: is it
+/// still one that hears nothing?
+fn step(
+    ctx: &Live<'_>,
+    acted: bool,
+    next: impl Fn(Reader) -> Option<Calls> + Send + 'static,
+) -> Result<bool> {
+    let Some(c) = subagent(ctx).cloned() else {
+        return Ok(false);
     };
-    match reserve(ctx)?.immediate(ctx, action, |_| Ok(true))? {
-        Applied::Done => Ok(()),
-        Applied::Moved => Err(Refusal::Conflict),
-    }
+    ctx.fence.check(ctx.deadline)?;
+    let guard = ctx
+        .history
+        .is_some()
+        .then(|| ctx.main_guard())
+        .transpose()?;
+    let at = now()?;
+    let kept = ctx.book.beside(ctx.deadline, move |tx| {
+        let old = match &guard {
+            Some(g) => !g.revalidate(tx)?,
+            None => false,
+        };
+        if old || !c.current(tx)? {
+            return Ok(None);
+        }
+        let Some(reader) = Reader::read(tx, &c, acted)? else {
+            return Ok(Some(false));
+        };
+        let next = next(reader);
+        let patch = match next {
+            Some(calls) => c.patch(tx, Change::Reader(calls.encode()))?,
+            None => c.read(tx, Slot::Reader)?.clear(),
+        };
+        c.touch(tx, at, false)?;
+        Ok(consumers::apply(tx, &[patch])?.then_some(next.is_some()))
+    });
+    kept.map_err(refusal)?.ok_or(Refusal::Conflict)
 }
 
-/// Before a call. `edits`: the tool does nothing else.
-pub(super) fn before(ctx: &mut Live<'_>, tool: &squeal_json::JsString, h: Harness) -> Result<()> {
-    let Some(Reader {
-        mut calls,
-        changed,
-        revision,
-    }) = load(ctx)?
-    else {
+/// Before a call. A tool that edits does nothing else.
+pub(super) fn before(ctx: &Live<'_>, tool: &squeal_json::JsString, h: Harness) -> Result<()> {
+    let Some(reader) = load(ctx, false)? else {
         return Ok(());
     };
     let traits = h.traits();
-    if changed || traits.edit_tools.iter().any(|name| tool == *name) {
-        return store(ctx, None);
-    }
-    if traits.read_only_tools.iter().any(|name| tool == *name) {
+    let edits = traits.edit_tools.iter().any(|name| tool == *name);
+    let reads = traits.read_only_tools.iter().any(|name| tool == *name);
+    let known = reader.calls.open > 0 || reader.calls.seen == Some(reader.latest);
+    if reads && known && !reader.changed {
         return Ok(());
     }
-    if calls.open == 0 {
-        calls = Calls {
-            from: Some(revision),
-            ..Calls::default()
-        };
-    }
-    calls.open += 1;
-    store(ctx, Some(calls))
+    step(ctx, false, move |r| {
+        let mut calls = r.calls;
+        if edits || r.changed {
+            return None;
+        }
+        if calls.open == 0 {
+            calls.seen = Some(r.latest);
+        }
+        if !reads {
+            if calls.open == 0 {
+                (calls.from, calls.ended) = (calls.seen, None);
+            }
+            calls.open += 1;
+        }
+        Some(calls)
+    })?;
+    Ok(())
 }
 
 /// After a call or a batch of them, and at a prompt. `acted`: some call was not
 /// one that only reads. False: say nothing, all of it stays to be told.
-pub(super) fn hears(ctx: &mut Live<'_>, h: Harness, acted: bool) -> Result<bool> {
-    let Some(mut reader) = load(ctx)? else {
+pub(super) fn hears(ctx: &Live<'_>, h: Harness, acted: bool) -> Result<bool> {
+    let Some(reader) = load(ctx, acted)? else {
         return Ok(true);
     };
     if acted && !reader.changed {
-        settle(ctx, SETTLES);
-        reader = load(ctx)?.ok_or(Refusal::Conflict)?;
+        settle(ctx, SETTLES, true);
     }
-    let mut calls = reader.calls;
-    // Without a daemon nobody sees a change, and without the hook before the
-    // call nobody knows what was there.
-    if reader.changed || acted && (ctx.history.is_some() || calls.from.is_none()) {
-        store(ctx, None)?;
-        return Ok(true);
-    }
+    let blind = ctx.history.is_some();
     let at = now()?;
-    if acted {
-        // Claude Code has one hook for a batch, the others one for each call.
-        calls.open = match h {
-            Harness::ClaudeCode => 0,
-            _ => (calls.open - 1).max(0),
-        };
-        calls.ended = (calls.open == 0).then_some(at);
-    } else if calls.ended.is_some_and(|ended| ended + SEEN_MS < at) {
-        calls = Calls::default();
-    }
-    store(ctx, Some(calls))?;
-    Ok(false)
+    let kept = step(ctx, acted, move |r| {
+        let mut calls = r.calls;
+        // Without a daemon nobody sees a change, and without any hook before
+        // the call nobody knows what was there.
+        if r.changed || acted && (blind || calls.from.is_none()) {
+            return None;
+        }
+        if acted {
+            // Claude Code has one hook for a batch, the others one for each call.
+            calls.open = match h {
+                Harness::ClaudeCode => 0,
+                _ => (calls.open - 1).max(0),
+            };
+            calls.ended = (calls.open == 0).then_some(at);
+        } else if calls.ended.is_some_and(|ended| ended + SEEN_MS < at) {
+            (calls.from, calls.ended) = (None, None);
+        }
+        Some(calls)
+    })?;
+    Ok(!kept)
 }
 
 /// At its end. After a doubt it is held as before.
 pub(super) fn ends_unheard(ctx: &Live<'_>) -> Result<bool> {
-    let Some(reader) = load(ctx)? else {
+    let Some(reader) = load(ctx, false)? else {
         return Ok(false);
     };
     let recent = |ended: i64| now().is_ok_and(|at| ended + SEEN_MS >= at);
     if reader.changed || reader.calls.from.is_none() || !reader.calls.ended.is_none_or(recent) {
         return Ok(!reader.changed);
     }
-    Ok(settle(ctx, ENDS) && load(ctx)?.is_some_and(|r| !r.changed))
+    Ok(settle(ctx, ENDS, false) && load(ctx, false)?.is_some_and(|r| !r.changed))
 }
 
 /// `leave`: a subagent that came back since then stays.
@@ -180,7 +236,7 @@ pub(super) fn end(ctx: &mut Live<'_>, leave: crate::consumers::LeaveStamp) -> Re
 }
 
 /// Compares the published files with the disk. A difference is recorded soon.
-fn settle(ctx: &Live<'_>, time: Duration) -> bool {
+fn settle(ctx: &Live<'_>, time: Duration, acted: bool) -> bool {
     let by = ctx.deadline.min(Instant::now() + time);
     let Ok(engine) = ctx.engine() else {
         return false;
@@ -188,7 +244,7 @@ fn settle(ctx: &Live<'_>, time: Duration) -> bool {
     if engine.fresh(by).is_ok() {
         return true;
     }
-    while Instant::now() < by && load(ctx).is_ok_and(|r| r.is_some_and(|r| !r.changed)) {
+    while Instant::now() < by && load(ctx, acted).is_ok_and(|r| r.is_some_and(|r| !r.changed)) {
         std::thread::sleep(Duration::from_millis(10));
     }
     false

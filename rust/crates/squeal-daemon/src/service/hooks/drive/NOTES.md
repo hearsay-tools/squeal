@@ -87,8 +87,12 @@ including guarded Stop, Interrupt, EndTurn and Wait.
   `fast_after_leave` and in `fast/history.rs`, not in `fast::run`: a real
   SubagentStop is marked by its hook process and enters through `native.rs`.
 - A silent answer marks nothing as told, so the first edit brings all of it,
-  each item in its latest state. `Action::Reader` counts as contact and
-  resumes the turn.
+  each item in its latest state. It counts as contact.
+- Claude Code starts the PreToolUse hooks of calls that run at once together.
+  One takes up the turn and the others are refused, some before any driver
+  runs: their turn is old. So each hook stores its part before it takes up the
+  turn, in one writer job (`Authority::beside`), and the revision also for a
+  tool that only reads: the hook after the calls can rely on it.
 - "Changed something": an edit tool, at once. Any other tool that is not known
   to only read: when the worktree has a new revision made between the call's
   PreToolUse and 2 s after its end. A process that writes later is not seen
