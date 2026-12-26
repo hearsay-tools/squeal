@@ -35,12 +35,15 @@ impl Repo {
         self.store().query_row(sql, [], |r| r.get(0)).unwrap()
     }
 
-    /// The second look at a new failure (032-904) has its result. No wait
-    /// waits for it, so a count of runs has to.
+    /// The second look at a new failure (032-904) has its result, nothing else
+    /// is open, and worktrees with the same content have the same keys. No wait
+    /// waits for all that, so a count of runs has to.
     pub(super) fn looked_again(&self) {
-        let owed = "SELECT count(*) FROM meta WHERE key LIKE 'reruns:%' AND value LIKE '%\"pending\":true%'";
+        let open = "SELECT count(pending)+count(DISTINCT path||key)-count(DISTINCT path)
+            +(SELECT count(*) FROM meta WHERE key LIKE 'reruns:%' AND value LIKE '%\"pending\":true%')
+            FROM test_file_keys";
         let end = Instant::now() + Duration::from_secs(20);
-        while self.count(owed) > 0 {
+        while self.count(open) > 0 {
             assert!(Instant::now() < end, "no second look");
             std::thread::sleep(Duration::from_millis(20));
         }

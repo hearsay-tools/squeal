@@ -147,12 +147,8 @@ fn session() -> (Fixture, Scratch, Key) {
     (repo, layout, key)
 }
 
-fn edit_and_batch(repo: &Repo, key: &Key) -> (UnixStream, String) {
-    let (_, release, running) = gated(repo, key);
-    (release, running)
-}
-
-/// Also the listener, for a second run of the same file after a restart.
+/// Also the listener, for a second run of the same file after a restart. While
+/// it lives, the second look at the new failure (032-904) waits at this gate.
 fn gated(repo: &Repo, key: &Key) -> (UnixListener, UnixStream, String) {
     let initial = turn(repo, key).0;
     let path = repo.runtime.join("gate");
@@ -257,7 +253,7 @@ fn stop_overtakes_the_session_start_waiter_once() {
 #[test]
 fn rejected_stderr_never_rearms_a_same_turn_loser() {
     let (repo, layout, key) = session();
-    let (gate, running) = edit_and_batch(&repo, &key);
+    let (_second, gate, running) = gated(&repo, &key);
     save(&repo, &key, running);
     let before = turn(&repo, &key);
     let mut a = Waiter::parked(&repo, "Stop");
@@ -277,7 +273,7 @@ fn rejected_stderr_never_rearms_a_same_turn_loser() {
 #[test]
 fn death_before_poll_and_cancel_does_not_authorize_a_contender() {
     let (repo, layout, key) = session();
-    let (gate, running) = edit_and_batch(&repo, &key);
+    let (_second, gate, running) = gated(&repo, &key);
     save(&repo, &key, running);
     let a = Waiter::parked(&repo, "Stop");
     a.pause(&repo);
