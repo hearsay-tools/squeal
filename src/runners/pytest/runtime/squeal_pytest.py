@@ -357,6 +357,7 @@ def pytest_runtest_logreport(report):
     _write(
         {
             "type": "phase",
+            "pid": os.getpid(),
             "nodeid": report.nodeid,
             "when": report.when,
             "outcome": report.outcome,
@@ -383,7 +384,7 @@ def pytest_warning_recorded(warning_message, when, nodeid, location):
 
 @pytest.hookimpl(trylast=True)
 def pytest_sessionfinish(session, exitstatus):
-    _write({"type": "session", "exitstatus": int(exitstatus)})
+    _write({"type": "session", "pid": os.getpid(), "exitstatus": int(exitstatus)})
 
 
 @pytest.hookimpl(trylast=True)
