@@ -1,6 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, posix, resolve } from "node:path";
+import type { DevEnvironment } from "vite";
 import type { TestProject } from "vitest/node";
 import { compare } from "../../core/fs/compare.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
@@ -141,9 +142,10 @@ async function importTargets(project: TestProject, file: AbsolutePath): Promise<
   }
   let transformed: Awaited<ReturnType<typeof environment.transformRequest>>;
   try {
+    const known = environment.moduleGraph.getModuleById(file);
     transformed =
-      environment.moduleGraph.getModuleById(file)?.transformResult ??
-      (await environment.transformRequest(file));
+      known?.transformResult ??
+      (await environment.transformRequest(known?.url ?? (await urlOf(environment, file))));
   } catch {
     // A syntax error: the file stays in the closure and its run reports
     // the error as a file-level error. Its imports are unknown until fixed.
@@ -194,6 +196,22 @@ async function importTargets(project: TestProject, file: AbsolutePath): Promise<
   edges.static.push(...targets.slice(fromDeps));
   const named = loads.environment === null ? null : environmentPackage(loads.environment);
   return { targets, bare, builtins, environment: named, edges };
+}
+
+/**
+ * Row 032-788: the URL that a Vitest worker asks for a file by, as Vitest makes
+ * it (`normalizeResolvedIdToUrl`, a copy of Vite's). A module keeps the URL of
+ * its first request. Asked for by its path before the run, a setup file had
+ * another one than the worker looks for: with `isolate: false` it was then not
+ * evaluated again for the next test file, whose hooks were missing.
+ */
+async function urlOf(environment: DevEnvironment, file: AbsolutePath): Promise<string> {
+  const resolved = await environment.pluginContainer.resolveId(file);
+  if (!resolved || resolved.external) return file;
+  const { id } = resolved;
+  const root = environment.config.root.replace(/\/?$/, "/");
+  if (id.startsWith(root)) return id.slice(root.length - 1);
+  return isAbsolute(id) && existsSync(id.replace(/[?#].*$/, "")) ? posix.join("/@fs/", id) : file;
 }
 
 const NO_TARGETS: ImportTargets = {

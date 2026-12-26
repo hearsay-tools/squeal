@@ -28,6 +28,7 @@ import { VITEST_LINKED_MODULES } from "./adapter/vitest-linked-modules.js";
 import { VITEST_RECLOSURE } from "./adapter/vitest-reclosure.js";
 import { VITEST_RELATED } from "./adapter/vitest-related.js";
 import { VITEST_RESOLUTION } from "./adapter/vitest-resolution.js";
+import { VITEST_SETUP } from "./adapter/vitest-setup.js";
 import { CHECK_GROUPS } from "./assemble/check-groups.js";
 import { DECLARED } from "./assemble/declared.js";
 import { DEFERRED_IMPORT } from "./assemble/deferred-import.js";
@@ -157,4 +158,5 @@ export const CASES: readonly Case[] = [
   ...VITEST_LINKED_MODULES,
   ...VITEST_EXTENSIONS,
   ...VITEST_LEADS,
+  ...VITEST_SETUP,
 ];

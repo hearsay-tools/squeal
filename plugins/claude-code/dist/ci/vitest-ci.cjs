@@ -150,6 +150,7 @@ function projectOf(project) {
     globalSetup: typeof globalSetup === "string" ? [globalSetup] : [...(globalSetup ?? [])],
     longerExtensions: longerExtensions(project),
     leadsImports: leadsImports(project),
+    repeatsSetup: repeatsSetup(project),
     patterns: patternsOf(project.config),
   };
 }
@@ -178,6 +179,23 @@ function leadsImports(project) {
         resolve.tsconfigPaths === true ||
         plugins.some((p) => p.resolveId !== undefined && !BUNDLED_PLUGIN.test(p.name)) ||
         resolve.alias.some(namesOneFile),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Row 032-788: as `repeatsSetup` of `project.ts`, alike. */
+function repeatsSetup(project) {
+  try {
+    const { isolate, pool, browser, setupFiles } = project.config;
+    return (
+      Number.parseInt(project.vitest.version, 10) >= 5 &&
+      isolate === false &&
+      pool !== "vmThreads" &&
+      pool !== "vmForks" &&
+      browser?.enabled !== true &&
+      setupFiles.some((file) => !file.includes("node_modules"))
     );
   } catch {
     return false;

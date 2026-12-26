@@ -49,6 +49,16 @@ export default { resolve: { extensions: [".web.ts", ".ts"] }, test: { include, s
       files: { "vitest.config.ts": mapped },
       marks: ["leadsImports"],
     },
+    // Row 032-788: alike.
+    {
+      project: "one that evaluates its setup file again",
+      files: {
+        "vitest.config.ts": web
+          .replace('".web.ts", ', "")
+          .replace("test: {", "test: { isolate: false,"),
+      },
+      marks: ["repeatsSetup"],
+    },
   ])(
     "differs in config only where Squeal's instance sets its own options: $project",
     SLOW,
@@ -91,7 +101,9 @@ export default { resolve: { extensions: [".web.ts", ".ts"] }, test: { include, s
       const differing = [...fields].filter((field) => daemon.config[field] !== run?.config[field]);
       expect(differing.filter((field) => !SQUEAL_OPTIONS.includes(field))).toEqual([]);
       expect(differing).not.toContain("includeTaskLocation");
-      const marked = ["longerExtensions", "leadsImports"].filter((m) => m in daemon.config);
+      const marked = ["longerExtensions", "leadsImports", "repeatsSetup"].filter(
+        (m) => m in daemon.config,
+      );
       expect(marked).toEqual(marks);
     },
   );

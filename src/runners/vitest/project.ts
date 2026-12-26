@@ -139,6 +139,25 @@ export function leadsImports(project: TestProject): boolean {
   );
 }
 
+/**
+ * Row 032-788: whether a worker evaluates a setup file of the project again
+ * for its next test file, finding it by its URL: from Vitest 5 on, without
+ * isolation, outside a vm pool and a browser. Until that row a walk could give
+ * the file another URL, and the next tests ran without its hooks. A file under
+ * `node_modules` is never walked. As `longerExtensions`, it marks the environment.
+ */
+export function repeatsSetup(project: TestProject): boolean {
+  const { isolate, pool, browser, setupFiles } = project.config;
+  return (
+    Number.parseInt(project.vitest.version, 10) >= 5 &&
+    isolate === false &&
+    pool !== "vmThreads" &&
+    pool !== "vmForks" &&
+    browser?.enabled !== true &&
+    setupFiles.some((file) => !file.includes("node_modules"))
+  );
+}
+
 /** The plugins that Vite, Vitest and Squeal add themselves. */
 const BUNDLED_PLUGIN = /^(?:alias|vitest|(?:vite|vitest|builtin|squeal):.*)$/;
 

@@ -85,3 +85,35 @@ fn leads_imports() {
         assert_eq!(!rs.is_null(), mark, "{settings}");
     }
 }
+
+/// Row 032-788: a setup file that a worker evaluates again, marked as well.
+#[test]
+fn repeats_setup() {
+    if !repo().join("node_modules/vitest").exists() || !isolated("project::repeats_setup") {
+        return;
+    }
+    let setup = "setupFiles:['./setup.mjs']";
+    for (options, mark) in [
+        (format!("isolate:false,{setup}"), true),
+        (setup.to_owned(), false),
+        (format!("isolate:false,pool:'vmThreads',{setup}"), false),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let (root, cmd) = checkout(tmp.path(), true);
+        fs::write(
+            root.join("vitest.config.mjs"),
+            format!("export default {{test:{{{options}}}}}"),
+        )
+        .unwrap();
+        fs::write(root.join("setup.mjs"), "").unwrap();
+        fs::write(
+            root.join("a.test.mjs"),
+            "import {test} from 'vitest'; test('passes',()=>{});",
+        )
+        .unwrap();
+        let [ts, rs] = record(&root, &cmd)
+            .map(|p| p["projects"][0]["descriptor"]["config"]["repeatsSetup"].clone());
+        assert_eq!(ts, rs);
+        assert_eq!(!rs.is_null(), mark, "{options}");
+    }
+}

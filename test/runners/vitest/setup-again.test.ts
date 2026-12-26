@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { createVitestAdapter } from "../../../src/runners/vitest/index.js";
 import { openFixture, outcomes, ref, SLOW } from "./helpers.js";
 
 /*
@@ -100,5 +101,48 @@ describe("vitest adapter: setup files without isolation (032-788)", SLOW, () => 
     ["in vmForks", { path: "pkg/setup.ts", more: 'pool: "vmForks"' }],
   ])("evaluates one %s as often as Vitest", async (_, shape) => {
     expect(await evaluated(shape)).toEqual([3, 3, ["pass", "pass", "pass"]]);
+  });
+
+  // Vitest 4 finds the evaluated file by its path, so no walk ever hid it.
+  it("needs no mark on Vitest 4.1", async () => {
+    const install = join(import.meta.dirname, "../../../node_modules/vitest-4.1");
+    const options = `include: ["test/*.test.ts"], isolate: false, maxWorkers: 1, setupFiles: ["./setup.ts"]`;
+    const fx = await openFixture(
+      "vitest-4.1",
+      {
+        "package.json": '{ "name": "x", "private": true, "type": "module" }\n',
+        "vitest.config.ts": `export default { test: { ${options} } };\n`,
+        "setup.ts": setup("/dev/null"),
+        ...Object.fromEntries(FILES.map((f) => [f, TEST])),
+      },
+      (root) => {
+        mkdirSync(join(root, "node_modules"), { recursive: true });
+        symlinkSync(install, join(root, "node_modules/vitest"));
+        return createVitestAdapter({ root });
+      },
+    );
+    const [environment] = await fx.adapter.environment();
+    expect(environment?.runnerVersion).toMatch(/^4\.1\./);
+    expect(environment?.resolvedConfig).not.toContain("repeatsSetup");
+    const report = await fx.adapter.run(
+      FILES.map((f) => ref(f)),
+      fx.runOptions(),
+    );
+    expect(outcomes(report)).toEqual(["pass", "pass", "pass"]);
+  });
+
+  it("leaves a global setup file at once for each Vitest", async () => {
+    const fx = await openFixture("basic", {
+      "vitest.config.ts":
+        'export default { test: { include: ["test/math.test.ts"], isolate: false, globalSetup: ["./global.ts"] } };\n',
+      "global.ts":
+        'import { appendFileSync } from "node:fs";\nappendFileSync(new URL("./log.txt", import.meta.url), "x");\nexport default () => {};\n',
+    });
+    await fx.adapter.environment();
+    for (const _ of [1, 2]) {
+      const report = await fx.adapter.run([ref("test/math.test.ts")], fx.runOptions());
+      expect(report.failure).toBeNull();
+      expect(fx.read("log.txt")).toBe("x");
+    }
   });
 });

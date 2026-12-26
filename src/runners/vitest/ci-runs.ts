@@ -76,6 +76,8 @@ interface RawProject {
   readonly longerExtensions?: boolean;
   /** Row 032-718: `leadsImports` of `project.ts`; absent likewise. */
   readonly leadsImports?: boolean;
+  /** Row 032-788: `repeatsSetup` of `project.ts`; absent likewise. */
+  readonly repeatsSetup?: boolean;
   /** Spec 018 D36: absent from a hook of an older release; `null` when they did not read. */
   readonly patterns?: RawPatterns | null;
 }
@@ -269,6 +271,7 @@ function partProject(project: RawProject, run: RawRun, context: RunContext): Par
     config: { globalSetup: [...project.globalSetup] },
     longerExtensions: project.longerExtensions === true,
     leadsImports: project.leadsImports === true,
+    repeatsSetup: project.repeatsSetup === true,
   };
   const core = {
     ...coreEnvironmentInputs({

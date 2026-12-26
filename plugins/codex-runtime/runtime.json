@@ -100,7 +100,7 @@
       "mode": 420
     },
     "dist/ci/vitest-ci.cjs": {
-      "sha256": "f35003a569f66e5cc547124a1b5d63e18e57d27f34c580d7ec423ce0553fa063",
+      "sha256": "c71fee6c19a14fe26ff100cebf613af07cd2010d724516ff781ef2802b508680",
       "mode": 420
     },
     "dist/cli/coverage-map.mjs": {
@@ -120,7 +120,7 @@
       "mode": 493
     },
     "dist/cli/squeal.mjs": {
-      "sha256": "d147b265840e0928a5647cb6029502d93a10293ab3cdeaea68a10c631bea4491",
+      "sha256": "22c5d34253722fe162e1843c68010368302b7c5ad458fa2f5b2ddd32338471ea",
       "mode": 493
     },
     "dist/cli/store-relay.mjs": {
