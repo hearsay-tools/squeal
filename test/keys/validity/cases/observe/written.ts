@@ -92,4 +92,28 @@ export const OBSERVED_WRITTEN: readonly Case[] = [
       temporary: true,
     },
   },
+  {
+    kind: "observe",
+    name: "a directory and a file with a name from crypto.randomUUID",
+    why: "032-784: the recorder also tells which paths hold a value that this process got from randomUUID; the paths, listings and directories written are kept as before, also of a name that only looks random",
+    input: {
+      files: {
+        "scratch/0123456789ab/value.txt": "3\n",
+        "test/written.test.js": "// the test file the script works for\n",
+      },
+      testFile: "test/written.test.js",
+      script: [
+        'const fs = require("node:fs");',
+        'const crypto = require("node:crypto");',
+        'const temp = "scratch/t-" + crypto.randomUUID();',
+        'fs.readFileSync("scratch/0123456789ab/value.txt");',
+        "fs.mkdirSync(temp);",
+        'fs.writeFileSync(temp + "/value.txt", "3");',
+        'fs.readFileSync(temp + "/value.txt");',
+        "fs.readdirSync(temp);",
+        'process.stdout.write(temp + "\\n");',
+      ].join("\n"),
+      temporary: true,
+    },
+  },
 ];
