@@ -1,6 +1,7 @@
 //! Settings that do not load stop every test, so a session hears of them once (032-908). The engine
 //! ends on them soon after, and the hooks of a worktree without an engine stay silent.
 use super::*;
+use squeal_store::failed_runners::{FailedRunner, FailedRunners, key};
 
 const BAD: &str = r#"{"runner":"nodeTest","jest":3}"#;
 const WHY: &str = r#"squeal.config.json does not load: "runner" must be an object, got "nodeTest" (and 1 more problem)"#;
@@ -98,5 +99,38 @@ fn a_start_with_settings_that_do_not_load_names_the_reason_once() {
     assert_eq!(text.matches(WHY).count(), 1, "{text}");
     assert!(!text.contains("still starting"), "{text}");
     assert!(!told(&s, &e, &pin, 3, Event::Tool).speaks);
+    w.close().unwrap();
+}
+
+/// An engine that ends for such settings says so in the store, where the next engine replaces it.
+/// The hook of the repair comes before that, and must not tell the old reason beside "loads".
+#[test]
+fn the_reason_that_an_ended_engine_left_is_none_when_the_settings_load() {
+    let (tmp, s, _guard) = fixture();
+    let e = env(tmp.path());
+    let w = Writers::open(&s).unwrap();
+    let pin = startup(&s, &w, &e);
+    let failed = |reason: &str| {
+        let row = FailedRunners {
+            runners: vec![FailedRunner::every(reason.into())],
+            ..FailedRunners::default()
+        };
+        let key = key(&pin.key().identity().worktree_id.to_string());
+        let sql = "INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)";
+        let put = move |tx: &Transaction<'_>| tx.execute(sql, [&key, &row.encode()]).map(drop);
+        write(&w, put);
+        let ext = live(&s, &e, 3);
+        let status = snapshot(&s, StoreKind::Main, |tx| ext.status(tx, &pin, None));
+        let raw = status.unwrap().raw;
+        assert_eq!(raw["fullSuite"]["atCurrentRevision"], Value::Bool(false));
+        raw.get("failedRunners").is_some()
+    };
+    let old = r#"squeal.config.json: "runner" must be an object, got "nodeTest""#;
+    put_settings(&e, BAD);
+    assert!(failed(old));
+    put_settings(&e, "{}");
+    assert!(!failed(old));
+    // What is wrong beside the settings is still told.
+    assert!(failed("unavailable or duplicate project j"));
     w.close().unwrap();
 }
