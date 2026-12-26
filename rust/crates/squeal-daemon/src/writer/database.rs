@@ -322,6 +322,31 @@ pub fn snapshot_until<T>(
     })
 }
 
+/// What SQLite does for the snapshots of one thread, in hundreds of its steps.
+#[cfg(test)]
+pub(crate) mod steps {
+    use std::cell::Cell;
+    thread_local!(static STEPS: Cell<u64> = const { Cell::new(0) });
+
+    pub fn count(db: &mut rusqlite::Connection) {
+        let step = || {
+            STEPS.set(STEPS.get() + 1);
+            false
+        };
+        db.progress_handler(100, Some(step)).unwrap();
+    }
+    pub fn take() -> u64 {
+        STEPS.take()
+    }
+    /// A check of the test build is no work of the daemon.
+    pub fn without<T>(check: impl FnOnce() -> T) -> T {
+        let before = STEPS.get();
+        let value = check();
+        STEPS.set(before);
+        value
+    }
+}
+
 const RECOVERY_CAP: Duration = Duration::from_millis(50);
 
 fn snapshot_with<T>(
@@ -352,7 +377,11 @@ fn snapshot_with<T>(
         // the callback or COMMIT cannot get back into the retry path.
         let (stage, error) = match store.connect(OpenFlags::SQLITE_OPEN_READ_ONLY) {
             Err(error) => ("connect", error),
-            Ok(mut db) => match halting(&mut db, halt.take()).and_then(|()| store.pin(&mut db)) {
+            Ok(mut db) => match {
+                #[cfg(test)]
+                steps::count(&mut db);
+                halting(&mut db, halt.take()).and_then(|()| store.pin(&mut db))
+            } {
                 Err(failure) => failure,
                 Ok(tx) => {
                     if let Some(end) = deadline

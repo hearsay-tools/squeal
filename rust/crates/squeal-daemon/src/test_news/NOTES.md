@@ -193,6 +193,11 @@ worktree that edits each 0.7 s, 47,000 checks:
   the files that this publication moved (032-584).
 - A hook with news reads the files of `concerned.rs` alone (032-577). The status
   that goes with the news counts every check once, then see "Kept counts".
+- The reads for a message do not grow with the worktree: `parity/scale.rs` counts
+  the steps of SQLite (032-871). The view of the agent answers for the checks of
+  the read files alone (`Pin::view_of`), so the limit of 262,144 births is one of
+  a whole read. A statement over failures names `known_states_non_pass` and
+  `outcome!='pass'`: with `outcome='fail'` alone SQLite reads all states.
 - A commit that checks a whole inventory ends the image of its own worktree.
   The next whole read is cold, 0.8 s. No tool hook does it: `decode_beside` does,
   for the Stop (`hook_read/NOTES.md`, 032-577).

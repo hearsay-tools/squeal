@@ -25,6 +25,8 @@ pub use leaving::LeaveStamp;
 pub use lifecycle::{Facts, Opened, ProcessId, has_store, open, open_at_stop};
 pub use slots::{Change, Patch, Prior, Slot, apply};
 pub use turn::{Idle, Turn};
+#[cfg(test)]
+pub(crate) use view::BIRTHS;
 pub use view::{Entry, View};
 
 use rusqlite::{Error, OptionalExtension, Result, Transaction, params};

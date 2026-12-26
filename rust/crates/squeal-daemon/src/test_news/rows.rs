@@ -9,14 +9,16 @@ use squeal_json::JsString;
 use squeal_states::model;
 use std::borrow::Cow;
 
+/// `of`: the checks of a read of some files. The view then answers for those.
 pub(super) fn prior(
     tx: &Transaction<'_>,
     pin: &Pin,
+    of: Option<&records::Records>,
     b: &mut Budget,
 ) -> Result<(View, Option<Mark>, i64)> {
     let c = pin.key().identity();
     let w = &c.worktree_id;
-    // Pin::view also reads implied membership. Refuse oversize inputs before
+    // A whole view also reads implied membership. Refuse oversize inputs before
     // that full read, including the shared slot objects it has to decode.
     let mut q = tx.prepare(
         "SELECT key,value FROM meta WHERE key IN
@@ -40,16 +42,16 @@ pub(super) fn prior(
         }
         b.row(row)?;
     }
-    tx.query_row(
-        "SELECT count(*) FROM (SELECT 1 FROM state_born WHERE worktree_id=? LIMIT ?)",
-        params![w, CHECKS as i64 + 1],
-        |r| {
-            if r.get::<_, i64>(0)? > CHECKS as i64 {
-                return Err(Error::InvalidQuery);
-            }
-            Ok(())
-        },
-    )?;
+    if of.is_none() {
+        let born: i64 = tx.query_row(
+            "SELECT count(*) FROM (SELECT 1 FROM state_born WHERE worktree_id=? LIMIT ?)",
+            params![w, CHECKS as i64 + 1],
+            |r| r.get(0),
+        )?;
+        if born > CHECKS as i64 {
+            return Err(Error::InvalidQuery);
+        }
+    }
     let revision = tx.query_row(
         "SELECT coalesce(max(number),0) FROM revisions WHERE worktree_id=?",
         [w],
@@ -58,7 +60,8 @@ pub(super) fn prior(
             r.get(0)
         },
     )?;
-    let prior = pin.view(tx)?;
+    let of = of.map(|records| records.iter().map(|saved| saved.1.id).collect());
+    let prior = pin.view_of(tx, of)?;
     let mark = prior
         .mark()
         .map(|m| -> Result<_> {

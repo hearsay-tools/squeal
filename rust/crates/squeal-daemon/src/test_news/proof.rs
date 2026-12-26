@@ -277,7 +277,7 @@ pub(super) fn digest(
     use super::rows;
     let mut b = Budget::default();
     b.marked = marked;
-    let (prior, _, _) = rows::prior(tx, pin, &mut b)?;
+    let (prior, _, _) = rows::prior(tx, pin, base.and_then(super::cache::Base::part), &mut b)?;
     let mut checks = vec![];
     rows::collect(
         tx,

@@ -1,6 +1,8 @@
 //! One bounded, successful news projection per Main epoch. Never cache an
 //! effect, the observation time, consumer authority or any external probes.
 use super::{images::Images, *};
+#[cfg(test)]
+use crate::writer::steps;
 use squeal_states::counted::Counts;
 use std::{sync::OnceLock, time::Instant};
 
@@ -116,7 +118,8 @@ pub(crate) fn told(
         return project(tx, pin, at, proof, evidence, marked);
     };
     let known = || {
-        let sql = "SELECT count(*) FROM known_states WHERE worktree_id=? AND outcome='fail'";
+        let sql = "SELECT count(*) FROM known_states INDEXED BY known_states_non_pass
+            WHERE worktree_id=? AND outcome!='pass' AND outcome='fail'";
         let count = tx.query_row(sql, [&pin.key().identity().worktree_id], |r| r.get(0));
         count.map(|n: i64| n as usize)
     };
@@ -144,7 +147,7 @@ pub(crate) fn told(
     read.rest = rest;
     #[cfg(test)]
     {
-        read.guard.others = Some(others(tx, pin)?);
+        read.guard.others = Some(steps::without(|| others(tx, pin))?);
     }
     if let Some(epoch) = crate::writer::epoch(tx)
         && let Some(evidence) = evidence
@@ -269,7 +272,11 @@ pub(super) fn digest(tx: &Transaction<'_>, guard: &Guard) -> Result<[u8; 32]> {
         if read == guard.digest
             && let Some(before) = guard.others
         {
-            assert_eq!(others(tx, pin)?, before, "changed under one mark");
+            assert_eq!(
+                steps::without(|| others(tx, pin))?,
+                before,
+                "changed under one mark"
+            );
         }
         return Ok(read);
     }
@@ -300,7 +307,7 @@ fn project_rows(
     let mut budget = Budget::default();
     budget.marked = marked;
     let wt = &pin.key().identity().worktree_id;
-    let (prior, mark, revision) = rows::prior(tx, pin, &mut budget)?;
+    let (prior, mark, revision) = rows::prior(tx, pin, base.and_then(Base::part), &mut budget)?;
     let mut read = Collected {
         told: budget.so_far(),
         mark,
@@ -399,7 +406,7 @@ impl Epoch {
             return Ok(None);
         };
         let mut told = Budget::default();
-        let (prior, ..) = rows::prior(tx, pin, &mut told)?;
+        let (prior, ..) = rows::prior(tx, pin, None, &mut told)?;
         if told.finish() != old.rows.told {
             return Ok(None);
         }
@@ -549,6 +556,11 @@ pub(super) struct Seed {
     pub revision: Option<i64>,
 }
 impl Base {
+    /// Its checks, where it is not the whole worktree.
+    pub fn part(&self) -> Option<&records::Records> {
+        (!self.whole).then_some(&self.records)
+    }
+
     /// Only these files, and the checks that are gone.
     fn of(tx: &Transaction<'_>, pin: &Pin, files: &HashSet<TestFileRef>) -> Result<Self> {
         let nothing = Self {

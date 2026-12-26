@@ -2,6 +2,7 @@
 mod guarded;
 mod known;
 mod mark;
+mod scale;
 mod settlement;
 use super::*;
 use crate::{

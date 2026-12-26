@@ -104,7 +104,8 @@ pub(super) fn part(
 /// The known failures of the files that `read` leaves out.
 pub(super) fn unread(tx: &Transaction<'_>, pin: &Pin, read: &Read) -> Result<news::Unread> {
     let sql = "SELECT count(*),count(DISTINCT c.project||char(0)||c.test_path) FROM known_states s
-        JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=? AND s.outcome='fail'";
+        INDEXED BY known_states_non_pass JOIN checks c ON c.id=s.check_id
+        WHERE s.worktree_id=? AND s.outcome!='pass' AND s.outcome='fail'";
     let wt = &pin.key().identity().worktree_id;
     let count = |r: &rusqlite::Row<'_>| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?));
     let (checks, files) = tx.query_row(sql, [wt], count)?;
@@ -217,7 +218,8 @@ pub(crate) fn owed(
         return Ok(Owed::Other("a session without a mark"));
     };
     if files.is_empty() {
-        return passes(tx, pin.view(tx)?, at);
+        // Its marks speak of no check by name.
+        return passes(tx, pin.view_of(tx, Some(HashSet::new()))?, at);
     }
     if part(tx, pin, at, true)?.is_some() {
         return Ok(Owed::Other("more news of tests than one hook reads"));

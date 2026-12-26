@@ -89,7 +89,14 @@ pub struct View {
     mark: Option<Value>,
     entries: BTreeMap<i64, Entry>,
     implied: HashSet<i64>,
+    /// The checks that `implied` speaks of. None: all.
+    of: Option<HashSet<i64>>,
     high: Option<i64>,
+}
+#[cfg(test)]
+thread_local! {
+    /// Births read on this thread.
+    pub(crate) static BIRTHS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 impl Pin {
     /// Up to which birth this consumer was told of every pass. None in a store
@@ -107,6 +114,13 @@ impl Pin {
     }
 
     pub fn view(&self, tx: &Transaction<'_>) -> Result<View> {
+        self.view_of(tx, None)
+    }
+
+    /// `told` answers for the checks in `of` only. A hook after a tool speaks
+    /// of a few files, and the births of all checks are read in their order
+    /// (032-871).
+    pub(crate) fn view_of(&self, tx: &Transaction<'_>, of: Option<HashSet<i64>>) -> Result<View> {
         if !self.current(tx)? {
             return Err(Error::QueryReturnedNoRows);
         }
@@ -117,17 +131,31 @@ impl Pin {
         if high.is_some()
             && let Some(n) = mark.as_ref().and_then(|m| m["mark"].as_i64())
         {
-            let mut q =
-                tx.prepare("SELECT check_id FROM state_born WHERE worktree_id=? AND id<=?")?;
-            implied = q
-                .query_map(params![key.root(), n], |r| r.get(0))?
-                .collect::<Result<_>>()?;
+            if let Some(of) = &of {
+                let mut q = tx.prepare(
+                    "SELECT 1 FROM state_born WHERE worktree_id=? AND check_id=? AND id<=?",
+                )?;
+                for id in of {
+                    if q.exists(params![key.root(), id, n])? {
+                        implied.insert(*id);
+                    }
+                }
+            } else {
+                let mut q =
+                    tx.prepare("SELECT check_id FROM state_born WHERE worktree_id=? AND id<=?")?;
+                implied = q
+                    .query_map(params![key.root(), n], |r| r.get(0))?
+                    .collect::<Result<_>>()?;
+            }
+            #[cfg(test)]
+            BIRTHS.set(BIRTHS.get() + of.as_ref().map_or(implied.len(), HashSet::len));
         }
         Ok(View {
             pin: self.clone(),
             mark,
             entries: stored(tx, key)?,
             implied,
+            of,
             high,
         })
     }
@@ -145,6 +173,7 @@ impl View {
         if let Some(entry) = self.entries.get(&check_id) {
             return Some(entry.clone());
         }
+        debug_assert!(self.of.as_ref().is_none_or(|of| of.contains(&check_id)));
         if !self.implied.contains(&check_id) {
             return None;
         }
