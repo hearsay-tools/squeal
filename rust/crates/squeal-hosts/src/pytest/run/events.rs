@@ -14,50 +14,14 @@ pub fn parse_events(text: &str) -> impl Iterator<Item = Value> + '_ {
 
 /// pytest-rerunfailures may finish logging the discarded attempt after
 /// `rerun`. Never borrow its teardown to complete the next attempt.
-pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<&'a [&'a Value]> {
-    let mut attempt = match phases.iter().rposition(|p| p["outcome"] == "rerun") {
-        None => phases,
-        // A raw failure in a discarded attempt is not a failure of the
-        // final attempt, nor can we certify a pass over it.
-        Some(last) if phases[..last].iter().any(|p| p["outcome"] == "failed") => return None,
-        Some(last) => match &phases[last + 1..] {
-            [p, rest @ ..] if p["when"] == "teardown" => {
-                (p["outcome"] != "failed").then_some(rest)?
-            }
-            rest => rest,
-        },
-    };
-    if !phases.iter().all(|p| match p["outcome"].as_str() {
-        Some("passed" | "skipped" | "failed" | "rerun") => true,
-        Some("retried") => p["when"] == "call",
-        _ => false,
-    }) {
-        return None;
-    }
-    // flaky suppresses the failed call, or both setup and call until
-    // min_passes. Only a passed teardown ends such a hidden attempt.
-    while let Some(end) = attempt.iter().position(|p| p["when"] == "teardown") {
-        if end + 1 == attempt.len() {
-            break;
-        }
-        let (previous, rest) = attempt.split_at(end + 1);
-        if previous.iter().any(|p| p["outcome"] != "passed")
-            || previous[..end]
-                .iter()
-                .enumerate()
-                .any(|(i, p)| p["when"] != if i == 0 { "setup" } else { "call" })
-        {
-            return None;
-        }
-        attempt = rest;
-    }
+fn complete_attempt<'a>(attempt: &'a [&'a Value], mirrored: bool) -> Option<&'a [&'a Value]> {
     let (teardown, body) = attempt.split_last()?;
     if teardown["when"] != "teardown" {
         return None;
     }
     // Older single-reporter streams can omit setup, never the call.
     if !mirrored
-        && let [call, _] = phases
+        && let [call, _] = attempt
         && call["when"] == "call"
     {
         return (call["outcome"] != "retried").then_some(attempt);
@@ -72,10 +36,49 @@ pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<
     }
     // pytest-retry shares setup and teardown. A retried call is not a verdict.
     let last = after.last()?;
-    (last["outcome"] != "retried"
+    let body_call = after
+        .iter()
+        .any(|p| p["when"] == "call" && p["subtest"].as_bool() != Some(true));
+    (body_call
+        && last["outcome"] != "retried"
         && before.iter().all(|p| p["outcome"] != "retried")
-        && before.iter().chain(after).all(|p| p["when"] == "call"))
-    .then_some(attempt)
+        && before.iter().chain(after).all(|p| p["when"] == "call")).then_some(attempt)
+}
+
+pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<&'a [&'a Value]> {
+    if !phases.iter().all(|p| match p["outcome"].as_str() {
+        Some("passed" | "skipped" | "failed" | "rerun") => true,
+        Some("retried") => p["when"] == "call",
+        _ => false,
+    }) {
+        return None;
+    }
+    let start = if let Some(last) = phases.iter().rposition(|p| p["outcome"] == "rerun") {
+        let mut start = last + 1;
+        // pytest-rerunfailures logs the discarded teardown after rerun.
+        if phases.get(start).is_some_and(|p| p["when"] == "teardown") {
+            start += 1;
+        }
+        start
+    } else {
+        // flaky suppresses discarded calls but still closes each attempt with
+        // teardown. Select the suffix after the previous completed attempt.
+        let last = phases.iter().rposition(|p| p["when"] == "teardown")?;
+        phases[..last]
+            .iter()
+            .rposition(|p| p["when"] == "teardown")
+            .map_or(0, |previous| previous + 1)
+    };
+    let attempt = phases.get(start..)?;
+    let attempt = complete_attempt(attempt, mirrored)?;
+    // An earlier failure cannot be hidden by a later passing attempt. A final
+    // failure remains the test's result and carries only its final-attempt data.
+    if attempt.iter().all(|p| p["outcome"] != "failed")
+        && phases[..start].iter().any(|p| p["outcome"] == "failed")
+    {
+        return None;
+    }
+    Some(attempt)
 }
 
 /// Both sides of the join are pinned before pytest starts. Resolve logical

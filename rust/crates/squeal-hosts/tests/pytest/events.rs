@@ -231,6 +231,24 @@ fn rerun_joins_only_the_final_attempt_but_keeps_all_inputs_and_time() {
 }
 
 #[test]
+fn rerun_exhaustion_keeps_a_failure_in_every_attempt() {
+    for sequence in [
+        "setup:passed call:failed teardown:passed setup:passed call:rerun teardown:passed setup:passed call:failed teardown:passed",
+        "call:failed setup:passed call:rerun teardown:passed setup:passed call:failed teardown:passed",
+    ] {
+        let report = retried(sequence);
+        assert!(!report.unmatched_failure, "{sequence}");
+        assert_eq!(report.completed.len(), 2, "{sequence}");
+        assert_eq!(report.completed[1].results[0].outcome, Outcome::Fail);
+        assert_eq!(report.completed[1].results[0].errors.len(), 1);
+    }
+    let report = retried(
+        "setup:passed call:failed teardown:passed setup:passed call:rerun teardown:passed setup:passed call:passed teardown:passed",
+    );
+    assert_eq!(report.completed.len(), 1);
+}
+
+#[test]
 fn rerun_exhaustion_reports_the_last_failure_or_skip() {
     let retry = "setup:passed call:rerun teardown:passed";
     for (last, message) in [
