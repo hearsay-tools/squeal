@@ -183,7 +183,7 @@ fn takes_stored_results() {
         for imports in [true, false] {
             let bars = |kind| runner(kind).missing_imports_block_reuse;
             let barred = !imports && at.runner.is_some_and(bars);
-            let expected = at.takes_stored_results() && !barred;
+            let expected = at.place.facts().takes_stored_results && !barred;
             assert_eq!(takes(at, imports, None), expected, "{at:?}, {imports}");
         }
         // The branch asks only the form of the host. So Jest, which takes one
@@ -202,7 +202,7 @@ fn takes_stored_results() {
             at.place,
             Place::JsHere | Place::PytestHere | Place::Container
         );
-        assert_eq!(at.takes_stored_results(), here, "{at:?}");
+        assert_eq!(expected, here, "{at:?}");
     });
 }
 fn stored((file, key): &(TestFileRef, String)) -> (TestFileRef, Known) {

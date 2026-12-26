@@ -67,13 +67,9 @@ pub(in crate::assembly) struct RunnerFacts {
     /// A complete walk of a file says what each module imports. Only then can
     /// a run be compared with the walk, and need no new listing (032-602).
     pub closure_names_imports: bool,
-    /// A file can start with a stored result: another worktree's, or its own of
-    /// an earlier state. Yes for all four since pytest's key names the install
-    /// that its listing read (032-736), so the place alone decides today.
-    pub takes_stored_results: bool,
-    /// But not if its walk names no imports: the walk is incomplete then, and
-    /// the loads can differ at the same key. Never for pytest and Jest, whose
-    /// walks name none.
+    /// A file does not start with a stored result if its walk names no imports:
+    /// the walk is incomplete then, and the loads can differ at the same key.
+    /// Never for pytest and Jest, whose walks name none. Else the place decides.
     pub missing_imports_block_reuse: bool,
 }
 
@@ -88,7 +84,6 @@ pub(in crate::assembly) fn runner(kind: Kind) -> RunnerFacts {
             wake_globs: false,
             dormant_listing: true,
             closure_names_imports: true,
-            takes_stored_results: true,
             missing_imports_block_reuse: false,
         },
         Kind::NodeTest => RunnerFacts {
@@ -100,7 +95,6 @@ pub(in crate::assembly) fn runner(kind: Kind) -> RunnerFacts {
             wake_globs: true,
             dormant_listing: true,
             closure_names_imports: true,
-            takes_stored_results: true,
             missing_imports_block_reuse: true,
         },
         Kind::Pytest => RunnerFacts {
@@ -112,7 +106,6 @@ pub(in crate::assembly) fn runner(kind: Kind) -> RunnerFacts {
             wake_globs: true,
             dormant_listing: false,
             closure_names_imports: false,
-            takes_stored_results: true,
             missing_imports_block_reuse: false,
         },
         Kind::Jest => RunnerFacts {
@@ -124,7 +117,6 @@ pub(in crate::assembly) fn runner(kind: Kind) -> RunnerFacts {
             wake_globs: false,
             dormant_listing: false,
             closure_names_imports: false,
-            takes_stored_results: true,
             missing_imports_block_reuse: false,
         },
     }
@@ -137,7 +129,6 @@ pub(in crate::assembly) struct At {
     pub runner: Option<Kind>,
     pub place: Place,
 }
-#[cfg_attr(not(test), expect(dead_code))]
 impl At {
     fn asks(self, fact: impl Fn(&RunnerFacts) -> bool) -> bool {
         self.runner.is_some_and(|kind| fact(&runner(kind)))
@@ -157,9 +148,6 @@ impl At {
     /// Only for what a machine would run once it is awake.
     pub fn dormant_listing(self) -> bool {
         self.place.facts().routable != Routable::No && self.asks(|r| r.dormant_listing)
-    }
-    pub fn takes_stored_results(self) -> bool {
-        self.place.facts().takes_stored_results && self.asks(|r| r.takes_stored_results)
     }
 }
 

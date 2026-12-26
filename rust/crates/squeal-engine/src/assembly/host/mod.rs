@@ -211,7 +211,8 @@ impl Host {
     /// Whether a stored result at one of its keys may stand for a run on it. Not
     /// for another machine that has not shown its install yet, for its Python,
     /// or for a command (032-663). The key of pytest and of a container names
-    /// the install that the listing read (032-736).
+    /// the install that the listing read (032-736). The place's fact of this name
+    /// says no for JS on a machine, whatever its lane has shown: do not swap them.
     pub fn takes_stored_results(&self) -> bool {
         match self {
             Self::Js(_) | Self::Pytest(_) | Self::Container(_) => true,
