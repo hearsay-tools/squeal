@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 # Runs the check of a fresh clone on a boat.dev sandbox of its own: `check.py run --local`. See README.md.
 #
-# Usage: bench/beta-check/boat-run.sh <package dir> <commit> <sha256 of the archive> <new out dir> [stable version]
+# Usage: bench/beta-check/boat-run.sh [--snapshot <name>] <package dir> <commit> <sha256 of the archive> <new out dir> [stable version]
 #
 # The sandbox gets the Linux x64 package, the scripts of this folder and nothing else. It is deleted at the end,
 # also after a failure or a signal. Several of these commands can run side by side.
+# --snapshot: start from the private snapshot that boat-store.sh made, and check with its used store (`--store`).
 # Exit: the check's code; 2 also when the sandbox was lost, 3 when the check did not start, 4 when the sandbox may be left.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
+FROM=()
+if [ "${1:-}" = --snapshot ]; then
+  [[ ${2:-} =~ ^[a-zA-Z0-9-]+$ ]] || exit 3
+  FROM=(--from "$2")
+  shift 2
+fi
 if (($# < 4 || $# > 5)); then
   sed -n '4p' "$0" >&2
   exit 3
@@ -59,7 +66,7 @@ tar cf "$STAGE/bc.tar" -C "$STAGE" --owner=0 --group=0 bc
 SENT=$(sha256sum <"$STAGE/bc.tar" | cut -d' ' -f1)
 
 CREATED=1
-ID=$(timeout 300 boat new --type large --no-env --ttl 3600 --name "$NAME" --label "run=$NAME" --json | tail -n 1 |
+ID=$(timeout 300 boat new "${FROM[@]}" --type large --no-env --no-snapshots --no-monitoring --ttl 3600 --name "$NAME" --label "run=$NAME" --json | tail -n 1 |
   python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])') || exit 3
 echo "$NAME started"
 arrived() { boat ssh "$ID" -- 'sha256sum <bc.tar' 2>/dev/null | grep -q "$SENT"; }
@@ -70,7 +77,7 @@ for _ in 1 2 3 4 5; do
 done
 arrived || { echo "the upload did not arrive" >&2; exit 3; }
 # The folder guards a repeated start whose first answer was lost.
-START="tar xf bc.tar && mkdir started && (setsid bash bc/harness/boat-sandbox.sh $COMMIT $DIGEST $STABLE >bc/run.log 2>&1 </dev/null &)"
+START="tar xf bc.tar && mkdir started && (setsid bash bc/harness/boat-sandbox.sh $COMMIT $DIGEST $STABLE ${FROM:+store} >bc/run.log 2>&1 </dev/null &)"
 for _ in 1 2 3 4 5; do
   boat ssh "$ID" -- "[ -e started ] || { $START; }" >/dev/null 2>&1 && break
   sleep 5

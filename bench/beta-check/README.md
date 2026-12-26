@@ -67,10 +67,23 @@ It uploads the Linux x64 package and the scripts of this folder, nothing else. T
 
 Many of these commands can run at the same time, also beside a check on this host. boat.dev allows 12 starts a minute, 60 an hour and 200 a day.
 
+### With a used store
+
+`boat-store.sh` uploads the offline copies once and saves them as one private snapshot. Every check with `--snapshot` then starts from it, with its own copy:
+
+```sh
+bench/beta-check/boat-store.sh <dir with the copies> <snapshot name>
+bench/beta-check/boat-run.sh --snapshot <snapshot name> <package dir> <full commit> <sha256> <new out dir>
+boat snapshot rm <snapshot name>        # when no check needs it any more
+```
+
+The copies are private: they go only into these sandboxes and that snapshot. Write the snapshot's name down, because nothing removes it by itself. Never publish the out dir of such a run. A sandbox has no copy of the real repository, so the driver does not start itself under `bwrap` there. The recorded steps `a used store` and `b used store` say how many of the store's results still fit and how many test files ran since the start.
+
+### What it leaves out
+
 What this mode does not cover:
 
 - Everything about the remote machine: starting it, connecting, its lease, that the tests really ran there, a second worktree that waits for the only guest, and that the guest is removed. A bug in Squeal's remote runner passes here.
-- A used store (`--store`). It stays on this host, because the copies are private.
 - One speed. The processor differs from sandbox to sandbox, so compare a beta's times only with the stable's times of the same run.
 
 ## Read the result
