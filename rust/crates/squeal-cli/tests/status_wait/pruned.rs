@@ -35,6 +35,17 @@ impl Repo {
         self.store().query_row(sql, [], |r| r.get(0)).unwrap()
     }
 
+    /// The second look at a new failure (032-904) has its result. No wait
+    /// waits for it, so a count of runs has to.
+    pub(super) fn looked_again(&self) {
+        let owed = "SELECT count(*) FROM meta WHERE key LIKE 'reruns:%' AND value LIKE '%\"pending\":true%'";
+        let end = Instant::now() + Duration::from_secs(20);
+        while self.count(owed) > 0 {
+            assert!(Instant::now() < end, "no second look");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// Another worktree of the clone, on the same daemon.
     fn peer(&self) -> Self {
         let root = self.home.join("peer");

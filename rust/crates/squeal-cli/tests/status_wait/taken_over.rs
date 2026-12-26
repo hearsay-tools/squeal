@@ -79,6 +79,7 @@ fn a_wait_after_an_undo_ends_with_the_own_earlier_result() {
     r.status(&["--wait", "20000", "x.test.mjs"], 0);
     fs::write(&test, fail).unwrap();
     r.status(&["--wait", "20000", "x.test.mjs"], 1);
+    r.looked_again();
     let ran = runs();
     for (text, code) in [(pass.as_str(), 0), (fail, 1), (&pass, 0)] {
         fs::write(&test, text).unwrap();

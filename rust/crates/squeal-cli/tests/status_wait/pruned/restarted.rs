@@ -23,6 +23,7 @@ fn kept((main, peer): (Repo, Repo), lib: [&str; 3], z: &str, good: &str) {
     }
     peer.begin("old");
     peer.after_tools("old");
+    main.looked_again();
     let before = [RUNS, NEWS].map(|sql| main.count(sql));
     for _ in 0..2 {
         restart(&main, &mut child, || ());
