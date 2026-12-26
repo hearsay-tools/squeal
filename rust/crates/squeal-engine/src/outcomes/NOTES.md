@@ -124,11 +124,14 @@ A run often reads files that its key did not hold, so the file has a new key
 when the run is judged. The result is stored under the **new** key, as the
 stable does, when all of this holds:
 
-- The two keys differ only in the files they name: `Selection::grown` compares
-  the environment, the dependencies, the runtime, the listings and every other
-  segment (`FileKey::loose`), and each input of the old key is one of the new.
+- The two keys differ only in the files and folders they name:
+  `Selection::grown` compares the environment, the dependencies, the runtime and
+  every other segment (`FileKey::loose`). Each input of the old key is one of
+  the new, and the new one has each listing of the old one as it was.
+- Each folder that only the new key lists had the same names from before the run
+  until now (`listing::Folders::stood`, 032-566, see the listing's notes).
 - Each file that only the new key has as absent was absent from before the run
-  until now (`listing::Folders::absent`, 032-566): the folder it is missing in vouches for
+  until now (`listing::Folders::absent`): the folder it is missing in vouches for
   it. A look before and one after the run do not see a file that was there only
   while the test read it.
 - No input of the new key moved since before the run: `moved_at` is not after
@@ -140,8 +143,10 @@ It cannot give a wrong pass. The new key claims the contents of its files, and
 all of them stood from before the run to its end. A first look at a path counts
 as a move, also when nothing is there: nobody can say what the run saw. So a
 file that no key and no listing held before the run, an ignored one for
-example, still costs a second run, and so does a new directory read. With
-anything unproven the outcome is `Stale` as before, and the file runs again.
+example, still costs a second run. So does a folder that nothing vouches for,
+and every new one that a guest or a node:test run read: nobody looked at the
+folders when it was launched. With anything unproven the outcome is `Stale` as
+before, and the file runs again.
 
 An absent file is an input, but no part of the key. A run that asked for one that
 the engine knew to be absent, because another test asked before, has the **same**

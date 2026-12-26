@@ -273,9 +273,9 @@ fn changes(first: bool) {
 }
 
 /// Two worktrees make the same edit and share what their runs have read. The
-/// read that only the other one made has not moved here, so it takes nothing.
-/// What was not looked at here before the run does: a path that is not there,
-/// and which names a folder has.
+/// read that only the other one made has not moved here, so it takes nothing,
+/// nor does a folder whose names stood since the run began (032-566). A path
+/// that nobody here had looked for before the run does.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn the_reads_of_another_worktree_take_no_first_run() {
@@ -290,7 +290,7 @@ fn the_reads_of_another_worktree_take_no_first_run() {
         ("facts.txt", 1),
         ("other.txt", 1),
         ("gone.txt", 2),
-        ("parts/", 2),
+        ("parts/", 1),
     ];
     for first in [true, false] {
         for (n, (path, runs)) in cases.into_iter().enumerate() {

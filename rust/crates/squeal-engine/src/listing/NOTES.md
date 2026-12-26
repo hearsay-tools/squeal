@@ -303,3 +303,16 @@ What the launch did not read, or what had changed just before, has no stamp and
 proves nothing: a folder of more than 4,096 entries, one in an ignored folder,
 times in whole seconds. Any other answer costs a second run, as before. If the
 watcher lost events, the engine bars the whole run before it comes to this.
+
+## The folders of a run (032-566)
+
+The first run in a new worktree lists folders that its key does not name. Its
+result is worth keeping if these had the same names all the time. The proof is
+that of a missing file, and `Folders::stood` asks for more:
+
+- The folder is there and can be read.
+- Git lists each file in it, and a file below each folder in it. So an ignored
+  entry, an empty folder and a nested repository refuse it.
+- The stamp is compared after its names are read again.
+
+A recursive read names every folder below it, each judged on its own.

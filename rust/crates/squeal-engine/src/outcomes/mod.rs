@@ -209,8 +209,8 @@ impl Outcomes {
     }
 
     /// Only after the listing proved these paths absent at launch. `finish`
-    /// looks if the run has left any of them behind, and if what it did not
-    /// find was missing since `launch`.
+    /// looks if the run has left any of them behind, and if the folders it
+    /// listed for the first time are as they were at `launch`.
     pub(crate) fn own_scratch(&mut self, seq: u64, mut scratch: Scratch, launch: Option<Launch>) {
         let flight = self.active.get_mut(&seq).unwrap();
         for selected in &mut flight.files {
@@ -308,17 +308,19 @@ impl Outcomes {
             })
         };
         let mut folders = None;
-        // Nobody looks at the disk while a run is on. Of what it did not find
-        // only the folder that lacks it can say if it was there meanwhile.
-        let mut kept = |new: &[PathId], own: &HashSet<PathId>, same_key: bool| {
+        // Nobody looks at the disk while a run is on. What it did not find, or
+        // the names in a folder, only the folders themselves can vouch for.
+        let mut kept = |new: &Grown, own: &HashSet<PathId>, same_key: bool| {
             let absent = |id: &&PathId| ledger.hash(**id) == Content::Absent && !own.contains(id);
-            let mut absent = new.iter().filter(absent).peekable();
-            if absent.peek().is_none() {
+            let mut absent = new.files.iter().filter(absent).peekable();
+            if new.folders.is_empty() && absent.peek().is_none() {
                 return true;
             }
             match folders.get_or_insert_with(|| flight.launch.as_ref()?.folders(ledger)) {
-                Some(folders) => absent.all(|id| folders.absent(*id)),
-                None => !same_key,
+                Some(f) => {
+                    new.folders.iter().all(|dir| f.stood(*dir)) && absent.all(|id| f.absent(*id))
+                }
+                None => !same_key && new.folders.is_empty(),
             }
         };
         let mut files = Vec::new();
@@ -334,7 +336,8 @@ impl Outcomes {
                     (now.key != s.key || now.inputs.len() != s.inputs.len())
                         && stood(&now.inputs, &s.absent(ledger), &own)
                         && s.grown(now).is_some_and(|new| {
-                            reply.names(&s, now, ledger, &new) && kept(&new, &own, now.key == s.key)
+                            reply.names(&s, now, ledger, &new.files)
+                                && kept(&new, &own, now.key == s.key)
                         })
                 });
                 if let Some(now) = &now
@@ -342,20 +345,20 @@ impl Outcomes {
                     && grown
                 {
                     // It read what no key held, and that has not moved either:
-                    // the run is one of the new key (032-671).
-                    let inputs = std::mem::replace(&mut s.inputs, now.inputs.clone());
+                    // the run is one of the new key (032-671, 032-566).
+                    let before = s.grow(now);
                     let decision = reply.decide(&mut out, &s, now, ledger, previous, &self.roots);
                     if decision == Decision::Accepted {
                         out.decision = decision;
                         out.key.clone_from(&now.key);
                         out.compare(previous, None, &self.roots);
                     } else {
-                        s.inputs = inputs;
+                        (s.inputs, s.listings) = before;
                         out = FileOutcome::new(&s, id.1);
                     }
                 } else if let Some(now) = now.filter(|now| now.key == s.key) {
                     if grown {
-                        s.inputs.clone_from(&now.inputs);
+                        s.grow(&now);
                     }
                     out.decision = if stood(&s.inputs, &s.absent(ledger), &own) {
                         reply.decide(&mut out, &s, &now, ledger, previous, &self.roots)
