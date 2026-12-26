@@ -254,3 +254,6 @@ fn a_pytest_edit_on_the_lane_restored_by_a_retry_counts_as_activity() {
     until_in(4, || operations(&t).contains("sleep"));
     e.shutdown().unwrap();
 }
+
+#[path = "idle/install.rs"]
+mod install;
