@@ -101,6 +101,9 @@ fn validation_env(root: &Path) -> io::Result<BTreeMap<OsString, OsString>> {
     for key in ["_", "PWD", "OLDPWD", "SHLVL", "TMPDIR", "TEMP", "TMP"] {
         vars.remove(OsStr::new(key));
     }
+    // A caller inside a test has the mark of that test's run, whose end ends
+    // every process with it. The daemon's processes outlive that run (032-990).
+    vars.remove(OsStr::new(squeal_wire::leftovers::VARIABLE));
     // Mirror src/core/env and the launcher preload. Unmarked settings are
     // the user's, including a user-supplied Node compile cache.
     for (marker, key) in [
