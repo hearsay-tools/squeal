@@ -238,6 +238,9 @@ impl Lane {
         s.was_ready = true;
         let outage = std::mem::take(&mut s.outage);
         drop(s);
+        if let Some(m) = &self.o.share {
+            m.wake_answered();
+        }
         if self.keyed() {
             (self.o.verified)(&core);
             (self.o.note)(
@@ -278,6 +281,11 @@ impl Lane {
         });
         s.report.reason = Some(e.to_string());
         s.report.next_check_at = recheck;
+        // A machine that was reached and refuses has answered. Its automatic
+        // retries must not keep it awake.
+        if refused && let Some(m) = self.o.share.as_ref().filter(|m| m.awake()) {
+            m.wake_answered();
+        }
         s.waiting_for_wake =
             recheck.is_none() && self.o.share.as_ref().is_some_and(|m| m.wake_failed());
         s.retry = recheck.unwrap_or_else(|| {

@@ -104,17 +104,17 @@ impl Owner<'_> {
         }
         Ok(claim)
     }
-    pub fn reach(&mut self, retry: bool) -> Result<Machine> {
+    pub fn reach(&mut self, retry: bool, by_lane: bool) -> Result<Machine> {
         let waking = !retry && self.shared.retries.lock().unwrap().is_none();
         if waking {
             self.shared.wake.lock().unwrap().begin();
         }
         let answer = self.try_reach(retry);
         if waking {
-            // Record the outcome here, not when discovery polls the reply:
-            // the machine can have gone back to sleep by then. A failure
-            // claiming the lease before wake also leaves the request open.
-            self.shared.wake.lock().unwrap().end(answer.is_ok());
+            // Record the end here, not when discovery polls the reply: the
+            // machine can have gone back to sleep by then. A failure claiming
+            // the lease before wake also leaves the request open.
+            self.shared.wake.lock().unwrap().end(by_lane);
         }
         answer
     }

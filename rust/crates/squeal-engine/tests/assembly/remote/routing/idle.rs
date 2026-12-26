@@ -33,6 +33,16 @@ fn with_pool(
     peer: Value,
     configure: impl FnOnce(&mut squeal_json::Object),
 ) -> WorktreeEngine {
+    pooled(t, clock, peer, t.reg(), configure)
+}
+
+fn pooled(
+    t: &Scratch,
+    clock: Arc<AtomicI64>,
+    peer: Value,
+    reg: Registration,
+    configure: impl FnOnce(&mut squeal_json::Object),
+) -> WorktreeEngine {
     let provider = t.0.join("provider");
     script(
         &provider,
@@ -63,8 +73,9 @@ if [ "$1" = acquire ]; then echo '{"v":1,"id":"one","destination":"box","sleepOn
         "pools"=>object!{"guests"=>pool}
     };
     fs::write(config.join("pools.json"), to_string(&settings)).unwrap();
-    let e = with_peer(t, peer, None, t.reg(), |o| {
+    let e = with_peer(t, peer, None, reg, |o| {
         o.now = Arc::new(move || clock.load(SeqCst));
+        o.open_exec = Arc::new(|_| Err("no tree".into()));
     });
     e.remote().unwrap().wake();
     e
@@ -286,3 +297,6 @@ mod wake;
 
 #[path = "idle/demand.rs"]
 mod demand;
+
+#[path = "idle/boot.rs"]
+mod boot;

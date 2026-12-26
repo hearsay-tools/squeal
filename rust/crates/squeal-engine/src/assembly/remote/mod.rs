@@ -347,7 +347,7 @@ impl Remote {
     ) -> Result<Option<Arc<ListingRetry>>, ()> {
         self.handle
             .as_ref()
-            .filter(|r| self.retry_discovery || timed_gap && !r.wake_failed())
+            .filter(|r| (self.retry_discovery || timed_gap) && !r.wake_failed())
             .map(|r| r.listing_retry().ok_or(()))
             .transpose()
     }

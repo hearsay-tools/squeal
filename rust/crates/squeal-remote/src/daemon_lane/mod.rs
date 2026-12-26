@@ -186,7 +186,7 @@ impl DaemonRemote {
             Self::Stack(r) => r.remote().map(|p| p.share.clone()),
         }
     }
-    /// A request tried to reach a sleeping machine and has not reached it yet.
+    /// A request woke the machine, or tried to, and no lane has connected yet.
     pub fn wake_failed(&self) -> bool {
         self.shared_machine().is_some_and(|m| m.wake_failed())
     }

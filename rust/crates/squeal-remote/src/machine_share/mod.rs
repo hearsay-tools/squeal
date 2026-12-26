@@ -210,9 +210,16 @@ impl SharedMachine {
     }
     /// Concurrent callers observe the same failed attempt too, not a series of acquires.
     pub fn reach_machine(&self) -> Result<Machine> {
-        self.connect_machine(false)
+        self.join_reach(false, false)
     }
     pub(crate) fn connect_machine(&self, retry: bool) -> Result<Machine> {
+        let result = self.join_reach(retry, true);
+        if !retry {
+            self.await_connection();
+        }
+        result
+    }
+    fn join_reach(&self, retry: bool, by_lane: bool) -> Result<Machine> {
         if self.ending() {
             return Err(ENDING.into());
         }
@@ -227,7 +234,7 @@ impl SharedMachine {
                     f
                 })
         };
-        let result = flight.get_or_init(|| self.call(move |o| o.reach(retry)));
+        let result = flight.get_or_init(|| self.call(move |o| o.reach(retry, by_lane)));
         if self.ending() {
             return Err(ENDING.into());
         }

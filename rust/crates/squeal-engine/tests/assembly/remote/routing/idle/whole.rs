@@ -1,7 +1,7 @@
 //! 032-752: no other runner can publish. The entire discovery backs off.
 use super::*;
 
-fn failed(t: &Scratch, clock: Arc<AtomicI64>, js: bool) -> WorktreeEngine {
+pub(super) fn failed(t: &Scratch, clock: Arc<AtomicI64>, js: bool) -> WorktreeEngine {
     if js {
         t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["a.test.mjs"]}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
         fs::write(t.0.join("fail-walk"), "").unwrap();
@@ -23,7 +23,7 @@ fn failed_at(e: &mut WorktreeEngine, now: u64) {
     });
 }
 
-fn recovered(e: &mut WorktreeEngine, now: u64) {
+pub(super) fn recovered(e: &mut WorktreeEngine, now: u64) {
     until(|| {
         let Some(b) = pump(e, now) else { return false };
         assert_eq!(b.files[0].remote.as_deref(), Some("cmd:one"));

@@ -107,11 +107,12 @@ exec '{}' "$@""#,
         e.remote_capacity(seat.handoff());
     }
     let fail_pass = home.join("fail-pass");
+    let refuse_pass = home.join("refuse-pass");
     e.configure_remote(|o| {
         o.log = Arc::new(|l| eprintln!("{l}"));
         o.start_host = Arc::new(move |mut opts| {
             let dest = &opts.launch.target.destination;
-            if dest == "refused" {
+            if dest == "refused" || refuse_pass.exists() {
                 return Err(squeal_remote::connect::Error::RemoteRefusal(
                     "refused".into(),
                 ));
