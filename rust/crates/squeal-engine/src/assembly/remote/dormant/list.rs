@@ -104,6 +104,7 @@ impl Job {
                             cwd: env.root().into(),
                             temp: env.temp().into(),
                             nice: self.nice,
+                            sweeps: false,
                         },
                         *kind,
                         options.clone(),

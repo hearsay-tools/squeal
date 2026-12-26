@@ -6,6 +6,7 @@ mod client;
 pub use client::{BUNDLE_VERSION, Call, Cancel, Client, ClientError, Launch};
 
 mod frame;
+pub mod leftovers;
 pub mod memory;
 mod message;
 pub mod runner;

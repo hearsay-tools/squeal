@@ -2,7 +2,18 @@
 use super::*;
 use crate::PsPlatform;
 
-/// The Rust hosts launch tests without SQUEAL_DAEMON_CHILD. Count recognized test
+/// The daemon that gave a process its mark, `native-<pid>-…` (`leftovers` in
+/// squeal-wire). None once that one is gone: then it ended nothing any more.
+pub(super) fn native_owner<'a>(
+    token: &str,
+    owners: &'a [ProcessOwner],
+) -> Option<&'a ProcessOwner> {
+    let pid = token.strip_prefix("native-")?.split('-').next()?;
+    let pid: f64 = pid.parse::<u32>().ok()?.into();
+    owners.iter().find(|o| o.native && o.pid == pid)
+}
+
+/// The tests of a daemon before 032-990 carry no SQUEAL_DAEMON_CHILD. Count recognized test
 /// commands immediately below the server or its runner host, not helpers such as git.
 pub(super) fn native_tests(
     source: &dyn PsSource,

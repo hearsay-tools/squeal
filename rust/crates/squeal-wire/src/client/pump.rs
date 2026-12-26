@@ -4,6 +4,8 @@ use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -13,6 +15,7 @@ mod deadlines;
 
 use super::{ClientError, End, Event, Message, Method, Reply, unix};
 use crate::LineReader;
+use crate::leftovers::Mark;
 
 const DRAIN: Duration = Duration::from_millis(200);
 // channel.ts keeps the last 2,000 UTF-16 units. Bound the raw bytes too,
@@ -24,6 +27,9 @@ pub(super) struct Pending {
     pub method: Method,
     pub deadline: Instant,
     pub send: Sender<Reply>,
+    pub answered: Arc<AtomicBool>,
+    /// Of a run whose leftovers are ended before its caller hears of it.
+    pub mark: Option<Mark>,
 }
 
 pub(super) type Outbound = (String, Option<Pending>);
@@ -40,6 +46,9 @@ pub(super) struct Host {
     tail: Vec<u8>,
     closing: bool,
     status: Option<ExitStatus>,
+    /// The ends of runs that have answered, and the word to be quick about it.
+    sweeps: Vec<JoinHandle<()>>,
+    hurry: Arc<AtomicBool>,
     #[cfg(test)]
     decoded_at: Option<Box<dyn Fn() -> Instant + Send>>,
 }
@@ -73,6 +82,8 @@ impl Host {
             tail: vec![],
             closing: false,
             status: None,
+            sweeps: vec![],
+            hurry: Arc::default(),
             #[cfg(test)]
             decoded_at: None,
         };
@@ -92,9 +103,15 @@ impl Host {
         // Publish the one terminal reason before dropping ANY unresolved sender,
         // including requests still in the queue racing an exit.
         let _ = end.set(reason);
-        self.pending.clear();
+        let cut: Vec<_> = self.pending.drain().filter_map(|(_, p)| p.mark).collect();
         drop(input);
-        self.finish()
+        let ended = self.finish();
+        // The owner waits for this before it starts another host, so no test
+        // of that one meets what these runs left.
+        self.hurry.store(true, Ordering::Release);
+        cut.iter().for_each(|mark| mark.end(&self.hurry));
+        self.sweeps.drain(..).for_each(|s| drop(s.join()));
+        ended
     }
 
     fn lost(&self, reason: impl Into<squeal_json::JsString>, timed_out: bool) -> ClientError {
@@ -278,12 +295,37 @@ impl Host {
                     self.closing = true;
                     self.stdin.take();
                 }
-                let _ = p.send.send(result.map_err(ClientError::Rejected));
-                self.pending.remove(&id);
+                let p = self.pending.remove(&id).unwrap();
+                self.settle(p, result.map_err(ClientError::Rejected));
             }
             _ => return Err(self.lost("unexpected daemon frame", false)),
         }
         Ok(())
+    }
+
+    /// A look at every process takes a few milliseconds, and a process that
+    /// does not mind TERM a second. Neither may hold up the other calls.
+    fn settle(&mut self, call: Pending, reply: Reply) {
+        call.answered.store(true, Ordering::Release);
+        // Another run of a host with one mark for all of them still needs it.
+        let alone = |mark: &Mark| !self.pending.values().any(|p| p.mark.as_ref() == Some(mark));
+        let Some(mark) = call.mark.filter(alone) else {
+            let _ = call.send.send(reply);
+            return;
+        };
+        self.sweeps.retain(|s| !s.is_finished());
+        let hurry = self.hurry.clone();
+        let sweep = thread::Builder::new()
+            .name("test leftovers".into())
+            .spawn(move || {
+                mark.end(&hurry);
+                let _ = call.send.send(reply);
+            });
+        match sweep {
+            Ok(sweep) => self.sweeps.push(sweep),
+            // Its caller hears of a closed call: a run that is not answered.
+            Err(e) => eprintln!("runner host: cannot end what a run left: {e}"),
+        }
     }
 
     fn finish(&mut self) -> bool {

@@ -91,6 +91,47 @@ fn local_and_ssh_hosts_and_workers_belong_only_to_their_native_parent() {
     );
 }
 
+/// 032-990: a process that left its parent still says whose it is.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_marked_process_belongs_to_the_native_daemon_of_its_mark() {
+    let tmp = TempDir::new("marked");
+    let base = tmp.path();
+    let (source, _) = fixture(base);
+    let serve = ["squeal", "--serve-live", "/repo/.git"];
+    process(base, 12, 0, "squeal", &serve);
+    let marks = [
+        (20, "native-12-77-0123456789abcdef.1:vitest"),
+        (21, "native-12-77-0123456789abcdef:jest#abc-3"),
+        (22, "native-13-77-0123456789abcdef:jest#abc-4"),
+    ];
+    for (pid, mark) in marks {
+        process(base, pid, 0, "node", &["node", "server.js"]);
+        let environ = format!("A=b\0SQUEAL_DAEMON_CHILD={mark}\0");
+        std::fs::write(base.join(format!("proc/{pid}/environ")), environ).unwrap();
+    }
+    let table = source.process_table(None, None).unwrap();
+    let owner = ProcessOwner {
+        pid: 12.,
+        native: true,
+        token: None,
+        tiers: vec![],
+    };
+    let result = attribute(&source, &table, &[owner]);
+    let [host, run] = result.processes.as_slice() else {
+        panic!("{:?}", result.processes)
+    };
+    assert!(host.escaped && host.daemon_pid == 12. && run.daemon_pid == 12.);
+    assert_eq!(
+        (host.lane.as_deref(), &host.run_id),
+        (Some("vitest"), &None)
+    );
+    assert_eq!(run.run_id.as_deref(), Some("abc-3"));
+    // Its daemon is gone, so nothing ends it any more.
+    assert_eq!(result.unowned.len(), 1);
+    assert_eq!(result.unowned[0].pid, 22.);
+}
+
 #[test]
 fn darwin_native_ssh_hosts_include_nice_and_count_only_host_memory() {
     let tmp = TempDir::new("remote");

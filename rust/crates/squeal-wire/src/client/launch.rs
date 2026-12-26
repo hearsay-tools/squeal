@@ -15,6 +15,8 @@ pub struct Launch {
     /// The host lowers itself, its threads and so every test process to this
     /// nice value before it loads a project. Never raised. 0 leaves it alone.
     pub nice: u8,
+    /// End what a test leaves running with its run (`leftovers`).
+    pub sweeps: bool,
 }
 
 impl Launch {

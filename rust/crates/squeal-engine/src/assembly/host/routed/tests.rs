@@ -36,6 +36,7 @@ fn retirement_drains_current_alongside_the_previous_leg() {
         temp: dir.clone(),
         env: Default::default(),
         nice: 0,
+        sweeps: false,
     };
     let wait = Duration::from_secs(5);
     let mut client =

@@ -166,6 +166,7 @@ fn bundled_session_rekeys_after_host_invalidation() {
         temp: t.env.temp().into(),
         env: t.env.vars().clone().into_iter().collect(),
         nice: 0,
+        sweeps: false,
         cli: concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../plugins/claude-code/dist/cli/squeal.mjs"

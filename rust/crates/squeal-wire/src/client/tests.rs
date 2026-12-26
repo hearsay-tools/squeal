@@ -1,4 +1,6 @@
 //! A scripted peer, so even the Node-free Rust matrix covers pipe and process loss.
+#[cfg(target_os = "linux")]
+mod leftovers;
 mod session;
 
 use super::*;

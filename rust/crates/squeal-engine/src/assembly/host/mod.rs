@@ -280,6 +280,10 @@ impl Run {
             _ => None,
         }
     }
+    /// The runner kept a cut's deadline. Only what the run left behind still ends.
+    pub fn answered(&self) -> bool {
+        matches!(self, Self::Js(p) if p.answered())
+    }
     pub fn try_take(&mut self) -> Option<Result<Value, ClientError>> {
         match self {
             Self::Js(p) => p.try_take(),

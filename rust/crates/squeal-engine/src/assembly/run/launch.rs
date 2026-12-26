@@ -7,6 +7,9 @@ impl WorktreeEngine {
         at: i64,
         sample: impl FnOnce() -> Option<f64>,
     ) -> io::Result<()> {
+        if let Some(remains) = self.remains.take() {
+            let _ = remains.join();
+        }
         self.sequence = self
             .sequence
             .checked_add(1)

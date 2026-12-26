@@ -4,10 +4,11 @@ use std::io::{self, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
 use std::process::Command;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use super::{Call, ClientError, End, Event, Message, Method, Value, encode_line, pump};
+use crate::leftovers::Mark;
 
 pub(super) const EVENT_CAPACITY: usize = 1024;
 
@@ -60,6 +61,7 @@ impl Channel {
         method: Method,
         args: Vec<Value>,
         timeout: Duration,
+        mark: Option<Mark>,
     ) -> Result<Call, ClientError> {
         self.submit(
             Message::Request {
@@ -68,10 +70,16 @@ impl Channel {
                 args,
             },
             timeout,
+            mark,
         )
     }
 
-    pub fn submit(&mut self, message: Message, timeout: Duration) -> Result<Call, ClientError> {
+    pub fn submit(
+        &mut self,
+        message: Message,
+        timeout: Duration,
+        mark: Option<Mark>,
+    ) -> Result<Call, ClientError> {
         let Message::Request { id, method, .. } = message else {
             unreachable!()
         };
@@ -79,6 +87,7 @@ impl Channel {
             .checked_add(timeout)
             .ok_or_else(|| ClientError::Invalid("deadline overflow".into()))?;
         let (send, reply) = mpsc::channel();
+        let answered = Arc::default();
         self.send(
             encode_line(message)?,
             Some(pump::Pending {
@@ -86,6 +95,8 @@ impl Channel {
                 method,
                 deadline,
                 send,
+                answered: Arc::clone(&answered),
+                mark,
             }),
         )?;
         self.next += 1;
@@ -93,6 +104,7 @@ impl Channel {
             id,
             deadline,
             reply,
+            answered,
             end: self.end.clone(),
         })
     }

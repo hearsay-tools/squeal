@@ -25,6 +25,7 @@ fn node_report_through_the_barrier() {
         temp: root.clone(),
         env: Default::default(),
         nice: 0,
+        sweeps: false,
         cli: concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../plugins/claude-code/dist/cli/squeal.mjs"

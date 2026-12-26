@@ -79,7 +79,9 @@ config resolution, the clock for scheduling, run evidence and restart.
    even without edits. `event_timeout(duration)` waits for an event only.
    Drain again after a reply before using `values()`. At most 1,024 events
    queue. Overflow loses the host rather than blocking or skipping events.
-   No event history is kept after delivery. Call `forced(run)` after the
+   No event history is kept after delivery. With `Launch.sweeps`, a run's
+   reply comes once what its tests left running has ended (`leftovers.rs`);
+   `answered()` says that the host itself is done. Call `forced(run)` after the
    `BeforeForce` hook. `cancel(id, Cancel::Signal | Cancel::Stop, reason,
    budget)` returns whether the host found the run, not a result. Use the
    pending run's numeric id, not `runId`. Keep polling the run itself.

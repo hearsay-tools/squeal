@@ -35,6 +35,10 @@ impl DispatchEvidence {
     pub(super) fn has_legs(&self) -> bool {
         !self.received.is_empty() || self.current.is_some() || self.native.is_some()
     }
+    /// The runner is done. Only what the run left behind still ends.
+    fn answered(&self) -> bool {
+        self.current.as_ref().is_some_and(Pending::answered)
+    }
     // Submit and register the receiver under the same lock. Never hold it
     // while waiting for an answer, a receipt or a client to open or close.
     pub(super) fn begin(&mut self) -> Result<()> {
@@ -213,6 +217,7 @@ impl Local {
                 temp: l.temp.clone(),
                 env: l.env.clone(),
                 nice: l.nice,
+                sweeps: l.sweeps,
             },
             self.kind,
             self.options.clone(),
@@ -273,7 +278,9 @@ impl Local {
                     let sent = c.cancel_with(id, CancelCause::Stop, self.cancel);
                     delivery = Some(sent.map_err(err)?);
                 }
-            } else if deadline.is_some_and(|end| Instant::now() >= end) {
+            } else if deadline.is_some_and(|end| Instant::now() >= end)
+                && !evidence.lock().unwrap().answered()
+            {
                 return Err("local run did not stop within cancellation grace".into());
             }
             std::thread::sleep(Duration::from_millis(5));
