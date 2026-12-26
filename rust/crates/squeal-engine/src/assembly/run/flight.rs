@@ -126,7 +126,7 @@ impl WorktreeEngine {
         let Some(f) = self.flights.iter_mut().find(|f| f.tier.id == id) else {
             return Ok(false);
         };
-        f.request(&mut self.hosts, self.now, self.reg.cancel_timeout(), cause)
+        f.request(&mut self.hosts, self.now, self.reg.grace(cause), cause)
     }
 }
 
@@ -177,14 +177,17 @@ impl Flight {
         let Some(call) = &self.call else {
             return Ok(false);
         };
-        if self.cut.is_some() {
+        let deadline = now.saturating_add(budget.as_millis() as u64);
+        if let Some(cut) = &mut self.cut {
+            // A stop does not wait for as long as the cut before it may.
+            cut.deadline = cut.deadline.min(deadline);
             return Ok(false);
         }
         let host = self.owned.as_mut().unwrap_or_else(|| &mut hosts[self.part]);
         let delivery = call.cancel(host, cause, budget)?;
         self.cut = Some(Cut {
             cause,
-            deadline: now.saturating_add(budget.as_millis() as u64),
+            deadline,
             // Only a direct native worker receives the cut synchronously.
             delivered: delivery.is_none() && !self.routed,
             delivery,

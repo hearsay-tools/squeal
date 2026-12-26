@@ -97,6 +97,23 @@ impl Registration {
         self.close_timeout.min(Duration::from_secs(2))
     }
 
+    /// How long a run may take to end that is cut for other work or ran out of
+    /// time. The Vitest host answers within 6.5 s, also when it has to kill
+    /// workers (`src/runners/vitest/run.ts`). Giving up sooner costs that host
+    /// and a listing of every test file (032-776).
+    fn cut_timeout(&self) -> Duration {
+        Duration::from_secs(10)
+    }
+
+    fn grace(&self, cause: CancelCause) -> Duration {
+        match cause {
+            CancelCause::Supersession | CancelCause::Backlog | CancelCause::Yield => {
+                self.cut_timeout()
+            }
+            _ => self.cancel_timeout(),
+        }
+    }
+
     pub fn new(env: WorktreeEnv, cli: PathBuf, incarnation: String) -> Self {
         Self {
             env,

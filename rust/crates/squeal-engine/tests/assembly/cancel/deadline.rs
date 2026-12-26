@@ -58,6 +58,13 @@ fn local_receipt_deadline_respects_shorter_close() {
         });
         until(|| t.0.join("ready").exists());
         assert!(e.cancel_with(cause).unwrap());
+        // A stop that comes later is not held by the longer limit.
+        let grace = if cause == CancelCause::Yield {
+            assert!(!e.cancel_with(CancelCause::Stop).unwrap());
+            2_000
+        } else {
+            grace
+        };
         assert!(pump(&mut e, grace - 1).is_none());
         assert!(e.control().last_loss.is_none());
         e.step(grace, 1000).unwrap();
