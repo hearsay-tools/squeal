@@ -74,7 +74,7 @@ fn git(t: &Scratch, args: &[&str]) {
 }
 
 /// Saved after at most one rerun.
-fn saves(e: &mut WorktreeEngine) {
+pub(super) fn saves(e: &mut WorktreeEngine) {
     let mut seen = vec![result(e, 0).files[0].decision];
     if seen[0] != Decision::Accepted {
         seen.push(result(e, 0).files[0].decision);
@@ -90,7 +90,7 @@ fn saves(e: &mut WorktreeEngine) {
 
 /// Never saved, and named with the reason by the very run after which the next
 /// one waits: the third in a row.
-fn gives_up(e: &mut WorktreeEngine, reason: &str) {
+pub(super) fn gives_up(e: &mut WorktreeEngine, reason: &str) {
     let mut keys = vec![];
     loop {
         let batch = result(e, 0);

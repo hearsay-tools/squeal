@@ -284,10 +284,14 @@ mod first_part;
 mod first_run;
 #[path = "assembly/folder_packages.rs"]
 mod folder_packages;
+#[path = "assembly/git_entry.rs"]
+mod git_entry;
 #[path = "assembly/globs.rs"]
 mod globs;
 #[path = "assembly/groups.rs"]
 mod groups;
+#[path = "assembly/harmless_reads.rs"]
+mod harmless_reads;
 #[path = "assembly/ignored_seed.rs"]
 mod ignored_seed;
 #[path = "assembly/kept_edits.rs"]
@@ -296,6 +300,8 @@ mod kept_edits;
 mod known_reads;
 #[path = "assembly/lanes.rs"]
 mod lanes;
+#[path = "assembly/later_names.rs"]
+mod later_names;
 #[path = "assembly/left_out.rs"]
 mod left_out;
 #[path = "assembly/linked_modules.rs"]

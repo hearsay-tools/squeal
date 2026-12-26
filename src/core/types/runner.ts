@@ -519,6 +519,12 @@ export interface ObservedInputs {
    */
   readonly written?: readonly RelativePath[];
   /**
+   * Of `written`, the directories that `mkdtemp` made: no later run finds these
+   * names again, so what is missing below one says nothing about the next run
+   * (032-784). Absent: none, or the runner does not tell them apart.
+   */
+  readonly temporary?: readonly RelativePath[];
+  /**
    * Row 023-47: files the run read and also wrote, created or removed, left
    * out of `paths`. The core keys those git tracks as reads (`inputsOfReads`),
    * so a run that rewrote a tracked input it read is not kept at a key
@@ -527,12 +533,24 @@ export interface ObservedInputs {
    */
   readonly rewritten?: readonly RelativePath[];
   /**
+   * Of `rewritten`, the directories that the run did not list: `mkdir -p` and a
+   * look at one that stood says nothing of what is in it (032-784). Absent:
+   * none, or the runner cannot tell.
+   */
+  readonly unlisted?: readonly RelativePath[];
+  /**
    * Of `paths`, those that put the test file in `direct` when they change, as
    * a one-hop import does: what a process the test file started imported
    * (spec 016 D4, row 007-56). The core keeps them beside the paths, so a
    * restarted daemon and another worktree see them. Absent: none.
    */
   readonly direct?: readonly RelativePath[];
+  /**
+   * `.git` is among `paths`, and the run only asked whether it is there or of
+   * what kind it is, which is all that a key says of it (032-787). Absent: its
+   * content may have been read, or the runner cannot tell.
+   */
+  readonly gitKind?: boolean;
 }
 
 /** Everything one `run` call produced. Only test files passed to `run` appear here. */
