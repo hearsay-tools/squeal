@@ -352,5 +352,6 @@ fn shared_attempts_keep_only_the_final_errors_and_all_the_time() {
     assert!(!report.completed.iter().any(|f| f.path == "c.py"));
     let d = report.completed.iter().find(|f| f.path == "d.py").unwrap();
     assert_eq!(d.results[0].outcome, Outcome::Fail);
-    assert_eq!(d.results[0].errors[0]["message"], "own");
+    assert_eq!(d.results[0].errors[0]["message"], "sub");
+    assert_eq!(d.results[0].errors[1]["message"], "own");
 }
