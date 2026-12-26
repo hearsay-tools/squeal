@@ -271,3 +271,6 @@ impl RunReport {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
