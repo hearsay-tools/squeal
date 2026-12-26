@@ -24,6 +24,14 @@ fn retry_subtests_keep_a_final_failure_but_never_hide_one() {
 }
 
 #[test]
+fn a_passing_teardown_subtest_does_not_clear_a_body_skip() {
+    let report = retried("setup:passed call:skipped sub:call:passed teardown:passed");
+    assert!(!report.unmatched_failure);
+    assert_eq!(report.completed.len(), 2);
+    assert_eq!(report.completed[1].results[0].outcome, Outcome::Skip);
+}
+
+#[test]
 fn subtests_can_precede_the_buffered_setup_of_the_last_attempt() {
     for (calls, expected) in [
         (
