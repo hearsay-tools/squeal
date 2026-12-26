@@ -29,14 +29,15 @@ fn a_backlog_request_survives_a_failed_wake() {
 fn retry(demand: Demand) {
     for runners in ["node", "pytest", "both"] {
         let t = Scratch::new("retry-wake");
-        let mut settings = object! {"baseline"=>object!{"onStart"=>"lookup-only"}};
-        if runners != "pytest" {
-            settings["nodeTest"] = array![object!{"name"=>"app","include"=>array!["a.test.mjs"]}];
-        }
-        if runners != "node" {
-            settings["pytest"] = array![object!{"name"=>"py","include"=>array!["test_sample.py"]}];
-            t.write("test_sample.py", "def test_case(): assert False\n");
-        }
+        let node = object! {"name"=>"app","include"=>array!["a.test.mjs"]};
+        let py = object! {"name"=>"py","include"=>array!["test_sample.py"]};
+        let baseline = object! {"onStart"=>"lookup-only"};
+        let settings = match runners {
+            "node" => object! {"nodeTest"=>array![node],"baseline"=>baseline},
+            "pytest" => object! {"pytest"=>array![py],"baseline"=>baseline},
+            _ => object! {"nodeTest"=>array![node],"pytest"=>array![py],"baseline"=>baseline},
+        };
+        t.write("test_sample.py", "def test_case(): assert False\n");
         t.write("squeal.config.json", &to_string(&settings));
         let clock = Arc::new(AtomicI64::new(0));
         let mut e = machine(&t, clock.clone());
@@ -87,7 +88,8 @@ fn retry(demand: Demand) {
             !ran.is_empty() && e.control().ready && e.unfinished().next().is_none()
         });
         assert_eq!(operations(&t), "acquire\nsleep\nwake\nwake\n");
-        assert_eq!(ran.len(), if runners == "both" && matches!(demand, Demand::All) { 2 } else { 1 });
+        let both = runners == "both" && matches!(demand, Demand::All);
+        assert_eq!(ran.len(), if both { 2 } else { 1 });
         e.shutdown().unwrap();
     }
 }
