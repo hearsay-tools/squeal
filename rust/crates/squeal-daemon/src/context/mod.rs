@@ -38,7 +38,7 @@ use squeal_states::{
     model::{KeyRow, Validity},
     states::WorktreeStates,
 };
-use squeal_store::{Snapshot, StoreKind, repos};
+use squeal_store::{Snapshot, StoreKind, failed_runners::EVERY, repos};
 use std::{collections::HashSet, rc::Rc};
 
 fn invalid<T>(_: T) -> Error {
@@ -187,8 +187,13 @@ impl External {
                 held.extend(run.test_files.iter().map(repos::TestFileRef::id));
             }
         }
-        let mut h = states::header::read_header(s, &input, &states, &keys, &held, &self.order)
-            .map_err(store)?;
+        let read = |states: &WorktreeStates, keys: &[KeyRow]| {
+            let mut h = states::header::read_header(s, &input, states, keys, &held, &self.order)
+                .map_err(store)?;
+            self.repaired(&mut h.json);
+            Ok::<_, Error>(h)
+        };
+        let mut h = read(&states, &keys)?;
         let mut holds = if row.is_some() {
             states::read_holds(s, id, self.live.started, self.at, self).map_err(store)?
         } else {
@@ -235,9 +240,7 @@ impl External {
             let mut original = h.json;
             proof::historical(&mut states);
             recorded::demote(&mut known);
-            h.json = states::header::read_header(s, &input, &states, &keys, &held, &self.order)
-                .map_err(store)?
-                .json;
+            h.json = read(&states, &keys)?.json;
             for (k, v) in extra.iter() {
                 original.insert(k.clone(), v.clone());
                 h.json.insert(k.clone(), v.clone());
@@ -280,6 +283,20 @@ impl External {
         let id = squeal_keys::digest::sha256_text(&reason.to_string_lossy());
         let hold = object! {"cause"=>"settings","reason"=>reason};
         Some((squeal_text::js!["settings:", id], hold))
+    }
+
+    /// The settings load, so the reason that an engine left when they did not
+    /// is none any more. The next engine replaces that row (032-908).
+    fn repaired(&self, header: &mut squeal_json::Object) {
+        let old = |r: &Value| {
+            let why = r["reason"].as_str().unwrap_or_default();
+            r["runner"] == EVERY && why.starts_with("squeal.config.json: ")
+        };
+        let failed = header.get("failedRunners").and_then(Value::as_array);
+        if failed.is_some_and(|f| f.iter().all(old)) && self.settings_hold().is_none() {
+            let rest = header.iter().filter(|(k, _)| **k != "failedRunners");
+            *header = rest.map(|(k, v)| (k.clone(), v.clone())).collect();
+        }
     }
 
     fn ids(&self, holds: &[Value]) -> Result<Vec<J>> {
