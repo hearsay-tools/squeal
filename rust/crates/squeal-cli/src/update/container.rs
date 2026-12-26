@@ -7,8 +7,9 @@
 use super::Result;
 use std::{
     collections::BTreeSet,
+    ffi::OsStr,
     fs, io,
-    os::unix::fs::MetadataExt,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
 };
 
@@ -27,6 +28,9 @@ fn is_id(text: &str) -> bool {
 
 /// The container of a process, empty when it has no id. None for a process
 /// beside this one. Always on macOS: its containers run in a virtual machine.
+/// A session's sandbox and a service with a `/tmp` of its own have a mount
+/// namespace too. They are beside this one when its root is theirs and each
+/// path they were started with is the same file for both.
 pub(super) fn of(pid: i64) -> Result<Option<String>> {
     if !cfg!(target_os = "linux") {
         return Ok(None);
@@ -35,8 +39,26 @@ pub(super) fn of(pid: i64) -> Result<Option<String>> {
     if space(&pid.to_string())? == space("self")? {
         return Ok(None);
     }
-    let cgroup = fs::read_to_string(format!("/proc/{pid}/cgroup"))?;
+    let proc = PathBuf::from(format!("/proc/{pid}"));
+    if beside(&proc)? {
+        return Ok(None);
+    }
+    let cgroup = fs::read_to_string(proc.join("cgroup"))?;
     Ok(Some(id_in(&cgroup).unwrap_or_default()))
+}
+
+fn beside(proc: &Path) -> io::Result<bool> {
+    let seen = Seen(proc.join("root"));
+    let command = fs::read(proc.join("cmdline"))?;
+    let args = command.split(|b| *b == 0);
+    let args = args.map(|a| PathBuf::from(OsStr::from_bytes(a)));
+    let paths = [PathBuf::from("/"), fs::read_link(proc.join("cwd"))?];
+    for path in paths.into_iter().chain(args.filter(|a| a.is_absolute())) {
+        if stat(&path)? != seen.stat(&path)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 pub(super) fn name(id: &str) -> String {
