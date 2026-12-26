@@ -207,10 +207,14 @@ def mirror(event):
     write(event)
     if event['type'] == 'phase' and event['when'] == 'teardown':
         if 'test_a.py' in event['nodeid']:
-            write({{'type':'session','exitstatus':0}})
+            write({{'type':'session','pid':998,'exitstatus':0}})
         if getattr(squeal_pytest, 'torn', False):
             return
-    if event['type'] in ('collected', 'phase', 'session'):
+    if event['type'] in ('phase', 'session'):
+        assert event['pid'] == os.getpid()
+        worker = 998 if 'test_a.py' in event.get('nodeid', '') else 999
+        write(dict(event, pid=worker))
+    elif event['type'] == 'collected':
         write(event)
 squeal_pytest._write = mirror
 def test_b(): {ending}
