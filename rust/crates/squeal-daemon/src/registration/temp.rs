@@ -58,7 +58,7 @@ impl Temp {
     }
     /// Whatever has its name now.
     pub fn deleted(&self) -> bool {
-        fstat(&self.dir).is_ok_and(|own| own.st_nlink == 0)
+        squeal_engine::folder::deleted(&self.dir)
     }
     fn clean(&self, left: &mut usize) -> io::Result<()> {
         // Deleted under us (032-713). What has its name now is a leftover.

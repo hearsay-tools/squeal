@@ -61,7 +61,7 @@ impl RunLogs {
 
     /// By somebody else, with the temporary folder of the worktree (032-713).
     fn deleted(&self) -> bool {
-        fstat(&self.dir).is_ok_and(|own| own.st_nlink == 0)
+        crate::folder::deleted(&self.dir)
     }
 
     fn verify(&self) -> io::Result<()> {
