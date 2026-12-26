@@ -6,11 +6,10 @@ use crate::Io;
 use marks::{Mark, Peers, Tree};
 use rusqlite::{Connection, OpenFlags};
 use squeal_policy::user::load_user_config;
-use squeal_presence::host::pool::{Owner, take_permit};
+use squeal_presence::host::pool::{Owner, PoolDir, take_permit};
 use squeal_presence::host::{self, HostEnv};
 use std::{
-    fs, io,
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+    io,
     path::{Path, PathBuf},
     process, thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -103,29 +102,10 @@ pub(super) fn acquire(s: &Session<'_>, io: &mut Io<'_>) -> Result<Permit, u8> {
 }
 
 fn pool_dir(env: &HostEnv) -> io::Result<PathBuf> {
-    // SQLite NOFOLLOW checks the entire path. Resolve runtime aliases (e.g.
-    // macOS /var), never the pool name or any of its entries.
-    let pool = host::slow_slot_dir(env, host::uid());
-    let prefix = pool.parent().expect("absolute pool path");
-    fs::DirBuilder::new()
-        .mode(0o700)
-        .recursive(true)
-        .create(prefix)?;
-    let dir = prefix.canonicalize()?.join(pool.file_name().unwrap());
-    if let Err(e) = fs::DirBuilder::new().mode(0o700).create(&dir)
-        && e.kind() != io::ErrorKind::AlreadyExists
-    {
-        return Err(e);
-    }
-    let meta = fs::File::options()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-        .open(&dir)?
-        .metadata()?;
-    if meta.uid() != host::uid() || meta.mode() & 0o077 != 0 {
-        return Err(io::Error::other("capacity pool directory is not private"));
-    }
-    Ok(dir)
+    let uid = host::uid();
+    PoolDir::prepare(&host::slow_slot_dir(env, uid), uid)
+        .map(|dir| dir.path().to_owned())
+        .map_err(|e| io::Error::other(e.to_string()))
 }
 
 fn wait(s: &Session<'_>, io: &mut Io<'_>, env: &HostEnv, count: i64) -> Result<Permit, String> {

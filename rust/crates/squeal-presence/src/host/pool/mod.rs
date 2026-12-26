@@ -41,7 +41,7 @@ mod permit;
 use std::fmt;
 use std::path::PathBuf;
 
-pub use dir::PoolDir;
+pub use dir::{PoolDir, repairable};
 pub use mark::{
     ExecMark, MARK_FRESH_MS, MARK_PREFIX, PoolMark, ProjectCap, clear_mark, mark_file, read_marks,
     write_mark,

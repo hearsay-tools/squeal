@@ -111,16 +111,14 @@ impl Scratch {
         {
             return Err(e);
         }
-        let runtime = runtime.filter(|p| {
-            p.is_absolute()
-                && p.join(format!("squeal/squeal-{id}.sock")).as_os_str().len() < 104
-                && git::directory(p, ns).is_ok()
-        });
+        let asked = runtime;
+        let runtime = asked.clone().filter(|p| usable(p, &id));
         let identity = inspect(&common, ensure)?;
         let layout = Self {
             ns,
             common,
             id,
+            asked,
             runtime,
             identity,
         };
@@ -156,9 +154,25 @@ impl Scratch {
         }
     }
 
+    /// Would a client with the same `XDG_RUNTIME_DIR` look for the socket in
+    /// another place now? The folder came, or became usable, after this layout
+    /// was opened, or it is gone.
+    pub(crate) fn moved(&self) -> bool {
+        let now = self.asked.as_deref().filter(|p| usable(p, &self.id));
+        self.is_live() && now != self.runtime.as_deref()
+    }
+
     pub(super) fn validate_live(&self) -> io::Result<()> {
         check(self.identity == inspect(&self.common, false)?, &self.common)
     }
+}
+
+/// Else the socket is below `/tmp`.
+fn usable(runtime: &Path, id: &str) -> bool {
+    let socket = runtime.join(format!("squeal/squeal-{id}.sock"));
+    runtime.is_absolute()
+        && socket.as_os_str().len() < 104
+        && git::directory(runtime, Namespace::Live).is_ok()
 }
 
 fn binding(m: &Metadata) -> String {
@@ -313,6 +327,39 @@ fn consecutive_detached_journals_are_bounded_and_replacements_are_checked() {
     assert_eq!(replay(5), (false, 5));
     fs::hard_link(&path, tmp.path().join("link")).unwrap();
     assert_eq!(replay(2), (false, 3));
+}
+
+#[test]
+fn a_runtime_folder_that_comes_or_goes_moves_the_socket() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmp.path().canonicalize().unwrap();
+    let root = tmp.join("clone");
+    for dir in ["", ".git", ".git/objects", ".git/refs"] {
+        fs::create_dir(root.join(dir)).unwrap();
+    }
+    fs::write(root.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    let run = tmp.join("run");
+    let open = |at: Option<&Path>| Scratch::live(&root, true, at.map(Into::into)).unwrap();
+    let without = open(None);
+    let before = open(Some(&run));
+    assert!(!before.moved() && !run.exists());
+    let made = || fs::DirBuilder::new().mode(0o700).create(&run).unwrap();
+    made();
+    assert!(before.moved() && !without.moved());
+    let after = open(Some(&run));
+    assert!(!after.moved());
+    // Also a folder that others can write in is not used.
+    let mode = |m| fs::set_permissions(&run, fs::Permissions::from_mode(m)).unwrap();
+    for (bits, used) in [(0o777, false), (0o775, true), (0o755, true)] {
+        mode(bits);
+        assert_eq!((before.moved(), after.moved()), (used, !used), "{bits:o}");
+    }
+    fs::remove_dir_all(&run).unwrap();
+    assert!(!before.moved() && after.moved());
+    made();
+    assert!(before.moved() && !after.moved());
 }
 
 #[test]

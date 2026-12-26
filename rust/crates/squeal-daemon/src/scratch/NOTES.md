@@ -47,9 +47,12 @@ Trust the developer, clone and ancestors, mount namespace and filesystem.
 The live `<runtime>/squeal` is shared with the stable release. When only its
 mode is wrong it is made private again (032-711): a runner that outlived a
 crashed daemon makes it with the mode of its umask after something removed it.
-This needs a runtime folder that is ours and closed to everybody else. Below
-`/tmp` or an open runtime folder it stays refused. A session start tells each
-refusal, `launch::told`.
+Below a runtime folder that is closed to everybody else, any mode is healed.
+Below `/tmp` or an open runtime folder the rule is stable's
+(`repairablePrivateDir`, 032-713): others could read it but not write in it, or
+only the user's own group could. What others could write in stays refused, and
+so do a link and another user's folder. A session start tells each refusal,
+`launch::told`.
 
 The directory is private, not a sandbox against malicious same-uid code,
 privileged mounts, ACL overrides, inode recycling or concurrent replacement

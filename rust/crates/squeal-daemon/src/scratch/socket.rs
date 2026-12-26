@@ -16,10 +16,9 @@ impl Scratch {
             let text = format!("{}: {e}", dir.display());
             return Err(io::Error::new(e.kind(), text));
         }
-        // Stable shares this folder: only its mode is changed. Below `/tmp`
-        // or an open runtime folder others may have come in: refused.
-        if private_dir(&dir).is_err() && self.runtime.as_deref().is_some_and(closed) {
-            let _ = private_again(&dir);
+        // Stable shares this folder: only its mode is changed.
+        if self.is_live() && private_dir(&dir).is_err() {
+            let _ = private_again(&dir, self.runtime.as_deref().is_some_and(closed));
         }
         private_dir(&dir)?;
         let path = dir.join(format!("squeal-{}.sock", self.id));

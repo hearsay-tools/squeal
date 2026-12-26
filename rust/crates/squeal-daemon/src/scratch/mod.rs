@@ -32,6 +32,8 @@ const SIDECARS: [&str; 3] = ["-wal", "-shm", "-journal"];
 pub struct Scratch {
     ns: Namespace,
     common: PathBuf,
+    /// The caller's `XDG_RUNTIME_DIR`, and the same when it can be used.
+    asked: Option<PathBuf>,
     runtime: Option<PathBuf>,
     id: String,
     identity: String,
@@ -133,6 +135,7 @@ impl Scratch {
         validate_entries(&dir)?;
         Ok(Self {
             ns: Namespace::Development,
+            asked: None,
             runtime: None,
             common,
             id,
