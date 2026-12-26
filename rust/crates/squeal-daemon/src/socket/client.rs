@@ -115,6 +115,17 @@ pub(crate) fn ping_or(
     Ok(pong)
 }
 
+/// Whether a process listens on this clone's socket, also one that has no time
+/// to greet: the socket file of a dead one refuses. A full queue is a live one.
+pub fn listens(scratch: &Scratch) -> bool {
+    scratch
+        .socket()
+        .is_ok_and(|path| match sys::connect(&path) {
+            Ok(_) => true,
+            Err(e) => e.kind() == io::ErrorKind::WouldBlock,
+        })
+}
+
 /// `ping` for a stop, which also ends what another version serves here.
 pub fn ping_any(scratch: &Scratch, deadline: Instant) -> io::Result<Pong> {
     open(scratch, deadline).map(|(_, pong)| pong)

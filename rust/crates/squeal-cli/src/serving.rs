@@ -9,7 +9,8 @@ use squeal_daemon::{
 };
 use squeal_json::Value;
 use std::{
-    fmt, io,
+    fmt,
+    io::{self, ErrorKind},
     path::Path,
     thread,
     time::{Duration, Instant},
@@ -104,9 +105,6 @@ pub(crate) fn busy() -> io::Error {
 pub(crate) fn is_busy(e: &io::Error) -> bool {
     e.get_ref().is_some_and(|e| e.is::<Busy>())
 }
-pub(crate) fn is_ended(e: &io::Error) -> bool {
-    e.get_ref().is_some_and(|e| e.is::<Ended>())
-}
 pub(crate) fn refused(why: Refusal) -> io::Error {
     match why {
         Refusal::Busy => io::ErrorKind::WouldBlock.into(),
@@ -128,18 +126,22 @@ pub(crate) fn absent(ours: bool) -> io::Error {
 }
 /// This worktree's registration in the daemon's inventory.
 pub(crate) fn registration(stats: &Value, owner: &Pong, id: &str) -> io::Result<Option<String>> {
-    let passing = |what| {
-        Err(ended(
-            io::ErrorKind::InvalidData,
-            format!("the daemon {what}"),
-        ))
-    };
+    let passing = |kind, what| Err(ended(kind, format!("the daemon {what}")));
     match launch::registration_state(stats, &owner.incarnation, id) {
         Ok(Registration::Absent) => Ok(None),
         Ok(Registration::Active(registration)) => Ok(Some(registration)),
-        Ok(Registration::Retiring(_)) => passing("is ending its work on this worktree"),
+        Ok(Registration::Retiring(_)) => {
+            // As for a daemon that is stopping.
+            passing(
+                ErrorKind::NotConnected,
+                "is ending its work on this worktree",
+            )
+        }
         Err(e) => match launch::target_state(stats, &owner.incarnation, id) {
-            Ok(Target::Starting) => passing("is only starting its work on this worktree"),
+            Ok(Target::Starting) => passing(
+                ErrorKind::InvalidData,
+                "is only starting its work on this worktree",
+            ),
             _ => Err(e),
         },
     }

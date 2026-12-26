@@ -2,11 +2,16 @@
 
 `status.rs` still owns pathless snapshots and timing. `status_wait::live` pins
 one clone incarnation and registration. A read never launches or registers one.
-A `starting` greeting extends discovery beyond the 750 ms snapshot window
-only within the requested wait, and so does a daemon that refuses as busy.
-Missing and stopped daemons do not. A daemon that serves this worktree and has
-no time for the question is told as alive, with and without a path (032-1022):
-`live::overdue` tells it from one that ended. Its selection stays `unsynced`.
+Discovery goes on beyond the 750 ms snapshot window, within the requested wait,
+while a daemon is there: starting, busy or slow. Missing and stopped daemons end
+it. "Down" needs a proof (032-1022, `live::lives`): nothing listens on the
+socket, or the one that does says that it stops, that it has no work in this
+worktree or is ending it, or that it is another version, which cannot serve this
+command. A question that failed in any other way proves nothing. A daemon under
+load closes a connection at the limit just as one that ends, so the kind of the
+error is not enough: the command looks once more, for 100 ms. Without a proof the
+daemon is alive, the selection stays `unsynced` and the exit code 3. `code` and
+`lint` ask the same before they lead with "No daemon is running".
 A test-relevant named wait checks for dormancy and sends tag 15 `Wake`
 before `Refresh`, using the same registration and deadline. It also checks
 the first snapshot for a remote summary still being published at startup.

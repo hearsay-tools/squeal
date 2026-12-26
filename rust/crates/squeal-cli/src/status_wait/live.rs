@@ -11,7 +11,7 @@ use squeal_store::{StoreKind, layout::worktree_id_for, repos::TestFileRef};
 use std::{
     io,
     path::{Path, PathBuf},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 pub(crate) struct Live {
@@ -33,11 +33,30 @@ pub(super) fn silent(e: &io::Error) -> bool {
     )
 }
 
-/// The daemon that serves this worktree left a question open: it refused as
-/// busy, or the question's own limit came first. One that ended did not.
-pub(super) fn overdue(e: &io::Error, by: Instant) -> bool {
-    super::move_up::busy(e) || !serving::is_ended(e) && Instant::now() + serving::AGAIN >= by
+/// The proofs that no daemon serves this worktree: nothing listens, or the one
+/// that does says that it stops or that it has no work here. One of another
+/// version cannot serve this command. Every other error says nothing about it.
+fn gone(e: &io::Error) -> bool {
+    use io::ErrorKind::*;
+    matches!(e.kind(), NotFound | ConnectionRefused | NotConnected)
+        || socket::OtherVersion::of(e).is_some()
 }
+
+/// Whether a live daemon serves this worktree, after a question that failed
+/// with `e` (032-1022). A daemon under load closes a connection at the limit
+/// just as one that ends does, so the error alone cannot tell: look once more.
+pub(super) fn lives(root: &Path, e: &io::Error) -> bool {
+    let listens = || Scratch::open_live(root).is_ok_and(|s| socket::listens(&s));
+    if gone(e) || !listens() {
+        return false;
+    }
+    match Live::connect(root, false, Instant::now() + LOOK) {
+        Ok(_) => true,
+        Err(e) => !gone(&e) && listens(),
+    }
+}
+/// A daemon that can prove that it does not serve this worktree does so at once.
+const LOOK: Duration = Duration::from_millis(100);
 
 impl Live {
     pub(super) fn discover(root: &Path, end: Instant) -> io::Result<Self> {
@@ -48,10 +67,9 @@ impl Live {
                 Err(e) => e,
             };
             // The socket answers before the writers and initial root
-            // are ready. Keep waiting while startup progresses or while it
-            // is busy, without waiting out a long --wait on a missing or
-            // stopped daemon.
-            if unanswered.kind() == io::ErrorKind::WouldBlock || serving::is_busy(&unanswered) {
+            // are ready. Keep waiting while a daemon is there, without
+            // waiting out a long --wait on a missing or stopped daemon.
+            if !gone(&unanswered) {
                 by = end.min(Instant::now() + super::SETTLE);
             }
             // Another look would only be cut short, and say less than this one.
@@ -59,8 +77,7 @@ impl Live {
                 return Err(unanswered);
             }
             std::thread::sleep(
-                std::time::Duration::from_millis(40)
-                    .min(by.saturating_duration_since(Instant::now())),
+                Duration::from_millis(40).min(by.saturating_duration_since(Instant::now())),
             );
         }
     }

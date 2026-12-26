@@ -90,7 +90,7 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
             io.env,
             &std::env::current_exe().unwrap_or_default(),
         );
-        if let Some(lead) = squeal_status::notice::no_daemon_notice(&io.cwd, io.now, &command) {
+        if let Some(lead) = crate::status_wait::unserved(&io.cwd, io.now, &command) {
             let _ = writeln!(io.stdout, "{lead}");
         }
         look.lead(io.stdout);

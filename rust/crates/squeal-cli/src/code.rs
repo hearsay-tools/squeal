@@ -93,9 +93,7 @@ pub fn code(args: &[String], io: &mut Io<'_>) -> u8 {
     }
     // Spec 026 D2.4: with no daemon, edits on disk the stores do not hold yet are named first.
     let notice = match &answer {
-        Answer::Report(_, None) if !json => {
-            squeal_status::notice::no_daemon_notice(&cwd, io.now, &command)
-        }
+        Answer::Report(_, None) if !json => crate::status_wait::unserved(&cwd, io.now, &command),
         _ => None,
     };
     print(answer, json, &collation, notice, look, io)

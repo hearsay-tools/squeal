@@ -49,7 +49,7 @@ fn said(out: Output) -> (Option<i32>, String) {
     (out.status.code(), String::from_utf8(text).unwrap())
 }
 
-pub(super) fn one(r: &Repo, relay: &Relay, at: &Path, args: &[&str]) -> (Option<i32>, String) {
+fn one(r: &Repo, relay: &Relay, at: &Path, args: &[&str]) -> (Option<i32>, String) {
     said(spawn(r, relay, at, args).wait_with_output().unwrap())
 }
 
