@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { observe } from "./helpers.js";
+import { type ObserveOptions, observe } from "./helpers.js";
+
+const ROOT_FORMS = 'import fs from "node:fs";\n';
 
 describe("observe recorder (task 001-132)", { timeout: 60_000 }, () => {
   it("keeps what twenty Workers read though each is terminated at its message", () => {
@@ -150,6 +152,45 @@ describe("observe recorder (task 001-132)", { timeout: 60_000 }, () => {
     expect(JSON.parse(seen.stdout)).toEqual(forms.slice(0, 4).map(() => ["sub", "sub/a.txt"]));
     expect(seen.recursive).toEqual([...forms].sort());
     expect(seen.listed).toEqual(expect.arrayContaining([...forms, ...shallow]));
+  });
+
+  it("records a listing of the worktree itself in every form, and nothing else about it (032-910)", () => {
+    const listing = (code: string, options: ObserveOptions = {}) => {
+      const seen = observe(
+        { "main.mjs": ROOT_FORMS + code, "data/a.txt": "" },
+        "main.mjs",
+        options,
+      );
+      return seen.inputs.map(({ directories, recursive, written }) => ({
+        directories,
+        recursive,
+        written,
+      }));
+    };
+    const root = { directories: [""], recursive: undefined, written: undefined };
+    for (const code of [
+      "fs.readdirSync(process.cwd());",
+      'fs.readdirSync(".");',
+      'fs.readdirSync("data/..", { withFileTypes: true });',
+      'await fs.promises.readdir("./");',
+      'await new Promise((r) => fs.readdir(".", r));',
+      'fs.opendirSync(".").closeSync();',
+    ]) {
+      expect([code, listing(code)]).toEqual([code, [root]]);
+    }
+    expect(listing('fs.readdirSync(".", { recursive: true });')).toEqual([
+      { ...root, recursive: [""] },
+    ]);
+    // through a link inside the worktree: the link's own listing and its target's
+    expect(listing('fs.readdirSync("up");', { links: { up: "." } })).toEqual([
+      { ...root, directories: ["", "up"] },
+    ]);
+    // it was there before the run, so no `mkdir` makes it the run's own
+    expect(listing('fs.mkdirSync(".", { recursive: true }); fs.readdirSync(".");')).toEqual([root]);
+    // a stat, or an open to sync it, reads no name
+    expect(listing('fs.statSync("."); fs.closeSync(fs.openSync(".", "r"));')).toEqual([
+      { ...root, directories: [] },
+    ]);
   });
 
   it("records a script child's entry point and no argument of an -e or -p child (task 001-261)", () => {
