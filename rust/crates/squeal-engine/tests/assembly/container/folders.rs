@@ -1,5 +1,5 @@
 //! Which folders of packages count, and what is refused in them. Python uses
-//! some. Stable reads one, mostly the same. No other one is read.
+//! some. Stable reads one, mostly the same. Of any other one the names count.
 use super::*;
 
 const DIGEST: &str = "probe({}, None)[0][1]";
@@ -34,19 +34,28 @@ fn leftovers(site: &Path) {
     fs::write(entry, "[pytest11]\nleft = left_plugin\n").unwrap();
 }
 
+/// A `.pth` file can put such a folder on the path, so its names count.
 #[test]
-fn a_folder_that_neither_python_nor_stable_uses_is_not_read() {
+fn of_a_folder_that_neither_python_nor_stable_uses_only_the_names_count() {
     let m = Mounted::new("unused");
-    let all = "[probe({}, None)[i] for i in (1, 2, 3)], [i for i in probe({}, None)[0][2] if i[1] != '.venv/lib']";
+    let read = "[probe({}, None)[i] for i in (1, 2, 3)]";
+    let held =
+        "[i[2] for i in probe({}, None)[0][2] if i[1] == '.venv/lib/python3.0/site-packages']";
     for (name, cfg) in [
         ("version", m.version()),
         ("no version", "home = /opt\n".into()),
         ("empty", String::new()),
     ] {
         m.cfg(&cfg);
-        let before = (m.digest(), answer(m.ask(all)));
-        leftovers(&m.other("python3.0"));
-        assert_eq!((m.digest(), answer(m.ask(all))), before, "{name}");
+        let before = answer(m.ask(read));
+        let other = m.other("python3.0");
+        m.differ(name, || leftovers(&other));
+        assert_eq!(answer(m.ask(read)), before, "{name}");
+        let names = "[['outside-1.dist-info', 'retired.py', 'setup.pth']]";
+        assert_eq!(answer(m.ask(held)).trim(), names, "{name}");
+        let known = m.digest();
+        fs::write(other.join("retired.py"), "MAPPING = {}\n").unwrap();
+        assert_eq!(m.digest(), known, "{name}");
         fs::remove_dir_all(m.env.join("lib/python3.0")).unwrap();
     }
 }
@@ -58,9 +67,8 @@ fn without_a_pyvenv_cfg_the_only_folder_counts() {
     let m = Mounted::with_pytest_in_the_image("only");
     fs::remove_file(m.env.join("pyvenv.cfg")).unwrap();
     let pypy = m.other("pypy3.10");
-    let before = m.digest();
     leftovers(&pypy);
-    assert_eq!(m.digest(), before);
+    answer(m.ask(DIGEST));
     fs::remove_dir_all(m.site.parent().unwrap()).unwrap();
     refused(m.ask(DIGEST), "the only one");
     fs::remove_dir_all(pypy.join("outside-1.dist-info")).unwrap();
@@ -122,7 +130,9 @@ fn only_a_whole_file_url_of_this_machine_is_refused() {
     }
     answer(ask(&url("https://example.invalid/none")));
     answer(ask(&url("file://elsewhere/squeal/none")));
+    answer(ask(&url("file:///squeal%2Fnone")));
     for name in [
+        "file://LOCALHOST/squeal/none",
         "file:///squeal/none",
         "file:/squeal/none",
         "file:squeal/none",
@@ -130,6 +140,97 @@ fn only_a_whole_file_url_of_this_machine_is_refused() {
     ] {
         refused(ask(&url(name)), name);
     }
+}
+
+/// What Node's `fileURLToPath` makes of a URL, without a slash at its end.
+/// Stable asks it.
+const URLS: [(&str, Option<&str>); 35] = [
+    ("file:///opt/x", Some("/opt/x")),
+    ("file:/opt/x", Some("/opt/x")),
+    ("file:opt/x", Some("/opt/x")),
+    ("file:", Some("/")),
+    ("file://localhost", Some("/")),
+    ("file://localhost/opt/x", Some("/opt/x")),
+    ("file://LOCALHOST/opt/x", Some("/opt/x")),
+    ("file://l%6Fcalhost/opt/x", Some("/opt/x")),
+    ("file://\u{ff4c}ocalhost/opt/x", Some("/opt/x")),
+    ("file://localhost:80/opt/x", None),
+    ("file://user@localhost/opt/x", None),
+    ("file://localhost./opt/x", None),
+    ("file://elsewhere/opt/x", None),
+    ("file://127.0.0.1/opt/x", None),
+    ("file:///opt%2Fx", None),
+    ("file:///opt%2fx", None),
+    ("file:///opt%5Cx", Some("/opt\\x")),
+    ("file:///opt\\x", Some("/opt/x")),
+    ("file:\\\\localhost\\opt\\x", Some("/opt/x")),
+    ("file:///opt/a%20b", Some("/opt/a b")),
+    ("file:///opt/a b", Some("/opt/a b")),
+    ("file:///opt/%zz", None),
+    ("file:///opt/%", None),
+    ("file:///opt/%ff", None),
+    ("file:///opt/%C3%A9", Some("/opt/\u{e9}")),
+    ("file:///opt/\u{e9}", Some("/opt/\u{e9}")),
+    ("file:///opt/x?q=%2F", Some("/opt/x")),
+    ("file:///opt/x#f", Some("/opt/x")),
+    ("file:///opt/x%3Fq", Some("/opt/x?q")),
+    ("file:///opt/a/%2e%2e/x", Some("/opt/x")),
+    ("file:///../x/", Some("/x")),
+    ("file:///op\tt/x \n", Some("/opt/x")),
+    ("file:///opt/a//x", Some("/opt/a/x")),
+    ("file://C:/x", Some("/C:/x")),
+    ("file:///C|/x", Some("/C:/x")),
+];
+
+/// The answers of `out`, a line of JSON for each URL.
+fn known(out: Output) {
+    let text = answer(out);
+    let paths = text
+        .lines()
+        .map(|l| squeal_json::parse(l).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(paths.len(), URLS.len());
+    for (path, (url, known)) in paths.iter().zip(URLS) {
+        assert_eq!(path.as_str(), known, "{url:?}");
+    }
+}
+
+fn urls() -> String {
+    let urls = URLS.map(|(url, _)| squeal_json::Value::from(url));
+    squeal_json::to_string(&squeal_json::Value::Array(urls.into()))
+}
+
+#[test]
+fn a_file_url_is_read_as_node_reads_it() {
+    let m = Mounted::new("node-url");
+    let source = format!(
+        "{PROBE}\ndef path(url):\n    try: return file_path(url)\n    except ValueError: return None"
+    );
+    let last = "*[json.dumps(path(u)) for u in json.loads(sys.argv[1])], sep='\\n'";
+    let out = Command::new(m.env.join("bin/python"))
+        .args([
+            "-I",
+            "-S",
+            "-c",
+            &format!("{source}\nprint({last})"),
+            &urls(),
+        ])
+        .output()
+        .unwrap();
+    known(out);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn node_reads_each_file_url_as_the_table_says() {
+    let script = "import {fileURLToPath} from 'node:url';import {resolve} from 'node:path';
+        for(const u of JSON.parse(process.argv[1])){let p=null;try{p=resolve(fileURLToPath(u))}catch{}
+        console.log(JSON.stringify(p))}";
+    let out = Command::new(std::env::var_os("SQUEAL_NODE").unwrap())
+        .args(["--input-type=module", "-e", script, &urls()])
+        .output()
+        .unwrap();
+    known(out);
 }
 
 /// Python runs such a hook, or goes on without it. Stable takes what it can

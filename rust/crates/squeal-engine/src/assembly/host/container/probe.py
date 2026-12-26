@@ -189,17 +189,32 @@ def build_stage(base, name, directory):
         return False
 
 
+def file_path(url):
+    # As Node's fileURLToPath reads it, for stable's answer. None: it rejects it.
+    # Node can fold a host outside ASCII to localhost, so such a host counts.
+    url = re.sub('[\t\n\r]', '', url[5:].rstrip(''.join(map(chr, range(33)))))
+    url = re.split('[?#]', url)[0].replace('\\', '/')
+    url = re.sub('^/*([A-Za-z])[:|](?=/|$)', r'/\1:', url)
+    host, _, path = url[2:].partition('/') if url.startswith('//') else ('', '', url)
+    host = urllib.parse.unquote(host).lower()
+    if host.isascii() and host not in ('', 'localhost'):
+        return None
+    path = os.path.normpath('/' + re.sub('%2[Ee]', '.', path).lstrip('/'))
+    if re.search('%(2[Ff]|(?![0-9A-Fa-f]{2}))', path):
+        return None
+    return urllib.parse.unquote(path, errors='strict')
+
+
 def refuse_outside(base, name, text):
     # No key holds code outside the worktree. Pytest here refuses it as well.
     try:
         source = json.loads(text)
         if source['dir_info']['editable'] is not True or not source['url'].startswith('file:'):
             return
-        url = urllib.parse.urlsplit(source['url'])
-        if url.netloc not in ('', 'localhost'):
-            return
-        path = '/' + urllib.parse.unquote(url.path).lstrip('/')
+        path = file_path(source['url'])
     except (ValueError, KeyError, TypeError, AttributeError):
+        return
+    if path is None:
         return
     root, directory = Path(os.path.realpath(os.getcwd())), Path(os.path.realpath(path))
     if root not in (directory, *directory.parents) and not build_stage(base, name, directory):
@@ -212,7 +227,7 @@ def pytest_version(names):
     return next(found, 'unknown')
 
 
-def stable_folder(lib, data, mount):
+def stable_folder(lib, names, data):
     # The one folder of packages that stable reads, also where Python uses
     # another: of the version that pyvenv.cfg names, else the only one there is.
     pairs = {}
@@ -222,19 +237,24 @@ def stable_folder(lib, data, mount):
             pairs[key.strip().lower()] = value.strip()
     version = re.match(r'[0-9]+\.[0-9]+', pairs.get('version_info', pairs.get('version', '')))
     named = 'python' + version[0] if version else None
-    names = mount.listing(lib) or []
     places = [lib / n / 'site-packages' for n in ([named] if named in names else names)]
     found = [f for f in places if os.path.lexists(f)]
     return [str(found[0])] if len(found) == 1 else []
 
 
 def folders(executable, env, mount):
-    # One set for all uses: no other folder beside the interpreter is read.
-    # Code outside the worktree is refused in those of its own prefix.
+    # One set for all uses. Code outside the worktree is refused in those of the
+    # interpreter's own prefix. Of any other folder beside it only the names
+    # count: a .pth file can put it on the path.
     prefix = executable.parent.parent
     data = mount.text(prefix / 'pyvenv.cfg')
-    dirs = [*sites(prefix, data, env), *stable_folder(prefix / 'lib', data, mount)]
-    return data, dirs, [d for d in dirs if prefix in Path(d).parents]
+    lib = prefix / 'lib'
+    names = mount.listing(lib) or []
+    dirs = [*sites(prefix, data, env), *stable_folder(lib, names, data)]
+    others = [lib / n / 'site-packages' for n in names]
+    others = [[str(d), mount.listing(d)] for d in others if str(d) not in dirs]
+    own = [d for d in dirs if prefix in Path(d).parents]
+    return data, dirs, own, [o for o in others if o[1] is not None]
 
 
 def probe(overlay, config):
@@ -243,8 +263,8 @@ def probe(overlay, config):
     executable = Path(sys.executable)
     mount = Mount()
     mount.interpreter(executable)
-    data, dirs, own = folders(executable, env, mount)
-    entries, paths, plugins, mapped = [], [], [], []
+    data, dirs, own, entries = folders(executable, env, mount)
+    paths, plugins, mapped = [], [], []
     version = None
     for directory in dict.fromkeys(dirs):
         base = Path(directory)
