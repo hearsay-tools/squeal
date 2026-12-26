@@ -75,10 +75,10 @@ describe("the CI hook's evidence (spec 018 D9)", () => {
     const { evidence: seen, touched } = readRecorded(evidence, atEnd(root));
     // The worktree itself goes out as names, and what came there by its own: the reader of
     // `ci record`, which is not this one, leaves out what git ignores (row 032-910).
-    expect(touched).toContain("./made");
+    expect(touched).toContain("./made/");
     expect(seen).toEqual({
       ...listings,
-      "./": `n:${JSON.stringify([...new Set(Object.keys(FILES).map((p) => p.split("/")[0]))].sort())}`,
+      "./": `n:${JSON.stringify([...new Set(Object.keys(FILES).map((p) => p.replace(/\/.*/, "/")))].sort())}`,
       "data/a.txt": blob("a\n"),
       "data/b.txt": blob("b\n"),
       "missing.txt": null,
