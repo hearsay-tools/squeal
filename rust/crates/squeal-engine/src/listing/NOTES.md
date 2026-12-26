@@ -274,16 +274,26 @@ Names of a worktree that is gone stay until one starts alone. A sweep earlier
 would need a mark, which would start runs in worktrees that need nothing new.
 
 **`.git` (032-787).** The key has `.git` only by kind: file, folder, missing.
-So a run that asked for more is refused. `gitKind: true` in the report says
-that the test did not: it only looked if `.git` is there and of which kind
-(stat, lstat, access, exists), or listed the root. A report without the field
-is refused, also one of an older recorder. A `.git` that a test asked for below
-the root is an absent name like any other. When it appears, also as a folder,
-the key moves (`Root::repository`). Known limits:
+So a run that asked for more of the folder is refused. Of the file that a linked
+worktree has there it may read the text (032-1021): its times and inode must be
+the same from the launch to the judgement (`Stamp::pointer`). `gitKind: true` in
+the report says that the test asked for no more: it only looked if `.git` is
+there and of which kind (stat, lstat, access, exists), or listed the root. For
+the folder a report without the field is refused, also one of an older recorder.
+A `.git` that a test asked for below the root is an absent name like any other.
+When it appears, also as a folder, the key moves (`Root::repository`). Known
+limits:
 
 - A test that names only something below `.git` (`.git/HEAD`) keeps its result
   when that changes. The recorder does not report the name. The stable and the
   betas before have the same limit.
+- The text of that file names a folder on this computer, and is not in the key.
+  So a linked worktree takes over the pass of a test in another one that read
+  its own path there, and a pass stays when the file gets another text later
+  (`git worktree repair`). The stable has the same limit.
+- In the main checkout an attempt to read `.git` as a file is refused as before:
+  the report does not tell it from a look into the folder.
+- Of a run on another machine there is no launch, so it is refused as before.
 - `stat('.git').size` counts as a question for the kind.
 - A process such as `git rev-parse` is not seen.
 - A nested `.git` that was there and later leaves moves no key, as with every

@@ -21,7 +21,6 @@ use std::{
 /// no input of the file if nothing has it when the run is judged either.
 #[derive(Default)]
 pub(crate) struct Scratch {
-    pub root: PathBuf,
     pub files: HashMap<TestFileRef, HashMap<String, Own>>,
     /// What each file read that is no change if it stays as it was.
     pub unmoved: HashMap<TestFileRef, Unmoved>,
@@ -230,11 +229,7 @@ impl Listing {
                 of.absent.insert(p.to_owned(), lacks);
             }
         }
-        Ok(Scratch {
-            root: self.repo.root.clone(),
-            files,
-            unmoved,
-        })
+        Ok(Scratch { files, unmoved })
     }
 }
 

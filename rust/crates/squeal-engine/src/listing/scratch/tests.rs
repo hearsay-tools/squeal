@@ -346,10 +346,10 @@ fn only_a_name_proved_gone_is_gone() {
         ("f", "f"),
     ] {
         assert_eq!(tops[p].top, Path::new(top));
-        assert!(gone(&own.root, &tops[p].top));
+        assert!(gone(&t.root(), &tops[p].top));
         // The directory alone, without the file.
-        fs::create_dir(own.root.join(top)).unwrap();
-        assert!(!gone(&own.root, &tops[p].top));
+        fs::create_dir(t.root().join(top)).unwrap();
+        assert!(!gone(&t.root(), &tops[p].top));
     }
     assert!(!gone(&t.dir.join("no-such-root"), Path::new("f")));
 }

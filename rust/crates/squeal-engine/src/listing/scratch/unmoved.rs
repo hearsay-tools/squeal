@@ -4,21 +4,38 @@
 use super::*;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// Which folder it is, and when its entries last changed.
+/// Which folder or file it is, and when what is in it last changed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Stamp([i64; 6]);
 
 impl Stamp {
     pub fn of(fd: &OwnedFd) -> io::Result<Self> {
-        let s = fs::fstat(fd)?;
-        Ok(Self([
+        Ok(Self::new(&fs::fstat(fd)?))
+    }
+
+    fn new(s: &fs::Stat) -> Self {
+        Self([
             s.st_dev as i64,
             s.st_ino as i64,
-            s.st_mtime as i64,
+            s.st_mtime,
             s.st_mtime_nsec as i64,
-            s.st_ctime as i64,
+            s.st_ctime,
             s.st_ctime_nsec as i64,
-        ]))
+        ])
+    }
+
+    /// Of the worktree's `.git`, if that is a file: in a linked worktree it is a
+    /// line that names the folder (032-1021).
+    fn pointer(root: &Root) -> Option<Self> {
+        let s = fs::statat(&root.fd, ".git", fs::AtFlags::SYMLINK_NOFOLLOW).ok()?;
+        let file = fs::FileType::from_raw_mode(s.st_mode).is_file();
+        file.then(|| Self::new(&s))
+    }
+
+    /// The same at launch, as `settled`.
+    pub(super) fn settled_pointer(root: &Root) -> Option<Self> {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+        Self::pointer(root)?.proof(now)
     }
 
     /// Taken at launch, before the entries are read. None if they changed just
@@ -48,12 +65,14 @@ pub(crate) struct Unmoved {
     /// Names that nothing had at launch, each with the folder that lacks its
     /// topmost part. As long as that one does not change, nothing has it.
     pub absent: HashMap<String, (PathBuf, Stamp)>,
+    /// The file `.git`. As long as it does not change, its text is what it was.
+    pub git: Option<Stamp>,
 }
 
 impl Unmoved {
     /// When the run is judged. An error is no proof.
     pub fn settle(&mut self, root: &Path) {
-        if self.folders.is_empty() && self.absent.is_empty() {
+        if self.folders.is_empty() && self.absent.is_empty() && self.git.is_none() {
             return;
         }
         let Ok(root) = Root::open(root) else {
@@ -64,6 +83,7 @@ impl Unmoved {
             Ok(Entry::Directory(fd)) => Some(fd),
             _ => None,
         };
+        self.git = self.git.filter(|was| Stamp::pointer(&root) == Some(*was));
         self.folders.retain(|p| folder(Path::new(p)).is_some());
         self.absent.retain(|_, (dir, stamp)| {
             folder(dir).is_some_and(|fd| Stamp::of(&fd).is_ok_and(|now| now == *stamp))
