@@ -399,6 +399,9 @@ has more than `whole_listing` tests to walk again. Differences to the above:
   selections and settled evidence are compared with it, so the rest runs only
   what moved. `First::queue` keeps the others' queue, rests and waits
   (`Scheduler::set_aside`), also for a hand-over at a stop.
+- The rest asks the store again for each file without a result at its key, also
+  where the key did not move: an import or another worktree's pass that came
+  during the first part counts. Not for a run that somebody asked for.
 
 ## Several tiers at once (032-551)
 

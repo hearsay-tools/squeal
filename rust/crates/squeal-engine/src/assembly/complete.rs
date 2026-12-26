@@ -146,8 +146,9 @@ impl WorktreeEngine {
     }
     fn forced(&self, file: &TestFileRef) -> bool {
         let id = self.inventory.id(&self.ledger, file);
-        id.and_then(|id| self.scheduler.state(id))
-            .is_some_and(|(w, phase)| w.forced && phase == Phase::Queued)
+        let here = id.and_then(|id| self.scheduler.state(id));
+        here.is_some_and(|(w, phase)| w.forced && phase == Phase::Queued)
+            || self.first.asked(&self.ledger, file)
     }
     pub(super) fn key(&mut self) -> io::Result<()> {
         if let Some(index) = self.refresh()? {

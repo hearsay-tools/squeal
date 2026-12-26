@@ -142,6 +142,11 @@ impl First {
         let mut last = [Some(now), self.before.as_ref()].into_iter().flatten();
         last.find_map(|i| i.index.as_ref()?.get(ledger, file))
     }
+    /// Somebody asked for a run of this file, which waits beside a first part.
+    pub fn asked(&self, ledger: &Ledger, file: &TestFileRef) -> bool {
+        let id = self.before.as_ref().and_then(|i| i.id(ledger, file));
+        id.is_some_and(|id| self.queue.asked(id))
+    }
     pub fn selection<'a>(&'a self, now: &'a Inventory, project: &str) -> Option<&'a Arc<str>> {
         let before = || self.before.as_ref()?.selection(project);
         now.selection(project).or_else(before)
@@ -255,7 +260,8 @@ impl WorktreeEngine {
                 hops.peek()?;
                 let direct = hops.any(|i| i.path == own);
                 let known = self.outcomes.known(&self.ledger, &file);
-                let ms = known.and_then(plan::duration).unwrap_or(u64::MAX);
+                let ms = known.and_then(plan::duration);
+                let ms = ms.or_else(|| self.times.get(id)).unwrap_or(u64::MAX);
                 Some((!direct, ms, file))
             })
             .collect();
