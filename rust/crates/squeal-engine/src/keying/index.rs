@@ -75,6 +75,8 @@ pub struct ProjectKey {
 pub(super) enum ClosurePath {
     File(PathId),
     Listing(Directory),
+    /// The worktree itself, as a test lists it.
+    Top,
     Git,
 }
 
@@ -88,6 +90,10 @@ pub struct FileKey {
     pub(crate) loose: String,
     pub inputs: Vec<PathId>,
     pub listings: Vec<(Option<PathId>, String)>,
+    /// The names in the worktree itself, if a run of the test listed it.
+    pub top: Option<Arc<str>>,
+    /// Then the key without them.
+    pub(crate) bare: Option<String>,
     /// Recursive roots with every directory they reach in `listings`.
     pub(crate) trees: Vec<Option<PathId>>,
     pub imports: Option<Arc<[Imports]>>,
@@ -111,7 +117,7 @@ impl ClosureList {
     pub fn slots(&self) -> impl Iterator<Item = usize> {
         self.0.iter().map(|p| match *p {
             ClosurePath::Git => 0,
-            ClosurePath::Listing(None) => 1,
+            ClosurePath::Listing(None) | ClosurePath::Top => 1,
             ClosurePath::File(id) => 2 + 2 * id.slot() as usize,
             ClosurePath::Listing(Some(id)) => 3 + 2 * id.slot() as usize,
         })
@@ -158,6 +164,7 @@ fn name(ledger: &Ledger, entry: &ClosurePath) -> io::Result<String> {
     match *entry {
         ClosurePath::File(id) => Ok(path(ledger, id)?.to_owned()),
         ClosurePath::Listing(dir) => super::marker(ledger, dir),
+        ClosurePath::Top => super::marker(ledger, None),
         ClosurePath::Git => Ok(".git".into()),
     }
 }
@@ -183,6 +190,8 @@ pub struct Index {
     slots: HashMap<Id, u32>,
     readers: HashMap<PathId, Vec<u32>>,
     directories: HashMap<Directory, Vec<u32>>,
+    /// The files whose key has the names in the worktree itself.
+    tops: Vec<u32>,
     pub(super) declared: Vec<super::policy::Rule>,
     /// `.git` is a directory. The ledger does not hold it.
     git: Option<bool>,
@@ -209,6 +218,7 @@ impl Index {
             slots: HashMap::new(),
             readers: HashMap::new(),
             directories: HashMap::new(),
+            tops: vec![],
         }
     }
     pub(super) fn add(&mut self, id: Id, entry: FileKey) -> io::Result<()> {
@@ -221,6 +231,9 @@ impl Index {
         }
         for (dir, _) in &entry.listings {
             self.directories.entry(*dir).or_default().push(slot);
+        }
+        if entry.top.is_some() {
+            self.tops.push(slot);
         }
         self.files.push((id, entry));
         Ok(())
@@ -302,6 +315,16 @@ impl Index {
         let mut delta = PatchDelta::files(ledger, rev, has_patches)?;
         for name in pass.moved() {
             let dir = directory(ledger, name)?;
+            let (top, whole) = match dir {
+                None => pass.tops(),
+                Some(_) => (false, true),
+            };
+            if top {
+                listed.extend(&self.tops);
+            }
+            if !whole {
+                continue;
+            }
             delta.observe(ledger, dir)?;
             if let Some(readers) = self.directories.get(&dir) {
                 listed.extend(readers);

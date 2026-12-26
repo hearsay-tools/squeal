@@ -190,6 +190,9 @@ impl WorktreeEngine {
             Lane(lane as u32),
         );
         w.part = part;
+        w.bare = (inventory.index.as_ref())
+            .and_then(|i| i.get(&self.ledger, f))
+            .and_then(|key| key.bare.clone());
         w.placement = self.reg.background;
         w.promoted_placement = self.reg.promoted;
         w.slot = slot;
@@ -238,6 +241,7 @@ impl WorktreeEngine {
     }
 
     pub(super) fn publish(&mut self, mut next: Inventory) -> io::Result<()> {
+        self.note_names();
         for (f, k) in self.remote.lookup.inherited.drain() {
             next.record_taken(&self.ledger, &f);
             self.outcomes.take_over(&self.ledger, &f, k)?;

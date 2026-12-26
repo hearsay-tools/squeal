@@ -123,6 +123,9 @@ impl Directories {
     pub fn recursive(&self) -> impl Iterator<Item = Directory> + '_ {
         self.recursive.iter().copied()
     }
+    pub fn has_top(&self) -> bool {
+        self.named.contains(&None)
+    }
     pub fn markers(&self, ledger: &Ledger) -> io::Result<Vec<String>> {
         self.named
             .iter()

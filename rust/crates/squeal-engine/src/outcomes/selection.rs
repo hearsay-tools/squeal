@@ -1,7 +1,7 @@
 use super::{Ledger, PathId, TestFileRef, Value};
 use crate::{
     keying::FileKey,
-    listing::{Own, Unmoved},
+    listing::{Own, Stamp, Unmoved},
     revision::Content,
 };
 use std::{
@@ -16,6 +16,9 @@ pub(super) struct Listings {
     unmoved: bool,
     reads: Vec<(Option<PathId>, String)>,
     trees: Vec<Option<PathId>>,
+    /// The names in the worktree itself, whether or not the key has them.
+    pub top: Stamp,
+    topped: bool,
 }
 
 impl Listings {
@@ -25,7 +28,14 @@ impl Listings {
             unmoved: false,
             reads: key.listings.clone(),
             trees: key.trees.clone(),
+            top: Stamp::default(),
+            topped: key.top.is_some(),
         }
+    }
+
+    /// No look has found these names moved since the run began.
+    fn same_top(&self, now: &Self) -> bool {
+        self.top.names.is_some() && self.top == now.top
     }
 
     /// The directories that `now` does not hold as they were.
@@ -62,6 +72,9 @@ impl Listings {
         let passed = now.epoch > start || now.unmoved;
         if self.epoch != start || !passed || now.epoch != ledger.epoch() {
             return false;
+        }
+        if dir.is_empty() && self.same_top(now) {
+            return true;
         }
         let dir = match dir {
             "" => None,
@@ -156,7 +169,9 @@ impl Selection {
     /// in the files and folders they name. That can be nothing: a file of the
     /// project is an input of each test, and a test that reads it names it too.
     pub(super) fn grown(&self, now: &Current) -> Option<Grown> {
-        let same = self.facts.is_some() && self.facts == now.facts;
+        let same = self.facts.is_some()
+            && self.facts == now.facts
+            && (!now.listings.topped || self.listings.same_top(&now.listings));
         let folders = self.listings.added(&now.listings)?;
         let inputs: HashSet<_> = now.inputs.iter().collect();
         if !same || !self.inputs.iter().all(|p| inputs.contains(p)) {
@@ -177,6 +192,8 @@ impl Selection {
             unmoved: self.listings.unmoved,
             reads: now.listings.reads.clone(),
             trees: now.listings.trees.clone(),
+            top: self.listings.top.clone(),
+            topped: now.listings.topped,
         };
         (
             std::mem::replace(&mut self.inputs, now.inputs.clone()),
@@ -206,6 +223,13 @@ impl Selection {
         self.listings = Listings::of(epoch, key);
         self.git = key.git;
         self.facts = facts(environment, key);
+        self
+    }
+
+    /// The names in the worktree itself as the last look found them
+    /// (`Listing::top`), whether or not the key has them.
+    pub fn with_top(mut self, top: &Stamp) -> Self {
+        self.listings.top = top.clone();
         self
     }
 
@@ -239,6 +263,13 @@ impl Current {
         self.inputs = key.inputs.clone();
         self.listings = Listings::of(epoch, key);
         self.facts = facts(environment, key);
+        self
+    }
+
+    /// The names in the worktree itself as the last look found them
+    /// (`Listing::top`), whether or not the key has them.
+    pub fn with_top(mut self, top: &Stamp) -> Self {
+        self.listings.top = top.clone();
         self
     }
 

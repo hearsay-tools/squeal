@@ -72,7 +72,7 @@ impl Keying {
             any = true;
             setting(p)
         }) && any
-            && old.is_none_or(|k| k.listings == key.listings)
+            && old.is_none_or(|k| k.listings == key.listings && k.top == key.top)
     }
 
     /// The test file, a module it loads or its configuration, not data that it

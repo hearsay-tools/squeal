@@ -27,6 +27,7 @@ pub(super) struct Names {
     /// By path id, and whether the path is a name that a closure can hold.
     ids: Vec<Option<(Name, bool)>>,
     order: Vec<u32>,
+    top: Option<Name>,
 }
 
 impl Names {
@@ -45,6 +46,23 @@ impl Names {
         });
         self.slots.insert(text, name);
         Ok(name)
+    }
+    /// The worktree itself, as a test lists it (`Listing::top`). In a key it
+    /// has the text of a glob's `./`, which is another name.
+    pub fn top(&mut self) -> io::Result<Name> {
+        if let Some(name) = self.top {
+            return Ok(name);
+        }
+        let name = Name(u32::try_from(self.rows.len()).map_err(io::Error::other)?);
+        self.rows.push(Row {
+            text: "./".into(),
+            listing: true,
+            package: false,
+        });
+        Ok(*self.top.insert(name))
+    }
+    pub fn is_top(&self, name: Name) -> bool {
+        self.top == Some(name)
     }
     pub fn reported(&mut self, raw: &str) -> io::Result<Name> {
         if let Some(&name) = self.reported.get(raw) {

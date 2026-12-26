@@ -535,6 +535,7 @@ impl WorktreeEngine {
             let mut scheduler = next.scheduler().map_err(|e| self.no_runner(e))?;
             scheduler.number_after(&self.scheduler);
             self.scheduler = scheduler;
+            self.note_names();
             self.scheduler.hold_until(self.hold);
             self.scheduler.note_revision(self.now);
             // Parts and settings changed: judge every runner again.

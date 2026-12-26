@@ -91,6 +91,9 @@ pub enum Next {
     At(i64),
     /// When somebody runs its group, or, if so said, at a commit.
     Group { name: String, commit: bool },
+    /// When something other than names in the worktree itself moves, when
+    /// others stand there, or when somebody asks.
+    Names,
 }
 
 /// A file whose next run waits if this one is refused.
@@ -101,6 +104,8 @@ pub struct Rest {
     pub next: Next,
     /// The directories of its key as they are now.
     pub listings: Vec<(Option<PathId>, String)>,
+    /// Only names in the worktree itself moved during this run.
+    pub names: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

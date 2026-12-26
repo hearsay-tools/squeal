@@ -243,6 +243,7 @@ impl<'a> Plan<'a> {
             let mut trees = vec![];
             let mut refused = vec![];
             let mut extra = vec![];
+            let mut top = false;
             for &(name, module) in globs.get(&file.project).into_iter().flatten() {
                 if !holds(&names, name) {
                     continue;
@@ -283,8 +284,11 @@ impl<'a> Plan<'a> {
                 }
                 expanded?;
                 for marker in reads.directories.markers(ledger)? {
-                    extra.push(table.add(&marker)?);
+                    if marker != "./" {
+                        extra.push(table.add(&marker)?);
+                    }
                 }
+                top = reads.directories.has_top();
                 // Only while they are on disk: neither kept nor shared, or
                 // each scratch directory ever seen would re-key the test.
                 trees = reads.directories.recursive().collect();
@@ -295,6 +299,10 @@ impl<'a> Plan<'a> {
                 }
             }
             names.extend(extra);
+            // A glob, or a walk, that lists it too holds more names.
+            if top && !table.find("./").is_some_and(|p| names.contains(&p)) {
+                names.push(table.top()?);
+            }
             let declared = policy.declared(&file.path, &selected).collect::<Vec<_>>();
             names.extend(&declared);
             names.sort_unstable();

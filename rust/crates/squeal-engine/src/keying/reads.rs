@@ -122,6 +122,13 @@ impl Inputs<'_> {
     fn fact(&self, name: Name) -> io::Result<&Fact> {
         self.facts.get(name, || {
             let p = self.names.text(name);
+            if self.names.is_top(name) {
+                return Ok(Fact {
+                    segment: self.listing.top().names.clone(),
+                    entry: ClosurePath::Top,
+                    unlisted: false,
+                });
+            }
             Ok(Fact {
                 segment: self.segment(p)?.map(Into::into),
                 entry: self.walk_path(p)?,
@@ -144,6 +151,12 @@ impl Inputs<'_> {
             Ok(None) => ViewRead::Absent,
             Err(_) => ViewRead::Unknown,
         }
+    }
+    fn view_of(&self, name: Name) -> ViewRead {
+        if self.names.is_top(name) {
+            return self.listing.top_view();
+        }
+        self.view(self.names.text(name))
     }
     fn verify_runtime(&self, source: &DiskInstall, name: &str) -> io::Result<bool> {
         if self.hash(name)?.is_some() {
@@ -170,6 +183,7 @@ impl Inputs<'_> {
         let mut segments = vec![];
         let mut closure = Vec::with_capacity(file.paths.len());
         let mut listings = vec![];
+        let mut top = None;
         let mut loose = String::new();
         for (name, hash) in &project.environment.descriptor.files {
             if name.ends_with('/') {
@@ -193,6 +207,7 @@ impl Inputs<'_> {
                     inputs.insert(id);
                 }
                 ClosurePath::Git => loose.push_str(&segment),
+                ClosurePath::Top => top = Some((segments.len(), fact.segment.clone())),
             }
             segments.push(segment);
             closure.push(entry);
@@ -229,21 +244,28 @@ impl Inputs<'_> {
             runtime = to_string(&array![REFUSED_OBSERVED, names, runtime]);
         }
         let env = &project.environment.hash;
-        let key = key_from_segments(
-            env,
-            TestFile {
+        let keyed = |segments: &[String]| {
+            let test = TestFile {
                 project: &test.project,
                 path: &test.path,
-            },
-            &segments,
-            &dependencies,
-            &runtime,
-        );
+            };
+            key_from_segments(env, test, segments, &dependencies, &runtime)
+        };
+        let key = keyed(&segments);
+        let top = top.map(|(at, names)| {
+            segments.remove(at);
+            let names = names.ok_or_else(|| invalid("unknown names of the worktree itself"));
+            names.map(|names| (names, keyed(&segments)))
+        });
+        let (top, bare) = top.transpose()?.unzip();
         let view = if file.partial {
             None
         } else {
             let paths = file.paths.iter().map(text).collect::<Vec<_>>();
-            walk_view(env, &project.installed, &paths, |name| self.view(name))
+            let mut names = file.paths.iter();
+            walk_view(env, &project.installed, &paths, |_| {
+                names.next().map_or(ViewRead::Unknown, |&n| self.view_of(n))
+            })
         };
 
         Ok(FileKey {
@@ -255,6 +277,8 @@ impl Inputs<'_> {
             runtime,
             loose,
             listings,
+            top,
+            bare,
             trees: vec![],
             imports,
             pack: Default::default(),
