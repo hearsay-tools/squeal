@@ -4,6 +4,7 @@ use crate::assembly::{
     host::{Reply, Run, facts::*},
     *,
 };
+use squeal_policy::Kind;
 use std::sync::mpsc;
 
 #[test]
@@ -33,11 +34,15 @@ fn startup_reads() {
             f.routed = there;
             let sequence = f.sequence;
             bed.e.send_prepared(sequence, true).unwrap();
-            let expected = match at.startup_reads() {
-                StartupReads::Never => false,
-                StartupReads::Observed => observe,
-                StartupReads::Always => true,
+            let answer = match (at.runner, at.place) {
+                (_, Place::Container) | (Some(Kind::Pytest), _) => StartupReads::Always,
+                (Some(Kind::Vitest | Kind::Jest), _) => StartupReads::Observed,
+                (Some(Kind::NodeTest) | None, _) => StartupReads::Never,
             };
+            // The line asks the project, which is never on a machine.
+            assert_eq!(at.startup_reads(), answer, "{at:?}");
+            let expected =
+                answer == StartupReads::Always || answer == StartupReads::Observed && observe;
             let f = bed.flight();
             assert!(f.call.is_some(), "{at:?}");
             assert_eq!(f.launch.is_some(), expected && !there, "{at:?}, {observe}");

@@ -1,7 +1,7 @@
 //! Park the prepared host call in its original flight until the clone
 //! writer has published the selected keys. No SQL or waits in the engine.
 use super::*;
-use squeal_wire::HostRunner;
+use host::facts::StartupReads;
 
 impl WorktreeEngine {
     /// Only the live journal opts in. Keep polling watches and the other
@@ -60,10 +60,10 @@ impl WorktreeEngine {
         }
         // After the claim, so nothing can appear between this and the run. Its
         // transaction has ended: only this worktree's thread waits for the disk.
-        let reports = match &self.config.hosts[f.part] {
-            Spec::Js(HostRunner::NodeTest, _) | Spec::Process(_) => false,
-            Spec::Js(..) => self.config.policy["observe"] == Value::Bool(true),
-            Spec::Pytest(_) | Spec::Container(..) => true,
+        let reports = match self.config.hosts[f.part].at().startup_reads() {
+            StartupReads::Never => false,
+            StartupReads::Observed => self.config.policy["observe"] == Value::Bool(true),
+            StartupReads::Always => true,
         };
         if reports && !f.routed {
             f.launch = self.listing.launch();
