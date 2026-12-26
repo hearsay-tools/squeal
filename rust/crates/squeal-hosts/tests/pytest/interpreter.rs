@@ -90,15 +90,39 @@ fn an_environment_that_is_made_again_is_asked() {
     assert!(!asks(&w, &read(&w)));
 }
 
-#[test]
-fn a_shim_is_asked_each_time() {
-    let (_dir, w) = tree();
+/// `.venv/bin/python` is a shim that starts another program.
+fn shim(w: &WorktreeEnv, start: &str) {
     venv(w.root());
     let link = w.root().join(".venv/bin/python");
     fs::remove_file(&link).unwrap();
-    let text = format!("#!/bin/sh\nexec '{}' \"$@\"\n", python().display());
-    write(w.root(), "script", &text);
+    write(w.root(), "script", &format!("#!/bin/bash\n{start}\n"));
     let script = w.root().join("script");
     by("install", &["-m755".as_ref(), &script, &link]);
+}
+
+#[test]
+fn a_shim_is_asked_each_time() {
+    let (_dir, w) = tree();
+    shim(&w, &format!("exec '{}' \"$@\"", python().display()));
+    assert!(asks(&w, &read(&w)));
+}
+
+/// It keeps the name it was called by, so Python stays in the environment and
+/// calls the shim its own program. A file elsewhere says what it starts.
+#[test]
+fn a_shim_that_python_takes_for_itself_is_asked_each_time() {
+    let (_dir, w) = tree();
+    let which = w.root().join("../which");
+    fs::write(&which, python().to_str().unwrap()).unwrap();
+    shim(
+        &w,
+        &format!("exec -a \"$0\" \"$(<'{}')\" \"$@\"", which.display()),
+    );
+    let own = Command::new(w.root().join(".venv/bin/python"))
+        .args(["-ISc", "import sys; print(sys.executable)"])
+        .output()
+        .unwrap();
+    let own = String::from_utf8(own.stdout).unwrap();
+    assert!(own.trim().ends_with(".venv/bin/python"), "{own}");
     assert!(asks(&w, &read(&w)));
 }
