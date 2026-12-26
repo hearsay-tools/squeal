@@ -112,6 +112,7 @@ fn state(tx: &Transaction<'_>, id: i64, outcome: &str) -> Result<()> {
 
 mod legacy;
 mod lifecycle;
+mod rollback;
 
 mod expiry;
 
