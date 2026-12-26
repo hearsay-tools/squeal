@@ -1,21 +1,34 @@
 # Shared by discovery and the payload bootstrap. -I -S keeps .pth and project
 # code out of discovery. Fingerprint content, not inode, clock or Docker ID.
-import ast, configparser, hashlib, json, os, site, sys, sysconfig
+import ast, hashlib, json, os, re, site, sys, sysconfig, urllib.parse
 from pathlib import Path
 
+# The digest holds each text as it is. Up to beta.81 it held them with one kind
+# of line end, and an empty pyvenv.cfg as a missing one. A result stored under
+# such a digest does not say which of the two it is of: change the mark then.
+MARK = 'squeal-pytest-2\n'
 
 VARIABLES = ('PYTHONPATH', 'PYTHONSAFEPATH', 'PYTHONNOUSERSITE', 'PYTEST_ADDOPTS',
              'PYTEST_PLUGINS', 'PYTEST_DISABLE_PLUGIN_AUTOLOAD', 'PY_IGNORE_IMPORTMISMATCH')
 
 
 def editable(source, mapped):
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(ast.parse(raw(source))):
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             if any(getattr(t, 'id', '') == 'MAPPING' for t in targets):
                 mapped.extend(ast.literal_eval(node.value).items())
         if isinstance(node, ast.Call) and getattr(node.func, 'attr', '') == 'map_module':
             mapped.append([ast.literal_eval(arg) for arg in node.args])
+
+
+def decoded(data):
+    # One text for each content, also for bytes that are not UTF-8.
+    return data.decode('utf-8', 'surrogateescape')
+
+
+def raw(text):
+    return text.encode('utf-8', 'surrogateescape')
 
 
 class Mount:
@@ -48,7 +61,7 @@ class Mount:
 
     def text(self, path):
         data = self.read(path)
-        return data.decode().replace('\r\n', '\n').replace('\r', '\n') if data is not None else None
+        return decoded(data) if data is not None else None
 
     def listing(self, base):
         names = None
@@ -58,14 +71,15 @@ class Mount:
         return names
 
 
-def sites(executable, env, mount):
-    prefix = executable.parent.parent
-    cfg = prefix / 'pyvenv.cfg'
-    data = mount.text(cfg) or ''
-    system = not data or any(line.replace(' ', '').lower() == 'include-system-site-packages=true'
-                             for line in data.splitlines())
-    dirs = []
-    if data:
+def sites(prefix, data, env):
+    # As site.venv() decides it: a pyvenv.cfg makes a venv, also an empty one,
+    # and without the setting the packages of the system stay in reach.
+    system, dirs = True, []
+    if data is not None:
+        for line in data.splitlines():
+            key, equals, value = line.partition('=')
+            if equals and key.strip().lower() == 'include-system-site-packages':
+                system = value.strip().lower() == 'true'
         # Under -S, Python before 3.14 still has the base prefix. On Debian
         # site.getsitepackages would also substitute dist-packages here.
         scheme = 'venv' if 'venv' in sysconfig.get_scheme_names() else 'posix_prefix'
@@ -75,14 +89,17 @@ def sites(executable, env, mount):
         if not env.get('PYTHONNOUSERSITE'):
             dirs.append(site.getusersitepackages())
         dirs.extend(site.getsitepackages())
-    return data, dirs
+        # From 3.14 on, those are of the venv.
+        dirs.extend(site.getsitepackages([sys.base_prefix, sys.base_exec_prefix]))
+    return dirs
 
 
 def inputs(base, name, entries, paths, mapped, mount):
     if name.endswith('.pth') and not name.startswith('.'):
         text = mount.text(base / name)
         entries.append([name, text])
-        for line in text.splitlines():
+        # A link to nothing has no text.
+        for line in (text or '').splitlines():
             if line.startswith(('import ', 'import\t')):
                 module = line.split()[1].split(';')[0]
                 source = base / (module + '.py')
@@ -94,18 +111,101 @@ def inputs(base, name, entries, paths, mapped, mount):
                 paths.append(str(base / line.rstrip()))
 
 
-def distribution(base, name, entries, plugins, mount):
+def plugin_modules(text):
+    # As importlib.metadata reads it: names differ in case, and one can repeat.
+    active = False
+    for line in map(str.strip, text.splitlines()):
+        if line.startswith('['):
+            active = line == '[pytest11]'
+        elif active and '=' in line and not line.startswith(('#', ';')):
+            yield line.partition('=')[2].split(':')[0].strip()
+
+
+def distribution(base, name, entries, plugins, mount, beside):
     if name.endswith('.dist-info'):
         for file in ('direct_url.json', 'entry_points.txt'):
-            path = base / name / file
-            text = mount.text(path)
+            text = mount.text(base / name / file)
             if text is not None:
                 entries.append([name, file, text])
                 if file == 'entry_points.txt':
-                    parser = configparser.ConfigParser(interpolation=None, strict=False)
-                    parser.read_string(text)
-                    if 'pytest11' in parser:
-                        plugins.extend(v.split(':')[0].strip() for v in parser['pytest11'].values() if v)
+                    plugins.extend(filter(None, plugin_modules(text)))
+                elif beside:
+                    refuse_outside(base, name, text)
+
+
+def code_free(directory):
+    seen = 0
+    for parent, dirs, files in os.walk(directory, onerror=refuse):
+        seen += len(dirs) + len(files)
+        paths = [os.path.join(parent, n) for n in dirs + files]
+        if seen > 10_000 or any(map(os.path.islink, paths)) or any(
+                n.endswith(('.py', '.pyc', '.pyd', '.so')) or not os.path.isfile(os.path.join(parent, n))
+                for n in files):
+            return False
+        dirs[:] = [n for n in dirs if n not in ('.venv', '__pypackages__')]
+    return True
+
+
+def refuse(error):
+    raise error
+
+
+def adds_no_code(base, line):
+    if not line or line.startswith('#'):
+        return True
+    if not line.startswith(('import ', 'import\t')):
+        path = base / line
+        return path.is_dir() and not path.is_symlink() and code_free(path)
+    finder = re.fullmatch(r'import (__editable___\w+_finder); \1\.install\(\)', line)
+    code = decoded((base / (finder[1] + '.py')).read_bytes()) if finder else ''
+    return all(re.search(rf'^{k}(?:\s*:[^=\n]*)?\s*=\s*\{{\}}\s*$', code, re.M)
+               for k in ('MAPPING', 'NAMESPACES'))
+
+
+def build_stage(base, name, directory):
+    # Spec 027 D3: what a build stage leaves of an editable install has no code.
+    try:
+        if directory.is_symlink() or not directory.is_dir() or any(
+                os.path.lexists(p / '.git') for p in (directory, *directory.parents)):
+            return False
+        record = decoded((base / name / 'RECORD').read_bytes())
+        files = [line.split(',')[0].strip('"') for line in record.splitlines()]
+        return code_free(directory) and all(
+            adds_no_code(base, line.rstrip())
+            for f in files if f.endswith('.pth') and '/' not in f
+            for line in decoded((base / f).read_bytes()).splitlines())
+    except OSError:
+        return False
+
+
+def refuse_outside(base, name, text):
+    # No key holds code outside the worktree. Pytest here refuses it as well.
+    try:
+        source = json.loads(text)
+        if source['dir_info']['editable'] is not True or not source['url'].startswith('file:'):
+            return
+        path = urllib.parse.unquote(urllib.parse.urlsplit(source['url']).path)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return
+    root, directory = Path(os.path.realpath(os.getcwd())), Path(os.path.realpath(path))
+    if root not in (directory, *directory.parents) and not build_stage(base, name, directory):
+        # Without a traceback, which would leave no room for the reason.
+        sys.exit(f'{name} editable outside worktree: {directory}. Install it from this worktree.')
+
+
+def pytest_version(names):
+    found = (n[7:-10] for n in names if n.startswith('pytest-') and n.endswith('.dist-info'))
+    return next(found, 'unknown')
+
+
+def candidates(executable, env, mount):
+    prefix = executable.parent.parent
+    data = mount.text(prefix / 'pyvenv.cfg')
+    # The packages beside the interpreter count also where Python does not
+    # say that it uses them, as in stable.
+    lib = prefix / 'lib'
+    beside = [str(lib / n / 'site-packages') for n in mount.listing(lib) or []]
+    return data, [*sites(prefix, data, env), *beside], beside
 
 
 def probe(overlay, config):
@@ -114,7 +214,7 @@ def probe(overlay, config):
     executable = Path(sys.executable)
     mount = Mount()
     mount.interpreter(executable)
-    data, dirs = sites(executable, env, mount)
+    data, dirs, beside = candidates(executable, env, mount)
     entries, paths, plugins, mapped = [], [], [], []
     version = None
     for directory in dict.fromkeys(dirs):
@@ -125,24 +225,23 @@ def probe(overlay, config):
         entries.append([directory, names])
         marker = mount.read(base / 'pytest/__init__.py')
         if version is None and marker is not None:
-            version = next((n[7:-10] for n in names if n.startswith('pytest-')
-                            and n.endswith('.dist-info')), 'unknown')
+            version = pytest_version(names)
             entries.append(hashlib.sha256(marker).hexdigest())
         for name in names:
             inputs(base, name, entries, paths, mapped, mount)
-            distribution(base, name, entries, plugins, mount)
+            distribution(base, name, entries, plugins, mount, directory in beside)
     if not version:
         raise ValueError('no installed pytest in image')
+    settings = decoded(Path(config).read_bytes()) if config else None
     evidence = [str(executable.resolve()), sys.version, sys.implementation.name,
-                sys.implementation.cache_tag, data, entries, env, config,
-                Path(config).read_text() if config else None]
+                sys.implementation.cache_tag, data, entries, env, config, settings]
     here = os.getcwd() + '/'
     portable = json.dumps(evidence, sort_keys=True).replace(here, '<worktree>/')
-    # A path of the worktree in pyvenv.cfg (`python -m venv` writes one) or in a
-    # variable is not replaced in stable's key. It tells two worktrees apart, and
-    # with them differences that no key holds. Without one the digest is as before.
-    named = [v for v in (data, *env.values()) if here in v]
+    # A path of the worktree in pyvenv.cfg (`python -m venv` writes one), in the
+    # configuration or in a variable is not replaced in stable's key. It tells two
+    # worktrees apart, and with them differences that no key holds.
+    named = [v for v in (data, settings, *env.values()) if v and here in v]
     if named:
         portable += json.dumps(named)
-    digest = hashlib.sha256(portable.encode()).hexdigest()
+    digest = hashlib.sha256((MARK + portable).encode()).hexdigest()
     return [version, digest, mount.inputs], paths, plugins, mapped, env

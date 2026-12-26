@@ -64,22 +64,19 @@ fn a_result_of_another_install_or_source_is_not_taken_over() {
 
 const EGG: &str = "demo-1.egg-info/entry_points.txt";
 
-/// `python -m venv` writes the path of the environment into `pyvenv.cfg`. The
-/// key then tells the two worktrees apart, also where nothing else in it does.
-fn names_its_worktree(red: bool, change: fn(&Scratch)) {
+/// Both worktrees have an environment with a package at one version. `both`
+/// completes it, and `change` makes the second one another that stable tells
+/// apart. The key then does so too, also where nothing else in it does.
+fn runs_there(red: bool, both: fn(&Scratch), change: fn(&Scratch)) {
     const TEST: &str = "import package\ndef test_works(pytestconfig):
     assert package.OK and pytestconfig.pluginmanager.hasplugin('demo')\n";
     let both = |t: &Scratch| {
-        let root = t.0.join("repo").canonicalize().unwrap();
-        let cfg = root.join(".venv/pyvenv.cfg");
-        let text = fs::read_to_string(&cfg).unwrap();
-        let line = format!("command = python3 -m venv {}/.venv", root.display());
-        fs::write(cfg, format!("{text}\n{line}\n")).unwrap();
         let site = python::site(t);
         fs::write(site.join("package.py"), "OK = True\n").unwrap();
         fs::write(site.join("hook_one.py"), "").unwrap();
         fs::create_dir(site.join("demo-1.egg-info")).unwrap();
         fs::write(site.join(EGG), python::DEMO).unwrap();
+        both(t);
     };
     for runner in [Pytest, PytestInContainer] {
         let two = Two::with(runner, TEST, both, change);
@@ -96,6 +93,64 @@ fn names_its_worktree(red: bool, change: fn(&Scratch)) {
     }
 }
 
+fn cfg(t: &Scratch) -> PathBuf {
+    t.0.join("repo/.venv/pyvenv.cfg")
+}
+
+/// `python -m venv` writes the path of the environment into `pyvenv.cfg`.
+fn names_its_worktree(red: bool, change: fn(&Scratch)) {
+    let both = |t: &Scratch| {
+        let root = t.0.join("repo").canonicalize().unwrap();
+        let text = fs::read_to_string(cfg(t)).unwrap();
+        let line = format!("command = python3 -m venv {}/.venv", root.display());
+        fs::write(cfg(t), format!("{text}\n{line}\n")).unwrap();
+    };
+    runs_there(red, both, change);
+}
+
+fn other_package(t: &Scratch) {
+    fs::write(python::site(t).join("package.py"), "OK = False\n").unwrap();
+}
+
+fn with_crlf(file: &Path) {
+    let text = fs::read_to_string(file).unwrap();
+    assert!(text.contains('\n') && !text.contains('\r'));
+    fs::write(file, text.replace('\n', "\r\n")).unwrap();
+}
+
+/// Review of 736, B1.
+#[test]
+fn a_package_at_the_same_version_runs_where_line_ends_differ() {
+    let both: fn(&Scratch) = |t| {
+        let url = python::site(t).join("url-1.dist-info/direct_url.json");
+        fs::write(python::site(t).join("mark.pth"), "# installed\n").unwrap();
+        fs::create_dir(url.parent().unwrap()).unwrap();
+        fs::write(url, "{\"url\":\"file:///opt/pkg\",\"dir_info\":{}}\n").unwrap();
+    };
+    runs_there(true, both, |t| {
+        other_package(t);
+        with_crlf(&cfg(t));
+    });
+    runs_there(true, both, |t| {
+        other_package(t);
+        with_crlf(&python::site(t).join("mark.pth"));
+    });
+    runs_there(true, both, |t| {
+        other_package(t);
+        with_crlf(&python::site(t).join("url-1.dist-info/direct_url.json"));
+    });
+}
+
+/// Review of 736, B2: Python uses the environment as one of a venv.
+#[test]
+fn an_environment_with_an_empty_pyvenv_cfg_is_told_apart() {
+    let both = |t: &Scratch| fs::write(cfg(t), "").unwrap();
+    runs_there(true, both, |t| {
+        other_package(t);
+        fs::create_dir(python::site(t).join("package-2.dist-info")).unwrap();
+    });
+}
+
 #[test]
 fn an_environment_that_names_its_worktree_runs_here() {
     names_its_worktree(false, |_| {});
@@ -103,9 +158,7 @@ fn an_environment_that_names_its_worktree_runs_here() {
 
 #[test]
 fn a_package_at_the_same_version_runs_where_the_environment_names_its_worktree() {
-    names_its_worktree(true, |t| {
-        fs::write(python::site(t).join("package.py"), "OK = False\n").unwrap();
-    });
+    names_its_worktree(true, other_package);
 }
 
 #[test]
