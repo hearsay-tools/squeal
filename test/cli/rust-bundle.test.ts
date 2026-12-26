@@ -27,7 +27,11 @@ import {
   checkMusl,
   platformFor,
 } from "../../scripts/verify-rust-binary.js";
-import { createHostedNodeTest } from "../../src/core/runner-host/process-host.js";
+import {
+  createHostedNodeTest,
+  createHostedPytest,
+} from "../../src/core/runner-host/process-host.js";
+import type { PytestProject } from "../../src/core/types/policy.js";
 import {
   CI_RUNTIME,
   COVERAGE_RUNTIME,
@@ -37,6 +41,7 @@ import {
   REPO_ROOT,
   rootVersion,
 } from "../../src/harness/build.js";
+import { requireSynced, syncFixture } from "../helpers/pytest-env.js";
 
 describe("release binary checks", () => {
   it("maps only the four release triples", () => {
@@ -196,9 +201,9 @@ it("verifies, activates only the shipping inventory and runs a real node:test vi
       }),
   );
   const host = join(installed, "dist/cli/runner-host.mjs");
-  expect(readFileSync(host, "utf8")).not.toMatch(
-    /web-tree-sitter|@parcel\/watcher|src\/runners\/pytest\/|store-process\/|daemon\/(?:daemon|front-desk)\.ts/,
-  );
+  const hostText = readFileSync(host, "utf8");
+  expect(hostText).not.toMatch(/store-process\/|daemon\/(?:daemon|front-desk)\.ts/);
+  expect(hostText).toContain("createPytestAdapter");
   const root = join(dir, "fixture");
   mkdirSync(root);
   writeFileSync(join(root, "a.test.mjs"), 'import test from "node:test"; test("works", () => {});');
@@ -221,6 +226,47 @@ it("verifies, activates only the shipping inventory and runs a real node:test vi
     await adapter.close();
   }
 }, 30000);
+
+it("runs pytest through the packaged runner-host protocol", async (ctx) => {
+  const synced = syncFixture(join(REPO_ROOT, "test/fixtures/pytest/small"), "3.13");
+  const fixture = requireSynced(ctx, synced);
+  const host = join(installed, "dist/cli/runner-host.mjs");
+  const project: PytestProject = {
+    name: "small",
+    args: [],
+    env: {},
+    include: ["tests/unit/test_core.py"],
+  };
+  const scratch = join(dir, "pytest-package");
+  const adapter = await createHostedPytest(
+    {
+      version,
+      env: fixture.env,
+      launch: { execPath: process.execPath, execArgv: [], cli: host, nice: 0 },
+    },
+    project,
+    {
+      root: fixture.root as `${string}`,
+      tempDir: join(scratch, "tmp") as `${string}`,
+      cacheDir: join(scratch, "cache") as `${string}`,
+    },
+  );
+  try {
+    const files = await adapter.testFiles();
+    expect(files).toEqual([{ project: "small", path: "tests/unit/test_core.py" }]);
+    const report = await adapter.run(files, {
+      runId: "pytest-package",
+      logDir: join(scratch, "logs") as `${string}`,
+      timeoutMs: 60_000,
+    });
+    expect(report.end).toBe("completed");
+    expect(report.results.every((result) => result.outcome === "pass")).toBe(true);
+    expect(existsSync(join(installed, "dist/pytest"))).toBe(false);
+  } finally {
+    await adapter.close();
+    fixture.cleanup();
+  }
+}, 180_000);
 
 it("refuses unsafe binary inputs, output aliases and clobbering", async () => {
   const link = join(dir, "link");

@@ -77,6 +77,7 @@ export async function runProject(
     ...(options.batchSize === undefined ? {} : { batchSize: options.batchSize() }),
     ...(inGroup ? { alone: () => true } : {}),
     ...(options.cacheDir === undefined ? {} : { cacheDir: options.cacheDir }),
+    ...(options.runtimeDir === undefined ? {} : { runtimeDir: options.runtimeDir }),
     childEnv: childEnvOf(options, runOptions.childEnv),
     ...(runOptions.stop === undefined ? {} : { signal: runOptions.stop }),
     ...(runOptions.checks === undefined ? {} : { checks: runOptions.checks }),

@@ -1,4 +1,6 @@
-import { realpathSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { sameList } from "../../core/fs/compare.js";
 import { toAbsolute, toRelative } from "../../core/fs/paths.js";
 import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
@@ -26,6 +28,7 @@ import {
 } from "./adapter-environment.js";
 import { includesTestFile, listTestFiles } from "./adapter-files.js";
 import { currentFingerprint, runProject, unavailable } from "./adapter-run.js";
+import { SITECUSTOMIZE, SQUEAL_PYTEST } from "./embedded.js";
 import { enumerate } from "./enumerate.js";
 import { projectDir } from "./environment/discover.js";
 import { runEnvironment } from "./environment/hash.js";
@@ -67,6 +70,8 @@ export interface PytestAdapterOptions {
    * the OS temp directory.
    */
   readonly cacheDir?: AbsolutePath;
+  /** Private directory containing the packaged pytest helper files. */
+  readonly runtimeDir?: AbsolutePath;
   /** The environment runs inherit before D2's clean-up; default the daemon's. */
   readonly source?: NodeJS.ProcessEnv;
   /** Time for D2's admission (`admit`); default the real one. */
@@ -142,6 +147,7 @@ export async function createPytestAdapter(
     return { dir, settings: projectSettings(root, project, runEnvironment(dir, project, source)) };
   };
   let { dir, settings } = place();
+  const runtimeDir = materializeRuntime(options);
   /** A run found the environment moved: the next call reads it again. */
   let stale = false;
   let files = isDirectory(cwd) ? listTestFiles(root, project, note) : [];
@@ -330,7 +336,13 @@ export async function createPytestAdapter(
       if (built === null) return unavailable(`${label}: ${failure ?? "not started"}`);
       if (environment.state !== "ready") return unavailable(environment.note);
       const outcome = await runProject(
-        { root, project, environment, names: settings.names, options },
+        {
+          root,
+          project,
+          environment,
+          names: settings.names,
+          options: runtimeDir === undefined ? options : { ...options, runtimeDir },
+        },
         testFiles,
         runOptions,
       );
@@ -376,7 +388,9 @@ export async function createPytestAdapter(
           : {}),
       };
     },
-    close: async () => {},
+    close: async () => {
+      if (runtimeDir !== undefined) rmSync(runtimeDir, { recursive: true, force: true });
+    },
   };
 }
 
@@ -419,5 +433,33 @@ function isDirectory(path: AbsolutePath): boolean {
     return statSync(path).isDirectory();
   } catch {
     return false;
+  }
+}
+
+function materializeRuntime(options: PytestAdapterOptions): AbsolutePath | undefined {
+  if (SQUEAL_PYTEST === undefined || SITECUSTOMIZE === undefined) return undefined;
+  const parent = join(options.tempDir ?? tmpdir(), "squeal-pytest-runtime");
+  mkdirSync(parent, { recursive: true });
+  for (const name of readdirSync(parent)) {
+    const match = /^squeal-pytest-runtime-(\d+)-/.exec(name);
+    if (match !== null && !processAlive(Number(match[1])))
+      rmSync(join(parent, name), { recursive: true, force: true });
+  }
+  const dir = join(
+    parent,
+    `squeal-pytest-runtime-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+  ) as AbsolutePath;
+  mkdirSync(dir);
+  writeFileSync(join(dir, "squeal_pytest.py"), SQUEAL_PYTEST);
+  writeFileSync(join(dir, "sitecustomize.py"), SITECUSTOMIZE);
+  return dir;
+}
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
   }
 }

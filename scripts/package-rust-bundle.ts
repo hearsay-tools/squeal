@@ -130,23 +130,21 @@ async function buildHost(outdir: string, version: string) {
       js: 'import { createRequire as __requireFrom } from "node:module"; const require = __requireFrom(import.meta.url);',
     },
     external: ["vitest", "vitest/*", "@parcel/watcher"],
-    legalComments: "none",
-    metafile: true,
-    // runnerHostCommand shares a lazy adapter table with the old CLI. Rust runs pytest.
+    loader: { ".wasm": "binary", ".py": "text" },
     plugins: [
       {
-        name: "native-pytest",
+        name: "embed-pytest-wasm",
         setup(builder) {
-          builder.onResolve({ filter: /\/pytest\/adapter\.js$/ }, () => ({
-            path: "native-pytest",
-            namespace: "rust",
-          }));
-          builder.onLoad({ filter: /.*/, namespace: "rust" }, () => ({
-            contents: 'throw new Error("pytest runs in Rust");',
+          builder.onLoad({ filter: /src\/runners\/pytest\/embedded\.ts$/ }, () => ({
+            contents: `import pytest from ${JSON.stringify(join(REPO_ROOT, "src/runners/pytest/runtime/squeal_pytest.py"))};\nimport site from ${JSON.stringify(join(REPO_ROOT, "src/runners/pytest/runtime/sitecustomize.py"))};\nimport grammar from ${JSON.stringify(join(REPO_ROOT, "src/runners/python/tree-sitter-python.wasm"))};\nimport runtime from ${JSON.stringify(join(REPO_ROOT, "node_modules/web-tree-sitter/web-tree-sitter.wasm"))};\nexport const SQUEAL_PYTEST = pytest;\nexport const SITECUSTOMIZE = site;\nexport const PYTHON_GRAMMAR = grammar;\nexport const TREE_SITTER_RUNTIME = runtime;`,
+            loader: "ts",
+            resolveDir: REPO_ROOT,
           }));
         },
       },
     ],
+    legalComments: "none",
+    metafile: true,
   });
   asciiBundles(metafile, REPO_ROOT);
   const dist = dirname(outdir);

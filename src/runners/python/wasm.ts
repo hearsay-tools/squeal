@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { PYTHON_GRAMMAR, TREE_SITTER_RUNTIME } from "../pytest/embedded.js";
 
 /** The two WebAssembly files the Python parser loads (spec 007 D4). */
 export interface PythonParserWasm {
@@ -21,6 +22,8 @@ export const GRAMMAR_WASM = "tree-sitter-python.wasm";
  * installed `web-tree-sitter`.
  */
 export function loadWasm(module: URL = new URL(import.meta.url)): PythonParserWasm {
+  if (PYTHON_GRAMMAR !== undefined && TREE_SITTER_RUNTIME !== undefined)
+    return { runtime: TREE_SITTER_RUNTIME, grammar: PYTHON_GRAMMAR };
   const bundled = new URL("../pytest/", module);
   const runtime = [fileURLToPath(new URL(RUNTIME_WASM, bundled)), ...installedRuntime(module)].find(
     (path) => existsSync(path),
