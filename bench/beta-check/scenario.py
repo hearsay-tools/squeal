@@ -204,6 +204,11 @@ def cli_reference(tag, w):
     if opt.store:       # its old runs came with the store, and the catch-up may reach it hours later: the fresh clone covers it
         return
     with step(f'{tag} cli-references.test.ts has a saved current result') as note:
+        # It lists the edited folder but does not load the file: since beta.136 it runs after the 120 s of quiet, not with the edit.
+        t = now()
+        while now() < t + 420 and not (selected(w).get(('server', CLI_REF)) and saved(w, 'server', CLI_REF)[0]):
+            sleep(5)
+        note.append(f'after {now() - t:.0f} s;')
         runs = selected(w).get(('server', CLI_REF), []); key, pending = key_of(w, 'server', CLI_REF); mine, older = saved(w, 'server', CLI_REF)
         valid = store("select k.validity,k.outcome,count(*) from known_states k join checks c on c.id=k.check_id where k.worktree_id=? and c.test_path=? group by 1,2", ids[w], CLI_REF)
         note.append(f'key {(key or "none")[:12]} pending {pending} saved {mine} older {older} states {valid} runs {runs}')
