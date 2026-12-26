@@ -51,12 +51,25 @@ pub(crate) fn setup(root: &Path, io: &mut Io<'_>) -> u8 {
 struct End {
     code: u8,
     failed: Option<String>,
+    /// Test files of which no result can be saved, with all others done.
+    unsaved: i64,
 }
 
 const CARRIES: &str =
     "The results carry over to this repository's other worktrees where their inputs match.";
 
 fn message(root: &Path, end: &End) -> String {
+    if end.unsaved > 0 && end.failed.is_none() {
+        let files = plural(end.unsaved as f64, "test file");
+        let rest = if end.code == 1 {
+            "every other test file has a result, with the known failures above"
+        } else {
+            "every other test file is current with no known failure"
+        };
+        return format!(
+            "{rest}. No result of {files} can be saved; squeal status <test file> says why. {CARRIES}"
+        );
+    }
     match (end.code, &end.failed) {
         (0, _) => format!("every test file is current with no known failure. {CARRIES}"),
         (1, None) => {
@@ -84,16 +97,21 @@ fn warm(root: &Path, io: &mut Io<'_>, setup: bool) -> u8 {
         End {
             code: 3,
             failed: failed_runner::stored(root),
+            unsaved: 0,
         }
     });
     let _ = writeln!(io.stdout, "\nsqueal warmup: {}", message(root, &end));
-    if end.code != 3
+    if (end.code != 3 || end.unsaved > 0)
         && let Err(e) = summary::print(root, io, setup)
     {
         let _ = writeln!(
             io.stderr,
             "squeal warmup: slow file summary unavailable: {e}"
         );
+    }
+    // The set-up is complete, and a new run of it changes nothing here.
+    if setup && end.unsaved > 0 && end.failed.is_none() && end.code == 3 {
+        return 0;
     }
     end.code
 }
@@ -142,6 +160,7 @@ fn checkpoint(root: &Path, io: &mut Io<'_>, setup: bool) -> io::Result<End> {
             return Ok(End {
                 code: 3,
                 failed: failed_runner::why(root, &obs),
+                unsaved: 0,
             });
         }
         if ["conflict", "quiet", "unsatisfiable", "problem"]
@@ -167,14 +186,19 @@ fn checkpoint(root: &Path, io: &mut Io<'_>, setup: bool) -> io::Result<End> {
                 live.checkpoint(Checkpoint::default(), end)?
             };
             if sample["revision"] == rev && sample["total"] == total {
-                let done = total
-                    - sample["unknown"]
-                        .as_i64()
-                        .ok_or(io::ErrorKind::InvalidData)?;
+                let unknown = sample["unknown"]
+                    .as_i64()
+                    .ok_or(io::ErrorKind::InvalidData)?;
+                let done = total - unknown;
+                // Another version of the daemon does not count them.
+                let unsaved = sample["unsaved"]
+                    .as_i64()
+                    .filter(|n| *n > 0 && *n == unknown);
                 if sample["pending"].as_bool() == Some(false) {
                     let code = match sample["result"].as_str() {
                         Some("pass") => 0,
                         Some("fail") => 1,
+                        _ if unsaved.is_some() && sample["failed"].as_i64() > Some(0) => 1,
                         _ => 3,
                     };
                     let told = live.report(end)?;
@@ -193,7 +217,11 @@ fn checkpoint(root: &Path, io: &mut Io<'_>, setup: bool) -> io::Result<End> {
                                 io.stdout,
                                 "Checkpoint {ended} at revision {rev}: {done} of {files} done\n\n{text}"
                             )?;
-                            return Ok(End { code, failed });
+                            return Ok(End {
+                                code,
+                                failed,
+                                unsaved: unsaved.unwrap_or(0),
+                            });
                         }
                     } else if progress.elapsed() > Duration::from_secs(2) {
                         return Err(io::Error::other("no matching stored test listing"));

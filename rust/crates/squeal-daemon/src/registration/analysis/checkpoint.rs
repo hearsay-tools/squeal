@@ -7,6 +7,7 @@ use crate::registration::{
 };
 use crate::socket::{Checkpoint, MAX_REPLY};
 use sha2::{Digest, Sha256};
+use squeal_engine::assembly::Saving;
 use squeal_json::{Value, object};
 use squeal_scheduler::Phase;
 use std::time::Instant;
@@ -87,6 +88,9 @@ struct Counts {
     tests: Vec<String>,
     keys: Sha256,
     misses: Vec<TestFileRef>,
+    /// Of the unknown: no result of these is ever saved here, so nothing that
+    /// waits gets one (032-874).
+    unsaved: i64,
 }
 
 impl Analysis {
@@ -122,7 +126,10 @@ impl Analysis {
             }
             let Some(k) = f.known.filter(|_| f.current) else {
                 counts.unknown += 1;
-                counts.misses.push(file);
+                match row.saving {
+                    Saving::Never(_) => counts.unsaved += 1,
+                    Saving::Yes | Saving::Elsewhere | Saving::NotYet(_) => counts.misses.push(file),
+                }
                 continue;
             };
             if stamped(query) {
@@ -305,7 +312,7 @@ impl Analysis {
         };
         counts.tests.sort();
         let stamp = stamped(q).then(|| squeal_keys::digest::hex(&counts.keys.finalize()));
-        let mut reply = object! {"revision"=>revision,"total"=>total,"passed"=>counts.passed,"failed"=>counts.failed,"unknown"=>counts.unknown,
+        let mut reply = object! {"revision"=>revision,"total"=>total,"passed"=>counts.passed,"failed"=>counts.failed,"unknown"=>counts.unknown,"unsaved"=>counts.unsaved,
         "inherited"=>counts.inherited,"executed"=>counts.executed,"pending"=>pending,"result"=>result,
         "tests"=>counts.tests,"lintFiles"=>selected,"stamp"=>stamp,
         "code"=>code.projection(),"lint"=>lint.projection()};
