@@ -26,6 +26,12 @@ impl Owner {
                 crate::results::dormant::lookup(tx, &id, files)
             })
         });
+        let scratch = self.pool.scratch.clone();
+        e.clone_times(move |files| {
+            crate::writer::snapshot(&scratch, squeal_store::StoreKind::Main, |tx| {
+                crate::results::times::newest(tx, files)
+            })
+        });
         e.configure_remote(|o| {
             store.attach(o, !outages.is_empty());
             o.daemon_live = Some(Arc::new(move |path| {

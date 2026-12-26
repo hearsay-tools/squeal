@@ -91,7 +91,7 @@ impl WorktreeEngine {
 }
 
 // Like durationOf in scheduler/files.ts: older file checks held only overhead.
-pub(super) fn duration(known: &Known) -> Option<u64> {
+pub(in crate::assembly) fn duration(known: &Known) -> Option<u64> {
     let mut file = 0_f64;
     let mut cases = 0_f64;
     let mut measured = false;

@@ -165,7 +165,7 @@ impl Inventory {
 }
 
 pub(in crate::assembly) use evidence::Settled;
-use evidence::duration;
+pub(super) use evidence::duration;
 impl WorktreeEngine {
     pub(super) fn work(&self, inventory: &Inventory, id: FileId, f: &TestFileRef) -> Work {
         let part = inventory.entries[&id].part;
@@ -211,7 +211,7 @@ impl WorktreeEngine {
             }
         }
         let known = self.outcomes.known(&self.ledger, f);
-        w.duration_ms = known.and_then(duration);
+        w.duration_ms = known.and_then(duration).or_else(|| self.times.get(id));
         w.priority = if known.is_some_and(|k| k.states.iter().any(|s| s.outcome == Outcome::Fail)) {
             Priority::Failing
         } else if self.changed.contains(&inventory.entries[&id].path) {
@@ -269,6 +269,7 @@ impl WorktreeEngine {
         let late = baseline && self.earlier.catches_up(next.index.as_ref().unwrap());
         let moved_late = self.moves.late(next.index.as_ref().unwrap());
         let mut edits = Vec::new();
+        self.read_times(&next);
         for (id, file) in next.files(&self.ledger) {
             // Nothing of a runner's first listing is news, also when it failed at start.
             let back = back.contains(&next.entries[&id].part);

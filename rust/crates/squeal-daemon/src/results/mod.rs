@@ -7,6 +7,7 @@ mod legacy;
 mod metadata;
 pub(crate) mod remote;
 mod stored;
+pub(crate) mod times;
 mod unresolved;
 mod write;
 

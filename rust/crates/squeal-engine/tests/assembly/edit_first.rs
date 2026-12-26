@@ -124,7 +124,7 @@ fn new_tiers(
 }
 
 /// The same for each tier in the order they start, until all rest.
-fn tiers(e: &mut WorktreeEngine) -> Vec<(Kind, Vec<String>)> {
+pub(super) fn tiers(e: &mut WorktreeEngine) -> Vec<(Kind, Vec<String>)> {
     let mut seen = BTreeSet::new();
     let mut tiers = vec![];
     until(|| {

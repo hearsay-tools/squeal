@@ -30,6 +30,7 @@ pub use remote::heals;
 mod scan;
 mod standing;
 mod status;
+mod times;
 mod writer;
 pub use run::{PendingRun, Unresolved};
 pub use standing::Standing;
@@ -218,6 +219,7 @@ pub struct WorktreeEngine {
     earlier: earlier::Earlier,
     moves: earlier::Moves,
     first: first::First,
+    times: times::Times,
     affected: HashSet<FileId>,
     // The front flight owns any pending result write. Another may finish
     // while it waits, but can move to the front only after that exact ack.
@@ -352,6 +354,7 @@ impl WorktreeEngine {
             earlier: Default::default(),
             moves: Default::default(),
             first: Default::default(),
+            times: Default::default(),
             affected: HashSet::new(),
             flights: vec![],
             parked_beside: None,

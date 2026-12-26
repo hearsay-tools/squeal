@@ -165,6 +165,47 @@ fn changed_key_runs_only_the_edited_file_before_and_after_join() {
     }
 }
 
+/// 032-777. Its results are of other keys, so they prove nothing here.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_new_worktree_runs_in_the_order_of_the_other_ones_times() {
+    let repo = Repo::live(PASS, true);
+    let peer = repo.linked();
+    let files = ["w.test.mjs", "x.test.mjs", "y.test.mjs"];
+    for f in files {
+        fs::write(repo.root.join(f), PASS).unwrap();
+        fs::write(peer.join(f), format!("{PASS}// {f}")).unwrap();
+    }
+    let (pool, _) = single_slot(&repo);
+    let root = pool.start(settings(&repo.root)).unwrap();
+    settled(&root, 3);
+    // Too long to run beside another one.
+    for (f, kind, ms) in [
+        ("w.test.mjs", "file", 40_000),
+        ("x.test.mjs", "test", 60_000),
+        ("y.test.mjs", "file", 2_000),
+    ] {
+        repo.fault_db()
+            .execute(
+                "UPDATE results SET duration_ms=?1 WHERE check_id IN
+                 (SELECT id FROM checks WHERE test_path=?2 AND kind=?3)",
+                (ms, f, kind),
+            )
+            .unwrap();
+    }
+    let sibling = pool.start(settings(&peer)).unwrap();
+    settled(&sibling, 3);
+    let ran: Vec<String> = repo.read(|tx| {
+        tx.prepare("SELECT test_files FROM runs WHERE worktree_id=? ORDER BY started_at,rowid")?
+            .query_map([id(&peer)], |r| r.get(0))?
+            .collect()
+    });
+    let one = |f: &str| format!(r#"[{{"project":"app","path":"{f}"}}]"#);
+    assert_eq!(ran, ["y", "w", "x"].map(|n| one(&format!("{n}.test.mjs"))));
+    assert!(!sibling.retire(end()).unwrap().failed);
+    assert!(!root.retire(end()).unwrap().failed);
+}
+
 #[test]
 #[ignore = "requires paired Node executables"]
 fn unmade_runtime_input_cannot_hit_even_at_the_same_digest() {

@@ -336,6 +336,8 @@ mod reverted_inputs;
 mod scratch;
 #[path = "assembly/start_cut.rs"]
 mod start_cut;
+#[path = "assembly/times.rs"]
+mod times;
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
