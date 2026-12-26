@@ -139,6 +139,10 @@ fn pytest_unassigned_failure_or_refusal_invalidates_even_finished_files() {
             let run = bed.ended("test_b.py");
             assert_eq!(run.committed.end, End::Crashed, "{:?}", run.committed);
             assert_eq!(said(&run, "test_a.py"), nothing(Decision::Unknown));
+            if event.contains("--lf") {
+                let reason = run.committed.failure.as_ref().unwrap().to_string_lossy();
+                assert!(reason.contains("--lf"), "{reason}");
+            }
             bed.shutdown(&[]);
         }
     }
@@ -165,7 +169,12 @@ fn container_exit_one_with_no_failure_after_all_teardowns_is_a_crash() {
 fn container_accepts_only_whole_multi_reporter_runs() {
     for (ending, expected) in [
         ("pass", End::Completed),
-        // A worker's session record does not finish another worker's test.
+        // A worker's session record does not finish another worker's test,
+        // even with a successful exit.
+        (
+            "squeal_pytest._write({'type':'session','exitstatus':0}); os._exit(0)",
+            End::Crashed,
+        ),
         (
             "squeal_pytest._write({'type':'session','exitstatus':0}); os._exit(1)",
             End::Crashed,

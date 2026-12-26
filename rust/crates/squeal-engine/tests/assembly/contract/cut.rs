@@ -73,6 +73,9 @@ fn process_stop_in_the_middle_of_a_file_is_no_pass() {
     a_stop_in_the_middle_of_a_file_is_no_pass(Process);
 }
 
+// Leave time for the interpreter to reach the held test even during a build.
+const DEADLINE: &str = r#"{"timeoutMs":8000}"#;
+
 fn wait_for_timeout(pid: i64) {
     // Let the host reach its own time limit before an engine step can
     // turn this into a cancellation by the outer tier deadline.
@@ -86,7 +89,7 @@ fn wait_for_timeout(pid: i64) {
 #[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
 fn pytest_deadline_keeps_only_the_finished_file() {
     for place in [Pytest, Container] {
-        let (t, reg) = Bed::project(place, r#"{"timeoutMs":3000}"#, 5);
+        let (t, reg) = Bed::project(place, DEADLINE, 5);
         t.write("test_c.py", "");
         let mut bed = Bed::start(place, (t, reg), Seed::default());
         let pid = bed.running("b");
@@ -148,7 +151,7 @@ def pytest_sessionfinish(session, exitstatus):
 #[test]
 #[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
 fn pytest_deadline_after_the_last_teardown_keeps_both_files() {
-    let (t, reg) = Bed::project(Pytest, r#"{"timeoutMs":3000}"#, 5);
+    let (t, reg) = Bed::project(Pytest, DEADLINE, 5);
     t.write(
         "conftest.py",
         "import time\ndef pytest_sessionfinish(session, exitstatus): time.sleep(60)\n",
@@ -169,7 +172,12 @@ fn pytest_deadline_after_the_last_teardown_keeps_both_files() {
 fn pytest_failure_in_an_unfinished_file_does_not_cost_another_file() {
     for place in [Pytest, Container] {
         for end in [End::Completed, End::TimedOut, End::Cancelled] {
-            let (t, reg) = Bed::project(place, r#"{"timeoutMs":3000}"#, 5);
+            let runner = if end == End::TimedOut {
+                DEADLINE
+            } else {
+                r#"{"timeoutMs":null}"#
+            };
+            let (t, reg) = Bed::project(place, runner, 5);
             let body =
                 python_file(&t, "b").replace("test_ends(): pass", "test_ends(): assert False");
             t.write("test_b.py", &body);
