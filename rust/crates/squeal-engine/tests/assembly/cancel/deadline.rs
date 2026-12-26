@@ -26,7 +26,15 @@ await import(bundle);
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn local_receipt_deadline_respects_shorter_close() {
-    for grace in [2_000, 100] {
+    // The Vitest host needs up to 6.5 s to stop tests that do not end by
+    // themselves. A cut for other work waits for it, a stop does not.
+    for (cause, grace) in [
+        (CancelCause::Stop, 2_000),
+        (CancelCause::Backlog, 10_000),
+        (CancelCause::Yield, 10_000),
+        (CancelCause::Supersession, 10_000),
+        (CancelCause::Stop, 100),
+    ] {
         let t = Scratch::new("receipt");
         let mut reg = t.reg();
         assert_eq!(reg.close_timeout, Duration::from_secs(5));
@@ -49,7 +57,7 @@ fn local_receipt_deadline_respects_shorter_close() {
             e.control().executing
         });
         until(|| t.0.join("ready").exists());
-        assert!(e.cancel_with(CancelCause::Stop).unwrap());
+        assert!(e.cancel_with(cause).unwrap());
         assert!(pump(&mut e, grace - 1).is_none());
         assert!(e.control().last_loss.is_none());
         e.step(grace, 1000).unwrap();
