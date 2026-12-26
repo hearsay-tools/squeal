@@ -258,16 +258,22 @@ impl Handle {
     pub(crate) fn uncompared(&self, deadline: Instant) -> io::Result<Evidence> {
         self.read_evidence(Command::Fresh { compare: false }, deadline)
     }
+    #[cfg(test)]
+    pub(crate) fn published(&self, deadline: Instant) -> io::Result<Evidence> {
+        self.publication(true, deadline)
+    }
     /// Reject on the last observation to avoid queueing behind bootstrap or
     /// discovery. Only the owner can prove a publication, never this hint.
-    pub(crate) fn published(&self, deadline: Instant) -> io::Result<Evidence> {
+    /// Without `compare` its caller's guard must end with `confirm`.
+    pub(crate) fn publication(&self, compare: bool, deadline: Instant) -> io::Result<Evidence> {
         let last = self.last()?;
         // The live listing excludes a failed runner's stored files. Only
         // the recorded registration can account for them and say why.
         if !last.ready || last.quiet || last.failed_runners > 0 {
             return Err(io::ErrorKind::WouldBlock.into());
         }
-        self.read_evidence(Command::Confirm { pin_idle: true }, deadline)
+        let pin_idle = true;
+        self.read_evidence(Command::Confirm { pin_idle, compare }, deadline)
     }
     /// Inspect pending work during discovery or a long flight. Never a current claim.
     pub fn hook_status(&self, deadline: Instant) -> io::Result<Evidence> {
@@ -313,7 +319,8 @@ impl Handle {
         if !before.fresh || before.registration != self.incarnation() {
             return Ok(None);
         }
-        self.read_evidence(Command::Confirm { pin_idle }, deadline)
+        let compare = true;
+        self.read_evidence(Command::Confirm { pin_idle, compare }, deadline)
             .map(Some)
     }
     /// Use the original handle and deadline. Also recheck the outer service/consumer pins.

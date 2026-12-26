@@ -302,8 +302,10 @@ impl Pair {
 
 const BUDGET: Duration = Duration::from_millis(1800);
 /// Git calls of one read: its publication's comparison, then its recheck. A
-/// tool or prompt hook without an edit makes the second only (032-691).
+/// tool or prompt hook without an edit makes the second only (032-691), and so
+/// does the first read of a start (032-1018).
 const READ: usize = 4;
+const FIRST: usize = READ / 2;
 const CONFIRMED: &str = "all 1 test file is current (run on the files as they are now).";
 const RECORDED: &str = "Recorded at revision 0; workspace not confirmed.";
 
@@ -333,7 +335,7 @@ fn a_quiet_start_reads_once() {
     let (reply, _) = p.run(&hook, &[], |_| ());
     let (report, text) = told(reply.unwrap());
     assert!(text.contains(CONFIRMED), "{text}");
-    assert_eq!(p.calls(), READ);
+    assert_eq!(p.calls(), FIRST);
     vote(&p.f, &p.id, &hook, report, true);
     p.silent();
 }
@@ -343,7 +345,7 @@ fn a_quiet_start_reads_once() {
 fn a_peer_publishing_during_the_read_costs_a_second_read_not_the_message() {
     let p = Pair::new();
     let hook = p.start();
-    let (reply, took) = p.run(&hook, &[3], |n| p.publish(n));
+    let (reply, took) = p.run(&hook, &[1], |n| p.publish(n));
     let (report, text) = told(reply.unwrap_or_else(|e| panic!("{e:?} after {took:?}")));
     // The peer's paths no longer vouch for the saved seed. The first read
     // could still claim the current files; this text cannot be that one.
@@ -351,7 +353,7 @@ fn a_peer_publishing_during_the_read_costs_a_second_read_not_the_message() {
         text.contains(RECORDED) && !text.contains(CONFIRMED),
         "{text}"
     );
-    assert_eq!(p.calls(), 2 * READ);
+    assert_eq!(p.calls(), FIRST + READ);
     assert!(took < BUDGET, "{took:?}");
     vote(&p.f, &p.id, &hook, report, true);
     p.silent();
@@ -362,17 +364,17 @@ fn a_peer_publishing_during_the_read_costs_a_second_read_not_the_message() {
 fn a_peer_publishing_during_every_read_leaves_one_message_for_the_first_batch() {
     let p = Pair::new();
     let hook = p.start();
-    let held = [3, 7, 11, 15, 19, 23, 27];
+    let held = [1, 5, 9, 13, 17, 21, 25, 29];
     let mut published = 0;
     // Its key leaves the target's and returns, so every recheck sees a move.
     let (reply, took) = p.run(&hook, &held, |n| {
         published += 1;
-        p.publish(if n % 8 == 3 { n } else { 0 })
+        p.publish(if n % 8 == 1 { n } else { 0 })
     });
     assert!(reply.is_err(), "{published} publications in {took:?}");
     assert!(took < BUDGET + Duration::from_millis(50), "{took:?}");
-    assert!((2..=7).contains(&published), "{published} in {took:?}");
-    assert!(p.calls() <= 7 * READ, "{}", p.calls());
+    assert!((2..=8).contains(&published), "{published} in {took:?}");
+    assert!(p.calls() <= FIRST + 7 * READ, "{}", p.calls());
     assert_eq!(owed(&p.f, "main"), Some(true));
     told(p.batch());
     p.silent();
@@ -383,7 +385,7 @@ fn a_peer_publishing_during_every_read_leaves_one_message_for_the_first_batch() 
 fn a_side_line_that_lands_during_the_read_is_in_the_message() {
     let p = Pair::new();
     let hook = p.start();
-    let (reply, _) = p.run(&hook, &[3], |_| {
+    let (reply, _) = p.run(&hook, &[1], |_| {
         p.sql(|tx| {
             tx.execute(
                 r#"UPDATE meta SET value='[["new code",null,false],null]' WHERE key LIKE 'dev.lifecycle-lines:%'"#,
@@ -396,7 +398,7 @@ fn a_side_line_that_lands_during_the_read_is_in_the_message() {
         text.contains(CONFIRMED) && text.contains("new code"),
         "{text}"
     );
-    assert_eq!(p.calls(), 2 * READ);
+    assert_eq!(p.calls(), FIRST + READ);
     vote(&p.f, &p.id, &hook, report, true);
     p.silent();
 }
@@ -419,12 +421,31 @@ fn results_that_catch_up_with_the_publication_are_read_again() {
         })
     };
     set("fail");
-    // The first read ends at its projection, two calls in.
+    // The first read ends at its projection, without a call, and the second
+    // at its own, two calls in.
     let (reply, _) = p.run(&hook, &[3], |_| set("pass"));
     let (_, text) = told(reply.unwrap());
     // The rewrite moved the states marker, so the seed is not confirmed.
     assert!(text.contains(RECORDED), "{text}");
     assert_eq!(p.calls(), READ / 2 + READ);
+}
+
+/// The comparison after the read is the only proof of a start. What it finds
+/// ends the claim, and the start still speaks, also where git is slow.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_edit_between_the_read_and_its_comparison_is_not_told_as_current() {
+    for slow in [false, true] {
+        let p = Pair::new();
+        let hook = p.start();
+        if slow {
+            fs::write(p.file(".slow"), "").unwrap();
+        }
+        let test = p.f.settings.root.join("x.test.mjs");
+        let (reply, took) = p.run(&hook, &[1], |_| fs::write(&test, FAIL).unwrap());
+        let (_, text) = told(reply.unwrap_or_else(|e| panic!("{e:?} after {took:?}")));
+        assert!(!text.contains(CONFIRMED), "{text}");
+    }
 }
 
 #[test]
