@@ -475,12 +475,15 @@ export default defineConfig({ test: { pool: "forks" } });
     it.runIf(hasIonice)("a low Vitest group gets its own host", async () => {
       const outDir = mkdtempSync(join(tmpdir(), "squeal-low-vitest-host-"));
       onTestFinished(() => rmSync(outDir, { recursive: true, force: true }));
+      // Renamed into place: the wait below looks only for the name.
       const recordTest = (name: string) => `import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { renameSync, writeFileSync } from "node:fs";
 import { it } from "vitest";
 it("records host ppid and io", () => {
   const io = execFileSync("ionice", ["-p", String(process.pid)], { encoding: "utf8" }).trim();
-  writeFileSync(${JSON.stringify(join(outDir, `${name}.json`))}, JSON.stringify({ ppid: process.ppid, io }));
+  const out = ${JSON.stringify(join(outDir, `${name}.json`))};
+  writeFileSync(out + ".part", JSON.stringify({ ppid: process.ppid, io }));
+  renameSync(out + ".part", out);
 });
 `;
       const repo = createFixtureRepo({
