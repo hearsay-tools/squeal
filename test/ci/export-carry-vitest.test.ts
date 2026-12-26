@@ -72,6 +72,7 @@ describe("ci export --carry over a pull request's pushes (018 D40)", () => {
     const push1 = read(at("push1.json.gz"));
     expect(tests(push1)).toEqual(["test/a.test.ts", "test/b.test.ts", "test/c.test.ts"]);
     expect(push1.header.carry).toBeUndefined();
+    expect(push1.header.wholeSets).toBe(true);
     expect(push1.carryState?.blobs["data/d.txt"]).toMatch(/^[0-9a-f]{40}$/);
 
     // Push 2: a's data changes, d is fixed; c is kept but runs anyway, and fails.
@@ -96,6 +97,7 @@ describe("ci export --carry over a pull request's pushes (018 D40)", () => {
     expect(two.said).toContain("carried 1 test file from --carry");
     const push2 = read(at("push2.json.gz"));
     expect(push2.header.carry).toBe(true);
+    expect(push2.header.wholeSets).toBeUndefined();
     expect(tests(push2)).toEqual(["test/a.test.ts", "test/b.test.ts", "test/d.test.ts"]);
     expect(push2.carryState).toBeDefined();
 

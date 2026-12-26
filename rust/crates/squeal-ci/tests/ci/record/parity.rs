@@ -1,6 +1,5 @@
 //! Feed each stage the same upstream artifact, then repeat with the Rust part.
 use super::*;
-use crate::ci::select::kit::whole;
 use squeal_ci::{
     codec::read_bundle,
     transfer::{ImportOptions, ScratchStore, import_results},
@@ -118,8 +117,7 @@ fn exports(root: &Path, dir: &str, count: &str) -> [Value; 2] {
         "{expected:?}"
     );
     let read = || read_bundle(&fs::read(root.join("../results.gz")).unwrap()).unwrap();
-    let mut ts = read();
-    whole(&mut ts);
+    let ts = read();
     fs::remove_file(root.join("../results.gz")).unwrap();
     let (code, out, err) = export::run_cli(&argv, root);
     assert_eq!(code, 0, "{err}");

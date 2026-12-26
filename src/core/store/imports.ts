@@ -97,6 +97,11 @@ export interface ExportHeader {
    * full-suite evidence (`ci proof` refuses it, D41).
    */
   readonly carry?: boolean;
+  /**
+   * 032-719: `true` when no set in the export can have lost a row to a store's
+   * clean-up. The Rust daemon counts nothing of an export without it.
+   */
+  readonly wholeSets?: boolean;
 }
 
 /** One import, as stored. */

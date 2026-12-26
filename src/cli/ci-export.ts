@@ -84,7 +84,7 @@ export async function ciExportCommand(
   const recorded = recordedRunners(root, parts);
   if (typeof recorded === "string") return fail(say, recorded);
   const policy = readPolicy(root);
-  const header = await headerOf(root, parts, io);
+  const header = await headerOf(root, parts, parsed, io);
   const commit8 = header.commit === null ? "unborn" : header.commit.slice(0, 8);
   const file = resolve(cwd, parsed.out ?? `squeal-results-${commit8}.json.gz`);
   const finish = (exported: Exported) =>
@@ -123,7 +123,12 @@ export async function ciExportCommand(
 }
 
 /** The export's header: this checkout's commit, made now by this Squeal. */
-async function headerOf(root: AbsolutePath, parts: readonly NamedPart[], io: CliIo) {
+async function headerOf(
+  root: AbsolutePath,
+  parts: readonly NamedPart[],
+  args: ExportArgs,
+  io: CliIo,
+) {
   const head = await readHead(root);
   return {
     squealVersion: squealVersion(),
@@ -133,6 +138,8 @@ async function headerOf(root: AbsolutePath, parts: readonly NamedPart[], io: Cli
     dirty: head.dirty || parts.some(({ part }) => part.header.dirty),
     createdAt: (io.now ?? Date.now)(),
     source: sourceOf(io.env ?? process.env),
+    // 032-719: a part is what its run reported. A carried file is another export's.
+    ...(args.carry.length === 0 && args.select === null ? { wholeSets: true } : {}),
   };
 }
 

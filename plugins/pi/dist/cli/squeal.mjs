@@ -126045,7 +126045,7 @@ ${EXPORT_USAGE}`);
   const recorded2 = recordedRunners(root, parts3);
   if (typeof recorded2 === "string") return fail(say, recorded2);
   const policy = readPolicy(root);
-  const header2 = await headerOf2(root, parts3, io);
+  const header2 = await headerOf2(root, parts3, parsed5, io);
   const commit8 = header2.commit === null ? "unborn" : header2.commit.slice(0, 8);
   const file = resolve32(cwd, parsed5.out ?? `squeal-results-${commit8}.json.gz`);
   const finish2 = (exported2) => finishExport(exported2, { args: parsed5, root, cwd, parts: parts3, plan: plan2, file, io, say });
@@ -126080,7 +126080,7 @@ ${EXPORT_USAGE}`);
     rmSync20(temp, { recursive: true, force: true });
   }
 }
-async function headerOf2(root, parts3, io) {
+async function headerOf2(root, parts3, args2, io) {
   const head2 = await readHead(root);
   return {
     squealVersion: squealVersion(),
@@ -126089,7 +126089,9 @@ async function headerOf2(root, parts3, io) {
     // Provenance: a shard's checkout counts too (git status, untracked files included).
     dirty: head2.dirty || parts3.some(({ part: part2 }) => part2.header.dirty),
     createdAt: (io.now ?? Date.now)(),
-    source: sourceOf2(io.env ?? process.env)
+    source: sourceOf2(io.env ?? process.env),
+    // 032-719: a part is what its run reported. A carried file is another export's.
+    ...args2.carry.length === 0 && args2.select === null ? { wholeSets: true } : {}
   };
 }
 function plannedParts(args2, cwd, io, say) {
