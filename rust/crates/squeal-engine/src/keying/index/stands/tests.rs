@@ -33,6 +33,23 @@ const STEPS: &[Step] = &[
     ("it left", [true; 2], |r| {
         fs::remove_dir_all(r.join("sub")).unwrap();
     }),
+    ("a directory where none was", [false; 2], |r| {
+        fs::create_dir_all(r.join("sub/gone")).unwrap()
+    }),
+    ("it left", [true; 2], |r| {
+        fs::remove_dir_all(r.join("sub")).unwrap()
+    }),
+    // A read found a directory there: its key says so (032-609).
+    ("that directory left", [false; 2], |r| {
+        fs::remove_dir(r.join("made")).unwrap()
+    }),
+    ("a file has its name", [false; 2], |r| {
+        fs::write(r.join("made"), "1").unwrap()
+    }),
+    ("the directory is back", [true; 2], |r| {
+        fs::remove_file(r.join("made")).unwrap();
+        fs::create_dir(r.join("made")).unwrap();
+    }),
     ("a package came", [false; 2], |r| {
         fs::create_dir_all(r.join("node_modules/dep")).unwrap();
         fs::write(
@@ -87,6 +104,7 @@ fn steps(declared: bool, linked: bool, lock: bool) -> io::Result<()> {
     let git = git.env_clear().current_dir(&root).args(["init", "-q"]);
     assert!(git.status()?.success());
     fs::write(root.join("t"), "test")?;
+    fs::create_dir(root.join("made"))?;
     fs::write(root.join(".gitignore"), "node_modules\n")?;
     if linked {
         fs::create_dir(tmp.join("shared"))?;
@@ -147,7 +165,7 @@ fn steps(declared: bool, linked: bool, lock: bool) -> io::Result<()> {
         }],
         closures: &[Closure {
             test_file: TestFileRef::new("app", "t"),
-            paths: vec!["sub/gone".into()],
+            paths: vec!["sub/gone".into(), "made".into()],
             imports: None,
             globs: None,
             packages: Some(packages),
