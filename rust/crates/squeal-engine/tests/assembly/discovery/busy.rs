@@ -84,9 +84,7 @@ pub(super) fn settle(e: &mut WorktreeEngine, after: i64) {
     }
 }
 
-pub(crate) fn alive(pid: i64) -> bool {
-    std::path::Path::new(&format!("/proc/{pid}")).exists()
-}
+pub(crate) use crate::contract::alive;
 
 pub(super) fn file(e: &WorktreeEngine, path: &str) -> squeal_engine::assembly::FileStatus {
     e.status()

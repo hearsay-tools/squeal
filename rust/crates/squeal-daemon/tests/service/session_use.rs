@@ -144,7 +144,9 @@ fn a_worktree_goes_after_its_last_session_and_the_daemon_after_it() {
     s.tick(last + UNUSED + EMPTY);
     assert!(s.registry.lock().unwrap().stopping);
 }
-/// Its process ended without a SessionEnd.
+/// Its process ended without a SessionEnd. Only Linux names a process so that
+/// another one with its number is not taken for it.
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_session_of_a_dead_agent_does_not_keep_its_worktree() {

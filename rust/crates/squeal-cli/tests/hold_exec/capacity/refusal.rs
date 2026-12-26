@@ -77,6 +77,14 @@ fn a_pool_folder_that_only_we_could_write_is_made_private_and_used() {
     home.write(r#"{"capacity":{"hostSlots":2.0}}"#);
     let pool = home.pool();
     fs::create_dir_all(&pool).unwrap();
+    // A new folder gets our group on Linux, and that of its parent on macOS.
+    let id = Command::new("id").arg("-g").output().unwrap();
+    let group = String::from_utf8(id.stdout)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    std::os::unix::fs::chown(&pool, None, Some(group)).unwrap();
     let mode = |bits| fs::set_permissions(&pool, fs::Permissions::from_mode(bits)).unwrap();
     for (bits, code) in [(0o755, 0), (0o775, 0), (0o777, 125)] {
         mode(bits);

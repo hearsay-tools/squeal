@@ -419,12 +419,7 @@ fn an_edit_starts_before_the_runs_that_ended_are_saved() {
         release(&t, name);
     }
     let hosts = w.e.status().hosts;
-    until(|| {
-        hosts.iter().all(|host| {
-            let children = format!("/proc/{host}/task/{host}/children");
-            fs::read_to_string(children).unwrap().is_empty()
-        })
-    });
+    until(|| contract::children(&hosts) == 0);
     t.write(&format!("{last}.mjs"), "export default 2;");
     // The next step looks. A watch that is late would let the file start as a
     // waiting one first, in the place of a run that ended.

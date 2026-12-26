@@ -42,6 +42,7 @@ mod peers;
 
 mod many_trees;
 
+#[cfg(target_os = "linux")] // It measures with /proc.
 mod cost;
 
 mod faults;

@@ -230,7 +230,8 @@ pub(crate) fn busy(error: &(dyn std::error::Error + 'static)) -> bool {
 #[test]
 fn everyone_who_waits_for_a_lock_gets_it_and_a_commit_keeps_it() {
     let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("mark.lock");
+    // As in a repository. SQLite opens no lock behind a link, as /var on macOS.
+    let path = tmp.path().canonicalize().unwrap().join("mark.lock");
     let held = std::sync::Mutex::new(());
     std::thread::scope(|scope| {
         for _ in 0..4 {

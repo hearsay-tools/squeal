@@ -216,8 +216,16 @@ fn names(t: &Scratch) -> BTreeSet<OsString> {
     entries.map(|f| f.unwrap().file_name()).collect()
 }
 /// Not a look at /proc: the process tests run on macOS too.
-fn alive(pid: i64) -> bool {
+pub(crate) fn alive(pid: i64) -> bool {
     signal(pid, "-0")
+}
+/// How many processes these started that are still there.
+pub(crate) fn children(of: &[i64]) -> usize {
+    let ps = Command::new("ps").args(["-axo", "ppid="]).output().unwrap();
+    assert!(ps.status.success(), "{ps:?}");
+    let parents = String::from_utf8(ps.stdout).unwrap();
+    let parents = parents.split_whitespace().map(|p| p.parse().unwrap());
+    parents.filter(|p| of.contains(p)).count()
 }
 fn signal(pid: i64, signal: &str) -> bool {
     let kill = Command::new("/bin/kill")

@@ -94,10 +94,16 @@ fn a_socket_is_typescripts_read_error_and_the_defaults() {
     let _listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
     let config = answered(&path, MAX_BYTES).unwrap();
     assert_eq!(config.host_slots, 3);
+    // Node has no name for what macOS says (EOPNOTSUPP).
+    let said = if cfg!(target_os = "macos") {
+        "Unknown system error -102: Unknown system error -102"
+    } else {
+        "ENXIO: no such device or address"
+    };
     assert_eq!(
         config.problems,
         [JsString::from(format!(
-            "could not be read: Error: ENXIO: no such device or address, open '{}'",
+            "could not be read: Error: {said}, open '{}'",
             path.display()
         ))]
     );

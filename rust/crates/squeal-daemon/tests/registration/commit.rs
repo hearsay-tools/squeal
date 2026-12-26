@@ -234,7 +234,7 @@ fn a_paused_rebase_reports_only_its_final_head() {
         root,
         &[
             "-c",
-            "sequence.editor=sed -i '1a break'",
+            r#"sequence.editor=perl -i -pe '$_ .= "break\n" if $. == 1'"#,
             "rebase",
             "-i",
             "upstream",
