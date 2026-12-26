@@ -49,10 +49,11 @@ fn a_wait_makes_no_full_look_while_its_file_runs_and_hears_of_the_end_soon() {
         .iter()
         .filter(|c| full(c) && c.at > at(1500) && c.at < released);
     assert_eq!(during.count(), 0, "{why}");
-    // The first small question that hears of the end leads to a full look.
-    let mut rest = calls
-        .iter()
-        .skip_while(|c| !c.reply.contains("\"holding\":false"));
+    // The first small question that hears of the end leads to a full look. In
+    // the moment after a run the answer is `null`: the daemon looks at the files.
+    let says = |c: &Call, v: &str| c.reply.contains(&format!("\"holding\":{v}"));
+    let heard = |c: &Call| says(c, "false") || c.at > released && says(c, "null");
+    let mut rest = calls.iter().skip_while(|c| !heard(c));
     assert!(rest.next().is_some_and(|c| c.at > released), "{why}");
     assert!(rest.next().is_some_and(full), "{why}");
 }
