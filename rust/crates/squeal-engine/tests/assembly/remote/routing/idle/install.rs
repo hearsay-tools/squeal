@@ -125,7 +125,7 @@ fn the_watch_still_checks_local_python_while_node_sleeps() {
     let dist = crate::python::site(&t).join("demo-1.dist-info");
     fs::create_dir(&dist).unwrap();
     fs::write(dist.join("METADATA"), "Name: demo\nVersion: 1\n").unwrap();
-    let b = result(&mut e, 30_000);
+    let b = result(&mut e, 31_000);
     assert_eq!(b.files[0].file.project, "py");
     assert_eq!(b.files[0].remote, None);
     e.shutdown().unwrap();

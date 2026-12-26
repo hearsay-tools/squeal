@@ -9,7 +9,13 @@ fn bed(kind: Kind) -> Bed {
     } else {
         Place::JsRouted
     };
-    let mut bed = Bed::new(At { place, runner: Some(kind) }, "");
+    let mut bed = Bed::new(
+        At {
+            place,
+            runner: Some(kind),
+        },
+        "",
+    );
     bed.wake();
     bed
 }
@@ -17,8 +23,12 @@ fn bed(kind: Kind) -> Bed {
 #[test]
 fn a_pass_does_not_share_the_scans_holder() {
     let mut bed = bed(Kind::Vitest);
-    let Some(Host::Routed(scan)) = bed.host_of_its_place() else { panic!() };
-    let Host::Routed(pass) = scan.instance(&bed.e.remote, "batch").unwrap() else { panic!() };
+    let Some(Host::Routed(scan)) = bed.host_of_its_place() else {
+        panic!()
+    };
+    let Host::Routed(pass) = scan.instance(&bed.e.remote, "batch").unwrap() else {
+        panic!()
+    };
     let permit = bed.e.remote().unwrap().listing_retry().unwrap();
     scan.retry.set(Some(&permit));
     pass.retry.set(None);
@@ -28,10 +38,14 @@ fn a_pass_does_not_share_the_scans_holder() {
 #[test]
 fn the_probe_template_and_each_quiet_comparison_have_their_own_holder() {
     let mut bed = bed(Kind::Pytest);
-    let Some(Host::Routed(scan)) = bed.host_of_its_place() else { panic!() };
+    let Some(Host::Routed(scan)) = bed.host_of_its_place() else {
+        panic!()
+    };
     let native = scan.native.as_ref().unwrap();
     let proof = native.peer_install(Weak::new(), Weak::new(), Value::Null);
-    let Admission::PeerPython(peer) = proof.as_ref() else { panic!() };
+    let Admission::PeerPython(peer) = proof.as_ref() else {
+        panic!()
+    };
     let permit = bed.e.remote().unwrap().listing_retry().unwrap();
     scan.retry.set(Some(&permit));
     peer.probe.retry.set(None);
