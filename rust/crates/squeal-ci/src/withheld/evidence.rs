@@ -1,4 +1,4 @@
-use crate::git_names::ignored_tops;
+use crate::git_names::{ignored_tops, kept_tops};
 use squeal_json::{Object, Value, object, parse};
 use squeal_keys::{
     files::names_hash,
@@ -96,12 +96,11 @@ impl Evidence {
         for line in &mut self.lines {
             let names = listed(&line["e"]["./"]);
             let Value::Object(line) = line else { continue };
-            if let Some(mut names) = names
+            if let Some(names) = names
                 && let Some(Value::Object(e)) = line.get("e")
             {
-                names.retain(|n| n != ".git" && !ignored.contains(n));
                 let mut e = e.clone();
-                e.insert("./", names_hash(&names));
+                e.insert("./", names_hash(&kept_tops(names, &ignored)));
                 line.insert("e", e);
             }
             let Some(written) = line.get("w").map(strings) else {

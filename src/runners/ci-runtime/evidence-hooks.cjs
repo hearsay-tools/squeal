@@ -131,7 +131,7 @@ function wrapFs(evidence) {
     for (const name of WRITES) around(target, name, (args) => evidence.write(args[0]));
     for (const name of ["mkdir", "mkdirSync"]) {
       around(target, name, (args) =>
-        evidence.write(args[0], { ...tree, parents: recursive(args[1]) }),
+        evidence.write(args[0], { ...tree, folder: true, parents: recursive(args[1]) }),
       );
     }
     for (const name of ["mkdtemp", "mkdtempSync"]) wrapMkdtemp(target, name, evidence, promises);
@@ -139,22 +139,22 @@ function wrapFs(evidence) {
     for (const name of ["rename", "renameSync"]) {
       around(target, name, (args) => {
         evidence.write(args[0], entry);
-        evidence.write(args[1], entry);
+        evidence.write(args[1], { ...entry, like: args[0] });
       });
     }
     for (const name of ["copyFile", "copyFileSync", "cp", "cpSync"]) {
       around(target, name, (args) => {
         evidence.read(args[0]);
-        evidence.write(args[1], tree);
+        evidence.write(args[1], { ...tree, like: args[0] });
       });
     }
     for (const name of ["symlink", "symlinkSync"]) {
-      around(target, name, (args) => evidence.write(args[1], { structural: true }));
+      around(target, name, (args) => evidence.write(args[1], { structural: true, folder: false }));
     }
     for (const name of ["link", "linkSync"]) {
       around(target, name, (args) => {
         evidence.write(args[0]);
-        evidence.write(args[1], { structural: true });
+        evidence.write(args[1], { structural: true, folder: false });
       });
     }
   }
