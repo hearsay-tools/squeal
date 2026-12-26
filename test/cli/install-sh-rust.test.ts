@@ -459,7 +459,9 @@ for (const way of ["install.sh", "squeal update"]) {
       };
       // The hook's event, its input and the plugin folder it was told.
       const pack = (release: string) => {
+        const kept = join(home, "packed", release);
         rmSync(assets, { recursive: true, force: true });
+        if (existsSync(kept)) return cpSync(kept, assets, { recursive: true });
         writeFileSync(
           binary,
           `#!/bin/sh
@@ -472,6 +474,7 @@ esac
           { mode: 0o755 },
         );
         packBinary(release);
+        cpSync(assets, kept, { recursive: true });
       };
       const args = (release: string) => ["--prerelease", "--version", release, "--yes"];
       const rust = (...list: string[]) =>
@@ -491,15 +494,44 @@ esac
       const rollback = () =>
         way === "install.sh" ? run("--rollback", "--yes") : rust("--rollback", "--yes");
       const hookEnv = { ...env, PLUGIN_ROOT: plugin, PLUGIN_DATA: data };
-      const input = (session: string) => JSON.stringify({ session_id: session, cwd: repo });
-      const hook = (event = "session-start", session = "s1") =>
+      const input = (session: string, cwd = repo) => JSON.stringify({ session_id: session, cwd });
+      const hook = (event = "session-start", session = "s1", cwd = repo) =>
         execFileSync(process.execPath, [join(plugin, "dist", `${event}.mjs`)], {
           env: hookEnv,
-          input: input(session),
+          input: input(session, cwd),
           encoding: "utf8",
         });
       const answer = (n: number, event = "session-start", session = "s1") =>
         `0.2.0-beta.${n} hook codex ${event} ${plugin} ${input(session)}\n`;
+      // Ends the installer as a kill does, just before its write number `at`.
+      const crash = (at: number, act: () => unknown) => {
+        const hook = join(home, "crash.cjs");
+        writeFileSync(
+          hook,
+          `const fs = require("node:fs"); let step = -1;
+for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
+  const real = fs[name];
+  fs[name] = (...args) => {
+    if (step >= 0 && step++ === ${at}) process.kill(process.pid, "SIGKILL");
+    if (step < 0 && name === "renameSync" && /\\/(pending\\.json|versions\\/[^/]+)$/.test(args[1])) step = 0;
+    return real(...args);
+  };
+}
+`,
+        );
+        const extra = { NODE_OPTIONS: `--require ${hook}`, SQUEAL_TEST_CRASH_AT: `${at}` };
+        Object.assign(env, extra);
+        try {
+          act();
+          return false;
+        } catch (error) {
+          const { signal, status } = error as { signal: string | null; status: number | null };
+          if (signal !== "SIGKILL" && status !== 137) throw error;
+          return true;
+        } finally {
+          for (const key of Object.keys(extra)) Reflect.deleteProperty(env, key);
+        }
+      };
       const shipped = () => expect(tree(plugin)).toEqual(tree("plugins/codex"));
       return {
         ...files,
@@ -511,6 +543,7 @@ esac
         publish,
         update,
         rollback,
+        crash,
         hook,
         hookEnv,
         answer,
@@ -525,6 +558,13 @@ esac
           .map((path) => [relative(dir, path), contents(path)]),
       );
     const approve = /approve/;
+    // Everything but the installer's own records and versions.
+    const theirs = ({ home, data, plugin, env }: ReturnType<typeof world>) => {
+      const all = readdirSync(home, { recursive: true, encoding: "utf8" });
+      expect(all.filter((path) => /\.squeal-|pending\.json/.test(path))).toEqual([]);
+      return [tree(data), tree(plugin), tree(env.SQUEAL_BIN_DIR)];
+    };
+    const other = way === "install.sh" ? "squeal update" : "install.sh";
 
     it("never change from stable through betas, a refresh and a rollback", {
       timeout: 60000,
@@ -586,6 +626,77 @@ esac
         expect(contents(t.runtime(released))).toBe(t.stable(released));
       },
     );
+
+    it("are whole again after a first switch that was killed at any step", {
+      timeout: 300000,
+    }, () => {
+      const t = world();
+      t.publish("0.1.700");
+      t.publish(released);
+      t.hook();
+      const before = theirs(t);
+      t.update(1);
+      expect(theirs(t)).not.toEqual(before);
+      let at = 0;
+      const killed = () => {
+        for (const dir of [t.env.SQUEAL_NATIVE_HOME, t.env.XDG_STATE_HOME])
+          rmSync(dir, { recursive: true, force: true });
+        return t.crash(at, () => t.update(1));
+      };
+      t.rollback();
+      for (; killed(); at++) {
+        if (at % 3 === 0) {
+          t.rollback();
+          expect(theirs(t), `killed at ${at}, rolled back`).toEqual(before);
+          killed();
+        }
+        t.update(1, at % 2 ? way : other);
+        expect(t.hook(), `killed at ${at}, repeated`).toBe(t.answer(1));
+        t.rollback();
+        expect(theirs(t), `killed at ${at}, repeated, rolled back`).toEqual(before);
+      }
+      expect(at).toBeGreaterThan(5);
+    });
+
+    it("are whole again after an update or a rollback that was killed at any step", {
+      timeout: 300000,
+    }, () => {
+      const t = world();
+      t.publish(released);
+      const before = theirs(t);
+      let steps = 0;
+      for (const act of [() => t.update(2), t.rollback]) {
+        for (let at = 0, killed = true; killed; at++, steps++) {
+          t.update(1, at % 2 ? other : way);
+          killed = t.crash(at, act);
+          if (at % 2) t.update(3);
+          if (at % 2 || killed || act !== t.rollback) t.rollback();
+          expect(theirs(t), `${act === t.rollback ? "rollback" : "update"}, ${at}`).toEqual(before);
+          for (const dir of [t.env.SQUEAL_NATIVE_HOME, t.env.XDG_STATE_HOME])
+            rmSync(dir, { recursive: true, force: true });
+        }
+      }
+      expect(steps).toBeGreaterThan(8);
+    });
+
+    it("never save our own runtime as the original", { timeout: 60000 }, () => {
+      const t = world();
+      t.publish(released);
+      t.update(1);
+      t.hook();
+      for (const dir of [t.env.SQUEAL_NATIVE_HOME, t.env.XDG_STATE_HOME])
+        rmSync(dir, { recursive: true, force: true });
+      t.update(1);
+      expect(t.hook()).toBe(t.answer(1));
+      t.rollback();
+      // A new session's adapter goes on with the plugin's seed, an open one's says so.
+      expect(existsSync(t.runtime(released))).toBe(false);
+      expect(t.hook()).toContain("Start a new Codex session");
+      const seed = doc("plugins/codex/seed/runtime.json").version;
+      expect(existsSync(t.runtime(seed))).toBe(false);
+      t.hook("session-start", "s2", t.home);
+      expect(contents(t.runtime(seed))).toBe(contents("plugins/codex/seed/dist/runtime.mjs"));
+    });
 
     it("take over a runtime that stable published again", { timeout: 60000 }, () => {
       const t = world();

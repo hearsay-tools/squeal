@@ -112,6 +112,16 @@ impl Paths {
 fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
     let paths = Paths::new(io)?;
     let current = paths.native.join("current");
+    if !options.check && paths.recover()? {
+        writeln!(
+            io.stdout,
+            "Repaired an installation of Squeal that was interrupted."
+        )?;
+        if options.rollback && !current.is_symlink() {
+            writeln!(io.stdout, "Activated TypeScript")?;
+            return Ok(());
+        }
+    }
     let installed = match current.read_link() {
         Ok(path) => format!("native {}", path.display()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
