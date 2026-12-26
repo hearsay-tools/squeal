@@ -204,6 +204,11 @@ describe("the final pytest attempt (032-754)", () => {
     });
   });
 
+  it("retains a failed body closed by teardown when flaky omitted setup", () => {
+    const result = report([collected, ...events("teardown:passed call:failed:no-setup teardown:passed")])?.results[0];
+    expect(result).toMatchObject({ outcome: "fail", errors: [{ message: "no-setup" }] });
+  });
+
   it("retains hook failures without a call and after hidden min_passes runs", () => {
     for (const sequence of [
       "setup:passed teardown:failed",

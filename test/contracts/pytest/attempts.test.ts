@@ -14,11 +14,11 @@ it("keeps every failed call of the last attempt and all attempts' time", () => {
   const files = [{ testFile: { project: "py", path: "b.py" }, real: "/repo/b.py" }];
   const report = readBatch(events, files, "/repo", new WorktreePaths("/repo"));
   expect(report.files[0]?.results).toMatchObject(
-    ["exhausted", "subtests", "buffered"].map((fullName) => ({
+    ["exhausted", "subtests", "buffered", "late-failure"].map((fullName) => ({
       check: { fullName },
       outcome: "fail",
-      errors: [{ message: "last" }],
+      errors: [{ message: fullName === "late-failure" ? "no setup" : "last" }],
     })),
   );
-  expect(report.files[0]?.durationMs).toBe(21);
+  expect(report.files[0]?.durationMs).toBe(24);
 });

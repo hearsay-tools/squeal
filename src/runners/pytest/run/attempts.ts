@@ -10,7 +10,13 @@ function finalAttempt(phases: Stream): Stream | null {
   const { start, cleanPrefix } = retryBoundary(phases);
   const attempt = phases.slice(start);
   const setup = attempt.find((p) => p.when === "setup");
-  if (!setup || attempt.at(-1)?.when !== "teardown") return null;
+  if (!setup) {
+    const body = attempt.filter((p) => p.when === "call");
+    return body.length === 1 && !body[0].subtest && body[0].outcome === "failed"
+      ? attempt
+      : null;
+  }
+  if (attempt.at(-1)?.when !== "teardown") return null;
   if (attempt.slice(0, -1).some((p) => p !== setup && p.when !== "call")) return null;
   // pytest-retry shares setup across calls. A retried call is not a verdict.
   const body = attempt.at(-2);
