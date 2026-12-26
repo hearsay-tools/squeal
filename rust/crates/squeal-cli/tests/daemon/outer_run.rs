@@ -93,6 +93,12 @@ fn a_daemon_that_a_test_started_outlives_the_recorders_of_its_run() {
     for pid in hosts(&repo) {
         assert!(Command::new("kill").arg(&pid).status().unwrap().success());
     }
+    // A host that is still ending can be asked once more and answers nothing.
+    let began = std::time::Instant::now();
+    while !hosts(&repo).is_empty() {
+        assert!(began.elapsed().as_secs() < 10, "{:?}", hosts(&repo));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     let fails = "import test from 'node:test'; test('fails', () => { throw new Error('later'); });";
     fs::write(repo.root.join("x.test.mjs"), fails).unwrap();
     let later = status(&repo);
