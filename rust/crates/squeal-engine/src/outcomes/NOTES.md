@@ -196,3 +196,21 @@ each with "; next run not before 12:34:56 UTC" or, in a manual or commit group,
 "; it runs again only [at the next commit or ]when you ask (`squeal run
 <group>`)". The decision stays `Unstable`
 or `Stale`.
+
+## When the memory runs out (032-891)
+
+`squeal_wire::memory` makes each runner host, run and lint process count as half
+of the memory larger, so that the kernel ends it before the daemon. The kernel
+counts such ends in `/proc/vmstat` (`oom_kill`), for the whole machine and all
+its containers. `Words::starved` says that the count moved during a run here.
+Nobody can tell if it was a process of the run:
+
+- A file without a result is `Unstable`, so it runs again and rests like any
+  refused one. Its reason names the memory.
+- A failed file runs once more at once. The second result counts, whatever the
+  counter does then. A real failure on a machine with regular ends costs one run.
+- A pass stays.
+
+Known limits: a program such as earlyoom, and a run on another machine, are not
+in this count. A daemon at 1000 already has no room above it for its children.
+The processes in a Docker container are not children of the daemon.

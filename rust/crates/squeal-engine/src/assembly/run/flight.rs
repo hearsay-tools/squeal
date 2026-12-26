@@ -43,6 +43,8 @@ pub(in crate::assembly) struct Flight {
     pub report: Option<Value>,
     /// Why the run was lost, if it was.
     pub loss: Option<String>,
+    /// What the kernel had ended for lack of memory as this run began.
+    pub ended: Option<u64>,
     pub learned: Option<Value>,
     /// What stood in this worktree as the run was sent. None: unknown, so
     /// nothing the run wrote can be told from an input. A guest's tree is.

@@ -98,6 +98,9 @@ impl WorktreeEngine {
         let words = Words {
             runner: self.config.hosts[f.part].runner().into(),
             loss: f.loss.clone(),
+            starved: f.ended.is_some_and(|n| {
+                squeal_wire::memory::ended(&self.reg.vmstat).is_some_and(|now| now != n)
+            }),
             limit: self.config.timeout,
             splits: !(self.scheduler).leaves_unknown(f.tier.id, Finish::TimedOut, None),
         };

@@ -88,3 +88,81 @@ fn a_runner_that_is_ended_in_each_run_is_the_reason_and_not_the_inputs() {
     assert!(known.states.iter().all(|s| s.outcome == Outcome::Pass));
     e.shutdown().unwrap();
 }
+
+/// The kernel counts its kills. Here a file does, and `kill()` in the test
+/// raises it.
+fn counted(name: &str, body: &str) -> (Scratch, WorktreeEngine) {
+    let t = Scratch::new(name);
+    let kill = "const kill=()=>{const n=+fs.readFileSync('../vmstat','utf8').split(' ').at(-1);fs.writeFileSync('../vmstat','pgfault 9\\noom_kill '+(n+1))};";
+    let run = "fs.appendFileSync('../runs','.');";
+    scratch::project(&t, "", &[], &[], &format!("{kill}{run}{body}"));
+    fs::write(t.0.join("vmstat"), "pgfault 9\noom_kill 41").unwrap();
+    let mut reg = t.reg();
+    reg.vmstat = t.0.join("vmstat");
+    let e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    (t, e)
+}
+
+fn current(e: &WorktreeEngine) -> bool {
+    e.status().files.first().is_some_and(|f| f.current)
+}
+
+fn outcome(e: &WorktreeEngine) -> Outcome {
+    e.status().files[0].known.as_ref().unwrap().states[0].outcome
+}
+
+/// Another process of the machine can be ended at any time, so a real failure
+/// must not wait for a run without one.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_failure_beside_a_kill_counts_only_when_a_second_run_says_so() {
+    use Decision::*;
+    let first = "const again=fs.readFileSync('../runs','utf8').length>1;";
+    for (name, body, ends, last) in [
+        (
+            "once",
+            "if(!again){kill();throw Error('its child was ended')}",
+            &[Unstable, Accepted][..],
+            Outcome::Pass,
+        ),
+        (
+            "always",
+            "kill();throw Error('real')",
+            &[Unstable, Accepted],
+            Outcome::Fail,
+        ),
+        (
+            "alone",
+            "if(!again)kill();throw Error('real')",
+            &[Unstable, Accepted],
+            Outcome::Fail,
+        ),
+        ("none", "throw Error('real')", &[Accepted], Outcome::Fail),
+        ("pass", "kill()", &[Accepted], Outcome::Pass),
+    ] {
+        let (_t, mut e) = counted(name, &format!("{first}{body}"));
+        let said = fast(&mut e, Instant::now(), current);
+        assert_eq!((said.as_slice(), outcome(&e)), (ends, last), "{name}");
+        e.shutdown().unwrap();
+    }
+}
+
+/// The process of the test is ended, and its runner lives.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_test_process_that_is_ended_runs_again_and_names_the_memory() {
+    let (t, mut e) = counted(
+        "worker",
+        "if(fs.existsSync('../kill')){kill();process.kill(process.pid,'SIGKILL');await new Promise(()=>{})}",
+    );
+    fs::write(t.0.join("kill"), "").unwrap();
+    let start = Instant::now();
+    let said = fast(&mut e, start, |e| !why(e).is_empty());
+    assert_eq!(said, [Decision::Unstable; 3]);
+    let told = "3 runs in a row ended as the system ran out of memory; next run not before ";
+    assert!(why(&e).starts_with(told), "{}", why(&e));
+    fs::remove_file(t.0.join("kill")).unwrap();
+    assert_eq!(fast(&mut e, start, current), [Decision::Accepted]);
+    assert_eq!(outcome(&e), Outcome::Pass);
+    e.shutdown().unwrap();
+}

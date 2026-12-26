@@ -1,5 +1,5 @@
 //! 032-891. Who goes first when the memory of the machine runs out.
-use std::fs;
+use std::{fs, path::Path};
 
 /// Half of the memory: the kernel counts a process as that much larger.
 const MORE: i32 = 500;
@@ -19,6 +19,14 @@ pub fn ends_before_us(pid: u32) {
             let _ = fs::write(path, raised(own).to_string());
         }
     }
+}
+
+/// How many processes the kernel has ended for lack of memory, on the whole
+/// machine and in each of its containers. `vmstat` is `/proc/vmstat`.
+pub fn ended(vmstat: &Path) -> Option<u64> {
+    let text = fs::read_to_string(vmstat).ok()?;
+    let count = text.lines().find_map(|l| l.strip_prefix("oom_kill "));
+    count?.trim().parse().ok()
 }
 
 /// A daemon that the system protects does not protect the tests.

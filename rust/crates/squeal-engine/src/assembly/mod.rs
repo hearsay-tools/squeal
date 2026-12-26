@@ -97,6 +97,8 @@ pub struct Registration {
     /// first part of a longer listing costs a second round of its calls, about
     /// the time of so many walks (032-560).
     pub whole_listing: usize,
+    /// Where the kernel counts the processes it ended for lack of memory.
+    pub vmstat: PathBuf,
 }
 impl Registration {
     // Host teardown can outlive a Stop. Never give a missing receipt that
@@ -137,6 +139,7 @@ impl Registration {
             background: Placement::Local,
             promoted: Placement::Local,
             whole_listing: 200,
+            vmstat: "/proc/vmstat".into(),
         }
     }
 }

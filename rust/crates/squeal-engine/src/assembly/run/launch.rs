@@ -237,6 +237,7 @@ impl WorktreeEngine {
             others: Default::default(),
             report: None,
             loss: None,
+            ended: squeal_wire::memory::ended(&self.reg.vmstat),
             learned: None,
             launch: None,
             barred: HashSet::new(),
