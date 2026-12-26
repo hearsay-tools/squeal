@@ -44,16 +44,16 @@ impl WorktreeEngine {
                 self.note_unreadable(&e);
                 self.count_listing_failure();
                 self.loss(message.clone());
-                self.problem = Some(message);
                 for f in self.flights.iter_mut() {
                     if self
                         .outcomes
                         .pending()
                         .is_none_or(|b| b.run.run_id != f.run)
                     {
-                        f.lost(&self.hosts);
+                        f.lost(&self.hosts, &message);
                     }
                 }
+                self.problem = Some(message);
                 if let Err(e) = self.retire_hosts() {
                     self.loss(format!("retirement: {e}"));
                 }
@@ -383,7 +383,7 @@ impl WorktreeEngine {
                                     .iter_mut()
                                     .filter(|f| f.part == part && !f.active())
                                 {
-                                    f.lost(&self.hosts);
+                                    f.lost(&self.hosts, &error.to_string());
                                 }
                                 self.scan.skip_unplanned();
                                 return Ok(now);
@@ -393,7 +393,7 @@ impl WorktreeEngine {
                             // lane's open run goes on, and this lane's own
                             // answers for itself (032-551).
                             for f in self.flights.iter_mut().filter(|f| !f.active()) {
-                                f.lost(&self.hosts);
+                                f.lost(&self.hosts, &error.to_string());
                             }
                             self.last_loss = Some(error.to_string());
                             self.problem = Some(error.to_string());

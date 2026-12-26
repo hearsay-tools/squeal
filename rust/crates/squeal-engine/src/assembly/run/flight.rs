@@ -41,7 +41,8 @@ pub(in crate::assembly) struct Flight {
     pub(super) machines: HashMap<TestFileRef, String>,
     pub others: crate::keying::Others,
     pub report: Option<Value>,
-    pub(super) lost: bool,
+    /// Why the run was lost, if it was.
+    pub loss: Option<String>,
     pub learned: Option<Value>,
     /// What stood in this worktree as the run was sent. None: unknown, so
     /// nothing the run wrote can be told from an input. A guest's tree is.
@@ -256,7 +257,7 @@ impl Flight {
         }
         Ok(!self.active())
     }
-    pub fn lost(&mut self, hosts: &[Host]) {
+    pub fn lost(&mut self, hosts: &[Host], why: &str) {
         // drain() can observe transport loss before poll() gets a turn. A
         // queued reply still belongs to this run, but cannot lift the fence.
         if let Some(Ok(report)) = self.call.as_mut().and_then(Run::try_take) {
@@ -285,14 +286,14 @@ impl Flight {
         self.environment = None;
         self.recheck = None;
         self.unsent = None;
-        self.lost = true;
+        self.loss.get_or_insert_with(|| gap::reason(why));
     }
     pub fn lost_or_not_started(&self) -> bool {
-        self.lost || self.not_started
+        self.loss.is_some() || self.not_started
     }
     /// Retain the raw reply through ack, not as publication or planning input.
     pub(super) fn valid_report(&self) -> Option<&Value> {
-        self.report.as_ref().filter(|_| !self.lost)
+        self.report.as_ref().filter(|_| self.loss.is_none())
     }
     /// Files that the remote machine did not run are queued again to run here.
     pub(super) fn returned(&self) -> bool {

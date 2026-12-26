@@ -40,6 +40,8 @@ struct Flight {
 #[derive(Debug, Clone, Default)]
 pub struct Words {
     pub runner: String,
+    /// Why the run was lost, if it was.
+    pub loss: Option<String>,
     /// The run's own time limit, in milliseconds.
     pub limit: Option<u64>,
     /// Past that limit, the files without a result run again in smaller runs.
@@ -388,7 +390,8 @@ impl Outcomes {
                 }
                 let refused = matches!(out.decision, Decision::Stale | Decision::Unstable);
                 if refused && let Some(rest) = flight.rests.get(&s.file) {
-                    let reason = reply.refusal(&s, ledger, &moved, flight.epoch, rest);
+                    let reason =
+                        reply.refusal(&s, ledger, &moved, flight.epoch, rest, &flight.words);
                     out.rest(previous, reason, &self.roots);
                 }
             }

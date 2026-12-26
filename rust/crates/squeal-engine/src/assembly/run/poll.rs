@@ -74,7 +74,7 @@ impl WorktreeEngine {
                             || several && f.routed && self.hosts[f.part].healthy() =>
                     {
                         self.last_loss = Some(format!("{}: {e}", f.run));
-                        f.lost(&self.hosts);
+                        f.lost(&self.hosts, &e.to_string());
                     }
                     Err(e) => {
                         lost = Some((f.part, e));

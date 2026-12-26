@@ -75,7 +75,7 @@ impl Withheld {
 }
 
 /// One line for a person: no protocol prefix, no stack.
-fn reason(error: &str) -> String {
+pub(super) fn reason(error: &str) -> String {
     let error = error.strip_prefix("runner host: ").unwrap_or(error);
     let line = error.lines().map(str::trim).find(|l| !l.is_empty());
     line.unwrap_or("no reason given")
@@ -288,7 +288,7 @@ impl WorktreeEngine {
         let submitted = self.outcomes.pending().map(|b| b.run.run_id.clone());
         for f in self.flights.iter_mut().filter(|f| own(f)) {
             if !f.lost_or_not_started() && submitted.as_ref() != Some(&f.run) {
-                f.lost(&self.hosts);
+                f.lost(&self.hosts, error);
             }
         }
         self.last_loss = Some(error.to_owned());

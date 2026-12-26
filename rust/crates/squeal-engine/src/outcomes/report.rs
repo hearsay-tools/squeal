@@ -228,6 +228,7 @@ impl<'a> Report<'a> {
         moved: &HashSet<PathId>,
         epoch: u64,
         rest: &Rest,
+        words: &Words,
     ) -> String {
         let row = self.files.get(&s.file).and_then(|row| row.observed);
         let reported = |field| {
@@ -270,6 +271,15 @@ impl<'a> Report<'a> {
             ),
             (runs, "") => format!("inputs changed during {runs} runs in a row"),
             (runs, what) => format!("{runs} runs in a row {what}"),
+        };
+        // Whatever else changed, this alone left it without a result.
+        let (reason, paths) = match &words.loss {
+            Some(why) => {
+                let (runs, runner) = (rest.runs, &words.runner);
+                let lost = format!("{runs} runs in a row were lost ({runner}: {why})");
+                (lost, BTreeSet::new())
+            }
+            None => (reason, paths),
         };
         let shown: Vec<_> = paths.iter().take(3).map(String::as_str).collect();
         let named = match paths.len() - shown.len() {
