@@ -406,6 +406,13 @@ clone, so a Preflight that another worktree reads at that moment ends in
   no run of that worktree could end any more. It looks with the 3 s look.
 - A folder that was deleted under its registration counts as cleaned. What an
   orphan makes there again is cleared by the next start (032-711).
+- A runtime folder that is missing or not usable puts the socket below `/tmp`.
+  (Stable has no daemon then: it cannot make `/run/user/<uid>`.) When the folder
+  comes, by a login, clients look there. So the same 3 s look asks where a client
+  with the daemon's own `XDG_RUNTIME_DIR` would look now. Another place at two
+  looks in a row ends the daemon as above, but its runs still have their folders.
+  The next daemon is in the right place, so nothing changes again until the
+  folder does.
 - A start waits for the lock up to its 30 s. After that it names the processes
   that have the lock file open: `/proc/locks` names only the launcher, which
   took the lock and has ended.

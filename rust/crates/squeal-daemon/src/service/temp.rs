@@ -29,7 +29,7 @@ pub(super) fn prepare(scratch: &Scratch, anchor: &Path) -> io::Result<PathBuf> {
     {
         return Err(e);
     }
-    let healed = private_again(&parent)?;
+    let healed = private_again(&parent, true)?;
     let healed = healed.then(|| format!("made the folder {} private again", parent.display()));
     let left = clear(&parent);
     if let Ok(id) = squeal_store::layout::worktree_id_for(anchor) {

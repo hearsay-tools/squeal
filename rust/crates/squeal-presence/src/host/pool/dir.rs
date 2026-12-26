@@ -66,7 +66,7 @@ impl PoolDir {
         };
         let stat = handle.metadata().map_err(io(&path))?;
         // The umask may have taken bits off a new directory; the mode must be exactly 0700.
-        if (created && stat.uid() == uid) || repairable(&stat, uid, gid()) {
+        if (created && stat.uid() == uid) || repairable(&stat, uid) {
             handle
                 .set_permissions(Permissions::from_mode(0o700))
                 .map_err(io(&path))?;
@@ -101,7 +101,7 @@ impl PoolDir {
 /// `repairablePrivateDir`: a directory of `uid` refused for its mode alone, that no other user
 /// could have written in. World-writable is refused; group-writable only when its group is the
 /// user's primary group.
-fn repairable(stat: &fs::Metadata, uid: u32, gid: u32) -> bool {
+pub fn repairable(stat: &fs::Metadata, uid: u32) -> bool {
     if !stat.is_dir() || stat.uid() != uid {
         return false;
     }
@@ -109,7 +109,7 @@ fn repairable(stat: &fs::Metadata, uid: u32, gid: u32) -> bool {
     if mode & 0o077 == 0 || mode & 0o002 != 0 {
         return false;
     }
-    mode & 0o020 == 0 || stat.gid() == gid
+    mode & 0o020 == 0 || stat.gid() == gid()
 }
 
 /// `process.getgid()` (`currentGid`).
