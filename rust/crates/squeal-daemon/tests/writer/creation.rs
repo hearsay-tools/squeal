@@ -13,7 +13,7 @@ use std::{
 
 const CHILD: &str = "SQUEAL_TEST_CREATION";
 
-fn live() -> (tempfile::TempDir, PathBuf) {
+pub(super) fn live() -> (tempfile::TempDir, PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
@@ -23,7 +23,7 @@ fn live() -> (tempfile::TempDir, PathBuf) {
 }
 
 /// Every store opens, takes a row and keeps it. False: one was refused.
-fn works(root: &Path) -> bool {
+pub(super) fn works(root: &Path) -> bool {
     let scratch = Scratch::ensure_live(root).unwrap();
     let Ok(writers) = Writers::open(&scratch) else {
         return false;
@@ -33,26 +33,46 @@ fn works(root: &Path) -> bool {
         assert_eq!(committed(writers.writer(kind).submit(job).unwrap()), 1);
     }
     writers.close().unwrap();
-    let kept = |kind| snapshot(&scratch, kind, |tx| count(tx)).unwrap() == 1;
-    StoreKind::ALL.into_iter().all(kept)
+    StoreKind::ALL.into_iter().all(|k| has(root, k, "row"))
+}
+
+pub(super) fn has(root: &Path, kind: StoreKind, key: &'static str) -> bool {
+    let scratch = Scratch::open_live(root).unwrap();
+    let sql = "SELECT count(*) FROM meta WHERE key=?";
+    let rows = snapshot(&scratch, kind, |tx| {
+        tx.query_row(sql, [key], |r| r.get::<_, i64>(0))
+    });
+    rows.unwrap() == 1
 }
 
 fn plain(path: &Path) -> Connection {
     Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap()
 }
 
+pub(super) struct Ended(std::process::Output);
+impl Ended {
+    #[track_caller]
+    pub fn ok(&self) {
+        let said = String::from_utf8_lossy(&self.0.stderr);
+        assert!(self.0.status.success(), "{}: {said}", self.0.status);
+        // An empty selection is a success for the test runner too.
+        let out = String::from_utf8_lossy(&self.0.stdout);
+        assert!(out.contains("1 passed"), "{out}");
+    }
+}
+
 /// This very test again, in a process of its own.
-fn child(root: &Path, kill: Option<usize>) -> std::process::ExitStatus {
+pub(super) fn child(root: &Path, kill: Option<usize>) -> Ended {
     let name = thread::current().name().unwrap().to_owned();
     let mut command = Command::new(env::current_exe().unwrap());
     command.args(["--exact", &name, "--nocapture"]);
     command.env(CHILD, root);
     command.env("KILL", kill.map(|n| n.to_string()).unwrap_or_default());
-    command.output().unwrap().status
+    Ended(command.output().unwrap())
 }
 
 /// The folder a child is asked to make the stores in, written down from here on.
-fn asked() -> Option<Scratch> {
+pub(super) fn asked() -> Option<Scratch> {
     let root = PathBuf::from(env::var_os(CHILD)?);
     let scratch = Scratch::open_live(&root).unwrap();
     disk::watch(env::var("KILL").unwrap().parse().ok());
@@ -69,11 +89,13 @@ fn a_kill_before_any_write_of_the_creation_leaves_a_store_that_the_next_start_ta
     for n in 0.. {
         let (_tmp, root) = live();
         let ended = child(&root, Some(n));
-        if ended.success() {
+        let status = ended.0.status;
+        if status.success() {
+            ended.ok();
             assert!(n > 20, "the kills reach through all three stores: {n}");
             break;
         }
-        assert_eq!(ended.signal(), Some(libc::SIGKILL), "{n}: {ended}");
+        assert_eq!(status.signal(), Some(libc::SIGKILL), "{n}: {status}");
         if !works(&root) {
             refused.push(n);
         }

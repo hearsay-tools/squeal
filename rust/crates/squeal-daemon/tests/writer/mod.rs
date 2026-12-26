@@ -57,6 +57,7 @@ fn rollback_returns_the_owned_job_without_publishing_partial_state() {
 
 mod creation;
 mod ordering;
+mod power;
 mod recovery;
 mod schema;
 
