@@ -363,6 +363,8 @@ mod kept_walks;
 mod longer_extension;
 #[path = "discovery/second_edit.rs"]
 mod second_edit;
+#[path = "discovery/tsconfigs.rs"]
+mod tsconfigs;
 
 #[path = "discovery/busy.rs"]
 pub(super) mod busy;

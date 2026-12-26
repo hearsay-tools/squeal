@@ -11,7 +11,7 @@ fn lists_asked(t: &Scratch) -> usize {
 }
 
 /// The keys of a fresh engine on the same tree.
-fn assert_true(t: &Scratch, mut e: WorktreeEngine) {
+pub(super) fn assert_true(t: &Scratch, mut e: WorktreeEngine) {
     let keys = |e: &WorktreeEngine| -> Vec<_> {
         let files = e.status().files;
         files.into_iter().map(|f| (f.file.path, f.key)).collect()

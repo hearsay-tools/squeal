@@ -31,6 +31,7 @@ import { VITEST_RELATED } from "./adapter/vitest-related.js";
 import { VITEST_REQUIRED_FOLDER } from "./adapter/vitest-required-folder.js";
 import { VITEST_RESOLUTION } from "./adapter/vitest-resolution.js";
 import { VITEST_SETUP } from "./adapter/vitest-setup.js";
+import { VITEST_TSCONFIG } from "./adapter/vitest-tsconfig.js";
 import { VITEST_VIRTUAL_READS } from "./adapter/vitest-virtual-reads.js";
 import { CHECK_GROUPS } from "./assemble/check-groups.js";
 import { DECLARED } from "./assemble/declared.js";
@@ -158,6 +159,7 @@ export const CASES: readonly Case[] = [
   ...VITEST_REQUIRED_FOLDER,
   ...VITEST_RESOLUTION,
   ...VITEST_RECLOSURE,
+  ...VITEST_TSCONFIG,
   ...VITEST_INCLUDE_SOURCE,
   ...VITEST_RELATED,
   ...VITEST_LEFT_OUT,
