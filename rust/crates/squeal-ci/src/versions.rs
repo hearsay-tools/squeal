@@ -85,6 +85,7 @@ mod tests {
             ("vitest", NODE_TEST, false),
             ("node-test", NODE_TEST, true),
             ("node-test", "12", false),
+            ("node-test", "13", false),
             ("jest", JEST, true),
             ("pytest", PYTEST, true),
             ("pytest", "3", false),
