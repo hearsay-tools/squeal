@@ -1,3 +1,4 @@
+import { extname } from "node:path";
 import type { Vitest } from "vitest/node";
 import { mapConcurrent } from "../../core/fs/concurrency.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
@@ -5,7 +6,7 @@ import { isRacy, sameStat } from "../../core/hash/stat-cache.js";
 import type { AbsolutePath, EpochMs } from "../../core/types/common.js";
 import type { FileStat } from "../../core/types/watcher.js";
 import { cachedTransform } from "./stale.js";
-import { changedBefore, readStamp, statOrNull } from "./stamp.js";
+import { changedBefore, missingSince, readStamp, statOrNull } from "./stamp.js";
 
 /** What was on disk when Vite read one project file: the stat taken before the read, and the bytes' hash. */
 interface Stamp {
@@ -19,13 +20,20 @@ interface Stamp {
   readonly loadedAt: EpochMs;
 }
 
+/** A declared input of a virtual module that was missing when the module loaded (row 032-772). */
+interface Missing {
+  readonly file: AbsolutePath;
+  readonly stat: null;
+  readonly loadedAt: EpochMs;
+}
+
 /** A read `hold` kept for a run's check after it ends (task 001-264). */
 interface Held {
-  readonly stamps: Map<string, Stamp>;
+  readonly stamps: Map<string, Stamp | Missing>;
   readonly key: string;
   readonly file: AbsolutePath;
   /** What was read, if stamped by `hold`'s time. */
-  readonly stamp: Stamp | undefined;
+  readonly stamp: Stamp | Missing | undefined;
   readonly loadedAt: EpochMs;
   /** A virtual module's load: a declared input is stamped after it, as in `stale`. */
   readonly after?: EpochMs;
@@ -59,7 +67,7 @@ interface Reads {
    */
   readonly virtual: Map<
     string,
-    { readonly loadedAt: EpochMs; readonly inputs: Map<string, Stamp> }
+    { readonly loadedAt: EpochMs; readonly inputs: Map<string, Stamp | Missing> }
   >;
 }
 
@@ -79,7 +87,9 @@ interface Reads {
  * through a stamped container (cached before `attach`, or by Vitest's
  * `fsModuleCache`): what it holds is not known, so it is stale. A virtual
  * module's declared inputs are stamped at the first check after its load,
- * if they changed before it began; one changed since is stale.
+ * if they changed before it began; one changed since is stale. One that
+ * was missing before the load and still is has not moved (row 032-772), if the
+ * run's report names it (`virtualReads`): else no key would follow it.
  */
 export class SourceStamps {
   /**
@@ -118,6 +128,8 @@ export class SourceStamps {
   constructor(
     readonly paths: WorktreePaths,
     private readonly now: () => EpochMs = Date.now,
+    /** Whether the runs' reports name what virtual modules declared. */
+    private readonly named: () => boolean = () => true,
   ) {}
 
   /**
@@ -233,12 +245,12 @@ export class SourceStamps {
     // `stamps.get(key)` is what was read of `file`; without one, a stamp is
     // taken now if `file` changed before `after`, else the read is unknown.
     const checks: {
-      readonly stamps: Map<string, Stamp>;
+      readonly stamps: Map<string, Stamp | Missing>;
       readonly key: string;
       readonly file: AbsolutePath;
       readonly after?: EpochMs | undefined;
       /** A stamp `hold` kept, compared whatever `stamps` holds now. */
-      readonly held?: Stamp;
+      readonly held?: Stamp | Missing;
     }[] = [];
     for (const environment of environments(vitest)) {
       const reads = this.#containers.get(environment.pluginContainer);
@@ -304,13 +316,19 @@ export class SourceStamps {
       const stamp = held ?? stamps.get(key);
       const stat = await statOnce(file);
       if (!stamp) {
-        if (after === undefined || stat === null || !changedBefore(stat, after))
-          return after ?? unknownAt;
+        if (after === undefined) return unknownAt;
+        if (stat === null) {
+          if (!this.named() || !missingSince(file, after)) return after;
+          stamps.set(key, { file, stat, loadedAt: after });
+          return null;
+        }
+        if (!changedBefore(stat, after)) return after;
         const read = await hashOnce(file);
         if (read === null) return after;
         stamps.set(key, { file, ...read, loadedAt: after });
         return null;
       }
+      if (stamp.stat === null) return stat === null ? null : stamp.loadedAt;
       if (stat && sameStat(stat, stamp.stat) && !isRacy(stamp.stat, stamp.hashedAt)) return null;
       const read = await hashOnce(file);
       if (read === null || read.hash !== stamp.hash) return stamp.loadedAt;
@@ -388,17 +406,42 @@ function virtualInputs(
   environment: Environment,
   paths: WorktreePaths,
 ): Map<string, AbsolutePath[]> {
-  const found = new Map<string, AbsolutePath[]>();
+  const declared = virtualModules(environment, paths, false);
+  return new Map([...declared].map(([id, inputs]) => [id, [...inputs.keys()]]));
+}
+
+/**
+ * `virtualInputs`, with each file whether the module's code imports it: one
+ * that it does not is a file its plugin read or looked for. With `dropped`,
+ * also the modules whose code is no longer cached, where `null` says that
+ * this is not known.
+ */
+export function virtualModules(
+  environment: Environment,
+  paths: WorktreePaths,
+  dropped: boolean,
+): Map<string, Map<AbsolutePath, boolean | null>> {
+  const found = new Map<string, Map<AbsolutePath, boolean | null>>();
   for (const [id, module] of environment.moduleGraph.idToModuleMap) {
-    if (cachedTransform(module) === null || sourceOf(id, paths) !== null) continue;
-    const inputs: AbsolutePath[] = [];
+    const transform = cachedTransform(module);
+    if ((transform === null && !dropped) || sourceOf(id, paths) !== null) continue;
+    const deps = [...(transform?.deps ?? []), ...(transform?.dynamicDeps ?? [])];
+    const inputs = new Map<AbsolutePath, boolean | null>();
     for (const imported of module.importedModules) {
       const file = cachedTransform(imported) === null ? sourceOf(imported.id ?? "", paths) : null;
-      if (file !== null) inputs.push(file);
+      if (file === null) continue;
+      inputs.set(file, transform && deps.some((dep) => isUrlOf(imported, dep)));
     }
-    if (inputs.length > 0) found.set(id, inputs);
+    if (inputs.size > 0) found.set(id, inputs);
   }
   return found;
+}
+
+/** Whether `dep`, as a module's code has it, made `module`: Vite ends its URL as its file ends. */
+function isUrlOf(module: { readonly url: string; readonly id: string | null }, dep: string) {
+  const [path = "", ...query] = dep.split(/(?=[?#])/);
+  const ext = extname((module.id ?? "").replace(/[?#].*$/s, ""));
+  return module.url === dep || module.url === [path, ext, ...query].join("");
 }
 
 /**

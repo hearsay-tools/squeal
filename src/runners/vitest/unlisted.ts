@@ -19,9 +19,13 @@ export function relistFor(vitest: Vitest, paths: readonly AbsolutePath[]): Absol
   return unlisted;
 }
 
+/** The project's cached listing of test files, `null` before one is made. */
+export const listedTestFiles = (project: TestProject): readonly string[] | null =>
+  (project as unknown as { testFilesList: readonly string[] | null }).testFilesList;
+
 function lacksTestFile(project: TestProject, abs: AbsolutePath): boolean {
   // Read before the match: `matchesTestGlob` adds a match to the cached listing.
-  const cached = (project as unknown as { testFilesList: readonly string[] | null }).testFilesList;
+  const cached = listedTestFiles(project);
   return cached !== null && !cached.includes(abs) && mayBeTestFile(project, abs);
 }
 
