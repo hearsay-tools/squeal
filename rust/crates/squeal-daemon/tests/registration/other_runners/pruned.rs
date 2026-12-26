@@ -159,6 +159,7 @@ fn damaged(runner: Runner, own: bool) {
     let (told, mut ran) = (news(&two, root).len(), two.runs(root));
     two.write(root, &text(3, false));
     let h = two.start(root);
+    wait(|| h.last().is_ok_and(|o| o.running));
     let mut last = None;
     for n in [3, 0, 1, 2] {
         let (red, sql) = &states[n];
