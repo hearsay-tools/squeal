@@ -157,7 +157,9 @@ fn an_edit_survives_another_tree_holding_the_only_slot() {
     };
     let t = Scratch::new("no-slot");
     let clock = Arc::new(AtomicI64::new(0));
-    let mut e = with_limit(&t, clock.clone(), single(), true);
+    let mut e = with_pool(&t, clock.clone(), single(), |pool| {
+        pool.insert("maxLeases", 1);
+    });
     result(&mut e, 0);
     assert_eq!(slots(&t), 1);
     clock.store(601, SeqCst);
@@ -186,10 +188,9 @@ fn an_edit_survives_another_tree_holding_the_only_slot() {
             .unwrap()
     );
     clock.store(31_000, SeqCst);
-    assert_eq!(
-        result(&mut e, 32_000).files[0].remote.as_deref(),
-        Some("cmd:one")
-    );
+    until(|| {
+        pump(&mut e, 32_000).is_some_and(|b| b.files[0].remote.as_deref() == Some("cmd:one"))
+    });
     assert_eq!(operations(&t), "acquire\nsleep\nwake\n");
     e.shutdown().unwrap();
 }

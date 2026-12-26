@@ -24,10 +24,15 @@ fn machine(t: &Scratch, clock: Arc<AtomicI64>) -> WorktreeEngine {
 }
 
 fn machine_with(t: &Scratch, clock: Arc<AtomicI64>, peer: Value) -> WorktreeEngine {
-    with_limit(t, clock, peer, false)
+    with_pool(t, clock, peer, |_| {})
 }
 
-fn with_limit(t: &Scratch, clock: Arc<AtomicI64>, peer: Value, capped: bool) -> WorktreeEngine {
+fn with_pool(
+    t: &Scratch,
+    clock: Arc<AtomicI64>,
+    peer: Value,
+    configure: impl FnOnce(&mut squeal_json::Object),
+) -> WorktreeEngine {
     let provider = t.0.join("provider");
     script(
         &provider,
@@ -43,8 +48,8 @@ if [ "$1" = acquire ]; then echo '{"v":1,"id":"one","destination":"box","sleepOn
         "idleSleepMinutes"=>0.01, "runners"=>"all", "lanes"=>"all", "planning"=>"remote",
         "whenLost"=>"not-run", "environmentMode"=>"remote-key", "diskCheck"=>object!{"enabled"=>false}
     };
-    if capped && let Value::Object(ref mut options) = pool {
-        options.insert("maxLeases", 1);
+    if let Value::Object(options) = &mut pool {
+        configure(options);
     }
     let config = t.0.join(".config/squeal");
     fs::create_dir_all(&config).unwrap();

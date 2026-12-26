@@ -98,3 +98,30 @@ fn a_change_just_before_sleep_is_seen_on_refresh_before_the_next_tick() {
     assert_eq!(operations(&t), "acquire\nsleep\nwake\n");
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn the_watch_still_checks_local_python_while_node_sleeps() {
+    let t = Scratch::new("install-local");
+    crate::python::python(&t);
+    t.write("test_sample.py", "def test_sample(): assert True\n");
+    t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["a.test.mjs"]}],"pytest":[{"name":"py","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = with_pool(&t, clock.clone(), single(), |pool| {
+        pool.insert("runners", array!["node-test"]);
+    });
+    until(|| {
+        pump(&mut e, 0);
+        let files = e.status().files;
+        files.len() == 2 && files.iter().all(|f| f.current)
+    });
+    clock.store(601, SeqCst);
+    until_in(4, || operations(&t).contains("sleep"));
+    let dist = crate::python::site(&t).join("demo-1.dist-info");
+    fs::create_dir(&dist).unwrap();
+    fs::write(dist.join("METADATA"), "Name: demo\nVersion: 1\n").unwrap();
+    let b = result(&mut e, 30_000);
+    assert_eq!(b.files[0].file.project, "py");
+    assert_eq!(b.files[0].remote, None);
+    e.shutdown().unwrap();
+}
