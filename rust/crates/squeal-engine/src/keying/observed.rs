@@ -116,6 +116,10 @@ impl Directories {
         }
         Ok(())
     }
+    /// Those that `other` does not have.
+    pub fn beyond<'a>(&'a self, other: &'a Self) -> impl Iterator<Item = &'a Directory> {
+        self.named.difference(&other.named)
+    }
     pub fn recursive(&self) -> impl Iterator<Item = Directory> + '_ {
         self.recursive.iter().copied()
     }
@@ -135,7 +139,7 @@ fn rows<'a>(v: &'a Value, name: &str) -> io::Result<&'a [Value]> {
             .ok_or_else(|| invalid(format!("invalid {name}"))),
     }
 }
-fn strings(v: &Value, name: &str) -> io::Result<Vec<String>> {
+pub(super) fn strings(v: &Value, name: &str) -> io::Result<Vec<String>> {
     rows(v, name)?
         .iter()
         .map(|s| {
@@ -361,6 +365,7 @@ impl Keying {
         for (file, reads) in incoming.observed.files {
             let local = selected(&file.0);
             let held = self.observed.files.entry(file.clone()).or_default();
+            held.follow(ledger, file.1, &reads);
             let mut grew = grow(&mut held.paths, reads.paths);
             grew |= grow(&mut held.unnamed, reads.unnamed);
             grew |= grow(&mut held.modules, reads.modules);
