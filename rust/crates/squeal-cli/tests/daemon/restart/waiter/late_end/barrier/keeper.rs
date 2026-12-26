@@ -83,10 +83,14 @@ fn a_waiter_whose_refusal_gets_no_reply_hands_over_to_the_next_turn() {
     quiet(finish(&mut s.waiter));
     barrier.go();
     s.waiter = next;
-    until("the second test", &s.repo, || {
-        s.gate = s.listener.accept().ok().map(|(gate, _)| gate);
-        s.gate.is_some()
+    // The second look at the first test (032-904) comes at the same moment, in
+    // either order. Only the second test's failure is news.
+    let mut gates = vec![];
+    until("the second test and the second look", &s.repo, || {
+        gates.extend(s.listener.accept().ok());
+        gates.len() == 2
     });
+    drop(gates);
     s.wakes();
 }
 
