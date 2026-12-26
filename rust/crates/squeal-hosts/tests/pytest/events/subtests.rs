@@ -122,6 +122,7 @@ fn flaky_cannot_hide_a_failure_or_malformed_attempt_behind_a_pass() {
     for previous in [
         "setup:passed call:failed teardown:passed",
         "setup:passed teardown:failed",
+        "setup:passed teardown:skipped",
         "setup:failed teardown:passed",
         "setup:passed call:rerun teardown:failed",
         "setup:passed setup:passed teardown:passed",

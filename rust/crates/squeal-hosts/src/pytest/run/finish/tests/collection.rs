@@ -97,3 +97,14 @@ fn a_shared_directory_error_keeps_its_reason_without_certifying_a_pass() {
     let reason = run.failure.unwrap();
     assert!(reason.contains("broken conftest"), "{reason}");
 }
+
+#[test]
+fn a_foreign_collector_without_a_start_is_not_the_controller() {
+    let input = format!(
+        r#"{{"type":"start","pid":1}}
+{ERROR}
+{{"type":"collected","items":[]}}
+{{"type":"session","pid":1,"exitstatus":1}}"#
+    );
+    assert!(container(1, &["b.py"], &input).failure.is_some());
+}
