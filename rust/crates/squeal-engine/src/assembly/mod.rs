@@ -48,7 +48,7 @@ use run::Flight;
 use scan::Scan;
 use squeal_json::{Value, object};
 use squeal_keys::volatile::TempRoots;
-use squeal_scheduler::{FileId, Phase, Placement, Scheduler};
+use squeal_scheduler::{FileId, Origin, Phase, Placement, Scheduler};
 use squeal_store::repos::TestFileRef;
 use squeal_watch::Watch;
 pub use squeal_wire::runner::CancelCause;
@@ -214,7 +214,8 @@ pub struct WorktreeEngine {
     /// Files whose inputs another worktree extended since that publication.
     grown: HashSet<FileId>,
     sequence: u64,
-    reschedule: HashSet<FileId>,
+    /// What waited or ran when the settings changed, and how.
+    reschedule: HashMap<FileId, Origin>,
     now: u64,
     idle_since: Option<u64>,
     unused_since: Option<u64>,
@@ -338,7 +339,7 @@ impl WorktreeEngine {
             stands: None,
             grown: HashSet::new(),
             sequence: 0,
-            reschedule: HashSet::new(),
+            reschedule: HashMap::new(),
             now,
             idle_since: None,
             unused_since: None,

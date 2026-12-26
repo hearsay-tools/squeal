@@ -444,12 +444,10 @@ impl WorktreeEngine {
                 remote.begin_exit();
                 remote.release().map_err(io::Error::other)?;
             }
-            self.reschedule
-                .extend(self.scheduler.queued().map(|w| w.id));
-            self.reschedule
-                .extend(self.scheduler.resting().map(|w| w.id));
-            for f in self.flights.iter() {
-                self.reschedule.extend(&f.tier.files);
+            let waits = self.scheduler.queued().chain(self.scheduler.resting());
+            let runs = self.flights.iter().flat_map(|f| &f.tier.files);
+            for id in waits.map(|w| w.id).chain(runs.copied()) {
+                self.reschedule.insert(id, self.scheduler.origin(id));
             }
             let mut scheduler = next.scheduler().map_err(|e| self.no_runner(e))?;
             scheduler.number_after(&self.scheduler);

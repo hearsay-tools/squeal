@@ -376,6 +376,13 @@ impl Scheduler {
         self.flights.values().map(|f| &f.tier)
     }
 
+    /// Why the file waits or ran last. A named wait for it counts as an edit,
+    /// and so does a file that nothing is known of.
+    pub fn origin(&self, id: FileId) -> Origin {
+        let waits = self.files.get(&id).filter(|e| !e.first());
+        waits.map_or(Origin::Edit, |e| e.origin)
+    }
+
     pub fn state(&self, id: FileId) -> Option<(&Work, Phase)> {
         self.files.get(&id).map(|e| match e.rest {
             // Its run is still open, and has not told yet why it rests.

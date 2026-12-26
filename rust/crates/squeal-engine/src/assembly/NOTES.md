@@ -336,6 +336,11 @@ and loads it (`Cut::named`) goes first, with the edited tests. That adds no
 file to an edit's work: a test that loads its source through others takes one
 of the `tierSize` places.
 
+Another squeal.config.json makes a new scheduler. What waited or ran keeps its
+origin there (`reschedule`), so the background stays the background. A file
+that somebody waits for by name comes back as an edit, since the new scheduler
+does not know that wait.
+
 - `Inventory::partial` marks its publication. `published()` is true for it, so
   the engine runs and judges its tests. `control().ready` is false and the
   view refines: a reader sees a listing that still goes on.
