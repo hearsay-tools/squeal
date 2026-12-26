@@ -19,9 +19,9 @@ export function transform(code) {
 ";
 
 /// Three edits that change nothing for the tests. Each has to be right.
-fn edits_stay_right(t: &Scratch, file: &str) {
+pub(super) fn edits_stay_right(t: &Scratch, reg: Registration, file: &str) {
     let text = fs::read_to_string(t.0.join("repo").join(file)).unwrap();
-    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
     let mut wrong = vec![];
     for n in 0..4 {
         if n > 0 {
@@ -50,10 +50,9 @@ fn runners(t: &Scratch) -> Vec<String> {
 }
 const RAN: &str = "require('fs').appendFileSync('../ran', process.pid + '\\n');";
 
-fn jest_service(detached: bool) {
-    let t = Scratch::new("needed-jest");
+pub(super) fn jest_files(t: &Scratch, detached: bool) {
     let transform = "transform:{'\\\\.js$':'<rootDir>/transform.mjs'}";
-    jest_project(&t, transform);
+    jest_project(t, transform);
     let service = SERVICE.replace("DETACHED", &detached.to_string());
     let service = service.replace("export function transform", "function process");
     t.write(
@@ -61,7 +60,11 @@ fn jest_service(detached: bool) {
         &format!("{service}export default {{process}};\n"),
     );
     t.write("a.test.js", "test('works', () => {});\n");
-    edits_stay_right(&t, "a.test.js");
+}
+fn jest_service(detached: bool) {
+    let t = Scratch::new("needed-jest");
+    jest_files(&t, detached);
+    edits_stay_right(&t, t.reg(), "a.test.js");
     let left = left(&t);
     assert!(!left.is_empty() && !left.iter().any(|pid| alive(*pid)));
 }
@@ -83,7 +86,7 @@ fn a_jest_worker_that_left_nothing_runs_the_next_edit_too() {
     let t = Scratch::new("needed-warm");
     jest_project(&t, "");
     t.write("a.test.js", &format!("test('works', () => {{{RAN}}});\n"));
-    edits_stay_right(&t, "a.test.js");
+    edits_stay_right(&t, t.reg(), "a.test.js");
     let ran = runners(&t);
     assert_eq!(ran, vec![ran[0].clone(); 4]);
 }
@@ -119,7 +122,7 @@ test: {include: ['*.test.mjs'], pool: 'forks', globalSetup: ['setup.mjs']}};",
         "a.test.mjs",
         &format!("{VITEST}\ntest('works', () => {{process.kill(Number(require('fs').readFileSync('../setup', 'utf8')), 0);}});\n"),
     );
-    edits_stay_right(&t, "a.test.mjs");
+    edits_stay_right(&t, t.reg(), "a.test.mjs");
     let left = left(&t);
     let _ = Command::new("/bin/kill").arg(left[0].to_string()).status();
     assert_eq!(left.len(), 1, "one runner for all edits");
