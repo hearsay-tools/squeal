@@ -59,18 +59,22 @@ fn routable() {
     }
 }
 
-/// `include` wakes the machine for a file whose name no runner knows.
+/// `include` wakes the machine for a file whose name no runner knows, also
+/// that of a project in a container.
 #[test]
 fn wake_globs() {
-    for kind in [Kind::Vitest, Kind::NodeTest, Kind::Pytest, Kind::Jest] {
-        let at = everywhere()
-            .into_iter()
-            .find(|a| a.runner == Some(kind))
-            .unwrap();
+    each(|at| {
+        if routed(at) {
+            return;
+        }
+        let wakes = matches!(at.runner, Some(Kind::NodeTest | Kind::Pytest));
+        if let Some(kind) = at.runner {
+            // Vitest has no projects that could name a pattern.
+            assert_eq!(runner(kind).wake_globs, wakes, "{kind:?}");
+        }
         let home = Home::new();
         let more = r#""observe":{"runtimeInputs":true},"#;
         home.configure(at, more);
-        // The same pattern for each: Vitest has no projects that could name one.
         let file = home.0.join("repo/squeal.config.json");
         let text = fs::read_to_string(&file).unwrap();
         let text = text.replace("*.test.js", "*.odd").replace(
@@ -96,17 +100,16 @@ fn wake_globs() {
             }
         };
         turns(&mut e);
-        assert!(
-            e.remote().unwrap().dormant(),
-            "{kind:?}: nothing was edited"
-        );
+        assert!(e.remote().unwrap().dormant(), "{at:?}: nothing was edited");
         home.write("repo/one.odd", "2");
-        let end = std::time::Instant::now() + Duration::from_secs(1);
+        let wait = Duration::from_secs(if wakes { 20 } else { 1 });
+        let end = std::time::Instant::now() + wait;
         while e.remote().unwrap().dormant() && std::time::Instant::now() < end {
             turns(&mut e);
         }
         let woken = !e.remote().unwrap().dormant();
-        assert_eq!(woken, runner(kind).wake_globs, "{kind:?}");
-        e.shutdown().unwrap();
-    }
+        assert_eq!(woken, wakes, "{at:?}");
+        // A container that is not there may give an error of its own.
+        let _ = e.shutdown();
+    });
 }

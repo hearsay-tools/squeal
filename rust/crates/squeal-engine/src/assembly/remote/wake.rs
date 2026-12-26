@@ -24,9 +24,10 @@ pub(super) fn relevant(config: &Config) -> impl Fn(&[u8]) -> bool {
             )
         })
         .collect::<Vec<_>>();
-    for key in ["nodeTest", "pytest"] {
+    let kinds = settings::REMOTE_RUNNERS.iter();
+    for kind in kinds.filter(|kind| host::facts::runner(**kind).wake_globs) {
         for p in policy
-            .get(key)
+            .get(kind.key())
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
