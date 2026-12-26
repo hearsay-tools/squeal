@@ -29,14 +29,30 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     warm(&root, io, false)
 }
 
+/// Warm-up covers Jest too, which the policy's listing runners omit.
+fn runners(root: &Path) -> Vec<Kind> {
+    let loaded = load_policy(root);
+    let Ok(facts) = PolicyFacts::of(root, &loaded) else {
+        return Vec::new();
+    };
+    let mut kinds = facts.listing_runners().to_vec();
+    if loaded
+        .policy
+        .get(Kind::Jest.key())
+        .and_then(Value::as_array)
+        .is_some_and(|projects| !projects.is_empty())
+    {
+        kinds.push(Kind::Jest);
+    }
+    kinds
+}
+
 pub(crate) fn setup(root: &Path, io: &mut Io<'_>) -> u8 {
     let _ = writeln!(io.stdout);
     if !root.join("node_modules").is_dir()
-        && PolicyFacts::of(root, &load_policy(root)).is_ok_and(|f| {
-            f.listing_runners()
-                .iter()
-                .any(|k| matches!(k, Kind::Vitest | Kind::Jest))
-        })
+        && runners(root)
+            .iter()
+            .any(|k| matches!(k, Kind::Vitest | Kind::Jest))
     {
         let _ = writeln!(
             io.stdout,
@@ -69,7 +85,7 @@ fn message(root: &Path, end: &End) -> String {
             format!("not complete: {why}. Repair it, then run squeal warmup again.")
         }
         (_, None) => {
-            let hand = failed_runner::by_hand(root)
+            let hand = failed_runner::by_hand(&runners(root))
                 .map_or_else(String::new, |commands| format!(", or {commands}"));
             format!(
                 "no verdict, so some test files may still lack a result; run squeal warmup again{hand}."

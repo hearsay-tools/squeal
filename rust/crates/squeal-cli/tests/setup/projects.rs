@@ -134,5 +134,8 @@ fn warmup_jest_and_pytest_advises_both_commands_without_a_verdict() {
     // Prevent daemon startup without recording a failed runner.
     r.put(".git/squeal", "");
     let out = r.run(&["warmup"], 3);
-    assert!(out.contains("run squeal warmup again, or `pytest` and `npx jest`."), "{out}");
+    assert!(
+        out.contains("run squeal warmup again, or `pytest` and `npx jest`."),
+        "{out}"
+    );
 }

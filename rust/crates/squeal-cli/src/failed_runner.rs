@@ -2,7 +2,7 @@
 //! daemon answer. The commands that speak for the whole worktree name it.
 use crate::run::live::moved;
 use squeal_json::Value;
-use squeal_policy::{Kind, facts::PolicyFacts, load_policy};
+use squeal_policy::Kind;
 use squeal_store::{
     ReadOptions, StoreKind,
     failed_runners::FailedRunners,
@@ -100,10 +100,8 @@ fn retried(
 }
 
 /// How to run the tests without Squeal, for the runners this repository has.
-pub(crate) fn by_hand(root: &Path) -> Option<String> {
-    let facts = PolicyFacts::of(root, &load_policy(root)).ok()?;
-    let commands: Vec<_> = facts
-        .listing_runners()
+pub(crate) fn by_hand(runners: &[Kind]) -> Option<String> {
+    let commands: Vec<_> = runners
         .iter()
         .map(|kind| match kind {
             Kind::Vitest => "`npx vitest run`",
