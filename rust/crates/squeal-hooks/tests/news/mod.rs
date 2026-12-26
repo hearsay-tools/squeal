@@ -370,11 +370,10 @@ fn a_newer_run_and_a_different_key_cannot_supply_retry_evidence() {
         run: "old".into(),
         reason: RetryReason::Environment,
     });
-    x.evidence.current_run = Some("new".into());
-    let read = |s: &State| {
+    let read = |s: &State, fresh| {
         let snapshot = Snapshot {
             roots: &roots,
-            fresh: true,
+            fresh,
             changes: None,
             revision: 7,
             at: 8,
@@ -388,9 +387,16 @@ fn a_newer_run_and_a_different_key_cannot_supply_retry_evidence() {
         let f = &p.entries[0].facts;
         (f.flaky.is_some(), f.retry)
     };
-    assert_eq!(read(&x), (true, None));
-    x.evidence.current_run = Some("old".into());
-    assert_eq!(read(&x), (true, Some(RetryReason::Environment)));
-    x.evidence.current_key = Some("next".into());
-    assert_eq!(read(&x), (false, None));
+    for (run, key, expected) in [
+        ("new", "key", (true, None)),
+        ("old", "key", (true, Some(RetryReason::Environment))),
+        ("old", "next", (false, None)),
+    ] {
+        x.evidence.current_run = Some(run.into());
+        x.evidence.current_key = Some(key.into());
+        // Also where no engine confirms the result, as in stable (032-904).
+        for fresh in [true, false] {
+            assert_eq!(read(&x, fresh), expected, "{run} {key} {fresh}");
+        }
+    }
 }

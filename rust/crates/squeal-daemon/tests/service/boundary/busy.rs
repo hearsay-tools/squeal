@@ -9,6 +9,8 @@ while [ -e "$0.busy" ]; do /bin/sleep 0.01; done
 exec /usr/bin/git "$@"
 "#;
 
+#[path = "busy/again.rs"]
+mod again;
 #[path = "busy/commit.rs"]
 mod commit;
 #[path = "busy/own_proof.rs"]

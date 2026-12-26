@@ -1,0 +1,154 @@
+//! A pass that lands after a hook of the agent, and a next call that changes
+//! nothing. The hook of Codex does not say that, so it counts as one after an
+//! edit. The engine confirms the pass at once all the same (032-904, 032-926).
+use super::*;
+
+/// Marks each run with a byte in `runs`, fails in the first `red` of them, and
+/// stays in run `n` while `hold<n>` exists.
+fn text(dir: &str, red: usize) -> String {
+    format!(
+        "import test from 'node:test';
+import {{appendFileSync,existsSync,readFileSync}} from 'node:fs';
+appendFileSync('{dir}/runs','x');
+const n=readFileSync('{dir}/runs','utf8').length;
+test('works',async()=>{{
+ while(existsSync('{dir}/hold'+n))await new Promise(r=>setTimeout(r,10));
+ if(n<={red})throw Error('red');
+}});"
+    )
+}
+
+struct Bed {
+    host: Harness,
+    f: Fixture,
+    id: String,
+    dir: PathBuf,
+}
+impl Bed {
+    fn new(host: Harness) -> Self {
+        let (f, id) = live_with(|_| ());
+        let start = Origin::Start {
+            source: Some("startup".into()),
+        };
+        disposition_in(&f, host, ("s", "main"), start).unwrap();
+        let dir = f.settings.root.parent().unwrap().to_owned();
+        let bed = Self { host, f, id, dir };
+        bed.hook().expect("the start");
+        bed
+    }
+    fn hold(&self, n: usize) -> PathBuf {
+        let path = self.dir.join(format!("hold{n}"));
+        fs::write(&path, "").unwrap();
+        path
+    }
+    fn write(&self, red: usize) {
+        fs::remove_file(self.dir.join("runs")).ok();
+        let text = text(self.dir.to_str().unwrap(), red);
+        fs::write(self.f.settings.root.join("x.test.mjs"), text).unwrap();
+        let refresh = Request::Refresh {
+            root: self.f.settings.root.clone(),
+            registration: self.id.clone(),
+            files: true,
+        };
+        self.f.service.dispatch(refresh, end()).unwrap();
+    }
+    fn count(&self, sql: &str) -> i64 {
+        writer::snapshot(&self.f.service.scratch, StoreKind::Main, |tx| {
+            tx.query_row(sql, [], |r| r.get(0))
+        })
+        .unwrap()
+    }
+    fn landed(&self, outcome: &str) {
+        let sql = format!(
+            "SELECT count(*) FROM known_states s JOIN checks c ON c.id=s.check_id
+             WHERE c.kind='test' AND s.outcome='{outcome}' AND s.validity='current'"
+        );
+        wait(|| self.count(&sql) == 1);
+    }
+    fn began(&self, n: usize) {
+        wait(|| fs::read(self.dir.join("runs")).is_ok_and(|b| b.len() == n));
+    }
+    /// The hook of a call that names no file, and so may be an edit.
+    fn hook(&self) -> Option<String> {
+        let tool = match self.host {
+            Harness::Codex => Event::PostToolUse,
+            _ => Event::PostToolBatch { edited: true },
+        };
+        let hook = event(self.host, "main", None, tool);
+        let request = Request::Hook {
+            registration: self.id.clone(),
+            root: self.f.settings.root.clone(),
+            hook: Hook::decode(&hook.encode().unwrap()).unwrap(),
+        };
+        let end = Instant::now() + Duration::from_millis(1800);
+        let reply = self.f.service.dispatch(request, end).unwrap();
+        let Reply::Answer {
+            report: Some(report),
+            answer: Answer::Context(text),
+            ..
+        } = Reply::decode(&reply).unwrap()
+        else {
+            return None;
+        };
+        vote(&self.f, &self.id, &hook, report, true);
+        Some(text.as_str().unwrap().into())
+    }
+    fn confirmed(&self) -> String {
+        let told = self.hook().expect("the pass");
+        assert!(told.contains("FAIL -> PASS"), "{told}");
+        assert!(!told.contains("not confirmed"), "{told}");
+        assert!(!told.contains("stale"), "{told}");
+        assert_eq!(self.hook(), None);
+        told
+    }
+}
+
+/// The failure is told, and then its file passes at the same content.
+fn flipped(host: Harness) -> Bed {
+    let b = Bed::new(host);
+    let held = b.hold(2);
+    b.write(1);
+    b.landed("fail");
+    let told = b.hook().expect("the failure");
+    assert!(told.contains("PASS -> FAIL"), "{told}");
+    b.began(2);
+    fs::remove_file(held).unwrap();
+    b.landed("pass");
+    b
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_second_look_that_passes_is_told_as_flaky() {
+    let told = flipped(Harness::Codex).confirmed();
+    assert!(told.contains("Flaky: FAIL -> PASS"), "{told}");
+}
+
+/// The hook of a known edit proves the pass by itself. That the test is flaky
+/// does not depend on who confirms it, and no later hook would say so.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_known_edit_beside_the_pass_does_not_cost_the_word_flaky() {
+    let b = flipped(Harness::ClaudeCode);
+    let told = b.hook().expect("the pass");
+    assert!(told.contains("Flaky: FAIL -> PASS"), "{told}");
+    assert_eq!(b.hook(), None);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_fix_that_lands_after_the_hook_of_its_edit_is_confirmed() {
+    let b = Bed::new(Harness::Codex);
+    b.write(9);
+    b.landed("fail");
+    b.hook().expect("the failure");
+    b.began(2);
+    wait(|| b.count("SELECT count(*) FROM runs WHERE ended_at IS NULL") == 0);
+    let held = b.hold(1);
+    b.write(0);
+    b.began(1);
+    assert_eq!(b.hook(), None);
+    fs::remove_file(held).unwrap();
+    b.landed("pass");
+    b.confirmed();
+}
