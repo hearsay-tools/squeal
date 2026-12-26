@@ -3,6 +3,7 @@ use super::{Slot, StartupReads};
 
 /// Where a runner's tests run, by the form of its host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(test), expect(dead_code))]
 pub(in crate::assembly) enum Place {
     JsHere,
     JsRouted,
@@ -58,6 +59,7 @@ pub(in crate::assembly) enum Routable {
     No,
 }
 
+#[cfg_attr(not(test), expect(dead_code))]
 pub(in crate::assembly) struct PlaceFacts {
     pub cancel: Cancel,
     pub producer_proof: ProducerProof,

@@ -7,10 +7,14 @@
 //!
 //! What the engine makes a host do is no fact: that is a method of the host.
 //! A new runner or place does not compile until every fact is stated for it.
+//!
+//! `expect` marks an item that holds a fact no branch asks yet. The slice that
+//! asks the last one in it removes the mark, S6 of the design at the latest.
 use super::{Host, HostRunner, Spec};
 use squeal_policy::Kind;
 
 mod place;
+#[cfg_attr(not(test), expect(unused_imports))]
 pub(in crate::assembly) use place::{Cancel, Evidence, LossOwner, Place, ProducerProof, Routable};
 
 /// The runner that the wire names. Its id, configuration key and name are
@@ -43,6 +47,7 @@ pub(in crate::assembly) enum StartupReads {
     Always,
 }
 
+#[cfg_attr(not(test), expect(dead_code))]
 pub(in crate::assembly) struct RunnerFacts {
     /// Here it needs no Node host.
     pub native: bool,
@@ -128,6 +133,7 @@ pub(in crate::assembly) struct At {
     pub runner: Option<Kind>,
     pub place: Place,
 }
+#[cfg_attr(not(test), expect(dead_code))]
 impl At {
     fn asks(self, fact: impl Fn(&RunnerFacts) -> bool) -> bool {
         self.runner.is_some_and(|kind| fact(&runner(kind)))
@@ -171,6 +177,7 @@ impl Spec {
 }
 impl Host {
     /// None: a failed runner has no session, so it is nowhere.
+    #[cfg_attr(not(test), expect(dead_code))]
     pub(in crate::assembly) fn place(&self) -> Option<Place> {
         Some(match self {
             Self::Js(_) => Place::JsHere,
