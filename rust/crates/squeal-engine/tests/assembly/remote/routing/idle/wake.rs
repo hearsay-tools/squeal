@@ -234,10 +234,19 @@ fn a_partial_listing_does_not_wake_a_second_time_until_asked() {
         assert_eq!(operations(&t), "acquire\nsleep\nwake\nwake\nsleep\n");
         e.control().ready && e.step(32_000, 33_000).unwrap() > 32_010
     });
+    // Each step after it finds the timer due again.
+    for now in [34_000, 36_000] {
+        until(|| {
+            assert!(pump(&mut e, now).is_none());
+            e.step(now, 1000 + now as i64).unwrap() > now + 10
+        });
+        assert!(e.control().ready, "at {now}");
+    }
+    assert_eq!(operations(&t), "acquire\nsleep\nwake\nwake\nsleep\n");
     assert_eq!(e.failed_runners().len(), 1);
     e.retry_failed();
     until(|| {
-        assert!(pump(&mut e, 32_000).is_none());
+        assert!(pump(&mut e, 36_000).is_none());
         e.control().ready && e.failed_runners().is_empty()
     });
     assert_eq!(operations(&t), "acquire\nsleep\nwake\nwake\nsleep\nwake\n");
