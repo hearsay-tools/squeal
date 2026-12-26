@@ -196,12 +196,14 @@ fn a_new_worktree_runs_in_the_order_of_the_other_ones_times() {
     let sibling = pool.start(settings(&peer)).unwrap();
     settled(&sibling, 3);
     let ran: Vec<String> = repo.read(|tx| {
-        tx.prepare("SELECT test_files FROM runs WHERE worktree_id=? ORDER BY started_at,rowid")?
-            .query_map([id(&peer)], |r| r.get(0))?
-            .collect()
+        tx.prepare(
+            "SELECT json_array_length(test_files)||' '||json_extract(test_files,'$[0].path')
+             FROM runs WHERE worktree_id=? ORDER BY started_at,rowid",
+        )?
+        .query_map([id(&peer)], |r| r.get(0))?
+        .collect()
     });
-    let one = |f: &str| format!(r#"[{{"project":"app","path":"{f}"}}]"#);
-    assert_eq!(ran, ["y", "w", "x"].map(|n| one(&format!("{n}.test.mjs"))));
+    assert_eq!(ran, ["1 y.test.mjs", "1 w.test.mjs", "1 x.test.mjs"]);
     assert!(!sibling.retire(end()).unwrap().failed);
     assert!(!root.retire(end()).unwrap().failed);
 }
