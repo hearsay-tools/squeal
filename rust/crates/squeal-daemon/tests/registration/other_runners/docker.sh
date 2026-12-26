@@ -30,6 +30,7 @@ exec)
     stat) /usr/bin/stat -c '%d:%i' . 2>/dev/null || /usr/bin/stat -f '%d:%i' .;;
     sh)
       if [ "${4##*/}" = exit ]; then
+        if [ -f "$HOME/slow" ]; then /bin/sleep "$(/bin/cat "$HOME/slow")"; fi
         if [ -f "$HOME/js" ]; then read -r PATH < "$HOME/js"; export PATH; fi
         shift; exec /bin/sh "$@"
       fi
