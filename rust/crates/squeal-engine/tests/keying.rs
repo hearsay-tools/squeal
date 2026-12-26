@@ -143,6 +143,8 @@ mod inventory;
 mod linked_names;
 #[path = "keying/linked_packages.rs"]
 mod linked_packages;
+#[path = "keying/moved_links.rs"]
+mod moved_links;
 #[path = "keying/odd_reads.rs"]
 mod odd_reads;
 #[path = "keying/patches.rs"]

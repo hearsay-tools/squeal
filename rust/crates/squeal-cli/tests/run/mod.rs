@@ -36,6 +36,7 @@ mod ignored_inputs;
 mod link_away;
 mod linked_outside;
 mod lint_verdict;
+mod moved_link;
 mod nested_absent;
 mod nested_manifest;
 mod nested_repository;
