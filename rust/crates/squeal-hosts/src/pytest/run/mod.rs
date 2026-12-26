@@ -11,8 +11,6 @@ mod bytecode;
 mod command;
 mod finish;
 mod slots;
-pub use finish::InContainer;
-pub use slots::ProjectSlots;
 use super::{
     batches::{BatchFile, split},
     environment::Environment,
@@ -26,6 +24,8 @@ use crate::{
         pool::{ProcessPoolOptions, run_process_pool},
     },
 };
+pub use finish::InContainer;
+pub use slots::ProjectSlots;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashSet},

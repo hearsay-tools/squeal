@@ -217,7 +217,7 @@ impl Target {
         let mut cut = false;
         let report = (|| {
             let mut batch = self.batch(logs, Some(job), &job.logs)?;
-            batch.mark = Some(Mark::of_run(tree.root(), self.kind.as_str(), &job.run_id));
+            batch.mark = Some(mark(tree.root(), self.kind.as_str(), &job.run_id));
             let result = match beside.run(&batch, Some(&job.cancel)) {
                 Ok(result) => result,
                 Err(e) => {

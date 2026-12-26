@@ -54,7 +54,7 @@ impl Asked {
 }
 
 pub(in crate::assembly::host::container) enum Turn {
-    Asked(Asked),
+    Asked(Box<Asked>),
     Report(Value),
     /// Lost with its host.
     Lost,
@@ -273,15 +273,15 @@ impl Warm {
                 "container JS host changed".into(),
             )));
         }
-        let mark = Mark::of_run(place.tree.root(), target.kind.as_str(), &job.run_id);
+        let mark = mark(place.tree.root(), target.kind.as_str(), &job.run_id);
         match live.run(logs, job, &mark) {
-            Ok(call) => Ok(Turn::Asked(Asked {
+            Ok(call) => Ok(Turn::Asked(Box::new(Asked {
                 call,
                 mark,
                 ready,
                 host: live.number,
                 cut: None,
-            })),
+            }))),
             Err(e) => self.failed(target, place, e).map(|()| Turn::Lost),
         }
     }
@@ -325,9 +325,7 @@ impl Warm {
                 return Ok(Some(Turn::Report(report::Report::hung())));
             }
             Err(e) => {
-                return self
-                    .failed(target, place, e)
-                    .map(|()| Some(Turn::Lost));
+                return self.failed(target, place, e).map(|()| Some(Turn::Lost));
             }
         };
         self.losses = 0;
@@ -338,10 +336,7 @@ impl Warm {
         Ok(Some(Turn::Report(if same(&after, &asked.ready) {
             value
         } else {
-            report::Report::rekey(
-                &job.files,
-                "the container changed during the run".into(),
-            )
+            report::Report::rekey(&job.files, "the container changed during the run".into())
         })))
     }
 

@@ -33,7 +33,7 @@ enum How {
     /// With commands of its own, on another thread.
     Beside(Receiver<Ended>),
     /// By the runner host that stays.
-    Asked(js::Asked),
+    Asked(Box<js::Asked>),
 }
 type Begun = Result<How, Value>;
 
@@ -147,9 +147,7 @@ impl<'a> Placed<'a> {
             ) {
                 Ok(js::Turn::Asked(asked)) => Ok(Ok(How::Asked(asked))),
                 Ok(js::Turn::Report(value)) => Ok(Err(value)),
-                Ok(js::Turn::Lost) => {
-                    self.own_host(threads, &job, &selected, stop, &logs.path)
-                }
+                Ok(js::Turn::Lost) => self.own_host(threads, &job, &selected, stop, &logs.path),
                 Err(e) => Err(e),
             }
         };
@@ -230,8 +228,7 @@ impl<'a> Placed<'a> {
                     Some(js::Turn::Report(value)) => Ok(Some(value)),
                     Some(_) => {
                         let (logs, stop) = (&run.logs.path, &self.target.stop);
-                        let begun =
-                            self.own_host(threads, &run.job, &run.selected, stop, logs)?;
+                        let begun = self.own_host(threads, &run.job, &run.selected, stop, logs)?;
                         begun.map_or_else(
                             |value| Ok(Some(value)),
                             |how| {

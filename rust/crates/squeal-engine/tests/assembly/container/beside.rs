@@ -101,7 +101,10 @@ fn an_edit_is_listed_and_run_beside_a_run() {
     let mut w = pytest(&t, "");
     w.until("the first", |w| w.said(FILES[1]) == [PASS]);
     let test = fs::read_to_string(t.0.join("repo").join(FILES[1])).unwrap();
-    t.write(FILES[1], &format!("{test}\ndef test_more(): assert False\n"));
+    t.write(
+        FILES[1],
+        &format!("{test}\ndef test_more(): assert False\n"),
+    );
     w.until("the edit", |w| w.said(FILES[1]).len() == 2);
     assert!(w.said(FILES[0]).is_empty(), "{:?}", w.batches);
     release(&t, "a");
@@ -131,7 +134,10 @@ fn a_run_whose_container_was_closed_leaves_no_result() {
         let (last, before) = said.split_last().unwrap();
         assert_eq!(last, &PASS, "{file}: {:?}", w.batches);
         assert!(
-            !before.is_empty() && before.iter().all(|s| s.0 != Decision::Accepted && s.1.is_none()),
+            !before.is_empty()
+                && before
+                    .iter()
+                    .all(|s| s.0 != Decision::Accepted && s.1.is_none()),
             "{file}: {:?}",
             w.batches
         );

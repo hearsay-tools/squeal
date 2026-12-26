@@ -11,8 +11,8 @@ use logs::RunLogs;
 pub(in crate::assembly) use mounted::Proof;
 use squeal_hosts::{
     container::{
-        Batch, Beside, ContainerKey, ContainerOptions, ContainerReport, ContainerRunner, Ready, Refusal,
-        State,
+        Batch, Beside, ContainerKey, ContainerOptions, ContainerReport, ContainerRunner, Ready,
+        Refusal, State, mark,
     },
     process::command::HostOutcome,
 };

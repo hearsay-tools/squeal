@@ -160,7 +160,10 @@ subprocess.run([python, '-S', '-c', code, image + '/site'], env=env, check=True)
             let value = said(&mut python);
             let known = fs::read_to_string(work.join("kept/known.json")).unwrap();
             let known = squeal_json::parse(&known).unwrap();
-            pyc(&work.join("kept").join(known[2].as_str().unwrap()), &mut found);
+            pyc(
+                &work.join("kept").join(known[2].as_str().unwrap()),
+                &mut found,
+            );
             let mut made = found
                 .iter()
                 .map(|p| (p.clone(), p.metadata().unwrap().ino()));

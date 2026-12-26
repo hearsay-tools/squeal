@@ -9,7 +9,6 @@ use squeal_hosts::{
         run::{BatchReport, InContainer, ProjectSlots, RunReport, read_batch},
     },
 };
-use squeal_wire::leftovers::Mark;
 use std::{
     io::Read,
     sync::{OnceLock, atomic::AtomicUsize},
@@ -153,11 +152,10 @@ impl<'a> Run<'a> {
     fn report(&self) -> io::Result<Value> {
         let cwd = self.project.directory(self.tree)?;
         let names: Vec<_> = self.job.files.iter().map(|f| f.path.clone()).collect();
-        let batches: Vec<Vec<String>> =
-            split(self.tree.root(), &cwd, &names, self.size, |_| false)
-                .into_iter()
-                .map(|batch| batch.into_iter().map(|f| f.path).collect())
-                .collect();
+        let batches: Vec<Vec<String>> = split(self.tree.root(), &cwd, &names, self.size, |_| false)
+            .into_iter()
+            .map(|batch| batch.into_iter().map(|f| f.path).collect())
+            .collect();
         let mut slots = ProjectSlots::of(self.tree, &self.project);
         if graph::first_slot_only(self.tree, &self.project) {
             slots = slots.at_most(1);
@@ -299,7 +297,7 @@ impl<'a> Run<'a> {
         );
         // What one batch leaves ends with it, and not what another one needs.
         let name = format!("{}.{n}", job.run_id);
-        batch.mark = Some(Mark::of_run(tree.root(), "pytest", &name));
+        batch.mark = Some(mark(tree.root(), "pytest", &name));
         let events = fs::OpenOptions::new()
             .read(true)
             .write(true)
