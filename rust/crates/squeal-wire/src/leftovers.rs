@@ -20,6 +20,8 @@ const GRACE: Duration = Duration::from_secs(1);
 const KILLED: Duration = Duration::from_millis(200);
 /// Each look after the first finds what the ended ones had started meanwhile.
 const ROUNDS: usize = 4;
+/// The most that an end takes once `now` is set, beside its looks.
+pub(crate) const IN_A_HURRY: Duration = KILLED.saturating_mul(ROUNDS as u32);
 
 /// `<token>:<lane>#<run>`, the form that `squeal ps` reads. The token names the
 /// daemon by pid and start, the worktree, and a host whose runs share one mark.
@@ -42,6 +44,12 @@ impl Mark {
     /// and KILL a second later or as soon as `now` is set.
     pub fn end(&self, now: &AtomicBool) {
         end(now, |mark, _| mark == self.0);
+    }
+    /// As `end`, for all of `marks` at once.
+    pub(crate) fn end_all(marks: &[Self], now: &AtomicBool) {
+        if !marks.is_empty() {
+            end(now, |mark, _| marks.iter().any(|m| m.0 == mark));
+        }
     }
 }
 

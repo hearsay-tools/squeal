@@ -15,11 +15,16 @@ mod deadlines;
 
 use super::{ClientError, End, Event, Message, Method, Reply, unix};
 use crate::LineReader;
-use crate::leftovers::Mark;
+use crate::leftovers::{self, Mark};
 
 const DRAIN: Duration = Duration::from_millis(200);
 /// For what was killed and has not begun to exit.
 const EXIT: Duration = Duration::from_secs(2);
+// The tree, the reaper, the end of what the runs left, and the two proofs.
+const _: () = assert!(
+    super::AFTER_CLOSE.as_millis()
+        >= 3 * DRAIN.as_millis() + leftovers::IN_A_HURRY.as_millis() + EXIT.as_millis() + 500
+);
 // channel.ts keeps the last 2,000 UTF-16 units. Bound the raw bytes too,
 // leaving room for a partial multibyte character at the start of the buffer.
 const TAIL: usize = 2_000;
@@ -107,13 +112,7 @@ impl Host {
         let _ = end.set(reason);
         let cut: Vec<_> = self.pending.drain().filter_map(|(_, p)| p.mark).collect();
         drop(input);
-        let ended = self.finish();
-        // The owner waits for this before it starts another host, so no test
-        // of that one meets what these runs left.
-        self.hurry.store(true, Ordering::Release);
-        cut.iter().for_each(|mark| mark.end(&self.hurry));
-        self.sweeps.drain(..).for_each(|s| drop(s.join()));
-        ended
+        self.finish(&cut)
     }
 
     fn lost(&self, reason: impl Into<squeal_json::JsString>, timed_out: bool) -> ClientError {
@@ -330,14 +329,34 @@ impl Host {
         }
     }
 
-    fn finish(&mut self) -> Result<(), String> {
-        let Some(mut child) = self.child.take() else {
+    /// Kills the host, then ends what its runs left, `cut` the open ones, and
+    /// only then looks whether something still runs: a test's own server can
+    /// be in a group that the kill does not reach. The owner waits for this
+    /// before it starts another host, so no test of that one meets a leftover.
+    fn finish(&mut self, cut: &[Mark]) -> Result<(), String> {
+        let killed = self.kill();
+        self.hurry.store(true, Ordering::Release);
+        Mark::end_all(cut, &self.hurry);
+        self.sweeps.drain(..).for_each(|s| drop(s.join()));
+        let Some((group, tree)) = killed? else {
             return Ok(());
+        };
+        until_none(Instant::now() + EXIT, || unix::left_of_group(group))
+            // In its own group: the kill did not reach it.
+            .and_then(|()| until_none(Instant::now() + DRAIN, || unix::left_of(&tree)))
+            .map_err(|left| format!("runner host {group} stopped leaving {left}"))
+    }
+
+    /// The group that was killed and every process that was below it. None if
+    /// the host is gone by its own close.
+    fn kill(&mut self) -> Result<Option<(i32, Vec<i32>)>, String> {
+        let Some(mut child) = self.child.take() else {
+            return Ok(None);
         };
         // A successful Close is the runner's own teardown. An ordinary
         // child it leaves behind is diagnostic, not a failed forced stop.
         if self.closing && self.status.is_some_and(|s| s.success()) {
-            return Ok(());
+            return Ok(None);
         }
         let group = child.id() as i32;
         let mut tree = Some(Vec::new());
@@ -354,16 +373,13 @@ impl Host {
         let Some(tree) = tree else {
             return Err(format!("runner host {group}: cannot read its processes"));
         };
-        until_none(Instant::now() + EXIT, || unix::left_of_group(group))
-            // In its own group: the kill did not reach it.
-            .and_then(|()| until_none(Instant::now() + DRAIN, || unix::left_of(&tree)))
-            .map_err(|left| format!("runner host {group} stopped leaving {left}"))
+        Ok(Some((group, tree)))
     }
 }
 
 impl Drop for Host {
     fn drop(&mut self) {
-        let _ = self.finish();
+        let _ = self.finish(&[]);
     }
 }
 
