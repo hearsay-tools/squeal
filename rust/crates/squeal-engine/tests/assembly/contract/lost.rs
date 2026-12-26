@@ -201,19 +201,19 @@ fn container_accepts_only_whole_multi_reporter_runs() {
 # Docker pytest 9.2, xdist 3.8, -n2: three starts and sessions, two
 # collections, one worker and the controller reporting each phase.
 write = squeal_pytest._write
-for pid in (998, 999):
+a, b = os.getpid() + 1, os.getpid() + 2
+for pid in (a, b):
     write({{'type':'start','pid':pid}})
 def mirror(event):
     write(event)
-    if event['type'] == 'phase' and event['when'] == 'teardown':
-        if 'test_a.py' in event['nodeid']:
-            write({{'type':'session','pid':998,'exitstatus':0}})
-        if getattr(squeal_pytest, 'torn', False):
-            return
     if event['type'] in ('phase', 'session'):
         assert event['pid'] == os.getpid()
-        worker = 998 if 'test_a.py' in event.get('nodeid', '') else 999
+        if event.get('when') == 'teardown' and getattr(squeal_pytest, 'torn', False):
+            return
+        worker = a if 'test_a.py' in event.get('nodeid', '') else b
         write(dict(event, pid=worker))
+        if worker == a and event.get('when') == 'teardown':
+            write({{'type':'session','pid':a,'exitstatus':0}})
     elif event['type'] == 'collected':
         write(event)
 squeal_pytest._write = mirror
