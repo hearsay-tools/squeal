@@ -73,6 +73,15 @@ fn process_stop_in_the_middle_of_a_file_is_no_pass() {
     a_stop_in_the_middle_of_a_file_is_no_pass(Process);
 }
 
+fn wait_for_timeout(pid: i64) {
+    // Let the host reach its own time limit before an engine step can
+    // turn this into a cancellation by the outer tier deadline.
+    until(|| {
+        std::thread::sleep(Duration::from_millis(50));
+        !alive(pid)
+    });
+}
+
 #[test]
 #[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
 fn pytest_deadline_keeps_only_the_finished_file() {
@@ -80,12 +89,7 @@ fn pytest_deadline_keeps_only_the_finished_file() {
         let project = Bed::project(place, r#"{"timeoutMs":3000}"#, 5);
         let mut bed = Bed::start(place, project, Seed::default());
         let pid = bed.running("b");
-        // Let the host reach its own time limit before an engine step can
-        // turn this into a cancellation by the outer tier deadline.
-        until(|| {
-            std::thread::sleep(Duration::from_millis(50));
-            !alive(pid)
-        });
+        wait_for_timeout(pid);
         let run = bed.ended("test_b.py");
         assert_eq!(run.committed.end, End::TimedOut, "{:?}", run.committed);
         assert_eq!(said(&run, "test_a.py"), passed(place, 1));
@@ -142,16 +146,17 @@ def pytest_sessionfinish(session, exitstatus):
 #[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
 fn pytest_deadline_after_the_last_teardown_keeps_both_files() {
     let (t, reg) = Bed::project(Pytest, r#"{"timeoutMs":3000}"#, 5);
-    t.write("test_b.py", "def test_b(): pass\n");
     t.write(
         "conftest.py",
         "import time\ndef pytest_sessionfinish(session, exitstatus): time.sleep(60)\n",
     );
     let mut bed = Bed::start(Pytest, (t, reg), Seed::default());
+    let pid = bed.running("b");
+    bed.release("b");
+    wait_for_timeout(pid);
     let run = bed.ended("test_b.py");
     assert_eq!(run.committed.end, End::TimedOut, "{:?}", run.committed);
-    for file in ["test_a.py", "test_b.py"] {
-        assert_eq!(said(&run, file), passed(Pytest, 1));
-    }
-    bed.shutdown(&[]);
+    assert_eq!(said(&run, "test_a.py"), passed(Pytest, 1));
+    assert_eq!(said(&run, "test_b.py"), passed(Pytest, 2));
+    bed.shutdown(&[pid]);
 }
