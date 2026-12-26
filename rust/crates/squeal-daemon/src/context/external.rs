@@ -153,7 +153,9 @@ impl External {
             || live.started.is_some() != live.header.is_alive()
             || live.version.is_some() != live.header.is_alive()
             || live.scanned && (live.started.is_none() || live.header.stopping().is_some())
-            || live.started.is_some_and(|t| t < 0 || t > at)
+            // Not `t > at`: the wall clock can be set back under an engine
+            // (032-768).
+            || live.started.is_some_and(|t| t < 0)
             || live.news.is_alive() != live.header.is_alive()
         {
             return Err(io::ErrorKind::InvalidData.into());

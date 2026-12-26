@@ -63,9 +63,7 @@ impl<'a> Call<'a> {
     pub fn presence(&self) -> Result<Presence> {
         let Some(history) = &self.history else {
             self.recheck()?;
-            return self
-                .engine_source()?
-                .presence(self.engine_fence()?.service, now()?);
+            return self.engine_source()?.presence(now()?);
         };
         self.fence.check(self.deadline)?;
         let presence = history

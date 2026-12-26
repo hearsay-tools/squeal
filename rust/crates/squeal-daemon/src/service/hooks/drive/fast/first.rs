@@ -64,7 +64,6 @@ fn read(
     }
     ctx.recheck()?;
     let engine = ctx.engine_source()?;
-    let service = ctx.engine_fence()?.service;
     let opening = Opening {
         request,
         plan,
@@ -79,7 +78,7 @@ fn read(
         ctx.scratch,
         ctx.env.root(),
         state,
-        || engine.presence(service, now()?),
+        || engine.presence(now()?),
     )?;
     ctx.adopt(opened.consumer)?;
     if nudge {

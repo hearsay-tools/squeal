@@ -266,8 +266,7 @@ fn no_restore_or_replacement_while_a_consumer_is_being_reseeded() {
 
 #[test]
 fn stale_observation_does_not_authorize_live_presence() {
-    let mut f = Fixture::new();
-    f.service.origin -= 60_000;
+    let f = Fixture::new();
     let id = f.register();
     let s = &f.service;
     let engine = s
@@ -278,6 +277,7 @@ fn stale_observation_does_not_authorize_live_presence() {
         .unwrap()
         .unwrap();
     wait(|| engine.handle.last().is_ok());
+    engine.handle.look_older(Duration::from_secs(60));
     let result = s.event(
         &f.settings.root,
         &id,

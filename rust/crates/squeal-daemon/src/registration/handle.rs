@@ -105,6 +105,9 @@ struct Shared {
     /// Waits that an answer of the test pool ended.
     #[cfg(test)]
     answers: AtomicU64,
+    /// Added to the age of each look, in ms.
+    #[cfg(test)]
+    older: AtomicU64,
     #[cfg(test)]
     pub(super) rests: rests::Rests,
 }
@@ -122,6 +125,8 @@ enum Thread {
     Done(Result<Exit, io::ErrorKind>),
 }
 struct Endpoint {
+    /// `Observation::at_ms` counts from here.
+    origin: Instant,
     trace: Arc<trace::Trace>,
     settings: Settings,
     incarnation: String,
@@ -157,11 +162,14 @@ impl Handle {
             #[cfg(test)]
             answers: Default::default(),
             #[cfg(test)]
+            older: Default::default(),
+            #[cfg(test)]
             rests: Default::default(),
         });
         let trace = Arc::new(trace::Trace::new(origin));
         let (tx, mail) = Mailbox::new(shared.clone(), trace.clone(), sleeper);
         let handle = Self(Arc::new(Endpoint {
+            origin,
             trace: trace.clone(),
             settings: settings.clone(),
             incarnation: temp.incarnation.clone(),
@@ -247,6 +255,22 @@ impl Handle {
         let last = *self.0.shared.last.lock().unwrap();
         self.live()?;
         last.ok_or_else(|| io::ErrorKind::WouldBlock.into())
+    }
+    /// 032-768: when the owner last looked, on a wall clock that shows `at`
+    /// now. The wall clock jumps when a computer wakes from sleep, and the
+    /// monotonic one stood still: only the look's age is taken from it.
+    pub fn looked(&self, last: &Observation, at: i64) -> i64 {
+        let now = self.0.origin.elapsed().as_millis() as u64;
+        #[cfg(test)]
+        let now = now + self.0.shared.older.load(Ordering::Relaxed);
+        at.saturating_sub(now.saturating_sub(last.at_ms) as i64)
+    }
+    #[cfg(test)]
+    pub(crate) fn look_older(&self, by: Duration) {
+        self.0
+            .shared
+            .older
+            .store(by.as_millis() as u64, Ordering::Relaxed);
     }
     /// Waits of the owner that an answer of the test pool ended.
     #[cfg(test)]

@@ -29,6 +29,12 @@ fn live(s: &Scratch, e: &WorktreeEnv, at: i64) -> External {
     )
     .unwrap()
 }
+/// 032-768: the wall clock was set back to before the engine's start.
+#[test]
+fn an_engine_that_started_later_than_now_still_has_its_say() {
+    let (tmp, s, _guard) = fixture();
+    live(&s, &env(tmp.path()), 0);
+}
 fn display() -> Display<'static> {
     static COMMAND: std::sync::LazyLock<squeal_json::JsString> =
         std::sync::LazyLock::new(|| "sq".into());
