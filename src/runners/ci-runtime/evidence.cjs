@@ -42,7 +42,8 @@
 // written, `t` paths written with everything below them (`""` the root: every
 // path, a withheld run, whose line also holds `c`, why, and `f`, the test
 // file when known, row 018-110). Paths are relative to the root with `/`; a listing
-// path ends in `/` (`./` the root's). Each line also holds `o`, the time
+// path ends in `/` (`./` the root's, whose value is `n:` and the names, and
+// `./<name>` an entry that came or went there: `namesOf`). Each line also holds `o`, the time
 // this thread's clock (`clock.cjs`) had at that line, in milliseconds; a line
 // with `o` alone goes out when the clock moved `DUE_MS` without a line, and
 // on `flush` (row 018-29).
@@ -67,6 +68,15 @@ function namesHash(names) {
   const sorted = [...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return crypto.createHash("sha1").update(sorted.join("\0")).digest("hex");
 }
+
+/**
+ * 032-910. A listing of the worktree itself goes out as the names, and an
+ * entry that comes or goes there as `./<name>`: the reader leaves out those
+ * that git ignores (`withheld/evidence.rs`), which this process cannot know.
+ */
+const namesOf = (rel, names) =>
+  rel === "" ? `n:${JSON.stringify([...names].sort())}` : namesHash(names);
+const entered = (rel) => (rel.includes("/") ? parentListing(rel) : `./${rel}`);
 
 /** The `fs` functions as they were before `evidence-hooks.cjs` wrapped them. */
 function originals() {
@@ -408,11 +418,11 @@ function createEvidence(settings) {
         if (MISSING.has(error?.code)) out.evidence(listing(rel), ABSENT_LISTING);
         return;
       }
-      if (!recursive) return out.evidence(listing(rel), namesHash(entries));
+      if (!recursive) return out.evidence(listing(rel), namesOf(rel, entries));
       for (const [dir, names] of namesBelow(entries, abs)) {
         const at =
           `${dir}${path.sep}` === paths.root ? "" : paths.kept(dir) ? paths.relative(dir) : null;
-        if (at !== null) out.evidence(listing(at), namesHash(names));
+        if (at !== null) out.evidence(listing(at), namesOf(at, names));
       }
     } catch {}
   };
@@ -429,12 +439,12 @@ function createEvidence(settings) {
       const exact = [];
       const trees = [];
       (tree ? trees : exact).push(rel);
-      if (structural || !exists(paths.absolute(rel))) exact.push(parentListing(rel));
+      if (structural || !exists(paths.absolute(rel))) exact.push(entered(rel));
       for (let at = rel.lastIndexOf("/"); parents && at > 0; at = rel.lastIndexOf("/", at - 1)) {
         const above = rel.slice(0, at);
         if (exists(paths.absolute(above))) break;
         trees.push(above);
-        exact.push(parentListing(above));
+        exact.push(entered(above));
       }
       out.written(exact, trees);
     } catch {}
@@ -459,11 +469,11 @@ function createEvidence(settings) {
       if (abs !== null && paths.kept(abs) && paths.isFile(abs)) read(abs);
     } catch {}
   };
-  /** The listing of a directory a call creates an entry in (`mkdtemp`'s prefix). */
-  const entering = (dir) => {
+  /** The listing of the directory `mkdtemp` creates an entry in, whose name is not known yet. */
+  const entering = (prefix) => {
     try {
-      const rel = paths.scoped(dir);
-      if (rel !== null) out.written([listing(rel)], []);
+      const rel = paths.scoped(`${prefix}XXXXXX`);
+      if (rel !== null && rel !== "") out.written([entered(rel)], []);
     } catch {}
   };
   /** The kept path a read-only open of `p` reads, links followed, for `through`; else `null`. */
@@ -522,7 +532,7 @@ function createEvidence(settings) {
   const made = (p) => {
     try {
       const rel = paths.scoped(p);
-      if (rel !== null && rel !== "") out.written([], [rel]);
+      if (rel !== null && rel !== "") out.written([entered(rel)], [rel]);
     } catch {}
   };
   /** `fn` on the clock, and a line of its own when the clock is due one (`DUE_MS`). */

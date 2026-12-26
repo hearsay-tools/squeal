@@ -56,7 +56,8 @@ impl StartedAt {
         err: &mut String,
     ) -> Result<Taken, String> {
         let root = &started.root;
-        let evidence = read_evidence(&started.temp.0.join("evidence"))?;
+        let mut evidence = read_evidence(&started.temp.0.join("evidence"))?;
+        evidence.settle_tops(root)?;
         let signed = evidence.signed_paths();
         let t = Instant::now();
         let result = self.before.and_then(|before| {

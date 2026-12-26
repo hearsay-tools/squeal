@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { listingHash, readEvidence } from "../../../src/core/ci/inputs.js";
+import { listingHash, readRecorded } from "../../../src/core/ci/inputs.js";
 import { ABSENT_LISTING } from "../../../src/core/keys/observed.js";
 import { takeRecorded } from "../../../src/runners/observe/read.js";
 import { atEnd, blob, fill as fillWith, run, temp } from "./ci-evidence-kit.js";
@@ -72,8 +72,13 @@ describe("the CI hook's evidence (spec 018 D9)", () => {
       ]),
     );
     run(root, { evidence });
-    expect(readEvidence(evidence, atEnd(root))).toEqual({
+    const { evidence: seen, touched } = readRecorded(evidence, atEnd(root));
+    // The worktree itself goes out as names, and what came there by its own: the reader of
+    // `ci record`, which is not this one, leaves out what git ignores (row 032-910).
+    expect(touched).toContain("./made");
+    expect(seen).toEqual({
       ...listings,
+      "./": `n:${JSON.stringify([...new Set(Object.keys(FILES).map((p) => p.split("/")[0]))].sort())}`,
       "data/a.txt": blob("a\n"),
       "data/b.txt": blob("b\n"),
       "missing.txt": null,

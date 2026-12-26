@@ -77,7 +77,11 @@ impl Reads {
             )
         };
         let files = relative(&self.files, false, true);
-        let listed = relative(&self.listed, false, false);
+        let mut listed = relative(&self.listed, false, false);
+        // 032-910: the worktree itself, as `observedInputs` names it (`inputs.ts`).
+        if self.listed.contains(root.to_string_lossy().as_ref()) {
+            listed.insert(0, String::new());
+        }
         let rewritten = relative(&self.files, true, false);
         if files.is_empty() && listed.is_empty() && rewritten.is_empty() {
             return None;
