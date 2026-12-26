@@ -6,6 +6,7 @@ use squeal_hosts::{
     container,
     pytest::{Project, environment::read_environment_cancellable},
 };
+use squeal_remote::machine_share::ListingRetry;
 use std::{
     sync::mpsc::{self, TryRecvError},
     time::Instant,
@@ -41,14 +42,14 @@ impl Admission {
         }
     }
 
-    fn current(&self, stop: &AtomicBool, deadline: Instant, quiet: bool) -> Comparison {
+    fn current(&self, stop: &AtomicBool, deadline: Instant, quiet: bool, retry: Option<&Arc<ListingRetry>>) -> Comparison {
         let expired = || stop.load(Ordering::Acquire) || Instant::now() >= deadline;
         if expired() {
             return Comparison::Expired;
         }
         // Mounted inputs can return false on expiry; Docker can return a
         // refusal. Classify here, not when the owner gets around to polling.
-        match self.check(stop, deadline, quiet) {
+        match self.check(stop, deadline, quiet, retry) {
             _ if expired() => Comparison::Expired,
             Ok(true) => Comparison::Current,
             Ok(false) => Comparison::Changed,
@@ -57,7 +58,7 @@ impl Admission {
         }
     }
 
-    fn check(&self, stop: &AtomicBool, deadline: Instant, quiet: bool) -> io::Result<bool> {
+    fn check(&self, stop: &AtomicBool, deadline: Instant, quiet: bool, retry: Option<&Arc<ListingRetry>>) -> io::Result<bool> {
         match self {
             Self::Python {
                 tree,
@@ -70,7 +71,7 @@ impl Admission {
                     && *hash == env.hash
                     && env.is_current()?)
             }
-            Self::PeerPython(proof) => proof.current(quiet),
+            Self::PeerPython(proof) => proof.current(quiet, retry),
             Self::Container(tree, proof, mounted) => {
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 // Rounding down can turn caller expiry into an early refusal.
@@ -155,13 +156,22 @@ impl WorktreeEngine {
             let deadline = caller.map_or(limit, |end| end.min(limit));
             let saved = self.inventory.admissions.clone();
             let quiet = self.state == State::Quiet;
+            let watch = self.remote().filter(|_| caller.is_none()).cloned();
             let (tx, result) = mpsc::channel();
             let owner = self.kit.as_mut().and_then(|kit| kit.confirmation.take());
             let sender = owner.clone();
             let worker = Worker::start(move |_, stop| {
                 let current = saved
                     .values()
-                    .map(|proof| proof.current(&stop, deadline, quiet))
+                    .filter_map(|proof| {
+                        // The watch can defer a sleeping peer, not a local
+                        // producer. An explicit comparison never skips either.
+                        let retry = match (&watch, proof.as_ref()) {
+                            (Some(machine), Admission::PeerPython(_)) => Some(machine.listing_retry()?),
+                            _ => None,
+                        };
+                        Some(proof.current(&stop, deadline, quiet, retry.as_ref()))
+                    })
                     .find(|reply| !matches!(reply, Comparison::Current))
                     .unwrap_or(Comparison::Current);
                 if let Some(hook) = &sender {

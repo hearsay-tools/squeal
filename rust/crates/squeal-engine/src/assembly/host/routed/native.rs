@@ -207,12 +207,17 @@ pub(in crate::assembly) struct PeerInstall {
     expected: Value,
 }
 impl PeerInstall {
-    pub(in crate::assembly) fn current(&self, quiet: bool) -> io::Result<bool> {
+    pub(in crate::assembly) fn current(&self, quiet: bool, retry: Option<&Arc<ListingRetry>>) -> io::Result<bool> {
         let reply = if quiet {
             let Some(machine) = self.machine.upgrade() else {
                 return Ok(false);
             };
-            let probe = machine.wrap(self.probe.clone());
+            let mut spec = self.probe.clone();
+            // A cancelled comparison can overlap its replacement. Do not
+            // change the scope of a probe that is still connecting.
+            spec.retry = ListingScope::default();
+            spec.retry.set(retry);
+            let probe = machine.wrap(spec);
             let reply = probe
                 .plan(Method::Environment, vec![])
                 .map_err(io::Error::other);
@@ -225,7 +230,7 @@ impl PeerInstall {
             let Some(lane) = live.lane() else {
                 return Ok(false);
             };
-            let Some(observed) = lane.recheck_environment().map_err(io::Error::other)? else {
+            let Some(observed) = lane.recheck_environment_with(retry.map(Arc::as_ref)).map_err(io::Error::other)? else {
                 return Ok(false);
             };
             if !live
