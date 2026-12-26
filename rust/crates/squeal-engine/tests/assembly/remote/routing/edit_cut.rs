@@ -88,11 +88,13 @@ fn an_edit_on_a_lane_runs_its_own_files_and_the_shortest_importers_first() {
     }
 }
 
+/// Walks without their imports cannot say what an edit reaches, so the lane is
+/// asked (032-959).
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn a_lane_without_an_answer_leaves_the_edit_uncut() {
     let t = Scratch::new("silent");
-    let tiers = edit(&t, &[("relist", true.into()), ("answers", 0.into())]);
+    let tiers = edit(&t, &[("imports", false.into()), ("answers", 0.into())]);
     assert!(tiers[0].iter().any(|f| f == EDITED), "{tiers:?}");
     assert_eq!(tiers.concat().len(), 22);
 }
@@ -102,7 +104,7 @@ fn a_lane_without_an_answer_leaves_the_edit_uncut() {
 #[ignore = "requires SQUEAL_NODE"]
 fn a_lane_that_cannot_place_one_source_keeps_every_direct_importer() {
     let t = Scratch::new("half");
-    let tiers = edit(&t, &[("relist", true.into()), ("answers", 1.into())]);
+    let tiers = edit(&t, &[("imports", false.into()), ("answers", 1.into())]);
     let own = tiers.concat();
     for file in importers()
         .iter()

@@ -135,11 +135,10 @@ fn an_edit_during_the_first_listing_goes_on_from_the_walks_it_has() {
     assert!(again.contains(&"c.test.mjs".into()), "{again:?}");
     assert!(!again.contains(&"a.test.mjs".into()), "{again:?}");
     assert!(all.len() < 50, "{again:?}");
-    // What the edit reaches is asked last. Before that the runner would read
-    // every file for it in one call, and the next edit waits behind it (032-959).
+    // The walks say what the edit reaches. The runner would read every file
+    // for it in one call, and the next edit waits behind it (032-959).
     let questions = questions()[before..].to_owned();
-    let (first, last) = (questions.find("affected"), questions.rfind("closure"));
-    assert!(first.is_some() && first > last, "{questions}");
+    assert!(!questions.contains("affected"), "{questions}");
     assert_true(&t, e);
 }
 

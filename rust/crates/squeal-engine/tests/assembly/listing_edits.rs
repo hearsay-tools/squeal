@@ -1,7 +1,7 @@
-//! 032-959. An edit during a long listing asked the runner at once which tests
-//! it reaches. A runner that has not read every file yet reads all of them for
-//! that answer, in one call, and the next edit waited behind it. The walks say
-//! what the edit takes back, and the question comes when the listing is done.
+//! 032-959. An edit during a long listing asked the runner which tests it
+//! reaches. A runner reads the whole repository for that answer, in one call,
+//! and the next edit waited behind it. The walks of a listing that is done say
+//! it without a question.
 use super::edit_first::{edit, test};
 use super::first_part::{Log, names, set, stopped};
 use super::*;
@@ -9,19 +9,17 @@ use squeal_store::repos::TestFileRef;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
-/// Notes every question. Holds back the walk of the file that `../hold` names,
-/// and what an edit reaches while `../late` is there. `../busy` is a runner
-/// that reads for that answer and can do nothing beside it.
+/// Notes every question. Holds back the walk of the file that `../hold` names.
+/// `../busy` is a runner that reads for what an edit reaches and can do nothing
+/// beside it.
 const HOST: &str = r#"
 import {appendFileSync,existsSync,readFileSync} from 'node:fs';
 const parse = JSON.parse;
-const reaches = new Set();
 JSON.parse = (...a) => {
     const v = parse(...a);
     if (v?.m && 'id' in v) {
         appendFileSync('../questions', v.m + ' ' + JSON.stringify(v.a?.[0]) + '\n');
         if (v.m === 'affected') {
-            reaches.add(v.id);
             const cell = new Int32Array(new SharedArrayBuffer(4));
             while (existsSync('../busy')) Atomics.wait(cell, 0, 0, 5);
         }
@@ -34,9 +32,7 @@ process.stdout.write = (chunk, ...rest) => {
     if (!line.startsWith(prefix)) return write(chunk, ...rest);
     const reply = parse(line.slice(prefix.length));
     const path = reply.r?.testFile?.path;
-    const held = () => path
-        ? path === readFileSync('../hold', 'utf8')
-        : reaches.has(reply.id) && existsSync('../late');
+    const held = () => path && path === readFileSync('../hold', 'utf8');
     if (!held()) {
         if (path) appendFileSync('../answers', path + '\n');
         return write(chunk, ...rest);
@@ -107,14 +103,6 @@ impl Open {
     fn go_on(&self) {
         fs::write(self.t.0.join("hold"), "").unwrap();
     }
-    /// The paths of each question about the reach of edits.
-    fn reaches(&self) -> Vec<String> {
-        let questions = read(&self.t, "questions");
-        let asked = questions
-            .lines()
-            .filter_map(|l| l.strip_prefix("affected "));
-        asked.map(str::to_owned).collect()
-    }
     /// Every test has a result at its key, but for the one that had none and
     /// that no edit reached.
     fn settled(&self) {
@@ -134,23 +122,22 @@ impl Open {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
-fn the_reach_of_all_edits_during_a_listing_is_asked_once_at_its_end() {
+fn no_runner_is_asked_what_the_edits_during_a_listing_reach() {
     for over in [3, 99] {
         let mut o = open("once", over);
         for n in 5..8 {
             o.edit(&format!("t{n:02}.mjs"));
         }
-        assert_eq!(o.reaches(), Vec::<String>::new(), "{over}");
         o.go_on();
         o.log.rest(&mut o.e);
-        let reaches = o.reaches();
-        // The first of them went before this start.
-        let all = r#"["a.test.mjs","t05.mjs","t06.mjs","t07.mjs"]"#;
-        assert_eq!(reaches, [all], "{over}");
         let questions = read(&o.t, "questions");
-        let (before, _) = questions.split_once("affected ").unwrap();
+        assert!(!questions.contains("affected"), "{over}: {questions}");
         // Of the others none is walked again.
-        let walks = |n: usize| before.matches(&format!("\"{}\"", test(n))).count();
+        let walks = |n: usize| {
+            let name = format!("\"{}\"", test(n));
+            let asked = questions.lines().filter(|l| l.starts_with("closure "));
+            asked.filter(|l| l.contains(&name)).count()
+        };
         assert!(walks(9) > 1 && walks(5) > 1 && walks(4) == 1, "{questions}");
         assert_eq!(o.log.ran(), names(&set([5, 6, 7])), "{over}");
         o.settled();
@@ -158,11 +145,11 @@ fn the_reach_of_all_edits_during_a_listing_is_asked_once_at_its_end() {
     }
 }
 
-/// Neither what the edit reaches nor what is not walked counts until then,
-/// and nobody looks for results of theirs.
+/// Neither what the edit reaches nor what is not walked counts before the
+/// listing is done, and nobody looks for results of theirs.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
-fn no_test_counts_before_the_question_at_the_end_is_answered() {
+fn no_test_counts_before_the_listing_is_done() {
     for over in [3, 99] {
         let mut o = open("before", over);
         let looked = Arc::new(Mutex::new(BTreeSet::new()));
@@ -172,7 +159,6 @@ fn no_test_counts_before_the_question_at_the_end_is_answered() {
             seen.lock().unwrap().extend(files);
             Ok(Default::default())
         });
-        fs::write(o.t.0.join("late"), "").unwrap();
         o.edit("t05.mjs");
         // A first part names the edit's own test, and its run is a result.
         let own = if over == 3 { set([5]) } else { set([]) };
@@ -189,17 +175,13 @@ fn no_test_counts_before_the_question_at_the_end_is_answered() {
             Instant::now() >= end && log.ran() == names(&own)
         });
         o.go_on();
-        let t = &o.t;
         o.log.until(&mut o.e, |log, e| {
-            check(log, e);
-            read(t, "questions").contains("affected ")
+            let done = e.status().ready;
+            if !done {
+                check(log, e);
+            }
+            done
         });
-        let end = Instant::now() + Duration::from_millis(300);
-        o.log.until(&mut o.e, |log, e| {
-            check(log, e);
-            Instant::now() >= end
-        });
-        fs::remove_file(o.t.0.join("late")).unwrap();
         o.log.rest(&mut o.e);
         assert_eq!(o.log.ran(), names(&set([5])), "{over}");
         o.settled();

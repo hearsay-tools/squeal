@@ -45,11 +45,12 @@ fn calls(t: &Scratch) -> String {
     fs::read_to_string(t.0.join("calls")).unwrap_or_default()
 }
 
-/// Edits of two sources, the first one twice. The lane has no time for an edit
-/// while it finds out what the ones before it reach, and no test counts before.
+/// Edits of two sources, the first one twice. The lane would have no time for
+/// an edit while it finds out what the ones before it reach. No test counts
+/// before the listing is done.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
-fn a_lane_is_asked_for_the_reach_of_all_edits_when_its_listing_ends() {
+fn no_lane_is_asked_what_the_edits_during_its_listing_reach() {
     // With a first part for each edit, and without any.
     for over in [3, 99] {
         let (t, mut e) = listing("edits", over);
@@ -60,7 +61,6 @@ fn a_lane_is_asked_for_the_reach_of_all_edits_when_its_listing_ends() {
             seen.lock().unwrap().extend(files);
             Ok(Default::default())
         });
-        fs::write(t.0.join("hold-affected"), "").unwrap();
         let mut own = BTreeSet::new();
         let step = |e: &mut WorktreeEngine, own: &BTreeSet<String>| {
             let ran = pump(e, 0);
@@ -112,24 +112,14 @@ fn a_lane_is_asked_for_the_reach_of_all_edits_when_its_listing_ends() {
                 Instant::now() >= some
             });
         }
-        assert!(!calls(&t).contains("held affected"), "{over}");
         fs::remove_file(hold(held)).unwrap();
-        until(|| {
-            step(&mut e, &own);
-            calls(&t).contains("held affected")
-        });
-        let some = Instant::now() + Duration::from_millis(200);
-        until(|| {
-            step(&mut e, &own);
-            Instant::now() >= some
-        });
-        fs::remove_file(t.0.join("hold-affected")).unwrap();
         until(|| {
             pump(&mut e, 0);
             let s = e.status();
             s.ready && !s.running && s.files.len() == FILES && s.files.iter().all(|f| f.current)
         });
-        assert_eq!(calls(&t).matches("held affected").count(), 1, "{over}");
+        // A lane that connects asks about no path.
+        assert_eq!(calls(&t).matches("there affected").count(), 1, "{over}");
         e.shutdown().unwrap();
     }
 }

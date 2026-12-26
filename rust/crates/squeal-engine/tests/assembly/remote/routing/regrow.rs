@@ -97,9 +97,9 @@ fn an_edit_during_a_listing_on_a_lane_goes_on_from_its_walks() {
     assert_eq!(walks(&t), FILES + 2);
     let calls = fs::read_to_string(t.0.join("calls")).unwrap();
     assert_eq!(calls.lines().filter(|l| l.contains(" start ")).count(), 1);
-    // The lane has not read every file when the edit comes (032-959).
-    let at = |m: &str| calls.rfind(m);
-    assert!(at("there affected") > at("there closure"), "{calls}");
+    // Its walks say what the edit reaches (032-959). Only a lane that connects
+    // asks, about no path.
+    assert_eq!(calls.matches("there affected").count(), 1, "{calls}");
     e.shutdown().unwrap();
 }
 
@@ -146,24 +146,21 @@ fn edit(t: &Scratch, more: &[(&str, Value)]) -> usize {
 #[ignore = "requires SQUEAL_NODE"]
 fn an_edit_on_a_lane_asks_for_the_walks_it_reached() {
     let t = Scratch::new("reached");
-    // The edited file and the one the lane names, then the runs of w0 alone
+    // The edited file and the one that imports it, then the runs of w0 alone
     // or of both: a proof and a next key each.
-    let walks = edit(&t, &[("affected", array!["w3.test.mjs"])]);
+    let walks = edit(
+        &t,
+        &[("graph", object! {"w0.test.mjs"=>array!["w3.test.mjs"]})],
+    );
     assert!((4..=6).contains(&walks), "{walks}");
 }
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
-fn a_lane_that_cannot_place_an_edit_lists_everything() {
-    // No answer to `affected`, or a lane that asks for a new listing.
-    for more in [
-        vec![],
-        vec![("relist", true.into()), ("affected", array![])],
-    ] {
-        let t = Scratch::new(if more.is_empty() { "silent" } else { "relist" });
-        let walks = edit(&t, &more);
-        assert!(walks >= FILES + 2, "{walks}");
-    }
+fn a_lane_that_asks_for_a_new_listing_lists_everything() {
+    let t = Scratch::new("relist");
+    let walks = edit(&t, &[("relist", true.into())]);
+    assert!(walks >= FILES + 2, "{walks}");
 }
 
 #[test]
@@ -258,7 +255,7 @@ fn globbing(t: &Scratch) -> Vec<(&'static str, Value)> {
 fn a_walk_with_a_glob_is_not_asked_for_again() {
     let t = Scratch::new("globs");
     let mut peer = globbing(&t);
-    peer.push(("affected", array!["w3.test.mjs"]));
+    peer.push(("graph", object! {"w0.test.mjs"=>array!["w3.test.mjs"]}));
     let walks = edit(&t, &peer);
     assert!((4..=6).contains(&walks), "{walks}");
 }
