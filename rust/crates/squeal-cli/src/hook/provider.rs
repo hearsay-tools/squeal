@@ -1,9 +1,14 @@
 //! A call pins the Ready daemon and its engine (or confirmed absence) across
-//! the stamped lifecycle and admission. No private child, rebind or replay.
+//! the stamped lifecycle and admission. No private child, rebind or replay,
+//! except once when an engine took the place of that absence (`follow`).
 mod handoff;
 mod late_end;
 use super::hung;
-use crate::{daemon::settings, lifecycle::take_over, serving::when_free};
+use crate::{
+    daemon::settings,
+    lifecycle::take_over,
+    serving::{AGAIN, when_free},
+};
 use squeal_daemon::{
     invocation::{
         Admission, Entry, Prepared, Provider,
@@ -58,6 +63,8 @@ pub(super) struct Client<'a> {
     pub hung: Option<launch::Hung>,
     /// Whether the daemon that this call asked has an engine for the worktree.
     pub engine: bool,
+    /// The turn that a slow Stop waits for.
+    pub slow: Option<Stamp>,
 }
 
 /// A JS host's binding: an engine, or this server's exact History epoch.
@@ -222,12 +229,21 @@ impl Session {
         owner: Pong,
         end: Instant,
     ) -> Result<Self> {
-        let stats = when_free(end, || socket::call(&scratch, &owner, &Request::Stats, end))
-            .map_err(|_| MISS)?
-            .map_err(|_| MISS)?;
-        let engine =
-            launch::registration(&stats, &owner.incarnation, &worktree_id_of_real_path(root))
+        let id = worktree_id_of_real_path(root);
+        let engine = loop {
+            let stats = when_free(end, || socket::call(&scratch, &owner, &Request::Stats, end))
+                .map_err(|_| MISS)?
                 .map_err(|_| MISS)?;
+            match launch::rows(&stats, &owner.incarnation, &id).map_err(|_| MISS)? {
+                launch::Target::Settled(launch::Registration::Absent) => break None,
+                launch::Target::Settled(launch::Registration::Active(engine)) => {
+                    break Some(engine);
+                }
+                // Another call registers it at this moment (032-996).
+                launch::Target::Starting if Instant::now() + AGAIN < end => thread::sleep(AGAIN),
+                _ => return Err(MISS),
+            }
+        };
         Ok(Self {
             scratch,
             owner,
@@ -393,6 +409,36 @@ impl Session {
 }
 
 impl Client<'_> {
+    /// `squeal start` first lifts the stop and then registers the worktree. The
+    /// resting root that this call spoke to refuses its next step from the first
+    /// moment on (032-996). Nothing of the call was printed, so all of it starts
+    /// again: on the engine that took over, or it registers one itself. When
+    /// neither helps, the last refusal stays.
+    fn follow(&mut self, request: Admission<'_>, mut why: Fault) -> Result<Option<Prepared>> {
+        const TRIES: usize = 3;
+        let at = request.call().at;
+        let end = request.by().min(Instant::now() + CONNECT);
+        for _ in 0..TRIES {
+            thread::sleep(AGAIN);
+            let layout = self.roots.borrow_mut().lookup(at).map_err(|_| why)?;
+            let Ok(Some(session)) = Session::joined(layout, &at.root, end) else {
+                break;
+            };
+            self.engine = session.engine.is_some();
+            let request = request.clone();
+            let step = match self.slow.clone() {
+                // Only the turn that it waits for.
+                Some(stamp) => handoff::admit(request, session, stamp, None).map(Some),
+                None => session.prepare(request),
+            };
+            match step {
+                Err(e) if !self.engine => why = e,
+                done => return done,
+            }
+        }
+        Err(why)
+    }
+
     fn enter(&mut self, request: Admission<'_>, layout: Scratch) -> Result<Option<Prepared>> {
         let call = request.call();
         let wait = match call.event {
@@ -437,7 +483,11 @@ impl Client<'_> {
                 if session.kept_out(&call.at.root, end).is_some() {
                     return Err(MISS);
                 }
-                return session.prepare(request);
+                let again = (!self.engine).then(|| request.clone());
+                return session.prepare(request).or_else(|why| match again {
+                    Some(request) => self.follow(request, why),
+                    None => Err(why),
+                });
             }
         };
         let until = request.by().min(Instant::now() + wait);
@@ -525,7 +575,13 @@ impl Provider for Client<'_> {
         })
     }
     fn resume(&mut self, request: Admission<'_>) -> Result<Option<Prepared>> {
-        self.resume_wait(request)
+        if matches!(request.call().event, Event::Wait { .. }) {
+            return self.resume_wait(request);
+        }
+        if self.engine {
+            return Err(MISS);
+        }
+        self.follow(request, MISS)
     }
     fn absent(&mut self) -> Option<JsString> {
         let refused = || launch::told(&self.roots.borrow_mut().take_refused()?);

@@ -40,6 +40,11 @@ HistoryAccess(service).admit(settings, hook, request, deadline, |ctx| {
   a tool (032-997), wait for another requester or a lifecycle change until their
   deadline, a vote at least `VOTE_STORED` (032-942). Other requests still get
   Busy at once.
+- A start retires the book, so a vote that comes later is lost and the engine
+  tells its report again. The start therefore waits up to 500 ms for a report
+  that is held and for a write in flight (`Service::after_votes`, 032-996). An
+  offer that did not pass its final recheck was never printed. From the
+  reservation on, Stats has a `starting` row, for which a hook waits.
 - `History<'_>` shares `Live`'s scratch, settings, owner, book, fence, key,
   pins, deadline, `advance`, `adopt` and `end_child`. No engine handle or
   presence proof. `env` is childless and valid only in the callback. Use

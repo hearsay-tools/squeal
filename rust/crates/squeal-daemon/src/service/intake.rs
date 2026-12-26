@@ -237,11 +237,11 @@ impl Service {
         // Create only if absent, from that exact binding. A normal
         // registration (equal settings or not) or a successor binding wins
         // and is never touched.
-        let reserve = || self.registry.lock().unwrap().reserve_intent(binding, end);
+        let root = settings.root.as_os_str().to_owned();
+        let reserve = || self.after_votes(&root, end, |r| r.reserve_intent(binding, end));
         let Some(old) = in_turn(end, reserve)? else {
             return Ok(Started::Skipped);
         };
-        let root = settings.root.as_os_str().to_owned();
         // Drain the binding's FIFO; on success the slot is our `Starting`,
         // which excludes every other registration change for this root.
         self.close_history(&root, old, Some(end))?;

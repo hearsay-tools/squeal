@@ -214,13 +214,21 @@ impl HistoryAccess<'_> {
                 deadline: end,
             };
             ctx.recheck()?;
+            // Only in the turn of its session is a new offer this step's own.
+            let pin = ctx.pins.as_ref().filter(|_| paired).map(|(_, p)| p.clone());
+            let before = pin.as_ref().and_then(|p| history.book.held(p));
             let mut admitted = History {
                 epoch: history.epoch(),
                 ctx,
             };
-            let reply = driver(&mut admitted)?;
-            admitted.ctx.recheck()?;
-            Ok(reply)
+            let reply = driver(&mut admitted).and_then(|reply| {
+                admitted.ctx.recheck()?;
+                Ok(reply)
+            });
+            if let (Err(_), Some(pin)) = (&reply, &pin) {
+                history.book.withdraw_offer(pin, before.as_ref());
+            }
+            reply
         })
     }
 }

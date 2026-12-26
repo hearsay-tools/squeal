@@ -173,7 +173,16 @@ impl Client<'_> {
         stamp: Stamp,
     ) -> Result<Option<Prepared>> {
         let Some(waiter) = &mut self.waiter else {
-            return admit(request, session?, stamp, None).map(Some);
+            let session = session?;
+            self.engine = session.engine.is_some();
+            self.slow = Some(stamp.clone());
+            let again = (!self.engine).then(|| request.clone());
+            return admit(request, session, stamp, None)
+                .map(Some)
+                .or_else(|why| match again {
+                    Some(request) => self.follow(request, why),
+                    None => Err(why),
+                });
         };
         waiter.pinned = Some((layout, stamp.clone()));
         let generation = Some(stamp.generation.clone());
@@ -186,7 +195,7 @@ impl Client<'_> {
     }
 }
 
-fn admit(
+pub(super) fn admit(
     request: Admission<'_>,
     session: Session,
     stamp: Stamp,

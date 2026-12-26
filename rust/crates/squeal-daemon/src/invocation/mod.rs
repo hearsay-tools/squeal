@@ -94,7 +94,9 @@ pub trait Provider {
     /// An idle waiter lost a Poll, by refusal or transport, before any Answer
     /// (032-398), or refused a wake because the session went on (032-510). It
     /// has printed and accepted nothing, so a fresh admission of this original
-    /// request is safe. Never called once an answer went to the output.
+    /// request is safe. Never called once an answer went to the output. A Stop
+    /// whose Poll the resting root refused comes here too: a start may have
+    /// put an engine in its place (032-996).
     fn resume(&mut self, _request: Admission<'_>) -> Result<Option<Prepared>, Fault> {
         Err(Fault("hook unavailable"))
     }

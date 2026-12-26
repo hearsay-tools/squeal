@@ -37,18 +37,13 @@ impl Service {
         }
         // As a start intent (intake.rs): create only from that exact
         // binding. Another registration or a successor wins untouched.
-        let Some(old) = self
-            .registry
-            .lock()
-            .unwrap()
-            .reserve_intent(&binding, end)?
-        else {
+        let root = settings.root.as_os_str().to_owned();
+        let Some(old) = self.after_votes(&root, end, |r| r.reserve_intent(&binding, end))? else {
             return self
                 .joined_engine(&settings, end)?
                 .map(|(id, _)| object! {"registration" => id})
                 .ok_or(Refusal::Conflict);
         };
-        let root = settings.root.as_os_str().to_owned();
         self.close_history(&root, old, Some(end))?;
         #[cfg(test)]
         if let Some(cut) = cut::RESERVED.take() {

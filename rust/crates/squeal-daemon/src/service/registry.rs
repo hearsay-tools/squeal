@@ -14,6 +14,7 @@ use std::{
     collections::BTreeMap,
     ffi::OsString,
     io,
+    ops::ControlFlow::{Break, Continue},
     path::Path,
     sync::{
         Arc, Condvar,
@@ -304,8 +305,8 @@ impl Registry {
             .iter()
             .filter_map(|(root, slot)| {
                 let phase = match slot {
-                    Slot::History { .. } | Slot::ClosingHistory { .. } | Slot::QuarantinedHistory(_) => return None,
-                    Slot::Starting => "starting",
+                    Slot::History { .. } | Slot::ClosingHistory { starting: false } | Slot::QuarantinedHistory(_) => return None,
+                    Slot::Starting | Slot::ClosingHistory { starting: true } => "starting",
                     Slot::Active { .. } => "active",
                     Slot::Retiring(_) | Slot::Draining(_) => "retiring",
                     Slot::Quarantined(_) => "quarantined",
@@ -325,8 +326,7 @@ impl Service {
     pub(super) fn register(&self, s: Settings, expected: Option<String>, end: Instant) -> Reply {
         self.validate(&s)?;
         let root = s.root.as_os_str().to_owned();
-        let old = {
-            let mut r = self.registry.lock().unwrap();
+        let old = self.after_votes(&root, end, |r| {
             r.accepting(end)?;
             if r.changing {
                 return Err(Refusal::Busy);
@@ -353,7 +353,8 @@ impl Service {
                             return Err(Refusal::Unavailable);
                         }
                         activity.touch(Instant::now());
-                        return Ok(object! {"registration"=>handle.incarnation()});
+                        let id = handle.incarnation();
+                        return Ok(Break(object! {"registration"=>id}));
                     }
                     if expected.is_none() {
                         return Err(Refusal::Conflict);
@@ -362,11 +363,17 @@ impl Service {
                     r.accepting(end)?;
                     old.stop();
                     r.roots.insert(root.clone(), Slot::Retiring(old.clone()));
-                    Some(Active::Engine(old))
+                    Ok(Continue(Some(Active::Engine(old))))
                 }
-                Some(Slot::History { .. }) | None => r.reserve_start(&root, expected)?,
-                Some(_) => return Err(Refusal::Busy),
+                Some(Slot::History { .. }) | None => {
+                    r.reserve_start(&root, expected.clone()).map(Continue)
+                }
+                Some(_) => Err(Refusal::Busy),
             }
+        })?;
+        let old = match old {
+            Continue(old) => old,
+            Break(serving) => return Ok(serving),
         };
 
         match old {

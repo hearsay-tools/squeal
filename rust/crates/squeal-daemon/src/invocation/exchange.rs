@@ -1,6 +1,7 @@
-//! One route per invocation. No mutation retries.
+//! One route per invocation. No mutation retries. Only a provider can admit the
+//! same request again: for a waiter, or when an engine took over the root.
 use super::{Admission, Entry, Provider, native};
-use crate::socket::native::{Prior, Stamp};
+use crate::socket::native::{Prior, Route, Stamp};
 use squeal_hooks::{
     Action, Answer, Event, Generation, Harness, Hook, Reply,
     shell::{Call, Fault},
@@ -121,7 +122,8 @@ fn prepare(
         by,
         hook,
     };
-    let again = matches!(call.event, Event::Wait { .. }).then(|| request.clone());
+    let waiter = matches!(call.event, Event::Wait { .. });
+    let again = request.clone();
     let mut next = provider.prepare(request)?;
     let (exchange, pin) = loop {
         let Some(Prepared { exchange, pin }) = next else {
@@ -135,29 +137,31 @@ fn prepare(
                 answer: Answer::Wake(_),
                 ..
             } = exchange.reply()
-                && let Some(request) = &again
+                && waiter
                 && provider.went_on(call)
             {
                 // Refused unprinted, so the news stays owed. A lost vote only
                 // delays the next wake until the offer expires.
                 let _ = exchange.refuse();
-                next = provider.resume(request.clone())?;
+                next = provider.resume(again.clone())?;
                 continue;
             }
             break (exchange, pin);
         }
+        // A poll that an engine refused stays refused, except a waiter's.
+        let resumes = waiter || !matches!(exchange.route(), Route::Engine(_));
         let polled = if provider.went_on(call) {
             exchange.cancel().and(Err(native::Error::Cancelled))
         } else {
             exchange.poll(entry.cancelled)
         };
-        next = match (polled, &again) {
-            (Ok(exchange), _) => Some(Prepared { exchange, pin }),
+        next = match polled {
+            Ok(exchange) => Some(Prepared { exchange, pin }),
             // Invalid is a broken protocol, possibly an Answer. Never resume it.
-            (Err(error), Some(request)) if error != native::Error::Invalid && entry.active(by) => {
-                provider.resume(request.clone())?
+            Err(error) if resumes && error != native::Error::Invalid && entry.active(by) => {
+                provider.resume(again.clone())?
             }
-            _ => return Err(MISS),
+            Err(_) => return Err(MISS),
         };
     };
     let Reply::Answer {

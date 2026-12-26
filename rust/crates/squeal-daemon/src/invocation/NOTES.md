@@ -100,6 +100,11 @@ request.admit(client, engine, prior, generation, kept).map(Some)
   unheld answer requires clean exit before use. A lost vote is unknown, not
   negative. Output cannot extend the exchange deadline: a late handoff can
   have visible bytes but no confirmed receipt. Never replay it.
+- A call that a resting root answered or refused can lose its next step to a
+  start: the root's book is gone, and an engine is there or on its way. Before
+  any output the provider admits the original request once more, on that engine
+  (`Provider::resume`, the CLI's `follow`, 032-996). Without an engine the
+  refusal stays, and a refusal by an engine always does.
 
 ## Relative Before cwd (032-147)
 

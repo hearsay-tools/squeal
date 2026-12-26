@@ -262,8 +262,9 @@ pub fn target_state(stats: &Value, server: &str, id: &str) -> io::Result<Target>
     Ok(if pending { Target::Starting } else { found })
 }
 
-/// The rows alone, shared by every reader.
-fn rows(stats: &Value, server: &str, id: &str) -> io::Result<Target> {
+/// The rows alone, shared by every reader. A hook waits for its own `starting`
+/// row, but not for an intent (032-996).
+pub fn rows(stats: &Value, server: &str, id: &str) -> io::Result<Target> {
     if stats["server"].as_str() != Some(server) {
         return Err(io::ErrorKind::InvalidData.into());
     }

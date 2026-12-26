@@ -1,4 +1,4 @@
-use super::{Authority, Error, Pin, Slot, bounded, index, timely, token};
+use super::{Authority, Error, Pin, Slot, Write, bounded, index, timely, token};
 use crate::writer::{Job, Priority, Ticket};
 use rusqlite::Transaction;
 use squeal_hooks::ReportId;
@@ -60,6 +60,38 @@ impl<E, P> Authority<E, P> {
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn offered(&self, pin: &Pin) -> Result<bool, Error> {
         self.access(pin, |slot| Ok(slot.offered))
+    }
+
+    /// Whether a hook still owes the vote on a report that it may have printed,
+    /// or one of them is being written.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn owed(&self) -> bool {
+        let now = Instant::now();
+        let slots = self.slots.lock().unwrap();
+        slots.iter().flatten().any(|slot| {
+            let held = |r: &Report<E>| r.deadline > now && matches!(r.phase, Phase::Held(_));
+            slot.write == Write::Busy || slot.report.as_ref().is_some_and(held)
+        })
+    }
+
+    /// The report that this pin owes a vote on.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn held(&self, pin: &Pin) -> Option<ReportId> {
+        let held = |r: &Report<E>| matches!(r.phase, Phase::Held(_)).then(|| r.id.clone());
+        self.access(pin, |slot| Ok(slot.report.as_ref().and_then(held)))
+            .ok()?
+    }
+
+    /// A step that is refused after its offer never sends it, so no vote comes.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn withdraw_offer(&self, pin: &Pin, before: Option<&ReportId>) {
+        let _ = self.access(pin, |slot| {
+            let sent = |r: &Report<E>| Some(&r.id) == before || !matches!(r.phase, Phase::Held(_));
+            if !slot.report.as_ref().is_none_or(sent) {
+                slot.report = None;
+            }
+            Ok(())
+        });
     }
 
     /// Negative consumes the token without returning effects. Ordinary EOF doesn't vote.

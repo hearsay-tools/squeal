@@ -198,6 +198,29 @@ impl Service {
         }
     }
 
+    /// A start retires the book of the resting root, and with it each report
+    /// that a hook printed and has not voted on: the engine then tells it a
+    /// second time (032-996). So `reserve` waits a moment for those votes. The
+    /// vote of a killed hook does not come.
+    pub(in crate::service) fn after_votes<T>(
+        &self,
+        root: &OsString,
+        end: Instant,
+        mut reserve: impl FnMut(&mut Registry) -> T,
+    ) -> T {
+        const VOTES: Duration = Duration::from_millis(500);
+        let by = end.min(Instant::now() + VOTES);
+        loop {
+            let mut r = self.registry.lock().unwrap();
+            let owed = matches!(r.roots.get(root), Some(Slot::History { binding, .. }) if binding.book.owed());
+            if !owed || Instant::now() >= by {
+                return reserve(&mut r);
+            }
+            drop(r);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
     pub(super) fn reap_history(&self, now: Instant) {
         let closing = self.registry.lock().unwrap().take_idle(now);
         for (root, h) in closing {
