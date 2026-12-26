@@ -107,7 +107,8 @@ impl Owner<'_> {
     pub fn reach(&mut self, retry: bool, by_lane: bool) -> Result<Machine> {
         let waking = !retry && self.shared.retries.lock().unwrap().is_none();
         if waking {
-            self.shared.wake.lock().unwrap().begin();
+            let now = (self.o.now)();
+            self.shared.wake.lock().unwrap().begin(now);
         }
         let answer = self.try_reach(retry);
         if waking {
@@ -115,7 +116,8 @@ impl Owner<'_> {
             // machine can have gone back to sleep by then. A failure claiming
             // the lease before wake also leaves the request open.
             let now = (self.o.now)();
-            self.shared.wake.lock().unwrap().end(by_lane, now);
+            let mut wake = self.shared.wake.lock().unwrap();
+            wake.end(answer.is_ok(), by_lane, now);
         }
         answer
     }
