@@ -67,15 +67,9 @@ impl WorktreeEngine {
         file: &TestFileRef,
         key: &FileKey,
     ) -> bool {
-        let Some(known) = self.outcomes.known(&self.ledger, file) else {
-            return false;
-        };
-        let counts = match next.saving(id, key, self.tentative_inventory()) {
-            Saving::Yes => true,
-            Saving::Elsewhere => known.remote.is_some(),
-            Saving::NotYet(_) | Saving::Never(_) => false,
-        };
-        counts && next.trusted(id, known, &key.key)
+        let known = self.outcomes.known(&self.ledger, file);
+        next.keyed(id, key, self.tentative_inventory(), known)
+            && known.is_some_and(|k| next.trusted(id, k, &key.key))
     }
 
     fn verdict(&self, next: &Inventory, id: FileId, file: &TestFileRef, key: &FileKey) -> Verdict {

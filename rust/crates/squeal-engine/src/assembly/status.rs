@@ -357,13 +357,7 @@ impl<'a> StatusView<'a> {
                 && !control.quiet
                 && !(stands && e.grown.contains(&id))
                 && (stands || e.inventory.index.as_ref().unwrap().fresh(&e.ledger))
-                && match e.inventory.saving(id, key, e.tentative_inventory()) {
-                    Saving::Yes => true,
-                    Saving::Elsewhere => known.is_some_and(|k| {
-                        k.remote.is_some() && e.inventory.trusted(id, k, &key.key)
-                    }),
-                    Saving::NotYet(_) | Saving::Never(_) => false,
-                };
+                && (e.inventory).keyed(id, key, e.tentative_inventory(), known);
             let current = keyed
                 && phase == Some(Phase::Settled)
                 && known.is_some_and(|k| e.inventory.trusted(id, k, &key.key));

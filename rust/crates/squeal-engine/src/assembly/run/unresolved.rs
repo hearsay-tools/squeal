@@ -43,6 +43,37 @@ impl WorktreeEngine {
         }
     }
 
+    fn has_key(&self, file: &TestFileRef) -> bool {
+        let index = self.inventory.index.as_ref();
+        let key = index.and_then(|i| i.get(&self.ledger, file));
+        key.is_some_and(|key| self.keyed(file, key))
+    }
+
+    /// The pending run's results of another machine for files that make an
+    /// input, which is not here. The store had no key for them, and it gets
+    /// the key with the result: each row at this revision.
+    pub fn pending_keys(&self) -> (i64, Vec<TestFileRef>) {
+        let revision = self.ledger.number();
+        let index = self.inventory.index.as_ref();
+        let (Some(batch), Some(index)) = (self.outcomes.pending(), index) else {
+            return (revision, vec![]);
+        };
+        // Else the rows have no key because a new list is due, which gives it.
+        if !index.fresh(&self.ledger) {
+            return (revision, vec![]);
+        }
+        let accepted = batch.files.iter().filter(|f| {
+            let id = self.inventory.id(&self.ledger, &f.file);
+            f.decision == Decision::Accepted
+                && f.remote.is_some()
+                && id.is_some_and(|id| self.saves(id) == Some(Saving::Elsewhere))
+                && index
+                    .get(&self.ledger, &f.file)
+                    .is_some_and(|k| k.key == f.key)
+        });
+        (revision, accepted.map(|f| f.file.clone()).collect())
+    }
+
     /// Not the files that run again by themselves, nor one that rests: its
     /// state says why.
     pub fn pending_unresolved(&self) -> Vec<Unresolved> {
@@ -61,15 +92,15 @@ impl WorktreeEngine {
             .filter(|(file, id)| unknown(**id, file.decision))
             .map(|(file, &id)| {
                 let timed_out = end == Finish::TimedOut && self.config.timeout.is_some();
-                let saving = self.saves(id);
-                let (reason, ran) = match (&batch.failure, saving.and_then(Saving::refusal)) {
+                let refusal = self.saves(id).and_then(Saving::refusal);
+                let (reason, ran) = match (&batch.failure, refusal) {
                     (Some(failure), _) => (failure.clone(), false),
                     (_, Some(why)) => (why.into(), batch.end == End::Completed),
                     _ => plain(batch.end, file.decision),
                 };
                 Unresolved {
                     file: file.file.clone(),
-                    key: (saving.is_some_and(Saving::keeps_key)).then(|| file.key.clone()),
+                    key: self.has_key(&file.file).then(|| file.key.clone()),
                     reason,
                     ran,
                     timed_out,

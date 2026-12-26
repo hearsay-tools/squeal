@@ -41,6 +41,8 @@ pub struct Captured {
     changes: Vec<Change>,
     not_run: Option<Value>,
     unresolved: Vec<Unresolved>,
+    /// Files that get their key with the result, and the revision of the rows.
+    keys: (i64, Vec<TestFileRef>),
 }
 
 impl Captured {
@@ -86,6 +88,7 @@ pub fn capture(engine: &WorktreeEngine) -> io::Result<Captured> {
         captured.tier_load = engine.pending_tier_load();
         captured.not_run = engine.pending_not_run().cloned();
         captured.unresolved = engine.pending_unresolved();
+        captured.keys = engine.pending_keys();
         return Ok(captured);
     }
     Err(io::Error::other("no pending result run"))
@@ -141,6 +144,7 @@ impl TryFrom<PendingRun<'_>> for Captured {
             changes,
             not_run: None,
             unresolved: vec![],
+            keys: (0, vec![]),
         })
     }
 }
@@ -164,8 +168,17 @@ pub fn apply(tx: &Transaction<'_>, batch: &Captured) -> Result<Vec<Notification>
     let mut writer = write::Writer::new(tx)?;
     metadata::flips(tx, batch)?;
     let mut failures = metadata::Failures::read(tx, &run.worktree)?;
+    let mut keyed = tx.prepare(
+        "UPDATE test_file_keys SET key=?5 WHERE worktree_id=?1 AND project=?2 AND path=?3
+         AND revision=?4 AND key IS NULL",
+    )?;
     for change in &batch.changes {
         if let Some(key) = &change.key {
+            if batch.keys.1.contains(&change.file) {
+                let file = &change.file;
+                let row = params![run.worktree, file.project, file.path, batch.keys.0, key];
+                keyed.execute(row)?;
+            }
             failures.applied(&change.file, &change.states, key, &run.run_id, batch.at);
         }
         writer.replace(tx, batch, change, &mut notes)?;
