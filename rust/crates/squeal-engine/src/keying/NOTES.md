@@ -131,6 +131,12 @@ observations or within unobserved ignored paths.
   package that only a workspace folder has, or that another package links to.
   A path below some `node_modules` proves nothing: an install further in is in
   no key of the project. Neither is a folder with Yarn or Bun.
+- 032-613. A missing name adds nothing to a key, and neither does a file
+  outside. So with the mark (`Observed::marked`) the key names what the walk
+  did not find: the failure from a branch without the link would answer for one
+  with it. What a run read earlier by a name that goes through a link now is
+  looked up where the link leads (`linked.rs`). The run reports the old name, so
+  that one stays an input beside the key (`File::aliases`).
 - 032-767. Not one behind a linked folder
   (`install/boundary.rs`): git never lists it, so an error there listed again
   without end and no test of the project had a result. It stays an input, held

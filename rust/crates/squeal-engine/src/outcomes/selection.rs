@@ -249,9 +249,10 @@ pub struct Current {
     pub(super) inputs: Vec<PathId>,
     facts: Facts,
     pub(super) remote: Option<String>,
-    /// It keeps no result, and which of its inputs are held as absent though
-    /// they can exist: a look at the disk that finds one is no move of it.
+    /// It keeps no result.
     pub(super) outside: bool,
+    /// Which of its inputs are held as absent though they can exist, as a name
+    /// behind a link: a look at the disk that finds one is no move of it.
     pub(super) beyond: Vec<PathId>,
     pub(super) listings: Listings,
 }
@@ -270,9 +271,7 @@ impl Current {
     }
 
     pub(crate) fn beyond(mut self, beyond: impl Fn(&PathId) -> bool) -> Self {
-        if self.outside {
-            self.beyond = self.inputs.iter().copied().filter(beyond).collect();
-        }
+        self.beyond = self.inputs.iter().copied().filter(beyond).collect();
         self
     }
 

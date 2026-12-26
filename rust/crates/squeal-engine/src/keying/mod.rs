@@ -4,6 +4,7 @@ mod forget;
 mod identity;
 mod index;
 mod instead;
+mod linked;
 mod modules;
 mod names;
 mod observed;

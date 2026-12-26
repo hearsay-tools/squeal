@@ -49,7 +49,8 @@ struct Saved {
     runtime: Vec<(PathId, bool, Option<String>)>,
     partial: bool,
     refused: Vec<(String, bool)>,
-    marked: bool,
+    missing: Option<Vec<Name>>,
+    aliases: Vec<Name>,
     key: FileKey,
 }
 
@@ -130,6 +131,7 @@ impl Inputs<'_> {
             .iter()
             .map(|(p, &create)| Ok((self.id(p)?, create, self.hash(p)?)))
             .collect::<io::Result<Vec<_>>>()?;
+        let missing = self.missing(&file)?;
         let saved = attempt.old.as_mut().and_then(|m| m.files.remove(test));
         if let Some(saved) = saved
             && saved.key.dependencies == dependencies
@@ -141,7 +143,8 @@ impl Inputs<'_> {
             && saved.partial == file.partial
             && saved.key.outside == file.outside
             && saved.refused == file.refused
-            && saved.marked == file.marked
+            && saved.missing == missing
+            && saved.aliases == file.aliases
             && saved.key.declared.len() == file.declared.len()
             && saved
                 .key
@@ -168,7 +171,7 @@ impl Inputs<'_> {
             return Ok(key);
         }
         let (paths, partial) = (file.paths.clone(), file.partial);
-        let (refused, marked) = (file.refused.clone(), file.marked);
+        let (refused, aliases) = (file.refused.clone(), file.aliases.clone());
         let key = self.file(source, file, project, shared, dependencies, imports)?;
         attempt.next.files.insert(
             test.clone(),
@@ -179,7 +182,8 @@ impl Inputs<'_> {
                 runtime,
                 partial,
                 refused,
-                marked,
+                missing,
+                aliases,
                 key: key.clone(),
             },
         );

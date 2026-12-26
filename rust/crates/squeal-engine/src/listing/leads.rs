@@ -20,6 +20,14 @@ pub(crate) struct Leads {
 /// A link that stays in the project, and the path there.
 pub(crate) type Inside = (String, PathBuf);
 
+/// Where a name behind a link is.
+pub(crate) enum Place {
+    /// The links on the way, and the path that they lead to.
+    Inside(Vec<String>, String),
+    /// The link that leads outside the project.
+    Outside(String),
+}
+
 /// What a test loaded from outside the project.
 pub(crate) enum Loaded {
     /// Why it keeps no result.
@@ -85,8 +93,30 @@ impl Leads {
     /// Not the link to a Python environment: that one has a key of its own, the
     /// same as if it were a folder here (032-925).
     pub fn any(&self) -> bool {
-        let python = |to: &Path| to.join("pyvenv.cfg").is_file();
         self.checkout || self.links.iter().any(|(_, to)| !python(to))
+    }
+    pub fn leading(&self) -> bool {
+        !self.links.is_empty() || !self.inside.is_empty()
+    }
+    /// None for a name that no link of the project leads to.
+    pub fn place(&self, name: &str) -> Option<Place> {
+        let below = |path: &Path, link: &str| path != Path::new(link) && path.starts_with(link);
+        let (mut links, mut path) = (vec![], PathBuf::from(name));
+        loop {
+            let out = |(link, to): &&(String, PathBuf)| below(&path, link) && !python(to);
+            if let Some((link, _)) = self.links.iter().find(out) {
+                return Some(Place::Outside(link.clone()));
+            }
+            let mut inside = self.inside.iter();
+            let Some((link, to)) = inside.find(|l| below(&path, &l.0) && !links.contains(&l.0))
+            else {
+                break;
+            };
+            path = to.join(path.strip_prefix(link).ok()?);
+            links.push(link.clone());
+        }
+        let path = path.to_str()?.into();
+        (!links.is_empty()).then_some(Place::Inside(links, path))
     }
     /// Those that git tells of.
     pub fn inside(&self) -> &[Inside] {
@@ -133,6 +163,9 @@ impl Leads {
     }
 }
 
+fn python(to: &Path) -> bool {
+    to.join("pyvenv.cfg").is_file()
+}
 fn temp() -> PathBuf {
     real(&env::temp_dir()).unwrap_or_else(env::temp_dir)
 }

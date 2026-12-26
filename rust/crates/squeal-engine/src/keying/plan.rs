@@ -3,6 +3,7 @@ use super::{
     Directory, Imports, Observation, Producer,
     instead::Instead,
     invalid,
+    linked::{Input, Linked},
     modules::Modules,
     names::{Marks, Name, Names, normal},
     observed::{Folders, Observed},
@@ -53,8 +54,11 @@ pub(super) struct File<'a> {
     /// that is watched under its literal name, and false for one that cannot
     /// be in the worktree or that a run may not count on.
     pub refused: Vec<(String, bool)>,
-    /// `Observed::marked`.
-    pub marked: bool,
+    /// Names behind a link, which `paths` has by their real place (`linked.rs`).
+    /// A run reports them, so they are inputs, but no part of the key.
+    pub aliases: Vec<Name>,
+    /// With `Observed::marked`, what its walk names, in the order of `Name`.
+    pub walk: Option<Vec<Name>>,
     /// Roots its runs read recursively, to follow on disk.
     pub trees: Vec<Directory>,
     /// One of them was not listed whole, or a read has no proof.
@@ -198,6 +202,7 @@ impl<'a> Plan<'a> {
         let see = || listing.leads(ledger);
         let nested = listing.has_nested();
         let mut instead = Instead::new(nested.then(|| leads.get_or_init(see)));
+        let mut linked = Linked::new(leads.get_or_init(see));
         observed.marked |= leads.get_or_init(see).any();
         for closure in read.closures {
             let imports = rows.graph(ledger, &closure.imports)?;
@@ -207,14 +212,20 @@ impl<'a> Plan<'a> {
                 .ok_or_else(|| invalid(format!("no environment for {}", file.project)))?;
             let test = ledger.intern(file.path.as_bytes())?;
             let mut names = vec![table.add(&file.path)?];
+            let mut behind = None;
             for name in &closure.paths {
-                names.push(table.reported(name)?);
+                let name = table.reported(name)?;
+                names.push(name);
+                if let Input::Outside(why) = linked.of(table, name)? {
+                    behind.get_or_insert_with(|| why.clone());
+                }
             }
             for i in 0..names.len() {
                 names.extend(instead.of(ledger, listing, table, names[i])?);
             }
             names.sort_unstable();
             names.dedup();
+            let walk = observed.marked.then(|| names.clone());
             let holds = |names: &[Name], name| names.binary_search_by(|n| n.cmp(&name)).is_ok();
             let runtime = policy.runtime(file);
             let reader = (file.project.clone(), test);
@@ -245,14 +256,14 @@ impl<'a> Plan<'a> {
             });
             let (outside, strange) = match outside {
                 Some(Loaded::Behind(why)) => (Some(why), vec![]),
-                Some(Loaded::Strange(files)) => (None, files),
-                None => (None, vec![]),
+                Some(Loaded::Strange(files)) => (behind, files),
+                None => (behind, vec![]),
             };
             let mut trees = vec![];
             let mut refused = vec![];
             let mut extra = vec![];
             let mut top = false;
-            let mut loaded = vec![];
+            let (mut loaded, mut aliases) = (vec![], vec![]);
             for &(name, module) in globs.get(&file.project).into_iter().flatten() {
                 if !holds(&names, name) {
                     continue;
@@ -278,10 +289,19 @@ impl<'a> Plan<'a> {
                     if !held {
                         refused.push(table.text(name).to_owned());
                     } else if runtime.is_empty() || !runtime.contains_key(table.text(name)) {
-                        extra.push(name);
-                        if project.source.observed_loads || reads.modules.contains(&id) {
-                            loaded.push(name);
-                            extra.extend(instead.of(ledger, listing, table, name)?);
+                        let there = match linked.of(table, name)? {
+                            Input::Linked(inputs) => {
+                                aliases.push(name);
+                                inputs.to_vec()
+                            }
+                            _ => vec![name],
+                        };
+                        for name in there {
+                            extra.push(name);
+                            if project.source.observed_loads || reads.modules.contains(&id) {
+                                loaded.push(name);
+                                extra.extend(instead.of(ledger, listing, table, name)?);
+                            }
                         }
                     }
                 }
@@ -342,7 +362,8 @@ impl<'a> Plan<'a> {
                 paths: names,
                 declared,
                 loaded,
-                marked: observed.marked,
+                aliases,
+                walk,
                 imports,
                 runtime,
                 refused,
@@ -467,7 +488,7 @@ impl Project<'_> {
         let files = self
             .files
             .iter()
-            .flat_map(|f| f.paths.iter().copied().chain(watched(f)));
+            .flat_map(|f| f.paths.iter().chain(&f.aliases).copied().chain(watched(f)));
         let all = self.shared.iter().copied().chain(files);
         all.filter(|&name| seen.insert(name)).collect()
     }

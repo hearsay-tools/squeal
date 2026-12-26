@@ -7,7 +7,7 @@ use squeal_keys::js::compare_utf16;
 use std::{collections::HashMap, io, sync::Arc};
 
 /// Valid only within the issuing table. Numeric order is not path order.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(super) struct Name(u32);
 
 struct Row {

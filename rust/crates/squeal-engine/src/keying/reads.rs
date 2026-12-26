@@ -55,7 +55,10 @@ struct Fact {
 }
 /// The TypeScript name of a key's refused observed reads.
 const REFUSED_OBSERVED: &str = "squeal-refused-observed/1";
-/// See `Observed::marked`.
+/// See `Observed::marked`. Beside it are the names that the walk did not find.
+/// A name adds nothing to a key while it is missing, and neither does a file
+/// outside the project. So a run that failed for want of a link had the key of
+/// one that has it (032-613).
 const MARK: &str = "squeal-outside-git/1";
 /// The hash of a directory where an input names a file. No key had it before:
 /// a test that found nothing there kept its pass when one appeared (032-609).
@@ -174,6 +177,19 @@ impl Inputs<'_> {
         }
         self.view(self.names.text(name))
     }
+    /// None in a project without a mark.
+    fn missing(&self, file: &File<'_>) -> io::Result<Option<Vec<Name>>> {
+        let Some(walk) = &file.walk else {
+            return Ok(None);
+        };
+        let mut missing = vec![];
+        for &name in &file.paths {
+            if self.fact(name)?.segment.is_none() && walk.binary_search(&name).is_ok() {
+                missing.push(name);
+            }
+        }
+        Ok(Some(missing))
+    }
     fn verify_runtime(&self, source: &DiskInstall, name: &str) -> io::Result<bool> {
         if self.hash(name)?.is_some() {
             self.verify(source, name)?;
@@ -228,6 +244,9 @@ impl Inputs<'_> {
             segments.push(segment);
             closure.push(entry);
         }
+        for name in &file.aliases {
+            inputs.insert(self.id(text(name))?);
+        }
         if file.partial {
             segments.push(partial());
             loose.push_str(&partial());
@@ -259,8 +278,9 @@ impl Inputs<'_> {
             }
             runtime = to_string(&array![REFUSED_OBSERVED, names, runtime]);
         }
-        if file.marked {
-            runtime = to_string(&array![MARK, runtime]);
+        if let Some(missing) = self.missing(&file)? {
+            let missing: Vec<_> = missing.iter().map(text).collect();
+            runtime = to_string(&array![MARK, missing, runtime]);
         }
         let env = &project.environment.hash;
         let keyed = |segments: &[String]| {
