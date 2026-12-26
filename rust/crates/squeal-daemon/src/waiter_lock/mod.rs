@@ -2,8 +2,11 @@
 //! No database access. A file left behind on process death is liveness evidence.
 mod cleanup;
 mod going;
+mod hung;
 mod notice;
 pub use going::{keep_going, now_ms, stopped, stopped_late, went_on, went_on_after_late_end};
+pub(crate) use hung::unheard;
+pub use hung::{answers_again, tell_hung};
 pub use notice::{Contender, attempt};
 
 pub use cleanup::{Offline, departed};

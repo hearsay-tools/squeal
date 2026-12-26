@@ -67,6 +67,31 @@ without holding up the client. A timeout does not signal a possibly serving
 process. A child or a stalled scope check can outlive the wait. If the
 launcher exits first, its children are reparented by the OS.
 
+## A daemon that hangs (032-902)
+
+`ensure_live_or_hung` is for a call that can print a line. The connection of
+the last ping waits for the greeting as before. At `look`, 150 ms before the
+call's end, it asks once about the process that listens (`SO_PEERCRED`). If
+that process surely hangs, the error is `Hung`. Else the same connection waits
+on to the deadline, so no call gets longer and a late greeting still counts.
+
+A wait of 1.65 s proves nothing: a loaded host or a slow disk can take longer.
+So `launch/hung.rs` reads what the process does:
+
+- State `T`: it is stopped. Told with the first call.
+- Else it hangs if no thread used the CPU between two ungreeted calls that are
+  at least 10 s apart, and none runs, waits for a CPU or waits for a disk now.
+- Any work, another pid or another start time begins a new measurement.
+
+The first look is kept in `.unheard` beside the socket, one per clone. Nothing
+is written while the daemon greets, and nothing removes the note then: a
+greeting uses the CPU, so the note no longer fits. That also holds for calls
+hours apart and for many sessions. Time asleep does not count.
+
+Not told: a daemon that greets while its engine is stuck, one that uses the CPU
+and never greets, and any daemon on macOS, which has neither procfs nor
+`SO_PEERCRED`. All read as "slow", which is silent as before.
+
 ## A start beside a stop (032-542)
 
 `squeal start` can find a Ready owner that is already leaving. The order at

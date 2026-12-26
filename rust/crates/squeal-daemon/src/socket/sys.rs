@@ -47,6 +47,28 @@ pub(super) fn connect(path: &Path) -> io::Result<UnixStream> {
     Ok(stream)
 }
 
+/// The process that listens at the other end, also before it accepts. None in
+/// another pid namespace, or where the system does not tell (032-902).
+#[cfg(target_os = "linux")]
+pub(super) fn listener(stream: &UnixStream) -> Option<u32> {
+    let mut peer = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
+    let mut len = size_of_val(&peer) as libc::socklen_t;
+    let (level, name) = (libc::SOL_SOCKET, libc::SO_PEERCRED);
+    let to = std::ptr::addr_of_mut!(peer).cast();
+    // SAFETY: peer and len are initialized and live through the call.
+    let got = unsafe { libc::getsockopt(stream.as_raw_fd(), level, name, to, &mut len) };
+    let pid = u32::try_from(peer.pid).ok()?;
+    (got == 0 && pid > 0).then_some(pid)
+}
+#[cfg(not(target_os = "linux"))]
+pub(super) fn listener(_: &UnixStream) -> Option<u32> {
+    None
+}
+
 pub(super) fn interest(fd: &impl AsRawFd, events: i16) -> libc::pollfd {
     libc::pollfd {
         fd: fd.as_raw_fd(),

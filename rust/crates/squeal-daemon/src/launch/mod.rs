@@ -1,10 +1,12 @@
 //! Single-flight startup of a clone daemon. See NOTES.md.
 mod guard;
+mod hung;
 mod spawn;
 mod witness;
 
 pub use crate::socket::{Lifecycle, Pong as Ping};
 pub use guard::{ServerGuard, with_private_entry};
+pub use hung::Hung;
 pub use spawn::{Launch, Mode, told};
 #[cfg(feature = "daemon-allocator")]
 pub(crate) use witness::Witness;
@@ -298,7 +300,7 @@ pub enum LiveLaunch {
 }
 
 pub fn ensure_live_report(scratch: &Scratch, deadline: Instant) -> io::Result<LiveLaunch> {
-    match live(scratch, deadline, None)? {
+    match live(scratch, deadline, None, None)? {
         Live::Ready { owner, launched } => Ok(LiveLaunch::Ready { owner, launched }),
         Live::Starting { pid: Some(pid), .. } => Ok(LiveLaunch::Starting { pid }),
         Live::Starting { .. } => Err(ErrorKind::TimedOut.into()),
@@ -314,13 +316,33 @@ pub fn ensure_live_or_starting(
     deadline: Instant,
     handoff: Instant,
 ) -> io::Result<Result<Ping, Ping>> {
-    match live(scratch, deadline, Some(handoff))? {
+    ready_or_starting(live(scratch, deadline, Some(handoff), None)?)
+}
+
+fn ready_or_starting(live: Live) -> io::Result<Result<Ping, Ping>> {
+    match live {
         Live::Ready { owner, .. } => Ok(Ok(owner)),
         Live::Starting {
             owner: Some(owner), ..
         } => Ok(Err(owner)),
         Live::Starting { .. } => Err(ErrorKind::TimedOut.into()),
     }
+}
+
+/// The same launch or join for a call that can speak (032-902). `Hung` is the
+/// error if the clone's daemon has not greeted by `look` and surely hangs.
+/// `handoff` is that of `ensure_live_or_starting`.
+pub fn ensure_live_or_hung(
+    scratch: &Scratch,
+    deadline: Instant,
+    handoff: Option<Instant>,
+    look: Instant,
+) -> io::Result<Result<Ping, Ping>> {
+    let ungreeted = crate::socket::Ungreeted {
+        at: look,
+        ask: &|pid| hung::look(scratch, pid),
+    };
+    ready_or_starting(live(scratch, deadline, handoff, Some(&ungreeted))?)
 }
 
 enum Live {
@@ -334,7 +356,12 @@ enum Live {
     },
 }
 
-fn live(scratch: &Scratch, deadline: Instant, handoff: Option<Instant>) -> io::Result<Live> {
+fn live(
+    scratch: &Scratch,
+    deadline: Instant,
+    handoff: Option<Instant>,
+    ungreeted: Option<&crate::socket::Ungreeted>,
+) -> io::Result<Live> {
     if !scratch.is_live() {
         return Err(ErrorKind::InvalidInput.into());
     }
@@ -344,7 +371,7 @@ fn live(scratch: &Scratch, deadline: Instant, handoff: Option<Instant>) -> io::R
     launch.bus_address = std::env::var_os("DBUS_SESSION_BUS_ADDRESS");
     let mut child = None;
     let deadline = deadline.min(Instant::now() + Duration::from_secs(30));
-    let probe = &mut crate::socket::ping;
+    let probe = &mut |scratch: &Scratch, end| crate::socket::ping_or(scratch, end, ungreeted);
     let ready = match ensure_inner(scratch, &launch, deadline, handoff, probe, &mut child) {
         Err(e) if e.kind() == ErrorKind::TimedOut && Instant::now() >= deadline => {
             if let Some((started, _)) = child {

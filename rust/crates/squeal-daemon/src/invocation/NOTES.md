@@ -44,6 +44,10 @@ root persistence, SQL or endpoint discovery. Requires 032-96's rotating
    `resume` is the one exception: `Event::Wait` only, on a Poll lost before
    any Answer, with a clone of the original Admission (032-398). See
    `waiter_lock/NOTES.md`, "A lost owner". The default refuses.
+   `daemon_news` is for what the daemon cannot say itself (032-902). Asked for
+   a start or a tool call only, after the exchange: without an answer for "it
+   hangs", with one for "one answers again". Its line goes before the daemon's
+   own text and never into a vote.
 3. Return the admitted `Prepared` as described below.
    Set `kept` only from `LifecycleReply::Kept(g)` for the paired main
    compact/reload with that exact generation. It is not a delivery vote.

@@ -12,6 +12,8 @@ use std::os::unix::fs::FileExt;
 const GOING: &str = "going";
 const LATE: &str = "late";
 const LEN: u64 = 16;
+/// See `hung.rs`.
+pub(super) const HUNG: &str = "hung";
 
 /// Milliseconds since boot, suspend included. The clock of a process start.
 pub fn now_ms() -> i64 {
@@ -24,12 +26,12 @@ pub fn now_ms() -> i64 {
 }
 
 impl Slot {
-    fn mark(&self, name: &str) -> io::Result<PathBuf> {
+    pub(super) fn mark(&self, name: &str) -> io::Result<PathBuf> {
         Ok(self.path()?.with_extension(name))
     }
 
     pub(super) fn forget_marks(&self) -> io::Result<()> {
-        for name in [GOING, LATE] {
+        for name in [GOING, LATE, HUNG] {
             match fs::remove_file(self.mark(name)?) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
                 _ => (),
@@ -38,7 +40,7 @@ impl Slot {
         Ok(())
     }
 
-    fn open(&self, name: &str) -> io::Result<File> {
+    pub(super) fn open(&self, name: &str) -> io::Result<File> {
         let path = self.mark(name)?;
         let file = OpenOptions::new()
             .write(true)
@@ -65,7 +67,7 @@ impl Slot {
         }
     }
 
-    fn read(&self, name: &str) -> io::Result<Option<(i64, u64)>> {
+    pub(super) fn read(&self, name: &str) -> io::Result<Option<(i64, u64)>> {
         let path = self.mark(name)?;
         if inspect(&path, LEN)?.is_none() {
             return Ok(None);
@@ -78,7 +80,7 @@ impl Slot {
 }
 
 /// One small write in place. A reader sees the old or the new value.
-fn write(file: &File, at: i64, turn: u64) -> io::Result<()> {
+pub(super) fn write(file: &File, at: i64, turn: u64) -> io::Result<()> {
     let value = (u128::from(at as u64) << 64) | u128::from(turn);
     file.write_all_at(&value.to_be_bytes(), 0)
 }

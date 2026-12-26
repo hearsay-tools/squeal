@@ -38,10 +38,35 @@ fn version(text: &str) -> bool {
 
 /// The greeting of a daemon of any version.
 fn open(scratch: &Scratch, deadline: Instant) -> io::Result<(UnixStream, Pong)> {
+    open_or(scratch, deadline, None)
+}
+
+/// 032-902: what a caller asks once at `at` about the process that has not
+/// greeted by then. Its error ends the wait. Else the wait goes on, on the same
+/// connection, so a daemon that is only slow is heard as before.
+pub(crate) struct Ungreeted<'a> {
+    pub at: Instant,
+    pub ask: &'a dyn Fn(u32) -> Option<io::Error>,
+}
+
+fn open_or(
+    scratch: &Scratch,
+    deadline: Instant,
+    ungreeted: Option<&Ungreeted>,
+) -> io::Result<(UnixStream, Pong)> {
     check(deadline)?;
     let path = scratch.socket().map_err(io::Error::other)?;
     check(deadline)?;
     let mut stream = sys::connect(&path)?;
+    if let Some(Ungreeted { at, ask }) = ungreeted {
+        let mut fds = [sys::interest(&stream, libc::POLLIN)];
+        sys::poll(&mut fds, Some(deadline.min(*at)))?;
+        if fds[0].revents == 0
+            && let Some(error) = sys::listener(&stream).and_then(ask)
+        {
+            return Err(error);
+        }
+    }
     let hello = read_frame(&mut stream, 512, deadline)?;
     let Some([v, theirs, id, incarnation, lifecycle]) = hello.as_array().map(Vec::as_slice) else {
         return Err(invalid());
@@ -72,7 +97,15 @@ fn open(scratch: &Scratch, deadline: Instant) -> io::Result<(UnixStream, Pong)> 
 /// Returns a validated greeting only. Timeout and malformed replies are not absence.
 /// A daemon of another version is an error that names it.
 pub fn ping(scratch: &Scratch, deadline: Instant) -> io::Result<Pong> {
-    let pong = ping_any(scratch, deadline)?;
+    ping_or(scratch, deadline, None)
+}
+
+pub(crate) fn ping_or(
+    scratch: &Scratch,
+    deadline: Instant,
+    ungreeted: Option<&Ungreeted>,
+) -> io::Result<Pong> {
+    let (_, pong) = open_or(scratch, deadline, ungreeted)?;
     if pong.version != VERSION {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,

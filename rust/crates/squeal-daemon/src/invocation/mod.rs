@@ -13,9 +13,11 @@ use exchange::Report;
 pub use late::LateEnd;
 use squeal_hooks::{
     Answer, Event, Generation, Harness, Hook, Process,
+    header::MESSAGE_CAP,
     shell::{self, Call, Fault, Input, Location, Options, Port, Roots, Stream},
 };
 use squeal_json::JsString;
+use squeal_text::js;
 use std::{
     io,
     path::Path,
@@ -111,6 +113,13 @@ pub trait Provider {
     /// can act on it (032-597). No daemon took part, so nothing is settled.
     /// Also asked when no root was located, then without `prepare` (032-711).
     fn absent(&mut self) -> Option<JsString> {
+        None
+    }
+
+    /// What a call that can speak says of the daemon itself (032-902): that it
+    /// hangs, or, once the call was `answered`, that one answers again. Once
+    /// per consumer.
+    fn daemon_news(&mut self, _call: &Call<'_>, _answered: bool) -> Option<JsString> {
         None
     }
 
@@ -251,6 +260,38 @@ impl Roots for Driver<'_> {
     }
 }
 
+impl Driver<'_> {
+    /// What the daemon did not say itself, if this event can print it.
+    fn of_the_daemon(&mut self, call: &Call, result: &mut (Result<Answer, Fault>, Option<Report>)) {
+        use Event::*;
+        let start = matches!(call.event, Start { .. });
+        if !start
+            && !matches!(
+                call.event,
+                PostToolBatch { .. } | PostToolUse | PreInvocation { .. }
+            )
+        {
+            return;
+        }
+        let said = match &result.0 {
+            Err(_) if result.1.is_none() => {
+                let hangs = self.provider.daemon_news(call, false);
+                hangs.or_else(|| start.then(|| self.absent(call.event))?)
+            }
+            // A start says by itself that a daemon is there.
+            Ok(Answer::Silent) if !start => self.provider.daemon_news(call, true),
+            Ok(Answer::Context(text)) if !start && text.len_utf16() < MESSAGE_CAP - 200 => {
+                let line = self.provider.daemon_news(call, true);
+                line.map(|line| js![line, "\n", text])
+            }
+            _ => None,
+        };
+        if let Some(text) = said {
+            result.0 = Ok(Answer::Context(text));
+        }
+    }
+}
+
 impl Port for Driver<'_> {
     type Report = Report;
     fn end_session(&mut self, input: &Input, roots: &[Location]) -> Result<(), Fault> {
@@ -268,12 +309,7 @@ impl Port for Driver<'_> {
 
     fn decide(&mut self, call: &Call) -> (Result<Answer, Fault>, Option<Report>) {
         let mut result = exchange::decide(self.provider, call, self.entry, self.by);
-        if let (Err(_), None) = &result
-            && matches!(call.event, Event::Start { .. })
-            && let Some(why) = self.absent(call.event)
-        {
-            result.0 = Ok(Answer::Context(why));
-        }
+        self.of_the_daemon(call, &mut result);
         self.outcome.decision = match result.0 {
             Ok(Answer::Silent) => Decision::Silent,
             Ok(_) => {

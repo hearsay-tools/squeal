@@ -142,6 +142,14 @@ step, a hook that starts after a wake's last check, a daemon that stays away
 past the waiter's deadline, a session unknown to Squeal at its Stop, and a
 Stop hook killed between the renewal and its output.
 
+## A daemon that hangs (032-902)
+
+`.hung`, one per consumer, holds the start and pid of the daemon that this
+consumer was told of. A file lock lets only one of the calls that run at once
+tell it. The next answered tool call of that consumer removes the file and
+says that a daemon answers again, so a later hang is told anew. It goes with
+the other marks. `.unheard` is described in `launch/NOTES.md`.
+
 ## Lifecycle (109 and offline end)
 
 - Probe outside SQL with `waiter_lock::state(&scratch, pin.key())?`.

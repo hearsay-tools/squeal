@@ -17,6 +17,7 @@ mod transport;
 pub use crate::primitives::lower_hex;
 use crate::{VERSION, launch::ServerGuard, scratch::Scratch};
 pub use client::{Intended, OtherVersion, call, intend, ping, ping_any};
+pub(crate) use client::{Ungreeted, ping_or};
 pub use intake::{Intent, LIFETIME as INTENT_LIFETIME, MAX_BYTES as MAX_INTENT_BYTES, MAX_INTENTS};
 use squeal_hooks::LifecycleReply;
 use squeal_json::{Value, array};

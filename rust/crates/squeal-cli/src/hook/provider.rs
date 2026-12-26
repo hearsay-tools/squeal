@@ -2,6 +2,7 @@
 //! the stamped lifecycle and admission. No private child, rebind or replay.
 mod handoff;
 mod late_end;
+use super::hung;
 use crate::{daemon::settings, lifecycle::take_over, serving::when_free};
 use squeal_daemon::{
     invocation::{
@@ -54,6 +55,10 @@ pub(super) struct Client<'a> {
     /// Why a session start got no daemon: one of another version, or none
     /// that could start.
     pub other: Option<String>,
+    /// The daemon that hangs beside this call (032-902).
+    pub hung: Option<launch::Hung>,
+    /// Whether the daemon that this call asked has an engine for the worktree.
+    pub engine: bool,
 }
 
 /// A JS host's binding: an engine, or this server's exact History epoch.
@@ -119,6 +124,24 @@ impl Session {
         let end = request.by().min(Instant::now() + CONNECT);
         Self::connect_at(scratch, &request.call().at.root, end)
     }
+    /// `connect` for a call that can say that the daemon hangs.
+    fn heard(
+        scratch: Scratch,
+        request: &Admission<'_>,
+        hung: &mut Option<launch::Hung>,
+    ) -> Result<Self> {
+        let end = request.by().min(Instant::now() + CONNECT);
+        let root = &request.call().at.root;
+        let settings = settings(Path::new(root)).map_err(|_| MISS)?;
+        let look = end.checked_sub(HANDOFF).unwrap_or(end);
+        let owner = launch::ensure_live_or_hung(&scratch, end, None, look)
+            .map_err(|e| {
+                *hung = launch::Hung::of(&e).cloned();
+                MISS
+            })?
+            .map_err(|_| MISS)?;
+        Self::connected(scratch, root, settings, owner, end)
+    }
     fn connect_at(scratch: Scratch, root: &str, end: Instant) -> Result<Self> {
         let settings = settings(Path::new(root)).map_err(|_| MISS)?;
         let owner = launch::ensure_live(&scratch, end).map_err(|_| MISS)?;
@@ -131,16 +154,23 @@ impl Session {
         scratch: Scratch,
         request: &Admission<'_>,
         other: &mut Option<String>,
+        hung: &mut Option<launch::Hung>,
     ) -> Result<Option<Self>> {
         let end = request.by().min(Instant::now() + CONNECT);
         let root = &request.call().at.root;
         let mut refused = |e| {
+            *hung = launch::Hung::of(&e).cloned();
             *other = launch::told(&e);
             MISS
         };
         let settings = settings(Path::new(root)).map_err(&mut refused)?;
         let at = end.checked_sub(HANDOFF).unwrap_or(end);
-        let owner = match launch::ensure_live_or_starting(&scratch, end, at).map_err(refused)? {
+        let live = if hung::speaks(request.call().event) {
+            launch::ensure_live_or_hung(&scratch, end, Some(at), at)
+        } else {
+            launch::ensure_live_or_starting(&scratch, end, at)
+        };
+        let owner = match live.map_err(refused)? {
             Ok(owner) => owner,
             Err(starting) => {
                 let intent = Request::Intend {
@@ -368,7 +398,9 @@ impl Client<'_> {
             }
             Event::StopSlow { .. } => Duration::ZERO,
             Event::Start { .. } => {
-                let Some(session) = Session::start(layout, &request, &mut self.other)? else {
+                let Some(session) =
+                    Session::start(layout, &request, &mut self.other, &mut self.hung)?
+                else {
                     return Ok(None);
                 };
                 // The registration after it needs its time too.
@@ -380,7 +412,12 @@ impl Client<'_> {
                 return session.prepare(request);
             }
             _ => {
-                let session = Session::connect(layout, &request)?;
+                let session = if hung::speaks(call.event) {
+                    Session::heard(layout, &request, &mut self.hung)?
+                } else {
+                    Session::connect(layout, &request)?
+                };
+                self.engine = session.engine.is_some();
                 let end = request.by().min(Instant::now() + LEAVE);
                 if session.kept_out(&call.at.root, end).is_some() {
                     return Err(MISS);
@@ -477,6 +514,9 @@ impl Provider for Client<'_> {
         let refused = || launch::told(&self.roots.borrow_mut().take_refused()?);
         let why = self.other.take().or_else(refused)?;
         Some(format!("SQUEAL · not running: {why}").into())
+    }
+    fn daemon_news(&mut self, call: &Call<'_>, answered: bool) -> Option<JsString> {
+        hung::news(self, call, answered)
     }
     fn end_session(&mut self, input: &Input, locations: &[Location], entry: &Entry) -> Result<()> {
         if input.agent.is_some() {

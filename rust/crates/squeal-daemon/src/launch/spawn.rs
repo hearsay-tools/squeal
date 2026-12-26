@@ -126,7 +126,8 @@ pub fn told(e: &io::Error) -> Option<String> {
     if matches!(
         e.kind(),
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
-    ) {
+    ) || super::Hung::of(e).is_some()
+    {
         return None;
     }
     let ended = e.get_ref().and_then(|e| e.downcast_ref::<NotStarted>());

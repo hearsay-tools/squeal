@@ -1,6 +1,7 @@
 //! The shipping shell entry. Use the same input guards, deadline watchdog,
 //! host rendering and output receipts as the dedicated native driver.
 mod bind;
+mod hung;
 mod provider;
 use crate::Io;
 use squeal_daemon::{
@@ -81,6 +82,8 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         origin: io.origin,
         waiter: None,
         other: None,
+        hung: None,
+        engine: false,
     };
     invocation::stdio(&entry, &mut Routes(&roots), &mut client, |_| true).exit
 }

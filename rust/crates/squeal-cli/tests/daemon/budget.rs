@@ -170,9 +170,15 @@ fn blocked_and_healthy_two_second_hooks_exit_inside_the_host_limit() {
         })
     };
     for Run(name, took, out) in &blocked {
-        // Blocked to its own watchdog, not an early return, and still silent.
-        let silent = out.status.success() && out.stdout.is_empty();
-        assert!(silent, "{name} blocked {took:?}: {out:?}");
+        // Blocked for as long as a call can wait, not an early return. Only an
+        // event that can speak says why (032-902).
+        let text = String::from_utf8_lossy(&out.stdout);
+        let told = match name.as_str() {
+            "claude-code/pre-tool-use" => text.is_empty(),
+            _ => text.contains("the daemon does not answer: its process "),
+        };
+        let as_owed = out.status.success() && told;
+        assert!(as_owed, "{name} blocked {took:?}: {out:?}");
         assert!(
             *took >= Duration::from_millis(1500),
             "{name} blocked {took:?}: {out:?}"

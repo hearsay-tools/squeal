@@ -1,6 +1,6 @@
 //! Claude Code's 2 s PostToolBatch budget counts from spawn to exit, as the
 //! benchmark gate measures it (beta.5 R5, repair 2). A stopped daemon blocks
-//! the real hook until its watchdog; the owed failure stays owed for the next.
+//! the real hook until just before its watchdog; the owed failure stays owed for the next.
 use super::{Repo, seed};
 use std::{
     ffi::OsStr,
@@ -12,7 +12,7 @@ use std::{
 };
 
 /// The real daemon serving this clone (`--serve-live-inherited <common dir>`).
-fn daemon_pid(common: &Path) -> String {
+pub(super) fn daemon_pid(common: &Path) -> String {
     let by = Instant::now() + Duration::from_secs(8);
     loop {
         for entry in fs::read_dir("/proc").unwrap().flatten() {
@@ -37,7 +37,7 @@ fn daemon_pid(common: &Path) -> String {
     }
 }
 
-fn signal(pid: &str, name: &str) {
+pub(super) fn signal(pid: &str, name: &str) {
     let ok = Command::new("kill")
         .args([&format!("-{name}"), pid])
         .status()
@@ -107,13 +107,18 @@ fn blocked_post_tool_batch_exits_inside_the_host_budget_and_keeps_owed_news() {
         let _stopped = Stopped::new(pid);
         repo.timed_batch()
     };
-    // Blocked to its own watchdog, not an early success, and still silent.
+    // Blocked for as long as a call can wait, not an early success. It says why
+    // (032-902).
     assert!(blocked.status.success(), "{blocked:?}");
-    assert!(blocked.stdout.is_empty(), "{blocked:?}");
+    let text = String::from_utf8_lossy(&blocked.stdout);
+    assert!(
+        text.contains(" is stopped; no change has a result"),
+        "{text}"
+    );
     assert!(took >= Duration::from_millis(1500), "{took:?}: {blocked:?}");
     assert!(took < Duration::from_secs(2), "{took:?}: {blocked:?}");
 
-    // Normal delivery: the killed hook voted nothing, so the failure is owed.
+    // Normal delivery: the blocked hook voted nothing, so the failure is owed.
     let (took, next) = repo.timed_batch();
     assert!(next.status.success(), "{next:?}");
     let text = String::from_utf8(next.stdout).unwrap();
