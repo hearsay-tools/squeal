@@ -96,6 +96,19 @@ const metrics = [
     },
   ],
 ];
+// Every run's list of files, also of a run that was cut: above 100 of 100, files went to a runner twice.
+const named = (which) => (leg) => {
+  const steps = (leg?.steps ?? []).filter((s) => s.step.startsWith(which));
+  const shares = steps.filter((s) => s.ran > 0).map((s) => (100 * s.ran) / s.count);
+  return steps.length && shares.length === steps.length ? median(shares) : null;
+};
+metrics.push(
+  ["first full pass, files sent to a runner for each 100 to run", named("first full pass")],
+  [
+    "branch switch, files sent to a runner for each 100 to run (median of the run's switches)",
+    named("branch switch"),
+  ],
+);
 /** These calls are in no phase above: too few for a percentile, and slower than the rest. */
 metrics.push([
   "PostToolBatch, first call after a branch switch, ms (median of the run's switches)",

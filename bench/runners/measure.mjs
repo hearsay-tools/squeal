@@ -3,6 +3,7 @@
 // while catch-up is timed, except the one that follows a tool call.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { put } from "./project.mjs";
 import { now, sleep } from "./side.mjs";
 
@@ -23,14 +24,37 @@ export async function measure(leg) {
     return { running, queued, failing, ...json.testFileCounts };
   }
 
+  /**
+   * Test files that the runs of the measured worktree have named so far, each
+   * run counted for itself. Read between the timed parts only.
+   */
+  function named() {
+    try {
+      const db = new DatabaseSync(join(first, ".git/squeal/store.sqlite"), { readOnly: true });
+      try {
+        const sum =
+          "SELECT coalesce(sum(json_array_length(r.test_files)), 0) AS n FROM runs r JOIN worktrees w ON w.id = r.worktree_id WHERE w.root = ?";
+        return db.prepare(sum).get(first).n;
+      } finally {
+        db.close();
+      }
+    } catch {
+      return null;
+    }
+  }
+
   /** Asks for every result and times it from `began` until each file passes. */
   async function catchUp(title, began, count) {
     const all = await runAll();
     const asked = now() - began;
     const ready = await until(first, allPass, 600_000, 50);
+    const ms = ready.ok ? now() - began : null;
+    const before = ran;
+    ran = named();
     step(title, {
       ...ready,
-      ms: ready.ok ? now() - began : null,
+      ms,
+      ran: ran === null || before === null ? null : ran - before,
       count,
       verdictMs: asked,
       exit: all.code,
@@ -39,6 +63,7 @@ export async function measure(leg) {
     return ready.ok;
   }
 
+  let ran = 0;
   const began = now();
   await side.start(first);
   await side.squeal(["start"], { cwd: first });

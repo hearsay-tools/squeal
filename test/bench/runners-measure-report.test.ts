@@ -32,3 +32,18 @@ test("the same record with a verdict has a rate and exits 0", () => {
   expect(status).toBe(0);
   expect(stdout).toContain("| 2.7, 3.3, 3.6 | -3.7 (0.47x) |");
 });
+
+test("files that went to a runner twice are shown, and an older record has no number", () => {
+  const dir = mkdtempSync(join(tmpdir(), "runners-report-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  cpSync(RESULTS, dir, { recursive: true });
+  const label = "| first full pass, files sent to a runner for each 100 to run |";
+  expect(report(dir, "jest").stdout).toContain(`${label} -, -, - | -, -, - | too few valid runs |`);
+  for (const run of [1, 2, 3]) {
+    const path = join(dir, `jest-beta-r${run}.json`);
+    const leg = JSON.parse(readFileSync(path, "utf8"));
+    leg.steps[0].ran = leg.steps[0].count + 40 + run;
+    writeFileSync(path, JSON.stringify(leg));
+  }
+  expect(report(dir, "jest").stdout).toContain(`${label} -, -, - | 141.0, 142.0, 143.0 |`);
+});
