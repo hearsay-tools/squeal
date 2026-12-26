@@ -254,14 +254,14 @@ Each part of the repair was taken away once, and a test of `container/digest.rs`
 
 Round 8 read every `lib/*/site-packages` beside the interpreter. The third review found two projects that stable runs and Rust then could not list. In both, `pyvenv.cfg` names Python 3.12, pytest works there, and an older Python left `lib/python3.11/site-packages`: once with an editable install of a folder outside the worktree, once with a hook of a `.pth` file whose `MAPPING` is computed. The same hook also stopped the listing in a folder that is used. Stable takes the plain pairs of such a hook and leaves the rest.
 
-There is now one set of folders, for the digest, the paths, the hooks, the plugins, pytest itself and the refusal: those that Python uses, and the one that stable reads (`sitePackagesDir`: of the version that `pyvenv.cfg` names, else the only `lib/*/site-packages`, else none). No other one is read. Code outside the worktree is refused in those of the set that lie in the interpreter's own prefix.
+There is now one set of folders, for the digest, the paths, the hooks, the plugins, pytest itself and the refusal: those that Python uses, and the one that stable reads (`sitePackagesDir`: of the version that `pyvenv.cfg` names, else the only `lib/*/site-packages`, else none). Of every other one only the names of its entries count ("Round 10"; in `fa2da906f7` nothing of it counted, which was a wrong pass). Code outside the worktree is refused in those of the set that lie in the interpreter's own prefix.
 
 | Case | Python uses | Stable reads | Stable | Rust now |
 |---|---|---|---|---|
-| a folder of another Python is left over, the version is named | the named one | the named one | runs | runs, the left-over is not read |
+| a folder of another Python is left over, the version is named | the named one | the named one | runs | runs. Of the left-over only the names are in the digest |
 | several folders, no version in `pyvenv.cfg` | its own | none | runs no test, since it finds no pytest | runs with Python's own. An outside editable in it is refused |
 | no `pyvenv.cfg`, one folder | those of the system | the one | holds and checks it | the same, and those of the system |
-| no `pyvenv.cfg`, several folders | those of the system | none | runs no test | runs with those of the system. The others are not held |
+| no `pyvenv.cfg`, several folders | those of the system | none | runs no test | runs with those of the system. Of the others only the names are held |
 | `pyvenv.cfg` is empty, one folder | it, and the system | the one | runs | runs, both held |
 | `pyvenv.cfg` names another version than the Python that runs, both folders there | its own | the named one | runs, and does not see what differs in Python's own: a wrong pass with `build-content` | both held, and refused in both. **Stricter than stable** |
 | the same, the named folder is missing | its own | the only one | runs | runs |
@@ -306,17 +306,80 @@ Real Docker, release builds, Python 3.12. "Before" is `13f5e4776a`. Each cell: t
 A build that refused only in stable's folder took the wrong pass in the row with 3.11 and `build-content`. So Rust keeps the refusal in Python's own folder. The price is the row below it: stable runs such a project with `image-id`, and Rust does not.
 
 Where the image was built again between the two worktrees, `image-id` runs the second one and `build-content` takes it over, on both sides. The table of round 8 was measured again with this build: the same codes, line for line, for the pairs that differ in line ends, in an empty or missing `pyvenv.cfg`, in a plugin and in a link to nothing.
+
 Each new part taken away once, and the test in `container/folders.rs` that failed:
 
 | Removed | Red |
 |---|---|
 | the folder that stable reads | `without_a_pyvenv_cfg_the_only_folder_counts`, `a_pyvenv_cfg_of_another_python_makes_both_folders_count` |
-| no other folder is read | `a_folder_that_neither_python_nor_stable_uses_is_not_read` |
+| nothing but names of any other folder | `of_a_folder_that_neither_python_nor_stable_uses_only_the_names_count` |
 | the version that `pyvenv.cfg` names | `a_pyvenv_cfg_of_another_python_makes_both_folders_count` |
 | the refusal in Python's own folder | the same |
 | no refusal in the system folders | `an_editable_install_of_the_system_is_not_refused` |
 | the name of another machine; a URL without a slash | `only_a_whole_file_url_of_this_machine_is_refused` |
 | a broken hook; a computed mapping; plain strings only; an `import` line with more on it | `a_hook_that_cannot_be_read_keeps_no_test_from_its_run` |
+
+## Round 10: names beside the used folders, and URLs as Node reads them
+
+The next review found three faults in `fa2da906f7`.
+
+1. A line of a `.pth` file, such as `../../python3.11/site-packages`, puts a folder on the path that is outside the set of round 9. It was in no key. Now the names in every `lib/*/site-packages` outside the set are in the digest and in the mount's inputs, whether or not `pyvenv.cfg` names a version. Nothing in such a folder is opened: no `.pth`, no plugin, no search for pytest, no refusal. A changed file under an unchanged name does not show, as with a package in the used folder. The cost: two worktrees with different left-overs do not share, and the test runs again.
+2. The host of a `direct_url.json` was compared with lower-case `localhost` only.
+3. An encoded slash in the path was taken as a slash. Node's `fileURLToPath` rejects such a URL, and stable then ignores the entry.
+
+For 2 and 3 the probe has a small reader of its own, `file_path`. A path in the table is without a slash at its end. "none" is a URL that Node rejects, so stable does not refuse the package. The same list is in `container/folders.rs`, asked of the probe in one test and of a real Node in another (26.13.0 and 22.19.0).
+
+| URL | Node and the probe |
+|---|---|
+| `file:///opt/x`, `file:/opt/x`, `file:opt/x`, `file://localhost/opt/x`, `file://LOCALHOST/opt/x`, `file://l%6Fcalhost/opt/x`, one with a full-width `l` in the host | `/opt/x` |
+| `file:///opt\x`, `file:\\localhost\opt\x`, `file:///opt/x?q=%2F`, `file:///opt/x#f`, `file:///opt/a/%2e%2e/x`, one with a tab in it and a line end after it | `/opt/x` |
+| `file:`, `file://localhost` | `/` |
+| `file:///../x/` | `/x` |
+| `file:///opt/a//x` | `/opt/a/x` |
+| `file:///opt%5Cx` | `/opt\x` |
+| `file:///opt/a%20b`, `file:///opt/a b` | `/opt/a b` |
+| `file:///opt/%C3%A9`, `file:///opt/é` | `/opt/é` |
+| `file:///opt/x%3Fq` | `/opt/x?q` |
+| `file://C:/x`, `file:///C\|/x` | `/C:/x` |
+| `file:///opt%2Fx`, `file:///opt%2fx` | none |
+| `file:///opt/%zz`, `file:///opt/%`, `file:///opt/%ff` | none |
+| `file://localhost:80/opt/x`, `file://user@localhost/opt/x`, `file://localhost./opt/x`, `file://elsewhere/opt/x`, `file://127.0.0.1/opt/x` | none |
+
+About 80,000 random `file:` URLs were compared as well. Node reads none that the probe ignores. In the other direction the probe is stricter in one point: a host with a character outside ASCII counts as this machine, since Node folds some of them to `localhost`. A few paths with a drive letter behind several slashes differ in that part only. A URL that starts with a space or with `FILE:` is ignored by stable and by Rust.
+
+Real Docker, release builds, Python 3.12, "before" is `fa2da906f7`. The cells are as in round 9.
+
+| Case | pytest itself | stable | before | now |
+|---|---|---|---|---|
+| a `.pth` reaches the 3.11 folder, another version there, no version in `pyvenv.cfg` | pass, fail | 3, 3 | **0, 0 taken over** | 0, 1 ran |
+| the same, `pyvenv.cfg` names 3.12 | pass, fail | **0, 0 taken over** | **0, 0 taken over** | 0, 1 ran |
+| the same, both folders equal, `build-content` | pass, pass | 0, 0 taken over | 0, 0 taken over | 0, 0 taken over |
+| outside editable at `file://LOCALHOST/src`, `build-content` | pass, fail | 3, 3 | **0, 0 taken over** | 3, 3 |
+| the same, `image-id` | pass, fail | 3, 3 | 0, 1 ran | 3, 3 |
+| an entry with `file:///opt%2Fsrc`, no such code in use | pass, pass | 0, 0 taken over | **3, 3** | 0, 0 taken over |
+| an entry with `file:///%2Fsrc`, and a `.pth` that does reach `/src` in the image, `build-content` | pass, fail | **0, 0 taken over** | 3, 3 | **0, 0 taken over** |
+| outside editable in the environment, `build-content` | pass, fail | 3, 3 | 3, 3 | 3, 3 |
+| left-over folder with an outside editable, `build-content` | pass, pass | 0, 0 taken over | 0, 0 taken over | 0, 0 taken over |
+| the same, `image-id`, the image was built again | pass, pass | 0, 0 ran | 0, 0 ran | 0, 0 ran |
+| left-over folder with a computed hook | pass, pass | 0, 0 taken over | 0, 0 taken over | 0, 0 taken over |
+| a computed hook in the used folder, `build-content` | pass, pass | 0, 0 taken over | 0, 0 taken over | 0, 0 taken over |
+| empty build stage, `build-content` | pass, pass | 0, 0 taken over | 0, 0 taken over | 0, 0 taken over |
+| the same, `image-id`, the image was built again | pass, pass | 0, 0 ran | 0, 0 ran | 0, 0 ran |
+| nothing special | pass, pass | 0, 0 taken over | 0, 0 taken over | 0, 0 taken over |
+
+The row with `%2Fsrc` is a known wrong pass that stable has too, accepted for this row. It is the price of doing as stable does with an encoded slash: the entry is ignored, so outside code that a `.pth` reaches is not refused, and `build-content` does not show a change of it. `image-id` does. No install tool known here writes such a URL.
+
+With the version named, stable itself takes the sibling's pass over. Rust does not.
+
+Each part taken away once, and the test in `container/folders.rs` that failed:
+
+| Removed | Red |
+|---|---|
+| the names of other folders; the same in the mount's inputs only; the same where a version is named | `of_a_folder_that_neither_python_nor_stable_uses_only_the_names_count` |
+| the host without regard to case; the name of another machine; a URL without a slash; an encoded slash | `only_a_whole_file_url_of_this_machine_is_refused`, `a_file_url_is_read_as_node_reads_it` |
+| `%2f` beside `%2F`; a broken escape; bytes that are not UTF-8; encoded dots; the query; a backslash; white space at the end; a tab; a drive letter; a host outside ASCII | `a_file_url_is_read_as_node_reads_it` |
+
+The parts of round 9 that this change touches were taken away again, with the same tests red.
 
 ## A test file without any test
 
@@ -343,7 +406,7 @@ For the release notes:
 > - an environment variable that is not in `env.allowlist`
 > - another build of Python at the same path and with the same version
 >
-> After the update every pytest file in a container runs once, also where nothing changed: the stored results of earlier betas do not show whether two environments differ in line ends or in an empty `pyvenv.cfg`. An environment with an editable install of a folder outside the worktree is now refused in a container, as in the stable version. One in the system packages of an image, under a mounted environment that includes them, is not refused: with `keyMode: build-content` a change of its code does not show, as in the stable version.
+> After the update every pytest file in a container runs once, also where nothing changed: the stored results of earlier betas do not show whether two environments differ in line ends or in an empty `pyvenv.cfg`. An environment with an editable install of a folder outside the worktree is now refused in a container, as in the stable version. One in the system packages of an image, under a mounted environment that includes them, is not refused: with `keyMode: build-content` a change of its code does not show, as in the stable version. The same goes for an install whose recorded URL has an encoded slash (`%2F`).
 >
 > `squeal run --all` does not run such tests again, since they count as current. Name the data file in `inputs`, set the variable in `env.allowlist`, or change the test or the package's version. An environment made with `python -m venv` on Python 3.11 or later has its own path in it, so nothing is taken over between two worktrees that each have one, in a container too, unless the container mounts them at one `workdir`. One made with `uv venv` has not. After an install that the key does not show, for example a new version of the project's own editable package, the stored results at that key are not used again until the daemon restarts: that costs runs, never a wrong result.
 
