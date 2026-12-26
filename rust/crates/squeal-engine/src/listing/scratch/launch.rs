@@ -23,7 +23,7 @@ pub(super) struct Folder {
 /// What stood in the worktree when a run was launched.
 pub(crate) struct Launch {
     pub(in crate::listing) root: PathBuf,
-    names: Arc<Names>,
+    pub(in crate::listing) names: Arc<Names>,
     /// Each directory that was read to its end. Any other one proves nothing
     /// about what is in it.
     pub(super) read: Vec<Folder>,
