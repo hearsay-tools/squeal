@@ -8,6 +8,8 @@ use std::{
     process::Output,
 };
 
+mod folders;
+
 const PROBE: &str = include_str!("../../../src/assembly/host/container/probe.py");
 
 /// What `last` prints after the probe `source`, under the Python of `image`.
@@ -84,6 +86,28 @@ impl Mounted {
 
     fn digest(&self) -> String {
         digest(&self.root, &self.root, "")
+    }
+
+    fn ask(&self, last: &str) -> Output {
+        print(PROBE, &self.root, &self.root, "", last)
+    }
+
+    /// A folder of packages of another Python in the same environment.
+    fn other(&self, python: &str) -> PathBuf {
+        let site = self.env.join("lib").join(python).join("site-packages");
+        fs::create_dir_all(&site).unwrap();
+        site
+    }
+
+    fn cfg(&self, text: &str) {
+        fs::write(self.env.join("pyvenv.cfg"), text).unwrap();
+    }
+
+    /// The line of `pyvenv.cfg` that names the Python that runs.
+    fn version(&self) -> String {
+        let folder = self.site.parent().unwrap().file_name().unwrap();
+        let version = folder.to_str().unwrap().strip_prefix("python").unwrap();
+        format!("version_info = {version}.3\n")
     }
 
     /// An image whose Python has pytest itself, in its user site.
@@ -241,62 +265,6 @@ fn each_entry_point_is_a_plugin_of_the_graph() {
     let mut plugins = plugins.split_whitespace().collect::<Vec<_>>();
     plugins.retain(|p| ["one", "two", "three", "four", "no"].contains(p));
     assert_eq!(plugins, ["one", "two", "three", "four"]);
-}
-
-/// No key holds the code of such a package. An empty build stage has none
-/// (spec 027 D3).
-#[test]
-fn an_editable_install_outside_the_worktree_is_refused() {
-    let m = Mounted::new("outside");
-    let dist = m.site.join("demo-1.dist-info");
-    // Not below this checkout: a stage lies in none.
-    let stage = std::env::temp_dir().join(format!("squeal-stage-{}", std::process::id()));
-    fs::create_dir(&dist).unwrap();
-    fs::create_dir(&stage).unwrap();
-    let of = |dir: &Path, editable: bool| {
-        let url = format!(
-            r#"{{"url":"file://{}","dir_info":{{"editable":{editable}}}}}"#,
-            dir.display()
-        );
-        fs::write(dist.join("direct_url.json"), url).unwrap();
-        print(PROBE, &m.root, &m.root, "", "probe({}, None)[0][1]")
-    };
-    let refused = |out: Output, name: &str| {
-        let text = String::from_utf8(out.stderr).unwrap();
-        assert!(text.contains("editable outside worktree"), "{name}: {text}");
-    };
-    answer(of(&m.root, true));
-    answer(of(&stage, false));
-    refused(of(&stage, true), "without a RECORD");
-    fs::write(dist.join("RECORD"), "demo.pth,,\n").unwrap();
-    fs::write(m.site.join("demo.pth"), format!("{}\n", stage.display())).unwrap();
-    fs::write(stage.join("README"), "").unwrap();
-    answer(of(&stage, true));
-    fs::write(m.site.join("demo.pth"), "# none\n").unwrap();
-    fs::write(stage.join("demo.py"), "").unwrap();
-    refused(of(&stage, true), "with code");
-    fs::remove_file(stage.join("demo.py")).unwrap();
-    fs::write(m.site.join("demo.pth"), format!("{}\n", m.root.display())).unwrap();
-    refused(of(&stage, true), "with the path of code");
-    fs::write(m.site.join("demo.pth"), format!("{}\n", stage.display())).unwrap();
-    fs::create_dir(stage.join(".git")).unwrap();
-    refused(of(&stage, true), "a checkout");
-    fs::remove_dir(stage.join(".git")).unwrap();
-    let finder = "__editable___demo_1_finder";
-    fs::write(
-        m.site.join("demo.pth"),
-        format!("import {finder}; {finder}.install()\n"),
-    )
-    .unwrap();
-    let code = |map: &str| {
-        let text = format!("MAPPING: dict[str, str] = {map}\nNAMESPACES = {{}}\n");
-        fs::write(m.site.join(format!("{finder}.py")), text).unwrap();
-    };
-    code("{}");
-    answer(of(&stage, true));
-    code("{'demo': '/opt/demo'}");
-    refused(of(&stage, true), "a finder with a module");
-    fs::remove_dir_all(stage).unwrap();
 }
 
 /// A result under a digest of beta.81 or before can be one of the other file.

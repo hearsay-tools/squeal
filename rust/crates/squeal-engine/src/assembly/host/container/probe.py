@@ -12,14 +12,26 @@ VARIABLES = ('PYTHONPATH', 'PYTHONSAFEPATH', 'PYTHONNOUSERSITE', 'PYTEST_ADDOPTS
              'PYTEST_PLUGINS', 'PYTEST_DISABLE_PLUGIN_AUTOLOAD', 'PY_IGNORE_IMPORTMISMATCH')
 
 
+def strings(nodes):
+    values = [getattr(node, 'value', None) for node in nodes]
+    return values if len(values) == 2 and all(isinstance(v, str) for v in values) else None
+
+
 def editable(source, mapped):
-    for node in ast.walk(ast.parse(raw(source))):
-        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+    # Pairs of plain strings only. A hook can compute the rest, or be broken:
+    # its text is in the digest, and Python goes on without it.
+    try:
+        tree = ast.parse(raw(source))
+    except (SyntaxError, ValueError):
+        return
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Dict):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             if any(getattr(t, 'id', '') == 'MAPPING' for t in targets):
-                mapped.extend(ast.literal_eval(node.value).items())
+                pairs = zip(node.value.keys, node.value.values)
+                mapped.extend(filter(None, map(strings, pairs)))
         if isinstance(node, ast.Call) and getattr(node.func, 'attr', '') == 'map_module':
-            mapped.append([ast.literal_eval(arg) for arg in node.args])
+            mapped.extend(filter(None, [strings(node.args)]))
 
 
 def decoded(data):
@@ -101,11 +113,10 @@ def inputs(base, name, entries, paths, mapped, mount):
         # A link to nothing has no text.
         for line in (text or '').splitlines():
             if line.startswith(('import ', 'import\t')):
-                module = line.split()[1].split(';')[0]
-                source = base / (module + '.py')
-                code = mount.text(source) if module.isidentifier() else None
+                module = re.match(r'import[ \t]+([A-Za-z_]\w*)', line, re.ASCII)
+                code = mount.text(base / (module[1] + '.py')) if module else None
                 if code is not None:
-                    entries.append([module, code])
+                    entries.append([module[1], code])
                     editable(code, mapped)
             elif line and not line.startswith('#'):
                 paths.append(str(base / line.rstrip()))
@@ -121,7 +132,7 @@ def plugin_modules(text):
             yield line.partition('=')[2].split(':')[0].strip()
 
 
-def distribution(base, name, entries, plugins, mount, beside):
+def distribution(base, name, entries, plugins, mount, own):
     if name.endswith('.dist-info'):
         for file in ('direct_url.json', 'entry_points.txt'):
             text = mount.text(base / name / file)
@@ -129,7 +140,7 @@ def distribution(base, name, entries, plugins, mount, beside):
                 entries.append([name, file, text])
                 if file == 'entry_points.txt':
                     plugins.extend(filter(None, plugin_modules(text)))
-                elif beside:
+                elif own:
                     refuse_outside(base, name, text)
 
 
@@ -156,7 +167,7 @@ def adds_no_code(base, line):
     if not line.startswith(('import ', 'import\t')):
         path = base / line
         return path.is_dir() and not path.is_symlink() and code_free(path)
-    finder = re.fullmatch(r'import (__editable___\w+_finder); \1\.install\(\)', line)
+    finder = re.fullmatch(r'import (__editable___\w+_finder); \1\.install\(\)', line, re.ASCII)
     code = decoded((base / (finder[1] + '.py')).read_bytes()) if finder else ''
     return all(re.search(rf'^{k}(?:\s*:[^=\n]*)?\s*=\s*\{{\}}\s*$', code, re.M)
                for k in ('MAPPING', 'NAMESPACES'))
@@ -172,7 +183,7 @@ def build_stage(base, name, directory):
         files = [line.split(',')[0].strip('"') for line in record.splitlines()]
         return code_free(directory) and all(
             adds_no_code(base, line.rstrip())
-            for f in files if f.endswith('.pth') and '/' not in f
+            for f in files if f.endswith('.pth') and '/' not in f and '\\' not in f
             for line in decoded((base / f).read_bytes()).splitlines())
     except OSError:
         return False
@@ -184,7 +195,10 @@ def refuse_outside(base, name, text):
         source = json.loads(text)
         if source['dir_info']['editable'] is not True or not source['url'].startswith('file:'):
             return
-        path = urllib.parse.unquote(urllib.parse.urlsplit(source['url']).path)
+        url = urllib.parse.urlsplit(source['url'])
+        if url.netloc not in ('', 'localhost'):
+            return
+        path = '/' + urllib.parse.unquote(url.path).lstrip('/')
     except (ValueError, KeyError, TypeError, AttributeError):
         return
     root, directory = Path(os.path.realpath(os.getcwd())), Path(os.path.realpath(path))
@@ -198,14 +212,29 @@ def pytest_version(names):
     return next(found, 'unknown')
 
 
-def candidates(executable, env, mount):
+def stable_folder(lib, data, mount):
+    # The one folder of packages that stable reads, also where Python uses
+    # another: of the version that pyvenv.cfg names, else the only one there is.
+    pairs = {}
+    for line in re.split('\r?\n', data or ''):
+        key, equals, value = line.partition('=')
+        if key and equals:
+            pairs[key.strip().lower()] = value.strip()
+    version = re.match(r'[0-9]+\.[0-9]+', pairs.get('version_info', pairs.get('version', '')))
+    named = 'python' + version[0] if version else None
+    names = mount.listing(lib) or []
+    places = [lib / n / 'site-packages' for n in ([named] if named in names else names)]
+    found = [f for f in places if os.path.lexists(f)]
+    return [str(found[0])] if len(found) == 1 else []
+
+
+def folders(executable, env, mount):
+    # One set for all uses: no other folder beside the interpreter is read.
+    # Code outside the worktree is refused in those of its own prefix.
     prefix = executable.parent.parent
     data = mount.text(prefix / 'pyvenv.cfg')
-    # The packages beside the interpreter count also where Python does not
-    # say that it uses them, as in stable.
-    lib = prefix / 'lib'
-    beside = [str(lib / n / 'site-packages') for n in mount.listing(lib) or []]
-    return data, [*sites(prefix, data, env), *beside], beside
+    dirs = [*sites(prefix, data, env), *stable_folder(prefix / 'lib', data, mount)]
+    return data, dirs, [d for d in dirs if prefix in Path(d).parents]
 
 
 def probe(overlay, config):
@@ -214,7 +243,7 @@ def probe(overlay, config):
     executable = Path(sys.executable)
     mount = Mount()
     mount.interpreter(executable)
-    data, dirs, beside = candidates(executable, env, mount)
+    data, dirs, own = folders(executable, env, mount)
     entries, paths, plugins, mapped = [], [], [], []
     version = None
     for directory in dict.fromkeys(dirs):
@@ -229,7 +258,7 @@ def probe(overlay, config):
             entries.append(hashlib.sha256(marker).hexdigest())
         for name in names:
             inputs(base, name, entries, paths, mapped, mount)
-            distribution(base, name, entries, plugins, mount, directory in beside)
+            distribution(base, name, entries, plugins, mount, directory in own)
     if not version:
         raise ValueError('no installed pytest in image')
     settings = decoded(Path(config).read_bytes()) if config else None
