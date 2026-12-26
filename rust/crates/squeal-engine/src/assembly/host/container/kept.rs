@@ -1,0 +1,164 @@
+//! The last listing, for a question without a change since: each run asks again
+//! when it ends, and so do readers. The change count covers every file that the
+//! listing reads here, also one that a test wrote on the mount. What it does
+//! not cover is compared each time: image, target, consent, and the packages.
+//! In doubt the whole listing is read again (032-888).
+use super::*;
+use crate::install::DiskInstall;
+use squeal_keys::packages::Fingerprints;
+
+const ASK: &str = r#"
+# squeal-graph: only the probe, not the graph.
+with open(sys.argv[1]) as f: overlay = json.load(f)
+print(json.dumps(probe(overlay, sys.argv[2] or None)[0]))
+"#;
+
+pub(super) struct Collected {
+    pub graph: graph::Packed,
+    /// What the probe answered in the image, as the graph's run printed it.
+    pub image: Value,
+    pub proof: Arc<Proof>,
+    pub producer: Producer,
+    pub runner: RunnerEnvironment,
+}
+
+pub(super) enum Listing {
+    Pytest(Box<Collected>),
+    Js {
+        /// The host's frames.
+        data: Vec<u8>,
+        /// The install below this directory of the worktree, as it was both
+        /// before and after the listing.
+        install: (String, String),
+    },
+}
+
+pub(super) struct Kept {
+    pub changes: u64,
+    /// Before a JS host added what it said of its Node.
+    pub ready: Ready,
+    pub listing: Listing,
+}
+
+/// The fingerprint of the packages that a project in this directory uses. None
+/// while they cannot be read, as during an install: then nothing is kept.
+pub(super) fn installed(tree: &WorktreeEnv, project: &str) -> Option<String> {
+    let source = DiskInstall::new(tree.root()).ok()?;
+    let found = Fingerprints::default().of(&source, project).ok()?;
+    source.finish().ok()?;
+    Some(found)
+}
+
+fn same(a: &Ready, b: &Ready) -> bool {
+    a.id == b.id
+        && a.launch_stamp == b.launch_stamp
+        && a.image.id == b.image.id
+        && a.key.descriptor == b.key.descriptor
+}
+
+impl Target {
+    /// The kept listing, if nothing moved since `changes`.
+    pub(super) fn again(
+        &self,
+        tree: &WorktreeEnv,
+        runner: &mut ContainerRunner<'_>,
+        dir: &Path,
+        changes: Option<u64>,
+        kept: &Kept,
+    ) -> io::Result<Option<(Discovery, Selection)>> {
+        if changes != Some(kept.changes) {
+            return Ok(None);
+        }
+        match &kept.listing {
+            Listing::Pytest(last) => {
+                // The probe reads the packages of the image and of the mount.
+                // The host cannot see all that it reads (032-736).
+                if !self.answers_as(tree, runner, dir, &last.producer, &last.image, &kept.ready)? {
+                    return Ok(None);
+                }
+                let graph = last.graph.unpack();
+                Ok(Some((
+                    graph.discovery(last.producer.clone(), last.runner.clone()),
+                    Selection {
+                        ready: kept.ready.clone(),
+                        pytest: Some(last.proof.clone()),
+                    },
+                )))
+            }
+            Listing::Js { data, install } => {
+                let ready = runner
+                    .preflight_cancellable("node", Some(&self.stop))
+                    .map_err(refused)?;
+                if !same(&ready, &kept.ready)
+                    || installed(tree, &install.0).as_ref() != Some(&install.1)
+                {
+                    return Ok(None);
+                }
+                let (discovery, ready) = self.js_listing(tree, ready, data)?;
+                Ok(Some((
+                    discovery,
+                    Selection {
+                        ready,
+                        pytest: None,
+                    },
+                )))
+            }
+        }
+    }
+
+    fn answers_as(
+        &self,
+        tree: &WorktreeEnv,
+        runner: &mut ContainerRunner<'_>,
+        dir: &Path,
+        producer: &Producer,
+        image: &Value,
+        ready: &Ready,
+    ) -> io::Result<bool> {
+        let p = python::project(&self.project)?;
+        let config =
+            squeal_hosts::pytest::environment::find_config(tree.root(), &p.directory(tree)?)?;
+        let config = match &config {
+            Some(c) => text(c.path.strip_prefix(tree.root()).map_err(io::Error::other)?)?,
+            None => "",
+        };
+        let scratch = RunLogs::create(&dir.join("logs"))?;
+        let overlay = scratch.path.join("env");
+        let out = scratch.path.join("probe.out");
+        let result = (|| {
+            fs::write(
+                &overlay,
+                squeal_json::to_string(&graph::overlay(&producer.env, &p)),
+            )?;
+            let mut batch = Batch::new(
+                pytest::command(tree, &p)?,
+                out.clone(),
+                scratch.path.join("probe.err"),
+                self.budget,
+            );
+            batch.args = vec![
+                "-I".into(),
+                "-S".into(),
+                "-c".into(),
+                format!("{}{ASK}", include_str!("probe.py")),
+                text(&overlay)?.into(),
+                config.into(),
+            ];
+            // It compares the target, the image and the key with the last
+            // selection. The full listing tells why it cannot be asked.
+            let Ok(report) = runner.run_batch(&batch, Some(&self.stop)) else {
+                return Ok(false);
+            };
+            if report.cleanup_error.is_some()
+                || report.outcome != HostOutcome::Pass
+                || report.key.descriptor != ready.key.descriptor
+            {
+                return Ok(false);
+            }
+            let said = squeal_json::parse(fs::read_to_string(&out)?.trim());
+            Ok(said.is_ok_and(|said| said == *image))
+        })();
+        scratch.cleanup()?;
+        result
+    }
+}

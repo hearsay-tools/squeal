@@ -47,27 +47,19 @@ pub(super) fn command(tree: &WorktreeEnv, p: &Project) -> io::Result<String> {
     Ok(text(&path)?.into())
 }
 
-// Keep user arguments out of the bootstrap and apply the project overlay only
-// inside the admitted image. Isolate bytecode even across same-second edits.
-const START: &str = r#"
-import json,os,sys
-root=os.getcwd()
-cwd,runtime,logs=sys.argv[1:4]
-with open(logs+'/env') as f: overlay=json.load(f)
-expected,config=sys.argv[4:6]
-if probe(overlay, config or None)[0][1] != expected:
-    sys.exit(86)
-os.chdir(cwd or '.')
-os.environ.update(overlay)
-for k in ('SQUEAL_PYTEST_FILE','SQUEAL_PYTEST_CHECKS'): os.environ.pop(k,None)
-os.environ.update(SQUEAL_PYTEST_ROOT=root,SQUEAL_PYTEST_EVENTS=logs+'/events',
-    PYTHONDONTWRITEBYTECODE="1",PYTHONPYCACHEPREFIX=logs+'/bytecode',PWD=os.getcwd(),
-    PYTHONPATH=os.pathsep.join(filter(None,(os.getenv('PYTHONPATH'),runtime))))
-# Exit 86 belongs to the probe only before we hand off to project code.
-with open(logs+'/launched', 'x'): pass
-os.execv(sys.executable,[sys.executable,'-m','pytest','-p','squeal_pytest',
-    '--continue-on-collection-errors',*sys.argv[6:]])
-"#;
+/// Where one container keeps the bytecode of its packages. A new container can
+/// hold other packages with the same times and sizes: it starts without any.
+fn kept_bytecode(dir: &Path, id: &str) -> io::Result<PathBuf> {
+    let parent = dir.join("cache").join("bytecode");
+    let own = parent.join(id);
+    if !own.is_dir() {
+        match fs::remove_dir_all(&parent) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => fs::create_dir_all(&own)?,
+        }
+    }
+    Ok(own)
+}
 
 pub(super) fn run(
     tree: &WorktreeEnv,
@@ -91,10 +83,11 @@ pub(super) fn run(
         "-I".into(),
         "-S".into(),
         "-c".into(),
-        format!("{}\n{START}", include_str!("probe.py")),
+        concat!(include_str!("probe.py"), include_str!("start.py")).into(),
         text(&p.cwd)?.into(),
         text(&dir.join("pytest"))?.into(),
         text(logs)?.into(),
+        text(&kept_bytecode(dir, &ready.id)?)?.into(),
     ];
     let cwd = p.directory(tree)?;
     let root = Path::new(&ready.workdir);

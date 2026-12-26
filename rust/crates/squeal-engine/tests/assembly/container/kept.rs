@@ -178,6 +178,49 @@ fn an_edit_within_a_second_and_of_the_same_size_never_runs_old_bytecode() {
     e.shutdown().unwrap();
 }
 
+/// What `start.py` keeps of a folder of packages in the image.
+#[test]
+fn packages_that_lead_to_the_mount_keep_no_bytecode() {
+    let t = Scratch::new("kept-links");
+    let start = include_str!("../../../src/assembly/host/container/start.py");
+    let (functions, _) = start.split_once("\nroot = os.getcwd()").unwrap();
+    let (mount, image) = (t.0.join("mount"), t.0.join("image"));
+    fs::create_dir_all(mount.join("pkg")).unwrap();
+    fs::write(mount.join("pkg/x.py"), "").unwrap();
+    let own = |name: &str, link: &dyn Fn(&Path)| {
+        let folder = image.join(name);
+        fs::create_dir_all(folder.join("real/deep")).unwrap();
+        link(&folder);
+        let out = Command::new("python3")
+            .args(["-I", "-S", "-c"])
+            .arg(format!(
+                "import json,os,site,sys\n{functions}\nprint(own(*sys.argv[1:]))"
+            ))
+            .args([&folder, &mount])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap().trim() == "True"
+    };
+    use std::os::unix::fs::symlink;
+    assert!(own("plain", &|_| ()));
+    assert!(own("inside", &|f| symlink("deep", f.join("real/alias"))
+        .unwrap()));
+    let pkg = mount.join("pkg");
+    assert!(!own("folder", &|f| symlink(&pkg, f.join("pkg")).unwrap()));
+    assert!(!own("deep", &|f| symlink(&pkg, f.join("real/deep/pkg")).unwrap()));
+    assert!(!own("file", &|f| symlink(pkg.join("x.py"), f.join("x.py"))
+        .unwrap()));
+    // A folder elsewhere can lead to the mount in turn.
+    let other = t.0.join("other");
+    fs::create_dir(&other).unwrap();
+    assert!(!own("elsewhere", &|f| symlink(&other, f.join("o")).unwrap()));
+    let there = mount.join("site");
+    fs::create_dir(&there).unwrap();
+    symlink(&there, image.join("itself")).unwrap();
+    assert!(!own("itself", &|_| ()));
+}
+
 /// The same for a JS host, whose packages lie on the mount.
 #[test]
 #[ignore = "requires SQUEAL_NODE inside the fake container only"]

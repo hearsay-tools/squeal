@@ -1,7 +1,7 @@
 //! Never dispatch a payload until the idle container proves it sees the live tree.
 use super::docker::Session;
 use squeal_json::{Value, parse};
-use std::os::unix::fs::MetadataExt;
+use std::{os::unix::fs::MetadataExt, path::Path};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
@@ -71,16 +71,28 @@ pub(super) const EXECUTABLE: &str = concat!(
     r#"fi; done; exit 1; )"#,
 );
 
+/// The device and inode of a path here, as `stat -Lc %d:%i` prints them there.
+pub(super) fn node(path: &Path) -> Option<String> {
+    let s = path.metadata().ok()?;
+    Some(format!("{}:{}", s.dev(), s.ino()))
+}
+
 impl Session<'_, '_> {
     pub fn inspect(&self, image: &str) -> Result<ImageInfo, Refusal> {
         let text = self.probe("image inspect", &["--format={{json .}}"], &["--", image])?;
-        let invalid = |why: &str| {
-            self.refusal(
-                State::DockerUnreachable,
-                format!("docker image inspect {why}"),
-            )
-        };
-        let value = parse(text.trim()).map_err(|e| invalid(&e.to_string()))?;
+        let value = parse(text.trim()).map_err(|e| self.unclear(&e.to_string()))?;
+        self.image_info(&value)
+    }
+
+    pub(super) fn unclear(&self, why: &str) -> Refusal {
+        self.refusal(
+            State::DockerUnreachable,
+            format!("docker image inspect {why}"),
+        )
+    }
+
+    pub(super) fn image_info(&self, value: &Value) -> Result<ImageInfo, Refusal> {
+        let invalid = |why: &str| self.unclear(why);
         let id = value["Id"]
             .as_str()
             .filter(|s| !s.is_empty())
@@ -124,10 +136,7 @@ impl Session<'_, '_> {
     pub fn verify(&self, id: &str, command: &str) -> Result<(), Refusal> {
         let seen = self.inside(id, &["stat", "-Lc", "%d:%i", "."])?;
         let root = self.host.env.root();
-        let own = root
-            .metadata()
-            .map(|s| format!("{}:{}", s.dev(), s.ino()))
-            .unwrap_or_else(|_| "unreadable".into());
+        let own = node(root).unwrap_or_else(|| "unreadable".into());
         let seen = seen.trim();
         if own == "unreadable" || seen != own {
             let seen = if seen.is_empty() { "none" } else { seen };

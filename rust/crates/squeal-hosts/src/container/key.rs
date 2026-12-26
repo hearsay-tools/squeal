@@ -161,7 +161,13 @@ impl Session<'_, '_> {
         Ok(services)
     }
 
-    pub fn key(&self, id: &str, image: &ImageInfo) -> Result<ContainerKey, Refusal> {
+    /// `known`: the packages of this container, which its image fixes.
+    pub fn key(
+        &self,
+        id: &str,
+        image: &ImageInfo,
+        known: Option<&Value>,
+    ) -> Result<ContainerKey, Refusal> {
         let mut core = NativeIdentity::current().core_environment("container", vec![]);
         if image.os.is_empty() || image.architecture.is_empty() {
             return Err(self.refusal(
@@ -186,9 +192,12 @@ impl Session<'_, '_> {
                 "env" => keyed_env(&image.env,&self.target.env), "services" => self.services(true)?
             }
         } else {
-            let listed = self.inside(id, &["sh", "-c", PACKAGES])?;
+            let packages = match known {
+                Some(known) => known.clone(),
+                None => packages(&self.inside(id, &["sh", "-c", PACKAGES])?),
+            };
             object! {
-                "keyMode" => "build-content", "packages" => packages(&listed),
+                "keyMode" => "build-content", "packages" => packages,
                 "dockerfileInputs" => self.hash_inputs()?, "env" => keyed_env(&[],&self.target.env),
                 "services" => self.services(false)?
             }

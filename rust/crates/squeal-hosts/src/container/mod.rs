@@ -7,6 +7,7 @@ mod key;
 mod manager;
 mod preflight;
 mod runner;
+mod verified;
 
 pub use batch::{Batch, ContainerReport};
 pub use consent::ConsentSettings;

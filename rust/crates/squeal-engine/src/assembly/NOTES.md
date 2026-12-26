@@ -109,6 +109,16 @@ There is no store connection, socket, shared capacity manager or runtime here.
   Its batch sequences the existing runner-host protocol and checks the
   exact handshake and root stat. Docker success alone proves no results.
   Re-admit after a slow completion inventory write, then compare fresh keys.
+  A container that passed all five checks is asked one question before each
+  further command: the same start of the same container (`StartedAt`, as a
+  restart keeps the ID), the same image behind the target's name, and the same
+  worktree on the host. Anything else is checked in full again (032-888).
+  A question without a change since the last listing gets that listing again
+  (`container/kept.rs`), if the image, the target and the packages are the
+  same. For pytest the probe in the image says so each time, as the host cannot
+  see all that it reads. For JS the install on the mount is compared here.
+  Pytest keeps bytecode only of the image's packages, per container. A folder
+  that holds, or leads to, anything of the mount is never kept (`start.py`).
   A changed image or Python install requires selection under the new key.
   A comparison of published Python inputs with the disk starts Python only
   if the environment's link or the program behind it changed, or if nothing

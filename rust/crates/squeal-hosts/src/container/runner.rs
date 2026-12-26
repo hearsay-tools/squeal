@@ -2,6 +2,7 @@ use super::{
     Batch, ContainerReport, DockerCli, Ready, RealDocker, Refusal, State,
     consent::{Target, admit},
     docker::Session,
+    verified::Verified,
 };
 use crate::process::command::HostOutcome;
 use squeal_worktree::WorktreeEnv;
@@ -52,11 +53,12 @@ pub struct ContainerRunner<'a> {
     pub(super) env: &'a WorktreeEnv,
     pub(super) opts: ContainerOptions,
     pub(super) cli: &'a dyn DockerCli,
-    live: Option<(Target, String)>,
+    pub(super) live: Option<(Target, String)>,
     pending_launch: Option<(Target, String)>,
     retiring: bool,
     // Selection outlives a refused start or a container torn down after a timeout.
     selected: Option<(Target, Ready)>,
+    pub(super) verified: Option<Verified>,
     pub probe_timeout_ms: u64,
     pub nice: u8,
 }
@@ -71,6 +73,7 @@ impl<'a> ContainerRunner<'a> {
             pending_launch: None,
             retiring: false,
             selected: None,
+            verified: None,
             probe_timeout_ms: 15_000,
             nice: 10,
         }
@@ -132,6 +135,10 @@ impl<'a> ContainerRunner<'a> {
         if self.live.as_ref().is_some_and(|(t, _)| t != &target) {
             self.close()?;
         }
+        if let Some(ready) = self.still_verified(&target, command, cancel)? {
+            return Ok((target, ready));
+        }
+        self.verified = None;
         let mut pending = None;
         let launched = Session {
             host: self,
@@ -143,24 +150,25 @@ impl<'a> ContainerRunner<'a> {
         let (image, id, launch_stamp) = launched?;
         // Own cleanup even if the mount or key probes fail.
         self.live = Some((target.clone(), id.clone()));
+        let look = self.first_look(&target, &id, cancel)?;
         let session = Session {
             host: self,
             target: &target,
             cancel,
         };
         session.verify(&id, command)?;
-        let key = session.key(&id, &image)?;
-        let workdir = target.workdir.clone();
-        Ok((
-            target,
-            Ready {
-                id,
-                image,
-                key,
-                workdir,
-                launch_stamp,
-            },
-        ))
+        let key = session.key(&id, &image, None)?;
+        let ready = Ready {
+            id,
+            image,
+            key,
+            workdir: target.workdir.clone(),
+            launch_stamp,
+        };
+        if let Some(look) = look {
+            self.verified_as(look, command, &ready);
+        }
+        Ok((target, ready))
     }
 
     /// A refusal is not a failed test. On `Rekey`, preflight again and select
@@ -240,6 +248,7 @@ impl<'a> ContainerRunner<'a> {
             }
             .remove(id)?;
             self.live = None;
+            self.verified = None;
         }
         Ok(())
     }

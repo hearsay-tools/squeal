@@ -36,8 +36,7 @@ child.on('close',code => { process.exitCode = code ?? 1; });
 child.stdin.write(start);
 "#;
 
-fn replies(tree: &WorktreeEnv, path: &Path) -> io::Result<(HostStarted, Vec<Value>)> {
-    let mut frames = Vec::new();
+fn written(path: &Path) -> io::Result<Vec<u8>> {
     let mut data = Vec::new();
     fs::File::open(path)?
         .take((64 << 20) + 1)
@@ -45,10 +44,12 @@ fn replies(tree: &WorktreeEnv, path: &Path) -> io::Result<(HostStarted, Vec<Valu
     if data.len() > 64 << 20 {
         return Err(io::Error::other("container host frame limit exceeded"));
     }
-    for message in LineReader::default()
-        .push(&data)
-        .map_err(io::Error::other)?
-    {
+    Ok(data)
+}
+
+fn replies(tree: &WorktreeEnv, data: &[u8]) -> io::Result<(HostStarted, Vec<Value>)> {
+    let mut frames = Vec::new();
+    for message in LineReader::default().push(data).map_err(io::Error::other)? {
         match message {
             Message::Reply { id, result } if id == frames.len() as i64 + 1 => {
                 frames.push(result.map_err(|e| io::Error::other(e.message.to_string_lossy()))?)
@@ -123,13 +124,14 @@ impl Target {
         ];
         Ok(batch)
     }
+    /// The frames of a host that listed, and the container that it ran in.
     pub(super) fn js_discover(
         &self,
         tree: &WorktreeEnv,
         runner: &mut ContainerRunner<'_>,
         logs: &Path,
-    ) -> io::Result<(Discovery, Ready)> {
-        let mut ready = runner
+    ) -> io::Result<(Vec<u8>, Ready)> {
+        let ready = runner
             .preflight_cancellable("node", Some(&self.stop))
             .map_err(refused)?;
         let out = RunLogs::create(tree.temp())?;
@@ -147,10 +149,18 @@ impl Target {
                     report.failure
                 )));
             }
-            replies(tree, &report.stdout)
+            written(&report.stdout)
         })();
         out.cleanup()?;
-        let (started, frames) = result?;
+        Ok((result?, ready))
+    }
+    pub(super) fn js_listing(
+        &self,
+        tree: &WorktreeEnv,
+        mut ready: Ready,
+        data: &[u8],
+    ) -> io::Result<(Discovery, Ready)> {
+        let (started, frames) = replies(tree, data)?;
         ready.key = ready
             .key
             .for_js_host(&started, BUNDLE_VERSION)
@@ -178,7 +188,7 @@ impl Target {
                 report.failure
             )));
         }
-        let (started, mut frames) = replies(tree, &report.stdout)?;
+        let (started, mut frames) = replies(tree, &written(&report.stdout)?)?;
         let key = report
             .key
             .for_js_host(&started, BUNDLE_VERSION)

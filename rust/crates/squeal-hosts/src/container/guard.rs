@@ -7,6 +7,10 @@ pub fn guarded(command: &str, options: &[&str], operands: &[&str]) -> Result<Vec
     let valid = match command {
         "version" | "ps" => operands.is_empty(),
         "image inspect" | "rm" => matches!(operands, ["--", name] if !name.is_empty()),
+        // One container and the image its target names.
+        "inspect" => {
+            matches!(operands, ["--", id, image] if !id.is_empty() && !image.is_empty())
+        }
         "run" | "exec" => !first.is_empty() && !first.starts_with('-'),
         _ => false,
     };
@@ -53,7 +57,7 @@ fn allowed(command: &str, option: &str) -> bool {
         ("run", "--name" | "--network")
         | ("exec", "--workdir")
         | ("ps", "--filter")
-        | ("version" | "image inspect" | "ps", "--format") => true,
+        | ("version" | "image inspect" | "inspect" | "ps", "--format") => true,
         ("run" | "exec", "--env") => value.split_once('=').is_some_and(|(k, _)| !k.is_empty()),
         ("run", "--label") => value
             .split_once('=')

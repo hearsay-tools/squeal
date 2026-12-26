@@ -86,13 +86,21 @@ impl RunLogs {
     }
 
     pub fn cleanup(self) -> io::Result<()> {
+        self.cleanup_within(16, 8192)
+    }
+
+    /// Python repeats the whole path of each module below its bytecode.
+    pub fn cleanup_with_bytecode(self) -> io::Result<()> {
+        self.cleanup_within(128, 1 << 20)
+    }
+
+    fn cleanup_within(self, depth: usize, mut entries: usize) -> io::Result<()> {
         if self.deleted() {
             return Ok(());
         }
         // Only walk the original descriptor. Never follow a runner-created link
         // or recursively delete the shared registration temp.
-        let mut budget = 8192;
-        clear(&self.dir, 16, &mut budget)?;
+        clear(&self.dir, depth, &mut entries)?;
         self.verify()?;
         if let Some(alias) = self.writer {
             if !alias.symlink_metadata()?.is_symlink() {

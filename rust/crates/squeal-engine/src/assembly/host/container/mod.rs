@@ -2,6 +2,7 @@
 //! Docker: both preflight and each batch re-read the machine's live consent.
 mod discover;
 mod js;
+mod kept;
 mod mounted;
 mod pytest;
 use super::*;
@@ -51,7 +52,7 @@ pub(super) fn start(
 
         let scratch = RunLogs::create(tree.temp())?;
         let result = target.serve(&tree, &scratch.path, rx);
-        result.and(scratch.cleanup())
+        result.and(scratch.cleanup_with_bytecode())
     })?))
 }
 fn refused(e: Refusal) -> io::Error {
@@ -120,23 +121,24 @@ impl Target {
         runner.probe_timeout_ms = self.budget.min(15000);
         runner.nice = self.nice;
         let mut selected = None;
+        let mut listed = discover::Listed::default();
         for request in rx {
             match request {
-                Request::Discover(_, tx) => {
-                    let result =
-                        self.discover(tree, &mut runner, dir)
-                            .and_then(|(mut discovery, ready)| {
-                                let admission = runner.admission().ok_or_else(|| {
-                                    io::Error::other("missing container admission")
-                                })?;
-                                discovery.admission = Some(Arc::new(Admission::Container(
-                                    tree.clone(),
-                                    admission,
-                                    ready.pytest.clone(),
-                                )));
-                                selected = Some(ready);
-                                Ok(discovery)
-                            });
+                Request::Discover(changes, tx) => {
+                    let result = self
+                        .discover(tree, &mut runner, dir, changes, &mut listed)
+                        .and_then(|(mut discovery, ready)| {
+                            let admission = runner
+                                .admission()
+                                .ok_or_else(|| io::Error::other("missing container admission"))?;
+                            discovery.admission = Some(Arc::new(Admission::Container(
+                                tree.clone(),
+                                admission,
+                                ready.pytest.clone(),
+                            )));
+                            selected = Some(ready);
+                            Ok(discovery)
+                        });
                     let _ = tx.send(result);
                 }
                 Request::Run(job, tx) => {
@@ -208,7 +210,7 @@ impl Target {
         } else {
             self.js_run(tree, runner, &ready.ready, &scratch.path, job)
         };
-        scratch.cleanup()?;
+        scratch.cleanup_with_bytecode()?;
         result
     }
 }
