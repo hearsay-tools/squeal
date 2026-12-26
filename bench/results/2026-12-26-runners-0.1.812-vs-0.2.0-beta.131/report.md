@@ -9,6 +9,8 @@
 | first full pass, files sent to a runner for each 100 to run | 100.0, 100.0, 100.0 | 100.0, 100.0, 100.0 | not shown |
 | branch switch, files sent to a runner for each 100 to run (median of the run's switches) | 100.0, 100.0, 100.0 | 100.0, 100.0, 100.0 | not shown |
 | PostToolBatch, first call after a branch switch, ms (median of the run's switches) | 282.9, 263.4, 202.7 | 56.1, 38.0, 47.7 | -215.7 (0.18x) |
+| SessionStart, the first in the clone, no Squeal running, ms | 86.2, 99.7, 91.0 | 236.0, 219.6, 242.3 | +145.0 (2.59x) |
+| SessionStart, Squeal running and idle, median of 20, ms | -, -, - | -, -, - | too few valid runs |
 | PostToolBatch, idle, p50 ms | 106.7, 101.8, 104.8 | 31.0, 29.8, 32.5 | -73.8 (0.30x) |
 | PostToolBatch, idle, p95 ms | 120.9, 118.6, 121.6 | 38.2, 39.1, 40.3 | -81.8 (0.32x) |
 | PostToolBatch, idle, longest ms | 135.3, 138.4, 128.4 | 92.3, 73.4, 96.3 | -43.0 (0.68x) |
@@ -31,6 +33,8 @@
 | first full pass, files sent to a runner for each 100 to run | 100.0, 100.0, 100.0 | 100.0, 100.0, 100.0 | not shown |
 | branch switch, files sent to a runner for each 100 to run (median of the run's switches) | 100.0, 100.0, 100.0 | 100.0, 100.0, 100.0 | not shown |
 | PostToolBatch, first call after a branch switch, ms (median of the run's switches) | 220.1, 267.0, 244.4 | 30.9, 41.2, 79.0 | -203.2 (0.17x) |
+| SessionStart, the first in the clone, no Squeal running, ms | 108.0, 71.6, 78.5 | 114.0, 109.9, 401.9 | not shown |
+| SessionStart, Squeal running and idle, median of 20, ms | -, -, - | -, -, - | too few valid runs |
 | PostToolBatch, idle, p50 ms | 86.3, 93.2, 127.0 | 13.2, 15.3, 47.1 | -77.9 (0.16x) |
 | PostToolBatch, idle, p95 ms | 119.7, 126.1, 186.3 | 18.5, 19.7, 76.7 | -106.4 (0.16x) |
 | PostToolBatch, idle, longest ms | 161.2, 176.0, 213.8 | 152.7, 112.0, 256.4 | not shown |
@@ -53,6 +57,8 @@
 | first full pass, files sent to a runner for each 100 to run | 100.0, 100.0, 100.0 | 100.0, 100.0, 100.0 | not shown |
 | branch switch, files sent to a runner for each 100 to run (median of the run's switches) | 100.0, 100.0, 100.0 | 100.0, 100.0, 100.0 | not shown |
 | PostToolBatch, first call after a branch switch, ms (median of the run's switches) | 299.8, 265.9, 295.1 | 68.7, 66.2, 70.0 | -226.4 (0.23x) |
+| SessionStart, the first in the clone, no Squeal running, ms | 101.9, 99.3, 118.1 | 198.6, 231.9, 188.0 | +96.7 (1.95x) |
+| SessionStart, Squeal running and idle, median of 20, ms | -, -, - | -, -, - | too few valid runs |
 | PostToolBatch, idle, p50 ms | 115.2, 112.2, 110.6 | 30.1, 29.0, 32.6 | -82.1 (0.27x) |
 | PostToolBatch, idle, p95 ms | 142.2, 135.9, 130.1 | 36.6, 39.8, 39.2 | -96.7 (0.29x) |
 | PostToolBatch, idle, longest ms | 217.0, 144.6, 141.3 | 137.4, 147.4, 133.9 | not shown |
@@ -75,6 +81,8 @@
 | first full pass, files sent to a runner for each 100 to run | 100.0, 100.0, 100.0 | 100.0, 100.0, 100.0 | not shown |
 | branch switch, files sent to a runner for each 100 to run (median of the run's switches) | 100.0, 100.0, 100.0 | 100.0, 100.0, 100.0 | not shown |
 | PostToolBatch, first call after a branch switch, ms (median of the run's switches) | 277.2, 224.1, 153.6 | 31.0, 25.7, 63.7 | -193.1 (0.14x) |
+| SessionStart, the first in the clone, no Squeal running, ms | 103.4, 77.1, 93.9 | 110.4, 146.6, 196.3 | not shown |
+| SessionStart, Squeal running and idle, median of 20, ms | -, -, - | -, -, - | too few valid runs |
 | PostToolBatch, idle, p50 ms | 94.0, 87.5, 74.2 | 26.0, 23.4, 21.9 | -64.1 (0.27x) |
 | PostToolBatch, idle, p95 ms | 128.8, 124.0, 94.0 | 36.1, 33.0, 35.2 | -88.8 (0.28x) |
 | PostToolBatch, idle, longest ms | 191.3, 145.1, 125.1 | 75.1, 60.7, 57.6 | -84.4 (0.42x) |
@@ -97,6 +105,8 @@
 | first full pass, files sent to a runner for each 100 to run | 100.0, 100.0, 100.0 | 100.0, 100.0, 100.0 | not shown |
 | branch switch, files sent to a runner for each 100 to run (median of the run's switches) | 100.0, 100.0, 100.0 | 100.0, 100.0, 100.0 | not shown |
 | PostToolBatch, first call after a branch switch, ms (median of the run's switches) | 225.0, 209.4, 278.6 | 26.2, 22.6, 50.9 | -198.8 (0.12x) |
+| SessionStart, the first in the clone, no Squeal running, ms | 101.1, 124.7, 92.1 | 99.3, 136.5, 293.1 | not shown |
+| SessionStart, Squeal running and idle, median of 20, ms | -, -, - | -, -, - | too few valid runs |
 | PostToolBatch, idle, p50 ms | 83.9, 89.6, 135.9 | 14.3, 16.2, 31.2 | -73.4 (0.18x) |
 | PostToolBatch, idle, p95 ms | 119.9, 122.2, 185.1 | 19.1, 20.7, 63.2 | -101.5 (0.17x) |
 | PostToolBatch, idle, longest ms | 171.1, 162.0, 253.3 | 101.1, 110.1, 161.1 | not shown |
@@ -119,6 +129,8 @@
 | first full pass, files sent to a runner for each 100 to run | 100.0, 100.0, 100.0 | 100.0, 100.0, 100.0 | not shown |
 | branch switch, files sent to a runner for each 100 to run (median of the run's switches) | 100.0, 100.0, 100.0 | 100.0, 100.0, 100.0 | not shown |
 | PostToolBatch, first call after a branch switch, ms (median of the run's switches) | 282.9, 263.4, 202.7 | 220.1, 267.0, 244.4 | not shown |
+| SessionStart, the first in the clone, no Squeal running, ms | 86.2, 99.7, 91.0 | 108.0, 71.6, 78.5 | not shown |
+| SessionStart, Squeal running and idle, median of 20, ms | -, -, - | -, -, - | too few valid runs |
 | PostToolBatch, idle, p50 ms | 106.7, 101.8, 104.8 | 86.3, 93.2, 127.0 | not shown |
 | PostToolBatch, idle, p95 ms | 120.9, 118.6, 121.6 | 119.7, 126.1, 186.3 | not shown |
 | PostToolBatch, idle, longest ms | 135.3, 138.4, 128.4 | 161.2, 176.0, 213.8 | not shown |
@@ -141,6 +153,8 @@
 | first full pass, files sent to a runner for each 100 to run | 100.0, 100.0, 100.0 | 100.0, 100.0, 100.0 | not shown |
 | branch switch, files sent to a runner for each 100 to run (median of the run's switches) | 100.0, 100.0, 100.0 | 100.0, 100.0, 100.0 | not shown |
 | PostToolBatch, first call after a branch switch, ms (median of the run's switches) | 56.1, 38.0, 47.7 | 30.9, 41.2, 79.0 | not shown |
+| SessionStart, the first in the clone, no Squeal running, ms | 236.0, 219.6, 242.3 | 114.0, 109.9, 401.9 | not shown |
+| SessionStart, Squeal running and idle, median of 20, ms | -, -, - | -, -, - | too few valid runs |
 | PostToolBatch, idle, p50 ms | 31.0, 29.8, 32.5 | 13.2, 15.3, 47.1 | not shown |
 | PostToolBatch, idle, p95 ms | 38.2, 39.1, 40.3 | 18.5, 19.7, 76.7 | not shown |
 | PostToolBatch, idle, longest ms | 92.3, 73.4, 96.3 | 152.7, 112.0, 256.4 | not shown |
