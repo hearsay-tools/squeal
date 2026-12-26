@@ -1,6 +1,5 @@
 use super::*;
 use crate::keying::FileKey;
-use squeal_wire::HostRunner;
 /// Results from the store that stand here.
 type Peers = HashMap<TestFileRef, Known>;
 
@@ -85,11 +84,8 @@ impl WorktreeEngine {
                 // Its observed dynamic loads can differ between worktrees even
                 // at the same key. Jest, by contrast, never supplies imports.
                 if !self.stands_at(index, part, &f.project, key)
-                    || (matches!(
-                        self.config.hosts[part],
-                        Spec::Js(HostRunner::NodeTest, _)
-                            | Spec::Container(HostRunner::NodeTest, _)
-                    ) && c.imports.is_none())
+                    || (self.config.hosts[part].at().missing_imports_block_reuse()
+                        && c.imports.is_none())
                 {
                     continue;
                 }

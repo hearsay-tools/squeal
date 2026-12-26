@@ -181,8 +181,9 @@ fn takes(at: At, imports: bool, form: Option<Host>) -> bool {
 fn takes_stored_results() {
     each(|at| {
         for imports in [true, false] {
-            let bars = |kind| runner(kind).missing_imports_block_reuse;
-            let barred = !imports && at.runner.is_some_and(bars);
+            let node_test = at.runner == Some(Kind::NodeTest);
+            assert_eq!(at.missing_imports_block_reuse(), node_test, "{at:?}");
+            let barred = !imports && node_test;
             let expected = at.place.facts().takes_stored_results && !barred;
             assert_eq!(takes(at, imports, None), expected, "{at:?}, {imports}");
         }

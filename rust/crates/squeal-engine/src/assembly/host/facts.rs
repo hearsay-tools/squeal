@@ -10,8 +10,8 @@
 //!
 //! `expect` marks an item that holds a fact no branch asks yet. The slice that
 //! asks the last one in it removes the mark, S6 of the design at the latest.
-//! Not that of [`RunnerFacts`]: no slice asks `closure_names_imports`, because
-//! `walked` in `learn.rs` looks at the walk itself.
+//! Not that of `closure_names_imports`: no slice asks it, because `walked` in
+//! `learn.rs` looks at the walk itself.
 use super::{Host, HostRunner, Spec};
 use squeal_policy::Kind;
 
@@ -49,7 +49,6 @@ pub(in crate::assembly) enum StartupReads {
     Always,
 }
 
-#[cfg_attr(not(test), expect(dead_code))]
 pub(in crate::assembly) struct RunnerFacts {
     /// Here it needs no Node host.
     pub native: bool,
@@ -66,6 +65,7 @@ pub(in crate::assembly) struct RunnerFacts {
     pub dormant_listing: bool,
     /// A complete walk of a file says what each module imports. Only then can
     /// a run be compared with the walk, and need no new listing (032-602).
+    #[cfg_attr(not(test), expect(dead_code))]
     pub closure_names_imports: bool,
     /// A file does not start with a stored result if its walk names no imports:
     /// the walk is incomplete then, and the loads can differ at the same key.
@@ -143,6 +143,10 @@ impl At {
     }
     pub fn separate_pass(self) -> bool {
         self.asks(|r| r.separate_pass)
+    }
+    /// Wherever it runs: the walk is the runner's.
+    pub fn missing_imports_block_reuse(self) -> bool {
+        self.asks(|r| r.missing_imports_block_reuse)
     }
     /// A container has its own Node, whatever the project names.
     pub fn own_node(self) -> bool {
