@@ -28,10 +28,46 @@ pub(super) fn file_path(url: &str) -> Option<String> {
     }
     String::from_utf8(path).ok()
 }
+// As in node-test/run/observed.ts, a folder load also reads the manifest
+// and the files Node would prefer over the folder, even when absent.
+fn folder_inputs(specifier: &str, parent: Option<&str>, url: &str) -> Vec<String> {
+    let target = Path::new(specifier);
+    let asked = if target.is_absolute() {
+        normalize(target)
+    } else if matches!(specifier.split('/').next(), Some("." | "..")) {
+        let Some(parent) = parent.and_then(file_path) else {
+            return vec![];
+        };
+        let Some(dir) = Path::new(&parent).parent() else {
+            return vec![];
+        };
+        normalize(&dir.join(target))
+    } else {
+        return vec![];
+    };
+    let Some(loaded) = file_path(url) else {
+        return vec![];
+    };
+    let asked = asked.to_str().unwrap();
+    if matches!(
+        loaded.strip_prefix(asked),
+        Some("" | ".js" | ".json" | ".node")
+    ) || !Path::new(asked).is_dir()
+    {
+        return vec![];
+    }
+    let mut inputs = vec![format!("{asked}/package.json")];
+    if !matches!(specifier.rsplit('/').next(), Some("" | "." | "..")) {
+        inputs.extend(["js", "json", "node"].map(|ext| format!("{asked}.{ext}")));
+    }
+    inputs
+}
+
 struct Edge<'a> {
     url: &'a str,
     parent: Option<&'a str>,
     preload: bool,
+    inputs: Vec<String>,
 }
 fn paths<'a>(
     root: &Path,
@@ -55,7 +91,7 @@ fn paths<'a>(
             files.push(e.url)
         }
     }
-    let reach = |mut stack: Vec<&'a str>| {
+    let reach = |mut stack: Vec<&'a str>, preload: bool| {
         let mut seen = HashSet::new();
         while let Some(url) = stack.pop() {
             if seen.insert(url)
@@ -64,12 +100,25 @@ fn paths<'a>(
                 stack.extend(kids);
             }
         }
+        // The same module can be loaded by file and by folder from different
+        // roots. Attribute the extra inputs to the asking edge, not its URL.
+        let inputs = edges
+            .iter()
+            .filter(|e| {
+                e.parent.is_some_and(|p| seen.contains(p))
+                    || (Some(e.url) != entry
+                        && !e.parent.is_some_and(|p| loaded.contains(p))
+                        && e.preload == preload)
+            })
+            .flat_map(|e| &e.inputs)
+            .filter_map(|p| project_path(root, p));
         sorted_unique(
             seen.iter()
-                .filter_map(|url| project_path(root, &file_path(url)?)),
+                .filter_map(|url| project_path(root, &file_path(url)?))
+                .chain(inputs),
         )
     };
-    (reach(files), reach(preloads))
+    (reach(files, false), reach(preloads, true))
 }
 pub(super) fn closure(
     root: &Path,
@@ -102,9 +151,11 @@ pub(super) fn closure(
                 || v["specifier"]
                     .as_str()
                     .is_some_and(|s| preloads.contains(s));
+            let parent = v["parent"].as_str();
             own.push(Edge {
                 url,
-                parent: v["parent"].as_str(),
+                parent,
+                inputs: folder_inputs(text(&v["specifier"]), parent, url),
                 preload,
             });
         }
