@@ -320,6 +320,8 @@ mod lost_root;
 mod lost_temp;
 #[path = "assembly/many_names.rs"]
 mod many_names;
+#[path = "assembly/memory.rs"]
+mod memory;
 #[path = "assembly/missed_names.rs"]
 mod missed_names;
 #[path = "assembly/moved_keys.rs"]

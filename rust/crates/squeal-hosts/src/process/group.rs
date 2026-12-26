@@ -193,6 +193,7 @@ pub struct GroupProcess {
 impl GroupProcess {
     fn spawn(command: &mut Command, nice: u8) -> io::Result<Self> {
         let child = command.spawn()?;
+        squeal_wire::memory::ends_before_us(child.id());
         let pid = Pid::from_child(&child);
         // Best effort, like lowerProcess. Never raise an inherited priority.
         let nice = i32::from(nice.min(19));

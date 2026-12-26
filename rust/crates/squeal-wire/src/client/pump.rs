@@ -60,6 +60,7 @@ impl Host {
                 ),
             )
         })?;
+        crate::memory::ends_before_us(child.id());
         let host = Self {
             stdin: child.stdin.take(),
             stdout: child.stdout.take(),

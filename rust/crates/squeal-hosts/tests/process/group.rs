@@ -1,6 +1,6 @@
 use super::shell;
 use rustix::process::{Pid, Signal, test_kill_process};
-use squeal_hosts::process::group::start_group;
+use squeal_hosts::process::group::{spawn_stdio, start_group};
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -136,6 +136,33 @@ fn nice_lowers_only_the_child() {
     assert_eq!(getpriority_process(None).unwrap(), before);
     drop(proc);
     assert_gone(leader);
+}
+
+/// 032-891. When the memory runs out, the kernel ends a run and not us.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_kernel_ends_a_child_and_what_it_starts_first() {
+    let of = |p: &str| -> i32 {
+        let text = fs::read_to_string(format!("/proc/{p}/oom_score_adj"));
+        text.unwrap().trim().parse().unwrap()
+    };
+    let before = of("self");
+    // The shell waits: what it starts after its own start inherits the value.
+    let script = "while [ ! -e go ];do /bin/sleep 0.01;done;/bin/sleep 30 & echo $! > pid;wait";
+    for logs in [true, false] {
+        let dir = tempdir().unwrap();
+        let group = if logs {
+            start_group(&shell(dir.path(), script))
+        } else {
+            let mut sh = std::process::Command::new("/bin/sh");
+            spawn_stdio(sh.args(["-c", script]).current_dir(dir.path())).unwrap()
+        };
+        fs::write(dir.path().join("go"), "").unwrap();
+        let child = read_pid(dir.path()).to_string();
+        assert_eq!(of(&child), (before.max(0) + 500).min(1000), "{logs}");
+        assert_eq!(of("self"), before);
+        drop(group);
+    }
 }
 
 // Exercise the private signal paths without exposing a fake kernel in the host API.
