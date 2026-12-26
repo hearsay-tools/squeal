@@ -84,6 +84,14 @@ impl WorktreeEngine {
         result
     }
 
+    /// Cancel the runs for good. The engine then only saves what they had
+    /// finished. An edit's run would start even without a place, and nobody
+    /// is left to claim its keys and send it (032-789).
+    pub fn stop_runs(&mut self) -> io::Result<()> {
+        self.stopping = true;
+        self.cancel()
+    }
+
     /// A run that goes on, or one that ended with files whose results wait to
     /// be saved. A run whose results cannot count is neither.
     pub fn has_unsaved_runs(&self) -> bool {

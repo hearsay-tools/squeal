@@ -222,7 +222,8 @@ on host close. No host load sampler or remote dispatch here.
 
 A stopped owner cancels its runs. If one had finished files, it looks at the
 worktree once more and saves those results, for 10 s at most, and starts
-nothing (032-739, `drive/last.rs`).
+nothing (032-739, `drive/last.rs`): an edit's run would wait for a claim that
+nobody makes now (`stop_runs`, 032-789).
 `stop()` is immediate and independent of queue space. `finished()` is only
 a hint. **Only `retire(deadline) -> Ok(Exit)` permits replacement.** It
 requests stop too. Keep the handle and wait again after timeout. On failure

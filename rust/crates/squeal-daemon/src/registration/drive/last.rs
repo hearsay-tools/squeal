@@ -19,7 +19,7 @@ impl Driver {
 
     fn try_save_finished(&mut self, owner: &Owner, j: &mut Journal) -> io::Result<()> {
         let end = Instant::now() + LIMIT;
-        j.engine_mut().cancel()?;
+        j.engine_mut().stop_runs()?;
         while j.engine().has_unsaved_runs() && Instant::now() < end {
             if j.engine().pending().is_none() {
                 j.sync_shared()?;

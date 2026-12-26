@@ -66,7 +66,7 @@ fn an_edit_starts_no_run_while_a_stop_saves_the_last_results() {
     }
     assert!(w.e.has_unsaved_runs());
 
-    w.e.cancel().unwrap();
+    w.e.stop_runs().unwrap();
     until(|| {
         let at = now();
         w.e.step_with(at, 1_000 + at as i64, |_| None, |_| {})
