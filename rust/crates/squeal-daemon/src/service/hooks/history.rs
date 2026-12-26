@@ -144,7 +144,7 @@ impl HistoryAccess<'_> {
                 stamp,
                 end,
             )?;
-            Ok((pins, history.changes.load(Ordering::Acquire)))
+            Ok((pins, history.changes.now(&key)))
         })?;
         hook_registration::before_engine(&service.scratch, settings, |env| {
             let fence =

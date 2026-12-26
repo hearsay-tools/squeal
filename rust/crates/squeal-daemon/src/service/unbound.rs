@@ -24,8 +24,8 @@ mod tests;
 const MAX_WAITS: usize = 32;
 type Result<T> = std::result::Result<T, Refusal>;
 
-// The engine already fixes the server, root and settings. The lifecycle
-// epoch rejects even an intervening open followed by an end (ABA).
+// The engine already fixes the server, root and settings. The lifecycle epoch
+// of the session rejects even an intervening open followed by an end (ABA).
 #[derive(PartialEq)]
 pub(super) struct First {
     pub key: crate::consumers::Key,
@@ -109,10 +109,14 @@ impl<P> Table<P, First> {
         expiry: Instant,
     ) -> Result<Checkout<P, First>> {
         let now = Instant::now();
+        let current = |old: &First| {
+            old.epoch >= first.epoch
+                || old.key.identity().session_id != first.key.identity().session_id
+        };
         self.slots
             .lock()
             .unwrap()
-            .retain(|slot| slot.entry.expiry > now && slot.entry.key.epoch >= first.epoch);
+            .retain(|slot| slot.entry.expiry > now && current(&slot.entry.key));
         self.insert(first, expiry, |a, b| a.key == b.key)
     }
 

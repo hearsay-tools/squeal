@@ -178,9 +178,7 @@ fn a_preflight_reads_again_after_another_worktrees_start() {
         panic!("a preflight leaves its binding");
     };
     lifecycle::PIN_ENTER.set(Some(Box::new(move || {
-        binding
-            .changes
-            .fetch_add(1, std::sync::atomic::Ordering::Release);
+        binding.changes.advance("s");
     })));
     assert!(s.dispatch(preflight(), end()).is_ok());
     assert!(lifecycle::PIN_ENTER.take().is_none());

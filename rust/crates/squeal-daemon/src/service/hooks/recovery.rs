@@ -45,7 +45,7 @@ impl Service {
         end: Instant,
     ) -> Result<(Option<Pins>, u64)> {
         let fence = LiveFence::new(self, Some(engine), hook.harness);
-        let changes = || engine.changes.load(Ordering::Acquire);
+        let changes = || engine.changes.now(key);
         let entry = self.lifecycle.live_requester(end, || {
             #[cfg(test)]
             if let Some(probe) = crate::lifecycle::PIN_ENTER.take() {

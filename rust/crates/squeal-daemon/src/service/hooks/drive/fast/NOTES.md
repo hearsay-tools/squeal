@@ -84,8 +84,11 @@ with a report id **still requires a verdict**. There is no new wire field.
   server and engine, harness, session and agent, and only the latest WaitId.
   `Engine.absent` holds at most 32 waits, one per consumer key, scavenged on
   admission. Each retains the original bounded entry and Fast state until the
-  2 s deadline. No evidence or receipt. Any lifecycle epoch change on this
-  engine invalidates the wait, even a different consumer or an open then end.
+  2 s deadline. No evidence or receipt. Any lifecycle epoch change of this
+  session on this engine invalidates the wait, even a different agent or an
+  open then end. Another session's opening is no change of this one: `Epochs`
+  counts per session, and `first_stop` waits while another one opens or starts
+  (032-895), then compares its evidence with the disk as always.
 - Poll checks out once. Cancellation can still win until token rotation or
   removal immediately before first admission. The lifecycle fence rechecks absence
   under exclusion. Only this call's own committed registration can seed speech.

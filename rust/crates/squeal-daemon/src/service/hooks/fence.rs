@@ -121,9 +121,8 @@ impl<'a> LiveFence<'a> {
         Ok(())
     }
     pub(super) fn check_absent(&self) -> Result<()> {
-        if self
-            .binding()
-            .is_some_and(|e| e.changes.load(Ordering::Acquire) != self.changes)
+        if let (Some(e), Some(key)) = (self.binding(), &self.driver)
+            && e.changes.now(key) != self.changes
         {
             return Err(Refusal::Conflict);
         }
@@ -159,7 +158,7 @@ impl Fence for LiveFence<'_> {
                 .book
                 .revoke_matching(session, agent, self.expected.as_ref())
                 .map_err(refusal)?;
-            binding.changes.fetch_add(1, Ordering::Release);
+            binding.changes.advance(session);
             if revoked {
                 drain.push(binding);
             }
@@ -203,10 +202,8 @@ impl Fence for LiveFence<'_> {
     }
     fn departed(&mut self, pins: &[consumers::Pin]) -> Result<()> {
         waiter_lock::departed(&self.service.scratch, pins)?;
-        if let Some(e) = self.binding()
-            && self.driver.is_some()
-        {
-            self.changes = e.changes.load(Ordering::Acquire);
+        if let (Some(e), Some(key)) = (self.binding(), &self.driver) {
+            self.changes = e.changes.now(key);
             self.expected = None;
             self.release();
         }

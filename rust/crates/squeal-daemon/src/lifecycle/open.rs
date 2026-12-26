@@ -159,45 +159,59 @@ impl Owner {
         F: Fn(&Transaction<'_>, &S, &Opened, &S::Data, &Lines) -> Sql<T> + Send + 'static,
         T: Send + 'static,
     {
-        self.exclusive(end, || {
-            check_root(&self.worktree(root)?, key)?;
-            if key.identity().agent_id != "main" {
-                return Err(Refusal::Invalid);
-            }
-            if !writer::snapshot(&self.scratch, StoreKind::Main, |tx| {
-                original.current(tx, key)
-            })
-            .map_err(|_| Refusal::Failed)?
-            {
-                return Err(Refusal::Conflict);
-            }
-            timely(end)?;
-            fence.revoke_and_drain(Scope::One(key), end)?;
-            self.worktree(root)?;
-            let plan = self.plan_stop_sides(key, at, policy, end)?;
-            // register checks this exact absence again in the opening job.
-            // A replacement and departure during drain cannot refresh it.
-            if &plan.absence != original {
-                return Err(Refusal::Conflict);
-            }
-            let (seed, decide) = prepare(&plan)?;
-            let key = key.clone();
-            let forget = self.forget;
-            let result = plan.register(command, move |tx, lines| {
-                let Registered { opened, data } = Mode::AtStop
-                    .register(tx, &key, None, &seed, forget)?
-                    .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-                let data = data.ok_or(rusqlite::Error::InvalidQuery)?;
-                let output = decide(tx, &seed, &opened, &data, lines)?;
-                Ok(Registered {
-                    opened,
-                    data: Some(output),
+        let mut inputs = Some((policy, prepare));
+        loop {
+            let result = self.exclusive(end, || {
+                check_root(&self.worktree(root)?, key)?;
+                if key.identity().agent_id != "main" {
+                    return Err(Refusal::Invalid);
+                }
+                if !writer::snapshot(&self.scratch, StoreKind::Main, |tx| {
+                    original.current(tx, key)
                 })
-            })?;
-            let output = result.data.ok_or(Refusal::Failed)?;
-            fence.bind(&result.opened.consumer)?;
-            Ok((result.opened, output))
-        })
+                .map_err(|_| Refusal::Failed)?
+                {
+                    return Err(Refusal::Conflict);
+                }
+                timely(end)?;
+                fence.revoke_and_drain(Scope::One(key), end)?;
+                self.worktree(root)?;
+                let (policy, prepare) = inputs.take().ok_or(Refusal::Invalid)?;
+                let plan = self.plan_stop_sides(key, at, policy, end)?;
+                // register checks this exact absence again in the opening job.
+                // A replacement and departure during drain cannot refresh it.
+                if &plan.absence != original {
+                    return Err(Refusal::Conflict);
+                }
+                let (seed, decide) = prepare(&plan)?;
+                let key = key.clone();
+                let forget = self.forget;
+                let result = plan.register(command, move |tx, lines| {
+                    let Registered { opened, data } = Mode::AtStop
+                        .register(tx, &key, None, &seed, forget)?
+                        .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+                    let data = data.ok_or(rusqlite::Error::InvalidQuery)?;
+                    let output = decide(tx, &seed, &opened, &data, lines)?;
+                    Ok(Registered {
+                        opened,
+                        data: Some(output),
+                    })
+                })?;
+                let output = result.data.ok_or(Refusal::Failed)?;
+                fence.bind(&result.opened.consumer)?;
+                Ok((result.opened, output))
+            });
+            // Another session opens or starts (032-895). This one has done
+            // nothing yet, and compares again what it read before.
+            if !matches!(result, Err(Refusal::Busy)) || inputs.is_none() || Instant::now() >= end {
+                return result;
+            }
+            #[cfg(test)]
+            if let Some(waiting) = super::PIN_WAIT.take() {
+                waiting.send(()).unwrap();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
     }
 
     /// None: no eligible repeat or missing-main registration at Stop.
