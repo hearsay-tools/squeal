@@ -151,6 +151,9 @@ impl Journal {
             .collect();
         let incarnation = Arc::from(reg.incarnation.as_str());
         let bundle = reg.cli.clone();
+        // The checkout of a commit is made again after a stop. Only a run that
+        // a command asks for since then counts, and it would join this one.
+        let looks = if reg.commit_tree { vec![] } else { looks };
         let mut engine = WorktreeEngine::start(reg, seed, now)?;
         engine.restore_inherited(inherited)?;
         engine.owe(owed);
