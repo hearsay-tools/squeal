@@ -88,6 +88,31 @@ fn changed_main_before_offer_keeps_the_wait_and_wakes_once() {
     }
 }
 
+/// The waiter does not come back from a refusal, and nothing else would wake
+/// the session (032-904).
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_run_that_begins_under_the_look_keeps_the_wake() {
+    let l = Rc::new(Live::new());
+    let (s, wait) = armed(&l);
+    l.settled();
+    let (looked, other) = (Rc::new(std::cell::Cell::new(false)), l.clone());
+    let under = looked.clone();
+    Step::before_idle_check(move || {
+        let file = other.f.settings.root.join("late.test.mjs");
+        fs::write(file, "import test from 'node:test';test('late',()=>{});").unwrap();
+        super::wait(|| {
+            let status = other.handle.hook_status(end());
+            status.is_ok_and(|e| e.files.len() == 2)
+        });
+        under.set(true);
+    });
+    let (report, text) = s.report(Action::Poll(wait));
+    assert!(looked.get() && text.contains("broken"), "{text}");
+    s.vote(report, true);
+    assert!(s.idle().is_none());
+}
+
 #[test]
 #[ignore = "requires paired Node executables"]
 fn movement_spends_the_original_news_window_not_the_touch_grace() {
