@@ -16,7 +16,7 @@ pub(super) fn served(
     ping: Option<&legacy::Ping>,
     native: bool,
 ) -> Result<u8> {
-    crate::status_wait::look::first(&repo.root, io.stderr, "start");
+    let look = crate::status_wait::look::first(&repo.root);
     let at = now(io);
     let now = at as f64;
     let wall_ms = crate::clock(&|_| None);
@@ -129,6 +129,7 @@ pub(super) fn served(
         collate: &collate,
     };
     let text = text::format_status(&result, &opts).map_err(|e| format!("status: {e:?}"))?;
+    look.lead(io.stdout);
     write!(io.stdout, "{}", text.to_string_lossy())?;
     // The short status only counts the notes. This one is for the user, who
     // can raise the limit (032-916).

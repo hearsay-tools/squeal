@@ -1,7 +1,7 @@
 //! 032-916: the system refuses a file watcher. The kernel refuses the call to
 //! the processes of one test (seccomp), so no other program loses anything.
 use super::*;
-use std::os::unix::process::CommandExt;
+use std::os::unix::{fs::PermissionsExt, process::CommandExt};
 
 /// `call` fails with `errno` in this program and all that it starts.
 #[allow(unsafe_code)]
@@ -166,6 +166,94 @@ fn without_a_file_watcher_no_command_calls_an_outdated_result_current() {
             let (_, text) = say(&mut repo.cli(), args);
             assert!(text.contains(pass), "{errno} {args:?}: {text}");
         }
+    }
+}
+
+/// Each command that prints stored results, and its exit code when nobody could
+/// look. `start` and `setup` tell with it whether they did their own work.
+const DOUBT: [(&[&str], i32); 15] = [
+    (&["start"], 0),
+    (&["status"], 3),
+    (&["status", "--json"], 3),
+    (&["status", "a.test.mjs"], 3),
+    (&["status", "a.test.mjs", "--json"], 3),
+    (&["status", "--at", "HEAD"], 3),
+    (&["why", "a"], 3),
+    (&["why", "a", "--json"], 3),
+    (&["checks"], 3),
+    (&["failures"], 3),
+    (&["failures", "--json"], 3),
+    (&["code"], 3),
+    (&["code", "--json"], 3),
+    (&["setup", "--check"], 0),
+    (&["setup", "--check", "--json"], 0),
+];
+
+/// The daemon looks through git, which gives it no answer while `deaf` is there.
+#[test]
+fn after_a_look_without_an_answer_no_command_calls_a_result_current() {
+    let repo = project();
+    let (bin, deaf) = (
+        repo._temp.path().join("bin"),
+        repo._temp.path().join("deaf"),
+    );
+    fs::create_dir(&bin).unwrap();
+    let git = bin.join("git");
+    let path = std::env::var("PATH").unwrap();
+    let body = format!(
+        "#!/bin/sh\n[ -e '{}' ] && exit 1\nPATH='{path}' exec git \"$@\"\n",
+        deaf.display()
+    );
+    fs::write(&git, body).unwrap();
+    fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut start = repo.cli();
+    start.env("PATH", format!("{}:{path}", bin.display()));
+    refuse(&mut start, libc::SYS_inotify_init1, libc::EMFILE);
+    assert_eq!(say(&mut start, &["start"]).0, Some(0));
+    for (body, exit, edit) in [
+        (" ", 0, "throw Error('broken')"),
+        ("throw Error('broken')", 1, " "),
+    ] {
+        write(&repo, body);
+        let asked = ["status", "--wait", "20000", "a.test.mjs"];
+        let (code, text) = say(&mut repo.cli(), &asked);
+        assert_eq!(code, Some(exit), "{text}");
+        fs::write(&deaf, "").unwrap();
+        write(&repo, edit);
+        std::thread::scope(|all| {
+            for (args, exit) in DOUBT {
+                let mut cmd = repo.cli();
+                all.spawn(move || {
+                    let out = cmd.args(args).output().unwrap();
+                    // Not on stderr: who reads the result reads stdout.
+                    let text = String::from_utf8(out.stdout).unwrap();
+                    assert_eq!(out.status.code(), Some(exit), "{args:?}: {text}");
+                    doubted(args, &text);
+                });
+            }
+        });
+        fs::remove_file(&deaf).unwrap();
+    }
+}
+
+fn doubted(args: &[&str], text: &str) {
+    for claim in [", current", "file current", "1 unchanged"] {
+        assert!(!text.contains(claim), "{args:?}: {text}");
+    }
+    if args.contains(&"--json") {
+        let report = squeal_json::parse(text).unwrap();
+        let told = |v: &squeal_json::Value| {
+            v["result"].as_str() == Some("none") && v["reason"].as_str() == Some("unsynced")
+        };
+        assert!(told(&report) || told(&report["selection"]), "{text}");
+        assert!(!text.contains(r#""validity": "current""#), "{text}");
+        let counts = &report["counts"]["current"];
+        assert!(counts.as_i64().is_none_or(|n| n == 0), "{text}");
+    } else if args.contains(&"--at") {
+        assert!(text.contains("1 unknown"), "{text}");
+    } else {
+        let why = "the daemon has not stored its pass over the latest edits";
+        assert!(text.contains(why), "{args:?}: {text}");
     }
 }
 

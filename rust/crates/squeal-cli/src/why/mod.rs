@@ -47,8 +47,8 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     if shell.session.is_none() {
         shell.session = (io.env)("PI_SESSION_ID").filter(|s| !s.is_empty());
     }
-    crate::status_wait::look::first(&io.cwd, io.stderr, "why");
-    let report = code::with_store(&io.cwd, |s, root, paths, id| {
+    let look = crate::status_wait::look::first(&io.cwd);
+    let mut report = code::with_store(&io.cwd, |s, root, paths, id| {
         let ctx = Context {
             s,
             id,
@@ -72,12 +72,14 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     })
     .unwrap_or_else(|e| e.to_object().into());
     let out = if json {
+        look.tell(&mut report);
         squeal_json::to_string_pretty(&report)
     } else {
+        look.lead(io.stdout);
         text::format(&report, io)
     };
     let _ = writeln!(io.stdout, "{out}");
-    u8::from(report["found"].as_bool() != Some(true))
+    look.code(u8::from(report["found"].as_bool() != Some(true)))
 }
 type Report = (Object, Option<log::Plan>);
 

@@ -27,7 +27,8 @@ pub(crate) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         );
         return 1;
     };
-    crate::status_wait::look::first(&root, io.stderr, "checks");
+    let look = crate::status_wait::look::first(&root);
+    look.lead(io.stdout);
     let loaded = load_policy(&root);
     let view = PolicyFacts::of(&root, &loaded).expect("settled groups have valid globs");
     let exe = std::env::current_exe().unwrap_or_default();
@@ -68,7 +69,7 @@ pub(crate) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     }
     blocks.push(not_covered(&policy, &view));
     let _ = writeln!(io.stdout, "{}", blocks.join("\n\n"));
-    0
+    look.code(0)
 }
 
 fn group_blocks(

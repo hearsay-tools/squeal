@@ -113,16 +113,18 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
             return 2;
         }
     };
-    crate::status_wait::look::first(&io.cwd, io.stderr, "failures");
-    let report = code::with_store(&io.cwd, |s, root, _, id| read(s, root, id, &opts))
+    let look = crate::status_wait::look::first(&io.cwd);
+    let mut report = code::with_store(&io.cwd, |s, root, _, id| read(s, root, id, &opts))
         .unwrap_or_else(|e| e.to_object().into());
     let out = if opts.json {
+        look.tell(&mut report);
         squeal_json::to_string_pretty(&report)
     } else {
+        look.lead(io.stdout);
         text::format(&report, &opts)
     };
     let _ = writeln!(io.stdout, "{out}");
-    u8::from(report["available"].as_bool() != Some(true))
+    look.code(u8::from(report["available"].as_bool() != Some(true)))
 }
 struct Hit {
     at: i64,

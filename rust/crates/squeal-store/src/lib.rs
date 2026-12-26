@@ -27,6 +27,8 @@ pub use kind::StoreKind;
 pub use not_run::stored_not_run;
 #[cfg(feature = "test-read-setup")]
 pub use read::read_with_setup;
-pub use read::{BUSY_TIMEOUT, READ_RETRY, ReadOptions, SCHEMA_VERSION, Snapshot, read, read_with};
+pub use read::{
+    BUSY_TIMEOUT, READ_RETRY, ReadOptions, SCHEMA_VERSION, Snapshot, read, read_with, unsynced,
+};
 pub use unmade::unmade;
 pub use value::{Row, Stored};

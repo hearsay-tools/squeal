@@ -86,8 +86,8 @@ fn command(args: &[String], io: &mut Io<'_>) -> Result<u8, String> {
     let Some(root) = root(io, "setup") else {
         return Ok(1);
     };
-    crate::status_wait::look::first(&root, io.stderr, "setup");
-    let plan = match plan::read(&root, &choices.harnesses, true, io) {
+    let look = crate::status_wait::look::first(&root);
+    let mut plan = match plan::read(&root, &choices.harnesses, true, io) {
         Ok(p) => p,
         Err(e) => {
             let _ = writeln!(io.stderr, "squeal setup: {e}");
@@ -95,12 +95,15 @@ fn command(args: &[String], io: &mut Io<'_>) -> Result<u8, String> {
         }
     };
     if !readonly {
+        look.lead(io.stdout);
         return Ok(flow::run(&root, plan, choices, io));
     }
-    let v = &plan.json;
+    let v = &mut plan.json;
     if has("--json") {
+        look.tell(v);
         let _ = writeln!(io.stdout, "{}", to_string_pretty(v));
     } else {
+        look.lead(io.stdout);
         let _ = write!(io.stdout, "{}", format::text(v));
     }
     Ok(u8::from(has("--check") && !list(&v["outdated"]).is_empty()))

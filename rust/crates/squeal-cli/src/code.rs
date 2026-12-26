@@ -14,7 +14,7 @@ use squeal_store::layout::{StorePaths, find_worktree_root, resolve_common_dir, w
 use squeal_store::repos::{daemon_liveness, wait_consumer, worktree};
 use squeal_store::{ReadOptions, Snapshot, StoreError, StoreKind};
 
-use crate::Io;
+use crate::{Io, status_wait::look::Look};
 
 /// `CODE_USAGE`.
 const USAGE: &str = "squeal code [<path>...] [--changed | --told] [--json]";
@@ -70,7 +70,7 @@ pub fn code(args: &[String], io: &mut Io<'_>) -> u8 {
         collation: &collation,
     };
     let cwd = io.cwd.clone();
-    crate::status_wait::look::first(&io.cwd, io.stderr, "code");
+    let look = crate::status_wait::look::first(&io.cwd);
     let command = squeal_status::harness::status_command(io.env, &exe());
     let read = || read(&cwd, io.now, &options, args, &command.to_string_lossy());
     let mut answer = read();
@@ -89,7 +89,7 @@ pub fn code(args: &[String], io: &mut Io<'_>) -> u8 {
                 break;
             }
         }
-        return print(answer, json, &collation, None, io);
+        return print(answer, json, &collation, None, look, io);
     }
     // Spec 026 D2.4: with no daemon, edits on disk the stores do not hold yet are named first.
     let notice = match &answer {
@@ -98,7 +98,7 @@ pub fn code(args: &[String], io: &mut Io<'_>) -> u8 {
         }
         _ => None,
     };
-    print(answer, json, &collation, notice, io)
+    print(answer, json, &collation, notice, look, io)
 }
 
 pub(crate) fn relative(root: &Path, cwd: &Path, arg: &str) -> String {
@@ -221,20 +221,21 @@ fn print(
     json: bool,
     collation: &Collation,
     notice: Option<squeal_json::JsString>,
+    look: Look,
     io: &mut Io<'_>,
 ) -> u8 {
     let (text, code) = match answer {
         Answer::Report(report, _) => {
             let text = if json {
-                format!(
-                    "{}\n",
-                    squeal_json::to_string_pretty(&squeal_code::report_json(&report))
-                )
+                let mut value = squeal_code::report_json(&report);
+                look.tell(&mut value);
+                format!("{}\n", squeal_json::to_string_pretty(&value))
             } else {
+                look.lead(io.stdout);
                 let lead = notice.map_or(String::new(), |n| format!("{}\n", n.to_string_lossy()));
                 lead + &squeal_code::format_code_report(&report, &|a, b| collation.compare(a, b))
             };
-            (text, 0)
+            (text, look.code(0))
         }
         Answer::None(message) if json => {
             let value =

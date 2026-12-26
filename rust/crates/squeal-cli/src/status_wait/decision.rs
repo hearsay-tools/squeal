@@ -70,14 +70,14 @@ impl<'a> Decision<'a> {
         };
         let verdict = match a.outcome {
             "no-daemon" | "on-hold" | "runner-failed" => Verdict::None(a.outcome),
-            _ if !a.synced => Verdict::None("unsynced"),
+            _ if !a.synced => Verdict::None(look::REASON),
             _ if unlisted => Verdict::None("unlisted"),
             _ if sel.files.is_empty() => Verdict::None(unmatched),
             _ if counts[1] > 0 => Verdict::None("pending"),
             _ if counts[2] + counts[3] > 0 => Verdict::None("not-current"),
             _ if focused == Some(false) => Verdict::None("focused"),
             _ if failures.is_empty() && sel.files.iter().any(|f| f.verdict == Some("fail")) => {
-                Verdict::None("unsynced")
+                Verdict::None(look::REASON)
             }
             _ if failures.is_empty() && open => Verdict::None(unmatched),
             _ if focused.is_some() || !failures.is_empty() => Verdict::Fail,

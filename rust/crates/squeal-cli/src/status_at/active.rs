@@ -16,7 +16,9 @@ pub(super) fn now(c: &Call, end: Instant) -> io::Result<Queue> {
         live: Some(live),
         ..Queue::default()
     };
-    q.read(c, c.args.run)?;
+    // Without a file watcher only a `Refresh` sees the last edit (032-916).
+    let look = c.args.run || crate::status_wait::look::limited(&c.root);
+    q.read(c, look)?;
     if !c.args.run {
         q.join(c, &Value::Null);
     }

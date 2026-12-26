@@ -218,7 +218,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             .filter(|_| observation.is_some())
             .and_then(|l| l.report(by).ok());
         let told = before.as_ref().map(|b| snapshot::daemon(Some(b)));
-        let status = snapshot::read(io, opts, told.as_ref().unwrap_or(&unasked));
+        let mut status = snapshot::read(io, opts, told.as_ref().unwrap_or(&unasked));
         // The socket may answer ping while registration still creates the schema.
         if (!yes(&status["available"]) || selection.is_err())
             && Instant::now() < end
@@ -409,6 +409,13 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         if let Some(rest) = rest {
             std::thread::sleep(rest);
             asks.unheard(io);
+            // The read above was for the wait: it says current of what no look confirmed.
+            if !refreshed && !no_daemon && !look::confirmed(&root) {
+                status = snapshot::read(io, opts, told.as_ref().unwrap_or(&unasked));
+                if let Ok(read) = store.read(&readers, live.is_none(), &mut asks) {
+                    selected = read;
+                }
+            }
             return report::print(
                 Answer {
                     status,

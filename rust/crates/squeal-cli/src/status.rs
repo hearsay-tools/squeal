@@ -48,7 +48,7 @@ fn untimed(args: &[String], io: &mut Io<'_>) -> Option<u8> {
     let all_notes = has("--notes");
     let full = all_notes || has("--full");
     let cwd = io.cwd.clone();
-    crate::status_wait::look::first(&io.cwd, io.stderr, "status");
+    let look = crate::status_wait::look::first(&io.cwd);
     let daemon = crate::status_wait::daemon(&cwd);
     if daemon.busy {
         let e = crate::serving::busy();
@@ -69,10 +69,11 @@ fn untimed(args: &[String], io: &mut Io<'_>) -> Option<u8> {
     };
     if has("--json") {
         let imports = ImportsDetail::of(full, false);
-        let (json, available) = status_json_with_daemon(&request, imports, &daemon);
+        let (mut json, available) = status_json_with_daemon(&request, imports, &daemon);
+        look.tell(&mut json);
         let text = format!("{}\n", squeal_json::to_string_pretty(&json));
         let _ = io.stdout.write_all(text.as_bytes());
-        return Some(if available { 0 } else { 1 });
+        return Some(look.code(u8::from(!available)));
     }
     let exe = std::env::current_exe().unwrap_or_default();
     let t = TextRequest {
@@ -82,8 +83,9 @@ fn untimed(args: &[String], io: &mut Io<'_>) -> Option<u8> {
     };
     match status_text_with_daemon(&request, &t, &daemon) {
         Ok((text, available)) => {
+            look.lead(io.stdout);
             let _ = io.stdout.write_all(text.as_bytes());
-            Some(if available { 0 } else { 1 })
+            Some(look.code(u8::from(!available)))
         }
         Err(error) => {
             let _ = writeln!(io.stderr, "squeal status: {}", error_text(&error));

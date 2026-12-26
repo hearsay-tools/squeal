@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -21,6 +22,36 @@ pub const BUSY_TIMEOUT: Duration = Duration::from_millis(1_000);
 
 /// The pause between two attempts, so a lock that fails a read at once is not spun on.
 const BUSY_PAUSE: Duration = Duration::from_millis(50);
+
+/// See [`unsynced`].
+static UNSYNCED: AtomicBool = AtomicBool::new(false);
+
+/// 032-916: an edit can be on disk that no store has. From now on this process reads each
+/// current state as `unknown`. For a command that prints and ends, never for a daemon.
+pub fn unsynced() {
+    UNSYNCED.store(true, Ordering::Relaxed);
+}
+
+/// Hides the table behind a view of this connection. It writes nothing to the store.
+fn doubt(conn: &Connection) -> rusqlite::Result<()> {
+    let columns: Vec<String> = conn
+        .prepare("SELECT name FROM pragma_table_info('known_states')")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    if columns.is_empty() {
+        return Ok(());
+    }
+    let columns = columns.iter().map(|c| match c.as_str() {
+        "validity" => {
+            "CASE validity WHEN 'current' THEN 'unknown' ELSE validity END AS validity".into()
+        }
+        c => quote_identifier(c),
+    });
+    let columns = columns.collect::<Vec<_>>().join(", ");
+    conn.execute_batch(&format!(
+        "CREATE TEMP VIEW known_states AS SELECT {columns} FROM main.known_states"
+    ))
+}
 
 /// The retry budget and the busy timeout of each attempt.
 #[derive(Debug, Clone, Copy)]
@@ -147,6 +178,9 @@ fn read_once<T>(
             store: path.to_owned(),
             found,
         });
+    }
+    if kind == StoreKind::Main && UNSYNCED.load(Ordering::Relaxed) {
+        doubt(&conn).map_err(&sqlite)?;
     }
     let snapshot = Snapshot {
         conn: &conn,

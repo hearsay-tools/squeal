@@ -27,7 +27,7 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     let changed = args.iter().any(|a| a == "--changed");
     let json = args.iter().any(|a| a == "--json");
     let shell = wait_consumer(|k| (io.env)(k));
-    crate::status_wait::look::first(&io.cwd, io.stderr, "lint");
+    let look = crate::status_wait::look::first(&io.cwd);
     let read = code::with_store(&io.cwd, |main, root, paths, id| {
         let selected = match code::selected(root, &io.cwd, args) {
             Ok(p) => p,
@@ -74,13 +74,14 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
             .map(|v| (root.to_owned(), selected, v))
             .ok_or_else(|| "The lint store cannot be read.".into()))
     });
-    let value = match read {
+    let mut value = match read {
         Err(e) => e.to_object().into(),
         Ok(Err(e)) => object! {"v"=>1i64,"available"=>false,"message"=>e},
         Ok(Ok((root, names, data))) => on_disk(&root, names, data, changed),
     };
     let ok = value["available"].as_bool() == Some(true);
     if json {
+        look.tell(&mut value);
         let _ = writeln!(io.stdout, "{}", squeal_json::to_string_pretty(&value));
     } else if !ok {
         let _ = writeln!(io.stdout, "{}", value["message"].as_js_str().unwrap());
@@ -92,9 +93,10 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         if let Some(lead) = squeal_status::notice::no_daemon_notice(&io.cwd, io.now, &command) {
             let _ = writeln!(io.stdout, "{lead}");
         }
+        look.lead(io.stdout);
         let _ = writeln!(io.stdout, "{}", text::format(&value));
     }
-    u8::from(!ok)
+    look.code(u8::from(!ok))
 }
 
 fn report(

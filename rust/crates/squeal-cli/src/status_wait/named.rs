@@ -252,7 +252,7 @@ pub(super) fn named(
                     "{} still pending at revision {rev}",
                     plural(counts[1] as f64, "test file")
                 ),
-                "unsynced" => "the daemon has not stored its pass over the latest edits".into(),
+                look::REASON => look::UNSYNCED.into(),
                 "unlisted" => {
                     format!("the runner has not listed the test files of revision {rev} yet")
                 }

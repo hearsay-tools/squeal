@@ -27,11 +27,21 @@ kept: `named` for a snapshot, `wait` for a wait.
 
 While the note `watch-limit` is there (032-916), every command that prints
 stored results and has no `Refresh` of its own asks for one first, for at most
-2 s (`look::first`): `status` without a file, `status --at`, `start`, `why`,
-`failures`, `checks`, `code`, `lint` and `setup`. A new command of this kind
-calls it too. The daemon may not have seen the last edit, and the store alone
-would call an outdated result current. When the time ends first, stderr says
-that the results can be older. Without the note it costs one read of the store.
+2 s (`look::first`): `status` without a file, `start`, `why`, `failures`,
+`checks`, `code`, `lint` and `setup`. A new command of this kind calls it too.
+`status --at` asks for one where it asks the daemon for its queue. The daemon
+may not have seen the last edit, and the store alone would call an outdated
+result current. Without the note it costs one read of the store.
+
+A look that fails or does not end in time confirms nothing, whatever the reason.
+Then the command's reads of the store see every `current` as `unknown`
+(`squeal_store::unsynced`, a temporary view on the read-only connection), its
+text begins with `No verdict: ...`, its JSON has `result: "none"` and
+`reason: "unsynced"`, the names that `selection` has, and it exits 3. `start` and
+`setup` keep their exit codes, which tell whether they did their own work.
+`status --at` reads the files itself then. A `status --wait` looks at its start
+only: an edit that no hook named during a long wait shows with the next pass
+over all files, within 30 s.
 
 ## D15 differences and bounds
 
