@@ -230,10 +230,10 @@ impl Config {
             && matches!(spec, Spec::Pytest(_))
             && let Some(machine) = &remote.handle
         {
-            let Some(permit) = machine.listing_retry() else {
+            let Ok(permit) = remote::retry_permit(machine) else {
                 return Ok(None);
             };
-            Some(permit)
+            permit
         } else {
             None
         };

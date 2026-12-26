@@ -128,6 +128,8 @@ pub struct Launch {
     /// Set once the daemon stops: no call outlives it by more than
     /// `STOP_GRACE` (`State::abandon`).
     pub exit: Arc<AtomicBool>,
+    /// Set once ssh let a command in.
+    pub let_in: Arc<AtomicBool>,
 }
 impl Launch {
     pub fn new(
@@ -149,12 +151,14 @@ impl Launch {
             log: Arc::new(|_| {}),
             before_force: Arc::new(|_, _, done| done()),
             exit: Arc::default(),
+            let_in: Arc::default(),
         }
     }
     /// One command there ends at once when the daemon stops.
     pub(crate) fn limit(&self) -> RunOptions<'_> {
         RunOptions {
             cancelled: Some(&self.exit),
+            let_in: Some(&self.let_in),
             ..RunOptions::new(self.deadlines.ssh_ms)
         }
     }

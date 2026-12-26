@@ -70,6 +70,7 @@ pub fn ensure_node(
         RunOptions {
             deadline_ms,
             cancelled,
+            let_in: None,
             input: &[],
         },
     );

@@ -46,6 +46,7 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, SystemTime},
 };
+pub(crate) use wake::backoff_ms;
 
 pub fn held_slot_index(slot: Option<&dyn CarriedSlot>) -> Option<usize> {
     let id = slot?.held()?;
@@ -249,6 +250,7 @@ impl Drop for SharedMachine {
 }
 impl MachineShare for SharedMachine {
     fn reach(&self) -> Result<Reached> {
+        self.renew_wakes();
         let m = self.reach_machine()?;
         Ok(Reached {
             machine_id: m.id.into(),

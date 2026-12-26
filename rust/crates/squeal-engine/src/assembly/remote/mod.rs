@@ -338,6 +338,14 @@ pub fn heals(reason: &Value) -> bool {
         None => false,
     }
 }
+/// A sleeping machine denies an automatic retry, unless a connection is owed
+/// and a wake is left for it. That retry has no permit, for it wakes.
+pub(super) fn retry_permit(remote: &DaemonRemote) -> Result<Option<Arc<ListingRetry>>, ()> {
+    match remote.listing_retry() {
+        None if remote.may_wake() => Ok(None),
+        permit => permit.ok_or(()).map(Some),
+    }
+}
 impl Remote {
     /// Only a timed retry needs permission. A sleeping machine denies it;
     /// the owner still services the watcher so a real edit can wake it.
@@ -347,9 +355,8 @@ impl Remote {
     ) -> Result<Option<Arc<ListingRetry>>, ()> {
         self.handle
             .as_ref()
-            .filter(|r| (self.retry_discovery || timed_gap) && !r.wake_failed())
-            .map(|r| r.listing_retry().ok_or(()))
-            .transpose()
+            .filter(|_| self.retry_discovery || timed_gap)
+            .map_or(Ok(None), |r| retry_permit(r))
     }
     pub(super) fn remember(&mut self, report: Option<&Value>, batch: &ResultBatch) {
         let recover = report.and_then(|r| r.get("notRun")).is_some_and(heals);

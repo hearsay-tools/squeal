@@ -114,7 +114,8 @@ impl Owner<'_> {
             // Record the end here, not when discovery polls the reply: the
             // machine can have gone back to sleep by then. A failure claiming
             // the lease before wake also leaves the request open.
-            self.shared.wake.lock().unwrap().end(by_lane);
+            let now = (self.o.now)();
+            self.shared.wake.lock().unwrap().end(by_lane, now);
         }
         answer
     }

@@ -64,6 +64,7 @@ pub fn wait_for_ssh(
                 deadline_ms: left.max(1),
                 input: &[],
                 cancelled: opts.cancelled,
+                let_in: None,
             },
         );
         check(opts.cancelled)?;

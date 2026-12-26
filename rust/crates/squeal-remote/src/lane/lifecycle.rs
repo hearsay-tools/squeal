@@ -1,4 +1,5 @@
 use super::*;
+use crate::machine_share::backoff_ms;
 use squeal_zone::iso::iso_string;
 impl Lane {
     pub fn new(o: LaneOptions) -> Arc<Self> {
@@ -89,7 +90,17 @@ impl Lane {
         self.wait_while(None, |s| s.connecting);
         self.report()
     }
-    fn may_connect(&self, s: &State, force: bool) -> bool {
+    fn may_connect(&self, s: &mut State, force: bool) -> bool {
+        if let Some(m) = &self.o.share {
+            if m.wakes_spent() {
+                return false;
+            }
+            if s.waiting_for_wake && m.asked_anew() {
+                // A new request does not inherit the long pauses of the last.
+                s.failures = 0;
+                s.retry = s.retry.min((self.o.now)().saturating_add(backoff_ms(0)));
+            }
+        }
         let fresh = s.retry == 0;
         if !fresh && (self.o.now)() >= s.retry {
             return true;
@@ -117,7 +128,7 @@ impl Lane {
             || (force
                 && (!matches!(state, LaneState::Unreachable | LaneState::Refused)
                     || s.report.next_check_at.is_some()))
-            || !self.may_connect(&s, force)
+            || !self.may_connect(&mut s, force)
         {
             return;
         }
@@ -293,9 +304,8 @@ impl Lane {
             if s.waiting_for_wake && now < s.retry {
                 return s.retry;
             }
-            let sec = [30, 60, 120, 300, 600][s.failures.min(4)];
             s.failures += 1;
-            now.saturating_add(sec * 1000)
+            now.saturating_add(backoff_ms(s.failures - 1))
         });
         drop(s);
         if let Some(h) = old {

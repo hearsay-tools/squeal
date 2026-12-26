@@ -263,8 +263,10 @@ impl Owner<'_> {
                 let id = JsString::from(m.id());
                 let caps = m.capabilities();
                 if !self.provider.traits().shareable(caps) || self.lease.holds(&id) {
+                    let now = (self.o.now)();
                     m.sleep().map_err(|e| e.to_string())?;
                     *retries = None;
+                    self.shared.wake.lock().unwrap().pause(now);
                     if self.provider.traits().shareable(caps) {
                         self.detach(&id, Release::Sleeping)
                     } else if caps.sleep_on_idle {

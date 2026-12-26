@@ -84,6 +84,7 @@ impl Pool {
                     let mut launch = o.launch(machine.ssh, machine.places, spec.runner)?;
                     launch.before_force = spec.before_force.clone();
                     launch.exit = share.exit_signal();
+                    let let_in = launch.let_in.clone();
                     let mut opts = connect::RemoteHostOptions::new(
                         launch.clone(),
                         spec.options.clone(),
@@ -114,6 +115,9 @@ impl Pool {
                         Err(connect::Error::RemoteRefusal(reason.into()))
                     }));
                     let result = (o.start_host)(opts);
+                    if let_in.load(Ordering::Acquire) {
+                        share.wake_answered();
+                    }
                     match decision.get() {
                         Some(DiskDecision::FreshMachine { .. }) if attempt == 0 && !gone() => {
                             continue;

@@ -175,6 +175,9 @@ impl DaemonRemote {
         }
     }
     pub fn reach_now(&self) {
+        if let Some(machine) = self.shared_machine() {
+            machine.renew_wakes();
+        }
         match self {
             Self::Legacy(p) => p.reach_now(),
             Self::Stack(r) => r.reach_now(),
@@ -195,6 +198,9 @@ impl DaemonRemote {
         if let Some(machine) = self.shared_machine() {
             machine.request_wake_retry();
         }
+    }
+    pub fn may_wake(&self) -> bool {
+        self.shared_machine().is_some_and(|m| m.may_wake())
     }
     pub fn wake_retry_in(&self) -> Option<u64> {
         self.shared_machine()?.wake_retry_in()

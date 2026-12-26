@@ -20,6 +20,8 @@ pub struct RunOptions<'a> {
     pub deadline_ms: u64,
     pub input: &'a [u8],
     pub cancelled: Option<&'a AtomicBool>,
+    /// Set once ssh let the command in, whatever its exit code.
+    pub let_in: Option<&'a AtomicBool>,
 }
 impl RunOptions<'_> {
     pub fn new(deadline_ms: u64) -> Self {
@@ -27,6 +29,7 @@ impl RunOptions<'_> {
             deadline_ms,
             input: &[],
             cancelled: None,
+            let_in: None,
         }
     }
     fn aborted(&self) -> bool {
@@ -81,7 +84,14 @@ pub fn ssh_run(
             };
         }
     };
-    collect(child, options, false)
+    let result = collect(child, options, false);
+    // 255 is ssh's own failure.
+    if let Some(let_in) = options.let_in
+        && !matches!(result.code, None | Some(255))
+    {
+        let_in.store(true, Ordering::Release);
+    }
+    result
 }
 
 /// Local git and requires.commands use Node's synchronous 1 MiB output cap,

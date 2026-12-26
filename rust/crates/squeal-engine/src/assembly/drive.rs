@@ -89,7 +89,7 @@ impl WorktreeEngine {
         self.scan = Scan::default();
         // A failed wake has not answered the request. Keep it through backoff.
         let failed_wake = self.remote().is_some_and(|r| r.wake_failed());
-        self.remote.retry_discovery = self.remote().is_some() && !failed_wake;
+        self.remote.retry_discovery = self.remote().is_some();
         self.state = State::Dirty;
         self.watch.request_reconcile();
         // A new request after a failed wake already has a machine-wide

@@ -56,6 +56,7 @@ pub fn remote_git_state(
         RunOptions {
             deadline_ms: deadlines.ssh_ms,
             cancelled,
+            let_in: None,
             input: &[],
         },
     );

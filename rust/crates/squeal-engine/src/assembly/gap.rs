@@ -306,9 +306,6 @@ impl WorktreeEngine {
         self.record_gap(part, error);
         let gap = self.gaps.get_mut(&part).unwrap();
         gap.unplanned = true;
-        // Whether a wake is still owed depends on the whole scan:
-        // another lane may yet reach the guest.
-        gap.asked = false;
     }
     pub(super) fn record_gap(&mut self, part: usize, error: &str) {
         let now = self.now;
@@ -331,8 +328,8 @@ impl WorktreeEngine {
                 recovering: false,
                 edits: HashSet::new(),
             });
-        // A request owns the wake, not every later listing retry.
-        gap.asked = gap.asked && self.remote.handle.as_ref().is_some_and(|r| r.wake_failed());
+        // The request had its try. The machine knows if a wake is still owed.
+        gap.asked = false;
         gap.reason = reason(why.as_deref().unwrap_or(error));
         gap.recovering = false;
         let early = self.remote.handle.as_ref().and_then(|r| r.wake_retry_in());

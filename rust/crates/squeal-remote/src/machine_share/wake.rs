@@ -4,6 +4,14 @@ use super::*;
 
 // A sustained burst buys at most twelve extra attempts a minute.
 const EARLY_MS: i64 = 5_000;
+/// Wakes for one request, its own included. Then the edit waits for the next
+/// request: a machine that never answers would cost its idle time forever.
+const WAKES: usize = 3;
+
+/// The wait after a failed connection, the first one at 0.
+pub(crate) fn backoff_ms(failures: usize) -> i64 {
+    [30, 60, 120, 300, 600][failures.min(4)] * 1000
+}
 
 #[derive(Default)]
 pub(super) struct Wake {
@@ -14,18 +22,33 @@ pub(super) struct Wake {
     running: bool,
     asked: bool,
     next: i64,
+    /// Since the last request.
+    wakes: usize,
+    /// No timer wakes the machine before this.
+    due: i64,
 }
 impl Wake {
     pub(super) fn begin(&mut self) {
         // Requests arriving after this point can ask again if the hook fails.
         self.asked = false;
         self.running = true;
+        self.wakes += 1;
     }
-    pub(super) fn end(&mut self, by_lane: bool) {
+    pub(super) fn end(&mut self, by_lane: bool, now: i64) {
         self.running = false;
         self.unanswered = true;
+        // An early wake for a request does not push the timer's own out.
+        let due = self.due;
+        self.pause(now);
+        if now < due {
+            self.due = self.due.min(due);
+        }
         // A command that woke the machine owes no lane anything.
         self.failed |= by_lane;
+    }
+    /// The machine did not wake, or it sleeps again.
+    pub(super) fn pause(&mut self, now: i64) {
+        self.due = now.saturating_add(backoff_ms(self.wakes.saturating_sub(1)));
     }
 }
 impl SharedMachine {
@@ -35,8 +58,8 @@ impl SharedMachine {
         let mut w = self.shared.wake.lock().unwrap();
         w.failed |= w.unanswered && w.asked;
     }
-    /// A lane connected, or the machine refused it. Being reached is no
-    /// answer: ssh can refuse while the machine starts.
+    /// ssh let a command in, so whatever fails now is no matter of waking.
+    /// The wake hook's success is no answer: ssh can refuse while it starts.
     pub(crate) fn wake_answered(&self) {
         *self.shared.wake.lock().unwrap() = wake::Wake::default();
     }
@@ -45,6 +68,31 @@ impl SharedMachine {
         if w.unanswered || w.running {
             w.asked = true;
         }
+        w.wakes = 0;
+    }
+    /// A command, or a wait that connects by itself, is a request too.
+    pub(crate) fn renew_wakes(&self) {
+        self.shared.wake.lock().unwrap().wakes = 0;
+    }
+    fn asleep(&self) -> bool {
+        let retries = self.shared.retries.try_lock();
+        retries.is_ok_and(|r| r.is_none())
+    }
+    /// A timer may wake the machine for a connection that is still owed.
+    pub(crate) fn may_wake(&self) -> bool {
+        let asleep = self.asleep();
+        let w = self.shared.wake.lock().unwrap();
+        let due = w.asked || (self.now)() >= w.due;
+        asleep && w.failed && !w.running && w.wakes < WAKES && due
+    }
+    pub(crate) fn wakes_spent(&self) -> bool {
+        let asleep = self.asleep();
+        let w = self.shared.wake.lock().unwrap();
+        asleep && w.failed && w.wakes >= WAKES
+    }
+    /// The machine did not wake since the last request.
+    pub(crate) fn asked_anew(&self) -> bool {
+        self.shared.wake.lock().unwrap().wakes == 0
     }
     pub(crate) fn wake_retry_in(&self) -> Option<u64> {
         let w = self.shared.wake.lock().unwrap();
