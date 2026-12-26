@@ -173,3 +173,92 @@ fn a_collector_failure_can_belong_to_an_unfinished_file() {
         assert_eq!(report.completed[0].path, "a.py");
     }
 }
+
+// pytest-rerunfailures can send the teardown of a discarded attempt even
+// when the next attempt dies before it reports anything.
+fn retried(sequence: &str) -> squeal_hosts::pytest::run::BatchReport {
+    let mut input = String::from(
+        r#"{"type":"collected","items":[{"nodeid":"a.py::a","path":"/repo/a.py"},{"nodeid":"b.py::b","path":"/repo/b.py"}]}
+{"type":"phase","nodeid":"a.py::a","when":"teardown","outcome":"passed"}
+"#,
+    );
+    for (n, token) in sequence.split_whitespace().enumerate() {
+        if token.ends_with(".py") {
+            input.push_str(&format!(
+                "{{\"type\":\"import\",\"ctx\":\"/repo/b.py\",\"to\":\"/repo/{token}\"}}\n"
+            ));
+            continue;
+        }
+        let (when, outcome) = token.split_once(':').unwrap();
+        input.push_str(&format!(
+            r#"{{"type":"phase","nodeid":"b.py::b","when":"{when}","outcome":"{outcome}","longrepr":"E   phase {n}","duration":0.001}}
+"#
+        ));
+    }
+    batch(&input)
+}
+
+#[test]
+fn rerun_joins_only_the_final_attempt_but_keeps_all_inputs_and_time() {
+    for retry in [
+        "setup:passed call:rerun teardown:passed",
+        "setup:rerun teardown:passed",
+        "setup:passed call:passed teardown:rerun",
+        "setup:passed call:rerun teardown:rerun",
+        "setup:passed call:rerun", // older plugins omit the intermediate teardown
+    ] {
+        let report = retried(&format!(
+            "early.py {retry} late.py setup:passed call:passed teardown:passed"
+        ));
+        assert_eq!(report.completed.len(), 2, "{retry}");
+        let file = &report.completed[1];
+        assert_eq!(file.results.len(), 1);
+        assert_eq!(file.results[0].outcome, Outcome::Pass);
+        assert!(file.results[0].errors.is_empty());
+        assert_eq!(file.duration_ms, retry.split_whitespace().count() as u64 + 3);
+        assert_eq!(file.observed.as_ref().unwrap().paths, ["b.py", "early.py", "late.py"]);
+    }
+}
+
+#[test]
+fn rerun_exhaustion_reports_the_last_failure_or_skip() {
+    let retry = "setup:passed call:rerun teardown:passed";
+    for (last, message) in [
+        ("setup:passed call:failed teardown:passed", "phase 7"),
+        ("setup:failed teardown:passed", "[setup] phase 6"),
+        ("setup:passed call:passed teardown:failed", "[teardown] phase 8"),
+        ("setup:passed call:skipped teardown:passed", ""),
+    ] {
+        let report = retried(&format!("{retry} {retry} {last}"));
+        assert!(!report.unmatched_failure);
+        assert_eq!(report.completed.len(), 2, "{last}");
+        let result = &report.completed[1].results[0];
+        if message.is_empty() {
+            assert_eq!(result.outcome, Outcome::Skip);
+        } else {
+            assert_eq!(result.outcome, Outcome::Fail);
+            assert_eq!(result.errors.len(), 1);
+            assert_eq!(result.errors[0]["message"], message);
+        }
+    }
+}
+
+#[test]
+fn rerun_needs_a_fresh_complete_attempt_with_known_outcomes() {
+    for partial in [
+        "",
+        "setup:passed",
+        "setup:passed call:passed",
+        "setup:passed call:failed",
+        "setup:passed teardown:passed",
+        "call:passed teardown:passed",
+        "setup:passed call:rerun teardown:passed",
+        "setup:passed call:other teardown:passed",
+        "setup:other call:rerun teardown:passed setup:passed call:passed teardown:passed",
+    ] {
+        let report = retried(&format!("setup:passed call:rerun teardown:passed {partial}"));
+        assert!(!report.unmatched_failure, "{partial}");
+        assert_eq!(report.completed.len(), 1, "{partial}");
+        assert_eq!(report.completed[0].path, "a.py");
+    }
+}
