@@ -84,6 +84,10 @@ function handle({ id, m, a }) {
   reply(null);
 }
 function testFiles(id, reply, log) {
+  if (runner === "pytest" && fs.existsSync("lose-py-list")) {
+    log("lost pytest listing");
+    process.exit(1);
+  }
   if (runner === "pytest" && fs.existsSync("fail-py-list")) {
     log("failed pytest listing");
     return fail(id, "pytest listing denied");

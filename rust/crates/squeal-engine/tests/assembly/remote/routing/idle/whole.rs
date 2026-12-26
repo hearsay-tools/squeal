@@ -188,6 +188,7 @@ done"#,
     });
     assert_eq!(e.control().hosts, 1);
     fs::remove_file(t.0.join("lose")).unwrap();
+    let guard = e.remote().unwrap().listing_retry().unwrap();
     clock.store(30_000, SeqCst);
     until(|| {
         e.step(1000, 2000).unwrap();
@@ -199,6 +200,7 @@ done"#,
         }
         false
     });
+    drop(guard);
     // The guest was lost, not asleep. Its reconnect deadline elapsed,
     // and so did its idle deadline. It can sleep before the writer replies.
     until_in(4, || operations(&t).contains("sleep"));
@@ -227,5 +229,47 @@ fn an_edit_interrupts_a_timed_scan_without_losing_the_machine() {
     fs::remove_file(hold).unwrap();
     recovered(&mut e, 2000);
     assert_eq!(operations(&t), "acquire\n");
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn lost_pytest_listing_still_lets_the_machine_sleep() {
+    lost_listing(false);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn lost_pytest_listing_beside_node_still_lets_the_machine_sleep() {
+    lost_listing(true);
+}
+
+fn lost_listing(sibling: bool) {
+    let t = Scratch::new("lost-listing");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = if sibling {
+        idle(&t, clock.clone())
+    } else {
+        failed(&t, clock.clone(), false)
+    };
+    fs::remove_file(t.0.join("fail-py-list")).unwrap();
+    fs::write(t.0.join("lose-py-list"), "").unwrap();
+    until(|| {
+        assert!(pump(&mut e, 2000).is_none());
+        fs::read_to_string(t.0.join("calls")).unwrap().contains("lost pytest listing")
+            && e.step(2000, 3000).unwrap() > 2010
+    });
+    clock.store(601, SeqCst);
+    until_in(4, || operations(&t).contains("sleep"));
+    fs::remove_file(t.0.join("lose-py-list")).unwrap();
+    clock.store(180_000, SeqCst);
+    until(|| {
+        assert!(pump(&mut e, 180_000).is_none());
+        assert_eq!(operations(&t), "acquire\nsleep\n");
+        e.step(180_000, 181_000).unwrap() > 180_010
+    });
+    e.retry_failed();
+    recovered(&mut e, 180_000);
+    assert_eq!(operations(&t), "acquire\nsleep\nwake\n");
     e.shutdown().unwrap();
 }
