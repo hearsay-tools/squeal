@@ -67,6 +67,7 @@ import {
   configFiles,
   findProject,
   globalSetupFiles,
+  isTsconfig,
   projectInputs,
   recreateTriggers,
   resolveExtensions,
@@ -512,7 +513,9 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
       const coverage =
         coverageWanted(this.#coverage) !== this.#coverageOn ||
         childrenWanted(this.#coverage) !== (this.#instanceCoverage?.children === true);
-      if (exclusion || coverage || abs.some((p) => triggers.has(p.abs) || lockfiles.has(p.abs))) {
+      const readOnce = (path: AbsolutePath) =>
+        triggers.has(path) || lockfiles.has(path) || isTsconfig(path);
+      if (exclusion || coverage || abs.some((p) => readOnce(p.abs))) {
         const before = vitest.projects.map((p) => p.name);
         // A run in flight uses the instance: the recreate waits for it, and the next run for the recreate.
         const fresh = await hold.exclusive(async () => {

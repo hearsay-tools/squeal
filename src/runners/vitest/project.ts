@@ -1,8 +1,19 @@
+import { readFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join } from "node:path";
 import type { TestProject, Vitest } from "vitest/node";
 import type { AbsolutePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
+import { readTsconfigPaths } from "../js-graph/tsconfig.js";
 import { type ImportClosure, importClosure, missingCandidates } from "./graph.js";
+
+/**
+ * Row 032-614: Vite reads a `tsconfig.json` once and keeps it and every import
+ * that its `paths` led. Its own watcher, which Squeal never starts, would drop
+ * them. The engine names it too when a file that it extends was edited.
+ */
+export function isTsconfig(path: AbsolutePath): boolean {
+  return /^[tj]sconfig.*\.json$/.test(basename(path));
+}
 
 /** Every project's config file and the root's, plus their `configFileDependencies`. */
 export function configFiles(vitest: Vitest): Set<AbsolutePath> {
@@ -24,8 +35,19 @@ function collect(configs: readonly TestProject["vite"]["config"][]): Set<Absolut
   for (const config of configs) {
     if (config.configFile) files.add(config.configFile);
     for (const dep of config.configFileDependencies) files.add(dep);
+    // Row 032-614: a tsconfig of any name, which Vite 8.4 is told by path, and its bases.
+    const { tsconfig } = config as { readonly tsconfig?: AbsolutePath };
+    if (tsconfig) for (const file of readTsconfigPaths(tsconfig, textOf).files) files.add(file);
   }
   return files;
+}
+
+function textOf(path: AbsolutePath): string | null {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
 }
 
 /**
