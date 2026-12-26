@@ -5,9 +5,9 @@ use super::{Crashed, Repo, mode, seed, until};
 use std::{
     fs,
     io::Write,
-    os::unix::fs::{MetadataExt, symlink},
+    os::unix::fs::{MetadataExt, chown, symlink},
     path::PathBuf,
-    process::Stdio,
+    process::{Command, Stdio},
     thread,
 };
 
@@ -133,19 +133,49 @@ fn the_folder_of_all_daemons_is_made_private_and_nothing_in_it_is_touched() {
     }
 }
 
-/// Others may have come in through a runtime folder that is not private, as
-/// through `/tmp`. Then nothing is changed.
+/// A runtime folder that is open, as `/tmp` is: the folder was open to look
+/// into, but only we could write in it.
 #[test]
-fn below_an_open_runtime_folder_a_wrong_mode_is_refused_and_told() {
+fn below_an_open_runtime_folder_a_folder_that_only_we_could_write_is_healed() {
+    for (runtime, bits) in [(0o755, 0o755), (0o775, 0o775), (0o750, 0o750)] {
+        let repo = Repo::new();
+        seed(&repo.root, &repo.runtime);
+        let all = repo.all_daemons();
+        fs::create_dir(&all).unwrap();
+        mode(&repo.runtime, runtime);
+        mode(&all, bits);
+        repo.works();
+        assert_eq!(all.metadata().unwrap().mode() & 0o7777, 0o700);
+        assert_eq!(repo.runtime.metadata().unwrap().mode() & 0o7777, runtime);
+    }
+}
+
+/// Others may have put something in. Then nothing is changed.
+#[test]
+fn below_an_open_runtime_folder_what_others_could_write_is_refused_and_told() {
     let repo = Repo::new();
     seed(&repo.root, &repo.runtime);
     let all = repo.all_daemons();
     fs::create_dir(&all).unwrap();
-    for (runtime, bits) in [(0o755, 0o775), (0o750, 0o755)] {
-        mode(&repo.runtime, runtime);
+    mode(&repo.runtime, 0o755);
+    let refused = |bits| {
         mode(&all, bits);
         repo.refuses(&format!("unsafe clone layout: {}", all.display()));
         assert_eq!(all.metadata().unwrap().mode() & 0o7777, bits);
+    };
+    refused(0o777);
+    refused(0o757);
+    // A group that is not the user's own one.
+    let own = all.metadata().unwrap().gid();
+    let ids = Command::new("id").arg("-G").output().unwrap().stdout;
+    let ids = String::from_utf8(ids).unwrap();
+    let other = ids.split_whitespace().map(|id| id.parse().unwrap());
+    if let Some(other) = other.into_iter().find(|id| *id != own) {
+        chown(&all, None, Some(other)).unwrap();
+        refused(0o775);
+        chown(&all, None, Some(own)).unwrap();
+    } else {
+        eprintln!("not tested: this user has only one group");
     }
     mode(&all, 0o700);
     repo.works();
