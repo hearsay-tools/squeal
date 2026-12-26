@@ -111,8 +111,9 @@ pub struct Guard {
     marked: bool,
     /// The files that were read, where it is not all of them (032-577).
     files: Option<Arc<HashSet<TestFileRef>>>,
-    /// Beside `files`, what a message counts of all others.
-    others: bool,
+    /// Beside `files`, what a message counts of all others: see `cache::others`.
+    #[cfg(test)]
+    others: Option<[u8; 32]>,
     /// These are told by the mark, which no digest compares.
     births: Option<concerned::Births>,
     /// The checks that get their own row with that mark, and are no pass. None:
@@ -132,7 +133,8 @@ impl Guard {
             digest: [0; 32],
             marked,
             files: None,
-            others: false,
+            #[cfg(test)]
+            others: None,
             births: None,
             given: vec![],
             epoch: Default::default(),

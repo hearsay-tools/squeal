@@ -1,7 +1,6 @@
 //! One bounded, successful news projection per Main epoch. Never cache an
 //! effect, the observation time, consumer authority or any external probes.
 use super::{images::Images, *};
-use sha2::{Digest, Sha256};
 use squeal_states::counted::Counts;
 use std::{sync::OnceLock, time::Instant};
 
@@ -143,8 +142,10 @@ pub(crate) fn told(
         rest.failing = concerned::unread(tx, pin, &read)?;
     }
     read.rest = rest;
-    read.guard.digest = with_others(tx, pin, read.guard.digest)?;
-    read.guard.others = true;
+    #[cfg(test)]
+    {
+        read.guard.others = Some(others(tx, pin)?);
+    }
     if let Some(epoch) = crate::writer::epoch(tx)
         && let Some(evidence) = evidence
     {
@@ -234,9 +235,13 @@ pub(super) fn limited(
     })
 }
 
-/// With what a message counts of the files that it did not read.
-fn with_others(tx: &Transaction<'_>, pin: &Pin, read: [u8; 32]) -> Result<[u8; 32]> {
-    let mut b = Budget::default();
+/// What a message counts of the files that it did not read. The guard does not
+/// compare it: `rows::prior` reads the mark that every write of these rows
+/// moves (032-871). A test build checks that here, for all tests.
+#[cfg(test)]
+pub(super) fn others(tx: &Transaction<'_>, pin: &Pin) -> Result<[u8; 32]> {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
     for sql in [
         "SELECT check_id,outcome,validity,pending_phase FROM known_states WHERE worktree_id=? ORDER BY check_id",
         "SELECT project,path,key,pending FROM test_file_keys WHERE worktree_id=? ORDER BY project,path",
@@ -244,10 +249,12 @@ fn with_others(tx: &Transaction<'_>, pin: &Pin, read: [u8; 32]) -> Result<[u8; 3
         let mut q = tx.prepare(sql)?;
         let mut rows = q.query([&pin.key().identity().worktree_id])?;
         while let Some(row) = rows.next()? {
-            b.row(row)?;
+            for i in 0..4 {
+                hash.update(format!("{:?}", row.get_ref(i)?));
+            }
         }
     }
-    Ok(Sha256::digest([read, b.finish()].concat()).into())
+    Ok(hash.finalize().into())
 }
 
 /// The guard digest of this snapshot, from the image where one is pinned.
@@ -258,11 +265,13 @@ pub(super) fn digest(tx: &Transaction<'_>, guard: &Guard) -> Result<[u8; 32]> {
     if let Some(files) = &guard.files {
         let base = Base::of(tx, pin, files)?;
         let read = proof::digest(tx, pin, Some(&base), marked)?;
-        return if guard.others {
-            with_others(tx, pin, read)
-        } else {
-            Ok(read)
-        };
+        #[cfg(test)]
+        if read == guard.digest
+            && let Some(before) = guard.others
+        {
+            assert_eq!(others(tx, pin)?, before, "changed under one mark");
+        }
+        return Ok(read);
     }
     let base = crate::writer::epoch(tx)
         .map(|e| e.base(tx, pin))

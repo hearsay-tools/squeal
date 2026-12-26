@@ -141,7 +141,7 @@ impl Bed {
             dirty: dirty.iter().map(|f| TestFileRef::new("p", *f)).collect(),
             inventory,
         };
-        match r.below(18) {
+        match r.below(19) {
             // A result, also of a renamed or grown test file.
             0..4 => {
                 let key = r.of(&["A", "B"]);
@@ -293,7 +293,7 @@ impl Bed {
                 assert!(matches!(done, Completion::RolledBack { .. }), "{done:?}");
                 self.forget();
             }
-            _ => {
+            18.. => {
                 let sql = "UPDATE known_states SET summary='outside' WHERE worktree_id=?";
                 self.db.execute(sql, [root]).unwrap();
                 self.db

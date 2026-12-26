@@ -222,6 +222,14 @@ the store's order, so nothing in it tells which one it was. A count is bounded
 apart from the images by the same two limits, its rows in place of checks. In
 test builds `Epoch::facts` compares every kept count with a whole one.
 
+**The mark (032-871).** Triggers of the store give `states-marker.<worktree>` a
+new random value with every write of a result or key of that worktree, whoever
+writes: this daemon, another process, the stable release. `parity/mark.rs` holds
+that over random writes. So where the mark stands, so do the rows. The guard of a
+message about some files compares it in `rows::prior`. That covers what the
+message counts of all other files. A test build compares those rows too, wherever
+the mark stands (`cache::others`).
+
 **A decode beside the hooks (032-577).** `Images::begin` notes the commit that a
 thread decodes. `seed` waits for it where the reader's snapshot is not older.
 `end` clears the note and wakes the reader, and so does a decode that failed.
