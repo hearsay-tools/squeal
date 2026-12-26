@@ -57,6 +57,9 @@ def lifetime():
     return False
 
 # ---- harness side
+# Since 032-949 the command first asks whether the native program is there. Claude Code runs it in a shell, so do we.
+NATIVE = re.escape(f"'{native_hook}'")
+GUARDED = re.compile(rf"if \[ ! -x {NATIVE} \]; then (?:printf '%s\\n' '[^']*'; )?exit 0; fi; {NATIVE} [a-z-]+")
 def event(w, kind, tool='Read', old='', new=''):
     """Run the installed synchronous hook command, as Claude Code does. No model, no asyncRewake waiter."""
     target = str(w / files[w])
@@ -73,7 +76,9 @@ def event(w, kind, tool='Read', old='', new=''):
     if entry.get('asyncRewake'):
         raise RuntimeError('first hook entry is the waiter')
     args = [a.replace('${CLAUDE_PLUGIN_ROOT}', str(plugin)) for a in shlex.split(entry['command']) + entry.get('args', [])]
-    if P(args[0]) not in (runner, native_hook):
+    if GUARDED.fullmatch(entry['command']) and not entry.get('args'):
+        args = ['/bin/sh', '-c', entry['command']]
+    elif P(args[0]) not in (runner, native_hook):
         raise RuntimeError('unexpected hook command')
     t = now()
     p = sp.run(args, cwd=w, env={**env, **extra, 'CLAUDE_PLUGIN_ROOT': str(plugin), 'CLAUDE_PROJECT_DIR': str(w)},
