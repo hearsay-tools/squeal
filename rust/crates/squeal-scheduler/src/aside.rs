@@ -12,6 +12,11 @@ pub struct Aside {
     spent: Vec<(u32, u64)>,
 }
 impl Aside {
+    /// Somebody asked for a run of it, and it has not started.
+    pub fn asked(&self, id: FileId) -> bool {
+        let asked = |e: &Entry| e.work.forced && e.phase == Phase::Queued;
+        self.files.get(&id).is_some_and(asked)
+    }
     /// Work that still has to run, or that rests.
     pub fn owed(&self) -> impl Iterator<Item = &Work> {
         let owed = |e: &&Entry| e.phase == Phase::Queued || e.rest.is_some();
