@@ -1,4 +1,4 @@
-use super::super::{real, text};
+use super::super::{real, resolve, text};
 use super::{
     BatchFile,
     errors::{error, location},
@@ -37,7 +37,7 @@ pub struct Focused {
 #[derive(Debug)]
 pub struct FileReport {
     pub path: String,
-    /// An empty result list alone also describes a deselected or interrupted file.
+    /// No items before filtering, including a module skip, in a finished collection.
     pub empty_collection: bool,
     pub results: Vec<CheckResult>,
     pub file_error: Option<CommandFailure>,
@@ -281,15 +281,32 @@ pub(super) fn read_files(
             continue;
         };
         let empty = results.is_empty();
-        let skipped = collects
+        // A class can skip while a sibling returns items that a hook then drops.
+        // Only the module itself can prove the file empty or skip the file.
+        let mut collectors = collects
             .iter()
-            .find(|e| e["outcome"] == "skipped" && e["path"] == path.as_str())
+            .copied()
+            .filter(|e| e["path"] == path.as_str());
+        let no_items = empty
+            && collectors
+                .clone()
+                .all(|e| e["hasItems"].as_bool() == Some(false));
+        let module = collectors.find(|e| {
+            e["nodeid"].as_str().is_some_and(|id| {
+                !deselected.contains(id) && resolve(rootdir, id) == root.join(file)
+            })
+        });
+        let skipped = module
+            .filter(|e| no_items && e["outcome"] == "skipped")
             .map(|e| {
                 e["longrepr"]
                     .as_js_str()
                     .cloned()
                     .unwrap_or_else(|| "skipped".into())
             });
+        let empty_collection = no_items
+            && finished_collection
+            && (skipped.is_some() || module.is_some_and(|e| e["outcome"] == "passed"));
         let focused = checks.get(file).map(|texts| {
             results.retain(|(_, r)| {
                 texts
@@ -311,17 +328,6 @@ pub(super) fn read_files(
         let results: Vec<_> = results.into_iter().map(|(_, r)| r).collect();
         let observed = focused.is_none().then(|| graph.file(root, path));
         let duration_ms = results.iter().map(|r| r.duration_ms).sum::<f64>().round() as u64;
-        let empty_collection = empty
-            && finished_collection
-            // A class collector can return items even when the file only returned classes.
-            && collects.iter().filter(|e| e["path"] == path.as_str()).all(|e| e["hasItems"].as_bool() == Some(false))
-            && collects.iter().any(|e| {
-                e["outcome"] == "passed"
-                    && e["path"] == path.as_str()
-                    && e["nodeid"]
-                        .as_str()
-                        .is_some_and(|id| !id.contains("::") && !deselected.contains(id))
-            });
         report.completed.push(FileReport {
             empty_collection,
             path: file.clone(),
