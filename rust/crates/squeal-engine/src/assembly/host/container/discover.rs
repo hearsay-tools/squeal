@@ -1,5 +1,5 @@
 use super::{
-    kept::{Collected, Kept, Listing, installed},
+    kept::{Collected, Install, Kept, Listing, installed, same},
     *,
 };
 use std::sync::atomic::AtomicU64;
@@ -50,9 +50,9 @@ impl Target {
         asked: &Asked,
         listed: &mut Listed,
     ) -> io::Result<(Discovery, Selection)> {
-        if let Some(kept) = listed.kept.take()
+        if let Some(mut kept) = listed.kept.take()
             && asked.edits.is_empty()
-            && let Some(answer) = self.again(tree, runner, dir, asked.changes, &kept)?
+            && let Some(answer) = self.again(tree, runner, dir, asked.changes, &mut kept)?
         {
             listed.kept = Some(kept);
             return Ok(answer);
@@ -67,24 +67,26 @@ impl Target {
             });
             return Ok(answer);
         }
-        // An install that moves during the listing is in no listing.
-        let before = installed(tree, &listed.root);
         let (mut place, warm) = listed.place(tree, runner, dir);
-        let (host, frames, started) = match warm.list(self, &mut place, &asked.edits)? {
+        // An install that moves during the listing is in no kept one.
+        let (host, frames, started, before) = match warm.list(self, &mut place, &asked.edits)? {
             Some(answer) => answer,
             None => {
+                let before = installed(tree.root(), &listed.root);
                 let scratch = RunLogs::create(&dir.join("logs"))?;
                 let result = self.js_discover(tree, runner, &scratch.path);
                 scratch.cleanup()?;
-                result?
+                let (host, frames, started) = result?;
+                (host, frames, started, before)
             }
         };
+        let project = listed.root.clone();
+        let install = before.and_then(|b| Install::of_listing(tree, project, b));
         let data = squeal_json::to_string(&Value::Array(frames.clone()));
         let (discovery, ready) = self.js_listing(tree, started.clone(), &host, frames)?;
         let root = discovery.environment.root.clone().unwrap_or_default();
-        if let (Some(changes), Some(before)) = (asked.changes, before)
+        if let (Some(changes), Some(install)) = (asked.changes, install)
             && listed.root == root
-            && installed(tree, &root).as_ref() == Some(&before)
         {
             listed.kept = Some(Kept {
                 changes,
@@ -92,7 +94,7 @@ impl Target {
                 listing: Listing::Js {
                     started: Box::new(host),
                     data,
-                    install: (root.clone(), before),
+                    install,
                 },
             });
         }
@@ -114,14 +116,46 @@ impl Target {
     ) -> io::Result<((Discovery, Selection), Listing)> {
         let p = python::project(&self.project)?;
         let command = pytest::command(tree, &p)?;
+        // Most often nothing moved in the container since the last question.
+        if let Some(ready) = runner.selected(&command)
+            && let Some(answer) = self.graph_in(tree, runner, dir, &p, &command, (ready, true))?
+        {
+            return Ok(answer);
+        }
         let ready = runner
             .preflight_cancellable(&command, Some(&self.stop))
             .map_err(refused)?;
+        self.graph_in(tree, runner, dir, &p, &command, (ready, false))?
+            .ok_or_else(|| io::Error::other("no pytest graph"))
+    }
+
+    /// The graph in this container. `beside`: the container is looked at only
+    /// meanwhile, and there is no graph if it is another one or if it has no
+    /// answer. Then its `preflight` tells more.
+    fn graph_in(
+        &self,
+        tree: &WorktreeEnv,
+        runner: &mut ContainerRunner<'_>,
+        dir: &Path,
+        p: &squeal_hosts::pytest::Project,
+        command: &str,
+        (ready, beside): (Ready, bool),
+    ) -> io::Result<Option<((Discovery, Selection), Listing)>> {
         let producer = self.producer(tree, &ready)?;
         let scratch = RunLogs::create(&dir.join("logs"))?;
-        let graph = graph::build(&producer.env, &p, None, &scratch.path, |args, out, err| {
-            let mut batch = Batch::new(&command, out.into(), err.into(), self.budget);
+        let mut moved = false;
+        let graph = graph::build(&producer.env, p, None, &scratch.path, |args, out, err| {
+            let mut batch = Batch::new(command, out.into(), err.into(), self.budget);
             batch.args = args;
+            if beside {
+                return match runner.ask_long(&batch, Some(&self.stop)) {
+                    Ok(Some((now, said))) if same(&now, &ready) => fs::write(&batch.stdout, said),
+                    _ => {
+                        moved = true;
+                        Err(io::Error::other("no answer"))
+                    }
+                };
+            }
             // The open shell saves a `docker exec`. What went wrong there, the
             // command of its own tells.
             let said = runner.ask_next(&batch, Some(&self.stop));
@@ -143,6 +177,9 @@ impl Target {
             Ok(())
         });
         scratch.cleanup()?;
+        if moved {
+            return Ok(None);
+        }
         let mut graph = graph?;
         let proof = Arc::new(Proof::parse(&graph.image)?);
         let mut env = RunnerEnvironment {
@@ -176,15 +213,10 @@ impl Target {
             producer: producer.clone(),
             runner: env.clone(),
         }));
-        Ok((
-            (
-                graph.discovery(producer, env),
-                Selection {
-                    ready,
-                    pytest: Some(proof),
-                },
-            ),
-            listing,
-        ))
+        let selection = Selection {
+            ready,
+            pytest: Some(proof),
+        };
+        Ok(Some(((graph.discovery(producer, env), selection), listing)))
     }
 }

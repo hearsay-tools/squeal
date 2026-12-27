@@ -192,7 +192,13 @@ fn a_cut_run_of_pytest_leaves_its_container_and_the_run_beside_it() {
 /// One edit is listed once, and the end of its run asks once whether that
 /// listing stands. Each question takes one look at the container, and pytest
 /// starts after a look of its own.
-fn an_edit_is_listed_once(t: &Scratch, mut w: Watched, path: &str, texts: [&str; 2], looks: usize) {
+fn an_edit_is_listed_once(
+    t: &Scratch,
+    mut w: Watched,
+    path: &str,
+    texts: [&str; 2],
+    (looks, opened): (usize, usize),
+) {
     w.settled();
     for text in texts {
         let runs = w.batches.len();
@@ -203,14 +209,62 @@ fn an_edit_is_listed_once(t: &Scratch, mut w: Watched, path: &str, texts: [&str;
         w.settled();
         assert_eq!(w.e.key_steps(), keyed + 1);
         assert_eq!(count(t, "inspect"), looks, "{:?}", calls(t));
+        // An open shell or host takes the run too. One stays, and the second of
+        // two batches at once opens another.
+        assert_eq!(count(t, "exec"), opened, "{:?}", calls(t));
     }
     w.e.shutdown().unwrap();
 }
 #[test]
 fn an_edit_of_a_pytest_project_is_listed_once() {
     let t = Scratch::new("beside-once-pytest");
-    an_edit_is_listed_once(&t, pytest(&t, ""), "m.py", ["V = 2\n", "V = 3\n"], 3);
+    an_edit_is_listed_once(&t, pytest(&t, ""), "m.py", ["V = 2\n", "V = 3\n"], (3, 1));
 }
+/// The look that its listing needs goes on meanwhile. It ends here only when
+/// the graph was asked for.
+#[test]
+fn a_pytest_project_is_listed_beside_the_look_at_its_container() {
+    let t = Scratch::new("beside-look");
+    let mut w = pytest(&t, "");
+    w.settled();
+    let runs = w.batches.len();
+    forget(&t);
+    fs::write(t.0.join("meet"), "").unwrap();
+    t.write("m.py", "V = 0\n");
+    w.until("the edit", |w| w.batches.len() > runs);
+    w.settled();
+    assert_eq!(count(&t, "alone"), 0, "{:?}", calls(&t));
+    assert_eq!(count(&t, "listed"), 1, "{:?}", calls(&t));
+    assert_eq!(w.said(FILES[0]), [PASS, FAIL]);
+    w.e.shutdown().unwrap();
+}
+
+/// The image of the target is another one by then: that graph counts for
+/// nothing, and the files are listed and run in a new container.
+#[test]
+fn a_graph_of_a_container_whose_image_moved_meanwhile_counts_for_nothing() {
+    let t = Scratch::new("beside-look-image");
+    let mut w = pytest(&t, "");
+    w.settled();
+    let key = |w: &Watched| {
+        w.e.status()
+            .files
+            .iter()
+            .map(|f| f.key.clone())
+            .collect::<Vec<_>>()
+    };
+    let before = key(&w);
+    forget(&t);
+    fs::write(t.0.join("rebuilt"), "").unwrap();
+    t.write("m.py", "V = 0\n");
+    w.until("the edit", |w| w.said(FILES[1]).last() == Some(&FAIL));
+    w.settled();
+    assert_eq!(count(&t, "run"), 1, "{:?}", calls(&t));
+    assert!(count(&t, "listed") > 1, "{:?}", calls(&t));
+    assert!(key(&w).iter().zip(&before).all(|(a, b)| a != b));
+    w.e.shutdown().unwrap();
+}
+
 #[test]
 #[ignore = "requires SQUEAL_NODE inside the fake container only"]
 fn an_edit_of_a_node_project_is_listed_once() {
@@ -220,7 +274,7 @@ fn an_edit_of_a_node_project_is_listed_once() {
     release(&t, "x");
     release(&t, "y");
     let texts = ["export default 1; //", "export default 1; // 2"];
-    an_edit_is_listed_once(&t, w, "x.mjs", texts, 2);
+    an_edit_is_listed_once(&t, w, "x.mjs", texts, (2, 0));
 }
 
 /// Git ignores the packages. The answer that a listing stands is of a time

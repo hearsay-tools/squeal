@@ -315,7 +315,7 @@ impl<'a> Run<'a> {
         batch.before_signal = Some(Box::new(move |_| {
             snapshot.get_or_init(|| pinned.metadata().map(|m| m.len()));
         }));
-        let (result, part) = match self.beside.run(&batch, Some(&job.cancel)) {
+        let (result, part) = match self.beside.run_open(&batch, Some(&job.cancel)) {
             Err(e) if e.state == State::Cancelled => return Ok(Part::Left),
             Err(e) => {
                 self.lost.store(true, Ordering::Release);

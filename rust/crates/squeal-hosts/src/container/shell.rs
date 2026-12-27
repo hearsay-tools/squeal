@@ -17,7 +17,7 @@ use std::{
     process::ChildStdin,
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc::{Receiver, RecvTimeoutError, channel},
+        mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel},
     },
     thread,
     time::{Duration, Instant},
@@ -72,21 +72,46 @@ impl Shell {
         cancel: Option<&AtomicBool>,
         meanwhile: impl FnOnce() -> T,
     ) -> (T, Option<(Self, String)>) {
+        let end = Instant::now() + limit;
+        let tag = self.tell(script, word);
+        let value = meanwhile();
+        let answer = tag.and_then(|tag| self.hear(&tag, end, cancel));
+        (value, answer.map(|said| (self, said)))
+    }
+
+    /// The same for a run of tests, whose output goes elsewhere. `cut` is
+    /// called when it did not end, before the client is killed.
+    pub fn run(
+        mut self,
+        script: &str,
+        limit: Duration,
+        cancel: Option<&AtomicBool>,
+        cut: impl FnOnce(),
+    ) -> Option<Self> {
+        let end = Instant::now() + limit;
+        let tag = self.tell(script, "");
+        let ended = tag.and_then(|tag| self.hear(&tag, end, cancel)).is_some();
+        if !ended {
+            cut();
+        }
+        ended.then_some(self)
+    }
+
+    /// Whether its client still runs and has nothing left to say.
+    pub fn idle(&self) -> bool {
+        matches!(self.said.try_recv(), Err(TryRecvError::Empty))
+    }
+
+    /// Its answer comes between two lines with the name that this returns.
+    fn tell(&mut self, script: &str, word: &str) -> Option<String> {
         self.asked += 1;
         let tag = format!("{}.{}", self.name, self.asked);
         let word = quoted(word);
         let question = format!(
             "echo {tag}\n(set -- {word}\n{script}\n) </dev/null 2>/dev/null\nprintf '\\n{tag} %s\\n' \"$?\"\n"
         );
-        let end = Instant::now() + limit;
-        let sent = self.input.write_all(question.as_bytes()).is_ok();
-        let value = meanwhile();
-        let answer = if sent {
-            self.hear(&tag, end, cancel)
-        } else {
-            None
-        };
-        (value, answer.map(|said| (self, said)))
+        let sent = self.input.write_all(question.as_bytes());
+        sent.is_ok().then_some(tag)
     }
 
     fn hear(&self, tag: &str, end: Instant, cancel: Option<&AtomicBool>) -> Option<String> {

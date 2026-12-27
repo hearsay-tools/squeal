@@ -14,6 +14,10 @@ version)
 image) image ;;
 inspect)
   if [ ! -f live ]; then echo 'No such object: abcd' >&2; exit 1; fi
+  if [ -f meet ]; then
+    n=0; until [ -f met ] || [ $n = 200 ]; do n=$((n+1)); /bin/sleep 0.01; done
+    [ -f met ] || echo alone >>calls
+  fi
   status=$(/usr/bin/cut -f3 live) started=one
   if [ -f started ]; then read -r started <started; fi
   echo '{"Id":"abcd","State":{"Status":"'"$status"'","StartedAt":"'"$started"'"}}'

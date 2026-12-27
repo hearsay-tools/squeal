@@ -135,14 +135,20 @@ There is no store connection, socket, shared capacity manager or runtime here.
   shell counts only after a look at the container that began after its first
   answer and found the start that was checked. No process outlives its
   container's end, so each later answer comes from that start. Directly before
-  and after a run, and for the graph right after the look that began its
-  listing, only the shell is asked; the full look follows before the result
-  counts (`producer_ready`). The shell ends with its input: with the worker,
+  and after a run of a JS host only the shell is asked; the full look follows
+  before the result counts (`producer_ready`). The graph and the probe of pytest
+  are asked while the full look goes on, and an answer counts only if that look
+  found nothing moved. A run of pytest starts after its look, over a second
+  shell that stays open for the next run (`Beside::run_open`): that saves the
+  start and the end of a `docker exec`. Its output and its exit code are files
+  on the shared mount. A run that was cut, or whose shell died, takes its shell
+  along. The shell ends with its input: with the worker,
   the daemon, or a kill of either.
   A question without a change since the last listing gets that listing again
   (`container/kept.rs`), if the image, the target and the packages are the
   same. For pytest the probe in the image says so each time, as the host cannot
   see all that it reads. For JS the install on the mount is compared here, and
+  read once more when a listing ended, beside what comes next (`Install`), and
   the file of the container's Node. `docker exec` can install packages of the
   system in a container that runs, so each key reads their list again.
   Pytest keeps bytecode only of the image's packages, per container. A folder

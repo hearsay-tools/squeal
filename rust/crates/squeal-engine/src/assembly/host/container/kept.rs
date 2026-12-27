@@ -8,6 +8,7 @@ use crate::install::DiskInstall;
 use squeal_hosts::pytest::Slot;
 use squeal_keys::packages::Fingerprints;
 use squeal_wire::HostStarted;
+use std::thread::{self, JoinHandle};
 
 const ASK: &str = r#"
 # squeal-graph: only the probe, not the graph.
@@ -30,9 +31,7 @@ pub(super) enum Listing {
         started: Box<HostStarted>,
         /// What the host answered, as text: it is read again only then.
         data: String,
-        /// The install below this directory of the worktree, as it was both
-        /// before and after the listing.
-        install: (String, String),
+        install: Install,
     },
 }
 
@@ -41,6 +40,33 @@ pub(super) struct Kept {
     /// Before a JS host added what it said of its Node.
     pub ready: Ready,
     pub listing: Listing,
+}
+
+/// The packages of a listing. They are read again when it ended, beside what
+/// comes next: the next question for that listing waits for them.
+pub(super) struct Install {
+    project: String,
+    before: String,
+    after: Option<JoinHandle<Option<String>>>,
+}
+impl Install {
+    /// Call it when the listing ended.
+    pub fn of_listing(tree: &WorktreeEnv, project: String, before: String) -> Option<Self> {
+        let (root, dir) = (tree.root().to_owned(), project.clone());
+        let read = move || installed(&root, &dir);
+        Some(Self {
+            project,
+            before,
+            after: Some(thread::Builder::new().spawn(read).ok()?),
+        })
+    }
+
+    /// Whether they are the same `now`, and were so when the listing ended.
+    fn stands(&mut self, now: Option<&String>) -> bool {
+        let after = self.after.take();
+        after.is_none_or(|t| t.join().ok().flatten().as_ref() == Some(&self.before))
+            && now == Some(&self.before)
+    }
 }
 
 fn listing(data: &str) -> io::Result<Vec<Value>> {
@@ -52,11 +78,23 @@ fn listing(data: &str) -> io::Result<Vec<Value>> {
 
 /// The fingerprint of the packages that a project in this directory uses. None
 /// while they cannot be read, as during an install: then nothing is kept.
-pub(super) fn installed(tree: &WorktreeEnv, project: &str) -> Option<String> {
-    let source = DiskInstall::new(tree.root()).ok()?;
+pub(super) fn installed(root: &Path, project: &str) -> Option<String> {
+    let source = DiskInstall::new(root).ok()?;
     let found = Fingerprints::default().of(&source, project).ok()?;
     source.finish().ok()?;
     Some(found)
+}
+
+/// The same, read while `look` asks the container.
+pub(super) fn beside_look<T>(
+    tree: &WorktreeEnv,
+    project: &str,
+    look: impl FnOnce() -> T,
+) -> (T, Option<String>) {
+    thread::scope(|threads| {
+        let read = threads.spawn(|| installed(tree.root(), project));
+        (look(), read.join().unwrap())
+    })
 }
 
 pub(super) fn same(a: &Ready, b: &Ready) -> bool {
@@ -75,12 +113,12 @@ impl Target {
         runner: &mut ContainerRunner<'_>,
         dir: &Path,
         changes: Option<u64>,
-        kept: &Kept,
+        kept: &mut Kept,
     ) -> io::Result<Option<(Discovery, Selection)>> {
         if changes != Some(kept.changes) {
             return Ok(None);
         }
-        match &kept.listing {
+        match &mut kept.listing {
             Listing::Pytest(last) => {
                 // The probe reads the packages of the image and of the mount.
                 // The host cannot see all that it reads (032-736).
@@ -101,12 +139,13 @@ impl Target {
                 data,
                 install,
             } => {
-                let ready = runner
-                    .preflight_cancellable("node", Some(&self.stop))
-                    .map_err(refused)?;
+                let (ready, now) = beside_look(tree, &install.project, || {
+                    runner.preflight_cancellable("node", Some(&self.stop))
+                });
+                let ready = ready.map_err(refused)?;
                 if ready.program.is_none()
                     || !same(&ready, &kept.ready)
-                    || installed(tree, &install.0).as_ref() != Some(&install.1)
+                    || !install.stands(now.as_ref())
                 {
                     return Ok(None);
                 }
@@ -181,5 +220,30 @@ impl Target {
         })();
         scratch.cleanup()?;
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// They moved while the container was asked, and moved back later: what
+    /// it listed can be of both.
+    #[test]
+    fn packages_that_only_moved_during_a_listing_do_not_stand() {
+        let install = |after: Option<&'static str>| Install {
+            project: String::new(),
+            before: "a".into(),
+            after: Some(thread::spawn(move || after.map(str::to_owned))),
+        };
+        let a = "a".to_owned();
+        for moved in [Some("b"), None] {
+            assert!(!install(moved).stands(Some(&a)));
+        }
+        let mut same = install(Some("a"));
+        assert!(same.stands(Some(&a)));
+        assert!(same.stands(Some(&a)));
+        assert!(!same.stands(Some(&"b".to_owned())));
+        assert!(!same.stands(None));
     }
 }

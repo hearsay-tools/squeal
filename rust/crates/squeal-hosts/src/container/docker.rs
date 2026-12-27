@@ -3,23 +3,27 @@
 use super::{
     Batch, ContainerRunner, Refusal, State,
     consent::{Target, admit},
-    guarded, read_regular, wrapper,
+    guarded, read_regular,
+    shell::{Shell, quoted},
+    wrapper,
 };
 use crate::process::{
     command::{CommandReport, GenericProcessHost, HostOutcome, ProcessCommand},
-    group::{GroupProcess, piped, spawn_stdio},
+    group::{GroupProcess, ProcessExit, piped, spawn_stdio},
     pool::ProcessPoolOptions,
 };
 use squeal_wire::leftovers::Mark;
 use squeal_worktree::WorktreeEnv;
 use std::{
+    fmt::Write,
     fs,
     hash::{BuildHasher, RandomState},
     io,
     os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     process::Stdio,
-    sync::atomic::AtomicBool,
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
 };
 
 /// Only the consent and guard gates can mint a call.
@@ -100,6 +104,27 @@ impl Cut {
     }
 }
 
+/// Of a command that was cancelled or took too long.
+fn cut(id: &str, batch: &Batch, report: &CommandReport, scratch: Scratch) -> Option<Cut> {
+    let mark = batch.mark.clone();
+    (mark.filter(|_| report.cancelled || report.expired)).map(|mark| Cut {
+        id: id.to_owned(),
+        mark,
+        status: scratch.0.join("exit"),
+        _scratch: scratch,
+    })
+}
+
+/// Nothing if the command did not come to write there.
+fn append(from: &Path, to: &Path) -> io::Result<()> {
+    let mut to = fs::OpenOptions::new().create(true).append(true).open(to)?;
+    match fs::File::open(from) {
+        Ok(mut from) => io::copy(&mut from, &mut to).map(|_| ()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
 pub(super) struct Session<'a, 'env> {
     pub host: &'a ContainerRunner<'env>,
     pub target: &'a Target,
@@ -151,14 +176,82 @@ impl Session<'_, '_> {
             nice: self.host.nice,
         });
         self.confirm_exit(&report, &status)?;
-        let mark = batch.mark.clone();
-        let cut = (mark.filter(|_| report.cancelled || report.expired)).map(|mark| Cut {
-            id: id.to_owned(),
-            mark,
-            status,
-            _scratch: scratch,
-        });
+        let cut = cut(id, batch, &report, scratch);
         Ok((report, cut))
+    }
+
+    /// The same over a shell that is open there, which saves the start and the
+    /// end of a `docker exec`. The shell comes back if the command ended.
+    pub fn exec_in(
+        &self,
+        shell: Shell,
+        id: &str,
+        payload: &[String],
+        batch: &Batch,
+    ) -> Result<(CommandReport, Option<Shell>, Option<Cut>), Refusal> {
+        let failed = |e: io::Error| self.refusal(State::StartFailed, format!("run scratch: {e}"));
+        let scratch = Scratch::new(&self.host.opts.cache).map_err(failed)?;
+        let status = scratch.0.join("exit");
+        // What it prints is on the shared mount until it ended.
+        let (out, err) = (scratch.0.join("out"), scratch.0.join("err"));
+        let word = |path: &Path| quoted(&path.to_string_lossy());
+        let mut script = String::new();
+        for (k, v) in &batch.slots {
+            let _ = writeln!(script, "export {k}={}", quoted(v));
+        }
+        let wrapper = quoted(&wrapper::around(batch.mark.as_ref()));
+        let _ = write!(script, "sh -c {wrapper} {}", word(&status));
+        for word in payload {
+            let _ = write!(script, " {}", quoted(word));
+        }
+        let _ = write!(script, " >{} 2>{}; :", word(&out), word(&err));
+        self.authorize()?;
+        self.check_cancel(self.cancel)?;
+        let command = ProcessCommand::new("docker", [""; 0], &batch.stdout, &batch.stderr);
+        let limit = Duration::from_millis(batch.timeout_ms);
+        let start = Instant::now();
+        let shell = shell.run(&script, limit, self.cancel, || {
+            if let Some(before) = &batch.before_signal {
+                before(&command);
+            }
+        });
+        for (from, to) in [(&out, &batch.stdout), (&err, &batch.stderr)] {
+            append(from, to).map_err(failed)?;
+        }
+        let host = GenericProcessHost::new(self.host.env);
+        if shell.is_none() {
+            let cancelled = self.cancel.is_some_and(|c| c.load(Ordering::Acquire));
+            let expired = !cancelled && start.elapsed() >= limit;
+            if !cancelled && !expired {
+                return Err(self.unconfirmed("its shell is gone", ""));
+            }
+            let report = host.ended(&command, None, (cancelled, expired));
+            let cut = cut(id, batch, &report, scratch);
+            return Ok((report, None, cut));
+        }
+        let recorded =
+            read_regular(&status, 7).map_err(|e| self.unconfirmed(&e.to_string(), ""))?;
+        if recorded == "missing" {
+            let why = read_regular(&err, 1 << 16).unwrap_or_default();
+            return Err(self.refusal(State::CommandMissing, why.trim()));
+        }
+        let code = (recorded.parse()).map_err(|_| self.unconfirmed("no exit status", ""))?;
+        let exit = ProcessExit {
+            code: Some(code),
+            ..Default::default()
+        };
+        Ok((
+            host.ended(&command, Some(exit), (false, false)),
+            shell,
+            None,
+        ))
+    }
+
+    fn unconfirmed(&self, why: &str, detail: &str) -> Refusal {
+        self.refusal(
+            State::DockerUnreachable,
+            format!("docker exec did not confirm the payload exit ({why}): {detail}"),
+        )
     }
 
     fn confirm_exit(&self, report: &CommandReport, status: &Path) -> Result<(), Refusal> {
@@ -167,12 +260,7 @@ impl Session<'_, '_> {
             HostOutcome::Fail(failure) => failure.described.summary.to_string(),
             HostOutcome::Pass => "client exited successfully".into(),
         };
-        let unconfirmed = |why: &str| {
-            self.refusal(
-                State::DockerUnreachable,
-                format!("docker exec did not confirm the payload exit ({why}): {detail}"),
-            )
-        };
+        let unconfirmed = |why: &str| self.unconfirmed(why, &detail);
         let recorded = read_regular(status, 7).map_err(|e| unconfirmed(&e.to_string()))?;
         let code = report.exit.as_ref().and_then(|exit| exit.code);
         if recorded == "missing" && code == Some(127) {
@@ -239,7 +327,7 @@ impl Session<'_, '_> {
     }
 
     fn check_cancel(&self, cancel: Option<&AtomicBool>) -> Result<(), Refusal> {
-        if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Acquire)) {
+        if cancel.is_some_and(|c| c.load(Ordering::Acquire)) {
             return Err(self.refusal(State::Cancelled, "command cancelled"));
         }
         Ok(())
