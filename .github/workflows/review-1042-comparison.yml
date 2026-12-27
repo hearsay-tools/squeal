@@ -1,0 +1,89 @@
+name: Temporary row1042 comparative 40k100k two sessions
+on:
+  push:
+    branches: [cez/60735288-rev-1042-ci]
+    paths: ['.github/workflows/review-1042-comparison.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: base-100k
+            sha: f701cababdbee3788db317af7a03610e6e19b6ed
+            size: 100000
+            saved: base-saved
+          - version: stable-100k
+            sha: adaecd755282757f6aac62e8e95f5255b1f1063e
+            size: 100000
+            saved: stable
+          - version: repair-40k
+            sha: 96e7744e9e8662574928a283d7cb6d45b2064314
+            size: 40000
+            saved: head-saved
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      REVIEW_VERSION: ${{ matrix.version }}
+      REVIEW_SHA: ${{ matrix.sha }}
+      RESOURCE_SIZE: ${{ matrix.size }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+      - uses: actions/checkout@v4
+        with:
+          path: review-probes
+          sparse-checkout: scripts/review-1042
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+          cache: pnpm
+      - name: Exact version runner host and bridge
+        run: |
+          set +e
+          pnpm install --frozen-lockfile
+          installed=$?
+          pnpm run build
+          built=$?
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          echo "SQUEAL_REVIEW_DIST=$GITHUB_WORKSPACE/plugins/claude-code/dist" >> "$GITHUB_ENV"
+          test "$installed" = 0 && test "$built" = 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: row1042-below-repair-1042
+          path: reuse
+          run-id: 52078542517
+          github-token: ${{ github.token }}
+      - name: Exact release or stable executable
+        env:
+          SAVED: ${{ matrix.saved }}
+        run: |
+          set +e
+          mkdir -p review-1042-bins scripts/review-1042
+          cp review-probes/scripts/review-1042/*.py scripts/review-1042/
+          if [ "$SAVED" = stable ]; then
+            python3 -c 'from pathlib import Path; Path("review-1042-bins/base-squeal").write_text("#!/bin/sh\nif [ \"$1\" = hook ]; then shift 2; exec \"$SQUEAL_NODE\" \"$SQUEAL_REVIEW_DIST/$1.mjs\"; fi\nexec \"$SQUEAL_NODE\" \"$SQUEAL_REVIEW_DIST/cli/squeal.mjs\" \"$@\"\n")'
+          else
+            cp "reuse/review-1042-bins/$SAVED" review-1042-bins/base-squeal
+          fi
+          chmod +x review-1042-bins/base-squeal
+          git rev-parse HEAD > source-sha.txt
+          sha256sum review-1042-bins/base-squeal > binary-sha256.txt
+          test "$(cat source-sha.txt)" = "$REVIEW_SHA"
+      - name: Pending and ready failures and recoveries with bounded followups and Stop
+        run: |
+          set +e
+          python3 -u scripts/review-1042/compare_resources.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: row1042-comparison-${{ matrix.version }}
+          path: |
+            review-1042-evidence/
+            source-sha.txt
+            binary-sha256.txt
