@@ -63,7 +63,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        leg: [beta209, present]
         copy: [1, 2, 3, 4]
+        exclude:
+          - { leg: present, copy: 3 }
+          - { leg: present, copy: 4 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -76,10 +80,10 @@ jobs:
       - run: |
           lscpu | head -20
           chmod +x legs/*/squeal legs/*/plugin/bin/* legs/*/plugin/hooks/run
-          bench/late/run.sh legs/leg-late/squeal legs/leg-late/plugin "$RUNNER_TEMP/out"
+          bench/late/run.sh legs/leg-${{ matrix.leg }}/squeal legs/leg-${{ matrix.leg }}/plugin "$RUNNER_TEMP/out"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: late-${{ matrix.copy }}
+          name: late-${{ matrix.leg }}-${{ matrix.copy }}
           path: ${{ runner.temp }}/out/up
           retention-days: 7
