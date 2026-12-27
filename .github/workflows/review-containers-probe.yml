@@ -1,0 +1,65 @@
+name: Container review Docker probes
+on:
+  push:
+    branches: [cez/60735288-rev-containers-three-ci]
+    paths: [.github/workflows/review-containers-probe.yml, .github/review-containers/**]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      MODE: pilot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 45a9c7a0e4f6d95819ef35c3dacaac9e74eaf89e
+          path: candidate
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.0
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: candidate/package.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: container-review-binaries
+          path: bins
+          run-id: 52045424276
+          github-token: ${{ github.token }}
+      - name: Prepare isolated judges
+        run: |
+          chmod +x bins/head bins/base
+          cd candidate
+          pnpm install --frozen-lockfile
+          cd ..
+          mkdir deps
+          cd deps
+          echo '{"private":true}' > package.json
+          pnpm add --save-dev jest@30
+          cd ..
+          mkdir image
+          cat > image/Dockerfile <<'EOF'
+          FROM node:26-bookworm-slim
+          RUN apt-get update -qq && apt-get install -yqq python3 python3-venv git >/dev/null && python3 -m venv /opt/venv && /opt/venv/bin/pip install -q pytest==9.0.2
+          ENV PYTHONDONTWRITEBYTECODE=1
+          EOF
+          docker build -t review-full:one image
+          echo 'FROM review-full:one' > image/Dockerfile
+          echo 'ENV REVIEW_IMAGE=two' >> image/Dockerfile
+          docker build -t review-full:two image
+          echo 'FROM review-full:one' > image/Dockerfile
+          echo 'RUN rm -f /usr/bin/grep /bin/grep /bin/bash /usr/bin/bash' >> image/Dockerfile
+          docker build -t review-minimal:one image
+      - name: Run judged Docker probes
+        run: python3 .github/review-containers/probe.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: container-review-probes-${{ github.run_id }}
+          path: evidence
+          retention-days: 7

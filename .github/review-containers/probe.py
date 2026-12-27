@@ -1,0 +1,277 @@
+import concurrent.futures as cf
+import json
+import os
+from pathlib import Path
+import random
+import shutil
+import sqlite3
+import subprocess as sp
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+TOP = Path(os.environ['GITHUB_WORKSPACE'])
+OUT = TOP / 'evidence'
+OUT.mkdir(exist_ok=True)
+LOG = open(OUT / 'answers.jsonl', 'a', buffering=1)
+POOL = cf.ThreadPoolExecutor(8)
+PILOT = os.environ.get('MODE', 'pilot') == 'pilot'
+
+def emit(**row):
+    text = json.dumps(row)
+    LOG.write(text + '\n')
+    print(text, flush=True)
+
+def command(args, cwd=None, env=None, timeout=70):
+    start = time.monotonic()
+    try:
+        p = sp.run(list(map(str, args)), cwd=cwd, env=env, text=True, stdout=sp.PIPE, stderr=sp.PIPE, timeout=timeout)
+        return dict(code=p.returncode, out=p.stdout, err=p.stderr, ms=round((time.monotonic()-start)*1000, 3))
+    except sp.TimeoutExpired:
+        return dict(code=124, out='', err='probe command deadline', ms=round((time.monotonic()-start)*1000, 3))
+
+def must(args, **kw):
+    r = command(args, **kw)
+    if r['code'] != 0:
+        raise RuntimeError((list(map(str,args)),r))
+    return r['out'].strip()
+
+class Pair:
+    def __init__(self, version, runner='pytest', suffix='A'):
+        self.version, self.runner = version, runner
+        self.home = Path('/tmp') / f'review-{version}-{runner}-{suffix}'
+        self.home.mkdir(mode=0o700)
+        self.roots = [self.home/'a', self.home/'b']
+        self.roots[0].mkdir()
+        self.binary = TOP/'bins'/version
+        self.env = dict(os.environ, HOME=str(self.home), TMPDIR=str(self.home), XDG_RUNTIME_DIR=str(self.home), SQUEAL_RUNNER_HOST=str(TOP/'candidate/plugins/claude-code/dist/cli/squeal.mjs'), GIT_NO_REPLACE_OBJECTS='1')
+        self.tag = f'review-{version}-{runner}-{suffix.lower()}:current'
+        must(['docker','tag','review-full:one',self.tag])
+        self.cfg = dict(baseline=dict(onStart='lookup-only'), coverage=dict(enabled=False), complexity=dict(enabled=False), containers=dict(api=dict(image=self.tag,keyMode='image-id')))
+        key = {'pytest':'pytest','jest':'jest','node':'nodeTest'}[runner]
+        self.cfg[key] = [dict(name='app',container='api',include=['test_*.py'] if runner=='pytest' else ['*.test.cjs'])]
+        if runner=='pytest': self.cfg[key][0].update(python='/opt/venv/bin/python',batchSize=1)
+        if runner=='jest': self.cfg[key][0].update(config='jest.config.cjs')
+        self.project = 'app'
+        self.write(0,'.gitignore','.control/\nnode_modules/\n__pycache__/\n.pytest_cache/\n')
+        self.write(0,'squeal.config.json',json.dumps(self.cfg))
+        self.write(0,'package.json',json.dumps(dict(name='fixture',version='1.0.0',type='commonjs')))
+        self.write(0,'conftest.py','VALUE = 1\n')
+        if runner=='jest': self.write(0,'jest.config.cjs',"module.exports={testMatch:['<rootDir>/*.test.cjs'],maxWorkers:1};\n")
+        self.source(0,0)
+        self.git(0,'init','-q')
+        self.git(0,'remote','add','origin','https://example.invalid/review.git')
+        self.git(0,'add','.')
+        self.git(0,'-c','user.name=Review','-c','user.email=review@example.invalid','commit','-qm','fixture')
+        self.git(0,'worktree','add','-q','--detach','../b')
+        consent = self.home/'.config/squeal/containers.json'
+        consent.parent.mkdir(parents=True)
+        consent.write_text(json.dumps(dict(allow={'https://example.invalid/review.git':dict(enabled=True,targets=['api'])})))
+        for i in [0,1]:
+            self.write(i,'.control/release','1')
+            if runner=='jest': shutil.copytree(TOP/'deps/node_modules',self.roots[i]/'node_modules',symlinks=True)
+            self.hook(i,'session-start')
+            r=self.cli(i,'start')
+            if r['code']: raise RuntimeError(r)
+        emit(stage='setup',version=version,runner=runner)
+
+    def write(self,i,name,text):
+        path=self.roots[i]/name
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_text(text)
+    def git(self,i,*args): return must(['git',*args],cwd=self.roots[i],env=self.env)
+    def cli(self,i,*args,**kw): return command([self.binary,*args],cwd=self.roots[i],env=self.env,**kw)
+    def hook(self,i,name='post-tool-batch'):
+        payload=dict(session_id=f'review-{i}',cwd=str(self.roots[i]),permission_mode='default')
+        payload['transcript'+'_path']=str(self.home/f'synthetic-{i}.jsonl')
+        if name=='session-start': payload.update(hook_event_name='SessionStart',source='startup')
+        else: payload.update(hook_event_name='PostToolBatch',tool_calls=[dict(tool_name='Edit',tool_input=dict(file_path=str(self.roots[i]/'test_main.py')),tool_use_id=str(time.time_ns()),tool_output='ok',tool_output_error=False)])
+        start=time.monotonic()
+        p=sp.run([self.binary,'hook','claude-code',name],cwd=self.roots[i],env=self.env,input=json.dumps(payload),text=True,capture_output=True,timeout=10)
+        ms=round((time.monotonic()-start)*1000,3)
+        emit(stage='hook',version=self.version,runner=self.runner,side=i,name=name,ms=ms,code=p.returncode,slow=ms>1814)
+        return p.stdout
+    def source(self,i,n,mode='normal',extra=False):
+        if self.runner!='pytest':
+            pre="const test=require('node:test');" if self.runner=='node' else ''
+            self.write(i,'main.test.cjs',pre+f"test('value',()=>{{if({n}%3===0)throw Error('red');}});\n// revision {n}\n")
+            return
+        self.write(i,'test_main.py',f'''import os, pathlib, time, subprocess, signal, sys
+ROOT=pathlib.Path(__file__).parent
+def test_value():
+    c=ROOT/'.control'
+    c.mkdir(exist_ok=True)
+    (c/'started').write_text(str(os.getpid()))
+    if {mode in ['block','ignore']!r}:
+        if {mode=='ignore'!r}: signal.signal(signal.SIGTERM,signal.SIG_IGN)
+        while not (c/'release').exists(): time.sleep(.02)
+    if {mode=='child'!r}:
+        p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(120)'],env=dict(os.environ,REVIEW_CHILD='yes'),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        (c/'child').write_text(str(p.pid))
+    if {mode=='long'!r}: print('x'*4000000)
+    assert {n}%3 != 0
+''')
+        fresh=self.roots[i]/'test_added.py'
+        if extra: self.write(i,'test_added.py','def test_added():\n    assert True\n')
+        elif fresh.exists(): fresh.unlink()
+    def db(self,i):
+        path=self.roots[0]/'.git/squeal/store.sqlite'
+        with sqlite3.connect(path,timeout=10) as db:
+            wt=db.execute('select id from worktrees where root=?',(str(self.roots[i]),)).fetchone()[0]
+            files=db.execute('select path,key,pending from test_file_keys where worktree_id=? and project=? order by path',(wt,self.project)).fetchall()
+            rows=db.execute('select c.test_path,c.full_name,k.outcome,k.validity,k.pending_phase from known_states k join checks c on c.id=k.check_id where worktree_id=? and c.project=? order by c.test_path,c.full_name',(wt,self.project)).fetchall()
+            runs=db.execute('select id,end_state from runs where worktree_id=? order by started_at desc limit 4',(wt,)).fetchall()
+        return dict(files=files,checks=rows,runs=runs)
+    def container(self,i):
+        ids=must(['docker','ps','-q','--filter=label=org.squeal.managed=true']).split()
+        if not ids: return None
+        for obj in json.loads(must(['docker','inspect',*ids])):
+            if any(m['Source']==str(self.roots[i]) for m in obj['Mounts']): return obj['Id']
+        return None
+    def judge(self,i):
+        root=self.roots[i]
+        report=root/'.control/judge.xml'
+        if report.exists(): report.unlink()
+        args=['docker','run','--rm','--user',f'{os.getuid()}:{os.getgid()}','-v',f'{root}:/workspace','-w','/workspace',self.tag]
+        if self.runner=='pytest':
+            r=command([*args,'/opt/venv/bin/python','-m','pytest','-q','-p','no:cacheprovider','--junitxml=.control/judge.xml'],timeout=30)
+            if not report.exists(): raise RuntimeError(('judge',r))
+            cases=[]
+            for case in ET.parse(report).iter('testcase'):
+                path=case.get('classname').replace('.','/')+'.py'
+                state='fail' if case.find('failure') is not None or case.find('error') is not None else 'pass'
+                cases.append((path,case.get('name'),state))
+            return r,sorted(cases)
+        if self.runner=='node': r=command([*args,'node','--test','main.test.cjs'])
+        else: r=command([*args,'node','node_modules/jest/bin/jest.js','--runInBand','--no-cache'])
+        return r,[('main.test.cjs','value','pass' if r['code']==0 else 'fail')]
+    def answer(self,i,round,kind,force=False):
+        self.hook(i)
+        r=self.cli(i,'run','--all',*(['--force'] if force else []),'--wait','30000',timeout=40)
+        status=self.cli(i,'status','--wait','30000','--json',timeout=40)
+        judge,cases=self.judge(i)
+        db=self.db(i)
+        files=sorted(set(x[0] for x in cases))
+        actual=[]
+        for path,name,outcome,validity,pending in db['checks']:
+            if path in files and validity=='current' and pending is None:
+                actual.append((path,name,outcome))
+        # Preserve the exact rows too: names are runner-specific display names.
+        matched=sorted((p,n.split('::')[-1],o) for p,n,o in actual)==cases
+        listed=sorted(x[0] for x in db['files'])==files
+        ok=matched and listed and status['code']==judge['code']
+        emit(stage='answer',version=self.version,runner=self.runner,side=i,round=round,kind=kind,ok=ok,run=r,status=status,judge=judge,expected=cases,actual=db)
+        return ok
+    def start_block(self,i,n,mode='block'):
+        c=self.roots[i]/'.control'
+        for name in ['release','started','child']:
+            (c/name).unlink(missing_ok=True)
+        self.source(i,n,mode)
+        self.hook(i)
+        future=POOL.submit(self.cli,i,'run','--all','--force','--wait','15000',timeout=25)
+        deadline=time.monotonic()+15
+        while time.monotonic()<deadline:
+            if (c/'started').exists(): return future,self.container(i),int((c/'started').read_text())
+            time.sleep(.05)
+        raise RuntimeError(('never started',future.result(),self.db(i)))
+    def close(self):
+        for i in [0,1]:
+            self.write(i,'.control/release','1')
+            emit(stage='stop',version=self.version,runner=self.runner,side=i,result=self.cli(i,'stop'))
+
+def histories(version):
+    p=Pair(version)
+    try:
+        for i in [0,1]: p.answer(i,-1,'initial',True)
+        rounds=3 if PILOT else 100
+        rng=random.Random(74163)
+        for n in range(rounds):
+            special=n<60
+            kind=['config','conftest','package','image','container'][n%5] if special else 'test'
+            overlap=special and n%3==0
+            futures=[]
+            for i in [0,1]:
+                if overlap:
+                    f,cid,pid=p.start_block(i,n+1)
+                    futures.append(f)
+                else: p.source(i,n+1,extra=rng.choice([True,False]))
+            for i in [0,1]:
+                if kind=='config':
+                    cfg=json.loads((p.roots[i]/'squeal.config.json').read_text())
+                    cfg['pytest'][0]['env']={'REVIEW_REVISION':str(n)}
+                    p.write(i,'squeal.config.json',json.dumps(cfg))
+                elif kind=='conftest': p.write(i,'conftest.py',f'VALUE = {n}\n')
+                elif kind=='package': p.write(i,'package.json',json.dumps(dict(name='fixture',version=f'1.0.{n}')))
+                elif kind=='container':
+                    cid=p.container(i)
+                    if cid: must(['docker','restart','--time=0',cid])
+            if kind=='image': must(['docker','tag',f'review-full:{"one" if (n//5)%2 else "two"}',p.tag])
+            if overlap:
+                for i in [0,1]:
+                    p.source(i,n+1,extra=rng.choice([True,False]))
+                    p.write(i,'.control/release','1')
+                for f in futures: emit(stage='overlap-ended',version=version,round=n,result=f.result())
+            answers=list(POOL.map(lambda i:p.answer(i,n,kind+('-during-run' if overlap else ''),True),[0,1]))
+            if PILOT and not all(answers): break
+    finally: p.close()
+
+def hazards(version):
+    p=Pair(version,suffix='B')
+    try:
+        p.answer(0,-1,'initial',True)
+        for kind in ['shell','restart','edit','child','ignore','long','minimal']:
+            count=1 if PILOT else (5 if kind=='minimal' else 10)
+            if kind=='minimal': must(['docker','tag','review-minimal:one',p.tag])
+            for n in range(count):
+                start=time.monotonic()
+                if kind in ['shell','restart','edit','ignore']:
+                    f,cid,pid=p.start_block(0,1,'ignore' if kind=='ignore' else 'block')
+                    if kind=='shell':
+                        code="import os,sys,json; p=int(sys.argv[1]); rows=[]\nwhile p>1:\n s=open('/proc/%s/status'%p).read(); c=open('/proc/%s/cmdline'%p,'rb').read().decode().replace('\\0',' '); rows.append([p,c]); p=int([x for x in s.splitlines() if x.startswith('PPid:')][0].split()[1])\nprint(json.dumps(rows))"
+                        chain=json.loads(must(['docker','exec',cid,'/opt/venv/bin/python','-c',code,str(pid)]))
+                        shells=[x[0] for x in chain if x[1].split(' ')[0] in ['sh','/bin/sh']]
+                        if not shells: raise RuntimeError(('no open shell',chain))
+                        must(['docker','exec',cid,'kill','-KILL',str(shells[-1])])
+                        emit(stage='killed-shell',version=version,chain=chain)
+                    elif kind=='restart': must(['docker','restart','--time=0',cid])
+                    else:
+                        p.source(0,n+2)
+                        p.hook(0)
+                    p.write(0,'.control/release','1')
+                    interrupted=f.result()
+                    emit(stage='interrupted',version=version,kind=kind,round=n,result=interrupted,db=p.db(0))
+                else: p.source(0,n+2,kind if kind in ['child','long'] else 'normal')
+                p.write(0,'.control/release','1')
+                if kind in ['shell','restart']: p.source(0,n+2)
+                ok=p.answer(0,n,kind,True)
+                cid=p.container(0)
+                child=p.roots[0]/'.control/child'
+                alive=False
+                if cid and child.exists():
+                    code="import pathlib,sys; p=pathlib.Path('/proc')/sys.argv[1]/'cmdline'; print(p.exists() and b'time.sleep(120)' in p.read_bytes())"
+                    alive=must(['docker','exec',cid,'/opt/venv/bin/python','-c',code,child.read_text()])=='True'
+                scratches=[str(x.relative_to(p.home)) for x in p.home.rglob('docker-*') if x.is_dir()]
+                emit(stage='hazard',version=version,kind=kind,round=n,ok=ok and not alive,child_alive=alive,scratch=scratches,ms=round((time.monotonic()-start)*1000,3))
+    finally: p.close()
+
+def javascript(version,runner):
+    p=Pair(version,runner)
+    try:
+        for n in range(2 if PILOT else 30):
+            i=n%2
+            p.source(i,n)
+            p.answer(i,n,'test',True)
+    finally: p.close()
+
+try:
+    for version in ['head','base']:
+        histories(version)
+        hazards(version)
+        for runner in ['jest','node']: javascript(version,runner)
+except Exception as error:
+    emit(stage='probe-error',error=repr(error))
+    raise
+finally:
+    ids=command(['docker','ps','-aq','--filter=label=org.squeal.managed=true'])['out'].split()
+    emit(stage='remaining-managed',ids=ids)
+    if ids: command(['docker','rm','-f',*ids])
