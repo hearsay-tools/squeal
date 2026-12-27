@@ -233,6 +233,13 @@ impl Native {
         }
         for path in self.rx.try_iter().take(MAX_HINTS) {
             feed.hint(feed.now, &path);
+            // A test lists this folder. What git does not describe there is
+            // news by its name alone (inotify.rs).
+            if let Some(dir) = path.parent()
+                && feed.spec.extra(dir)
+            {
+                feed.hint(feed.now, dir);
+            }
         }
         if !self.links.is_empty() {
             let zero = libc::timespec {
