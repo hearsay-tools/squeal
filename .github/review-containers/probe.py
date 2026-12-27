@@ -120,8 +120,8 @@ def test_value():
         with sqlite3.connect(path,timeout=10) as db:
             wt=db.execute('select id from worktrees where root=?',(str(self.roots[i]),)).fetchone()[0]
             files=db.execute('select path,key,pending from test_file_keys where worktree_id=? and project=? order by path',(wt,self.project)).fetchall()
-            rows=db.execute('select c.test_path,c.full_name,k.outcome,k.validity,k.pending_phase from known_states k join checks c on c.id=k.check_id where worktree_id=? and c.project=? order by c.test_path,c.full_name',(wt,self.project)).fetchall()
-            runs=db.execute('select id,end_state from runs where worktree_id=? order by started_at desc limit 4',(wt,)).fetchall()
+            rows=db.execute("select c.test_path,c.full_name,k.outcome,k.validity,k.pending_phase from known_states k join checks c on c.id=k.check_id where worktree_id=? and c.project=? and c.kind='test' order by c.test_path,c.full_name",(wt,self.project)).fetchall()
+            runs=db.execute('select id,end_state from runs where worktree_id=? order by started_at desc limit 12',(wt,)).fetchall()
         return dict(files=files,checks=rows,runs=runs)
     def container(self,i):
         ids=must(['docker','ps','-q','--filter=label=org.squeal.managed=true']).split()
@@ -168,7 +168,7 @@ def test_value():
         # Preserve the exact rows too: names are runner-specific display names.
         matched=sorted((p,n.split('::')[-1],o) for p,n,o in actual)==cases
         listed=sorted(x[0] for x in db['files'])==files
-        ok=matched and listed and status['code']==judge['code']
+        ok=matched and listed and r['code']==judge['code']
         emit(stage='answer',version=self.version,runner=self.runner,side=i,round=round,kind=kind,ok=ok,run=r,status=status,judge=judge,expected=cases,actual=db)
         return ok
     def start_block(self,i,n,mode='block'):
@@ -245,7 +245,7 @@ def hazards(version):
                         chain=json.loads(must(['docker','exec',cid,'/opt/venv/bin/python','-c',code,str(pid)]))
                         shells=[x[0] for x in chain if x[1].split(' ')[0] in ['sh','/bin/sh']]
                         if not shells: raise RuntimeError(('no open shell',chain))
-                        must(['docker','exec',cid,'kill','-KILL',str(shells[-1])])
+                        must(['docker','exec',cid,'/opt/venv/bin/python','-c','import os,sys; os.kill(int(sys.argv[1]),9)',str(shells[-1])])
                         emit(stage='killed-shell',version=version,chain=chain)
                     elif kind=='restart': must(['docker','restart','--time=0',cid])
                     else:
