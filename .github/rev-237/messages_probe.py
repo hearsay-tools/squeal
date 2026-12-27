@@ -13,6 +13,7 @@ def emit(row):
 
 def cmd(args,cwd,env,timeout=120,stdin=None):
     t=time.monotonic()
+    current_token={}
     try:
         p=subprocess.run([str(x) for x in args],cwd=cwd,env=env,input=stdin,text=True,capture_output=True,timeout=timeout)
         return {'args':[str(x) for x in args],'exit':p.returncode,'stdout':p.stdout,'stderr':p.stderr,'seconds':time.monotonic()-t}
@@ -52,12 +53,12 @@ def judge_session(hooks, session, plain, changed_steps):
     last={}; last_token={}; failures=set(); duplicates=[]
     for item in hooks:
         if item.get('session')!=session: continue
-        token=changed_steps.get(item.get('step'),-1)
         ev=item['reply'].get('events',{})
         for path,kind in ev.items():
             if path=='__unnamed_recovery__':
                 if kind: last['__unnamed_recovery__']='recovery'
                 continue
+            token=item.get('token_snapshot',{}).get(path,changed_steps.get(item.get('step'),-1))
             if last.get(path)==kind and last_token.get(path)==token: duplicates.append(path)
             if kind=='failure': failures.add(path)
             last[path]=kind; last_token[path]=token
@@ -148,10 +149,11 @@ def b_round(version,n):
             changed=[]
             for i in targets:
                 val=str(2 if action=='break' and idx==2 else (0 if action=='break' else 1)); f.write(f'src/m{i}.mjs',f'export const value={val};\n'); changed.append(f'tests/t{i}.test.mjs')
+                current_token[f'tests/t{i}.test.mjs']=idx
             before=f.states(); count_before=marker_count(f); t0=time.monotonic(); all_paths=[f'tests/t{i}.test.mjs' for i in range(120)]
-            ha=f.hook(a,True,f'src/m{targets[0]}.mjs'); ha['events']=events(ha['text'],all_paths); hooks.append({'step':idx,'session':a,'reply':ha})
+            ha=f.hook(a,True,f'src/m{targets[0]}.mjs'); ha['events']=events(ha['text'],all_paths); hooks.append({'step':idx,'session':a,'reply':ha,'token_snapshot':dict(current_token)})
             if idx%2==1:
-                hb=f.hook(b,False); hb['events']=events(hb['text'],all_paths); hooks.append({'step':idx,'session':b,'reply':hb})
+                hb=f.hook(b,False); hb['events']=events(hb['text'],all_paths); hooks.append({'step':idx,'session':b,'reply':hb,'token_snapshot':dict(current_token)})
             steps.append({'step':idx,'action':action,'paths':changed,'before':before,'after_hook':f.states(),'result_count_before':sum(x.get('state')=='current' for x in before.values()),'result_count_after':sum(x.get('state')=='current' for x in f.states().values()),'runs_before':count_before,'runs_after':marker_count(f),'elapsed':time.monotonic()-t0})
             time.sleep(max(0,0.75-(time.monotonic()-t0)))
         stored_at_stop=f.states(); all_paths=[f'tests/t{i}.test.mjs' for i in range(120)]
@@ -160,15 +162,15 @@ def b_round(version,n):
         untold=[p for p in standing if not told_at_stop[p]]
         stops=[]
         for active in (False,True,True,True,True):
-            s=f.hook(a,event='Stop',entry='stop',active=active); s['decision_block']=('"decision":"block"' in s.get('stdout','') or '"decision": "block"' in s.get('stdout','')); stops.append(s)
+            s=f.hook(a,event='Stop',entry='stop',active=active); s['events']=events(s['text'],all_paths); hooks.append({'step':'stop_beside','session':a,'reply':s,'token_snapshot':dict(current_token)}); s['decision_block']=('"decision":"block"' in s.get('stdout','') or '"decision": "block"' in s.get('stdout','')); stops.append(s)
             if not s['decision_block']:break
         # Continue hooks until the first pass has settled, and three extra rounds.
         quiet_rounds=0
         settled=False
         for j in range(120):
-            ha=f.hook(a); ha['events']=events(ha['text'],all_paths); hooks.append({'step':'drain','session':a,'reply':ha})
+            ha=f.hook(a); ha['events']=events(ha['text'],all_paths); hooks.append({'step':'drain','session':a,'reply':ha,'token_snapshot':dict(current_token)})
             if j%2==0:
-                hb=f.hook(b); hb['events']=events(hb['text'],all_paths); hooks.append({'step':'drain','session':b,'reply':hb})
+                hb=f.hook(b); hb['events']=events(hb['text'],all_paths); hooks.append({'step':'drain','session':b,'reply':hb,'token_snapshot':dict(current_token)})
             states=f.states(); settled=len(states)==120 and all(x.get('state')=='current' for x in states.values())
             quiet_rounds=quiet_rounds+1 if settled else 0
             if quiet_rounds>=3:break
