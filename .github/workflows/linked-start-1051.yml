@@ -25,9 +25,9 @@ jobs:
       - uses: actions/checkout@v4
         with: { path: bench }
       - uses: actions/checkout@v4
-        with: { path: old, ref: 8c0c4a106636db2b72e045b2fbaf3b244ef95896 }
+        with: { path: old, ref: 0436cf4fabd9282a6d03949b35f09fa37990b0fd }
       - uses: actions/checkout@v4
-        with: { path: new, ref: 9228a1e9c4e8ea99c435be7d61920f81ccde6e02 }
+        with: { path: new, ref: 261b4afc50f45faf8ea407876c8fd90f9462fa9a }
       - uses: actions/setup-node@v4
         with: { node-version-file: bench/.node-version }
       - uses: pnpm/action-setup@v6.1.0
