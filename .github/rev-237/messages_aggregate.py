@@ -5,7 +5,7 @@ rows=[]
 for path in pathlib.Path('collected').rglob('*.jsonl'):
     rows.extend(json.loads(line) for line in path.read_text().splitlines() if line.strip())
 groups=Counter((r.get('case'),r.get('runner'),r.get('version')) for r in rows)
-asked=int(__import__('os').environ.get('PROBE_ROUNDS','1'))
+asked=int(__import__('os').environ.get('PROBE_EXPECTED_PER_VERSION',__import__('os').environ.get('PROBE_ROUNDS','1')))
 group_jobs=Counter((r.get('case'),r.get('runner')) for r in rows)
 errors=Counter((r.get('case'),r.get('runner'),r.get('version')) for r in rows if 'error' in r)
 wrong=Counter()

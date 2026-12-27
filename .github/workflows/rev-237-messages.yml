@@ -19,7 +19,8 @@ jobs:
       matrix:
         case: [D]
         runner: [node, vitest]
-    name: ${{ inputs.mode || 'pilot' }}-${{ matrix.case }}-${{ matrix.runner }}
+        shard: [0, 1, 2, 3, 4]
+    name: ${{ inputs.mode || 'pilot' }}-${{ matrix.case }}-${{ matrix.runner }}-shard${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v4
         with: {ref: cez/60735288-rev-237-messages-probes}
@@ -48,12 +49,14 @@ jobs:
           test "$(cat binaries/head/commit)" = e836c846a5efdfb67ac3b3b3e68398bb84b8a6a2
           chmod +x binaries/*/squeal
       - name: Run exact probe
+        if: ${{ inputs.mode == 'full' || matrix.shard == 0 || inputs.mode == '' }}
         shell: bash
         env:
           PROBE_CASE: ${{ matrix.case }}
           PROBE_RUNNER: ${{ matrix.runner }}
           PROBE_MODE: ${{ inputs.mode || 'pilot' }}
-          PROBE_ROUNDS: ${{ inputs.rounds || '2' }}
+          PROBE_ROUNDS: ${{ inputs.mode == 'full' && '4' || inputs.rounds || '2' }}
+          PROBE_OFFSET: ${{ inputs.mode == 'full' && matrix.shard * 4 || '0' }}
           PROBE_TEMPLATE: ${{ github.workspace }}/fixture-template
         run: |
           set -o pipefail
@@ -61,7 +64,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rev-237-messages-${{ inputs.mode || 'pilot' }}-${{ matrix.case }}-${{ matrix.runner }}-${{ github.run_id }}
+          name: rev-237-messages-${{ inputs.mode || 'pilot' }}-${{ matrix.case }}-${{ matrix.runner }}-shard${{ matrix.shard }}-${{ github.run_id }}
           path: evidence*
           retention-days: 7
   aggregate:
@@ -78,7 +81,9 @@ jobs:
           path: collected
       - name: Join every raw row
         shell: bash
-        env: {PROBE_ROUNDS: "${{ inputs.rounds || '2' }}"}
+        env:
+          PROBE_ROUNDS: "${{ inputs.rounds || '2' }}"
+          PROBE_EXPECTED_PER_VERSION: "${{ inputs.mode == 'full' && '20' || inputs.rounds || '2' }}"
         run: |
           set -o pipefail
           python3 .github/rev-237/messages_aggregate.py | tee comparison.log
