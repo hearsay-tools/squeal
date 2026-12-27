@@ -1,0 +1,1552 @@
+{
+  "schema_version": 1,
+  "state": "preliminary-runnable-manifest-source-audit-pending",
+  "base": "07755cbf39c8f8811c896975a275228c2e1066b0",
+  "head": "7425d35b30847f39bd7018120557123f6b73feb9",
+  "branch": "origin/cez/60735288-macos-event-list",
+  "source_only": true,
+  "tests_run": false,
+  "author_commit_explanations_read": false,
+  "excluded": [
+    "rust/crates/squeal-watch/src/fsevents.rs product implementation"
+  ],
+  "temp_checkout_observed_head": "eac75fab52496641001c3470f00ca5136036a95c",
+  "cwd": "<variant checkout>/rust",
+  "variant_policy": {
+    "head_product_head_harness": {
+      "product": "head",
+      "test_harness": "head"
+    },
+    "base_product_head_harness": {
+      "product": "base version of rust/crates/squeal-watch/src/fsevents.rs",
+      "test_harness": "head",
+      "note": "Keep HEAD tests, dev dependency, test-only lib module and Cargo.lock. Compare identical harnesses. This intentionally is not the base commit tree."
+    },
+    "per_variant_repetitions": {
+      "macos": 30,
+      "linux": 10
+    },
+    "retain_failed_repetitions": true,
+    "run_on": "CI or authorized isolated runner only; never reviewer host"
+  },
+  "prerequisites": {
+    "unix": "Native macOS / Linux filesystem, /bin/sh, /usr/bin/git, /bin/mv, /bin/sleep, /bin/kill, ps; disposable writable temp roots, SQLite locks, Unix sockets and native events.",
+    "rust": "Rust 1.100.1 per rust/rust-toolchain.toml; Cargo.lock; C compiler/linker for bundled SQLite and daemon allocator. daemon commands explicitly use --features dev-harness.",
+    "node_bundle": "Built plugins/claude-code/dist/cli/squeal.mjs matching harness sources, and SQUEAL_NODE absolute path to Node 26.13.0 (.node-version). Prepare pnpm dependencies/bundles on the runner before measured repetitions.",
+    "paired_node": "SQUEAL_NODE development Node plus SQUEAL_PEER_NODE absolute distinct floor Node 22.19.0 executable, matching repository CI.",
+    "cli_node_path": "CLI fixtures clear environment except PATH/HOME/TMPDIR/XDG_RUNTIME_DIR; put working Node and git on PATH. SQUEAL_NODE alone does not configure their spawned CLI. Cargo supplies CARGO_BIN_EXE_squeal.",
+    "pnpm_eslint": "pnpm install --frozen-lockfile with root node_modules/eslint and real bridge dependencies. Test symlinks package into fixture.",
+    "pnpm_vitest": "pnpm install --frozen-lockfile with root node_modules/vitest and @vitest tree.",
+    "pnpm_oxlint": "Root node_modules/oxlint installed for runner OS/architecture.",
+    "pnpm_tsx": "Root tsx import hook and test helpers via pnpm install --frozen-lockfile.",
+    "uv_python": "uv and provisionable/cached Python 3.13 fixture with pytest; container case uses repository fake Docker, no real Docker daemon needed."
+  },
+  "execution_accounting": {
+    "required": "Record actual libtest test rows and final executed/passed/failed/ignored counts for each invocation, OS, variant and repetition. Each exact invocation must execute exactly one test. 0 tests or ignored-only is not a pass.",
+    "flags": "--ignored is present only for ignored cases. --nocapture preserves helper refusal messages. --exact prevents accidentally counting similarly named tests.",
+    "watchdog": "Use an external runner watchdog per exact test. recorded() now has an unbounded macOS settle loop. A killed or timed-out invocation is a failure/unknown, never silently rerun to green.",
+    "parallelism": "--test-threads=1; do not run unrelated exact cases concurrently on a runner. Split groups/jobs to fit CI wall time.",
+    "counts_per_variant": {
+      "selected_tests": 34,
+      "macos_expected_executions": 1020,
+      "linux_expected_executions": 340
+    },
+    "counts_two_variants": {
+      "macos_expected_executions": 2040,
+      "linux_expected_executions": 680
+    }
+  },
+  "tests": [
+    {
+      "name": "status_wait::looks::a_wait_makes_no_full_look_while_its_file_runs_and_hears_of_the_end_soon",
+      "source": "rust/crates/squeal-cli/tests/status_wait/looks.rs",
+      "line": 30,
+      "attributes": [
+        "#[test]"
+      ],
+      "inherited_cfg": [],
+      "ignored": false,
+      "id": "T01",
+      "package": "squeal-cli",
+      "cargo_target_kind": "test",
+      "cargo_target": "cli",
+      "selection_reason": "direct assertion change",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "cli_node_path"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-cli",
+        "--test",
+        "cli",
+        "status_wait::looks::a_wait_makes_no_full_look_while_its_file_runs_and_hears_of_the_end_soon",
+        "--",
+        "--exact",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "run::newer_revision::a_scratch_file_created_and_removed_keeps_the_verdict",
+      "source": "rust/crates/squeal-cli/tests/run/newer_revision.rs",
+      "line": 90,
+      "attributes": [
+        "#[test]"
+      ],
+      "inherited_cfg": [],
+      "ignored": false,
+      "id": "T02",
+      "package": "squeal-cli",
+      "cargo_target_kind": "test",
+      "cargo_target": "cli",
+      "selection_reason": "representative consumer of changed recorded helper",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "cli_node_path"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-cli",
+        "--test",
+        "cli",
+        "run::newer_revision::a_scratch_file_created_and_removed_keeps_the_verdict",
+        "--",
+        "--exact",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "run::newer_revision::a_removed_or_renamed_test_file_leaves_the_checkpoint",
+      "source": "rust/crates/squeal-cli/tests/run/newer_revision.rs",
+      "line": 340,
+      "attributes": [
+        "#[test]"
+      ],
+      "inherited_cfg": [],
+      "ignored": false,
+      "id": "T03",
+      "package": "squeal-cli",
+      "cargo_target_kind": "test",
+      "cargo_target": "cli",
+      "selection_reason": "representative consumer of changed recorded helper",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "cli_node_path"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-cli",
+        "--test",
+        "cli",
+        "run::newer_revision::a_removed_or_renamed_test_file_leaves_the_checkpoint",
+        "--",
+        "--exact",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "run::newer_revision::an_edited_input_counts_with_its_new_key",
+      "source": "rust/crates/squeal-cli/tests/run/newer_revision.rs",
+      "line": 297,
+      "attributes": [
+        "#[test]"
+      ],
+      "inherited_cfg": [],
+      "ignored": false,
+      "id": "T04",
+      "package": "squeal-cli",
+      "cargo_target_kind": "test",
+      "cargo_target": "cli",
+      "selection_reason": "representative consumer of changed recorded helper",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "cli_node_path"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-cli",
+        "--test",
+        "cli",
+        "run::newer_revision::an_edited_input_counts_with_its_new_key",
+        "--",
+        "--exact",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "run::newer_revision::an_input_changed_and_changed_back_as_two_revisions_runs_again",
+      "source": "rust/crates/squeal-cli/tests/run/newer_revision.rs",
+      "line": 505,
+      "attributes": [
+        "#[test]"
+      ],
+      "inherited_cfg": [],
+      "ignored": false,
+      "id": "T05",
+      "package": "squeal-cli",
+      "cargo_target_kind": "test",
+      "cargo_target": "cli",
+      "selection_reason": "representative consumer of changed recorded helper",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "cli_node_path"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-cli",
+        "--test",
+        "cli",
+        "run::newer_revision::an_input_changed_and_changed_back_as_two_revisions_runs_again",
+        "--",
+        "--exact",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "hook_read::live_reads::uncovered_edit_is_probed_before_sql_and_checked_again_before_offer",
+      "source": "rust/crates/squeal-daemon/tests/hook_read/live.rs",
+      "line": 97,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires paired Node executables\"]"
+      ],
+      "inherited_cfg": [],
+      "ignored": true,
+      "id": "T06",
+      "package": "squeal-daemon",
+      "cargo_target_kind": "test",
+      "cargo_target": "store_and_engine",
+      "selection_reason": "changed observe retry / edited_post wrapper",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "paired_node"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-daemon",
+        "--features",
+        "dev-harness",
+        "--test",
+        "store_and_engine",
+        "hook_read::live_reads::uncovered_edit_is_probed_before_sql_and_checked_again_before_offer",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "hook_read::live_reads::edited_post_confirms_dispatch_but_not_result_or_disk_movement",
+      "source": "rust/crates/squeal-daemon/tests/hook_read/live.rs",
+      "line": 188,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires paired Node executables\"]"
+      ],
+      "inherited_cfg": [],
+      "ignored": true,
+      "id": "T07",
+      "package": "squeal-daemon",
+      "cargo_target_kind": "test",
+      "cargo_target": "store_and_engine",
+      "selection_reason": "changed observe retry / edited_post wrapper",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "paired_node"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-daemon",
+        "--features",
+        "dev-harness",
+        "--test",
+        "store_and_engine",
+        "hook_read::live_reads::edited_post_confirms_dispatch_but_not_result_or_disk_movement",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "hook_read::live_reads::edited_post_never_offers_queued_hold_end_counts_after_dispatch",
+      "source": "rust/crates/squeal-daemon/tests/hook_read/live.rs",
+      "line": 194,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires paired Node executables\"]"
+      ],
+      "inherited_cfg": [],
+      "ignored": true,
+      "id": "T08",
+      "package": "squeal-daemon",
+      "cargo_target_kind": "test",
+      "cargo_target": "store_and_engine",
+      "selection_reason": "changed observe retry / edited_post wrapper",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "paired_node"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-daemon",
+        "--features",
+        "dev-harness",
+        "--test",
+        "store_and_engine",
+        "hook_read::live_reads::edited_post_never_offers_queued_hold_end_counts_after_dispatch",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "hook_view::historical_failure_and_the_told_check_retired_by_a_delisting",
+      "source": "rust/crates/squeal-daemon/tests/hook_view/mod.rs",
+      "line": 181,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires paired Node executables\"]"
+      ],
+      "inherited_cfg": [],
+      "ignored": true,
+      "id": "T09",
+      "package": "squeal-daemon",
+      "cargo_target_kind": "test",
+      "cargo_target": "store_and_engine",
+      "selection_reason": "direct fresh retry",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "paired_node"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-daemon",
+        "--features",
+        "dev-harness",
+        "--test",
+        "store_and_engine",
+        "hook_view::historical_failure_and_the_told_check_retired_by_a_delisting",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "mixed_flight::races::ignored_listing_withdrawal_refuses_even_after_revert",
+      "source": "rust/crates/squeal-daemon/tests/mixed_flight/races.rs",
+      "line": 40,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires paired Node executables\"]"
+      ],
+      "inherited_cfg": [],
+      "ignored": true,
+      "id": "T10",
+      "package": "squeal-daemon",
+      "cargo_target_kind": "test",
+      "cargo_target": "store_and_engine",
+      "selection_reason": "direct fresh retry",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "paired_node"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-daemon",
+        "--features",
+        "dev-harness",
+        "--test",
+        "store_and_engine",
+        "mixed_flight::races::ignored_listing_withdrawal_refuses_even_after_revert",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "registration::analysis::manual_lint_releases_only_the_requested_snapshot",
+      "source": "rust/crates/squeal-daemon/tests/registration/analysis.rs",
+      "line": 97,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires paired Node executables and pnpm install\"]"
+      ],
+      "inherited_cfg": [],
+      "ignored": true,
+      "id": "T11",
+      "package": "squeal-daemon",
+      "cargo_target_kind": "test",
+      "cargo_target": "store_and_engine",
+      "selection_reason": "direct request retry",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "paired_node",
+        "pnpm_eslint"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-daemon",
+        "--features",
+        "dev-harness",
+        "--test",
+        "store_and_engine",
+        "registration::analysis::manual_lint_releases_only_the_requested_snapshot",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "registration::far_failure::the_old_text_ends_a_far_failure_without_a_run",
+      "source": "rust/crates/squeal-daemon/tests/registration/far_failure.rs",
+      "line": 82,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires paired Node executables\"]"
+      ],
+      "inherited_cfg": [],
+      "ignored": true,
+      "id": "T12",
+      "package": "squeal-daemon",
+      "cargo_target_kind": "test",
+      "cargo_target": "store_and_engine",
+      "selection_reason": "only consumer of changed broken helper",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "paired_node",
+        "pnpm_vitest"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-daemon",
+        "--features",
+        "dev-harness",
+        "--test",
+        "store_and_engine",
+        "registration::far_failure::the_old_text_ends_a_far_failure_without_a_run",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "registration::live::linked_backlogs_race_one_slot_then_edits_can_exceed_it",
+      "source": "rust/crates/squeal-daemon/tests/registration/live.rs",
+      "line": 31,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires paired Node executables\"]"
+      ],
+      "inherited_cfg": [],
+      "ignored": true,
+      "id": "T13",
+      "package": "squeal-daemon",
+      "cargo_target_kind": "test",
+      "cargo_target": "store_and_engine",
+      "selection_reason": "direct removal of fixed startup sleep; settings now fences startup",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "paired_node"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-daemon",
+        "--features",
+        "dev-harness",
+        "--test",
+        "store_and_engine",
+        "registration::live::linked_backlogs_race_one_slot_then_edits_can_exceed_it",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "registration::faults::moves::a_reset_that_changes_no_file_is_reported_without_a_wait",
+      "source": "rust/crates/squeal-daemon/tests/registration/moves.rs",
+      "line": 99,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires paired Node executables\"]"
+      ],
+      "inherited_cfg": [
+        "#[cfg(test)]",
+        "#[cfg(feature = \"daemon-allocator\")]"
+      ],
+      "ignored": true,
+      "id": "T14",
+      "package": "squeal-daemon",
+      "cargo_target_kind": "lib",
+      "cargo_target": "squeal_daemon",
+      "selection_reason": "direct startup wait change",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "paired_node"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-daemon",
+        "--features",
+        "dev-harness",
+        "--lib",
+        "registration::faults::moves::a_reset_that_changes_no_file_is_reported_without_a_wait",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "registration::faults::moves::the_report_of_a_commit_comes_with_the_same_call",
+      "source": "rust/crates/squeal-daemon/tests/registration/moves.rs",
+      "line": 118,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires paired Node executables\"]"
+      ],
+      "inherited_cfg": [
+        "#[cfg(test)]",
+        "#[cfg(feature = \"daemon-allocator\")]"
+      ],
+      "ignored": true,
+      "id": "T15",
+      "package": "squeal-daemon",
+      "cargo_target_kind": "lib",
+      "cargo_target": "squeal_daemon",
+      "selection_reason": "unchanged control for synchronous commit report",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "paired_node"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-daemon",
+        "--features",
+        "dev-harness",
+        "--lib",
+        "registration::faults::moves::the_report_of_a_commit_comes_with_the_same_call",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "registration::faults::publication::a_listing_joined_after_a_failed_step_is_still_compared_with_disk",
+      "source": "rust/crates/squeal-daemon/tests/registration/publication.rs",
+      "line": 183,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires paired Node executables\"]"
+      ],
+      "inherited_cfg": [
+        "#[cfg(test)]"
+      ],
+      "ignored": true,
+      "id": "T16",
+      "package": "squeal-daemon",
+      "cargo_target_kind": "lib",
+      "cargo_target": "squeal_daemon",
+      "selection_reason": "changed fresh and proof confirmation retries",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "paired_node"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-daemon",
+        "--features",
+        "dev-harness",
+        "--lib",
+        "registration::faults::publication::a_listing_joined_after_a_failed_step_is_still_compared_with_disk",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "registration::faults::publication::a_joined_listing_is_still_compared_with_disk",
+      "source": "rust/crates/squeal-daemon/tests/registration/publication.rs",
+      "line": 222,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires paired Node executables\"]"
+      ],
+      "inherited_cfg": [
+        "#[cfg(test)]"
+      ],
+      "ignored": true,
+      "id": "T17",
+      "package": "squeal-daemon",
+      "cargo_target_kind": "lib",
+      "cargo_target": "squeal_daemon",
+      "selection_reason": "changed fresh and proof confirmation retries",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "paired_node"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-daemon",
+        "--features",
+        "dev-harness",
+        "--lib",
+        "registration::faults::publication::a_joined_listing_is_still_compared_with_disk",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "service::faults::status_queries::edited_fresh_read_checks_current_states_once_including_alongside",
+      "source": "rust/crates/squeal-daemon/tests/delivery/status.rs",
+      "line": 17,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires paired Node executables\"]"
+      ],
+      "inherited_cfg": [
+        "#[cfg(feature = \"daemon-allocator\")]",
+        "#[cfg(test)]"
+      ],
+      "ignored": true,
+      "id": "T18",
+      "package": "squeal-daemon",
+      "cargo_target_kind": "lib",
+      "cargo_target": "squeal_daemon",
+      "selection_reason": "direct observe retry; NOT hooks_and_settlement target",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "paired_node"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-daemon",
+        "--features",
+        "dev-harness",
+        "--lib",
+        "service::faults::status_queries::edited_fresh_read_checks_current_states_once_including_alongside",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "service::faults::hooks_test::driver::fast::live::envelope::first_paid_loss_is_quiet_twice_then_a_new_fingerprint_needs_a_vote",
+      "source": "rust/crates/squeal-daemon/tests/service/fast/envelope.rs",
+      "line": 321,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires paired Node executables\"]"
+      ],
+      "inherited_cfg": [
+        "#[cfg(feature = \"daemon-allocator\")]",
+        "#[cfg(test)]"
+      ],
+      "ignored": true,
+      "id": "T19",
+      "package": "squeal-daemon",
+      "cargo_target_kind": "lib",
+      "cargo_target": "squeal_daemon",
+      "selection_reason": "direct request retry; receipts remain single-shot",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "paired_node"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-daemon",
+        "--features",
+        "dev-harness",
+        "--lib",
+        "service::faults::hooks_test::driver::fast::live::envelope::first_paid_loss_is_quiet_twice_then_a_new_fingerprint_needs_a_vote",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "service::faults::hooks_test::driver::slow::live::group_run_rejected_then_accepted_failure_and_recovery",
+      "source": "rust/crates/squeal-daemon/tests/service/slow/live.rs",
+      "line": 110,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires paired Node executables\"]"
+      ],
+      "inherited_cfg": [
+        "#[cfg(feature = \"daemon-allocator\")]",
+        "#[cfg(test)]"
+      ],
+      "ignored": true,
+      "id": "T20",
+      "package": "squeal-daemon",
+      "cargo_target_kind": "lib",
+      "cargo_target": "squeal_daemon",
+      "selection_reason": "direct request retry; holds/votes remain single-shot",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "paired_node"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-daemon",
+        "--features",
+        "dev-harness",
+        "--lib",
+        "service::faults::hooks_test::driver::slow::live::group_run_rejected_then_accepted_failure_and_recovery",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "service::bench::checkpoint_rekeys_named_wait_recovers_and_peer_inherits",
+      "source": "rust/crates/squeal-daemon/tests/service/bench.rs",
+      "line": 126,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires explicit Node and pnpm install\"]"
+      ],
+      "inherited_cfg": [
+        "cfg(all(feature = \"daemon-allocator\", feature = \"dev-harness\"))"
+      ],
+      "ignored": true,
+      "id": "T21",
+      "package": "squeal-daemon",
+      "cargo_target_kind": "test",
+      "cargo_target": "daemon_service",
+      "selection_reason": "consumers of changed invoke helper",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "paired_node"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-daemon",
+        "--features",
+        "dev-harness",
+        "--test",
+        "daemon_service",
+        "service::bench::checkpoint_rekeys_named_wait_recovers_and_peer_inherits",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "service::bench::analysis_waits_for_code_and_oxlint_on_each_revision",
+      "source": "rust/crates/squeal-daemon/tests/service/bench.rs",
+      "line": 263,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires explicit Node and pnpm install\"]"
+      ],
+      "inherited_cfg": [
+        "cfg(all(feature = \"daemon-allocator\", feature = \"dev-harness\"))"
+      ],
+      "ignored": true,
+      "id": "T22",
+      "package": "squeal-daemon",
+      "cargo_target_kind": "test",
+      "cargo_target": "daemon_service",
+      "selection_reason": "consumers of changed invoke helper",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "paired_node",
+        "pnpm_oxlint"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-daemon",
+        "--features",
+        "dev-harness",
+        "--test",
+        "daemon_service",
+        "service::bench::analysis_waits_for_code_and_oxlint_on_each_revision",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "moving_folder::a_folder_that_moves_all_the_time_costs_no_run_and_no_runner",
+      "source": "rust/crates/squeal-engine/tests/assembly/moving_folder.rs",
+      "line": 122,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires SQUEAL_NODE and pnpm install\"]"
+      ],
+      "inherited_cfg": [],
+      "ignored": true,
+      "id": "T23",
+      "package": "squeal-engine",
+      "cargo_target_kind": "test",
+      "cargo_target": "assembly",
+      "selection_reason": "direct timeout handling change",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "pnpm_vitest"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-engine",
+        "--test",
+        "assembly",
+        "moving_folder::a_folder_that_moves_all_the_time_costs_no_run_and_no_runner",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "remote::routing::discovery::superseded_scan_stops_before_walking_the_remaining_files",
+      "source": "rust/crates/squeal-engine/tests/assembly/remote/routing/discovery.rs",
+      "line": 78,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires SQUEAL_NODE\"]"
+      ],
+      "inherited_cfg": [],
+      "ignored": true,
+      "id": "T24",
+      "package": "squeal-engine",
+      "cargo_target_kind": "test",
+      "cargo_target": "assembly",
+      "selection_reason": "direct walk-bound change",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-engine",
+        "--test",
+        "assembly",
+        "remote::routing::discovery::superseded_scan_stops_before_walking_the_remaining_files",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "contract::lost::process_lost_process_costs_only_its_own_run",
+      "source": "rust/crates/squeal-engine/tests/assembly/contract/lost.rs",
+      "line": 55,
+      "attributes": [
+        "#[test]"
+      ],
+      "inherited_cfg": [],
+      "ignored": false,
+      "id": "T25",
+      "package": "squeal-engine",
+      "cargo_target_kind": "test",
+      "cargo_target": "assembly",
+      "selection_reason": "direct consumer chain of changed shell_file",
+      "prerequisite_ids": [
+        "unix",
+        "rust"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-engine",
+        "--test",
+        "assembly",
+        "contract::lost::process_lost_process_costs_only_its_own_run",
+        "--",
+        "--exact",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "contract::lost::pytest_lost_process_costs_only_its_own_run",
+      "source": "rust/crates/squeal-engine/tests/assembly/contract/lost.rs",
+      "line": 46,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires SQUEAL_NODE, pnpm install and uv Python 3.13\"]"
+      ],
+      "inherited_cfg": [],
+      "ignored": true,
+      "id": "T26",
+      "package": "squeal-engine",
+      "cargo_target_kind": "test",
+      "cargo_target": "assembly",
+      "selection_reason": "direct consumer chain of changed shell_file",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "pnpm_tsx",
+        "uv_python"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-engine",
+        "--test",
+        "assembly",
+        "contract::lost::pytest_lost_process_costs_only_its_own_run",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "contract::lost::container_lost_process_costs_only_its_own_run",
+      "source": "rust/crates/squeal-engine/tests/assembly/contract/lost.rs",
+      "line": 51,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires SQUEAL_NODE, pnpm install and uv Python 3.13\"]"
+      ],
+      "inherited_cfg": [],
+      "ignored": true,
+      "id": "T27",
+      "package": "squeal-engine",
+      "cargo_target_kind": "test",
+      "cargo_target": "assembly",
+      "selection_reason": "direct consumer chain of changed shell_file",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle",
+        "pnpm_tsx",
+        "uv_python"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-engine",
+        "--test",
+        "assembly",
+        "contract::lost::container_lost_process_costs_only_its_own_run",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "contract::cut::process_stop_in_the_middle_of_a_file_is_no_pass",
+      "source": "rust/crates/squeal-engine/tests/assembly/contract/cut.rs",
+      "line": 72,
+      "attributes": [
+        "#[test]"
+      ],
+      "inherited_cfg": [],
+      "ignored": false,
+      "id": "T28",
+      "package": "squeal-engine",
+      "cargo_target_kind": "test",
+      "cargo_target": "assembly",
+      "selection_reason": "representative shell_file caller retaining hard stop assertion",
+      "prerequisite_ids": [
+        "unix",
+        "rust"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-engine",
+        "--test",
+        "assembly",
+        "contract::cut::process_stop_in_the_middle_of_a_file_is_no_pass",
+        "--",
+        "--exact",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "remote::routing::idle::boot::a_second_edit_survives_a_wake_that_outlasts_its_scan",
+      "source": "rust/crates/squeal-engine/tests/assembly/remote/routing/idle/boot.rs",
+      "line": 98,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires SQUEAL_NODE\"]"
+      ],
+      "inherited_cfg": [],
+      "ignored": true,
+      "id": "T29",
+      "package": "squeal-engine",
+      "cargo_target_kind": "test",
+      "cargo_target": "assembly",
+      "selection_reason": "representative pooled provider consumer that actually uses hold-wake",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-engine",
+        "--test",
+        "assembly",
+        "remote::routing::idle::boot::a_second_edit_survives_a_wake_that_outlasts_its_scan",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "remote::routing::idle::owed::a_request_when_the_third_wake_fails_wakes_again",
+      "source": "rust/crates/squeal-engine/tests/assembly/remote/routing/idle/owed.rs",
+      "line": 285,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires SQUEAL_NODE\"]"
+      ],
+      "inherited_cfg": [],
+      "ignored": true,
+      "id": "T30",
+      "package": "squeal-engine",
+      "cargo_target_kind": "test",
+      "cargo_target": "assembly",
+      "selection_reason": "representative pooled provider consumer that actually uses hold-wake",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-engine",
+        "--test",
+        "assembly",
+        "remote::routing::idle::owed::a_request_when_the_third_wake_fails_wakes_again",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "remote::routing::idle::owed::a_hook_that_fails_does_not_use_up_the_third_wake",
+      "source": "rust/crates/squeal-engine/tests/assembly/remote/routing/idle/owed.rs",
+      "line": 292,
+      "attributes": [
+        "#[test]",
+        "#[ignore = \"requires SQUEAL_NODE\"]"
+      ],
+      "inherited_cfg": [],
+      "ignored": true,
+      "id": "T31",
+      "package": "squeal-engine",
+      "cargo_target_kind": "test",
+      "cargo_target": "assembly",
+      "selection_reason": "representative pooled provider consumer that actually uses hold-wake",
+      "prerequisite_ids": [
+        "unix",
+        "rust",
+        "node_bundle"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-engine",
+        "--test",
+        "assembly",
+        "remote::routing::idle::owed::a_hook_that_fails_does_not_use_up_the_third_wake",
+        "--",
+        "--exact",
+        "--ignored",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "hosted::startup::control_an_unhosted_failed_start_clears_a_running_claim",
+      "source": "rust/crates/squeal-daemon/tests/registration/hosted/startup.rs",
+      "line": 142,
+      "attributes": [
+        "#[test]"
+      ],
+      "inherited_cfg": [
+        "cfg(unix)"
+      ],
+      "ignored": false,
+      "id": "T32",
+      "package": "squeal-daemon",
+      "cargo_target_kind": "test",
+      "cargo_target": "registration_hosted",
+      "selection_reason": "representative direct engine::settings consumer in extra wired target",
+      "prerequisite_ids": [
+        "unix",
+        "rust"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-daemon",
+        "--features",
+        "dev-harness",
+        "--test",
+        "registration_hosted",
+        "hosted::startup::control_an_unhosted_failed_start_clears_a_running_claim",
+        "--",
+        "--exact",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "a_live_root_holds_its_lock_until_retirement_returns",
+      "source": "rust/crates/squeal-daemon/tests/registration_root_lock.rs",
+      "line": 141,
+      "attributes": [
+        "#[test]"
+      ],
+      "inherited_cfg": [
+        "cfg(unix)"
+      ],
+      "ignored": false,
+      "id": "T33",
+      "package": "squeal-daemon",
+      "cargo_target_kind": "test",
+      "cargo_target": "registration_root_lock",
+      "selection_reason": "representative engine::settings consumer in extra wired target",
+      "prerequisite_ids": [
+        "unix",
+        "rust"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-daemon",
+        "--features",
+        "dev-harness",
+        "--test",
+        "registration_root_lock",
+        "a_live_root_holds_its_lock_until_retirement_returns",
+        "--",
+        "--exact",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    },
+    {
+      "name": "a_look_at_the_entries_of_the_root_loses_no_event_of_a_busy_folder",
+      "source": "rust/crates/squeal-watch/tests/native.rs",
+      "line": 377,
+      "attributes": [
+        "#[test]"
+      ],
+      "inherited_cfg": [],
+      "ignored": false,
+      "id": "T34",
+      "package": "squeal-watch",
+      "cargo_target_kind": "test",
+      "cargo_target": "native",
+      "selection_reason": "newly enabled on macOS; Linux control",
+      "prerequisite_ids": [
+        "unix",
+        "rust"
+      ],
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "squeal-watch",
+        "--test",
+        "native",
+        "a_look_at_the_entries_of_the_root_loses_no_event_of_a_busy_folder",
+        "--",
+        "--exact",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "expected_executed_tests_per_invocation": 1,
+      "repetitions_per_variant": {
+        "macos": 30,
+        "linux": 10
+      }
+    }
+  ],
+  "changed_paths": [
+    "rust/Cargo.lock",
+    "rust/crates/squeal-cli/tests/run/newer_revision.rs",
+    "rust/crates/squeal-cli/tests/status_wait/looks.rs",
+    "rust/crates/squeal-daemon/Cargo.toml",
+    "rust/crates/squeal-daemon/src/lib.rs",
+    "rust/crates/squeal-daemon/tests/common/engine/mod.rs",
+    "rust/crates/squeal-daemon/tests/common/late.rs",
+    "rust/crates/squeal-daemon/tests/daemon_service.rs",
+    "rust/crates/squeal-daemon/tests/delivery/status.rs",
+    "rust/crates/squeal-daemon/tests/hook_read/live.rs",
+    "rust/crates/squeal-daemon/tests/hook_view/mod.rs",
+    "rust/crates/squeal-daemon/tests/mixed_flight/races.rs",
+    "rust/crates/squeal-daemon/tests/registration/analysis.rs",
+    "rust/crates/squeal-daemon/tests/registration/far_failure.rs",
+    "rust/crates/squeal-daemon/tests/registration/live.rs",
+    "rust/crates/squeal-daemon/tests/registration/moves.rs",
+    "rust/crates/squeal-daemon/tests/registration/publication.rs",
+    "rust/crates/squeal-daemon/tests/registration_hosted.rs",
+    "rust/crates/squeal-daemon/tests/registration_root_lock.rs",
+    "rust/crates/squeal-daemon/tests/service/bench.rs",
+    "rust/crates/squeal-daemon/tests/service/fast/envelope.rs",
+    "rust/crates/squeal-daemon/tests/service/faults.rs",
+    "rust/crates/squeal-daemon/tests/service/slow/live.rs",
+    "rust/crates/squeal-daemon/tests/store_and_engine.rs",
+    "rust/crates/squeal-engine/tests/assembly.rs",
+    "rust/crates/squeal-engine/tests/assembly/contract.rs",
+    "rust/crates/squeal-engine/tests/assembly/moving_folder.rs",
+    "rust/crates/squeal-engine/tests/assembly/remote/routing/discovery.rs",
+    "rust/crates/squeal-engine/tests/assembly/remote/routing/idle.rs",
+    "rust/crates/squeal-watch/src/fsevents.rs",
+    "rust/crates/squeal-watch/tests/native.rs"
+  ],
+  "source_inventory_note": "Names resolved from source module declarations, not cargo --list; no tests/builds executed. All exact names in tests are source-verified. Broader helper impact will be recorded separately; this is bounded focused coverage, not the full suite."
+}
