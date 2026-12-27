@@ -18,7 +18,7 @@ permissions: {contents: read, actions: read}
 env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0"}
 jobs:
   build:
-    if: inputs.artifact_run_id == ''
+    if: inputs.artifact_run_id == '' && github.event_name != 'push'
     strategy:
       matrix:
         include:
@@ -41,17 +41,17 @@ jobs:
         with: {name: "${{ matrix.name }}", path: out, retention-days: 7}
   probe:
     needs: build
-    if: always() && (needs.build.result == 'success' || inputs.artifact_run_id != '')
+    if: always() && (needs.build.result == 'success' || inputs.artifact_run_id != '' || github.event_name == 'push')
     name: ${{ matrix.scenario }} ${{ matrix.harness }} ${{ matrix.runner }} ${{ matrix.shard }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        scenario: ${{ fromJSON(inputs.phase == 'full' && '["target","repair","change","delete","input","tool","prompt","block","timing","busy-fail","busy-pass"]' || '["target","repair","change","delete","input","tool","prompt","block","timing","busy-fail","busy-pass"]') }}
+        scenario: ${{ fromJSON((inputs.phase == 'full' || github.event_name == 'push') && '["target","repair","change","delete","input","tool","prompt","block","timing","busy-fail","busy-pass"]' || '["target","repair","change","delete","input","tool","prompt","block","timing","busy-fail","busy-pass"]') }}
         harness: [claude-code, codex]
         runner: [node, vitest]
-        shard: ${{ fromJSON(inputs.phase == 'full' && '[0,1,2,3,4,5]' || '[0]') }}
+        shard: ${{ fromJSON((inputs.phase == 'full' || github.event_name == 'push') && '[0,1,2,3,4,5]' || '[0]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
@@ -59,17 +59,17 @@ jobs:
         with: {node-version: "26.13.0", cache: pnpm}
       - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
-        if: inputs.artifact_run_id == ''
+        if: inputs.artifact_run_id == '' && github.event_name != 'push'
         with: {name: base, path: binaries/base}
       - uses: actions/download-artifact@v4
-        if: inputs.artifact_run_id == ''
+        if: inputs.artifact_run_id == '' && github.event_name != 'push'
         with: {name: head, path: binaries/head}
       - uses: actions/download-artifact@v4
-        if: inputs.artifact_run_id != ''
-        with: {name: base, path: binaries/base, run-id: ${{ fromJSON(inputs.artifact_run_id) }}, github-token: ${{ github.token }}}
+        if: inputs.artifact_run_id != '' || github.event_name == 'push'
+        with: {name: base, path: binaries/base, run-id: ${{ fromJSON(inputs.artifact_run_id || '52128446332') }}, github-token: ${{ github.token }}}
       - uses: actions/download-artifact@v4
-        if: inputs.artifact_run_id != ''
-        with: {name: head, path: binaries/head, run-id: ${{ fromJSON(inputs.artifact_run_id) }}, github-token: ${{ github.token }}}
+        if: inputs.artifact_run_id != '' || github.event_name == 'push'
+        with: {name: head, path: binaries/head, run-id: ${{ fromJSON(inputs.artifact_run_id || '52128446332') }}, github-token: ${{ github.token }}}
       - run: |
           set -euo pipefail
           chmod +x binaries/*/squeal
@@ -89,7 +89,7 @@ jobs:
           STOP_ARM: trio
           PROBE_SHARD: ${{ matrix.shard }}
           VERSIONS: ${{ matrix.harness == 'claude-code' && 'base head stable' || 'base head' }}
-          ROUNDS: ${{ inputs.phase == 'full' && (matrix.harness == 'codex' && '4' || '5') || '2' }}
+          ROUNDS: ${{ (inputs.phase == 'full' || github.event_name == 'push') && (matrix.harness == 'codex' && '4' || '5') || '2' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: "evidence-${{ matrix.scenario }}-${{ matrix.harness }}-${{ matrix.runner }}", path: |
