@@ -16,8 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - side: base
-            sha: e0b3d516dcef5676ae0853f2cfebb5d4aa064911
+          - side: head
+            sha: 288774d7e51f3f23abba1d909e5feca63d42aa6e
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,7 +53,7 @@ jobs:
           sha256sum release/squeal > release/binary.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: review-1051-${{ matrix.side }}
+          name: review-1051-linked-${{ matrix.side }}
           path: release
           retention-days: 7
       - name: Head first-look regressions
