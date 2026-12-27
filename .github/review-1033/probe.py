@@ -23,7 +23,10 @@ class Fixture:
    code+="test('value',()=>assert(fs.existsSync('../gate')));\n"
    (self.root/f't{k}.test.mjs').write_text(code)
   self.git(['init','-q']);self.git(['add','.']);self.git(['-c','user.name=Review','-c','user.email=review@example.org','commit','-qm','fixture'])
-  self.git(['branch','alternate'])
+  self.git(['branch','original'])
+  (self.root/'branch-note.txt').write_text('alternate branch')
+  self.git(['add','.']);self.git(['-c','user.name=Review','-c','user.email=review@example.org','commit','-qm','alternate'])
+  self.git(['branch','alternate']);self.git(['checkout','-q','original'])
   for p in self.roots[1:]:assertok(self.git(['worktree','add','-q','--detach',str(p)]))
   for p in self.roots:(p/'node_modules').mkdir(exist_ok=True)
   self.db=self.root/'.git/squeal/store.sqlite'
@@ -31,7 +34,8 @@ class Fixture:
  def command(self,i,a,tag=None):
   tag=tag or self.tags[i];env=dict(self.env)
   if tag in ['head','base']:
-   env['SQUEAL_RUNNER_HOST']=str(W/('candidate' if tag=='head' else 'base')/'plugins/claude-code/dist/cli/squeal.mjs');exe=[W/'bins'/tag/'squeal']
+   tree=W/('candidate' if tag=='head' else 'base');tree=tree if tree.exists() else W
+   env['SQUEAL_RUNNER_HOST']=str(tree/'plugins/claude-code/dist/cli/squeal.mjs');exe=[W/'bins'/tag/'squeal']
   elif tag=='beta':
    exe=[next((W/'bins/beta').rglob('bin/squeal'))];env['SQUEAL_RUNNER_HOST']=str(exe[0].parent.parent/'dist/cli/runner-host.mjs')
   else:exe=['node','--disable-warning=ExperimentalWarning',W/'bins/stable/dist/cli/squeal.mjs']
@@ -94,30 +98,41 @@ def waitrow(f,id,seconds=25):
   if row and row.get('end') is not None:return row
   time.sleep(.15)
  return next((r for r in f.rows() if r['id']==id),{})
+def apply_event(f,i,file,event,oldids,before):
+ if event in ['stop','close']:f.cli(i,['stop','--until-start'])
+ elif event=='remove':
+  f.cli(i,['stop','--until-start']);assertok(f.git(['worktree','remove','--force',str(f.roots[i])],0 if i else 1))
+ elif event=='branch':assertok(f.git(['checkout','-q','--detach','alternate'],i))
+ elif event=='edit':
+  p=f.roots[i]/file;p.write_text(p.read_text()+'\n// changed after request\n')
+ elif event=='kill':
+  (f.d/'delay').touch();f.unhold();end=time.monotonic()+15
+  while len(f.events(file))==len(before) and time.monotonic()<end:time.sleep(.02)
+  emit(type='kill_midrun',tag=f.tag,file=file,seen=f.events(file)[len(before):],pids=oldids)
+  for pid in oldids:
+   try:os.kill(pid,signal.SIGKILL)
+   except ProcessLookupError:pass
+  (f.d/'delay').unlink(missing_ok=True)
+ if event!='none':
+  f.unhold()
+  if event=='kill':f.start()
+
+def reopen(f,i,event):
+ if event in ['stop','close']:f.start(i)
+ if event=='remove':
+  assertok(f.git(['worktree','add','-q','--detach',str(f.roots[i])],0 if i else 1));(f.roots[i]/'node_modules').mkdir(exist_ok=True);f.start(i)
+
 def retry(f,i,k,event='none'):
  file=f't{k}.test.mjs';before=f.events(file);prior={r['id'] for r in f.rows()};oldids=f.owners()
  if event!='none':f.hold()
  ask=f.cli(i,['retry',file,'--reason','environment'])
  rows=[r for r in f.rows() if r['id'] not in prior];rid=rows[-1]['id'] if rows else None
- if event in ['stop','close']:f.cli(i,['stop','--until-start'])
- elif event=='remove':f.cli(i,['stop','--until-start']);assertok(f.git(['worktree','remove','--force',str(f.roots[i])],0 if i else 1))
- elif event=='branch':assertok(f.git(['checkout','-q','alternate'],i))
- elif event=='edit':p=f.roots[i]/file;p.write_text(p.read_text()+'\n// changed after request\n')
- elif event=='kill':
-  for pid in oldids:
-   try:os.kill(pid,signal.SIGKILL)
-   except ProcessLookupError:pass
- if event!='none':
-  f.unhold()
-  if event=='kill':f.start()
+ apply_event(f,i,file,event,oldids,before)
  row=waitrow(f,rid) if rid else {}
- after=f.events(file)[len(before):];status=f.cli(i if f.roots[i].exists() else 0,['status','--wait','3000',file]);second=f.cli(i if f.roots[i].exists() else 0,['retry',file,'--reason','environment'])
- plain=f.plain(i if f.roots[i].exists() else 0,file)
+ after=f.events(file)[len(before):];at=i if f.roots[i].exists() else 0
+ status=f.cli(at,['status','--wait','3000',file]);second=f.cli(at,['retry',file,'--reason','environment']);plain=f.plain(at,file)
  result=dict(type='retry',tag=f.tag,n=len(f.roots),i=i,k=k,event=event,ask=ask,newrows=rows,end=row,executions=after,status=status,second=second,plain=plain,expectedOwner=ident(f.roots[i]),ownerPath=str(f.roots[i]))
- emit(**result)
- if event in ['stop','close']:f.start(i)
- if event=='remove':
-  assertok(f.git(['worktree','add','-q','--detach',str(f.roots[i])],0 if i else 1));(f.roots[i]/'node_modules').mkdir(exist_ok=True);f.start(i)
+ emit(**result);reopen(f,i,event)
  return result
 
 def A(tag,smoke=False):
@@ -165,6 +180,7 @@ def C(tag):
   f.save('C-'+tag)
  finally:f.close()
 
+for p in (W/'bins').glob('*/squeal'):p.chmod(0o755)
 mode=os.environ.get('MODE','smoke');emit(type='start',mode=mode)
 phases=[('smoke-head',lambda:A('head',True)),('smoke-base',lambda:A('base',True))] if mode=='smoke' else [('A-head',lambda:A('head')),('A-base',lambda:A('base')),('B',B)]+[('C-'+tag,lambda tag=tag:C(tag)) for tag in ['stable','base','head']]
 errors=0
