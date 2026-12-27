@@ -20,13 +20,21 @@ fn kept((main, peer): (Repo, Repo), lib: [&str; 3], z: &str, good: &str) {
     let mut at = Steps::new(&main);
     let mut child = main.start();
     at.done("daemon");
-    for (r, name) in [(&main, "main"), (&peer, "peer")] {
-        r.run(&["run", "--all", "--wait"], 1);
-        at.done(&format!("{name} run --all"));
-    }
+    main.run(&["run", "--all", "--wait"], 1);
+    at.done("main run --all");
+    let line = (z == "z.test.js").then(|| timeline(&main));
+    peer.run(&["run", "--all", "--wait"], 1);
+    at.done("peer run --all");
     peer.begin("old");
     peer.after_tools("old");
     at.done("hooks");
+    let hooks = Steps::now();
+    if let Some(line) = line {
+        say(&format!(
+            "LINE hooks end {hooks} {}\n",
+            line.join().unwrap()
+        ));
+    }
     main.looked_again();
     at.done("looked again");
     let before = [RUNS, NEWS].map(|sql| main.count(sql));
@@ -277,4 +285,48 @@ fn files(dir: &Path, out: &mut String) {
             *out += &format!("--- file {}\n{text}\n", path.display());
         }
     }
+}
+
+fn say(text: &str) {
+    let Some(path) = std::env::var_os("RESTART_LOG") else {
+        return;
+    };
+    let mut log = fs::OpenOptions::new();
+    let mut log = log.create(true).append(true).open(path).unwrap();
+    std::io::Write::write_all(&mut log, text.as_bytes()).unwrap();
+}
+
+/// Each change of what `looked_again` reads, until the five runs of Jest have
+/// ended. `open` is its own sum, `null` the withdrawn keys that it leaves out.
+fn timeline(main: &Repo) -> std::thread::JoinHandle<String> {
+    let db = main.store();
+    std::thread::spawn(move || {
+        let sql = "SELECT 'open '||(SELECT count(pending)+count(DISTINCT path||key)-count(DISTINCT path)
+              +(SELECT count(*) FROM meta WHERE key LIKE 'reruns:%' AND value LIKE '%\"pending\":true%')
+              FROM test_file_keys)
+            ||' null '||(SELECT count(*)-count(key) FROM test_file_keys)
+            ||' started '||(SELECT count(*) FROM runs)
+            ||' ended '||(SELECT count(ended_at) FROM runs)
+            ||' z '||coalesce((SELECT group_concat(substr(worktree_id,1,3)||'='||coalesce(substr(key,1,4),'-')
+                ||coalesce('/'||pending,''),',') FROM test_file_keys WHERE path='z.test.js'),'')";
+        let end = Instant::now() + Duration::from_secs(20);
+        let mut last = String::new();
+        let mut out = String::new();
+        loop {
+            let now: String = db
+                .query_row(sql, [], |r| r.get(0))
+                .unwrap_or_else(|e| e.to_string());
+            if now != last {
+                out += &format!("; {} {now}", Steps::now());
+                last = now;
+            }
+            if last.starts_with("open 0 null 0 started 5 ended 5") {
+                return format!("DONE {out}");
+            }
+            if Instant::now() > end {
+                return format!("STUCK {out}");
+            }
+            std::thread::sleep(Duration::from_millis(3));
+        }
+    })
 }
