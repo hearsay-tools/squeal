@@ -200,7 +200,7 @@ def histories(version):
             futures=[]
             for i in [0,1]:
                 if overlap:
-                    f,cid,pid=p.start_block(i,n+1)
+                    f,cid,pid=p.start_block(i,n+90)
                     futures.append(f)
                 else: p.source(i,n+1,extra=rng.choice([True,False]))
             for i in [0,1]:
