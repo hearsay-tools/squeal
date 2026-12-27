@@ -26,7 +26,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// How long one poll asks again while the engine takes in an edit.
+/// How long one poll at most starts to ask again while the engine takes in an edit.
 const SETTLES: Duration = Duration::from_secs(1);
 const AGAIN: Duration = Duration::from_millis(10);
 
@@ -67,7 +67,10 @@ fn run_with_turn(
     };
     let clock = step.entry().clock;
     let harness = step.entry().harness;
-    let settled_by = ctx.deadline.min(Instant::now() + SETTLES);
+    // Asking again takes no time that the wait for the groups does not have.
+    let deadline = ctx.deadline;
+    let groups_by = deadline.min(clock.by(machine.groups_until(clock.now())));
+    let settled_by = groups_by.min(Instant::now() + SETTLES);
     let retry = loop {
         let mode = mode(ctx, &owner)?;
         let read = |s: hook_read::Step<'_>, _| {
@@ -82,7 +85,9 @@ fn run_with_turn(
             )
         };
         let p = step.prepare();
-        let next = match ctx.project_or(harness, p, mode, Plan::Facts, Miss::news, read) {
+        let next = ctx.project_or(harness, p, mode, Plan::Facts, Miss::news, read);
+        ctx.deadline = deadline;
+        let next = match next {
             Ok(next) => next,
             // The engine went on during the read, as when its next run starts.
             // `decide` kept nothing of it: the same wait polls again.
@@ -93,6 +98,9 @@ fn run_with_turn(
             Err(miss) if miss.refusal == Refusal::Busy && Instant::now() + AGAIN < settled_by => {
                 thread::sleep(AGAIN);
                 ctx.recheck()?;
+                // The engine can hold the next read until its deadline. On a
+                // slow machine it needs more than `SETTLES` for the edit.
+                ctx.deadline = groups_by;
                 continue;
             }
             Err(miss) => return Err(miss.refusal),

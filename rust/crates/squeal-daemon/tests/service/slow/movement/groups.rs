@@ -5,7 +5,11 @@ use crate::registration::{AFTER_GROUPS_SENT, BEFORE_GROUPS, GroupPin, Handle};
 use std::io::ErrorKind::{TimedOut, WouldBlock};
 
 fn mixed() -> Rc<Case> {
-    let f = fixture(10000, GATE);
+    mixed_with(10000, GATE)
+}
+
+pub(super) fn mixed_with(wait_ms: u32, x: &str) -> Rc<Case> {
+    let f = fixture(wait_ms, x);
     let path = f.settings.root.join("squeal.config.json");
     let config = fs::read_to_string(&path).unwrap().replace(
         r#"{"name":"suite","runner":"nodeTest","at":"stop"}"#,
