@@ -169,7 +169,11 @@ and `finish`, in any order of ending.
   together (032-602; before, one here). Each slot here has a grant of its own,
   so the host's pool decides how many of them start. No slot opens while
   edit work of that lane is due; an edit tier starts beside the open slots and
-  does not wait for one. A file that still runs waits for its run.
+  does not wait for one. The files that an edit reaches after its first
+  ones (`Work::many`) open slots too, as the background does and with a grant
+  each (032-982): four at a time one after another, a broken setup file took
+  1.7 to 2.4 times as long as with the stable. They wait for the first ones to
+  start. When the pool refuses, one run at a time goes on without a grant. A file that still runs waits for its run.
   `answered` says that the run of a slot has ended: its place is free, though
   its file stays taken up to `finish`. With `tier_size` of those no slot opens,
   so where saving is slower than running, the runs wait for it.
