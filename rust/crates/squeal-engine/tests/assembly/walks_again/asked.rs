@@ -2,9 +2,12 @@
 use super::*;
 use squeal_engine::outcomes::{Check, Known, Outcome, Provenance, State};
 use squeal_scheduler::{Ask, Grant};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
+use std::{
+    collections::BTreeSet,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
+    },
 };
 
 fn pass(key: &str) -> Known {
