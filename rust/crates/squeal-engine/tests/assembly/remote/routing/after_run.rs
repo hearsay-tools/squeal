@@ -29,7 +29,7 @@ fn remote(name: &str, files: [&str; 2]) -> (Scratch, Watched) {
     let mut w = Watched::new(e);
     w.settled();
     for path in files {
-        assert_eq!(w.said(path), [PASS]);
+        assert_eq!(w.said(path), [PASS], "{path}: {:?}", w.batches);
     }
     (t, w)
 }
