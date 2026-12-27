@@ -18,27 +18,10 @@ permissions: {contents: read, actions: read}
 env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0"}
 jobs:
   build:
-    if: false
-    strategy:
-      matrix:
-        include:
-          - {name: base, ref: 443bf3c4a9}
-          - {name: head, ref: 1566681e50a5aa7315df35b537b56b80fa5e6c97}
-    name: build ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    name: reuse completed artifacts
     steps:
-      - uses: actions/checkout@v4
-        with: {fetch-depth: 0}
-      - run: git checkout -q ${{ matrix.ref }}
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with: {node-version: "26.13.0", cache: pnpm}
-      - run: pnpm install --frozen-lockfile && pnpm run build
-      - run: cd rust && cargo build --release --locked -p squeal-cli
-      - run: mkdir out && cp rust/target/release/squeal out/ && cp -a plugins/claude-code/dist out/dist
-      - uses: actions/upload-artifact@v4
-        with: {name: "${{ matrix.name }}", path: out, retention-days: 7}
+      - run: echo "Using base/head artifacts from run 52128446332"
   probe:
     needs: build
     if: always()
