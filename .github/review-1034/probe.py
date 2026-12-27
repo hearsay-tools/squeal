@@ -180,9 +180,18 @@ def latency(version,rep):
         assert target,'failure did not run'
         result['failure_end']=target
         # A named waiter and a hook are started beside one another, once per failure.
+        attempts=[]
+        def deliver():
+            deadline=time.monotonic()+45
+            while time.monotonic()<deadline:
+                h=p.hook();attempts.append(h)
+                if 'FAIL' in h['out']:return h
+                time.sleep(.025)
+            raise TimeoutError('no failure message after hooks: '+str(attempts[-2:]))
         with __import__('concurrent.futures').futures.ThreadPoolExecutor(2) as pool:
-            hook=pool.submit(p.hook);waiter=pool.submit(p.cli,'status','--wait','60000',p.path(0),'--json')
+            hook=pool.submit(deliver);waiter=pool.submit(p.cli,'status','--wait','60000',p.path(0),'--json')
             result['hook']=hook.result();result['waiter']=waiter.result()
+        result['hook_attempts']=attempts
         result['hook_ms']=(result['hook']['end']-target['at'])/1e6;result['wait_ms']=(result['waiter']['end']-target['at'])/1e6
         result['final']=p.settle()
     finally:p.close();p.save(result)
