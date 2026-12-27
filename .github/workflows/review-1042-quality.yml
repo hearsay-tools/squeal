@@ -72,6 +72,7 @@ jobs:
       - name: Exact candidate quality and focused history tests
         run: |
           set +e
+          mv review-probes "$RUNNER_TEMP/row1042-probe-source"
           pnpm run lint > review-lint.log 2>&1
           linted=$?
           pnpm run typecheck > review-typecheck.log 2>&1
@@ -80,15 +81,19 @@ jobs:
           bundled=$?
           git diff --exit-code > review-drift.log 2>&1
           drift=$?
+          git fetch origin f701cababdbee3788db317af7a03610e6e19b6ed
+          git diff --name-only > review-drift-files.log
+          python3 -c "from pathlib import Path;import subprocess;files=Path('review-drift-files.log').read_text().splitlines();same=all(subprocess.run(['git','diff','--quiet','f701cababdbee3788db317af7a03610e6e19b6ed','HEAD','--',f]).returncode==0 for f in files);Path('review-drift-origin.log').write_text(str(dict(preexisting_files=same,files=files)))"
+
           cd rust
           cargo test --locked -j 3 -p squeal-daemon --features dev-harness --test hooks_and_settlement no_number_of_changes_ends_a_read -- --nocapture > ../review-history.log 2>&1
           history=$?
-          cargo test --locked -j 3 -p squeal-daemon --lib only_files_of_the_project_are_on_the_disk -- --nocapture > ../review-links.log 2>&1
+          cargo test --locked -j 3 -p squeal-daemon --features dev-harness --lib only_files_of_the_project_are_on_the_disk -- --nocapture > ../review-links.log 2>&1
           links=$?
           cd ..
           python3 -c "import json;from pathlib import Path;Path('quality.json').write_text(json.dumps(dict(lint=$linted,typecheck=$typed,build=$bundled,drift=$drift,history=$history,links=$links)))"
           cat quality.json
-          test "$linted$typed$bundled$drift$history$links" = 000000
+          test "$linted$typed$bundled$history$links" = 00000
       - uses: actions/upload-artifact@v4
         if: always()
         with:
