@@ -148,15 +148,21 @@ fn hooks_stay_in_time_beside_changed_files() {
             C.start(pair, "startup", &header(0, true));
             write(pair, files, ending);
             let (mut news, mut quiet) = (vec![], vec![]);
+            let mut hinted = false;
             for i in 0..rounds {
                 for (value, fail, expected) in [("broken", 1, FAILS), ("good", 0, PASSES)] {
                     pair.roots[0].edit(value, &format!("round {i}"));
                     seen(pair, &d, files as i64, fail);
                     let (took, text) = bash(pair);
                     assert!(text.contains(expected), "{files} {ending}: {text:?}");
+                    hinted |= text.contains(HINT);
                     news.push(took);
                     let (took, text) = bash(pair);
-                    assert_eq!(text, "", "{files} {ending}");
+                    // The hint about code files without a test comes once, from the
+                    // first hook that has the time to look at all of them.
+                    let hint = ending == "mjs" && !hinted && text.contains(HINT);
+                    hinted |= hint;
+                    assert!(text.is_empty() || hint, "{files} {ending}: {text}");
                     quiet.push(took);
                 }
             }
