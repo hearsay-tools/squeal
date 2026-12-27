@@ -1,0 +1,40 @@
+name: Restart after a run (temporary)
+
+# Row 032-1054, a measurement: start and status on ordinary projects, beside stable.
+on:
+  push:
+    branches: ["cez/60735288-large-store-bench"]
+    paths: [".github/workflows/restart-1051.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  times:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: bench }
+      - uses: actions/checkout@v4
+        with: { path: old, ref: 73d2c1b5ee50114b666e80e23cffae813d214566 }
+      - uses: actions/checkout@v4
+        with: { path: new, ref: 288774d7e51f3f23abba1d909e5feca63d42aa6e }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: bench/.node-version }
+      - uses: pnpm/action-setup@v6.1.0
+        with: { package_json_file: new/package.json }
+      - run: pnpm install --frozen-lockfile
+        working-directory: new
+      - name: Build
+        run: |
+          for d in old new; do (cd $d/rust && rustup toolchain install && cargo build --locked --release -p squeal-cli); done
+      - name: Restart
+        run: |
+          export SQUEAL_RUNNER_HOST=$PWD/new/plugins/claude-code/dist/cli/squeal.mjs
+          node bench/bench/large/restart-after-run.mjs 15 stable=$SQUEAL_RUNNER_HOST old=$PWD/old/rust/target/release/squeal new=$PWD/new/rust/target/release/squeal
