@@ -24,6 +24,7 @@ class Project:
         self.env = {'PATH': os.environ['PATH'], 'HOME': str(self.home), 'TMPDIR': str(self.home),
                     'XDG_RUNTIME_DIR': str(self.home), 'CLAUDE_CODE_SESSION_ATTENDED': '1',
                     'CLAUDE_CODE_ENTRYPOINT': 'cli', 'SQUEAL_RUNNER_HOST': os.environ['SQUEAL_RUNNER_HOST'],
+                    'PROBE_HOLD': str(self.control),
                     **{f'GIT_{w}_{k}': v for w in ('AUTHOR', 'COMMITTER')
                        for k, v in (('NAME', 'T'), ('EMAIL', 't@example.test'))}}
         if not program.endswith('dist'):
@@ -45,12 +46,12 @@ class Project:
             private = self.home / 'linked-node_modules'
             shutil.copytree(MODULES, private)
             os.symlink(private, self.root / 'node_modules')
-        load = "import test from'node:test';" if KIND == 'node' else "import{test}from'vitest';"
+        load = "import test from'node:test';import fs from'node:fs';" if KIND == 'node' else "import{test}from'vitest';import fs from'node:fs';"
         pause = "await new Promise(r=>setTimeout(r,2));" if os.environ.get('RUNNING_STOP') else ''
         for n in range(FILES):
             self.source(n, 1)
             self.put(f'tests/t{n:04}.test.mjs', f"{load}import{{value}}from'../src/v{n:04}.mjs';"
-                     f"test('t{n}',async()=>{{{pause}if(value<1)throw Error('wrong '+value)}});\n")
+                     f"test('t{n}',async()=>{{while(fs.existsSync(process.env.PROBE_HOLD+'/hold-{n:04}-1'))await new Promise(r=>setTimeout(r,5));{pause}if(value<1)throw Error('wrong '+value)}});\n")
         for args in (['init', '-qb', 'main'], ['add', '-A'], ['commit', '-qm', 'x']):
             sp.run(['git', *args], cwd=self.root, env=self.env, check=True)
 
