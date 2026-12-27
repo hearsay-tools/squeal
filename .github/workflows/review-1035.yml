@@ -1,0 +1,91 @@
+name: Independent Jest setup review
+on:
+  push:
+    branches: [cez/60735288-rev-1035]
+    paths: [.github/workflows/review-1035.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 61192481ad8d2110f2a41c1089aa398b12e2db4a
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: 9c9420acff5296a5327ab3f65009a4b7ca8085a2
+          path: base
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+      - name: Save floor Node path
+        run: echo "NODE_FLOOR=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.0
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: candidate/package.json
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            candidate/rust/target
+          key: jest-setup-review-${{ runner.os }}-${{ hashFiles('candidate/rust/Cargo.lock') }}
+          restore-keys: retry-review-Linux-
+      - name: Install and verify exact candidate
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          mkdir -p ../evidence
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --porcelain > ../evidence/generated-status.txt
+          git diff --stat > ../evidence/generated-diff-stat.txt
+      - name: Run 3 red and green proof on both Nodes
+        run: python3 -u .github/review-1035/redgreen.py | tee evidence/run3.jsonl
+      - name: Install independent Jest judges
+        run: |
+          set -euo pipefail
+          for major in 29 30; do
+            judge="$RUNNER_TEMP/jest-$major"
+            mkdir -p "$judge"
+            cp candidate/test/fixtures/jest/jest-$major/package.json candidate/test/fixtures/jest/jest-$major/pnpm-lock.yaml "$judge/"
+            (cd "$judge" && pnpm install --frozen-lockfile --ignore-workspace --ignore-scripts --config.node-linker=hoisted)
+            test -f "$judge/node_modules/jest-runtime/package.json"
+            echo "JEST_$major=$judge" >> "$GITHUB_ENV"
+          done
+      - name: Run 1 independent input attribution matrix
+        run: python3 -u .github/review-1035/inputs.py | tee evidence/run1.jsonl
+      - name: Build paired native releases
+        run: |
+          set -euo pipefail
+          mkdir -p bins
+          cd candidate/rust
+          cargo build --locked --release -j2 -p squeal-cli
+          cp target/release/squeal ../../bins/head
+          cd ../../base/rust
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/candidate/rust/target" cargo build --locked --release -j2 -p squeal-cli
+          cp "$GITHUB_WORKSPACE/candidate/rust/target/release/squeal" ../../bins/base
+          cd ../..
+          sha256sum bins/* > evidence/binaries.sha256
+      - name: Run 2 judged setup edit matrix
+        run: python3 -u .github/review-1035/edits.py | tee evidence/run2.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jest-setup-review-${{ github.run_id }}
+          path: |
+            evidence
+            bins
+          retention-days: 7
