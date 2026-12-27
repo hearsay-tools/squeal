@@ -237,6 +237,10 @@ fn a_comparison_beside_closed_hosts_keeps_an_event_without_a_change() {
     assert_quiet(&mut e);
     t.write("gone.txt", "");
     fs::remove_file(t.0.join("repo/gone.txt")).unwrap();
+    // macOS tells of it some milliseconds later.
+    #[cfg(target_os = "macos")]
+    until(|| !e.confirm_inputs(1000).unwrap());
+    #[cfg(not(target_os = "macos"))]
     assert!(!e.confirm_inputs(1000).unwrap());
     until(|| {
         pump(&mut e, 0);
