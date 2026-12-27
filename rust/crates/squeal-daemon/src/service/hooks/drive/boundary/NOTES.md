@@ -91,6 +91,14 @@ then has the record told.
   before, with half of its time left. The refusal was of 032-551, when a result
   older than the edit was told as if it were current. An UNKNOWN and the report
   of a commit still need the engine.
+- A file with a current result runs once more: somebody forced it or asked for a
+  retry. Its row stays current up to the new result, and the engine calls no
+  open file current. `context::proof::check` took that for damage, and every
+  hook with news ended without a word until the run ended (032-1057). It takes
+  the row now if it is the result that the engine knows, for all hooks at once.
+  What they say of that file is "pending", never current, and its fix waits for
+  the end of the run (`test_news::proof::hold_fixes`). The second run of a new
+  failure is no such run: the engine keeps its result as current (032-904).
 - An agent that edits one file again and again: each saved result is older than
   the file. Beside such an engine a failure is told as "stale", a fix is held
   back until the last text has run.

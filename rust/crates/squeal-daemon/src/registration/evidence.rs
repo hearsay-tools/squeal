@@ -199,6 +199,16 @@ impl File {
     pub fn verified_key(&self) -> Option<&str> {
         self.keyed.then_some(&self.key)
     }
+
+    /// Asked for once more, by force or as a retry, while its result is at its
+    /// key. The store keeps that result as current up to the new one, and the
+    /// engine calls no open file current (032-1057).
+    pub fn runs_again(&self) -> bool {
+        let known = self.known.as_ref().and_then(|run| run.key.as_deref());
+        matches!(self.phase, Some(Phase::Queued | Phase::Running(_)))
+            && known.is_some()
+            && known == self.verified_key()
+    }
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
