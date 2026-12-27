@@ -60,9 +60,7 @@ jobs:
           set +e
           mv review-reuse/review-macos-list-bins review-macos-list-bins
           chmod +x review-macos-list-bins/*-squeal
-          printf '#!/bin/sh
-exec "%s" "%s/stable/plugins/claude-code/dist/cli/squeal.mjs" "$@"
-' "$SQUEAL_NODE" "$PWD" > review-macos-list-bins/stable-squeal
+          printf '%s\n' '#!/bin/sh' 'exec "$SQUEAL_NODE" "$GITHUB_WORKSPACE/stable/plugins/claude-code/dist/cli/squeal.mjs" "$@"' > review-macos-list-bins/stable-squeal
           chmod +x review-macos-list-bins/stable-squeal
       - uses: actions/cache@v4
         if: runner.os == 'Linux'
