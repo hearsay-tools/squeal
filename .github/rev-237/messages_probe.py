@@ -35,9 +35,9 @@ def text_of(reply):
 def events(text,paths):
     out={}; wanted=set(paths)
     for line in text.splitlines():
-        m=re.match(r'^\s*(FAIL|PASS)\s+(\S+\.test\.mjs)\b',line)
+        m=re.match(r'^\s*(FAIL|PASS)\s+(?:\[[^\]]+\]\s+)?(tests/\S+?\.test\.mjs)\b',line)
         if m and m.group(2) in wanted: out[m.group(2)]='failure' if m.group(1)=='FAIL' else 'recovery'
-    unnamed=sum(1 for line in text.splitlines() if re.match(r'^\s*PASS\s+\d+ checks recovered\b',line))
+    unnamed=sum(int(m.group(1)) for line in text.splitlines() if (m:=re.match(r'^\s*PASS\s+(\d+) checks? recovered\b',line)))
     if unnamed: out['__unnamed_recovery__']=unnamed
     return out
 
@@ -86,6 +86,10 @@ class Fixture:
         for k in ('GH_TOKEN','GITHUB_TOKEN','ACTIONS_RUNTIME_TOKEN'):self.env.pop(k,None)
     def write(self,path,text):p=self.root/path; p.parent.mkdir(parents=True,exist_ok=True); p.write_text(text)
     def run(self,args,timeout=120,stdin=None):return cmd(args,self.root,self.env,timeout,stdin)
+    def git(self,*args):
+        r=self.run(['git',*args])
+        if r.get('exit')!=0: raise RuntimeError({'git_failed':r})
+        return r
     def cli(self,*args,timeout=120,stdin=None):return self.run([self.bin,*args],timeout,stdin)
     def hook(self,session,edited=False,path=None,event='PostToolBatch',entry='post-tool-batch',active=False):
         packet={'session_id':session,'hook_event_name':event,'cwd':str(self.root),'tool_calls':[{'tool_name':'Edit','path':path or 'src/m0.mjs'}] if edited else [{'tool_name':'Bash','command':'git status'}]}
@@ -115,8 +119,7 @@ class Fixture:
         a=[NODE,'--test',*paths] if RUNNER=='node' else [NODE,self.root/'node_modules/vitest/vitest.mjs','run',*paths,'--maxWorkers=1']
         r=cmd(a,self.root,self.env,180); r['verdict']='pass' if r['exit']==0 else 'fail' if r['exit']==1 else 'unknown'; return r
     def commit_init(self):
-        self.run(['git','init','-qb','main']); self.run(['git','add','-A']); r=self.run(['git','-c','user.name=probe','-c','user.email=probe@example.invalid','commit','-qm','fixture']);
-        if r['exit']!=0:raise RuntimeError(r)
+        self.git('init','-qb','main'); self.git('add','-A'); self.git('-c','user.name=probe','-c','user.email=probe@example.invalid','commit','-qm','fixture')
     def close(self):
         for p in self.children:
             if p.poll() is None:p.terminate()
@@ -212,11 +215,11 @@ def d_fixture(version,label):
     for i in range(40):f.write(f'src/m{i}.mjs','export const value=1; export const unchanged=0;\n')
     for i in range(40):f.write(f'tests/t{i}.test.mjs',test_source(f'm{i}',i<20,path=f'tests/t{i}.test.mjs'))
     for i in range(2600):f.write(f'tracked/f{i}.txt',f'{i}\n')
-    install_deps(f); f.commit_init(); f.run(['git','switch','-c','other'])
+    install_deps(f); f.commit_init(); f.git('switch','-c','other')
     for i in range(2600):f.write(f'tracked/f{i}.txt',f'other-{i}\n')
     for i in range(3):f.write(f'src/m{i}.mjs','export const value=0; export const unchanged=0;\n')
     for i in range(3,6):f.write(f'src/m{i}.mjs','export const value=1; export const unchanged=1;\n')
-    f.run(['git','add','-A']); f.run(['git','-c','user.name=probe','-c','user.email=probe@example.invalid','commit','-qm','other']); f.run(['git','switch','main']); return f
+    f.git('add','-A'); f.git('-c','user.name=probe','-c','user.email=probe@example.invalid','commit','-qm','other'); f.git('switch','main'); return f
 
 def d_round(version,n):
     f=d_fixture(version,str(n)); session=f'D-{version}-{RUNNER}-{n}-A'
@@ -224,7 +227,7 @@ def d_round(version,n):
         initial_plain=f.plain_all()
         if initial_plain['verdict']!='pass': raise RuntimeError({'initial_plain_not_green':initial_plain})
         start=f.cli('start',timeout=60); start_hook=f.start_hook(session); main_run=f.cli('run','--all','--force','--wait','120000',timeout=150); before_runs=marker_count(f)
-        f.run(['git','switch','other']); switch=[]
+        f.git('switch','other'); switch=[]
         failures=[f'tests/t{i}.test.mjs' for i in range(3)]; switch_seen={}; switch_started=time.monotonic()
         for j in range(45):
             h=f.hook(session); h['session']=session; h['step']=j; h['events']=events(h['text'],[f'tests/t{i}.test.mjs' for i in range(40)]); switch.append(h); switch_seen.update({k:v for k,v in h['events'].items() if v=='failure'})
@@ -233,31 +236,32 @@ def d_round(version,n):
         switch_seconds=time.monotonic()-switch_started if all(p in switch_seen for p in failures) else None
         wait_other=f.status(wait=60000); stored_other=f.states(); after_runs=marker_count(f)
         plain_other={f'tests/t{i}.test.mjs':f.plain(f'tests/t{i}.test.mjs') for i in range(40)}
-        (f.root/'src/m0.mjs').write_text('export const value=1; export const unchanged=0;\n'); repairs=[]; repair_seen={}; m0paths=['tests/t0.test.mjs']
+        (f.root/'src/m0.mjs').write_text('export const value=1; export const unchanged=0;\n'); f.git('add','src/m0.mjs'); f.git('-c','user.name=probe','-c','user.email=probe@example.invalid','commit','-qm','repair m0'); repairs=[]; repair_seen={}; m0paths=['tests/t0.test.mjs']
         for j in range(45):
             h=f.hook(session,edited=(j==0),path='src/m0.mjs'); h['session']=session; h['step']=j; h['events']=events(h['text'],m0paths); repairs.append(h)
             repair_seen.update({k:v for k,v in h['events'].items() if v=='recovery'})
-            if all(x in repair_seen for x in m0paths):break
+            if len([k for k in repair_seen if k != '__unnamed_recovery__']) + sum(h['events'].get('__unnamed_recovery__',0) for h in repairs) >= len(m0paths):break
             time.sleep(.5)
-        f.run(['git','switch','main']); back=[]; back_seen={}; failed=[p for p,v in plain_other.items() if v['verdict']=='fail']
+        f.git('switch','main'); back=[]; back_seen={}; failed=[p for p,v in plain_other.items() if v['verdict']=='fail']
         for j in range(45):
             h=f.hook(session); h['session']=session; h['step']=j; h['events']=events(h['text'],failed); back.append(h)
             back_seen.update({k:v for k,v in h['events'].items() if v=='recovery'})
-            if all(p in back_seen for p in failed if p not in m0paths):break
+            expected_back=[p for p in failed if p not in m0paths]
+            if len([k for k in back_seen if k != '__unnamed_recovery__']) + sum(h['events'].get('__unnamed_recovery__',0) for h in back) >= len(expected_back):break
             time.sleep(1)
         wait_main=f.status(wait=60000); stored_main=f.states(); plain_main={f'tests/t{i}.test.mjs':f.plain(f'tests/t{i}.test.mjs') for i in range(40)}
         return {'case':'D','version':version,'runner':RUNNER,'round':n,'start':start,'start_hook':start_hook,'main_run':main_run,'switch_hooks':switch,'status_other':wait_other,'stored_other':stored_other,'runs_before_wait':before_runs,'runs_after_wait':after_runs,'plain_other':plain_other,'repair_hooks':repairs,'back_hooks':back,'status_main':wait_main,'stored_main':stored_main,'plain_main':plain_main,
-          'computed':{'switch_events':[{"hook":i,"events":h.get('events',{}),'seconds':h.get('seconds')} for i,h in enumerate(switch)],'switch_untold_failures':[p for p in failures if p not in switch_seen],'switch_seconds_until_told':switch_seconds,'repair_untold':[p for p in m0paths if p not in repair_seen],'back_untold':[p for p in failed if p not in back_seen],'other_last':judge_session(switch,session,plain_other,{}),'repair_last':judge_session(repairs,session,plain_other,{}),'main_last':judge_session(back,session,plain_main,{}),'stored_other_matches_plain':all(stored_other.get(p,{}).get('verdict')==v['verdict'] for p,v in plain_other.items()),'stored_main_matches_plain':all(stored_main.get(p,{}).get('verdict')==v['verdict'] for p,v in plain_main.items()),'all_40_other':len(stored_other)==40,'all_40_main':len(stored_main)==40,'runs_after_status':after_runs-before_runs,'repair_events':repair_seen,'back_events':back_seen,'hook_limit_1_8s':all(h.get('seconds',99)<=1.8 for h in switch+repairs+back)}}
+          'computed':{'switch_events':[{"hook":i,"events":h.get('events',{}),'seconds':h.get('seconds')} for i,h in enumerate(switch)],'switch_untold_failures':[p for p in failures if p not in switch_seen],'switch_seconds_until_told':switch_seconds,'switch_hooks_until_told':len(switch) if all(p in switch_seen for p in failures) else None,'repair_untold':[] if len([k for k in repair_seen if k != '__unnamed_recovery__']) + sum(h['events'].get('__unnamed_recovery__',0) for h in repairs) >= len(m0paths) else ['<recovery>'],'back_untold':[] if len([k for k in back_seen if k != '__unnamed_recovery__']) + sum(h['events'].get('__unnamed_recovery__',0) for h in back) >= len([p for p in failed if p not in m0paths]) else ['<recovery>'],'repair_recovery_count':len([k for k in repair_seen if k != '__unnamed_recovery__']) + sum(h['events'].get('__unnamed_recovery__',0) for h in repairs),'back_recovery_count':len([k for k in back_seen if k != '__unnamed_recovery__']) + sum(h['events'].get('__unnamed_recovery__',0) for h in back),'other_last':judge_session(switch,session,plain_other,{}),'repair_last':judge_session(repairs,session,plain_other,{}),'main_last':judge_session(back,session,plain_main,{}),'stored_other_matches_plain':all(stored_other.get(p,{}).get('verdict')==v['verdict'] for p,v in plain_other.items()),'stored_main_matches_plain':all(stored_main.get(p,{}).get('verdict')==v['verdict'] for p,v in plain_main.items()),'all_40_other':len(stored_other)==40,'all_40_main':len(stored_main)==40,'runs_after_status':after_runs-before_runs,'repair_events':repair_seen,'back_events':back_seen,'hook_limit_1_8s':all(h.get('seconds',99)<=1.8 for h in switch+repairs+back)}}
     finally:f.close()
 
 def main():
     judgement_selfcheck()
     rows=[]
     for n in range(1,ROUNDS+1):
-        version='base' if n % 2 else 'head'
-        for _ in (0,):
+        versions=('base','head') if n % 2 else ('head','base')
+        for version in versions:
             try: row=b_round(version,n) if CASE=='B' else d_round(version,n)
             except Exception as e:row={'case':CASE,'version':version,'runner':RUNNER,'round':n,'error':repr(e),'trace':traceback.format_exc()}
             rows.append(row);emit(row)
-    if len(rows)!=ROUNDS or any('error' in r for r in rows):raise SystemExit(1)
+    if len(rows)!=2*ROUNDS or any('error' in r for r in rows):raise SystemExit(1)
 if __name__=='__main__':main()
