@@ -232,7 +232,13 @@ fn a_joined_listing_is_still_compared_with_disk() {
     release.send(()).unwrap();
     let proof = read.join().unwrap().unwrap();
     assert!(proof.fresh && proof.revision > listed, "{proof:?}");
-    assert!(h.confirm(&proof, end()).unwrap());
+    let mut first = Some(proof);
+    compared(|| {
+        let proof = first.take().map_or_else(|| h.fresh(end()), Ok)?;
+        let stands = h.confirm(&proof, end())?;
+        stands.then_some(()).ok_or(io::ErrorKind::WouldBlock.into())
+    })
+    .unwrap();
     assert!(!h.retire(end()).unwrap().failed);
 }
 

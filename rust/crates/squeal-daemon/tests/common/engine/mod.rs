@@ -55,9 +55,9 @@ pub fn temp(repo: &Repo) -> PathBuf {
 pub fn wait(done: impl FnMut() -> bool) {
     crate::poll::until(end(), 5, done);
 }
-/// One comparison with the disk beside an edit of the test. macOS can tell of
-/// that edit while the comparison runs. The engine then answers `WouldBlock`,
-/// ask again, as the hooks do. Linux tells of it before, so one ask is enough.
+/// A read, and what confirms it, beside an edit of the test. macOS can tell of
+/// that edit after the read began. The engine then answers `WouldBlock`: read
+/// again, as the hooks do. Linux tells of it before, so one read is enough.
 #[allow(dead_code)]
 pub fn compared<T>(mut ask: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
     let by = end();
