@@ -118,6 +118,7 @@ impl Journal {
         if owed {
             results::copy_legacy(writer, &id)?;
             start.done("copying the results of the stable release");
+            scratch.log(&id, &results::spent_line());
         }
         let (mut seed, unproved, cursor, stamp, owed, unanswered, looks, alone, linked) =
             main_snapshot(scratch, |tx| {

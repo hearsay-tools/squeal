@@ -1,0 +1,70 @@
+name: First start on a large store (temporary)
+
+# Row 032-1037, a measurement: the first start after the switch, from the disk and from memory.
+on:
+  push:
+    branches: ["cez/60735288-large-store-bench"]
+    paths: [".github/workflows/first-start-1037.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  cell:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        cell: [used-store-small, used-store]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Room on the disk
+        run: |
+          df -h / /mnt; free -m; lscpu | head -20
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -af >/dev/null
+          df -h /
+          sudo apt-get update -q && sudo apt-get install -qy linux-tools-common "linux-tools-$(uname -r)"
+      - run: rustup toolchain install
+        working-directory: rust
+      - name: Measure
+        run: |
+          sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_RELEASE_STRIP=none
+          export RUSTFLAGS='-C force-frame-pointers=yes' CFLAGS='-fno-omit-frame-pointer'
+          mkdir -p "$HOME/b"
+          cp rust/shims/client/socket.mjs bench/clone-socket.mjs
+          sudo perf record -q -a -F 49 -g -o "$HOME/b/perf.data" -- sleep 20000 & 
+          rc=0
+          PROBE_1037=1 env -u CI node bench/run-all.mjs --plugin plugins/claude-code --rust "$GITHUB_SHA" --ts-sha "$GITHUB_SHA" \
+            --cells ${{ matrix.cell }} --only rust --repeat 1 --deadline $(($(date +%s) + 19000)) --out "$HOME/b/results" || rc=$?
+          sudo pkill -INT -x perf || true
+          sleep 20
+          echo "${rc:-0}" > "$HOME/b/exit"
+          grep -rh TRACE "$HOME"/b/results/cells/*/logs-*/ | cut -c1-600
+          [ "$(ls -d "$HOME"/b/results/cells/*/logs-* | wc -l)" = 4 ]
+      - name: Stacks
+        if: always()
+        run: |
+          mkdir -p up
+          sudo perf script -i "$HOME/b/perf.data" -F comm,pid,time,ip,sym,dso 2>/dev/null | awk -f bench/large/collapse.awk | gzip > up/stacks.gz || true
+          date +%s.%N > up/clock; cat /proc/uptime >> up/clock
+          cp -r "$HOME/b/results" up/ || true
+          cp "$HOME/b/exit" up/ 2>/dev/null || true
+          df -h /
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.cell }}
+          path: up
+          retention-days: 14

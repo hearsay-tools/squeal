@@ -72,6 +72,35 @@ fn failure_matches(row: &Row<'_>, failure: &str) -> Result<bool> {
     )
 }
 
+/// TEMPORARY (032-1037): wall and thread CPU of the parts of all steps.
+#[derive(Default)]
+struct Spent {
+    parts: Vec<(&'static str, u64, u64)>,
+}
+static SPENT: std::sync::Mutex<Spent> = std::sync::Mutex::new(Spent { parts: vec![] });
+fn spent<T>(part: &'static str, op: impl FnOnce() -> T) -> T {
+    let cpu = || crate::scratch::clock(libc::CLOCK_THREAD_CPUTIME_ID);
+    let (wall, before) = (std::time::Instant::now(), cpu());
+    let value = op();
+    let (wall, cpu) = (wall.elapsed().as_nanos() as u64, cpu() - before);
+    let parts = &mut SPENT.lock().unwrap().parts;
+    match parts.iter_mut().find(|p| p.0 == part) {
+        Some(p) => {
+            p.1 += wall;
+            p.2 += cpu;
+        }
+        None => parts.push((part, wall, cpu)),
+    }
+    value
+}
+pub(crate) fn spent_line() -> String {
+    let parts = std::mem::take(&mut SPENT.lock().unwrap().parts);
+    let parts = parts
+        .iter()
+        .map(|(n, w, c)| format!("{n} {:.0} ms cpu {:.0}", *w as f64 / 1e6, *c as f64 / 1e6));
+    format!("TRACE copy: {}", parts.collect::<Vec<_>>().join("; "))
+}
+
 struct Selection {
     producer: String,
     revision: i64,
@@ -122,7 +151,7 @@ impl Bridge<'_> {
         let mut source = None;
         let mut order = vec![];
         let mut has_file = false;
-        while let Some(row) = rows.next()? {
+        while let Some(row) = spent("rows of checks", || rows.next())? {
             if !row.get::<_, bool>("matches_state")? {
                 return Ok(None);
             }
@@ -173,11 +202,10 @@ impl Bridge<'_> {
 
     fn selected(&mut self, run: &Provenance, at: i64, file: &TestFileRef) -> Result<bool> {
         if !self.selections.contains_key(&run.run_id) {
-            let selected = self
-                .runs
-                .query_row([&run.run_id], selection)
-                .optional()?
-                .flatten();
+            let selected = spent("selection", || {
+                self.runs.query_row([&run.run_id], selection).optional()
+            })?
+            .flatten();
             self.selections.insert(run.run_id.clone(), selected);
         }
         Ok(self.selections[&run.run_id].as_ref().is_some_and(|s| {
@@ -244,7 +272,7 @@ pub(crate) fn copy_legacy(writer: &Writer, wt: &str) -> io::Result<()> {
     while let Some(last) = after {
         let id = wt.to_owned();
         after = Request::new(Job::new(wt, Priority::Ledger, move |tx| {
-            step(tx, &id, &last)
+            spent("step", || step(tx, &id, &last))
         }))
         .wait(writer)?;
     }
@@ -267,9 +295,10 @@ fn step(tx: &Transaction<'_>, wt: &str, after: &TestFileRef) -> Result<Option<Te
              WHERE id=? AND ended_at IS NOT NULL AND end_state IN ('completed','timed-out','crashed')",
         )?,
         selections: HashMap::new(),
-        failures: metadata::Failures::read(tx, wt)?,
+        failures: spent("failures", || metadata::Failures::read(tx, wt))?,
     };
-    let remotes = remote::read(tx, "failed-run-remotes")?.unwrap_or(Value::Null);
+    let remotes =
+        spent("remotes", || remote::read(tx, "failed-run-remotes"))?.unwrap_or(Value::Null);
     let mut evidence = history::Evidence::new(tx)?;
     let mut proven = tx.prepare("SELECT 1 FROM meta WHERE key=?")?;
     let mut put = tx.prepare("INSERT INTO meta(key,value) VALUES (?,?)")?;
@@ -297,15 +326,18 @@ fn step(tx: &Transaction<'_>, wt: &str, after: &TestFileRef) -> Result<Option<Te
             "dirty" => run.dirty, "at" => at, "key" => key, "remote" => remote,
             "order" => &order, "producer" => &run.worktree,
         });
-        history::witness(
-            &mut evidence,
-            &mut put,
-            wt,
-            &file,
-            &run.run_id,
-            &body,
-            order.len(),
-        )?;
+        spent("run digest", || evidence.run_sum(&run.run_id))?;
+        spent("witness", || {
+            history::witness(
+                &mut evidence,
+                &mut put,
+                wt,
+                &file,
+                &run.run_id,
+                &body,
+                order.len(),
+            )
+        })?;
     }
     if seen < STEP {
         tx.execute("DELETE FROM meta WHERE key=?", [note(wt)])?;

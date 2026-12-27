@@ -6,6 +6,25 @@ use squeal_store::StoreKind;
 use std::time::{Duration, Instant};
 
 const LONG: Duration = Duration::from_millis(300);
+
+/// TEMPORARY (032-1037): CPU of the process and what it read from the disk.
+fn used() -> (u64, u64) {
+    (clock(libc::CLOCK_PROCESS_CPUTIME_ID), {
+        let io = std::fs::read_to_string("/proc/self/io").unwrap_or_default();
+        let line = io.lines().find_map(|l| l.strip_prefix("read_bytes: "));
+        line.and_then(|n| n.parse().ok()).unwrap_or(0)
+    })
+}
+#[allow(unsafe_code)]
+pub(crate) fn clock(id: libc::clockid_t) -> u64 {
+    let mut t = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    unsafe { libc::clock_gettime(id, &mut t) };
+    t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64
+}
+
 /// Of a stop. Whoever stops a daemon waits for all of it.
 const STOP: Duration = Duration::from_millis(250);
 
@@ -17,6 +36,7 @@ pub(crate) struct Start<'a> {
     worktree: Option<&'a str>,
     began: Instant,
     since: Instant,
+    used: (u64, u64),
 }
 
 impl<'a> Start<'a> {
@@ -28,6 +48,7 @@ impl<'a> Start<'a> {
             worktree,
             began: now,
             since: now,
+            used: used(),
         }
     }
 
@@ -39,14 +60,28 @@ impl<'a> Start<'a> {
             worktree,
             began,
             since: began,
+            used: used(),
         }
     }
 
     /// `part` ends here, and the next one begins.
     pub fn done(&mut self, part: &str) {
         let now = Instant::now();
+        let u = used();
+        if !self.stops
+            && let Some(id) = self.worktree
+        {
+            let line = format!(
+                "TRACE part {part}: {:.1} ms, cpu {:.1} ms, read {} KiB",
+                (now - self.since).as_secs_f64() * 1e3,
+                (u.0 - self.used.0) as f64 / 1e6,
+                (u.1 - self.used.1) / 1024
+            );
+            self.scratch.log(id, &line);
+        }
+        self.used = u;
         self.say(part, now - self.since);
-        self.since = now;
+        self.since = Instant::now();
     }
 
     /// All parts together, up to here.

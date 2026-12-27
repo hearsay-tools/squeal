@@ -12,7 +12,7 @@ use live::Namespace;
 pub(crate) use live::Place;
 #[cfg(test)]
 pub(crate) use log::BLOCKED;
-pub(crate) use slow::{Held, Start};
+pub(crate) use slow::{Held, Start, clock};
 mod socket;
 
 use rustix::process::geteuid;

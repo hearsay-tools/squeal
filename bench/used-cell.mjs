@@ -296,6 +296,7 @@ export async function measureUsed(ctx) {
   cell.phases.startOthers = [];
   const step = stepper(cell.errors, ctx.now);
   cell.used.steps = step.steps;
+  if (process.env.PROBE_1037) return probe(ctx);
   await restore(ctx);
   const locks = watchLocks(dir);
   const sampler = setInterval(meter.sample, SAMPLE_MS);
@@ -341,4 +342,38 @@ export async function measureUsed(ctx) {
     await step.run("closed store", () =>
       ctx.offlineImpact(ctx, cell.errors.length ? undefined : revisions),
     );
+}
+
+/** TEMPORARY (032-1037): the first start after the switch, from the disk and from memory. */
+async function probe(ctx) {
+  const { cell, meter, roots, dir, o } = ctx;
+  const sampler = setInterval(meter.sample, SAMPLE_MS);
+  const sh = (command) => timed("sh", ["-c", command], { timeoutMs: 600_000 });
+  cell.probe = [];
+  try {
+    for (const [n, cache] of ["cold", "warm", "cold", "warm"].entries()) {
+      rmSync(dir, { recursive: true, force: true });
+      await restore(ctx);
+      await sh("sync; echo 3 | sudo tee /proc/sys/vm/drop_caches");
+      if (cache === "warm") await sh(`cat ${dir}/store.sqlite > /dev/null`);
+      cell.startup = [];
+      await startRoot(ctx, 0);
+      const s = cell.startup[0];
+      const round = { n, cache, startMs: s.returned - s.spawn };
+      cell.startup = [cell.startup[0]];
+      await startRoot(ctx, 1);
+      round.secondMs = cell.startup[1].returned - cell.startup[1].spawn;
+      cell.probe.push(round);
+      console.log(`PROBE ${JSON.stringify(round)}`);
+      for (const root of [roots[0], roots[1]]) await ctx.bridge.stop([root]);
+      for (let i = 0; i < 300 && meter.alive().some((p) => p.type !== "foreground"); i++) {
+        await sleep(100);
+        meter.sample();
+      }
+      await killOwned(ctx);
+      cpSync(join(dir, "logs"), join(o.out, `logs-${n}-${cache}`), { recursive: true });
+    }
+  } finally {
+    clearInterval(sampler);
+  }
 }
