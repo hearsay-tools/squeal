@@ -71,6 +71,8 @@ The operating model is the one from mega.dev's "autonomous product development",
    **Every night** a cockpit automation runs the slow checks on the newest beta: the six-worktree and 2,000-file benchmarks, the large used-store benchmark (`used-store`, with main's harness), the comparison with stable on Jest, pytest, Docker and Agent37 (`bench/runners/run.sh`, with main's harness; human, 2026-12-25), the longer installed scenarios and the macOS CI result. It skips a beta it has already checked, reports once and changes nothing. A timing drop never withdraws a beta.
 
    A stable release still needs everything in steps 5, 6, 6a and 6c.
+
+   **macOS for a stable release** (2026-12-27; the human asked for macOS on 2026-12-26). Always required, green on the exact release commit: the Cargo job on `macos-26` and the test jobs waits-and-kit, daemon-boundary, daemon-state, engine-files, engine-rest, plain-rest and daemon-registration of `rust.yml` (the last three since 2026-12-27, after six green runs in a row). engine-remote and plain-cli join them after five runs in a row of the beta line in which the job was green at the first attempt, counted from `93f5425194`; daemon-rest the same, counted from the landing of row 032-1055. Until a job has joined, each of its reds is read by test name and has a row or a proof that only the test is at fault. For a beta, a macOS red is read and named in the notes and does not hold it back.
 7. **Proof.** The last waves are an end-to-end suite that runs the product the way it ships and a dogfooding report written to `lessons.md`, which resolves the spec's open questions with evidence. The spec moves to `shipped` when its goals hold in dogfooding with no blocker.
 
 ## Issue triage
