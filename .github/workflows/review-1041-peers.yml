@@ -1,0 +1,58 @@
+name: Review 1041 peer commands
+on:
+  push:
+    branches: [cez/60735288-rev-1041-probes]
+    paths: [.github/review-1041/peer.py, .github/workflows/review-1041-peers.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  peers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [node, pytest]
+        version: [base, head]
+        mode: [peer]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52085320038
+          github-token: ${{ github.token }}
+          pattern: release-*
+          path: downloaded
+      - name: Prepare version runtimes and Python
+        run: |
+          set +e
+          mkdir -p binaries/head binaries/base binaries/combined tools evidence
+          for version in base head combined; do cp -a downloaded/release-$version/. binaries/$version/; done
+          chmod +x binaries/*/squeal
+          python3 -m venv tools/venv
+          tools/venv/bin/pip install pytest > evidence/pytest-install.log 2>&1
+          echo $? > evidence/pytest-install.exit
+          node --version > evidence/node
+          tools/venv/bin/python --version > evidence/python
+          lscpu > evidence/cpu
+      - name: Compare every trial
+        run: |
+          set +e
+          python3 .github/review-1041/peer.py '${{ matrix.runner }}' '${{ matrix.version }}' '${{ matrix.mode }}' > evidence/probe.log 2>&1
+          code=$?
+          cat evidence/probe.log
+          echo "$code" > evidence/probe.exit
+          exit "$code"
+      - name: Collect raw evidence
+        if: always()
+        run: tar -czf probes-${{ matrix.runner }}-${{ matrix.version }}-${{ matrix.mode }}.tgz evidence .github/review-1041
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probes-${{ matrix.runner }}-${{ matrix.version }}-${{ matrix.mode }}
+          path: probes-*.tgz
+          retention-days: 7
