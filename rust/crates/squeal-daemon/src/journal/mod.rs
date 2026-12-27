@@ -111,12 +111,13 @@ impl Journal {
             // 032-393: the serving registration's own time. Written first, so
             // any later failure in this job rolls it back with the rest.
             ledger::serving(tx, &squeal_keys::files::worktree_id(&root))?;
+            let installs = ledger::unlooked::installs(tx, &squeal_keys::files::worktree_id(&root))?;
             let id = ledger::register(tx, &root, &common, main, at)?;
             let owed = results::owe_legacy(tx, &id)?;
             let unlooked = ledger::unlooked::owe(tx, &id, &owner, owed)?;
-            Ok((id, owed, unlooked))
+            Ok((id, owed, unlooked, installs))
         });
-        let (id, owed, unlooked) = Request::new(register).wait(writer)?;
+        let (id, owed, unlooked, installs) = Request::new(register).wait(writer)?;
         start.done("recording the worktree");
         if owed {
             results::copy_legacy(writer, &id)?;
@@ -176,6 +177,7 @@ impl Journal {
             engine.alone();
         }
         engine.owe(owed);
+        engine.made_with(installs);
         engine.unanswered(unanswered)?;
         engine.owe_second_looks(looks);
         let mut journal = Self {

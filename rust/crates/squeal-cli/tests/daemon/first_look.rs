@@ -272,6 +272,81 @@ fn a_linked_install_is_current_at_a_start_only_if_it_did_not_change() {
     }
 }
 
+/// No runner answers here before the start does, so the packages are compared
+/// without one. Each folder that has its own must be as the keys have it, and
+/// a daemon that does not write that row leaves it without a value.
+#[test]
+fn a_start_compares_linked_installs_before_a_runner_answers() {
+    let repo = project();
+    let config = r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]},
+        {"name":"sub","cwd":"sub","include":["*.test.mjs"]}],"coverage":{"enabled":false}}"#;
+    fs::write(repo.root.join("squeal.config.json"), config).unwrap();
+    fs::write(repo.root.join(".gitignore"), "node_modules\n").unwrap();
+    fs::create_dir(repo.root.join("sub")).unwrap();
+    let shared = ["one", "two"].map(|name| repo.runtime.join(name));
+    for (at, dir) in shared.iter().zip(["", "sub"]) {
+        install(at, 1);
+        let dir = repo.root.join(dir);
+        std::os::unix::fs::symlink(at, dir.join("node_modules")).unwrap();
+        let test = "import test from 'node:test'; import n from 'dep'; \
+                    test('a',()=>{if(n!==1)throw Error('wrong')});";
+        fs::write(dir.join("a.test.mjs"), test).unwrap();
+    }
+    let (host, hold) = (repo.runtime.join("host.mjs"), repo.runtime.join("hold"));
+    let real = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../plugins/claude-code/dist/cli/squeal.mjs")
+        .canonicalize()
+        .unwrap();
+    let text = format!(
+        "import fs from 'node:fs'; while (fs.existsSync({hold:?})) \
+         await new Promise((r) => setTimeout(r, 10)); \
+         process.argv[1] = {real:?}; await import({real:?});"
+    );
+    fs::write(&host, text).unwrap();
+    let start = || {
+        let mut cmd = repo.cli();
+        cmd.env("SQUEAL_RUNNER_HOST", &host);
+        let (code, text) = say(&mut cmd, &["start"]);
+        assert_eq!(code, Some(0), "{text}");
+        text
+    };
+    let settle = |exit| {
+        let asked = ["status", "--wait", "20000", "a.test.mjs", "sub/a.test.mjs"];
+        let (code, text) = say(&mut repo.cli(), &asked);
+        assert_eq!(code, Some(exit), "{text}");
+    };
+    let sql = |text: &str| {
+        let db = Connection::open(repo.root.join(".git/squeal/store.sqlite")).unwrap();
+        assert_eq!(db.execute(text, []).unwrap(), 1, "{text}");
+    };
+    start();
+    settle(0);
+    let other = "UPDATE worktrees SET registered_at=registered_at-1";
+    let none = "DELETE FROM meta WHERE key LIKE 'dev.ledger.%.installs'";
+    let same: &dyn Fn() = &|| {};
+    let cases: [(&str, bool, i32, &dyn Fn()); 8] = [
+        ("unchanged", true, 0, same),
+        ("another daemon in between", false, 0, &|| sql(other)),
+        ("no row", false, 0, &|| sql(none)),
+        ("unchanged again", true, 0, same),
+        ("the first changed", false, 1, &|| install(&shared[0], 2)),
+        ("and back", false, 0, &|| install(&shared[0], 1)),
+        ("the second changed", false, 1, &|| install(&shared[1], 3)),
+        ("a failure is current too", true, 1, same),
+    ];
+    for (name, current, exit, change) in cases {
+        stop(&repo);
+        change();
+        fs::write(&hold, "").unwrap();
+        let text = start();
+        let all = text.contains("all 2 test files current");
+        assert_eq!(all, current, "{name}: {text}");
+        assert_eq!(!text.contains("No verdict"), current, "{name}: {text}");
+        fs::remove_file(&hold).unwrap();
+        settle(exit);
+    }
+}
+
 #[test]
 fn the_first_look_of_one_worktree_silences_no_other() {
     let repo = project();
