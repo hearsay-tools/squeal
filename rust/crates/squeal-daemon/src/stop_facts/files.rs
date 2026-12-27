@@ -27,6 +27,7 @@ pub(super) struct Files<'a> {
     pub untold: Vec<&'a str>,
     pub indices: Vec<usize>,
     pub current_failure: bool,
+    pub undelivered_failure: bool,
     pub refining: bool,
     pub fast_pending: bool,
     pub lane_pending: bool,
@@ -207,6 +208,7 @@ pub(super) fn read<'a>(
     for e in news::plan(snapshot, None).entries {
         let file = id(e.check);
         files.rows.entry(file.clone()).or_default().undelivered = true;
+        files.undelivered_failure |= e.state.is_some_and(|s| s.seen.outcome == Outcome::Fail);
         files.delta.push(Delta {
             file,
             first: e.from.is_none(),

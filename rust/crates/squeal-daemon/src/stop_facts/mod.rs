@@ -249,6 +249,11 @@ impl Facts<'_> {
     pub fn entries(&self) -> Vec<stop::Delta<'_>> {
         self.files.entries()
     }
+    /// Whether a failure is recorded that the session has not heard, current or
+    /// not.
+    pub fn undelivered_failure(&self) -> bool {
+        self.files.undelivered_failure
+    }
     /// Indices into this read's news::Snapshot.states, preserving store order.
     pub fn untold_indices(&self) -> &[usize] {
         &self.files.indices

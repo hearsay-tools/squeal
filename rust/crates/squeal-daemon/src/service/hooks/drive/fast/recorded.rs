@@ -1,0 +1,82 @@
+//! 032-1059: the end of a turn beside an engine that does not answer in time.
+//! It ended without a word of a failure that was recorded all the time, and the
+//! agent left. Now it tells what is recorded, as a tool hook does (032-1044),
+//! and says that the workspace is not confirmed.
+use super::*;
+
+/// As for the news of a tool hook, which reads the same.
+const AFTER_CUT: Duration = Duration::from_millis(500);
+
+/// Whether a recorded failure may be untold that no read has reached.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Owes {
+    Nothing,
+    /// None at the last look. One can be recorded after it.
+    Unseen,
+    Untold,
+}
+impl Owes {
+    pub(super) fn saw(&mut self, untold: bool) {
+        if *self != Self::Nothing {
+            *self = if untold { Self::Untold } else { Self::Unseen };
+        }
+    }
+}
+
+impl Driver<'_> {
+    /// Not for a child, and not for a quiet Stop, which tells no news.
+    pub(super) fn may_owe(&mut self) {
+        let child = matches!(self.step.prepare().event, Event::SubagentStop { .. });
+        if self.phase == Phase::Precheck && !child {
+            self.owes = Owes::Untold;
+        }
+    }
+
+    /// The end of the live reads while a failure may be untold. After a first
+    /// try, or for a poll that starts later, they have all the time.
+    pub(super) fn cut(&self, ctx: &Live<'_>) -> Option<Instant> {
+        let rest = match self.owes {
+            Owes::Nothing => return None,
+            Owes::Unseen => reread::ROOM,
+            Owes::Untold => AFTER_CUT,
+        };
+        let cut = ctx.deadline.checked_sub(rest)?;
+        (Instant::now() < cut).then_some(cut)
+    }
+
+    /// The recorded failures that no hook has told, or None and the Stop goes on
+    /// as it would. It is news, not a decision: no reason to keep going, no
+    /// hold, no end of the turn.
+    pub(super) fn recorded(&mut self, ctx: &Live<'_>) -> Option<Reply> {
+        if std::mem::replace(&mut self.owes, Owes::Nothing) == Owes::Nothing {
+            return None;
+        }
+        self.tell(ctx).ok().flatten()
+    }
+
+    fn tell(&mut self, ctx: &Live<'_>) -> Result<Option<Reply>> {
+        let lease = self.step.claim(ctx)?;
+        let generation = consumer(ctx)?.generation().clone();
+        let plan = Plan::Told(hook_read::News {
+            event: context::Event::Stop,
+            edited: false,
+            at_revision: None,
+            handed: self.step.entry().handed.then_some(&generation),
+        });
+        let (harness, prepare) = (self.step.entry().harness, self.step.prepare());
+        let mode = Mode::Unanswered(ctx.env);
+        let read = ctx.project(harness, prepare, mode, plan, |view, _| {
+            view.settle_failures()
+        })?;
+        let Some((delta, _)) = read.filter(|(delta, _)| !delta.forget_rest) else {
+            lease.abandon();
+            return Ok(None);
+        };
+        self.pi = delta.prepared.pi;
+        let speech = delta.prepared.text.map(|text| (text, false));
+        match self.offer(ctx, lease, delta.prepared.bundle, speech)? {
+            Next::Done(reply) => Ok(Some(reply)),
+            _ => Err(Refusal::Failed),
+        }
+    }
+}

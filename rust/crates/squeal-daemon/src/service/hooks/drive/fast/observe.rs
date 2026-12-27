@@ -17,6 +17,7 @@ impl<'a> Driver<'a> {
             phase,
             turn,
             step,
+            owes: recorded::Owes::Nothing,
             pi: None,
             debt: None,
             #[cfg(test)]
@@ -91,6 +92,11 @@ impl<'a> Driver<'a> {
             #[cfg(test)]
             history,
             |cut, ctx, started| {
+                if self.phase == Phase::Precheck
+                    && let Some(facts) = &cut.facts
+                {
+                    self.owes.saw(facts.undelivered_failure());
+                }
                 if let Source::Recorded(original) = source
                     && cut.guard.external().policy() != original
                 {
