@@ -74,3 +74,5 @@ jobs:
             source-sha.txt
             release-build.log
             review-1042-bins/
+
+# Clone identity is the shared git directory; legacy worktree sockets can be null.

@@ -549,7 +549,12 @@ def main():
                  release_profile_verification='parent scope; not independently inspected')
             initial = wait_for(w, 'baseline-pass', lambda s: is_ready(w, s, 'pass'))
             sockets = {r['daemon_socket'] for r in initial['rows']}
-            require(len(sockets) == 1 and None not in sockets, 'SHARED_CLONE_SOCKET', sockets)
+            common_dirs = {(root / w.git(root, 'rev-parse', '--git-common-dir').strip()).resolve()
+                           for root in w.roots}
+            require(len(common_dirs) == 1 and w.process.poll() is None,
+                    'SHARED_CLONE_AND_LIVE_COORDINATOR', list(map(str, common_dirs)))
+            emit('shared-clone', common_dirs=list(map(str, common_dirs)),
+                 coordinator_pid=w.process.pid, legacy_sockets=list(sockets))
             require(len(set(w.sessions.values())) == 2, 'TWO_DISTINCT_SESSIONS')
             generate(w, size)
             wait_for(w, 'generated-files-settled', lambda s: is_ready(w, s, 'pass'))
