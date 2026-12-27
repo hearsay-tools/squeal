@@ -104,9 +104,11 @@ impl Target {
     ) -> io::Result<((Discovery, Selection), Listing)> {
         let p = python::project(&self.project)?;
         let command = pytest::command(tree, &p)?;
+        squeal_hosts::trace("list-begin");
         let ready = runner
             .preflight_cancellable(&command, Some(&self.stop))
             .map_err(refused)?;
+        squeal_hosts::trace("list-env");
         let producer = self.producer(tree, &ready)?;
         let scratch = RunLogs::create(&dir.join("logs"))?;
         let graph = graph::build(&producer.env, &p, None, &scratch.path, |args, out, err| {
@@ -127,6 +129,7 @@ impl Target {
             Ok(())
         });
         scratch.cleanup()?;
+        squeal_hosts::trace("list-graph");
         let mut graph = graph?;
         let proof = Arc::new(Proof::parse(&graph.image)?);
         let mut env = RunnerEnvironment {

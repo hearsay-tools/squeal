@@ -104,14 +104,20 @@ fn discover<'a>(
         changes.is_some() && old.changes == changes && old.env.is_current().unwrap_or(false)
     });
     let (env, mut graph) = match same {
-        Some(old) => (old.env.clone(), old.graph.unpack()),
+        Some(old) => {
+            squeal_hosts::trace("list-kept");
+            (old.env.clone(), old.graph.unpack())
+        }
         None => {
+            squeal_hosts::trace("list-begin");
             let env = Arc::new(read_environment_cancellable(tree, p, None, Some(stop))?);
+            squeal_hosts::trace("list-env");
             if let Some(old) = selected.as_ref() {
                 env.warm_from(&old.env);
             }
             let vars = activated(tree, p, &env.discovery.env)?;
             let graph = graph::local(&vars, p, &env, stop)?;
+            squeal_hosts::trace("list-graph");
             *selected = Some(Selected {
                 env: env.clone(),
                 graph: graph.pack(),
@@ -169,7 +175,9 @@ pub(super) fn serve(
                             ..Default::default()
                         };
                         let result = run_pytest(&env, &paths, &options);
+                        squeal_hosts::trace("run-done");
                         mark.end(&job.cancel);
+                        squeal_hosts::trace("run-mark-end");
                         let result = result.map(|r| {
                             if r.moved {
                                 report::Report::rekey(

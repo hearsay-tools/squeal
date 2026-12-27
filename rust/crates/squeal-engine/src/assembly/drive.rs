@@ -38,7 +38,13 @@ impl WorktreeEngine {
         if self.lost_temp() {
             return Ok(now.saturating_add(1_000));
         }
-        let wake = match self.drive(at, grant, &mut event, sample) {
+        let was = self.traced();
+        let driven = self.drive(at, grant, &mut event, sample);
+        let is = self.traced();
+        if was != is {
+            squeal_hosts::trace(&format!("{was}>{is}"));
+        }
+        let wake = match driven {
             Ok(next) => next,
             Err(e) => {
                 let message = e.to_string();
@@ -67,6 +73,21 @@ impl WorktreeEngine {
             .filter(|d| *d > now)
             .map_or(wake, |d| wake.min(d))
             .min(self.gap_wake()))
+    }
+    fn traced(&self) -> String {
+        let state = match self.state {
+            State::Dirty => "dirty",
+            State::Discover => "discover",
+            State::Fence => "fence",
+            State::Key => "key",
+            State::Publish => "publish",
+            State::Ready => "ready",
+            State::Quiet => "quiet",
+        };
+        let active = self.flights.iter().filter(|f| f.active()).count();
+        let ended = self.flights.iter().filter(|f| !f.active()).count();
+        let pending = usize::from(self.pending().is_some());
+        format!("{state}/a{active}e{ended}p{pending}")
     }
     /// The worktree's temporary folder was deleted (032-713). A test can fail
     /// for that alone, so no reply counts from here and nothing starts. The

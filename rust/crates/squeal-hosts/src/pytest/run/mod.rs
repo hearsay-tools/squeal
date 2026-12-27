@@ -102,12 +102,14 @@ pub fn run_pytest(
     files: &[String],
     opts: &RunOptions<'_>,
 ) -> io::Result<RunReport> {
+    crate::trace("run-begin");
     let start = Instant::now();
     let tree = env.tree;
     let mut report = RunReport::new(&env.project.name);
     if !env.is_current()? {
         return Ok(report.changed());
     }
+    crate::trace("run-env-current");
     let overrides = match command::options(env, opts) {
         Ok(args) => args,
         Err(note) => return Ok(report.refused(note)),
@@ -184,15 +186,18 @@ pub fn run_pytest(
         should_continue: Some(&keep_going),
         ..opts.pool
     };
+    crate::trace("run-prepared");
     let pool = run_process_pool(&batches, &options, |batch, slot| {
         streams
             .borrow_mut()
             .insert(batch.index, File::create_new(&batch.events));
         start_group(&command.group(batch, slot.expect("pytest pool has slots")))
     });
+    crate::trace("run-pool-end");
     if !env.is_current()? {
         return Ok(report.changed());
     }
+    crate::trace("run-env-again");
     scratch.check()?;
     let mut reports = reports.into_inner();
     let mut unfinished = vec![];

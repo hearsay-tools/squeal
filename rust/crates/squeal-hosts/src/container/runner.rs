@@ -213,12 +213,14 @@ impl<'a> ContainerRunner<'a> {
         batch: &Batch,
         cancel: Option<&AtomicBool>,
     ) -> Result<ContainerReport, Refusal> {
+        crate::trace("batch-begin");
         let (target, ready) = self.unmoved(&batch.command, cancel, Look::Full)?;
         let session = Session {
             host: self,
             target: &target,
             cancel,
         };
+        crate::trace("exec-begin");
         let report = match session.execute(&ready.id, batch) {
             Ok(report) => report,
             Err(mut e) => {
@@ -228,6 +230,7 @@ impl<'a> ContainerRunner<'a> {
                 return Err(e);
             }
         };
+        crate::trace("exec-end");
         let mut result = ContainerReport::from_command(&self.opts.target, ready.key, report);
         // Killing the local docker client does not signal the daemon's exec.
         // Tear down the labelled container separately, outside the cancelled pool.
