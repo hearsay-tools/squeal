@@ -196,3 +196,71 @@ fn what_another_lane_shows_says_nothing_of_them() {
     complete(&mut s, &quick);
     assert_eq!(start(&mut s, 0, 8).files.len(), 4);
 }
+
+/// Lane 0 has the rest of a broad edit, and lane 1 one file of another runner.
+fn beside(slot: Option<usize>, origin: Origin, as_what: AsWhat) -> Scheduler {
+    let mut s = scheduler();
+    edit(&mut s, 0, 300, 1);
+    let first = start(&mut s, 0, 8);
+    complete(&mut s, &first);
+    let mut other = work(900, 1);
+    (other.lane, other.slot) = (Lane(1), slot);
+    as_what(&mut other);
+    s.enqueue(0, other, origin);
+    s
+}
+fn unanswered(_: Ask) -> Option<Grant> {
+    let mut grant = Grant::local(0);
+    grant.wait = true;
+    Some(grant)
+}
+type AsWhat = fn(&mut Work);
+const BACKGROUND: [(Origin, AsWhat); 3] = [
+    (Origin::Backlog, |_| {}),
+    (Origin::Backlog, |w| (w.forced, w.second) = (true, true)),
+    (Origin::CatchUp, |_| {}),
+];
+
+/// 032-982: the engine ended here, on a run without a file.
+#[test]
+fn while_the_rest_of_an_edit_awaits_its_permit_no_background_file_is_an_edits() {
+    for slot in [Some(1), Some(5), None] {
+        for (origin, as_what) in BACKGROUND {
+            let mut s = beside(slot, origin, as_what);
+            let step = s.step(1, unanswered);
+            assert!(matches!(step, Step::Idle(Some(_))), "{slot:?}: {step:?}");
+            // With the answer every one of them runs, the edit's first.
+            let mut ran = vec![];
+            let mut now = 1;
+            while ran.len() < 297 {
+                match s.step(now, |ask| Some(Grant::local(ask.want.min(8)))) {
+                    Step::Start(tier) => {
+                        complete(&mut s, &tier);
+                        ran.extend(tier.files.iter().map(|id| id.path));
+                    }
+                    Step::Idle(Some(wake)) if wake > now => now = wake,
+                    other => panic!("{slot:?}: {} ran, then {other:?}", ran.len()),
+                }
+            }
+            assert_ne!(ran[0], 900, "{slot:?}");
+            ran.sort_unstable();
+            assert!(ran.into_iter().eq((4..300).chain([900])), "{slot:?}");
+        }
+    }
+}
+
+#[test]
+fn an_older_edit_of_another_runner_awaits_no_permit_of_this_one() {
+    for slot in [Some(1), Some(5), None] {
+        let mut s = beside(slot, Origin::Edit, |w| w.older = true);
+        let mut look = work(901, 1);
+        (look.lane, look.slot) = (Lane(1), slot);
+        (look.forced, look.second) = (true, true);
+        s.enqueue(0, look, Origin::Backlog);
+        let Step::Start(tier) = s.step(1, unanswered) else {
+            panic!("{slot:?}")
+        };
+        assert_eq!((tier.kind, tier.files[0].path), (Kind::Edit, 900));
+        assert_eq!(tier.files.len(), 1, "{slot:?}");
+    }
+}
