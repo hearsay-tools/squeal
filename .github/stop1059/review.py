@@ -195,19 +195,31 @@ def busy_case(version, n, failing):
     p = Target(version, f'1059-busy-{failing}-{n}')
     try:
         setup(p)
-        path = 'tests/test_001.test.mjs'
         p.hold(1, 1)
         p.source(1, 0 if failing else 1)
-        time.sleep(.25)
-        started = time.monotonic()
+        # Keep the engine occupied with a broad edit while the held file settles.
+        for i in range(2, 52):
+            p.source(i, 1)
+        delays = (0.3, 0.7, 1.1)
+        delay = delays[(n - 1) % len(delays)]
+        started_ms = now()
         import threading
-        threading.Timer(.7, lambda: p.release(1, 1)).start()
-        x = call(p, 'A', 'Stop')
-        elapsed = time.monotonic() - started
-        words, text, decoded = raw_words(x)
+        threading.Timer(delay, lambda: p.release(1, 1)).start()
+        result = short_batch(p, 'busy', session='A')
+        ended_ms = now()
+        snap = result.get('after', p.snapshot())
+        path = 'tests/test_001.test.mjs'
+        stored = next((x for x in snap.get('known', []) if x['path'] == path), None)
+        all_words = [w for e in result['entries'].values() for w in e['words']]
+        plain = p.plain()
         return {'scenario': 'busy-fail' if failing else 'busy-pass', 'version': version, 'round': n,
-                'runner': RUNNER, 'harness': HARNESS, 'elapsed': elapsed, 'text': text,
-                'words': words, 'timed_out': elapsed > 1.8}
+                'runner': RUNNER, 'harness': HARNESS, 'release_delay': delay,
+                'stop_started_ms': started_ms, 'stop_ended_ms': ended_ms,
+                'recorded_at': stored.get('observed_at') if stored else None,
+                'recorded_before_stop_end': bool(stored and stored.get('observed_at') is not None and stored['observed_at'] <= ended_ms),
+                'entries': result['entries'], 'words': all_words, 'plain_expected': plain.get('expected', {}),
+                'text': '\n'.join(e['text'] for e in result['entries'].values()),
+                'timings': {name: e['raw']['seconds'] for name, e in result['entries'].items()}}
     except Exception:
         return {'scenario': 'busy-fail' if failing else 'busy-pass', 'version': version, 'round': n, 'error': traceback.format_exc()}
     finally: p.close(f'1059-busy-{failing}-{version}-{n}')
