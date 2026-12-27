@@ -482,7 +482,7 @@ has more than `whole_listing` tests to walk again. Differences to the above:
   (`Scheduler::set_aside`), also for a hand-over at a stop.
 - The rest asks the store again for each file without a result at its key, also
   where the key did not move: an import or another worktree's pass that came
-  during the first part counts. Not for a run that somebody asked for.
+  during the first part counts. Not for a forced run (`--force`, a retry).
 
 ## An edited tsconfig (032-614)
 

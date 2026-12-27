@@ -506,10 +506,14 @@ impl Driver {
             Command::Explicit(Explicit::Holding { revision, files }) => Ok(Response::Checkpoint(
                 squeal_json::object! {"holding"=>e.holding(*revision, files)},
             )),
+            Command::Explicit(Explicit::Stored) => e
+                .take_stored()
+                .map(|listing| Response::Checkpoint(squeal_json::object! {"listing"=>listing})),
             Command::Explicit(action) => match action {
-                Explicit::Page { .. } | Explicit::Checkpoint { .. } | Explicit::Holding { .. } => {
-                    unreachable!()
-                }
+                Explicit::Page { .. }
+                | Explicit::Checkpoint { .. }
+                | Explicit::Holding { .. }
+                | Explicit::Stored => unreachable!(),
                 // Admission only: the walk's outcome reaches the client's own
                 // bounded poll, never by holding this owner (032-431).
                 Explicit::Wake if e.remote().is_some_and(|r| r.dormant()) => e

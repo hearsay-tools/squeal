@@ -151,6 +151,10 @@ pub enum Explicit {
         paths: Vec<String>,
     },
     Retries,
+    /// A request without `--force` comes: look in the store for results that
+    /// its files can take (032-1024). The reply's `listing` says whether they
+    /// are being listed for that, so the inventory has to be read again.
+    Stored,
 }
 
 /// One request per connection. `files` opts in to individual observations.

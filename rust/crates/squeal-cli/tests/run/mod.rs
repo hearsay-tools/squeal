@@ -47,6 +47,7 @@ mod owed_selection;
 mod repairs;
 mod repo;
 mod rests;
+mod second_worktree;
 mod stopped;
 mod unresolved;
 use repo::Repo;

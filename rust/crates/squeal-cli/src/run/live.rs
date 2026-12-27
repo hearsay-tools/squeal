@@ -179,6 +179,18 @@ impl Live {
         })
         .map(drop)
     }
+    /// Whether files without a result are being listed again, as the store has
+    /// one that they can take (032-1024).
+    pub fn take_stored(&self) -> io::Result<bool> {
+        let reply = self.send(|root, registration| Request::Explicit {
+            root,
+            registration,
+            action: Explicit::Stored,
+        })?;
+        reply["listing"]
+            .as_bool()
+            .ok_or(io::ErrorKind::InvalidData.into())
+    }
     pub fn queue(&self, files: &[TestFileRef]) -> io::Result<()> {
         self.ask(files, |root, registration, files| Request::Run {
             root,

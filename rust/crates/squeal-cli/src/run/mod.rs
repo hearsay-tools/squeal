@@ -134,18 +134,21 @@ impl Plan {
         if Instant::now() >= end {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        let (live, first) = serving::opened(&self.root, end, || {
+        let listed = |live: &Live| {
+            failed_runner::listed(
+                end,
+                |r| &r["observation"],
+                || live.refreshed(),
+                || live.inventory(false),
+            )
+        };
+        let (live, mut first) = serving::opened(&self.root, end, || {
             let live = Live::connect(&self.root, end, true)?;
             live.wake()?;
             let first = if self.lint.is_some() {
                 live.snapshot(true, false)?
             } else {
-                failed_runner::listed(
-                    end,
-                    |r| &r["observation"],
-                    || live.refreshed(),
-                    || live.inventory(false),
-                )?
+                listed(&live)?
             };
             Ok((live, first))
         })?;
@@ -157,6 +160,11 @@ impl Plan {
             return Err(io::Error::other(why.unwrap_or_default()));
         }
         let mut selection = selection::Selection::new(self, &live, &first)?;
+        // What another worktree passed since the last listing needs no run here.
+        if !self.args.force && !selection.owed().is_empty() && live.take_stored()? {
+            first = listed(&live)?;
+            selection = selection::Selection::new(self, &live, &first)?;
+        }
         if matches!(self.args.mode, Mode::All | Mode::Fast) {
             selection.admitted(live.begin(self, &first, &selection)?);
         } else {
