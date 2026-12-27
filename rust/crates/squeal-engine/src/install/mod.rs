@@ -5,6 +5,8 @@ mod faults;
 mod folder;
 mod outside;
 mod root;
+#[cfg(test)]
+mod root_tests;
 mod written;
 
 use crate::revision::FileStat;
@@ -66,6 +68,8 @@ pub struct DiskInstall {
     patch_root: OnceCell<PathBuf>,
     /// The worktree, for a source that reads from the file system's root.
     worktree: Option<PathBuf>,
+    /// The same for one that reads from the worktree, on the first link.
+    real: OnceCell<PathBuf>,
     folders: Rc<RefCell<Folders>>,
     /// Not what this one holds, or, if it is empty, none of them.
     apart: Option<String>,
@@ -84,6 +88,7 @@ impl DiskInstall {
             first_read: OnceCell::new(),
             patch_root: OnceCell::new(),
             worktree: None,
+            real: OnceCell::new(),
             folders: Rc::default(),
             apart: None,
             #[cfg(test)]
@@ -333,16 +338,18 @@ impl InstallSource for DiskInstall {
 
     fn linked(&self, path: &str, read: &mut ReadLinked<'_>) -> io::Result<()> {
         // Only a name: the reads below find a change that comes after it.
-        let real = match optional(self.root.join(path).canonicalize()) {
+        let real = match optional(real_path(&self.root.join(path))) {
             Ok(None) => return Ok(()),
             real => self.observe("link", path, real)?.unwrap_or_default(),
         };
-        let worktree = self
-            .worktree
-            .clone()
-            .map_or_else(|| self.root.path().canonicalize(), Ok);
-        let worktree = self.observe("worktree", path, worktree)?;
-        if real.starts_with(&worktree) {
+        let worktree = match self.worktree.as_ref().or(self.real.get()) {
+            Some(known) => known,
+            None => {
+                let found = self.observe("worktree", path, self.root.path().canonicalize())?;
+                self.real.get_or_init(|| found)
+            }
+        };
+        if real.starts_with(worktree) {
             return Ok(());
         }
         let dir = real.to_str().ok_or(io::ErrorKind::InvalidData)?;
@@ -353,7 +360,7 @@ impl InstallSource for DiskInstall {
             return Ok(());
         }
         let mut outside = Self::new(Path::new("/"))?;
-        outside.worktree = Some(worktree);
+        outside.worktree = Some(worktree.clone());
         outside.folders = Rc::clone(&self.folders);
         outside.apart.clone_from(&self.apart);
         let result = read(dir.trim_start_matches('/'), &outside);
@@ -382,6 +389,26 @@ impl InstallSource for DiskInstall {
             }
         }
     }
+}
+
+/// As `canonicalize`, which asks for each part of the path by itself.
+fn real_path(path: &Path) -> io::Result<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::fs::{CWD, OFlags};
+        use std::os::fd::AsRawFd as _;
+        let at = openat(CWD, path, OFlags::PATH | OFlags::CLOEXEC, Mode::empty())?;
+        let name = std::fs::read_link(format!("/proc/self/fd/{}", at.as_raw_fd()));
+        // One that went meanwhile has another name there, or none.
+        if let Ok(name) = name
+            && let Ok(now) = std::fs::symlink_metadata(&name)
+            && let Ok(then) = rustix::fs::fstat(&at)
+            && (now.dev(), now.ino()) == (then.st_dev, then.st_ino)
+        {
+            return Ok(name);
+        }
+    }
+    path.canonicalize()
 }
 
 fn list(parent: &OwnedFd, name: &OsStr) -> io::Result<Vec<(String, EntryKind)>> {

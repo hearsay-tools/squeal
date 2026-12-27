@@ -39,6 +39,12 @@ inputs. `squeal-keys` owns traversal, logical names and every digest. A name
 or raw link spelling that the string interface cannot represent fails the
 observation rather than aliasing another name.
 
+On Linux one `openat2` with `RESOLVE_NO_SYMLINKS` opens the folder of a path
+from the root, and again from where a link leads to (032-1066). It keeps nothing
+between two paths, so a folder that is replaced during the reads is found as by
+the steps. At a link, an absent name or a refused call the steps take over: only
+they know links, escapes and patches. Without the call all of it is steps.
+
 Local filesystem calls are synchronous, not deadlines on a stalled disk.
 Only regular files are read, at most their opened size plus one byte. A size
 mismatch requires retry. Completeness is not an atomic snapshot or proof of

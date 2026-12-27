@@ -5,6 +5,7 @@ use super::{PatchPaths, changed};
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, Stat, open, openat, readlinkat, statat};
 use rustix::io::Errno;
 use std::{
+    cell::OnceCell,
     ffi::{OsStr, OsString},
     io,
     os::{fd::OwnedFd, unix::ffi::OsStrExt},
@@ -19,13 +20,39 @@ pub(super) const DIRECTORY: OFlags = READ.union(OFlags::DIRECTORY);
 
 /// A folder on the way to packages outside may be closed to listing (`0711`).
 #[cfg(target_os = "linux")]
-const SEARCH: OFlags = DIRECTORY.union(OFlags::PATH);
+pub(super) const SEARCH: OFlags = DIRECTORY.union(OFlags::PATH);
 #[cfg(not(target_os = "linux"))]
-const SEARCH: OFlags = DIRECTORY;
+pub(super) const SEARCH: OFlags = DIRECTORY;
 
 pub(super) struct Root {
     path: PathBuf,
     fd: OwnedFd,
+    /// `/`, once a link has led out of the worktree.
+    top: OnceCell<OwnedFd>,
+    #[cfg(test)]
+    pub stepwise: bool,
+}
+
+/// The folder of a path without a link in it, in one call. An install has
+/// thousands of paths, and a step each for their folders was most of the time
+/// of a comparison (032-1066). None without the call, at a link or a name that
+/// is not there: the steps then find out which.
+#[cfg(target_os = "linux")]
+pub(super) fn straight(from: &OwnedFd, rest: &[OsString], flags: OFlags) -> Option<OwnedFd> {
+    use rustix::fs::{ResolveFlags, openat2};
+    let plain = |name: &OsString| !matches!(name.as_bytes(), b"" | b"." | b"..");
+    let (_, folders) = rest.split_first()?;
+    if folders.len() < 2 || !rest.iter().all(plain) {
+        return None;
+    }
+    let path: PathBuf = folders.iter().rev().collect();
+    // The call refuses a flag that says nothing for a folder.
+    let flags = flags.difference(OFlags::NONBLOCK);
+    openat2(from, path, flags, Mode::empty(), ResolveFlags::NO_SYMLINKS).ok()
+}
+#[cfg(not(target_os = "linux"))]
+fn straight(_: &OwnedFd, _: &[OsString], _: OFlags) -> Option<OwnedFd> {
+    None
 }
 
 #[derive(Debug)]
@@ -43,18 +70,6 @@ fn escape() -> io::Error {
 
 pub(super) fn escapes(e: &io::Error) -> bool {
     e.get_ref().is_some_and(|e| e.is::<Escape>())
-}
-
-/// Packages may be anywhere, as for Node. Nothing else is read out there, and
-/// what a patch directory leads to has no name in the worktree.
-fn leave(modules: bool, trace: Option<&mut PatchPaths>) -> io::Result<OwnedFd> {
-    if !modules {
-        return Err(escape());
-    }
-    if let Some(paths) = trace {
-        paths.unbounded = true;
-    }
-    Ok(open("/", SEARCH, Mode::empty())?)
 }
 
 // Even when a component is missing, a link ending in e.g. missing/../../../x
@@ -103,7 +118,34 @@ impl Root {
         Ok(Self {
             path: path.into(),
             fd: open(path, DIRECTORY, Mode::empty())?,
+            top: OnceCell::new(),
+            #[cfg(test)]
+            stepwise: false,
         })
+    }
+
+    /// Packages may be anywhere, as for Node. Nothing else is read out there, and
+    /// what a patch directory leads to has no name in the worktree.
+    fn leave(&self, modules: bool, trace: Option<&mut PatchPaths>) -> io::Result<&OwnedFd> {
+        if !modules {
+            return Err(escape());
+        }
+        if let Some(paths) = trace {
+            paths.unbounded = true;
+        }
+        if let Some(top) = self.top.get() {
+            return Ok(top);
+        }
+        let top = open("/", SEARCH, Mode::empty())?;
+        Ok(self.top.get_or_init(|| top))
+    }
+
+    fn search(&self, outside: bool) -> OFlags {
+        if outside || self.path == Path::new("/") {
+            SEARCH
+        } else {
+            DIRECTORY
+        }
     }
 
     pub fn path(&self) -> &Path {
@@ -142,12 +184,17 @@ impl Root {
         let mut modules = false;
         // `/`, once a link has led out of the worktree.
         let mut outside = None;
+        // Again after each link, from where it leads to.
+        let jumps = trace.is_none();
+        #[cfg(test)]
+        let jumps = jumps && !self.stepwise;
+        let mut jump = jumps;
         while let Some(name) = pending.pop() {
             match name.as_bytes() {
                 b"" | b"." => continue,
                 b".." => {
                     if dirs.pop().is_none() && outside.is_none() {
-                        outside = Some(leave(modules, trace.as_deref_mut())?);
+                        outside = Some(self.leave(modules, trace.as_deref_mut())?);
                         pending.push(name);
                         pending.extend(parts(&self.path));
                     }
@@ -157,7 +204,19 @@ impl Root {
                 b"node_modules" => modules = true,
                 _ => (),
             }
-            let parent = dirs.last().or(outside.as_ref()).unwrap_or(&self.fd);
+            let parent = dirs.last().or(outside).unwrap_or(&self.fd);
+            if std::mem::take(&mut jump) {
+                pending.push(name.clone());
+                let dir = straight(parent, &pending, self.search(outside.is_some()));
+                let leaf = &pending[0];
+                if let Some(dir) = dir
+                    && let Ok(stat) = statat(&dir, leaf, AtFlags::SYMLINK_NOFOLLOW)
+                    && !(follow && FileType::from_raw_mode(stat.st_mode) == FileType::Symlink)
+                {
+                    return action(&dir, leaf, stat);
+                }
+                pending.pop();
+            }
             let stat = match statat(parent, &name, AtFlags::SYMLINK_NOFOLLOW) {
                 Ok(stat) => stat,
                 Err(Errno::NOENT) => {
@@ -190,7 +249,7 @@ impl Root {
                         Ok(inside) if outside.is_none() => inside,
                         _ => {
                             if outside.is_none() {
-                                outside = Some(leave(modules, trace.as_deref_mut())?);
+                                outside = Some(self.leave(modules, trace.as_deref_mut())?);
                             }
                             target
                         }
@@ -199,11 +258,11 @@ impl Root {
                     target
                 };
                 pending.extend(parts(relative));
+                jump = jumps;
             } else if pending.is_empty() {
                 return action(parent, &name, stat);
             } else if kind == FileType::Directory {
-                let away = outside.is_some() || self.path == Path::new("/");
-                let flags = if away { SEARCH } else { DIRECTORY };
+                let flags = self.search(outside.is_some());
                 let dir =
                     openat(parent, &name, flags, Mode::empty()).map_err(|e| changed(e.into()))?;
                 if trace.is_some() {
@@ -218,7 +277,7 @@ impl Root {
         if let Some(paths) = trace {
             paths.subtrees.insert(physical);
         }
-        let dir = dirs.last().or(outside.as_ref()).unwrap_or(&self.fd);
+        let dir = dirs.last().or(outside).unwrap_or(&self.fd);
         action(dir, OsStr::new("."), rustix::fs::fstat(dir)?)
     }
 }
