@@ -138,8 +138,7 @@ struct Driver<'a> {
     // own standalone silent contact retakes idle. Live checks the new pin.
     turn: u64,
     step: Step<'a>,
-    /// A recorded failure may be untold that no read of this Stop has reached.
-    owes: bool,
+    owes: recorded::Owes,
     pi: Option<PiRegistration>,
     debt: Option<settlement::Bundle>,
     #[cfg(test)]
@@ -310,7 +309,9 @@ fn drive_step(
                 if driver.phase == Phase::Decide {
                     owner.start_stop_attempt();
                 }
-                driver.owes &= phase != Phase::Decide;
+                if phase == Phase::Decide {
+                    driver.owes = recorded::Owes::Nothing;
+                }
                 driver.phase = phase;
             }
             Next::Done(reply) => return Ok(reply),

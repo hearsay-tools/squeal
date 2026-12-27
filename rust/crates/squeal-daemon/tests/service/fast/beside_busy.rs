@@ -2,9 +2,11 @@
 //! in time. The Stop was silent of a failure that was recorded all the time.
 //! The target's configured git holds the engine's thread.
 use super::*;
+use crate::hook_read::BEFORE_FRESH;
 use crate::registration::BEFORE_CONFIRM;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 const GIT: &str = r#"#!/bin/sh
 while [ -e "$0.busy" ]; do /bin/sleep 0.01; done
@@ -97,6 +99,10 @@ impl Bed {
         self.c.vote("main", report.expect("a vote"), accepted);
         text.as_str().unwrap().into()
     }
+    fn told_live(&self) {
+        let text = self.told(true);
+        assert!(!text.contains(UNCONFIRMED), "{text}");
+    }
     /// It ends as before this row.
     fn untold(&self) {
         assert!(self.stop().is_err());
@@ -165,6 +171,26 @@ fn an_engine_that_goes_quiet_during_the_stop_costs_no_failure() {
     BEFORE_CONFIRM.set(Some(Box::new(move || fs::write(busy, "").unwrap())));
     let text = b.told(true);
     assert!(BEFORE_CONFIRM.take().is_none());
+    assert!(text.contains("red") && text.contains(UNCONFIRMED), "{text}");
+}
+
+/// The first look of the Stop saw nothing to tell, and then the engine was busy
+/// until the end.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_failure_that_is_recorded_during_the_stop_is_told() {
+    let b = Rc::new(red(Harness::Codex));
+    b.told_live();
+    let late = b.clone();
+    BEFORE_FRESH.set(Some(Box::new(move || {
+        BEFORE_FRESH.set(Some(Box::new(move || {
+            late.hold();
+            // As new to this session as one that was recorded now.
+            late.store("DELETE FROM consumer_views");
+        })));
+    })));
+    let text = b.told(true);
+    assert!(BEFORE_FRESH.take().is_none());
     assert!(text.contains("red") && text.contains(UNCONFIRMED), "{text}");
 }
 

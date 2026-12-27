@@ -35,12 +35,13 @@ with a report id **still requires a verdict**. There is no new wire field.
   Without an engine another session's vote or start moves the store in the same
   way, so `history::run` reads again too (032-995).
 - `recorded.rs` (032-1059): while a recorded failure may be untold, the live
-  reads end 0.7 s before the Stop does. Then, or at a refusal without another
-  read, it tells the failures that count at the key of now and whose files the
-  hook has compared with the disk, as not confirmed. News only: no block, no
-  hold, no end, no pass, nothing of code or lint. Without one the live reads go
-  on to the same end as before. Not for a child, a quiet Stop, a first Stop
-  that opens its registration, or a poll that starts later than that.
+  reads end 0.5 s before the Stop does. When the last look saw none they end
+  0.3 s before it. Then, or at a refusal without another read, it tells the
+  failures that count at the key of now and whose files the hook has compared
+  with the disk, as not confirmed. News only: no block, no hold, no end, no
+  pass, nothing of code or lint. Without one the live reads go on to the same
+  end as before. Not for a child, a quiet Stop, a first Stop that opens its
+  registration, or a poll that starts later than that.
 - The job that writes the registration compares once more. When it meets the
   store of a run that started since, it rolls back to its savepoint and sets
   `StopSides.moved`, so the Stop reads again (032-894). Only that branch and
