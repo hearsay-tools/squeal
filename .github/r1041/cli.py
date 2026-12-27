@@ -33,7 +33,8 @@ def until(what, done, s=60):
 def brief():
     j = json.loads(sp.run([str(BIN), "status", "--json", "--full"], cwd=W, env=ENV, capture_output=True, text=True).stdout)
     return [j.get("testFilesByPhase"), j.get("testFileCounts")]
-config = {"baseline": {"onStart": "lookup-then-run-missing"}, "coverage": {"enabled": COVER}, "vitest": {"exclude": ["**/*"]}}
+(W / "data.txt").write_text("1")
+config = {"runner": {"tierSize": 1}, "baseline": {"onStart": "lookup-then-run-missing"}, "coverage": {"enabled": COVER}, "vitest": {"exclude": ["**/*"]}}
 if RUNNER == "pytest":
     config["pytest"] = [{"name": "app", "python": PY, "include": ["test_*.py"]}]
     (W / X).write_text(f"""import os, time
@@ -42,20 +43,28 @@ def test_works():
     n = os.path.getsize('{RUNS}')
     while os.path.exists('{D}/hold' + str(n)): time.sleep(.01)
     assert n > 90
-"""); (W / Y).write_text("def test_works(): pass\n")
+"""); (W / Y).write_text(f"""import os, time
+def test_works():
+    with open('{D}/others', 'a') as f: f.write('x')
+    while os.path.exists('{D}/holdy'): time.sleep(.01)
+    assert open('data.txt').read() == '1'
+""")
 else:
     config["nodeTest"] = [{"name": "app", "node": NODE, "include": ["*.test.mjs"]}]
     (W / X).write_text(f"""import test from 'node:test';import {{appendFileSync,existsSync,statSync}} from 'node:fs';
 test('works',async()=>{{appendFileSync('{RUNS}','x');const n=statSync('{RUNS}').size;
 while(existsSync('{D}/hold'+n))await new Promise(r=>setTimeout(r,10));if(n<=90)throw Error('red');}});
-"""); (W / Y).write_text("import test from 'node:test';test('works',()=>{});\n")
+"""); (W / Y).write_text(f"""import test from 'node:test';import {{appendFileSync,existsSync,readFileSync}} from 'node:fs';
+test('works',async()=>{{appendFileSync('{D}/others','x');
+while(existsSync('{D}/holdy'))await new Promise(r=>setTimeout(r,10));if(readFileSync('data.txt','utf8')!=='1')throw Error('data');}});
+""")
 (W / "squeal.config.json").write_text(json.dumps(config)); (W / "package.json").write_text('{"name":"x","version":"1.0.0","private":true}')
 (W / ".gitignore").write_text("node_modules\n__pycache__/\n.pytest_cache/\n"); (W / "node_modules").symlink_to(HERE / "tools/node_modules")
 for a in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "f"]): sp.run(["git", *a], cwd=W, env=ENV, check=True)
-hold(1).touch(); say("start", cli("start")); until("the first run", lambda: ran() == 1)
-say("stop", cli("stop")); say("rows after the stop", rows()); hold(1).unlink(); hold(3).touch()
-say("start", cli("start")); until("the second look", lambda: ran() == 3)
-(W / Y).unlink(); until("the publication", lambda: len(rows()) == 1); say("rows during the second look", rows())
+hold(1).touch(); hold("y").touch(); say("start", cli("start")); until("the first run", lambda: ran() == 1)
+say("stop", cli("stop")); say("rows after the stop", rows()); hold(1).unlink(); hold(3).touch(); before = len((D / "others").read_bytes()) if (D / "others").exists() else 0
+say("start", cli("start")); until("the second look", lambda: ran() == 3 and (D / "others").exists() and len((D / "others").read_bytes()) > before)
+hold("y").unlink(); until("the other result", lambda: any(r[0] == Y and r[3] == "current" for r in states())); say("rows during the second look", rows())
 hold(3).unlink(); until("the end of the second look", lambda: looks() == [False]); time.sleep(3)
 say("rows after it", rows()); say("results after it", states()); say("status", brief())
 say("status --wait 20000", cli("status", "--wait", "20000")); say("status --wait 10000 FILE", cli("status", "--wait", "10000", X)); say("status FILE", cli("status", X))

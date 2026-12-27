@@ -1,0 +1,55 @@
+name: Row 1041 commands (temporary)
+on:
+  push:
+    branches: [cez/60735288-queued-probes]
+    paths: ['.github/r1041/cli.json']
+permissions: {contents: read, actions: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs: {m: '${{ steps.m.outputs.m }}'}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        run: echo "m=$(jq -c . .github/r1041/jobs.json)" >> "$GITHUB_OUTPUT"
+  cli:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy: {fail-fast: false, matrix: {runner: [pytest, node]}}
+    name: CLI ${{ matrix.runner }}
+    steps: &probe
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'bin-*', path: got, run-id: '52074734995', github-token: '${{ github.token }}'}
+      - name: Tools and exact binaries
+        run: |
+          mkdir binaries tools; mv got/bin-base binaries/base; mv got/bin-fix binaries/head
+          test "$(cat binaries/base/commit)" = ${{ fromJSON(needs.plan.outputs.m).base }}
+          test "$(cat binaries/head/commit)" = ${{ fromJSON(needs.plan.outputs.m).fix }}
+          chmod +x binaries/*/squeal
+          echo '{"private":true,"dependencies":{"vitest":"5.0.3","jest":"29.7.0"}}' > tools/package.json
+          (cd tools && pnpm install > /dev/null 2>&1) || true
+          python3 -m venv tools/venv && tools/venv/bin/pip -q install pytest
+      - name: Probe
+        run: |
+          set +e
+          if [ -n "${{ matrix.runner }}" ]; then
+            for c in cov no; do for v in base head; do python3 .github/r1041/cli.py $v ${{ matrix.runner }} $c; done; done
+          else
+            python3 .github/r1041/probe.py ${{ matrix.job }}
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'p-${{ matrix.runner }}${{ strategy.job-index }}', path: evidence, retention-days: 7, if-no-files-found: ignore}
+  natural:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy: {fail-fast: false, max-parallel: 10, matrix: {job: '${{ fromJSON(needs.plan.outputs.m).natural }}'}}
+    name: ${{ matrix.job }}
+    steps: *probe
