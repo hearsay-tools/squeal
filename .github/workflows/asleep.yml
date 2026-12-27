@@ -1,6 +1,6 @@
 name: Session start beside closed hosts (temporary)
 
-# Row 032-1018, a measurement: stable 0.1.812 beside release builds of the Rust core.
+# Row 032-1018, a measurement (closed hosts): stable 0.1.812 beside release builds of the Rust core.
 # `bench/asleep/refs` names the builds, one `name sha` per line (`.` is this commit).
 on:
   push:
