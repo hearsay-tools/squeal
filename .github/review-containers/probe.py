@@ -45,7 +45,7 @@ class Pair:
         self.roots = [self.home/'a', self.home/'b']
         self.roots[0].mkdir()
         self.binary = TOP/'bins'/version
-        self.env = dict(os.environ, HOME=str(self.home), TMPDIR=str(self.home), XDG_RUNTIME_DIR=str(self.home), SQUEAL_RUNNER_HOST=str(TOP/'candidate/plugins/claude-code/dist/cli/squeal.mjs'), GIT_NO_REPLACE_OBJECTS='1')
+        self.env = dict(os.environ, HOME=str(self.home), TMPDIR=str(self.home), XDG_RUNTIME_DIR=str(self.home), XDG_CONFIG_HOME=str(self.home/'.config'), XDG_DATA_HOME=str(self.home/'.local/share'), XDG_CACHE_HOME=str(self.home/'.cache'), SQUEAL_RUNNER_HOST=str(TOP/'candidate/plugins/claude-code/dist/cli/squeal.mjs'), GIT_NO_REPLACE_OBJECTS='1')
         self.tag = f'review-{version}-{runner}-{suffix.lower()}:current'
         must(['docker','tag','review-full:one',self.tag])
         self.cfg = dict(baseline=dict(onStart='lookup-only'), coverage=dict(enabled=False), complexity=dict(enabled=False), containers=dict(api=dict(image=self.tag,keyMode='image-id')))
