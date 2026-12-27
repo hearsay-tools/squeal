@@ -149,17 +149,18 @@ impl WorktreeEngine {
 
     /// Transfer once after the Main commit, before ack retires the host.
     pub fn take_local_coverage(&mut self) -> Option<LocalCoverage> {
-        use crate::outcomes::{Decision, End};
+        use crate::outcomes::Decision;
         let batch = self.outcomes.pending()?;
         let flight = self.flights.first_mut()?;
         if flight.coverage.is_empty() || batch.run.run_id != flight.run {
             return None;
         }
-        let valid = batch.end == End::Completed && !flight.cutting() && !flight.bar_all;
+        // Also of a run that was cut after the file had ended: its result is
+        // current, so no later run would give the record (032-1051).
         let keys = batch
             .files
             .iter()
-            .filter(|f| valid && f.remote.is_none() && f.decision == Decision::Accepted)
+            .filter(|f| f.remote.is_none() && f.decision == Decision::Accepted)
             .map(|f| (f.file.clone(), f.key.clone()))
             .collect();
         Some(LocalCoverage {

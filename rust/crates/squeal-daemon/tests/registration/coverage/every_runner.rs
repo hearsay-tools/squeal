@@ -223,44 +223,82 @@ fn an_old_result_without_a_record_is_not_waited_for() {
     assert!(!h.retire(end()).unwrap().failed);
 }
 
-/// One of two files changes while both run. The run goes on for the other one.
-/// What it measured of the changed file is not kept for the old text.
-#[test]
-#[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn a_test_that_changed_while_it_ran_gives_no_record() {
+const HOLDS: &str = "import {it} from 'vitest'; import {existsSync,writeFileSync} from 'node:fs';
+    import './subject.js'; it('works',async()=>{ if(!existsSync('../hold')) return;
+    writeFileSync('../inside',''); while(!existsSync('../go')) await new Promise(r=>setTimeout(r,10)); });";
+
+/// `x` changes while it runs beside `y`, and `ends` says when.
+fn x_changes_while_it_runs(y: &str, ends: impl Fn(&Repo, &Handle)) {
     let repo = score_project();
     let near = |name: &str| repo.root.with_file_name(name);
-    let test = "import {it} from 'vitest'; import {existsSync,writeFileSync} from 'node:fs';
-        import './subject.js'; it('works',async()=>{ if(!existsSync('../hold')) return;
-        writeFileSync('../inside',''); while(!existsSync('../go')) await new Promise(r=>setTimeout(r,10)); });";
-    for name in ["x.test.mjs", "y.test.mjs"] {
-        fs::write(repo.root.join(name), test).unwrap();
+    for (name, text) in [("x.test.mjs", HOLDS), ("y.test.mjs", y)] {
+        fs::write(repo.root.join(name), text).unwrap();
     }
     let (pool, _) = single_slot(&repo);
     let h = pool.start(settings(&repo.root)).unwrap();
+    // The keys of both, once both are current.
     let all_current = |rev| {
+        let mut now = vec![];
         wait(|| {
             let s = h.status(true, end()).unwrap();
             let files = s.detail.unwrap().files;
+            now = files.iter().map(|f| f.key.clone()).collect();
             s.observation.revision == rev && files.len() == 2 && files.iter().all(|f| f.current)
         });
-        wait(|| !h.last().unwrap().coverage.pending);
+        now
     };
-    all_current(0);
+    let mut expected = all_current(0);
     fs::write(near("hold"), "").unwrap();
     let text = fs::read_to_string(repo.root.join("subject.js")).unwrap();
     fs::write(repo.root.join("subject.js"), format!("{text}\n// newer")).unwrap();
     wait(|| near("inside").exists());
     // The source waits for the run, not for a record.
     wait(|| summaries(&repo, "pending", Some("run")) == 1);
-    fs::write(repo.root.join("x.test.mjs"), format!("{test}\n// newer")).unwrap();
-    wait(|| h.status(false, end()).unwrap().observation.revision == 2);
-    fs::write(near("go"), "").unwrap();
-    all_current(2);
-    // Two at first, one of the run that went on, one of the changed file.
-    let done = h.last().unwrap().coverage;
-    assert_eq!((keys(&repo).len(), done.drops), (4, 1), "{done:?}");
+    ends(&repo, &h);
+    expected.extend(all_current(2));
+    expected.sort();
+    // Two at first, one of the run that `x` left, one of the changed file.
+    // None of `x` as it was in that run.
+    let kept = || {
+        let mut kept = keys(&repo);
+        kept.sort();
+        kept
+    };
+    wait(|| kept().len() >= expected.len());
     assert!(!h.retire(end()).unwrap().failed);
+    assert_eq!(kept(), expected);
+}
+fn change(repo: &Repo, h: &Handle, text: &str) {
+    fs::write(repo.root.join("x.test.mjs"), text).unwrap();
+    wait(|| h.status(false, end()).unwrap().observation.revision == 2);
+}
+
+/// One of two files changes while both run. The run goes on for the other one.
+/// What it measured of the changed file is not kept for the old text.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_test_that_changed_while_it_ran_gives_no_record() {
+    x_changes_while_it_runs(HOLDS, |repo, h| {
+        change(repo, h, &format!("{HOLDS}\n// newer"));
+        fs::write(repo.root.with_file_name("go"), "").unwrap();
+    });
+}
+
+/// The other one had ended, so the run is cut. Its result is current and it
+/// does not run again: without this record, its source would stay unknown.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_file_that_ended_before_its_run_was_cut_keeps_its_record() {
+    let quick = "import {it} from 'vitest'; import {existsSync,writeFileSync} from 'node:fs';
+        import './subject.js'; it('works',()=>{ if(existsSync('../hold')) writeFileSync('../ended',''); });";
+    x_changes_while_it_runs(quick, |repo, h| {
+        wait(|| repo.root.with_file_name("ended").exists());
+        change(
+            repo,
+            h,
+            "import {it} from 'vitest'; import './subject.js'; it('works',()=>{});",
+        );
+    });
 }
 
 /// Only the files that the run itself wrote, at the place where its runner
