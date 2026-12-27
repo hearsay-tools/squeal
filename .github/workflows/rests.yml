@@ -1,0 +1,64 @@
+name: Checkpoint answers (branch only)
+on:
+  push:
+    branches: ["cez/60735288-rests-try2"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+jobs:
+  step:
+    name: ${{ matrix.label }} ${{ matrix.machine }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        label: [landing, beta234]
+        machine: [1, 2, 3, 4, 5, 6]
+        include:
+          - {label: landing, ref: 3f65693e31}
+          - {label: beta234, ref: c4161f0fb0}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: try, persist-credentials: false}
+      - run: mkdir -p ~/held && cp try/.github/held/* ~/held/ && rm -rf try
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - run: git checkout -q ${{ matrix.ref }} && git log -1 --format='AT %h %s'
+      - working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: "22.19.0", cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - working-directory: rust
+        run: cargo build --locked -p squeal-cli
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - name: Only the failure message says more
+        run: python3 ~/held/patch.py && cd rust && cargo test --locked -j 2 -p squeal-cli --test cli --no-run
+      - name: That test, twelve times
+        working-directory: rust
+        run: |
+          lscpu | grep -E '^Model name'
+          dev=$(command -v node); bad=0
+          for i in $(seq 12); do for runtime in "$FLOOR_NODE" "$dev"; do
+            v=$("$runtime" --version); rc=0
+            PATH="${runtime%/*}:$PATH" cargo test --locked -j 2 -p squeal-cli --test cli -- run::rests::a_test_that_moves_its_own_key_ends_a_checkpoint_after_three_runs --ignored --test-threads=1 > out.txt 2>&1 || rc=$?
+            echo "PAIR ${{ matrix.label }} m${{ matrix.machine }} i$i $v rc=$rc $(grep -c '\.\.\. FAILED' out.txt) failed: $(grep '\.\.\. FAILED' out.txt | tr '\n' ' ') $(grep 'test result' out.txt)"
+            [ $rc = 0 ] || { bad=1; cat out.txt; }
+          done; done
+          exit $bad
