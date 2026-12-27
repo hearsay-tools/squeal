@@ -24,7 +24,7 @@ jobs:
         with: {node-version: '26.13.0'}
       - uses: actions/download-artifact@v4
         with:
-          run-id: '${{ inputs.build_run || '52098200296' }}'
+          run-id: ${{ inputs.build_run || '52098200296' }}
           github-token: '${{ github.token }}'
           pattern: release-*
           path: downloaded
@@ -38,7 +38,7 @@ jobs:
           chmod +x binaries/*/squeal
           pnpm install --frozen-lockfile > evidence/install.log 2>&1
           test "$(cat binaries/head/commit)" = 5372882dc52d27dffb4d985a06563c91fb49ee2e
-          test "$(cat binaries/base/commit)" = 761f5589d8
+          test "$(cat binaries/base/commit)" = 761f5589d82401dc07f5353cb05b2f0557773feb
       - name: Run exact probe
         shell: bash
         env:
