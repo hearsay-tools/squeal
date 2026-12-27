@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn coverage_racing_stop_is_discarded_even_if_the_last_file_completed() {
+fn a_cut_run_keeps_the_coverage_of_a_file_that_had_ended() {
     let t = Scratch::new("coverage-cut");
     link(
         &t,
@@ -60,10 +60,12 @@ fn coverage_racing_stop_is_discarded_even_if_the_last_file_completed() {
             if let Write::Results(r) = publication {
                 assert!(cut);
                 assert_eq!(r.files[0].decision, Decision::Accepted);
+                let key = r.files[0].key.clone();
                 let batch = e.take_local_coverage().unwrap();
                 assert_eq!(batch.wires.len(), 1);
                 assert_eq!(batch.wires[0]["files"][0]["testFile"]["path"], "a.test.mjs");
-                assert!(batch.keys.is_empty());
+                let kept: Vec<_> = batch.keys.values().collect();
+                assert_eq!(kept, [&key]);
                 assert!(e.take_local_coverage().is_none());
                 e.ack(token).unwrap();
                 return true;
