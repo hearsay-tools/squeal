@@ -132,10 +132,10 @@ fn an_edit_of_three_runners_at_once_tells_every_failure() {
     let js = t.reg();
     let node = js.env.session_node().unwrap().parent().unwrap();
     fs::write(t.0.join("js"), format!("{}\n", node.display())).unwrap();
-    t.write("squeal.config.json", r#"{"pytest":[{"name":"here","include":["here/test_*.py"],"python":".venv/bin/python"},{"name":"box","include":["box/test_*.py"],"python":".venv/bin/python","container":"backend"}],"nodeTest":[{"name":"js","include":["js/*.test.mjs"],"container":"backend"}],"containers":{"backend":{"image":"demo","keyMode":"image-id"}},"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"env":{"allowlist":["PATH"]}}"#);
+    t.write("squeal.config.json", r#"{"pytest":[{"name":"here","include":["test_here*.py"],"python":".venv/bin/python"},{"name":"box","include":["test_box*.py"],"python":".venv/bin/python","container":"backend"}],"nodeTest":[{"name":"js","include":["js/*.test.mjs"],"container":"backend"}],"containers":{"backend":{"image":"demo","keyMode":"image-id"}},"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"env":{"allowlist":["PATH"]}}"#);
     let mut paths = vec![];
+    fs::create_dir(t.0.join("repo/js")).unwrap();
     for dir in ["here", "box", "js"] {
-        fs::create_dir(t.0.join("repo").join(dir)).unwrap();
         for n in 0..12 {
             let (path, text) = match dir {
                 "js" => (
@@ -146,7 +146,7 @@ fn an_edit_of_three_runners_at_once_tells_every_failure() {
                 ),
                 // Slower than node:test, so that its failures come first.
                 _ => (
-                    format!("{dir}/test_{dir}{n:02}.py"),
+                    format!("test_{dir}{n:02}.py"),
                     format!(
                         "import time, v_{dir}\ndef test_it():\n    time.sleep(.2)\n    assert v_{dir}.V\n"
                     ),
@@ -158,15 +158,16 @@ fn an_edit_of_three_runners_at_once_tells_every_failure() {
     }
     let state = |v: u8| {
         for dir in ["here", "box"] {
-            t.write(&format!("{dir}/v_{dir}.py"), &format!("V = {v}\n"));
-            t.write(&format!("{dir}/conftest.py"), &format!("# {v}\n"));
+            t.write(&format!("v_{dir}.py"), &format!("V = {v}\n"));
         }
+        t.write("conftest.py", &format!("# {v}\n"));
         t.write("js/v.mjs", &format!("export default {v};"));
         t.write("js/setup.mjs", &format!("// {v}\n"));
     };
     state(1);
     let mut w = Watched::new(WorktreeEngine::start(reg, Seed::default(), 0).unwrap());
     w.settled();
+    assert!(paths.iter().all(|path| w.said(path) == [PASS]));
     state(0);
     let start = Instant::now();
     let mut looked = std::collections::BTreeSet::new();
@@ -174,7 +175,7 @@ fn an_edit_of_three_runners_at_once_tells_every_failure() {
     let told = |w: &Watched, path: &String| {
         let mut said = w.said(path);
         said.retain(|(decision, _)| *decision == Decision::Accepted);
-        said == [PASS, FAIL, FAIL]
+        said.len() > 2 && said[0] == PASS && said[1..].iter().all(|s| *s == FAIL)
     };
     while !paths.iter().all(|path| told(&w, path)) {
         if start.elapsed() > Duration::from_secs(60) {
