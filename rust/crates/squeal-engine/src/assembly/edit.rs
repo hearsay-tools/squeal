@@ -334,6 +334,17 @@ impl WorktreeEngine {
                 before,
             } = miss;
             let Some(whole) = cuts.get(&(work.part as usize)) else {
+                // These runners do not say what a file loads.
+                let mute = matches!(
+                    self.hosts.get(work.part as usize),
+                    Some(Host::Pytest(_) | Host::Container(_))
+                );
+                let path = self.ledger.paths().lookup(file.path.as_bytes());
+                let own = path.is_some_and(|p| self.changed.contains(&p));
+                if mute && !late && !own {
+                    importers.push((file, work));
+                    continue;
+                }
                 let origin = if late { Origin::CatchUp } else { Origin::Edit };
                 self.scheduler.enqueue(self.now, work, origin);
                 continue;

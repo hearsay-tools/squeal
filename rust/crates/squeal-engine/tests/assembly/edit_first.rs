@@ -142,7 +142,9 @@ fn new_tiers(
     for tier in e.active_tiers().filter(|tier| seen.insert(tier.id)) {
         let mine = |f: &&FileStatus| f.phase == Some(Phase::Running(tier.id));
         let files = s.files.iter().filter(mine).map(|f| f.file.path.clone());
-        tiers.push((tier.kind, files.collect()));
+        // With a permit the rest of an edit runs as the background does.
+        let kind = if tier.many { Kind::Edit } else { tier.kind };
+        tiers.push((kind, files.collect()));
     }
     tiers.len() > before
 }

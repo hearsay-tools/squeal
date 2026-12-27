@@ -144,6 +144,10 @@ struct Held {
     tier: bool,
     /// First-group work of a slot runner is due.
     edits: bool,
+    /// Some of it is not `Work::many`.
+    now: bool,
+    /// One of the slots has files of such an edit.
+    many: bool,
 }
 
 /// The fast tiers in flight. A group's tier has a lane of its own.
@@ -160,6 +164,7 @@ impl<'a> Busy<'a> {
             if f.slot {
                 held.slots += usize::from(!f.answered);
                 held.unsaved += usize::from(f.answered);
+                held.many |= f.tier.many;
             } else {
                 held.tier = true;
             }
@@ -170,6 +175,7 @@ impl<'a> Busy<'a> {
                 && let Some(held) = lanes.get_mut(&e.work.lane)
             {
                 held.edits = true;
+                held.now |= !e.work.many;
             }
         }
         Self { scheduler, lanes }
@@ -182,17 +188,24 @@ impl<'a> Busy<'a> {
         if e.work.slot.is_none() {
             return true;
         }
-        if e.first() {
+        if e.first() && !e.work.many {
             // An old run of this file still owns it.
             held.tier || self.scheduler.runs(e.work.id)
         } else {
             // Here the pool bounds them too: one grant for each slot.
-            held.edits
+            let before = if e.first() { held.now } else { held.edits };
+            before
                 || held.slots >= self.scheduler.policy.tier_size
                 // Where saving is slower than running, the runs wait for it.
                 || held.unsaved >= self.scheduler.policy.tier_size
                 || self.scheduler.runs(e.work.id)
         }
+    }
+
+    /// Whether files of an edit run in this lane: then no more of them start
+    /// without a permit.
+    fn runs_edits(&self, lane: Lane) -> bool {
+        (self.lanes.get(&lane)).is_some_and(|held| held.tier || held.many)
     }
 }
 
@@ -349,6 +362,7 @@ impl Scheduler {
                         self.policy,
                         self.turns.many,
                         &self.shown,
+                        busy.runs_edits(head.work.lane),
                         &mut grant,
                     )
                 } else {

@@ -344,6 +344,8 @@ fn rebuild_equivalent_content() {
 }
 #[path = "container/beside.rs"]
 mod beside;
+#[path = "container/broad.rs"]
+mod broad;
 #[path = "container/bytecode.rs"]
 mod bytecode;
 #[path = "container/coverage.rs"]
