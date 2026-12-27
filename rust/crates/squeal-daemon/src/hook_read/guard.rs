@@ -313,6 +313,7 @@ impl Step<'_> {
         let root = self.mode.environment().root();
         let mut moved = None;
         match self.mode {
+            #[cfg(feature = "daemon-allocator")]
             Mode::Fresh(_) if against == Against::Store => check_policy(root, g.external.policy())?,
             Mode::Fresh(owner) => {
                 let fresh = g.fresh.as_ref().ok_or(io::ErrorKind::InvalidData)?;
