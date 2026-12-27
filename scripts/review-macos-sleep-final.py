@@ -1,7 +1,7 @@
 import subprocess,os,json,pathlib,re
 root=pathlib.Path.cwd();out=root/'review-sleep-final';out.mkdir(exist_ok=True)
 os.environ['SQUEAL_PEER_NODE']=os.environ['SQUEAL_NODE']
-commands=[('publication',['--lib','registration::faults::publication::a_joined_listing_is_still_compared_with_disk'],5),('withdrawn',['--test','daemon_service','a_withdrawn_key_cannot_spend_and_the_new_failure_can'],5),('lost',['--test','daemon_service','reread::lost::'],1)]
+commands=[('publication',['--lib','registration::faults::publication::a_joined_listing_is_still_compared_with_disk'],5),('withdrawn',['--lib','a_withdrawn_key_cannot_spend_and_the_new_failure_can'],5),('lost',['--lib','reread::lost::'],1),('moved',['--lib','a_first_stop_whose_every_read_moves_ends_in_time_and_opens_nothing'],5),('linked',['--test','store_and_engine','linked_backlogs_race_one_slot_then_edits_can_exceed_it'],5)]
 rows=[]
 for name,args,count in commands:
  for n in range(count):
