@@ -186,7 +186,7 @@ fn independent_half_closed_queued_hook_keeps_its_reply_once() {
         queued.write_all(&packet).unwrap();
         queued.shutdown(std::net::Shutdown::Write).unwrap();
         let ordinary = scope.spawn(|| call(&scratch, &owner, &hook, by(1800)).unwrap());
-        assert_eq!(super::protocol::read(&mut queued)[2], true);
+        assert_eq!(super::protocol::read(&mut queued)[2].as_bool(), Some(true));
         super::protocol::closed(&mut queued);
         assert!(ordinary.join().unwrap().is_ok());
         assert!(began.elapsed() < Duration::from_millis(1800));

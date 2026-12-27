@@ -36,7 +36,7 @@ jobs:
           mkdir -p review-evidence
           set -o pipefail
           cd rust
-          cargo test --release --locked -j 4 -p squeal-engine --test assembly reviewer_mac::required_ -- --include-ignored --test-threads=1 --nocapture 2>&1 | tee ../review-evidence/mac-default.log
+          { cargo test --release --locked -j 4 -p squeal-engine --test assembly reviewer_mac::required_vitest_ -- --include-ignored --test-threads=1 --nocapture; cargo test --release --locked -j 4 -p squeal-engine --test assembly reviewer_mac::module_node_ -- --include-ignored --test-threads=1 --nocapture; } 2>&1 | tee ../review-evidence/mac-default.log
       - name: Corrected required case-sensitive rounds
         if: always()
         run: |
@@ -46,13 +46,14 @@ jobs:
           export REVIEW_FIXTURE_ROOT="$RUNNER_TEMP/case-sensitive"
           set -o pipefail
           cd rust
-          cargo test --release --locked -j 4 -p squeal-engine --test assembly reviewer_mac::required_ -- --include-ignored --test-threads=1 --nocapture 2>&1 | tee ../review-evidence/mac-sensitive.log
+          { cargo test --release --locked -j 4 -p squeal-engine --test assembly reviewer_mac::required_vitest_ -- --include-ignored --test-threads=1 --nocapture; cargo test --release --locked -j 4 -p squeal-engine --test assembly reviewer_mac::module_node_ -- --include-ignored --test-threads=1 --nocapture; } 2>&1 | tee ../review-evidence/mac-sensitive.log
       - name: Additional worktree and link boundaries
+        if: always()
         run: |
           mkdir -p review-evidence
           set -o pipefail
           cd rust
-          cargo test --release --locked -j 4 -p squeal-engine --test assembly reviewer_mac::additional_ -- --include-ignored --test-threads=1 --nocapture 2>&1 | tee ../review-evidence/mac-additional.log
+          cargo test --release --locked -j 4 -p squeal-engine --test assembly reviewer_mac::additional_vitest_ -- --include-ignored --test-threads=1 --nocapture 2>&1 | tee ../review-evidence/mac-additional.log
       - name: Half-closed queued hook
         if: always()
         run: |

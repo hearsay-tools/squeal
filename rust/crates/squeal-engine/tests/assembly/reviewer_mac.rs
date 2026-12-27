@@ -70,3 +70,33 @@ fn scenario(vitest:bool,kind:&str){
 #[test]#[ignore="independent review, paired environment"]fn additional_vitest_worktree(){scenario(true,"worktree")}
 #[test]#[ignore="independent review, paired environment"]fn additional_node_link(){scenario(false,"link")}
 #[test]#[ignore="independent review, paired environment"]fn additional_vitest_link(){scenario(true,"link")}
+fn node_module_rounds(kind:&str){
+ let rounds=std::env::var("REVIEW_ROUNDS").unwrap_or("60".into()).parse::<usize>().unwrap();
+ let t=fixture(&format!("module-{kind}"));let repo=t.0.join("repo");let sub=repo.join("sub");
+ t.write("package.json",r#"{"type":"module"}"#);
+ t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
+ if kind=="nested"{fs::create_dir(&sub).unwrap();git(&sub,&["init","-q"]);}else{
+  let lib=t.0.join("lib");fs::create_dir(&lib).unwrap();git(&lib,&["init","-q"]);fs::write(lib.join("kept"),"1").unwrap();git(&lib,&["add","."]);git(&lib,&["commit","-qm","seed"]);git(&repo,&["submodule","add","-q",lib.to_str().unwrap(),"sub"]);
+ }
+ let value=sub.join("value.mjs");fs::write(&value,"export default '00000000000000000000'").unwrap();
+ t.write("a.test.mjs","import test from 'node:test';import n from './sub/value.mjs';test('snapshot:'+n,()=>{});");
+ if kind=="nested"{git(&sub,&["add","."]);git(&sub,&["commit","-qm","seed"]);}
+ git(&repo,&["add","."]);git(&repo,&["commit","-qm","seed"]);
+ let mut e=WorktreeEngine::start(t.reg(),Seed::default(),0).unwrap();let clock=Instant::now();let now=||clock.elapsed().as_millis()as u64;
+ let node=PathBuf::from(std::env::var_os("SQUEAL_NODE").unwrap());let mut rng=0x5ef7ae37;let mut moved=None;let mut judged=0;
+ for round in 0..=rounds{
+  let action=if round==0{4}else{(round-1)%4};let hash=format!("{:020x}",random(&mut rng,usize::MAX));
+  match action{0|1=>fs::write(&value,format!("export default '{hash}'")).unwrap(),2=>{let to=sub.join(format!("moved-{}.mjs",random(&mut rng,100000)));fs::rename(&value,&to).unwrap();moved=Some(to)},3=>fs::remove_file(moved.take().unwrap()).unwrap(),_=>()}
+  let out=Command::new(&node).args(["--test","--test-reporter=tap","a.test.mjs"]).current_dir(&repo).output().unwrap();let plain=String::from_utf8_lossy(&out.stdout);
+  let expected=if out.status.success(){let at=plain.find("snapshot:").expect("oracle snapshot");Some(plain[at+9..].chars().take_while(|c|c.is_ascii_hexdigit()).collect::<String>())}else{assert!(plain.contains("ERR_MODULE_NOT_FOUND"),"{plain}");None};
+  let end=Instant::now()+Duration::from_secs(8);
+  loop{pump(&mut e,now());let s=e.status();assert!(s.problem.is_none(),"{s:?}");
+   if s.ready&&e.pending().is_none(){if let Some(f)=s.files.iter().find(|f|f.file.path=="a.test.mjs"){
+    let good=match &expected{Some(hash)=>f.current&&f.known.as_ref().is_some_and(|k|format!("{:?}",k.states).contains(&format!("snapshot:{hash}"))),None=>!f.current||f.known.as_ref().is_some_and(|k|k.states.iter().any(|v|v.outcome==Outcome::Fail))};if good{judged+=1;break}
+   }}assert!(Instant::now()<end,"module {kind} round{round} expected{expected:?} {s:?}");std::thread::sleep(Duration::from_millis(5));}
+  eprintln!("REVIEW MODULE round={round} {kind} action={action} plain_pass={}",out.status.success());
+ }
+ e.shutdown().unwrap();assert_eq!(judged,rounds+1);eprintln!("REVIEW MODULE PASSED {rounds} random mutations {kind}; {judged} plain runner judgements");
+}
+#[test]#[ignore="independent module oracle"]fn module_node_nested(){node_module_rounds("nested")}
+#[test]#[ignore="independent module oracle"]fn module_node_submodule(){node_module_rounds("submodule")}
