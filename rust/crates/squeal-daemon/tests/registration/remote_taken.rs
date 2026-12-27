@@ -301,8 +301,10 @@ fn a_result_of_another_kind_of_machine_stands_for_none() {
 fn a_run_that_lost_its_connection_is_not_taken_over() {
     let two = Two::new("remote-key", "remote", guest("remote-key"));
     let (root, peer) = (&two.repo.root, &two.peer);
-    let (first, second) = (two.start(root), two.start(peer));
+    let first = two.start(root);
+    // The copy of Squeal is on the machine then. Two at once are 032-1062.
     let old = current(&first, None);
+    let second = two.start(peer);
     current(&second, None);
     let gate = two.home.join(format!("hold-run-{TEST}"));
     fs::write(&gate, "").unwrap();
