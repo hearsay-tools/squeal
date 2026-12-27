@@ -118,3 +118,88 @@ if(!v)throw Error('zero');}});",
     t.write("m.mjs", "export default 0;");
     passed_then_failed(w, |n| format!("n{n:02}.test.mjs"));
 }
+
+/// Three projects with 12 files each, one permit, and a second look at each new
+/// failure, as the store asks for it. The engine ended here (032-982).
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_of_three_runners_at_once_tells_every_failure() {
+    let t = Scratch::new("broad-mix");
+    fs::write(t.0.join("daemon"), "").unwrap();
+    let reg = fixture(&t);
+    allow(&t, true);
+    let js = t.reg();
+    let node = js.env.session_node().unwrap().parent().unwrap();
+    fs::write(t.0.join("js"), format!("{}\n", node.display())).unwrap();
+    t.write("squeal.config.json", r#"{"pytest":[{"name":"here","include":["here/test_*.py"],"python":".venv/bin/python"},{"name":"box","include":["box/test_*.py"],"python":".venv/bin/python","container":"backend"}],"nodeTest":[{"name":"js","include":["js/*.test.mjs"],"container":"backend"}],"containers":{"backend":{"image":"demo","keyMode":"image-id"}},"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"env":{"allowlist":["PATH"]}}"#);
+    let mut paths = vec![];
+    for dir in ["here", "box", "js"] {
+        fs::create_dir(t.0.join("repo").join(dir)).unwrap();
+        for n in 0..12 {
+            let (path, text) = match dir {
+                "js" => (
+                    format!("js/n{n:02}.test.mjs"),
+                    "import test from 'node:test';import v from './v.mjs';import './setup.mjs';\n\
+                     test('x',()=>{if(!v)throw Error('zero');});"
+                        .into(),
+                ),
+                // Slower than node:test, so that its failures come first.
+                _ => (
+                    format!("{dir}/test_{dir}{n:02}.py"),
+                    format!(
+                        "import time, v_{dir}\ndef test_it():\n    time.sleep(.2)\n    assert v_{dir}.V\n"
+                    ),
+                ),
+            };
+            t.write(&path, &text);
+            paths.push(path);
+        }
+    }
+    let state = |v: u8| {
+        for dir in ["here", "box"] {
+            t.write(&format!("{dir}/v_{dir}.py"), &format!("V = {v}\n"));
+            t.write(&format!("{dir}/conftest.py"), &format!("# {v}\n"));
+        }
+        t.write("js/v.mjs", &format!("export default {v};"));
+        t.write("js/setup.mjs", &format!("// {v}\n"));
+    };
+    state(1);
+    let mut w = Watched::new(WorktreeEngine::start(reg, Seed::default(), 0).unwrap());
+    w.settled();
+    state(0);
+    let start = Instant::now();
+    let mut looked = std::collections::BTreeSet::new();
+    // Its pass, its failure, and the second look at that.
+    let told = |w: &Watched, path: &String| {
+        let mut said = w.said(path);
+        said.retain(|(decision, _)| *decision == Decision::Accepted);
+        said == [PASS, FAIL, FAIL]
+    };
+    while !paths.iter().all(|path| told(&w, path)) {
+        assert!(start.elapsed() < Duration::from_secs(60), "{:?}", w.batches);
+        let held =
+            |t: &squeal_scheduler::Tier| t.allocation != squeal_scheduler::Allocation::Unleased;
+        let free = !w.e.charged_tiers().any(held);
+        let one = |_| free.then(|| squeal_scheduler::Grant::local(1));
+        let now = crate::discovery::busy::now();
+        w.e.step_with(now, 1_000 + now as i64, one, |_| {}).unwrap();
+        if let Some((token, write)) = w.e.pending() {
+            let batch = match write {
+                Write::Results(r) => Some(r.clone()),
+                _ => None,
+            };
+            w.e.ack(token).unwrap();
+            for f in batch.iter().flat_map(|b| &b.files) {
+                let fails = f.states.iter().any(|s| s.outcome == Outcome::Fail);
+                if f.decision == Decision::Accepted && fails && looked.insert(f.file.path.clone()) {
+                    w.e.owe_second_looks(vec![(f.file.clone(), f.key.clone())]);
+                }
+            }
+            w.batches.extend(batch);
+        }
+        std::thread::sleep(Duration::from_millis(3));
+    }
+    w.once();
+    w.e.shutdown().unwrap();
+}

@@ -333,6 +333,7 @@ fn two_worktrees_with_broad_edits_share_few_permits() {
         }
     }
     assert_eq!(ran, [60, 60]);
+}
 
 /// Lane 0 has the rest of a broad edit, and lane 1 one file of another runner.
 fn beside(slot: Option<usize>, origin: Origin, as_what: fn(&mut Work)) -> Scheduler {
@@ -398,5 +399,42 @@ fn an_older_edit_of_another_runner_awaits_no_permit_of_this_one() {
         };
         assert_eq!((tier.kind, tier.files[0].path), (Kind::Edit, 900));
         assert_eq!(tier.files.len(), 1, "{slot:?}");
+    }
+}
+
+/// No permit is free, and one of the runs that have one is the edit's.
+#[test]
+fn while_a_run_of_an_edits_slots_goes_on_no_background_file_is_an_edits() {
+    for slot in [Some(1), Some(5), None] {
+        for (origin, as_what) in BACKGROUND {
+            let mut s = scheduler();
+            slots(&mut s, 60, 1);
+            let first = start(&mut s, 0, 1);
+            let open = start(&mut s, 0, 1);
+            complete(&mut s, &first);
+            let mut other = work(900, 1);
+            (other.lane, other.slot) = (Lane(1), slot);
+            as_what(&mut other);
+            s.enqueue(0, other, origin);
+            for grant in [unanswered as fn(Ask) -> Option<Grant>, |_| None] {
+                let step = s.step(1, grant);
+                assert!(matches!(step, Step::Idle(Some(_))), "{slot:?}: {step:?}");
+            }
+            complete(&mut s, &open);
+            let mut ran = vec![];
+            let mut now = 1;
+            while ran.len() < 52 {
+                match s.step(now, |_| Some(Grant::local(1))) {
+                    Step::Start(tier) => {
+                        complete(&mut s, &tier);
+                        ran.extend(tier.files.iter().map(|id| id.path));
+                    }
+                    Step::Idle(Some(wake)) if wake > now => now = wake,
+                    other => panic!("{slot:?}: {} ran, then {other:?}", ran.len()),
+                }
+            }
+            ran.sort_unstable();
+            assert!(ran.into_iter().eq((9..60).chain([900])), "{slot:?}");
+        }
     }
 }
