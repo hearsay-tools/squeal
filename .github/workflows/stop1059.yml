@@ -55,9 +55,9 @@ jobs:
       - run: |
           set -euo pipefail
           chmod +x binaries/*/squeal
-          mkdir -p published/stable-plugin
+          mkdir -p published/stable
           git fetch -q --depth 1 origin tag v0.1.812
-          git archive v0.1.812 plugins/claude-code | tar x -C published/stable-plugin
+          git archive v0.1.812 plugins/claude-code | tar x -C published/stable
           python3 -u .github/stop1059/review.py | tee evidence.log
         env:
           PROBE_RUNNER: ${{ matrix.runner }}

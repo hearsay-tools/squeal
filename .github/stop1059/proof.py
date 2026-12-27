@@ -22,7 +22,7 @@ STAY=4
 
 def hook_args(p,entry):
     if p.version=='stable':
-        return [NODE,W/'stable-plugin/plugins/claude-code/dist'/f'{entry}.mjs']
+        return [NODE,W/'published/stable/plugins/claude-code/dist'/f'{entry}.mjs']
     return [*p.bin,'hook',HARNESS,entry]
 
 
