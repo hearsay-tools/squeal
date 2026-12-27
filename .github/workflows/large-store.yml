@@ -2,7 +2,7 @@ name: Large, long-used store (temporary)
 
 # Row 032-1031, a measurement: the used-store cell and three cells that change one factor each,
 # TypeScript beside the Rust core with temporary log lines.
-# Now with the repair of the save (c63ae7fa71).
+# With the repair of the save and without a listing for reads that are known (ba6e08b64c).
 on:
   push:
     branches: ["cez/60735288-large-store-bench"]
@@ -42,18 +42,13 @@ jobs:
       - name: Measure
         run: |
           sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-          export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_RELEASE_STRIP=none
-          export RUSTFLAGS='-C force-frame-pointers=yes' CFLAGS='-fno-omit-frame-pointer'
           mkdir -p "$HOME/b"
           cp rust/shims/client/socket.mjs bench/clone-socket.mjs
-          sudo perf record -q -a -F 29 -g -o "$HOME/b/perf.data" -- sleep 20000 & 
           # The memory of the nightly's machine: with more, the 5 GB file would stay in the cache.
           sudo systemd-run --scope -q -p MemoryMax=7800M -p MemorySwapMax=0 \
             sudo -u "$USER" --preserve-env env -u CI PATH="$PATH" HOME="$HOME" \
             node bench/run-all.mjs --plugin plugins/claude-code --rust "$GITHUB_SHA" --ts-sha "$GITHUB_SHA" \
               --cells ${{ matrix.cell }} --repeat 1 --deadline $(($(date +%s) + 19000)) --out "$HOME/b/results" || rc=$?
-          sudo pkill -INT -x perf || true
-          sleep 20
           echo "${rc:-0}" > "$HOME/b/exit"
           # A leg that failed is a result; a run without two legs is not.
           [ "$(ls "$HOME"/b/results/cells/*/cell.json | wc -l)" = 2 ]
@@ -61,7 +56,6 @@ jobs:
         if: always()
         run: |
           mkdir -p up
-          sudo perf script -i "$HOME/b/perf.data" -F comm,pid,time,ip,sym,dso 2>/dev/null | awk -f bench/large/collapse.awk | gzip > up/stacks.gz || true
           date +%s.%N > up/clock; cat /proc/uptime >> up/clock
           cp -r "$HOME/b/results" up/ || true
           cp "$HOME/b/exit" up/ 2>/dev/null || true
