@@ -30,7 +30,7 @@ test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise
 """
         ext='mjs'
     else:
-        cfg={'vitest':{'include':['tests/*.test.mjs'],'minWorkers':1,'maxWorkers':1}}
+        cfg={'vitest':{}}
         test="""import {test} from 'vitest'; import fs from 'node:fs';
 const n=Number(fs.readFileSync('runs','utf8')||0)+1; fs.writeFileSync('runs',String(n));
 test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise(r=>setTimeout(r,10)); const want=fs.readFileSync('want','utf8').trim(); await new Promise(r=>setTimeout(r,25)); if(want==='fail') throw Error('probe failure'); });
