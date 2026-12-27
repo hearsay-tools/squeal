@@ -35,7 +35,8 @@ def call(p, session='A', event='Stop', active=False):
 def setup(p):
     # Policy is part of the test: this also exercises the block decision seam.
     cfg = json.loads((p.root / 'squeal.config.json').read_text())
-    cfg['stop'] = {'blockOnKnownFailures': True}
+    if SCENARIO == 'block':
+        cfg['stop'] = {'blockOnKnownFailures': True}
     if SCENARIO == 'input':
         cfg['inputs'] = {'tests/test_001.test.mjs': ['listed_001.txt']}
         p.put('listed_001.txt', 'before\n')
@@ -84,13 +85,16 @@ def raw_words(raw):
             if not any(x['path'] == path and x['word'] == 'fail' for x in words):
                 words.append({'word': 'fail', 'path': path,
                               'unconfirmed': 'not confirmed' in text.lower()})
+    value = re.search(r'wrong value (-?\d+)', text)
+    for w in words:
+        w['value'] = int(value.group(1)) if value else None
     return words, text, decoded
 
 
 def short_batch(p, label, active=False, session='A'):
     names = ['stop', 'stop-slow'] + (['waiter'] if HARNESS == 'claude-code' else []) if ARM == 'trio' else ['stop']
     pkt = json.dumps(packet(p, session, 'Stop', active))
-    result = {'entries': {}, 'before': p.snapshot(), 'before_logs': logs(p)}
+    result = {'entries': {}, 'before': p.snapshot(), 'before_logs': logs(p), 'session': session}
     procs = {}; handles = {}; starts = {}
     for name in names:
         out = p.home / f'{label}-{name}.out'; err = p.home / f'{label}-{name}.err'
@@ -128,7 +132,7 @@ def all_words(row):
     for source in row.get('hooks', []):
         for name, entry in source['entries'].items():
             for w in entry['words']:
-                out.append(dict(w, hook=name, phase=source['phase']))
+                out.append(dict(w, hook=name, phase=source['phase'], session=source.get('session', 'A')))
     return out
 
 
@@ -138,18 +142,18 @@ def target_case(version, n):
         setup(p)
         p.source(1, 0); p.source(2, 0)
         gate = wait_owed(p); old = {x['path'] for x in owed(gate, p.sessions['A'])}
-        if SCENARIO == 'target': p.source(3, 0); expected = old
+        if SCENARIO in ('target', 'tool', 'prompt', 'block'): p.source(3, 0); expected = old
         elif SCENARIO == 'repair': p.source(1, 1); expected = old
         elif SCENARIO == 'change': p.source(1, 2); expected = old
         elif SCENARIO == 'delete': (p.root / p.path(1)).unlink(); expected = old
         elif SCENARIO == 'input': (p.root / 'listed_001.txt').write_text('after\n'); expected = old
         else: raise RuntimeError(SCENARIO)
         time.sleep(.3)
-        first = short_batch(p, 'first', session='A')
-        first_b = short_batch(p, 'first-b', session='B')
-        second = short_batch(p, 'second', active=any(e['text'].strip() for e in first['entries'].values()), session='A')
-        tool = call(p, 'A', 'PostToolBatch')
-        prompt = call(p, 'A', 'UserPromptSubmit')
+        first = short_batch(p, 'first', session='A') if SCENARIO not in ('tool','prompt') else {'entries': {}, 'before': p.snapshot(), 'session': 'A'}
+        first_b = short_batch(p, 'first-b', session='B') if SCENARIO not in ('tool','prompt') else {'entries': {}, 'before': p.snapshot(), 'session': 'B'}
+        second = short_batch(p, 'second', active=any(e['text'].strip() for e in first['entries'].values()), session='A') if SCENARIO not in ('tool','prompt') else {'entries': {}, 'before': p.snapshot(), 'session': 'A'}
+        tool = call(p, 'A', 'PostToolBatch') if SCENARIO in ('tool','target','repair','change','delete','input','block') else {'out':'','err':''}
+        prompt = call(p, 'A', 'UserPromptSubmit') if SCENARIO in ('prompt','target','repair','change','delete','input','block') else {'out':'','err':''}
         tw, tt, td = raw_words(tool)
         pw, pt, pd = raw_words(prompt)
         row = {'scenario': SCENARIO, 'version': version, 'round': n, 'runner': RUNNER,
@@ -161,10 +165,12 @@ def target_case(version, n):
         # Stored verdict is captured before plain, as required by the review brief.
         row['stored_before_plain'] = p.snapshot(); row['plain'] = p.plain()
         words = all_words(row); row['words'] = words
-        row['duplicates'] = sorted({w['path'] for w in words if sum(x['path'] == w['path'] for x in words) > 1})
+        row['duplicates'] = sorted({f"{w.get('session')}:{w['word']}:{w['path']}" for w in words if sum(x.get('session') == w.get('session') and x['word'] == w['word'] and x['path'] == w['path'] for x in words) > 1})
         row['spoken_expected'] = sorted({w['path'] for w in words if w['word'] == 'fail' and w['path'] in expected})
-        row['old_counting_after_edit'] = sorted({w['path'] for w in words if w['path'] == 'tests/test_001.test.mjs' and not w['unconfirmed']}) if SCENARIO != 'target' else []
-        row['over_1_8'] = [e['raw']['seconds'] for h in row['hooks'][:2] for e in h['entries'].values() if e['raw']['seconds'] > 1.8]
+        row['old_counting_after_edit'] = sorted({w['path'] for w in words if w['path'] == 'tests/test_001.test.mjs' and w['word'] == 'fail' and w.get('value') == 0 and not w['unconfirmed']}) if SCENARIO not in ('target','block') else []
+        row['over_1_8'] = [e['raw']['seconds'] for h in row['hooks'][:3] for name,e in h['entries'].items() if name == 'stop' and e['raw']['seconds'] > 1.8]
+        actual = {x['path']: x['outcome'] for x in row['stored_before_plain']['known'] if x['validity'] == 'current'}
+        row['stored_plain_mismatch'] = {path: {'stored': actual.get(path), 'plain': outcome} for path, outcome in row['plain']['expected'].items() if actual.get(path) != outcome}
         row['timings'] = [e['raw']['seconds'] for h in row['hooks'][:2] for e in h['entries'].values()]
         return row
     except Exception:
@@ -200,9 +206,10 @@ def judge(rows):
     failures = []
     for r in rows:
         if r.get('error'): failures.append({'kind': 'probe-error', 'row': r['round'], 'error': r['error']}); continue
-        if r['scenario'] == 'target':
+        if r['scenario'] in ('target','block','tool','prompt'):
             if not set(r['expected']) <= set(r['spoken_expected']): failures.append({'kind': 'silent', 'version': r['version'], 'round': r['round'], 'expected': r['expected'], 'spoken': r['spoken_expected']})
             if r['duplicates']: failures.append({'kind': 'duplicate', 'version': r['version'], 'round': r['round'], 'paths': r['duplicates']})
+            if r.get('stored_plain_mismatch'): failures.append({'kind': 'stored/plain mismatch', 'version': r['version'], 'round': r['round'], 'paths': r['stored_plain_mismatch']})
         else:
             if r['old_counting_after_edit']: failures.append({'kind': 'stale-counting', 'version': r['version'], 'round': r['round'], 'paths': r['old_counting_after_edit']})
         if r.get('over_1_8'): failures.append({'kind': 'budget', 'version': r['version'], 'round': r['round'], 'seconds': r['over_1_8']})
@@ -211,7 +218,8 @@ def judge(rows):
 
 def main():
     rows = []
-    for n in range(1, ROUNDS + 1):
+    shard = int(os.environ.get('PROBE_SHARD', '0')); start = shard * ROUNDS + 1
+    for n in range(start, start + ROUNDS):
         for version in VERSIONS:
             row = timing_case(version, n) if SCENARIO == 'timing' else target_case(version, n)
             rows.append(row)
