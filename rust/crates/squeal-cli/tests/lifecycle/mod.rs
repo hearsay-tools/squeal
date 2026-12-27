@@ -26,6 +26,7 @@ mod overlap;
 mod ready_meanwhile;
 #[cfg(target_os = "linux")]
 mod remade;
+mod slow_copy;
 mod stable_alive;
 #[cfg(target_os = "linux")]
 mod unreachable;
