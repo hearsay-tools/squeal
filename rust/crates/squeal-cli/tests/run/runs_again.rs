@@ -11,6 +11,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod guards;
+
 const CONFIG: &str = r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],
     "baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#;
 const BROKEN: &str = "PASS -> FAIL";
@@ -24,13 +26,17 @@ struct Bed(Repo);
 impl Bed {
     /// `x` and `y` pass, and all sessions have heard their start.
     fn new() -> Self {
+        Self::with(CONFIG)
+    }
+
+    fn with(config: &str) -> Self {
         let r = Repo::new();
         for file in fs::read_dir(&r.root).unwrap().map(|f| f.unwrap().path()) {
             if file.to_str().unwrap().ends_with(".test.mjs") {
                 fs::remove_file(file).unwrap();
             }
         }
-        r.put("squeal.config.json", CONFIG);
+        r.put("squeal.config.json", config);
         let b = Self(r);
         for name in ["x", "y"] {
             b.write(name, "");
@@ -68,8 +74,12 @@ test('works',async()=>{
 
     #[track_caller]
     fn began(&self, name: &str, n: usize) {
-        let runs = self.path("runs", name, 0);
-        until(|| fs::read(&runs).is_ok_and(|b| b.len() == n));
+        until(|| self.runs(name) == n);
+    }
+
+    /// How often it ran since its last edit.
+    fn runs(&self, name: &str) -> usize {
+        fs::read(self.path("runs", name, 0)).map_or(0, |b| b.len())
     }
 
     /// The store has this result, as a current one.
@@ -132,8 +142,8 @@ test('works',async()=>{
     fn hook(&self, who: &str) -> String {
         let (harness, entry, event) = match who {
             "prompt" => ("claude-code", "user-prompt-submit", "UserPromptSubmit"),
-            "stop" => ("claude-code", "stop", "Stop"),
-            "codex-stop" => ("codex", "stop", "Stop"),
+            who if who.starts_with("stop") => ("claude-code", "stop", "Stop"),
+            who if who.starts_with("codex-stop") => ("codex", "stop", "Stop"),
             "codex-tool" => ("codex", "post-tool-use", "PostToolUse"),
             _ => ("claude-code", "post-tool-batch", "PostToolBatch"),
         };
@@ -141,20 +151,23 @@ test('works',async()=>{
     }
 
     /// Each hook tells these changes, `what` of each file, and then no more.
+    /// Answers how many of them were told as pending.
     #[track_caller]
-    fn told(&self, what: &str, files: &[&str]) {
-        let mut wrong = vec![];
+    fn told(&self, what: &str, files: &[&str]) -> usize {
+        let (mut wrong, mut pending) = (vec![], 0);
         for who in HOOKS {
             let text = self.hook(who);
             let right = text.matches(what).count() == files.len()
                 && text.matches("-> ").count() == files.len()
                 && (files.iter()).all(|name| text.contains(&format!("{name}.test.mjs")));
+            pending += text.split("revision ").filter(|t| unsure(t)).count();
             if !right {
                 wrong.push(format!("{who}: {text:?}"));
             }
         }
         assert!(wrong.is_empty(), "{what} {files:?}: {wrong:#?}");
         self.silent();
+        pending
     }
 
     #[track_caller]
@@ -178,10 +191,28 @@ test('works',async()=>{
         assert!(!self.hook("new").contains("-> "));
     }
 
-    fn forced(&self) -> Child {
+    /// All run again, and only run `n` of `x` is held.
+    #[track_caller]
+    fn forced(&self, n: usize) -> Child {
         let mut cmd = self.0.cmd(env!("CARGO_BIN_EXE_squeal"));
         cmd.args(["run", "--all", "--force", "--wait", "30000"]);
-        cmd.stdout(Stdio::null()).spawn().unwrap()
+        let before = self.runs("y");
+        let run = cmd.stdout(Stdio::null()).spawn().unwrap();
+        self.alone(n, before);
+        run
+    }
+
+    /// `y` has run again too, and only this run of `x` is open. A file whose
+    /// run ends while a hook reads is news for the next hook (032-584).
+    #[track_caller]
+    fn alone(&self, n: usize, y: usize) {
+        self.began("x", n);
+        self.began("y", y + 1);
+        let sql = "SELECT count(*) FROM test_file_keys WHERE pending IS NOT NULL";
+        for _ in 0..3 {
+            until(|| self.0.db().query_row(sql, [], |r| r.get(0)) == Ok(1));
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 
     /// Run `n` of `x` ends. Its result is the same, so it is no news.
@@ -191,15 +222,20 @@ test('works',async()=>{
     }
 }
 
+/// Of the text after "revision ": it is "N pending".
+fn unsure(text: &str) -> bool {
+    let text = text.trim_start_matches(|c: char| c.is_ascii_digit());
+    text.starts_with(" pending")
+}
+
 #[test]
 fn failures_are_told_beside_a_forced_run() {
     let b = Bed::new();
     b.breaks("y");
     b.breaks("x");
     b.hold("x", 3);
-    let mut run = b.forced();
-    b.began("x", 3);
-    b.told(BROKEN, &["x", "y"]);
+    let mut run = b.forced(3);
+    assert_eq!(b.told(BROKEN, &["x", "y"]), HOOKS.len());
     b.new_session();
     b.release(3);
     run.wait().unwrap();
@@ -219,7 +255,7 @@ fn failures_are_told_beside_a_retry() {
     b.hold("x", 3);
     b.0.cli(&["retry", "x.test.mjs", "--reason", "environment"], 0);
     b.began("x", 3);
-    b.told(BROKEN, &["x", "y"]);
+    assert_eq!(b.told(BROKEN, &["x", "y"]), HOOKS.len());
     b.new_session();
     b.release(3);
     b.silent();
@@ -251,8 +287,7 @@ fn a_fix_is_told_once_after_the_run_that_is_open() {
     b.saved("x", "pass");
     b.breaks("y");
     b.hold("x", 2);
-    let mut run = b.forced();
-    b.began("x", 2);
+    let mut run = b.forced(2);
     b.told(BROKEN, &["y"]);
     b.release(2);
     run.wait().unwrap();
