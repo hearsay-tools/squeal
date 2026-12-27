@@ -80,7 +80,7 @@ jobs:
           path: collected
       - name: Join every raw row
         shell: bash
-        env: {PROBE_ROUNDS: '${{ inputs.rounds || '2' }}'}
+        env: {PROBE_ROUNDS: "${{ inputs.rounds || '2' }}"}
         run: |
           set -o pipefail
           python3 .github/rev-237/messages_aggregate.py | tee comparison.log
