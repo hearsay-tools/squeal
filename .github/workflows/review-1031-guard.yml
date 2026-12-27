@@ -54,3 +54,5 @@ jobs:
 # Explicitly fetch both review SHAs; checkout is shallow.
 
 # Reverse base test adapters too, retaining the identical forced-order test.
+
+# Force the scripted later failure: identical peer passes may be inherited.

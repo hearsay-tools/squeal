@@ -8,7 +8,6 @@ use super::*;
 use std::sync::mpsc;
 
 const A: &str = "a.test.mjs";
-const B: &str = "b.test.mjs";
 const BOUND: Duration = Duration::from_secs(30);
 
 fn worktree(t: &Tree) -> String {
@@ -131,9 +130,13 @@ fn late_result_growth_refuses_a_stop_without_counting_or_spending_news() {
     });
 
     assert!(matches!(reply, Err(Refusal::Conflict)), "{:?}", reply.err());
+    eprintln!("forced-order: late guard refused Conflict, holds/turn/views unchanged");
     assert_eq!(delivery_state(&f, &t), before);
     assert_eq!(key(&f, &t, A), None);
     t.release("testFiles");
+    // The peer can inherit the first tree's identical passing result. Force
+    // the scripted replacement so this checks subsequent delivery, not reuse.
+    t.force(&f, A);
     t.settled(&f, A, "fail");
     told(t.batch(&f), FAILED, A);
     t.silent(&f);
