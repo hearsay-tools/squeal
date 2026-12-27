@@ -1,0 +1,39 @@
+name: Temporary independent FSEvents boundaries
+on:
+  push:
+    branches: [cez/60735288-rev-macos-list-ci]
+    paths: ['.github/workflows/review-macos-list-native.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: mac-list-native-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Synthetic callback boundaries
+        shell: bash
+        run: |
+          set +e
+          mkdir -p review-native
+          cat scripts/review-macos-list/fsevents-review.rs >> rust/crates/squeal-watch/src/fsevents.rs
+          cd rust
+          cargo test --locked -j 3 -p squeal-watch --lib independent_review:: -- --nocapture --test-threads=1 > ../review-native/boundaries.log 2>&1
+          code=$?
+          cat ../review-native/boundaries.log
+          test "$code" = 0 && grep -q '4 passed; 0 failed' ../review-native/boundaries.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-list-native-boundaries
+          path: review-native/
