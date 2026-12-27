@@ -49,6 +49,8 @@ fn linked_backlogs_race_one_slot_then_edits_can_exceed_it() {
     assert_eq!(capacity.usage().unleased, 0);
     release(holder);
     wait(|| starts(other));
+    // The slot is free when the run ends, before its results are saved and told.
+    wait(|| holder.last().unwrap().notifications > 0);
     assert_eq!(holder.last().unwrap().notifications, 1);
     assert_eq!(fs::read(holder.temp().join("starts")).unwrap(), b"x");
     assert!(file(holder).current);
