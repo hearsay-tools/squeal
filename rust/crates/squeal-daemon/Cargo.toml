@@ -59,6 +59,7 @@ tikv-jemalloc-sys = { version = "0.8.0", optional = true }
 squeal-json = { path = "../squeal-json" }
 
 [dev-dependencies]
+squeal-watch = { path = "../squeal-watch" }
 tempfile = "3"
 
 [lints]

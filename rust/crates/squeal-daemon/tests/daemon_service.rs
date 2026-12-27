@@ -5,6 +5,9 @@ mod common;
 mod invocation;
 #[path = "common/isolation.rs"]
 mod isolation;
+#[allow(dead_code)]
+#[path = "common/late.rs"]
+mod late;
 mod launch;
 mod native_caller;
 mod pair;

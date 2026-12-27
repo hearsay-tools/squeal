@@ -10,7 +10,11 @@ use std::{
 struct Scratch(PathBuf);
 impl Drop for Scratch {
     fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
+        let removed = fs::remove_dir_all(&self.0);
+        // A second panic would end the program, and all tests after this one.
+        if !std::thread::panicking() {
+            removed.unwrap();
+        }
     }
 }
 impl Scratch {
@@ -54,6 +58,8 @@ impl Scratch {
         )
     }
     fn reg_cli(&self, git: PathBuf, cli: PathBuf) -> Registration {
+        // An engine that starts now hears only of what comes.
+        late::told(&self.0.join("repo"));
         let node =
             PathBuf::from(std::env::var_os("SQUEAL_NODE").unwrap_or_else(|| "/no/node".into()));
         let env = WorktreeEnv::new(
@@ -304,6 +310,9 @@ mod kept_edits;
 mod known_reads;
 #[path = "assembly/lanes.rs"]
 mod lanes;
+#[allow(dead_code)]
+#[path = "../../squeal-daemon/tests/common/late.rs"]
+mod late;
 #[path = "assembly/later_names.rs"]
 mod later_names;
 #[path = "assembly/left_out.rs"]

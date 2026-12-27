@@ -31,11 +31,6 @@ fn release(h: &Handle) {
 fn linked_backlogs_race_one_slot_then_edits_can_exceed_it() {
     let repo = Repo::live(BLOCK, true);
     let peer = repo.linked();
-    // macOS tells late of files written just before the watcher starts. One that is
-    // told during the first run costs a second one, and this test counts the runs.
-    if cfg!(target_os = "macos") {
-        std::thread::sleep(Duration::from_millis(500));
-    }
     let (pool, capacity) = single_slot(&repo);
     let a = pool.start(settings(&repo.root)).unwrap();
     let b = pool.start(settings(&peer)).unwrap();

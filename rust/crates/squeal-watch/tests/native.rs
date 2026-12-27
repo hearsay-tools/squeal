@@ -373,7 +373,6 @@ fn entries_of_the_root_are_all_told_behind_a_burst_of_others() {
 }
 
 /// 032-762 again: a folder that somebody fills costs no look at everything.
-#[cfg(target_os = "linux")]
 #[test]
 fn a_look_at_the_entries_of_the_root_loses_no_event_of_a_busy_folder() {
     let tmp = tempfile::tempdir().unwrap();

@@ -11,6 +11,8 @@ mod common;
 #[path = "common/engine/mod.rs"]
 #[allow(dead_code)]
 mod engine;
+#[path = "common/late.rs"]
+mod late;
 #[path = "common/poll.rs"]
 #[allow(dead_code)]
 mod poll;

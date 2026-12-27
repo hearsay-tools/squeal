@@ -100,7 +100,8 @@ fn a_reset_that_changes_no_file_is_reported_without_a_wait() {
     let bed = Bed::new();
     bed.git(&["commit", "-q", "--allow-empty", "-m", "x"]);
     bed.hook();
-    assert!(bed.reported());
+    // Only the start: on a slow machine the hook ends before the report.
+    wait(|| bed.reported());
     fs::write(bed.hold(), "").unwrap();
     bed.git(&["reset", "-q", "--soft", "HEAD~1"]);
     let took = bed.hook();
