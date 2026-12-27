@@ -1,26 +1,13 @@
 {
- "ref": "ad52d09981b2c0547717ecbfca7d771146387d68",
+ "ref": "6b18f530ca21f0fae44a4cc655e87129750ddb4e",
  "run": [
   {
-   "name": "writes-old",
-   "ref": "4df27231e940a9b523da975347ed28fa70b618b4",
-   "cmd": "nvm=$(npx -y node@22.19.0 -p process.execPath); export SQUEAL_PEER_NODE=$nvm; cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib edit_writes -- --include-ignored --test-threads=2 --nocapture"
-  },
-  {
-   "name": "daemon-lib",
-   "cmd": "nvm=$(npx -y node@22.19.0 -p process.execPath); export SQUEAL_PEER_NODE=$nvm; cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib registration:: -- --include-ignored --test-threads=4"
-  },
-  {
-   "name": "wire",
-   "cmd": "cargo test --locked -p squeal-wire"
+   "name": "rests",
+   "cmd": "nvm=$(npx -y node@22.19.0 -p process.execPath); export SQUEAL_PEER_NODE=$nvm; cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib registration::handle -- --include-ignored --test-threads=2; for i in 1 2 3; do cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib registration::handle::rests -- --include-ignored --test-threads=4; done"
   },
   {
    "name": "lint",
    "cmd": "cargo fmt --all --check; cargo clippy --locked --workspace --features squeal-daemon/dev-harness --all-targets -- -D warnings"
-  },
-  {
-   "name": "engine-lib",
-   "cmd": "cargo test --locked -p squeal-engine --lib"
   }
  ]
 }
