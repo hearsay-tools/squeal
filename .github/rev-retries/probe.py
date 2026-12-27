@@ -37,7 +37,7 @@ const n=Number(fs.readFileSync('runs','utf8')||0)+1; fs.writeFileSync('runs',Str
 test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise(r=>setTimeout(r,10)); const want=fs.readFileSync('want','utf8').trim(); await new Promise(r=>setTimeout(r,25)); if(want==='fail') throw Error('probe failure'); });
 """
         ext='mjs'; (root/'vitest.config.mjs').write_text('export default {test:{include:["tests/*.test.mjs"],minWorkers:1,maxWorkers:1}};')
-    (root/'squeal.config.json').write_text(json.dumps({**cfg,'baseline':{'onStart':'lookup-only'},'coverage':{'enabled':False}}))
+    (root/'squeal.config.json').write_text(json.dumps({**cfg,'baseline':{'onStart':'lookup-then-run-missing'},'coverage':{'enabled':False}}))
     (root/'tests'/f'probe.test.{ext}').write_text(test); (root/'want').write_text('fail'); (root/'hold2').write_text('')
     run(['git','init','-q','-b','main'],root,os.environ.copy()); run(['git','add','-A'],root,os.environ.copy()); run(['git','-c','user.name=p','-c','user.email=p@e','commit','-qm','init'],root,os.environ.copy())
     env={**os.environ,'SQUEAL_RUNNER_HOST':str(BIN/version/'dist/cli/squeal.mjs'),'CLAUDE_CODE_SESSION_ID':f'{version}-{runner}-{round}'}; exe=str(BIN/version/'squeal')
