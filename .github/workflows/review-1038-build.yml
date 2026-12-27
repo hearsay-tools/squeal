@@ -42,7 +42,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git/db
             candidate/rust/target
-          key: empty-pick-review-v2-${{ runner.os }}-${{ hashFiles('candidate/rust/Cargo.lock') }}
+          key: empty-pick-review-v3-${{ runner.os }}-${{ hashFiles('candidate/rust/Cargo.lock') }}
           restore-keys: |
             empty-pick-review-Linux-
             jest-setup-review-Linux-
@@ -66,7 +66,7 @@ jobs:
         run: |
           set +e
           for tree in candidate base red; do
-            (cd "$tree/rust" && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/candidate/rust/target" cargo clean -p squeal-scheduler && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/candidate/rust/target" cargo test --locked -j2 -p squeal-scheduler) > "evidence/scheduler-$tree.txt" 2>&1
+            (cd "$tree/rust" && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/$tree-scheduler-tests" cargo test --locked -j2 -p squeal-scheduler) > "evidence/scheduler-$tree.txt" 2>&1
             echo "scheduler-$tree=$?" >> evidence/checks.txt
           done
       - name: Build exact paired native releases
@@ -75,7 +75,7 @@ jobs:
           for pair in candidate:head base:base; do
             tree="${pair%:*}"
             tag="${pair#*:}"
-            (cd "$tree/rust" && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/candidate/rust/target" cargo clean -p squeal-scheduler && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/candidate/rust/target" cargo build --locked --release -j2 -p squeal-cli) > "evidence/release-$tag.txt" 2>&1
+            (cd "$tree/rust" && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/candidate/rust/target" cargo clean --release -p squeal-scheduler && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/candidate/rust/target" cargo build --locked --release -j2 -p squeal-cli) > "evidence/release-$tag.txt" 2>&1
             result=$?
             echo "release-$tag=$result" >> evidence/checks.txt
             if [ "$result" = 0 ]; then cp candidate/rust/target/release/squeal "bins/$tag"; fi
