@@ -54,16 +54,23 @@ pub(crate) enum Effect {
     Settlement,
     /// Any row of the job's own worktree, and none of another's.
     Worktree,
-    /// The same, and it checked them all. Unless `alone`, it also took keys
-    /// from other worktrees.
-    Verified {
-        alone: bool,
-    },
+    /// The same, and it checked them all.
+    Verified,
     Files {
         dirty: Vec<TestFileRef>,
         inventory: Option<i64>,
     },
+    /// The effect on the job's own worktree, and keys taken from others.
+    Shared {
+        own: Box<Effect>,
+        taken: Vec<Taken>,
+    },
 }
+
+/// Another worktree, and its files whose keys and states were withdrawn. `None`
+/// can be any of them. Each has no key now, so the next inventory there looks
+/// at it again whatever the epoch says of its worktree (032-1031).
+pub(crate) type Taken = (Arc<str>, Option<Vec<TestFileRef>>);
 
 type Mutation<T> =
     dyn Fn(&Transaction<'_>, bool, &mut Effect) -> rusqlite::Result<Option<T>> + Send;
@@ -91,11 +98,24 @@ impl Effect {
         }
     }
 
+    pub fn and_taken(self, taken: Vec<Taken>) -> Self {
+        if taken.is_empty() {
+            return self;
+        }
+        Self::Shared {
+            own: Box::new(self),
+            taken,
+        }
+    }
+
     /// Whether every result and key of `wt` is as it was.
     pub fn spares(&self, root: &str, wt: &str) -> bool {
         match self {
             Self::Unchanged | Self::Settlement => true,
-            Self::Unknown | Self::Verified { alone: false } => false,
+            Self::Unknown => false,
+            Self::Shared { own, taken } => {
+                own.spares(root, wt) && taken.iter().all(|(id, _)| **id != *wt)
+            }
             Self::Files { dirty, inventory } if root == wt => {
                 dirty.is_empty() && inventory.is_none()
             }

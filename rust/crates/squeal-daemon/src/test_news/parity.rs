@@ -379,7 +379,7 @@ fn verified_inventory_lineage_stops_at_arbitrary_external_and_rollback() {
     };
     let inventory = |want| {
         let job = Job::journal("w", Priority::Reconcile, move |_, verified| {
-            Ok((verified, Effect::Verified { alone: true }))
+            Ok((verified, Effect::Verified))
         });
         assert!(matches!(run(job),Completion::Committed(got) if got==want));
     };
@@ -415,7 +415,7 @@ fn verified_inventory_lineage_outlives_a_rest_but_no_foreign_write() {
     let writer = writers.writer(Main);
     let inventory = || {
         let job = Job::journal("w", Priority::Reconcile, move |_, verified| {
-            Ok((verified, Effect::Verified { alone: true }))
+            Ok((verified, Effect::Verified))
         });
         let end = Instant::now() + Duration::from_secs(5);
         match writer.submit(job).unwrap().wait_until(end) {

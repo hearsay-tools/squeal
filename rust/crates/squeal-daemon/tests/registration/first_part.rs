@@ -205,7 +205,7 @@ fn what_the_hooks_keep_in_memory_ends_with_a_first_part() {
     let (_pool, h, release) = until_run_with(&repo, text(1), move |j| {
         if !j.engine().partial_inventory() {
             let checked = Job::journal(id.clone(), Priority::Edit, |_, _| {
-                Ok(((), writer::Effect::Verified { alone: true }))
+                Ok(((), writer::Effect::Verified))
             });
             drop(writer.submit(checked).unwrap().wait_until(end()));
             kept();

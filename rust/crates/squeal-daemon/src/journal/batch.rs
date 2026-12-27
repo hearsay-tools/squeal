@@ -128,16 +128,20 @@ impl Journal {
                 let unfinished = engine.has_unfinished_work();
                 let last = Arc::new(move |tx: &Transaction<'_>, verified, end: Instant| {
                     let (removed, mut dirty) = inventory.replace_tracked(tx)?;
-                    let growth = shared::publish(tx, &id, &delta, Some(applied))?;
+                    let (growth, taken) = shared::publish(tx, &id, &delta, Some(applied))?;
                     let (retained, notifications) =
                         results::dormant::adopt(tx, &id, &inherited, revision, at)?;
-                    let stable = applied == growth.before && growth.before == growth.after;
-                    let effect = if verified && stable && retained.is_empty() {
+                    // A state only follows its file's key, demand and result. These
+                    // keys name all that this worktree knew, also what its own run
+                    // just added, so only the rows that moved can have a new state.
+                    // After a growth it did not know, `publish` took keys again.
+                    let known = applied == growth.before;
+                    let effect = if verified && known && retained.is_empty() {
                         dirty.extend(inherited.keys().cloned());
                         results::reclassify_files(tx, &id, &removed, &dirty)?;
                         dirty.extend(removed);
                         if partial {
-                            Effect::Verified { alone: true }
+                            Effect::Verified
                         } else {
                             Effect::Files {
                                 dirty,
@@ -146,9 +150,7 @@ impl Journal {
                         }
                     } else {
                         results::reclassify(tx, &id, &removed)?;
-                        Effect::Verified {
-                            alone: growth.before == growth.after,
-                        }
+                        Effect::Verified
                     };
                     let cursor = ledger::replace_exact(tx, &exact)?;
                     // Row 032-448: the same transaction lists this checked revision.
@@ -168,7 +170,7 @@ impl Journal {
                             sweep: sweep.map_or(Ok(None), |s| s.until(tx, end))?,
                             ..Default::default()
                         },
-                        effect,
+                        effect.and_taken(taken),
                     ))
                 });
                 let next: Arc<Parts> = Arc::new(move |from| {
@@ -232,8 +234,7 @@ impl Journal {
                 } else {
                     Priority::Ledger
                 };
-                let stamp = self.stamp;
-                Job::journal(id.clone(), priority, move |tx, verified| {
+                Job::journal(id.clone(), priority, move |tx, _| {
                     let mut dirty = results.touched();
                     if !claims.is_empty() {
                         let mut clear = tx.prepare(
@@ -269,19 +270,13 @@ impl Journal {
                             owed.execute((&id, &f.project, &f.path, key))?;
                         }
                     }
-                    let growth = shared::publish(tx, &id, &delta, None)?;
-                    let effect = if growth.before == stamp && growth.before == growth.after {
-                        Effect::Files {
-                            dirty,
-                            inventory: None,
-                        }
-                    } else if verified && growth.before == stamp {
-                        // New shared reads took keys from other worktrees. Here
-                        // only the saved files moved: no listing follows a run
-                        // whose reads its key held already (032-602).
-                        Effect::Verified { alone: false }
-                    } else {
-                        Effect::Unknown
+                    let (growth, taken) = shared::publish(tx, &id, &delta, None)?;
+                    // Only the saved files moved here, whatever the list held
+                    // before: no listing follows a run whose reads its key held
+                    // already (032-602).
+                    let effect = Effect::Files {
+                        dirty,
+                        inventory: None,
                     };
                     Ok((
                         Commit {
@@ -290,7 +285,7 @@ impl Journal {
                             growth: Some(growth),
                             ..Default::default()
                         },
-                        effect,
+                        effect.and_taken(taken),
                     ))
                 })
                 .result_commit(&self.first_result)
