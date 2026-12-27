@@ -9,11 +9,13 @@ import { resolve } from "node:path";
 // Libtest accepts any of the positive filters. A new module outside them goes to rest.
 const live = "service::faults::hooks_test::driver::boundary::live::";
 const jobs = {
-  // 032-750: 8.38, 8.29 and 8.26 minutes of serial tests across ten candidate runs.
+  // 032-750: boundary and rest had 8.4 and 8.3 minutes of serial tests across ten candidate runs.
+  // In three runs at beta.233's code, registration had about 8 and state about 6.
   "clone-daemon": {
     parts: {
       boundary: ["first_part", "busy", "waited", "reread"].map((name) => `${live}${name}::`),
-      state: ["registration::", "journal::", "remote::"],
+      registration: ["registration::"],
+      state: ["journal::", "remote::"],
     },
     args: [
       ...["-p", "squeal-daemon", "--features", "dev-harness", "--lib"],

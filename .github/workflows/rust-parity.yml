@@ -201,7 +201,7 @@ jobs:
       fail-fast: false
       matrix:
         pair: [floor-first, dev-first]
-        part: [boundary, state, rest]
+        part: [boundary, registration, state, rest]
     steps:
       - uses: actions/checkout@v4
       - *toolchain
@@ -235,7 +235,7 @@ jobs:
         run: node ../scripts/check-rust-shards.mjs clone-daemon
       - name: Clone daemon, including registration and service fault tests
         working-directory: rust
-        timeout-minutes: 20
+        timeout-minutes: 30
         env:
           PART: ${{ matrix.part }}
         run: node ../scripts/check-rust-shards.mjs clone-daemon --run "$PART"

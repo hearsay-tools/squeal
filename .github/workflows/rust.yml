@@ -82,6 +82,7 @@ jobs:
           - plain-cli
           - plain-rest
           - daemon-boundary
+          - daemon-registration
           - daemon-state
           - daemon-rest
           - engine-remote
