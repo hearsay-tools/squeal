@@ -1,0 +1,30 @@
+name: Review 1032 probes
+on:
+  workflow_dispatch:
+    inputs:
+      probe:
+        required: true
+        type: choice
+        options: [a, b, c]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - uses: pnpm/action-setup@v6.1.0
+      - name: Toolchain
+        run: rustup toolchain install
+      - name: Run independent probe
+        env:
+          PROBE: ${{ inputs.probe }}
+          MERGE: 62bd700772a6d38af2f4dad90ed4bb0f0b4f65ce
+          BASE: f701cababdbee3788db317af7a03610e6e19b6ed
+        run: bash .github/review-1032-probe.sh
