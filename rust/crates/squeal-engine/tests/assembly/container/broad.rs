@@ -177,7 +177,11 @@ fn an_edit_of_three_runners_at_once_tells_every_failure() {
         said == [PASS, FAIL, FAIL]
     };
     while !paths.iter().all(|path| told(&w, path)) {
-        assert!(start.elapsed() < Duration::from_secs(60), "{:?}", w.batches);
+        if start.elapsed() > Duration::from_secs(60) {
+            let missing = paths.iter().filter(|path| !told(&w, path));
+            let said: Vec<_> = missing.map(|path| (path, w.said(path))).collect();
+            panic!("{said:?}, queued {:?}", w.e.handover().queued);
+        }
         let held =
             |t: &squeal_scheduler::Tier| t.allocation != squeal_scheduler::Allocation::Unleased;
         let free = !w.e.charged_tiers().any(held);
