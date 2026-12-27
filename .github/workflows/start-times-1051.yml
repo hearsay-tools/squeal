@@ -1,0 +1,35 @@
+name: Start times (temporary)
+
+# Row 032-1051, a measurement: does the first look make `squeal start` slower?
+on:
+  push:
+    branches: ["cez/60735288-large-store-bench"]
+    paths: [".github/workflows/start-times-1051.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  times:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: bench }
+      - uses: actions/checkout@v4
+        with: { path: old, ref: e0b3d516dcef5676ae0853f2cfebb5d4aa064911 }
+      - uses: actions/checkout@v4
+        with: { path: new, ref: 1a6f281e21e682fdb04817077e2d12567ef1d955 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: bench/.node-version }
+      - name: Build
+        run: |
+          for d in old new; do (cd $d/rust && rustup toolchain install && cargo build --locked --release -p squeal-cli); done
+      - name: Measure
+        run: |
+          for files in 30 400; do node bench/bench/large/start-times.mjs $files 40 $PWD/old/rust/target/release/squeal $PWD/new/rust/target/release/squeal; done
