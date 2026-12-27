@@ -85,3 +85,5 @@ jobs:
         with:
           name: macos-list-delivery-${{ matrix.os }}
           path: review-macos-list-evidence/
+
+# Stable hooks use their installed entry points.

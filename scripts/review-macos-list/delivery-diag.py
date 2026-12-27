@@ -8,7 +8,8 @@ def states(w):
 def hook(w,event='post-tool-batch',marked=None):
  payload={'cwd':str(w.roots[0]),'session_id':w.sessions[str(w.roots[0])],'hook_event_name':{'post-tool-batch':'PostToolBatch','session-start':'SessionStart','stop':'Stop'}[event],'source':'startup'}
  if marked is not None:payload['tool_calls']=[{'tool_name':'Write' if marked else 'Read','tool_input':{'file_path':str(w.roots[0]/'dep0.mjs')}}]
- began=time.monotonic();p=subprocess.run([str(w.cli),'hook','claude-code',event],cwd=w.roots[0],env=w.env,input=json.dumps(payload),text=True,capture_output=True,timeout=12)
+ command=([w.node,str(pathlib.Path(__file__).resolve().parents[2]/'stable/plugins/claude-code/dist'/(event+'.mjs'))] if w.leg=='stable' else [str(w.cli),'hook','claude-code',event])
+ began=time.monotonic();p=subprocess.run(command,cwd=w.roots[0],env=w.env,input=json.dumps(payload),text=True,capture_output=True,timeout=12)
  text=p.stdout
  try:
   v=json.loads(text);text=v.get('hookSpecificOutput',{}).get('additionalContext',v.get('systemMessage',text))
@@ -54,7 +55,7 @@ def scenario(leg,burst,marked):
    (w.out/(phase+'-meta.json')).write_text(json.dumps(data,indent=2))
  finally:w.close()
 
-cases=[('base',True,False),('head',True,False)] if os.environ['RUNNER_OS']=='Linux' else [('base',False,False),('head',False,False),('stable',True,False),('base',True,True),('head',True,True)]
+cases=[('base',True,False),('head',True,False)] if os.environ['RUNNER_OS']=='Linux' else [('base',False,False),('head',False,False),('base',True,False),('head',True,False),('stable',True,False),('base',True,True),('head',True,True)]
 errors=[]
 for leg,burst,marked in cases:
  try:scenario(leg,burst,marked)

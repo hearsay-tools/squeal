@@ -43,7 +43,8 @@ class World:
  def hook(self,root,event='post-tool-batch',session=None):
   session=session or self.sessions[str(root)];hook_event={'session-start':'SessionStart','post-tool-batch':'PostToolBatch','pre-tool-use':'PreToolUse','stop':'Stop'}[event]
   payload={'cwd':str(root),'session_id':session,'hook_event_name':hook_event,'source':'startup'};began=time.monotonic()
-  p=subprocess.run([str(self.cli),'hook','claude-code',event],cwd=root,env=self.env,input=json.dumps(payload),text=True,capture_output=True,timeout=12)
+  command=([self.node,str(REPO/'stable/plugins/claude-code/dist'/(event+'.mjs'))] if self.leg=='stable' else [str(self.cli),'hook','claude-code',event])
+  p=subprocess.run(command,cwd=root,env=self.env,input=json.dumps(payload),text=True,capture_output=True,timeout=12)
   rendered=p.stdout
   try:
    value=json.loads(p.stdout);rendered=value.get('hookSpecificOutput',{}).get('additionalContext',value.get('systemMessage',p.stdout))
