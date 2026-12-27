@@ -50,14 +50,17 @@ test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise
         initial=subprocess.Popen([exe,'run','tests','--wait','30000'],cwd=root,env=env,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         wait_for(lambda: count()==1)
         # The second look is held; retry now must be answered only by its own later run.
-        cli('retry',f'tests/probe.test.{ext}','--reason','environment')
+        asked = cli('retry',f'tests/probe.test.{ext}','--reason','environment')
         wait_for(lambda: (root/'.git/squeal/store.sqlite').exists())
         def row():
             c=sqlite3.connect(root/'.git/squeal/store.sqlite');
             try:
                 raw=c.execute("select value from meta where key='retries'").fetchone(); return json.loads(raw[0]) if raw else []
             finally:c.close()
-        wait_for(lambda: row() and row()[-1].get('claim') is not None)
+        try:
+            wait_for(lambda: row() and row()[-1].get('claim') is not None, 60)
+        except RuntimeError:
+            raise RuntimeError({'asked':asked,'retryRows':row(),'initial':initial.poll(),'started':started})
         (root/'want').write_text('pass'); (root/'hold2').unlink()
         wait_for(lambda: row() and row()[-1].get('end') is not None)
         initial.wait(timeout=60); stored=row()[-1]['end']; plain=run([shutil.which('node'),'--test',str(root/f'tests/probe.test.{ext}')],root,env,60) if runner=='node' else run([shutil.which('node'),str(ROOT/'node_modules/vitest/vitest.mjs'),'run'],root,env,60)
