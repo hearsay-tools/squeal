@@ -16,6 +16,7 @@ OUT.mkdir(exist_ok=True)
 LOG = open(OUT / 'answers.jsonl', 'a', buffering=1)
 POOL = cf.ThreadPoolExecutor(8)
 PILOT = os.environ.get('MODE', 'pilot') == 'pilot'
+CLEANUP = os.environ.get('MODE') == 'cleanup'
 
 def emit(**row):
     text = json.dumps(row)
@@ -220,6 +221,11 @@ def test_value():
         for i in [0,1]:
             self.release(i)
             emit(stage='stop',version=self.version,runner=self.runner,side=i,result=self.cli(i,'stop'))
+        time.sleep(.5)
+        scratches=[str(x.relative_to(self.home)) for x in self.home.rglob('docker-*') if x.is_dir()]
+        emit(stage='after-stop-scratch',version=self.version,runner=self.runner,scratch=scratches)
+        processes=command(['ps','-eo','pid,ppid,args'])
+        emit(stage='after-stop-processes',version=self.version,runner=self.runner,rows=[x for x in processes['out'].splitlines() if str(self.home) in x])
 
 def histories(version):
     p=Pair(version)
@@ -268,7 +274,7 @@ def hazards(version):
     p=Pair(version,suffix='B')
     try:
         p.answer(0,-1,'initial',True)
-        for kind in ['shell','restart','edit','child','ignore','long','minimal']:
+        for kind in (['minimal'] if CLEANUP else ['shell','restart','edit','child','ignore','long','minimal']):
             count=1 if PILOT else (5 if kind=='minimal' else 10)
             if kind=='minimal': must(['docker','tag','review-minimal:one',p.tag])
             for n in range(count):
@@ -319,9 +325,10 @@ def javascript(version,runner):
 
 try:
     for version in ['head','base']:
-        histories(version)
+        if not CLEANUP: histories(version)
         hazards(version)
-        for runner in ['jest','node']: javascript(version,runner)
+        if not CLEANUP:
+            for runner in ['jest','node']: javascript(version,runner)
 except Exception as error:
     emit(stage='probe-error',error=repr(error))
     raise

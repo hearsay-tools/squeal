@@ -4,7 +4,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [pilot, full]
+        options: [pilot, full, cleanup]
         default: pilot
   push:
     branches: [cez/60735288-rev-containers-three-ci]
@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 55
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
-      MODE: ${{ inputs.mode || 'pilot' }}
+      MODE: ${{ inputs.mode || 'cleanup' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
