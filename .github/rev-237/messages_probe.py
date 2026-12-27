@@ -100,7 +100,8 @@ class Fixture:
         except Exception:r['json']=None
         return r
     def states(self):
-        j=self.status().get('json'); s=j.get('selection',{}) if isinstance(j,dict) else {}; rows=s.get('testFiles',[]) if isinstance(s,dict) else []
+        paths=[f'tests/t{i}.test.mjs' for i in range(self.n)]
+        j=self.status(paths).get('json'); s=j.get('selection',{}) if isinstance(j,dict) else {}; rows=s.get('testFiles',[]) if isinstance(s,dict) else []
         return {r.get('path'):r for r in rows if isinstance(r,dict) and r.get('path')}
     def plain(self,path):
         a=[NODE,'--test',path] if RUNNER=='node' else [NODE,W/'node_modules/vitest/vitest.mjs','run',path,'--maxWorkers=1']
@@ -189,7 +190,7 @@ def b_round(version,n):
         changed_steps={i:i for i in range(len(plan))}; changed_steps['drain']=len(plan)
         judged={s:judge_session(hooks,s,final_plain,changed_steps) for s in (a,b)}
         return {'case':'B','version':version,'runner':RUNNER,'round':n,'start':start,'session_starts':starts,'steps':steps,'hooks':hooks,'stored':stored,'plain':final_plain,'stop_beside':{'stored':stored_at_stop,'untold':untold,'poll':stops},'stop_end':stop_end,
-          'computed':{'result_counts':[x['result_count_after'] for x in steps],'stored_matches_plain':all(stored.get(p,{}).get('verdict')==v['verdict'] for p,v in final_plain.items()),'standing_failures':standing,'untold_at_stop':untold,'stop_held_iff_untold':bool(stops and stops[0]['decision_block'])==bool(untold),'settled':settled,'judged':judged,'wrong_last_word':{s:v['wrong_last_word'] for s,v in judged.items() if v['wrong_last_word']},'duplicates':{s:v['duplicates'] for s,v in judged.items() if v['duplicates']},'hooks_under_1_8s':all(h['reply'].get('seconds',99)<=1.8 for h in hooks+[{'reply':x} for x in stops+[stop_end]])}}
+          'computed':{'result_counts':[x['result_count_after'] for x in steps],'stored_matches_plain':all(stored.get(p,{}).get('verdict')==v['verdict'] for p,v in final_plain.items()),'standing_failures':standing,'untold_at_stop':untold,'stop_held_iff_untold':bool(stops and stops[0]['decision_block'])==bool(untold),'settled':settled,'judged':judged,'wrong_last_word':{s:v['wrong_last_word'] for s,v in judged.items() if v['wrong_last_word']},'duplicates':{s:v['duplicates'] for s,v in judged.items() if v['duplicates']},'parser_samples':[h['reply']['text'] for h in hooks if h['reply'].get('text')][:3],'hooks_under_1_8s':all(h['reply'].get('seconds',99)<=1.8 for h in hooks+[{'reply':x} for x in stops+[stop_end]])}}
     finally:
         f.close()
 
