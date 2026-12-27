@@ -139,6 +139,7 @@ impl Journal {
                 let applied = self.stamp;
                 let revision = engine.ledger().number();
                 let partial = engine.partial_inventory();
+                let installs = engine.inventory_installs()?;
                 let unfinished = engine.has_unfinished_work();
                 let first = (self.unlooked && !partial).then(|| self.incarnation.clone());
                 let last = Arc::new(move |tx: &Transaction<'_>, verified, end: Instant| {
@@ -168,6 +169,7 @@ impl Journal {
                         Effect::Verified
                     };
                     let cursor = ledger::replace_exact(tx, &exact)?;
+                    ledger::unlooked::made_with(tx, &id, installs.as_ref())?;
                     if let Some(owner) = &first {
                         ledger::unlooked::looked(tx, &id, owner)?;
                     }

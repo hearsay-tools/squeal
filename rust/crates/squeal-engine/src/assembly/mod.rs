@@ -12,6 +12,7 @@ mod first_look;
 mod folders;
 mod gap;
 pub use earlier::Unanswered;
+pub use first_look::Installs;
 pub use gap::{FailedRunner, NoRunner, Withheld};
 mod groups;
 mod host;
@@ -294,6 +295,8 @@ pub struct WorktreeEngine {
     restart: bool,
     /// None if it could not be read, so nothing is known of it.
     began: Option<first_look::Began>,
+    /// What the keys were made with that a start found, until it has its own.
+    before: Option<Installs>,
     /// Ends what a killed daemon left in this worktree. The first run waits.
     remains: Option<std::thread::JoinHandle<()>>,
 }
@@ -430,6 +433,7 @@ impl WorktreeEngine {
             events: 0,
             restart: false,
             began: None,
+            before: None,
             remains: Some(remains),
         })
     }
