@@ -9,6 +9,10 @@ set -eu
 if command -v node; then exit 90; fi
 cd "$HOME/repo"
 [ -n "${IN_SHELL-}" ] || echo "$1" >> "$HOME/calls"
+# The line of the container, or nothing. Calls go side by side, so one look says
+# both whether it is there and what it is.
+live() { /bin/cat "$HOME/live" 2>/dev/null || :; }
+id() { live | /usr/bin/cut -f1; }
 image() {
   image=abc; [ ! -f "$HOME/rebuilt" ] || image=def
   extra=''
@@ -21,20 +25,18 @@ image)
   if [ -f "$HOME/delay-image" ]; then echo $$ > "$HOME/entered";exec /bin/sleep 1;fi
   image;;
 inspect)
-  if [ ! -f "$HOME/live" ]; then echo 'No such object: abcd' >&2; exit 1; fi
+  id=$(id); if [ -z "$id" ]; then echo 'No such object: abcd' >&2; exit 1; fi
   if [ -f "$HOME/meet" ]; then
     n=0; until /usr/bin/grep -q listed "$HOME/calls" || [ $n = 300 ]; do n=$((n+1)); /bin/sleep 0.01; done
     [ $n -lt 300 ] || echo alone >> "$HOME/calls"
   fi
   start=one; [ ! -f "$HOME/restarted" ] || start=two
-  echo '{"Id":"'"$(/usr/bin/cut -f1 "$HOME/live")"'","State":{"Status":"running","StartedAt":"'"$start"'"}}'; image;;
-ps) if [ -f "$HOME/live" ]; then
-  case "$*" in
-    *--filter=name=*) /usr/bin/cut -f1,2 "$HOME/live";;
-    *--filter=id=*) /usr/bin/cut -f1 "$HOME/live";;
-    *) /bin/cat "$HOME/live";;
-  esac
-fi;;
+  echo '{"Id":"'"$id"'","State":{"Status":"running","StartedAt":"'"$start"'"}}'; image;;
+ps) case "$*" in
+    *--filter=name=*) live | /usr/bin/cut -f1,2;;
+    *--filter=id=*) id;;
+    *) live;;
+  esac;;
 run)
   for x in "$@"; do case "$x" in
     --name=*) name=${x##*=};;
@@ -46,16 +48,20 @@ run)
   esac; done
   id=abcd
   if [ -f "$HOME/ids" ]; then echo x >> "$HOME/ids"; id=abcd$(( $(/usr/bin/wc -l < "$HOME/ids") )); fi
-  printf "$id"'\t%s\trunning\t%s\t%s\t%s\t%s\t%s\n' "$name" "$wt" "$target" "$image" "$pid" "$stamp" > "$HOME/live"
+  printf "$id"'\t%s\trunning\t%s\t%s\t%s\t%s\t%s\n' "$name" "$wt" "$target" "$image" "$pid" "$stamp" > "$HOME/live.$$"
+  /bin/mv -f "$HOME/live.$$" "$HOME/live"
   if [ -f "$HOME/delay-run" ]; then echo $$ > "$HOME/entered";exec /bin/sleep 10;fi
   echo "$id";;
 rm) if [ -f "$HOME/fail-rm" ];then echo busy >&2;exit 1;fi
-  if [ -f "$HOME/delay-rm" ];then /bin/sleep 1;fi; [ "$4" = "$(/usr/bin/cut -f1 "$HOME/live")" ]; /bin/rm -f "$HOME/live"
+  if [ -f "$HOME/delay-rm" ];then /bin/sleep 1;fi
+  # As Docker with --force: a container that is gone is told, and no error.
+  id=$(id); if [ -z "$id" ];then echo "No such container: $4" >&2;exit 0;fi
+  [ "$4" = "$id" ]; /bin/rm -f "$HOME/live"
   # Everything in a container ends with it.
   if [ -f "$HOME/ids" ]; then for p in $(/bin/cat "$HOME/payloads"); do kill -KILL "$p" 2>/dev/null || :; done; fi;;
 exec)
   while [ "${1#abcd}" = "$1" ];do case $1 in --env=SQUEAL_*) export "${1#--env=}";; esac;shift;done
-  [ "$1" = "$(/usr/bin/cut -f1 "$HOME/live")" ] || exit 1
+  [ "$1" = "$(id)" ] || exit 1
   shift
   case $1 in
     stat) /usr/bin/stat -c '%d:%i' . 2>/dev/null || /usr/bin/stat -f '%d:%i' .;;
