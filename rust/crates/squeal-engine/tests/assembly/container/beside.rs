@@ -113,7 +113,8 @@ fn an_edit_is_listed_and_run_beside_a_run() {
     w.e.shutdown().unwrap();
 }
 
-/// A cut run of pytest takes the container along, and the run beside it.
+/// Nobody can tell whether this cut run ended: its container goes, and the run
+/// beside it has no result.
 #[test]
 fn a_run_whose_container_was_closed_leaves_no_result() {
     let t = Scratch::new("beside-closed");
@@ -142,6 +143,49 @@ fn a_run_whose_container_was_closed_leaves_no_result() {
             w.batches
         );
     }
+    w.e.shutdown().unwrap();
+}
+
+/// The processes of pytest with this file.
+#[cfg(target_os = "linux")]
+fn pythons(t: &Scratch, file: &str) -> usize {
+    let top = t.0.to_str().unwrap();
+    let ours = |line: &[u8]| {
+        let line = String::from_utf8_lossy(line);
+        let words: Vec<_> = line.split('\0').collect();
+        words[0].contains("python") && line.contains(top) && line.contains(file)
+    };
+    (fs::read_dir("/proc").unwrap().flatten())
+        .filter_map(|p| fs::read(p.path().join("cmdline")).ok())
+        .filter(|line| ours(line))
+        .count()
+}
+
+/// The next edit comes while the tests of the last one run. Only they end.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_cut_run_of_pytest_leaves_its_container_and_the_run_beside_it() {
+    let t = Scratch::new("beside-cut-pytest");
+    fs::write(t.0.join("daemon"), "").unwrap();
+    hold(&t, &["a", "b"]);
+    let mut w = pytest(&t, "");
+    both(&t, &mut w, 1);
+    forget(&t);
+    let test = fs::read_to_string(t.0.join("repo").join(FILES[1])).unwrap();
+    t.write(
+        FILES[1],
+        &format!("{test}\ndef test_more(): assert False\n"),
+    );
+    w.until("again", |_| !ran(&t).is_empty());
+    assert_eq!(pythons(&t, FILES[1]), 1, "the cut one goes on");
+    assert_eq!(pythons(&t, FILES[0]), 1);
+    release(&t, "a");
+    release(&t, "b");
+    w.settled();
+    assert_eq!(w.said(FILES[0]), [PASS]);
+    assert_eq!(w.said(FILES[1]).last().unwrap().0, Decision::Accepted);
+    assert_eq!(ran(&t).len(), 1);
+    assert_eq!(count(&t, "run") + count(&t, "rm"), 0, "{:?}", calls(&t));
     w.e.shutdown().unwrap();
 }
 
