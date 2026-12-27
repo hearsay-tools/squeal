@@ -19,6 +19,7 @@ pub(crate) use imported::{Mark, lost, mark};
 pub use inventory::classified;
 pub use inventory::reclassify;
 pub(crate) use inventory::{Invalidation, invalidate, invalidate_files, reclassify_files};
+pub use legacy::legacy_copied;
 pub(crate) use legacy::{copy_legacy, owe_legacy};
 use rusqlite::{Result, Transaction, params};
 use squeal_engine::{

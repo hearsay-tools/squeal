@@ -198,6 +198,9 @@ there are witnesses: it was cut between two jobs.
 * A file that has a witness is left alone: this copy or a newer run wrote it.
 * A stamp ends the note. This version starts no engine before the copy is
   complete, so another version ran one in between.
+* The note's value counts the files looked at (032-1037). `squeal start` reads
+  it with `legacy_copied`: it tells the takeover before it registers, and its
+  30 s begin again as long as the count moves.
 * No plan or run of the worktree sees a part of the copy. Hooks can: a file
   without a witness yet is `unproved`, as every file was before the first job.
 

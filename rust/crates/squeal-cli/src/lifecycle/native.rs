@@ -379,14 +379,21 @@ fn refused(what: &str, why: Refusal) -> Box<dyn std::error::Error> {
 /// overlap. An owner that leaves before it served this start was stopped
 /// first: look again and launch if none is left. One that this start launched
 /// or registered at was stopped later: that stop wins, nothing is launched.
-pub(super) fn start(repo: &Repo, end: Instant) -> Result<Started> {
+///
+/// 032-1037: a first registration copies what the stable release proved, and
+/// has looked at `copied` files so far. While that moves, the wait begins again.
+pub(super) fn start(repo: &Repo, mut end: Instant, mut copied: Option<i64>) -> Result<Started> {
     let s = Scratch::ensure_live(&repo.root)?;
+    let mut ours = false;
     loop {
         // A handoff can outlast the launcher's 30 s bound. A timed-out
         // *join* holds no lifetime lock. Re-observe within the 90 s budget.
-        let (owner, mut ours) = match launch::ensure_live_report(&s, end) {
+        let owner = match launch::ensure_live_report(&s, end) {
             Ok(LiveLaunch::Starting { pid }) => return Ok(Started::Starting(pid)),
-            Ok(LiveLaunch::Ready { owner, launched }) => (owner, launched),
+            Ok(LiveLaunch::Ready { owner, launched }) => {
+                ours |= launched;
+                owner
+            }
             Err(e) if e.kind() == io::ErrorKind::TimedOut && Instant::now() < end => continue,
             Err(e) => return Err(e.into()),
         };
@@ -396,9 +403,24 @@ pub(super) fn start(repo: &Repo, end: Instant) -> Result<Started> {
                 return Ok(Started::Serving(word, registration));
             }
             Err(e) if e.is::<Left>() && !ours && Instant::now() < end => thread::sleep(POLL),
+            Err(e) if timed_out(e.as_ref()) => {
+                let now = repo.copied();
+                if now == copied {
+                    return Err(e);
+                }
+                copied = now;
+                end = Instant::now() + WAIT;
+            }
             Err(e) => return Err(e),
         }
     }
+}
+/// How long a start waits for a daemon in which nothing moves.
+pub(super) const WAIT: Duration = Duration::from_secs(30);
+/// Also of a daemon that was busy until the limit.
+pub(super) fn timed_out(e: &(dyn std::error::Error + 'static)) -> bool {
+    e.downcast_ref::<io::Error>()
+        .is_some_and(|e| e.kind() == io::ErrorKind::TimedOut)
 }
 
 /// Register only after a validated inventory proves absence. A competing
