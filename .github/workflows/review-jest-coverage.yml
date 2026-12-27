@@ -1,0 +1,60 @@
+name: Review Jest compiled coverage and full private tmpfs
+on:
+  push:
+    branches: [cez/60735288-rev-jest-compiled-probes]
+    paths: [.github/workflows/review-jest-coverage.yml, .github/review-jest/coverage.ts]
+permissions:
+  contents: read
+jobs:
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.19.0','26.13.0']
+        version: [base,head]
+    steps:
+      - uses: actions/checkout@v4
+      - run: cp -r .github/review-jest /tmp/review-jest-scripts
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.version == 'head' && 'bf44f794d9d1a1ae9c0783d8b2650b7324b406a9' || '17f21eef3b1ea613874fac96072a70ee8cc283b8' }}
+      - run: cp -r /tmp/review-jest-scripts .github/review-jest
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - name: Install tools and provision one isolated full cache volume
+        run: |
+          set +e
+          mkdir -p evidence review-tools /tmp/review-full-cache
+          pnpm install --frozen-lockfile > evidence/install.log 2>&1
+          echo $? > evidence/install.exit
+          echo '{"private":true,"dependencies":{"jest":"30.5.2","jest-environment-node":"30.5.2","babel-jest":"30.5.2","@babel/core":"^7","@babel/preset-env":"^7","@babel/plugin-transform-class-properties":"^7","@babel/plugin-transform-object-rest-spread":"^7","@babel/plugin-transform-optional-chaining":"^7"}}' > review-tools/package.json
+          (cd review-tools && pnpm install --ignore-workspace) > evidence/tools.log 2>&1
+          echo $? > evidence/tools.exit
+          sudo mount -t tmpfs -o size=1m,mode=777 tmpfs /tmp/review-full-cache
+          python3 -c "from pathlib import Path; Path('/tmp/review-full-cache/filler').write_bytes(b'x'*1048576)"
+          df -B1 /tmp/review-full-cache > evidence/full-tmpfs.txt
+      - name: Compare exact coverage records
+        env:
+          FULL_CACHE_PATH: /tmp/review-full-cache
+        run: |
+          set +e
+          git rev-parse HEAD > evidence/commit
+          pnpm exec tsx .github/review-jest/coverage.ts > evidence/coverage.log 2>&1
+          code=$?
+          cat evidence/coverage.log
+          echo "$code" > evidence/coverage.exit
+          exit "$code"
+      - name: Unmount private volume
+        if: always()
+        run: sudo umount /tmp/review-full-cache
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-${{ matrix.version }}-${{ matrix.node }}
+          path: evidence
+          retention-days: 7
