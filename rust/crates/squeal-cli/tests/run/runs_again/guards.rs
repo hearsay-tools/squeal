@@ -1,11 +1,6 @@
 //! 032-1057: what the hooks must not take from a row that stays current while
 //! its file runs again: a pass, an old mark, or the run of another worktree.
 use super::*;
-use squeal_daemon::{
-    scratch::Scratch,
-    socket::{self, Request},
-};
-use std::path::Path;
 
 /// `x` is required when a turn ends.
 const REQUIRED: &str = r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],
@@ -61,7 +56,14 @@ impl Bed {
     }
 
     /// SIGKILL for the daemon that this test started, and for no other process.
+    /// Only Linux has the files that prove it.
+    #[cfg(target_os = "linux")]
     fn crash(&self) {
+        use squeal_daemon::{
+            scratch::Scratch,
+            socket::{self, Request},
+        };
+        use std::path::Path;
         let home = self.0.root.parent().unwrap().to_owned();
         let layout = Scratch::open_live_in(&self.0.root, Some(home)).unwrap();
         let end = Instant::now() + Duration::from_secs(8);
@@ -143,11 +145,12 @@ fn a_fix_is_of_an_older_text_when_its_file_changes_during_the_run() {
     let mut run = b.forced(2);
     b.edits_x("// repaired better");
     for who in HOOKS {
-        let text = b.hook(who);
-        assert!(text.contains(BROKEN), "{who}: {text:?}");
-        let fix = text.split_once(FIXED).map(|(_, rest)| rest);
-        let older = |fix: &str| fix.split("revision ").any(unsure);
-        assert!(fix.is_none_or(older), "{who}: {text:?}");
+        // A file that moves while a hook reads is news for the next one.
+        let text: String = (0..3).map(|_| b.hook(who)).collect();
+        assert_eq!(text.matches(BROKEN).count(), 1, "{who}: {text:?}");
+        for fix in text.split(FIXED).skip(1) {
+            assert!(fix.split("revision ").any(unsure), "{who}: {text:?}");
+        }
     }
     b.silent();
     fs::remove_file(b.path("hold", "x", 1)).unwrap();
@@ -156,6 +159,7 @@ fn a_fix_is_of_an_older_text_when_its_file_changes_during_the_run() {
 }
 
 /// The mark of a retry whose daemon was killed does not stay.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_killed_daemon_leaves_no_file_that_runs_again() {
     let b = Bed::new();
