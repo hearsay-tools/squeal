@@ -1,8 +1,1 @@
-{
- "refs": { "gather": "516b438c30f25bb278351b52e009fa8e076f9a30" },
- "runners": ["jest", "pytest"],
- "coverage": ["on"],
- "ways": ["all", "start"],
- "files": 2000,
- "rounds": 3
-}
+{"refs":{"now":"cb46469b580434b674ce5aebf679d27856d4ffa9"},"runners":["node-test","jest","pytest"],"coverage":["on"],"ways":["all","start"],"files":2000,"rounds":3}
