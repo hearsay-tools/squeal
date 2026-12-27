@@ -122,6 +122,16 @@ impl RemoteHost {
         }
         Ok(())
     }
+    /// Questions that need no answer of one another, sent together: over a slow
+    /// connection each round trip counts (032-1032).
+    pub(crate) fn call_together(&self, asks: Vec<(Method, Vec<Value>)>) -> Result<Vec<Value>> {
+        let ms = self.channel.deadlines.call_ms;
+        let calls = asks
+            .into_iter()
+            .map(|(method, args)| self.channel.submit(method, args, ms, false))
+            .collect::<Result<Vec<_>>>()?;
+        calls.into_iter().map(|call| call.wait()).collect()
+    }
     /// Unmodified adapter calls preserve extension fields, including UTF-16 paths.
     pub fn call(&self, method: Method, args: Vec<Value>) -> Result<Value> {
         match method {

@@ -26,7 +26,7 @@ fn a_pass_cannot_clear_the_scan_permit() {
     let Some(Host::Routed(scan)) = bed.host_of_its_place() else {
         panic!()
     };
-    let Host::Routed(pass) = scan.instance(&bed.e.remote, "batch").unwrap() else {
+    let Host::Routed(pass) = scan.instance(&bed.e.remote, "beside:vitest").unwrap() else {
         panic!()
     };
     let permit = bed.e.remote().unwrap().listing_retry().unwrap();

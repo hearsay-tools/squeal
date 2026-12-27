@@ -65,15 +65,23 @@ fn a_result_whose_inputs_moved_in_the_window_is_not_confirmed() {
     });
 }
 
-/// The disk cannot show another runner environment. The lane names it before
-/// the walks that follow, and from then on the old publication confirms nothing.
+/// The disk cannot show another runner environment. The lane names it with the
+/// list that it is asked for after a run, so before the walks that follow. From
+/// then on the old publication confirms nothing.
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_lane_that_answers_differently_ends_the_window() {
     let (f, t) = start(peer_config());
     t.edit(&f, "a.test.mjs", "broken", "fail");
-    t.window(&f, "b.test.mjs");
+    let run = t.home.join("hold-run-b.test.mjs");
+    fs::write(&run, "").unwrap();
+    t.hold("testFiles");
+    let before = t.held("testFiles");
+    t.request(&f, "b.test.mjs");
+    wait(|| t.calls("open b.test.mjs") > 0);
     fs::write(t.home.join("resolved"), r#"{"another":true}"#).unwrap();
+    fs::remove_file(run).unwrap();
+    wait(|| t.held("testFiles") > before);
     t.hold("closure");
     t.release("testFiles");
     wait(|| t.held("closure") > 0);

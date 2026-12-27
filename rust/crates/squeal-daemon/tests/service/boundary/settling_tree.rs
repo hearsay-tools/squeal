@@ -333,9 +333,14 @@ impl Tree {
     }
 
     pub fn held(&self, call: &str) -> usize {
+        self.calls(&format!("held {call}"))
+    }
+
+    /// How often a line of the lane's log ends like this. A process id can stand
+    /// before it.
+    pub fn calls(&self, end: &str) -> usize {
         let calls = fs::read_to_string(self.home.join("calls")).unwrap_or_default();
-        let held = format!("held {call}");
-        calls.lines().filter(|l| *l == held).count()
+        calls.lines().filter(|l| l.ends_with(end)).count()
     }
 
     pub fn hold(&self, call: &str) {

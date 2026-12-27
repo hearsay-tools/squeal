@@ -1,6 +1,7 @@
 //! Keep the producer of a published inventory, not the last selection of
 //! a live worker. Quiet has no live workers and must compare the same proof.
 use super::*;
+use crate::assembly::remote::Listed;
 use kit::Confirmation;
 use squeal_hosts::{
     container,
@@ -11,6 +12,7 @@ use squeal_hosts::{
 };
 use squeal_remote::machine_share::ListingRetry;
 use std::{
+    collections::BTreeSet,
     sync::mpsc::{self, TryRecvError},
     time::Instant,
 };
@@ -135,6 +137,8 @@ pub(in crate::assembly) struct Proving {
     probe: Option<Probe>,
     /// Only the worker knows its container, so it answers itself.
     containers: Vec<Reply<Discovery>>,
+    /// Of the JS runs that ended on a machine, by their part.
+    lanes: Vec<(usize, Reply<Option<Listed>>)>,
 }
 impl WorktreeEngine {
     pub fn abandon_confirmation(&mut self) {
@@ -178,7 +182,8 @@ impl WorktreeEngine {
         }
     }
     // A caller polls with its original absolute deadline. A quiet comparison
-    // uses the registration budget. Never reuse an earlier call's reply.
+    // uses the registration budget. Never reuse an earlier call's reply, nor one
+    // that was asked before the last write.
     pub(in crate::assembly) fn producers_current(
         &mut self,
         caller: Option<Instant>,
@@ -186,16 +191,23 @@ impl WorktreeEngine {
         if self.inventory.admissions.is_empty() {
             return Ok(Some(true));
         }
-        if self
-            .probe
-            .as_ref()
-            .is_some_and(|p| p.caller != caller || p.token != self.token)
+        if let Some(probe) = &self.probe
+            && (probe.caller != caller || probe.token != self.token)
         {
+            let open = probe.token == self.token && Instant::now() < probe.deadline;
+            if open && caller.is_none() {
+                return Ok(None); // after the hook that asks now
+            }
+            // A saved result or another caller says nothing of the producers.
+            // Over a slow connection one often comes before the answer: ask
+            // again, for what is published now (032-1032).
             self.expire_probe(None);
-            return Ok(Some(false));
+            if self.withdraw_next {
+                return Ok(Some(false));
+            }
         }
         if self.probe.is_none() {
-            self.probe = Some(self.ask_producers(caller, true)?);
+            self.probe = Some(self.ask_producers(caller, self.inventory.admissions.clone())?);
         }
         let probe = self.probe.as_ref().unwrap();
         let result = probe.result.try_recv();
@@ -239,6 +251,20 @@ impl WorktreeEngine {
                 return Ok(Some(false));
             }
         }
+        while let Some((part, reply)) = asked.lanes.last() {
+            let Some(reply) = reply.try_take() else {
+                return Ok(None);
+            };
+            let listed = self.cache.get(part).zip(reply.ok().flatten());
+            let same = listed.is_some_and(|(kept, (files, projects))| {
+                kept.lists(&files) && kept.matches_routed(&projects)
+            });
+            asked.lanes.pop();
+            if !same {
+                self.stop_proving();
+                return Ok(Some(false));
+            }
+        }
         while let Some(reply) = asked.containers.last() {
             let Some(reply) = reply.try_take() else {
                 return Ok(None);
@@ -258,10 +284,30 @@ impl WorktreeEngine {
         Ok(Some(true))
     }
     fn ask_for_the_ended(&mut self) -> io::Result<Proving> {
-        let here = |a: &Arc<Admission>| !matches!(**a, Admission::Container(..));
-        let probe = (self.inventory.admissions.values().any(here))
-            .then(|| self.ask_producers(None, false))
+        let parts: BTreeSet<_> = (self.flights.iter().filter(|f| !f.active()))
+            .map(|f| f.part)
+            .collect();
+        // Another runner's machine says nothing of these runs (032-1032).
+        let ours = |project: &String, a: &Admission| match a {
+            Admission::Container(..) => false,
+            Admission::PeerPython(_) => (parts.iter())
+                .any(|&n| self.config.hosts[n].required_project() == Some(project.as_str())),
+            Admission::Python { .. } => true,
+        };
+        let mut proofs = self.inventory.admissions.clone();
+        proofs.retain(|project, a| ours(project, a));
+        let probe = (!proofs.is_empty())
+            .then(|| self.ask_producers(None, proofs))
             .transpose()?;
+        let mut lanes = vec![];
+        for n in parts {
+            if let Host::Routed(r) = &self.hosts[n]
+                && r.native.is_none()
+            {
+                let reply = r.list_again(self.reg.call_timeout);
+                lanes.push((n, reply.map_err(io::Error::other)?));
+            }
+        }
         let mut containers = vec![];
         for host in &self.hosts {
             if let Host::Container(worker) = host {
@@ -279,6 +325,7 @@ impl WorktreeEngine {
             withdrawals: self.withdrawals,
             probe,
             containers,
+            lanes,
         })
     }
     pub(in crate::assembly) fn stop_proving(&mut self) {
@@ -288,11 +335,13 @@ impl WorktreeEngine {
         }
     }
 
-    fn ask_producers(&mut self, caller: Option<Instant>, containers: bool) -> io::Result<Probe> {
+    fn ask_producers(
+        &mut self,
+        caller: Option<Instant>,
+        saved: HashMap<String, Arc<Admission>>,
+    ) -> io::Result<Probe> {
         let limit = Instant::now() + self.reg.call_timeout;
         let deadline = caller.map_or(limit, |end| end.min(limit));
-        let mut saved = self.inventory.admissions.clone();
-        saved.retain(|_, a| containers || !matches!(**a, Admission::Container(..)));
         let quiet = self.state == State::Quiet;
         let watch = self.remote().filter(|_| caller.is_none()).cloned();
         let (tx, result) = mpsc::channel();

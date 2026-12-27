@@ -54,7 +54,8 @@ impl WorktreeEngine {
         let read = self.owes_reads();
         // A container that runs tests is not asked for its list before they end.
         let listing = matches!(self.state, State::Discover | State::Fence | State::Key)
-            || executing && ended.is_empty() && self.state == State::Dirty;
+            || executing && ended.is_empty() && self.state == State::Dirty
+            || self.asks_a_machine();
         if listing
             && !read
             && !self.reconciling
@@ -64,6 +65,15 @@ impl WorktreeEngine {
             return Standing::Yes;
         }
         Standing::Soon
+    }
+
+    /// A run on a machine has ended, and the machine is asked whether its
+    /// listing stands (032-1032). As while it lists again, nobody is told that
+    /// the engine is ready, but a hook can tell the files that are settled.
+    pub(super) fn asks_a_machine(&self) -> bool {
+        self.state == State::Ready
+            && self.proving.is_some()
+            && self.flights.iter().any(|f| f.routed && !f.active())
     }
 
     /// What an ended run read can be an input of every file. Learn it first.

@@ -282,6 +282,8 @@ fn jest_remote_needs_no_local_install() {
     assert!(!t.0.join("local").exists());
     e.shutdown().unwrap();
 }
+#[path = "routing/after_run.rs"]
+mod after_run;
 #[path = "routing/backoff.rs"]
 mod backoff;
 #[path = "routing/contract.rs"]

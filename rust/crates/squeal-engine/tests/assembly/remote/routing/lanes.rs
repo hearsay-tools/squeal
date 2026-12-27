@@ -153,7 +153,7 @@ fn status_and_hooks_name_every_run_while_one_settles_beside_another() {
     release(&t, "a.test.mjs");
     w.until("settling", |w| w.e.control().standing == Standing::Yes);
     let c = w.e.control();
-    assert!(c.settling && c.executing && !c.ready);
+    assert!(c.settling && c.executing);
     let seen: Vec<_> = w.e.hook_view().files().filter(|f| f.current).collect();
     let mut seen: Vec<_> = seen.iter().map(|f| f.path).collect();
     seen.sort_unstable();
