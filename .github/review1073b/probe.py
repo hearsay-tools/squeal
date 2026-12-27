@@ -70,10 +70,13 @@ def sshd(root: pathlib.Path) -> tuple[subprocess.Popen[bytes], list[str], str]:
     ]
     target = f"{user}@127.0.0.1"
     deadline = time.monotonic() + 10
-    while time.monotonic() < deadline and not (root / "sshd.pid").exists():
-        time.sleep(0.05)
-    check = run(["ssh", *args, target, "printf '%s@%s' \"$USER\" \"$(hostname)\""], root, os.environ.copy(), 10)
-    if check["code"] != 0:
+    check: dict[str, Any] | None = None
+    while time.monotonic() < deadline:
+        check = run(["ssh", *args, target, "printf '%s@%s' \"$USER\" \"$(hostname)\""], root, os.environ.copy(), 10)
+        if check["code"] == 0:
+            break
+        time.sleep(0.1)
+    if check is None or check["code"] != 0:
         raise RuntimeError(check)
     return server, args, target
 
