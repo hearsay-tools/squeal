@@ -266,3 +266,17 @@ fn membership_retries_full_buffers_and_rejects_incomplete_answers() {
         assert_eq!(answer, HasOtherMember);
     });
 }
+
+#[test]
+fn independent_permission_refused_for_a_living_child_stays_an_error() {
+    use std::os::unix::process::CommandExt;
+    use rustix::io::Errno;
+    let mut child = std::process::Command::new("/bin/sleep").arg("5").process_group(0).spawn().unwrap();
+    let pid = Pid::from_child(&child);
+    let result = pgrp::caller(pid, Err(Errno::PERM), |_| pgrp::GroupMembership::EmptyOrOnlyLeader);
+    let alive = child.try_wait().unwrap().is_none();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert_eq!(result, Err(Errno::PERM));
+    assert!(alive, "negative control exited while checking refusal");
+}

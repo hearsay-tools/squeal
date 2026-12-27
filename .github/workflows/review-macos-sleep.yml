@@ -1,0 +1,84 @@
+name: Temporary independent macOS sleep review
+on:
+  push:
+    branches: [cez/60735288-rev-macos-sleep-ci]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: macos-26
+    timeout-minutes: 75
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 8
+      - run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Build exact base and head production binaries
+        run: |
+          set -euo pipefail
+          mkdir -p review-sleep-evidence
+          git fetch --depth=1 origin 9c9420acff
+          python3 - <<'PY'
+          import pathlib,subprocess
+          paths=['rust/crates/squeal-watch/src/fsevents.rs','rust/crates/squeal-hosts/src/process/pgrp.rs']
+          for p in paths:
+            f=pathlib.Path(p);f.with_suffix(f.suffix+'.review-head').write_bytes(f.read_bytes());f.write_bytes(subprocess.check_output(['git','show','9c9420acff:'+p]))
+          PY
+          (cd rust && cargo build --release --locked -j 4 -p squeal-cli --bin squeal)
+          cp rust/target/release/squeal review-squeal-base
+          python3 - <<'PY'
+          import pathlib
+          for p in ['rust/crates/squeal-watch/src/fsevents.rs','rust/crates/squeal-hosts/src/process/pgrp.rs']:
+            f=pathlib.Path(p);saved=f.with_suffix(f.suffix+'.review-head');f.write_bytes(saved.read_bytes());saved.unlink()
+          PY
+          (cd rust && cargo build --release --locked -j 4 -p squeal-cli --bin squeal)
+          cp rust/target/release/squeal review-squeal-head
+          git diff --exit-code -- rust/crates/squeal-watch/src/fsevents.rs rust/crates/squeal-hosts/src/process/pgrp.rs
+      - name: Paired daemon observations and five idle minutes each
+        run: python3 scripts/review-macos-sleep/daemon.py
+      - name: Targeted wake stop and signal boundaries
+        if: always()
+        run: |
+          mkdir -p review-sleep-evidence
+          set -o pipefail
+          export SQUEAL_PEER_NODE="$SQUEAL_NODE"
+          cd rust
+          {
+            cargo test --locked -j 4 -p squeal-watch --test native -- --test-threads=1 --nocapture
+            cargo test --locked -j 4 -p squeal-watch --test feed -- --nocapture
+            cargo test --locked -j 4 -p squeal-hosts --test hosts process::group:: -- --test-threads=1 --nocapture
+            cargo test --locked -j 4 -p squeal-daemon --features dev-harness --lib registration::rests:: -- --include-ignored --test-threads=1 --nocapture
+            cargo test --locked -j 4 -p squeal-daemon --features dev-harness --lib registration::bell:: -- --test-threads=1 --nocapture
+          } 2>&1 | tee ../review-sleep-evidence/targeted.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-sleep-evidence
+          path: review-sleep-evidence/
+  signal-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p review-sleep-evidence
+          set -o pipefail
+          cd rust
+          cargo test --locked -j 4 -p squeal-hosts --test hosts process::group:: -- --test-threads=1 --nocapture 2>&1 | tee ../review-sleep-evidence/signal-linux.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-sleep-signal-linux
+          path: review-sleep-evidence/
