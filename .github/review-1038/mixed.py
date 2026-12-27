@@ -86,6 +86,17 @@ class Fixture:
   emit(**result);return result
  def end(self):
   self.gate.set();self.hook('post-tool-use');r=self.cli(['status','--wait','60000','n','--json']);x,files,_=self.status('n');plain=cmd(['node','--test','--test-concurrency=1']+sorted((self.root/'n').glob('*.test.mjs')),self.root,dict(self.env,GATE_PORT=str(self.server.server_address[1])),timeout=40);emit(type='native_final',tag=self.tag,right=self.matches(files,True),status=r,files=files,plain=plain,gate_connections=self.connections)
+  # Once the delayed lane is free, check its own source failure and recovery too.
+  for good in [False,True]:
+   self.write('n-input.mjs',f'export const value={1 if good else 0}; // node transition {good}\n');hooks=[self.hook('post-tool-use')];started=time.monotonic()
+   while time.monotonic()-started<40:
+    last,files,_=self.status('n')
+    if self.matches(files,good):break
+    time.sleep(.15)
+   plain=cmd(['node','--test','--test-concurrency=1']+sorted((self.root/'n').glob('*.test.mjs')),self.root,dict(self.env,GATE_PORT=str(self.server.server_address[1])),timeout=40)
+   for _ in range(3):hooks.append(self.hook('post-tool-use'));time.sleep(.05)
+   text='\n'.join('\n'.join(strings(parsed(h))) if parsed(h) else h['out'] for h in hooks)
+   emit(type='native_edit',tag=self.tag,good=good,right=self.matches(files,good),files=files,plain=plain,ms=round(1000*(time.monotonic()-started)),hooks=hooks,notification_rows=[line for line in text.splitlines() if re.search(r'\b(FAIL|PASS)\b.*n/t\d+\.test\.mjs',line)],recovery_counts=[int(n) for n in re.findall(r'PASS\s+(\d+) checks recovered',text)])
  def close(self):
   self.gate.set();self.hook('session-end');self.cli(['stop','--until-start']);out=OUT/f'mixed-{self.tag}';out.mkdir(exist_ok=True);(out/'calls.json').write_text(json.dumps(self.calls,indent=2));(out/'logs.json').write_text(json.dumps(self.logs(),indent=2));self.server.shutdown()
 def run(tag,count):

@@ -35,7 +35,7 @@ jobs:
           run-id: 52058587033
           path: prepared
           github-token: ${{ github.token }}
-      - name: Run 3 full equal-count release comparison
+      - name: Run 3 full equal-count release and native-source comparison
         run: |
           set +e
           mkdir -p bins
