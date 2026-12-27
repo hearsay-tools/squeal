@@ -303,6 +303,23 @@ A quiet worktree keeps no memory: `Lane::quiet` drops it at once and after
 each pass that a sibling's record still causes. Such a pass hashes the
 signatures again, but reads records only for files that it must judge.
 
+### When the scores are judged during a whole pass (032-1034)
+
+A coverage step reads the times of all records and judges all files, so its
+work grows with the project. One for each run would take more of a processor
+than the runs' own coverage. While files still run or are due,
+`analysis/pace.rs` lets new results and records wait for the pass that runs,
+and then for three times as long as it took, at most 5 s. The status says
+`pending` meanwhile. This is stable's `Pace`, with the engine's own numbers for
+runs that gather (`assembly/gather.rs`).
+
+Nothing that somebody waits for is part of it: a new revision, HEAD or policy,
+a question to this worktree (`asked`), the result of an edit or of a named or
+failed run (`pending_hurries`) and the record that the helper makes of such a
+run (`Stats::hurried`). They take the place of the pass that runs, as before.
+A record of another worktree waits like one of this one. `Analysis::still` is
+false while something waits, so the owner does not rest before it is judged.
+
 ### The legacy lock of a live root (032-436)
 
 Stable (TS) probes a worktree's daemon by `locks/<id>.sqlite` (001 D10)

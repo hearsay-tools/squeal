@@ -63,6 +63,8 @@ struct Batch {
     dropped: u64,
     /// The helper that it shared has failed.
     alone: bool,
+    /// Its run did not wait for others.
+    hurries: bool,
 }
 impl Batch {
     /// `next` ran right after it, in the same place and by the same rules. So
@@ -82,12 +84,17 @@ pub struct Stats {
     pub pending: bool,
     pub commits: u64,
     pub drops: u64,
+    /// How often the scores of all files were asked to be judged again.
+    pub passes: u64,
+    /// Commits with a record that is not to wait: its run was not one of many.
+    pub hurried: u64,
 }
 
 /// The batches come back only if the helper that they shared has failed.
 type Mapped = (Vec<Batch>, io::Result<(Timed, u64)>);
 struct Active {
     count: u64,
+    hurries: bool,
     thread: thread::JoinHandle<Mapped>,
 }
 
@@ -97,6 +104,8 @@ pub(crate) struct Mapper {
     queue: VecDeque<Batch>,
     stop: Arc<AtomicBool>,
     active: Option<Active>,
+    /// The records that were given out last have one that hurries.
+    hurries: bool,
     pub stats: Stats,
 }
 impl Drop for Mapper {
@@ -129,6 +138,11 @@ impl Mapper {
             }
         }
     }
+    /// What it gave out last is saved, and it says so.
+    pub fn committed(&mut self) {
+        self.stats.commits += 1;
+        self.stats.hurried += u64::from(std::mem::take(&mut self.hurries));
+    }
     /// The batches of the next helper: the first, and those behind it that can join.
     fn next(&mut self) -> Vec<Batch> {
         let mut batches: Vec<_> = self.queue.pop_front().into_iter().collect();
@@ -153,6 +167,7 @@ impl Mapper {
             match mapped {
                 Ok((records, drops)) => {
                     self.stats.drops += drops;
+                    self.hurries = active.hurries;
                     if !records.is_empty() {
                         return Some(records);
                     }
@@ -173,6 +188,7 @@ impl Mapper {
         let mut batches = self.next();
         if !batches.is_empty() {
             let count = batches.iter().map(|b| b.keys.len() as u64).sum();
+            let hurries = batches.iter().any(|b| b.hurries);
             let pid = self.pid.clone();
             let stop = self.stop.clone();
             let bundle = cli.to_owned();
@@ -186,7 +202,11 @@ impl Mapper {
                     (batches, mapped)
                 }) {
                 Ok(thread) => {
-                    self.active = Some(Active { thread, count });
+                    self.active = Some(Active {
+                        thread,
+                        count,
+                        hurries,
+                    });
                     self.stats.helpers += 1;
                 }
                 Err(e) => {

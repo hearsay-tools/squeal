@@ -206,7 +206,7 @@ impl Journal {
     /// Account for a confirmed Code-side commit. The writer notifies peers
     /// independently of whether this journal survives to receive the reply.
     pub fn notify_coverage_committed(&mut self) {
-        self.mapper.stats.commits += 1;
+        self.mapper.committed();
     }
 
     pub fn engine(&self) -> &WorktreeEngine {

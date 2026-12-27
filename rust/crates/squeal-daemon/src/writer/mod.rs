@@ -332,7 +332,7 @@ impl<T> Ticket<T> {
 pub struct Writer(Arc<Queue>, Option<[std::sync::Weak<Queue>; 2]>);
 
 impl Writer {
-    pub(crate) fn code(&self) -> Option<Self> {
+    pub fn code(&self) -> Option<Self> {
         Some(Self(self.1.as_ref()?[0].upgrade()?, None))
     }
     pub(crate) fn lint(&self) -> Option<Self> {

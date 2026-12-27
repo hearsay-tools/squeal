@@ -22,7 +22,7 @@ fn held(repo: &Repo, ends: usize) -> Settings {
     fs::write(map, gate.replace("ENDS", &ends.to_string())).unwrap();
     s
 }
-fn node_tests(files: usize) -> Repo {
+pub(super) fn node_tests(files: usize) -> Repo {
     let repo = every_runner::node_test("");
     for i in 1..files {
         let text = format!("import test from 'node:test'; test('works',()=>{{}}); // {i}");

@@ -30,6 +30,10 @@ impl Coverage {
         // *with* a revision can mean it is waiting for this very record.
         (status.revision.is_some() || status.problem) && self.take()
     }
+    /// Records came that no queued pass has read.
+    pub fn newer(&self) -> bool {
+        self.committed.load(Ordering::Acquire) != self.queued
+    }
     pub fn take(&mut self) -> bool {
         let current = self.committed.load(Ordering::Acquire);
         std::mem::replace(&mut self.queued, current) != current
