@@ -86,7 +86,7 @@ const hook = async (leg, wrap = []) => {
       model: "claude-sonnet-5-5",
     }),
   });
-  return { ms: r.ms, code: r.code, out: r.stdout.length, text: r.stdout.slice(0, 260) };
+  return { ms: r.ms, code: r.code, out: r.stdout.length, text: r.stdout.slice(0, 900) };
 };
 async function settled(leg) {
   const end = Date.now() + 900_000;
