@@ -40,7 +40,7 @@ class Project:
         x=command(args,self.w,env=self.env,**kw);self.log.append(x);return x
     def cli(self,*args,**kw):return self.run([self.bin,*args],**kw)
     def hook(self,event='PostToolUse'):
-        name={'SessionStart':'session-start','PostToolUse':'post-tool-batch'}[event]
+        name={'SessionStart':'session-start','UserPromptSubmit':'user-prompt-submit','PostToolUse':'post-tool-batch'}[event]
         payload=json.dumps({'cwd':str(self.w),'session_id':self.d.name,'hook_event_name':event,'source':'startup','prompt':'continue'})
         return self.cli('hook','claude-code',name,input=payload,timeout=30)
     def path(self,n):return f'tests/test_{n:03}.py' if RUNNER=='pytest' else f'tests/t{n:03}.test.'+('mjs' if RUNNER in ('node','vitest') else 'cjs')
@@ -171,7 +171,9 @@ def editing(version,rep):
 def latency(version,rep):
     p=Project(version,f'latency-{rep}',count=200);p.module(0,0);result={'kind':'latency','version':version,'rep':rep}
     try:
-        result['register']=p.hook('SessionStart');p.start();deadline=time.monotonic()+180;target=None
+        (p.d/'gate').write_text('hold until the consumer has an active turn')
+        result['register']=p.hook('SessionStart');result['prompt']=p.hook('UserPromptSubmit');p.start()
+        (p.d/'gate').unlink();deadline=time.monotonic()+180;target=None
         # No foreground status reader while waiting for the failure to finish.
         while time.monotonic()<deadline:
             fails=[r for r in readlines(p.d/'trace.jsonl') if r['phase']=='end' and r['id']==0 and r['ok'] is False]
