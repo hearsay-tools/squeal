@@ -11,6 +11,7 @@ mod first;
 mod first_look;
 mod folders;
 mod gap;
+mod gather;
 pub use earlier::Unanswered;
 pub use gap::{FailedRunner, NoRunner, Withheld};
 mod groups;
@@ -290,6 +291,7 @@ pub struct WorktreeEngine {
     /// Discoveries that failed one after another.
     failures: u32,
     looks: look::Looks,
+    gather: gather::Gather,
     events: u64,
     restart: bool,
     /// None if it could not be read, so nothing is known of it.
@@ -427,6 +429,7 @@ impl WorktreeEngine {
             retry_from: 0,
             failures: 0,
             looks: look::Looks::default(),
+            gather: Default::default(),
             events: 0,
             restart: false,
             began: None,

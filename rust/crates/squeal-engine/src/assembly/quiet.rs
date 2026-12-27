@@ -181,7 +181,8 @@ impl WorktreeEngine {
         sample: impl FnOnce() -> Option<f64>,
     ) -> io::Result<bool> {
         let slot = self.flights.first().map(|f| f.tier.id);
-        if self.stopping || !slot.is_some_and(|id| self.scheduler.in_slot(id)) {
+        let in_slot = slot.is_some_and(|id| self.scheduler.in_slot(id));
+        if self.stopping || !in_slot || self.is_full() {
             return Ok(false);
         }
         match self.plan_beside(grant) {

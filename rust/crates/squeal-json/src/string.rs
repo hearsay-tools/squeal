@@ -36,6 +36,14 @@ impl JsString {
         Self(Repr::Utf8(String::new()))
     }
 
+    /// How many bytes the text takes.
+    pub fn size(&self) -> usize {
+        match &self.0 {
+            Repr::Utf8(text) => text.len(),
+            Repr::Units(units) => size_of_val(&**units),
+        }
+    }
+
     /// The string of these code units, lone surrogates kept.
     pub fn from_utf16(units: Vec<u16>) -> Self {
         match String::from_utf16(&units) {

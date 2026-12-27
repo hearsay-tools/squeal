@@ -522,16 +522,29 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   A new growth of the inputs re-checks the ended ones only.
   Several slots can end during one listing. An edit that the listing found
   starts before their results are saved (`start_before_saving`, 032-602): it
-  needs no grant, and each save takes a disk pass and a write. The next waiting
+  needs no grant, and a look at the files and the saves take time. The next waiting
   files start before that too: the processes of an ended slot are gone, so its
-  place is free (`Scheduler::answered`, `Flight::left_place`, `charged_tiers`). At most `tier_size`
-  ended slots wait for their save; then the next file waits as well.
+  place is free (`Scheduler::answered`, `Flight::left_place`, `charged_tiers`). At most
+  `unsaved_limit` ended slots wait for their save; then the next file waits too.
   A clean run is proved without a new listing (`verify_tier`): what it read is
   in the walk that its key was made of (`walked`), nothing was withdrawn since
   it started (`stood`), and one full pass of the disk, after the environment
   and executable probes, finds no edit. The epoch is no part of that: a pass
   that found nothing moves it too, and then each listing asked for the next
   one for every other open run (032-602).
+- **One look for several runs** (`gather.rs`, 032-1034). A look at all files, and
+  a listing if the run read something new, costs the same for one run and for
+  twenty. So runs of slots that ended well wait for each other: 25 ms, or three
+  times what the last common look and its saves took, as in the stable (its
+  011 C4). What begins after the end of a run proves it (`prove_others`,
+  `Flight.proven`, `Proving.ended`), and each result is still a write of its own:
+  a daemon that dies before it has lost the run, and nothing says otherwise.
+  An edit that comes after the look and before the write moves the epoch or the
+  withdrawals, and the runs that are left are looked at again.
+  None of this delays a failure, an edit, a named wait, somebody who asks
+  (`set_asked`) or the last runs of the queue (`slots_go_on`); sixteen runs for
+  each slot, or 32 MB of reports and logs, end the wait too, and with so much no
+  background file starts before it is saved (`is_full`).
 - **Jest's second look is not cut at once** (`looks_and_ends_soon`, 032-981). A
   cut ends the warm worker, and the edit's run then starts a cold one, about
   600 ms more. So a second look that should end within a second may end. Its
