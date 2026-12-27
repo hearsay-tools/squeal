@@ -183,6 +183,8 @@ def test_value():
     def start_block(self,i,n,mode='block'):
         self.control(self.container(i),"[(c/n).unlink(missing_ok=True) for n in ['release','started','child']]")
         self.source(i,n,mode)
+        # Let the watcher coalesce this write before the freshness hook.
+        time.sleep(.6)
         self.hook(i)
         future=POOL.submit(self.cli,i,'status','--wait','15000','test_main.py',timeout=25)
         deadline=time.monotonic()+15
@@ -195,7 +197,14 @@ def test_value():
                 if cid:
                     code="import pathlib,sys; print((pathlib.Path('/proc')/sys.argv[1]/'cmdline').read_bytes())"
                     seen=command(['docker','exec',cid,'/opt/venv/bin/python','-c',code,str(pid)])
-                    if seen['code']==0 and 'pytest' in seen['out']: return future,cid,pid
+                    if seen['code']==0 and 'pytest' in seen['out']:
+                        # A run can already have been cut by a watch notification.
+                        # Bind the injection to a process that remains in a live container.
+                        time.sleep(.4)
+                        again=command(['docker','exec',cid,'/opt/venv/bin/python','-c',code,str(pid)])
+                        state=command(['docker','inspect','--format={{.State.Status}}',cid])
+                        if again['code']==0 and 'pytest' in again['out'] and state['out'].strip()=='running':
+                            return future,cid,pid
             time.sleep(.05)
         raise RuntimeError(('never started',future.result(),self.db(i)))
     def close(self):
