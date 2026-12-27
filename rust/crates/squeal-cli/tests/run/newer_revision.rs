@@ -430,6 +430,22 @@ fn a_forced_checkpoint_runs_an_edited_file_again() {
     assert_eq!(revision, last);
 }
 
+/// 032-1039. While a test runs, a forced request waits for the daemon to take
+/// it. A change in that time makes it a request for the newer revision.
+#[test]
+fn a_change_before_the_checkpoint_begins_refuses_nothing() {
+    let r = repo();
+    let first = begin(&r, &["run", "--all", "--wait", "30000"]);
+    let forced = begin(&r, &["run", "--all", "--force", "--wait", "30000"]);
+    // It has listed the files by then, and asks again and again.
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    let last = recorded(&r, || r.put("note.txt", "new"));
+    r.put("../done-x", "");
+    agrees(&r, &end(first, 0), last);
+    agrees(&r, &end(forced, 0), last);
+    r.stop();
+}
+
 /// An owed row keeps the requested revision through the stop. The restarted
 /// daemon finds the harmless edit and completes at the revision it confirmed.
 #[test]
