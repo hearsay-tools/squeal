@@ -40,7 +40,10 @@ fn departed_claim_goes_back_to_the_worktree_still_at_the_old_key() {
         assert!(r.cmd("git").args(args).status().unwrap().success());
     }
     fs::create_dir(r.root.join("../b/node_modules")).unwrap();
-    r.cli(&["run", "tests", "--wait", "10000"], 1);
+    r.cli(&["run", "tests", "--wait", "30000"], 1);
+    // Its new failure is looked at once more (032-904). That run is not the retry's.
+    let count = "SELECT count(*) FROM runs WHERE ended_at IS NOT NULL";
+    until(|| r.db().query_row(count, [], |row| row.get(0)) == Ok(2));
     r.put("../delay", "");
     r.cli(&["retry", "x.test.mjs", "--reason", "environment"], 0);
     until(|| r.root.join("../started").exists());
