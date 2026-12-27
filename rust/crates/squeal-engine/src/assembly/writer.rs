@@ -1,5 +1,6 @@
 use super::*;
 use crate::{
+    install::lockfile,
     keying::{Impact, Lazy},
     revision::FileStat,
 };
@@ -61,10 +62,14 @@ impl WorktreeEngine {
     /// After a start git does not list an ignored input, and the first pass
     /// leaves what the ledger knows of it unverified (032-1051). Whether each
     /// such file is as it was recorded, by its stat alone. An error is no yes.
+    /// Nor is a linked install: only the next keys tell whether it changed.
     pub fn unlisted_stand(&self) -> bool {
         let Some(batch) = &self.pass else {
             return false;
         };
+        if batch.pass.unseen().iter().any(|&id| self.is_lockfile(id)) {
+            return false;
+        }
         let seen: HashSet<_> = (batch.pass.revision().updates().iter())
             .map(|u| u.path)
             .collect();
@@ -77,6 +82,11 @@ impl WorktreeEngine {
             let now = FileStat::on_disk(&root.join(OsStr::from_bytes(name)));
             now.is_ok_and(|now| now == self.ledger.record(id).map(|r| r.stat))
         })
+    }
+
+    fn is_lockfile(&self, id: PathId) -> bool {
+        let name = self.ledger.paths().resolve(id);
+        name.is_some_and(|n| str::from_utf8(n).is_ok_and(lockfile))
     }
 
     /// A subset is valid only for this exact revision, and only if the
@@ -407,7 +417,11 @@ impl WorktreeEngine {
                 .is_some_and(|i| !i.patches && i.invalidations.is_empty());
         // A path recorded as absent for its place alone can be there. No key
         // names it before the next publication, so no later look would tell.
-        let unproven = |id: &PathId| self.ledger.hash(*id) == crate::revision::Content::Unknown;
+        // A lockfile behind a link is no such path: the fingerprint of the
+        // install that each key has tells of it (032-603, 032-1051).
+        let unproven = |id: &PathId| {
+            self.ledger.hash(*id) == crate::revision::Content::Unknown && !self.is_lockfile(*id)
+        };
         let force_withdrawal =
             pass.unseen().iter().any(unproven) || self.absent_input_appeared(&pass)?;
         Ok(PendingPass {

@@ -201,6 +201,53 @@ fn a_start_with_nothing_changed_says_all_current_without_a_run() {
     }
 }
 
+/// What an install of version `n` leaves in a folder that worktrees share.
+fn install(at: &Path, n: u8) {
+    let dep = at.join("dep");
+    fs::create_dir_all(&dep).unwrap();
+    fs::write(dep.join("index.js"), format!("export default {n};")).unwrap();
+    let manifest = format!(r#"{{"name":"dep","version":"{n}.0.0","type":"module"}}"#);
+    fs::write(dep.join("package.json"), manifest).unwrap();
+    let lock = format!(r#"{{"packages":{{"node_modules/dep":{{"version":"{n}.0.0"}}}}}}"#);
+    fs::write(at.join(".package-lock.json"), lock).unwrap();
+}
+
+/// The listing does not look behind a link, so it knows nothing of the lockfile
+/// there. That is no news: the fingerprint of the install answers for it.
+#[test]
+fn a_linked_install_is_current_at_a_start_only_if_it_did_not_change() {
+    let repo = project();
+    let shared = repo.runtime.join("shared");
+    install(&shared, 1);
+    std::os::unix::fs::symlink(&shared, repo.root.join("node_modules")).unwrap();
+    fs::write(repo.root.join(".gitignore"), "node_modules\n").unwrap();
+    let test = "import test from 'node:test'; import n from 'dep'; \
+                test('a',()=>{if(n!==1)throw Error('wrong')});";
+    fs::write(repo.root.join("a.test.mjs"), test).unwrap();
+    assert_eq!(say(&mut repo.cli(), &["start"]).0, Some(0));
+    settle(&repo, 0);
+    let mut runs = None;
+    for end in [stop, kill, stop] {
+        end(&repo);
+        let (n, text) = restarted(&repo);
+        assert!(text.contains("all 1 test file current"), "{text}");
+        let (code, text) = say(&mut repo.cli(), &["status"]);
+        assert_eq!(code, Some(0), "{text}");
+        assert!(text.contains("all 1 test file current"), "{text}");
+        assert_eq!(*runs.get_or_insert(n), n, "{text}");
+    }
+    for (n, exit) in [(2, 1), (1, 0), (3, 1)] {
+        stop(&repo);
+        install(&shared, n);
+        let (code, text) = say(&mut repo.cli(), &["start"]);
+        assert_eq!(code, Some(0), "{text}");
+        // The first version is known, so only then a pass may be told.
+        let passes = text.contains("Known failures: 0; all 1 test file current");
+        assert!(exit == 0 || !passes, "{n}: {text}");
+        settle(&repo, exit);
+    }
+}
+
 #[test]
 fn the_first_look_of_one_worktree_silences_no_other() {
     let repo = project();
