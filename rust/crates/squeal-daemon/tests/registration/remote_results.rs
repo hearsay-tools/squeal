@@ -100,6 +100,9 @@ fn mixed_file_cores() {
 fn always_local() {
     exercise(true, "local", "off")
 }
+/// Stable measures no node:test file on another machine. Here the record is
+/// kept on purpose (032-726): it is true, and says more. It is stored before
+/// its result is acknowledged, so never after that of a later run here.
 #[test]
 #[ignore = "requires paired Node executables"]
 fn proven_coverage() {

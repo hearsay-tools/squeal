@@ -34,7 +34,9 @@ fn an_inventory_shares_its_lists_and_names_only_what_is_new() {
             ));
             files.push((file, key));
         }
-        let moved = walks.stage(e.ledger(), files.into_iter()).unwrap();
+        let moved = walks
+            .stage(e.ledger(), files.into_iter(), &HashMap::new())
+            .unwrap();
         walks.acknowledge();
         for (file, key, paths) in &paths {
             assert!(walks.paths(file, key).unwrap().eq(paths));

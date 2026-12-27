@@ -112,6 +112,8 @@ impl Tree {
                     test_path: &paths[t],
                     condition: (test.other)
                         .unwrap_or_else(|| Condition::Ready(keys[t].as_ref().unwrap())),
+                    // Some records are no longer waited for as time goes on.
+                    until: (t % 2 == 1).then_some(1010 + 40 * t as i64),
                     runner: Some(["vitest", "pytest"][test.runner]),
                     walk: Arc::new(test.walk.clone()),
                 });
