@@ -1,16 +1,16 @@
 {
  "refs": {
-  "beta": "f14e8b3245fdeedc4cd5e951217b531156404afb"
+  "before": "57765c695f1bde38ed78815737a69afc750da50f",
+  "beta": "37d2173d4cbb81be203d9fc1becd007e5b1a986d"
  },
  "limit": [],
  "edits": [
   "vitest",
   "node-test",
   "jest",
-  "pytest",
-  "docker-pytest"
+  "pytest"
  ],
- "rounds": 1,
+ "rounds": 3,
  "variants": [
   "pause:PAUSE=1500,POLL=15",
   "none:PAUSE=0,POLL=15"
