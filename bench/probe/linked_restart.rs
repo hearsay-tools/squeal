@@ -5,7 +5,8 @@
 fn linked_restart() {
     let mut shown = 0;
     for fresh in 0..16 {
-        let link = fresh % 2 == 0;
+        let link = true;
+        let pause = fresh % 2 * 1500;
         let repo = project();
         let shared = if link { repo.runtime.join("shared") } else { repo.root.join("node_modules") };
         let dep = shared.join("dep");
@@ -21,17 +22,21 @@ fn linked_restart() {
         let ask = ["status", "--wait", "20000", "a.test.mjs"];
         assert_eq!(say(&mut repo.cli(), &["start"]).0, Some(0));
         assert_eq!(say(&mut repo.cli(), &ask).0, Some(0));
+        std::thread::sleep(std::time::Duration::from_millis(pause));
         let rows = |sql: &str| {
             let db = rusqlite::Connection::open(repo.root.join(".git/squeal/store.sqlite")).unwrap();
             let mut q = db.prepare(sql).unwrap();
             let n = q.column_count();
             let all = q.query_map([], |r| {
-                Ok((0..n).map(|i| format!("{:?}", r.get_ref(i).unwrap())).collect::<Vec<_>>().join(" "))
+                Ok((0..n).map(|i| match r.get_ref(i).unwrap() {
+                    rusqlite::types::ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned(),
+                    v => format!("{v:?}"),
+                }).collect::<Vec<_>>().join(" "))
             });
             all.unwrap().map(|r| r.unwrap()).collect::<Vec<_>>()
         };
         for (round, how) in ["stop", "kill", "stop"].into_iter().enumerate() {
-            let state = "SELECT path,key,pending,revision FROM test_file_keys";
+            let state = "SELECT path,key,pending,revision FROM test_file_keys UNION ALL SELECT key,substr(value,1,900),NULL,NULL FROM meta WHERE key NOT LIKE '%schema%'";
             let before = (rows("SELECT * FROM runs"), rows(state));
             if how == "stop" {
                 assert_eq!(say(&mut repo.cli(), &["stop"]).0, Some(0));
@@ -51,12 +56,12 @@ fn linked_restart() {
             let after = (rows("SELECT * FROM runs"), rows(state));
             let known = text.lines().find(|l| l.starts_with("Known")).unwrap_or("-").to_owned();
             println!(
-                "LINKED link={link} round={round} {how}: runs {}/{}/{} | {known}",
+                "LINKED pause={pause} round={round} {how}: runs {}/{}/{} | {known}",
                 before.0.len(), stopped.0.len(), after.0.len()
             );
             if (!known.contains("all 1 test file current") || after.0.len() != before.0.len()) && shown < 3 {
                 shown += 1;
-                println!("DETAIL link={link} round={round}\n{text}\nWHY {why}\nBEFORE {before:#?}\nSTOPPED {stopped:#?}\nAFTER {after:#?}");
+                println!("DETAIL pause={pause} round={round}\n{text}\nWHY {why}\nBEFORE {before:#?}\nSTOPPED {stopped:#?}\nAFTER {after:#?}");
                 let logs = Command::new("sh").args(["-c", "find .git/squeal -name '*.log' | xargs tail -n 60"]).current_dir(&repo.root).output().unwrap();
                 println!("{}\nENDDETAIL", String::from_utf8_lossy(&logs.stdout));
             }

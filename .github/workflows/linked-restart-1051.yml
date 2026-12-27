@@ -16,11 +16,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [base, first, linked]
+        name: [base, linked]
         copy: [1]
         include:
         - {name: base, commit: e0b3d516dc}
-        - {name: first, commit: 73d2c1b5ee}
         - {name: linked, commit: 288774d7e5}
     steps:
     - uses: actions/checkout@v4
