@@ -217,6 +217,8 @@ impl Owner {
         let mut reg = Registration::new(env, s.bundle, self.temp.incarnation.clone());
         reg.commit_tree = commit;
         reg.coverage_provider = coverage::provider(&reg.cli);
+        let bell = self.mail.bell().clone();
+        reg.ring = Arc::new(move || bell.ring());
         Journal::start(
             &self.pool.scratch,
             &self.pool.writer,

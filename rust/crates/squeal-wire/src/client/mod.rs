@@ -75,6 +75,8 @@ impl From<crate::WireError> for ClientError {
     }
 }
 
+/// Wakes whoever polls for the answers. Must not block.
+pub type Ring = Arc<dyn Fn() + Send + Sync>;
 type End = Arc<OnceLock<ClientError>>;
 pub type Reply = Result<Value, ClientError>;
 
@@ -288,6 +290,12 @@ impl Client {
     }
     pub fn lost(&self) -> Option<&ClientError> {
         self.channel.end.get()
+    }
+
+    /// From now on `ring` is called after each answer has arrived, and once the
+    /// host has ended. Only the first one counts. Events do not ring.
+    pub fn on_answer(&self, ring: Ring) {
+        let _ = self.channel.ring.set(ring);
     }
 
     /// Readable once `lost` answers.

@@ -93,6 +93,9 @@ pub struct Registration {
     pub call_timeout: Duration,
     pub close_timeout: Duration,
     pub log_host: std::sync::Arc<dyn Fn(&str) + Send + Sync>,
+    /// Called from another thread after each answer of a runner or a producer:
+    /// the next step finds it. Without it the owner finds it at its next look.
+    pub ring: squeal_wire::Ring,
     pub coverage_provider: Option<PathBuf>,
     pub background: Placement,
     pub promoted: Placement,
@@ -138,6 +141,7 @@ impl Registration {
             call_timeout: Duration::from_secs(30),
             close_timeout: Duration::from_secs(5),
             log_host: std::sync::Arc::new(|_| {}),
+            ring: std::sync::Arc::new(|| {}),
             coverage_provider: None,
             background: Placement::Local,
             promoted: Placement::Local,

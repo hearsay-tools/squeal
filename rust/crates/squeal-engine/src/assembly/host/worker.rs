@@ -1,13 +1,13 @@
 mod retirement;
 use super::*;
-use squeal_wire::runner::InvalidatedPath;
+use squeal_wire::{Ring, runner::InvalidatedPath};
 use std::{
     os::{
         fd::{AsFd, BorrowedFd},
         unix::net::UnixStream,
     },
     sync::{
-        Weak,
+        OnceLock, Weak,
         mpsc::{self, Receiver, Sender, TryRecvError},
     },
     thread::{self, JoinHandle},
@@ -15,8 +15,24 @@ use std::{
 };
 
 pub(super) enum Request {
-    Discover(Asked, Sender<io::Result<Discovery>>),
-    Run(Job, Sender<io::Result<Value>>),
+    Discover(Asked, Answer<Discovery>),
+    Run(Job, Answer<Value>),
+}
+
+/// Where the thread puts its one answer. The ring comes after it.
+pub(super) struct Answer<T> {
+    tx: Sender<io::Result<T>>,
+    ring: Arc<OnceLock<Ring>>,
+}
+impl<T> Answer<T> {
+    /// False: nobody waits for it any more.
+    pub fn send(&self, answer: io::Result<T>) -> bool {
+        let sent = self.tx.send(answer).is_ok();
+        if let Some(ring) = self.ring.get() {
+            ring();
+        }
+        sent
+    }
 }
 
 /// What the owner knows of the files since its last complete listing.
@@ -88,6 +104,7 @@ pub(in crate::assembly) struct Worker {
     stop: Arc<AtomicBool>,
     /// The thread holds the other side until it ends.
     end: UnixStream,
+    ring: Arc<OnceLock<Ring>>,
 }
 impl Worker {
     pub(super) fn start(
@@ -114,18 +131,26 @@ impl Worker {
             cancels: vec![],
             stop,
             end,
+            ring: Arc::default(),
         })
+    }
+    /// Only the first one counts.
+    pub(super) fn on_answer(&self, ring: Ring) {
+        let _ = self.ring.set(ring);
     }
     fn send<T>(
         &self,
         budget: Duration,
-        request: impl FnOnce(Sender<io::Result<T>>) -> Request,
+        request: impl FnOnce(Answer<T>) -> Request,
     ) -> Result<Reply<T>, ClientError> {
         let (tx, rx) = mpsc::channel();
         self.tx
             .as_ref()
             .unwrap()
-            .send(request(tx))
+            .send(request(Answer {
+                tx,
+                ring: self.ring.clone(),
+            }))
             .map_err(|_| ClientError::Closed)?;
         Ok(Reply {
             rx,
