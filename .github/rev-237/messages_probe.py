@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measured B/D probes. Base and head run in turn in one job."""
 from __future__ import annotations
-import json, os, pathlib, re, shutil, subprocess, tempfile, time, traceback
+import json, os, pathlib, re, shutil, sqlite3, subprocess, tempfile, time, traceback
 from typing import Any
 W=pathlib.Path(os.environ['GITHUB_WORKSPACE']); RUNNER=os.environ['PROBE_RUNNER']; CASE=os.environ['PROBE_CASE']; ROUNDS=int(os.environ.get('PROBE_ROUNDS','1')); MODE=os.environ.get('PROBE_MODE','pilot'); NODE=shutil.which('node') or 'node'
 OUT=W/'evidence'; OUT.mkdir(exist_ok=True)
@@ -100,12 +100,19 @@ class Fixture:
         except Exception:r['json']=None
         return r
     def states(self):
-        paths=[f'tests/t{i}.test.mjs' for i in range(self.n)]
-        j=self.status(paths).get('json'); s=j.get('selection',{}) if isinstance(j,dict) else {}; rows=s.get('testFiles',[]) if isinstance(s,dict) else []
-        return {r.get('path'):r for r in rows if isinstance(r,dict) and r.get('path')}
+        db=self.root/'.git/squeal/store.sqlite'
+        if not db.exists(): return {}
+        with sqlite3.connect(f'file:{db}?mode=ro',uri=True,timeout=3) as c:
+            c.row_factory=sqlite3.Row
+            rows=c.execute("select c.test_path as path,k.outcome,k.validity,k.pending_phase from known_states k join checks c on c.id=k.check_id where c.kind='test'").fetchall()
+        return {r['path']:{'path':r['path'],'verdict':r['outcome'],'state':r['validity'],'pending':r['pending_phase']} for r in rows}
     def plain(self,path):
         a=[NODE,'--test',path] if RUNNER=='node' else [NODE,W/'node_modules/vitest/vitest.mjs','run',path,'--maxWorkers=1']
         r=cmd(a,self.root,self.env,60); r['verdict']='pass' if r['exit']==0 else 'fail' if r['exit']==1 else 'unknown'; return r
+    def plain_all(self):
+        paths=[f'tests/t{i}.test.mjs' for i in range(self.n)]
+        a=[NODE,'--test',*paths] if RUNNER=='node' else [NODE,W/'node_modules/vitest/vitest.mjs','run',*paths,'--maxWorkers=1']
+        r=cmd(a,self.root,self.env,180); r['verdict']='pass' if r['exit']==0 else 'fail' if r['exit']==1 else 'unknown'; return r
     def commit_init(self):
         self.run(['git','init','-qb','main']); self.run(['git','add','-A']); r=self.run(['git','-c','user.name=probe','-c','user.email=probe@example.invalid','commit','-qm','fixture']);
         if r['exit']!=0:raise RuntimeError(r)
@@ -145,6 +152,8 @@ def b_round(version,n):
     f=b_fixture(version,str(n)); a=f'B-{version}-{RUNNER}-{n}-A'; b=f'B-{version}-{RUNNER}-{n}-B'; hooks=[]; steps=[]
     plan=[('break',[0],0),('repair',[0],1),('break',[0],2),('break',[1,2],3),('repair',[1],4),('break',[3],5),('repair',[0],6),('break',[4,5],7)]
     try:
+        initial_plain=f.plain_all()
+        if initial_plain['verdict']!='pass': raise RuntimeError({'initial_plain_not_green':initial_plain})
         start=f.cli('start',timeout=60); starts=[f.start_hook(a),f.start_hook(b)]; began=time.monotonic();
         for idx,(action,targets,_) in enumerate(plan):
             changed=[]
@@ -211,6 +220,8 @@ def d_fixture(version,label):
 def d_round(version,n):
     f=d_fixture(version,str(n)); session=f'D-{version}-{RUNNER}-{n}-A'
     try:
+        initial_plain=f.plain_all()
+        if initial_plain['verdict']!='pass': raise RuntimeError({'initial_plain_not_green':initial_plain})
         start=f.cli('start',timeout=60); start_hook=f.start_hook(session); main_run=f.cli('run','--all','--force','--wait','120000',timeout=150); before_runs=marker_count(f)
         f.run(['git','switch','other']); switch=[]
         failures=[f'tests/t{i}.test.mjs' for i in range(3)]; switch_seen={}; switch_started=time.monotonic()
