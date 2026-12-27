@@ -253,14 +253,17 @@ impl Lane {
             if !unchanged(self.flush(&session)?) {
                 return Ok(None);
             }
-            host.call_together([first, Method::Environment]).map(Some)
+            let asks = vec![(first, vec![]), (Method::Environment, vec![])];
+            host.call_together(asks).map(Some)
         });
         if let Err(e @ Error::Lost { .. }) = &result {
             self.down(Some(&session), e.clone(), None);
         }
-        let Some([answer, environment]) = result? else {
+        let Some(mut answers) = result? else {
             return Ok(None);
         };
+        let environment = answers.pop().unwrap();
+        let answer = answers.pop().unwrap();
         if first == Method::TestFiles {
             (self.o.listed)(&session.host.values());
         }

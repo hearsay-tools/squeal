@@ -84,12 +84,20 @@ impl Lane {
         let m = &self.o.machine;
         object! {"nodeVersion"=>&m.node_version,"platform"=>&m.platform,"arch"=>&m.arch,"squealVersion"=>&self.o.version,"installedDependencies"=>"","env"=>object!{}}
     }
-    fn compared(&self, h: &RemoteHost) -> Result<Compared> {
+    fn compared(&self, h: &RemoteHost, likely: &[JsString]) -> Result<Compared> {
         let env = &self.o.env;
         let p = (self.o.policy)();
         let names = paths(&p.policy.get("env").unwrap()["allowlist"]);
-        let core = h.core_environment(&names)?;
-        let remote = runners(&h.call(Method::Environment, vec![])?)?;
+        let mut asks = vec![
+            (Method::CoreEnvironment, vec![names.as_slice().into()]),
+            (Method::Environment, vec![]),
+        ];
+        if !likely.is_empty() {
+            asks.push((Method::Blobs, vec![likely.into()]));
+        }
+        let mut answers = h.call_together(asks)?.into_iter();
+        let core = HostCore::from_json(&answers.next().unwrap())?;
+        let remote = runners(&answers.next().unwrap())?;
         let local = if self.o.config.planning == Planning::Remote {
             remote.clone()
         } else {
@@ -102,7 +110,11 @@ impl Lane {
                 files.push(name)
             }
         }
-        let there = h.blobs(&files)?;
+        // Only if the environments name others does this take one more turn.
+        let there = match answers.next() {
+            Some(Value::Object(blobs)) if files.iter().all(|f| likely.contains(f)) => blobs,
+            _ => h.blobs(&files)?,
+        };
         let here = self.blobs(&files);
         let string = |s: &JsString| {
             s.as_str()
@@ -179,12 +191,15 @@ impl Lane {
             core,
         })
     }
-    pub(super) fn compare(&self, session: &Session) -> Result<Snapshot> {
+    /// `likely` are the files that the environments named a moment ago.
+    pub(super) fn compare(&self, session: &Session, likely: &[JsString]) -> Result<Snapshot> {
         let read = || {
-            session.call(|h| self.compared(h)).map_err(|e| match e {
-                Error::Lost { .. } => e,
-                _ => Error::RemoteRefusal(e.to_string().into()),
-            })
+            session
+                .call(|h| self.compared(h, likely))
+                .map_err(|e| match e {
+                    Error::Lost { .. } => e,
+                    _ => Error::RemoteRefusal(e.to_string().into()),
+                })
         };
         let mut c = read()?;
         if c.reasons.iter().any(|s| {

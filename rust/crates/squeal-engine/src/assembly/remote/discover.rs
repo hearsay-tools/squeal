@@ -96,7 +96,7 @@ fn js_project(e: &Value, here: &Identity, shared: &Shared) -> io::Result<(Enviro
     let Some(c) = e.get("core") else {
         return Ok((env, here.clone()));
     };
-    let text = |key| c[key].as_str().unwrap_or("");
+    let text = |key: &str| c[key].as_str().unwrap_or("");
     let there = Identity::container(text("nodeVersion"), text("platform"), text("arch"))?;
     Ok((env, there))
 }
@@ -110,6 +110,11 @@ fn affected(r: &Runner, paths: &[String]) -> io::Result<Affected> {
     runner::affected(v).map_err(io::Error::other)
 }
 impl host::Routed {
+    /// It answers without a new connection, install or wake.
+    pub(in crate::assembly) fn is_connected(&self) -> bool {
+        let lane = self.runner.lane();
+        lane.is_some_and(|lane| lane.listed_machine().is_some())
+    }
     pub(in crate::assembly) fn affected(
         &self,
         paths: Vec<String>,
