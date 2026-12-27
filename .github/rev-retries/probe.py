@@ -22,28 +22,28 @@ def fixture(version, runner, round):
     (root/'node_modules').symlink_to(ROOT/'node_modules')
     # The test increments this file before entering its held body. Seed it so
     # the real runner can reach the body instead of failing during module load.
-    (root/'runs').write_text('')
     if runner=='node':
         cfg={'nodeTest':[{'name':'app','node':shutil.which('node'),'include':['tests/*.test.mjs']}]}
         test="""import test from 'node:test'; import fs from 'node:fs';
-const n=Number(fs.readFileSync('runs','utf8')||0)+1; fs.writeFileSync('runs',String(n));
+const n=Number(fs.readFileSync(process.env.PROBE_RUNS,'utf8')||0)+1; fs.writeFileSync(process.env.PROBE_RUNS,String(n));
 test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise(r=>setTimeout(r,10)); const want=fs.readFileSync('want','utf8').trim(); await new Promise(r=>setTimeout(r,25)); if(want==='fail') throw Error('probe failure'); });
 """
         ext='mjs'
     else:
         cfg={'vitest':{}}
         test="""import {test} from 'vitest'; import fs from 'node:fs';
-const n=Number(fs.readFileSync('runs','utf8')||0)+1; fs.writeFileSync('runs',String(n));
+const n=Number(fs.readFileSync(process.env.PROBE_RUNS,'utf8')||0)+1; fs.writeFileSync(process.env.PROBE_RUNS,String(n));
 test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise(r=>setTimeout(r,10)); const want=fs.readFileSync('want','utf8').trim(); await new Promise(r=>setTimeout(r,25)); if(want==='fail') throw Error('probe failure'); });
 """
         ext='mjs'; (root/'vitest.config.mjs').write_text('export default {test:{include:["tests/*.test.mjs"],minWorkers:1,maxWorkers:1}};')
     (root/'squeal.config.json').write_text(json.dumps({**cfg,'baseline':{'onStart':'lookup-then-run-missing'},'coverage':{'enabled':False}}))
     (root/'tests'/f'probe.test.{ext}').write_text(test); (root/'want').write_text('fail'); (root/'hold2').write_text('')
     run(['git','init','-q','-b','main'],root,os.environ.copy()); run(['git','add','-A'],root,os.environ.copy()); run(['git','-c','user.name=p','-c','user.email=p@e','commit','-qm','init'],root,os.environ.copy())
-    env={**os.environ,'SQUEAL_RUNNER_HOST':str(BIN/version/'dist/cli/squeal.mjs'),'CLAUDE_CODE_SESSION_ID':f'{version}-{runner}-{round}'}; exe=str(BIN/version/'squeal')
+    counter=root.parent/'counter'; counter.write_text('')
+    env={**os.environ,'SQUEAL_RUNNER_HOST':str(BIN/version/'dist/cli/squeal.mjs'),'CLAUDE_CODE_SESSION_ID':f'{version}-{runner}-{round}','PROBE_RUNS':str(counter)}; exe=str(BIN/version/'squeal')
     def cli(*args, **kw): return run([exe,*args],root,env,kw.get('timeout',60))
     def count():
-        try:return int((root/'runs').read_text() or 0)
+        try:return int(counter.read_text() or 0)
         except OSError:return 0
     try:
         started = cli('start')
@@ -52,7 +52,7 @@ test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise
         try:
             wait_for(lambda: count()==1)
         except RuntimeError:
-            raise RuntimeError({'started':started,'initial':initial.poll(),'runsText':(root/'runs').read_text(),'initialOut':initial.stdout.read() if initial.stdout else '','initialErr':initial.stderr.read() if initial.stderr else ''})
+            raise RuntimeError({'started':started,'initial':initial.poll(),'runsText':counter.read_text(),'initialOut':initial.stdout.read() if initial.stdout else '','initialErr':initial.stderr.read() if initial.stderr else ''})
         # The second look is held; retry now must be answered only by its own later run.
         wait_for(lambda: count()==2)
         # Vitest's worker teardown can lag its counter write; let the daemon
