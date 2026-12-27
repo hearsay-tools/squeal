@@ -38,7 +38,7 @@ def main():
   p.audit_commits('before-stop',p.oracle,p.signatures);p.cli('stop');p.audit_commits('after-stop',p.oracle,p.signatures);p.write('own01.mjs','export const value=2; // edited while stopped');truth=p.plain();sigs=p.sigs();assert truth['t01.test.mjs']==False
   p.epoch=1;b.put(p.control/'arm-start','hold');start=time.monotonic();starter=sp.Popen([str(b.BINS/'squeal'),'start'],cwd=p.w,env=p.env,stdout=sp.PIPE,stderr=sp.PIPE,text=True)
   p.wait(lambda:(p.control/'restart-blocked').exists(),'restart first look',30);result['gate_seconds']=time.monotonic()-start;result['at_gate']=p.live();p.audit_commits('restart-first-look-held',truth,sigs)
-  target='t01.test.mjs';calls=[('status',['status',target],None),('status-json',['status','--json',target],None),('status-wait',['status','--wait','300',target],None),('run-literal',['run',target],None),('run-required',['run','required',target],None)]
+  target='t01.test.mjs';calls=[('status',['status',target],None),('status-pathless',['status'],None),('status-json-pathless',['status','--json'],None),('status-json',['status','--json',target],None),('status-wait',['status','--wait','300',target],None),('run-literal',['run',target],None),('run-required',['run','required',target],None)]
   for event in ['session-start','post-tool-use','stop','stop-slow']:
    args,payload=p.hook(event);calls.append(('hook-'+event,args,payload))
   lock=threading.Lock();until=time.monotonic()+4
@@ -51,8 +51,8 @@ def main():
      x=sp.run([str(b.BINS/'squeal'),*args],input=payload,cwd=p.w,env=p.env,capture_output=True,text=True,timeout=4);r={'name':name,'args':args,'iteration':iteration,'began':began-start,'ended':time.monotonic()-start,'exit':x.returncode,'out':x.stdout,'err':x.stderr}
     except sp.TimeoutExpired as e:r={'name':name,'args':args,'iteration':iteration,'began':began-start,'ended':time.monotonic()-start,'timeout':True,'out':str(e.stdout),'err':str(e.stderr)}
     with lock:result['readers'].append(r)
-  with concurrent.futures.ThreadPoolExecutor(max_workers=9) as pool:list(pool.map(reader,calls))
-  result['held_seconds']=time.monotonic()-start;result['before_release']=p.live();p.audit_commits('after-readers-first-look-held',truth,sigs);(p.control/'arm-start').unlink(missing_ok=True);out,err=starter.communicate(timeout=40);result['start']={'exit':starter.returncode,'out':out,'err':err};p.cli('run','required','--wait','60000');p.wait(p.settled,'recovery');p.audit_commits('after-release',truth,sigs);result['final']=p.live();result['plain']=truth;result['raw_violations']=p.violations
+  with concurrent.futures.ThreadPoolExecutor(max_workers=11) as pool:list(pool.map(reader,calls))
+  result['held_seconds']=time.monotonic()-start;result['start_exited_while_held']=starter.poll() is not None;result['before_release']=p.live();p.audit_commits('after-readers-first-look-held',truth,sigs);(p.control/'arm-start').unlink(missing_ok=True);out,err=starter.communicate(timeout=40);result['start']={'exit':starter.returncode,'out':out,'err':err};p.cli('run','required','--wait','60000');p.wait(p.settled,'recovery');p.audit_commits('after-release',truth,sigs);result['final']=p.live();result['plain']=truth;result['raw_violations']=p.violations
  except Exception as e:result.update(error=repr(e),traceback=traceback.format_exc());print(result['traceback'],flush=True)
  finally:
   if p:
