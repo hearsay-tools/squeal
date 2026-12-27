@@ -28,7 +28,7 @@ def hook_args(p,entry):
 
 class Target(Messages):
     def hook(self,session,event='PostToolBatch',edits=()):
-        entry={'SessionStart':'session-start','PostToolBatch':'post-tool-batch','Stop':'stop'}[event]
+        entry={'SessionStart':'session-start','PostToolBatch':'post-tool-batch','PostToolUse':'post-tool-use','Stop':'stop'}[event]
         packet={'session_id':self.sessions[session],'cwd':str(self.root),'hook_event_name':event,
                 'tool_calls':[{'tool_name':'Edit'} for _ in edits]}
         if event=='SessionStart':packet['source']='startup'
@@ -45,13 +45,19 @@ def owed(snapshot,session):
 
 def failure_paths(raw):
     text,decoded=text_of(raw)
-    paths=set(re.findall(r'^\s*FAIL\s+(?:\[[^\]]+\]\s+)?(tests/test_\d{3}\.test\.mjs)',text,re.M))
-    for group in re.finditer(r'^\s*FAIL\s+\d+ checks with one error and location[^\n]*\n(.*?)(?=^\s*(?:FAIL|PASS|RESOLVED|STALE)\s+|\Z)',text,re.M|re.S):
-        paths.update(re.findall(r'^\s+(?:\[[^\]]+\]\s+)?(tests/test_\d{3}\.test\.mjs)',group[1],re.M))
-    for line in text.splitlines():
-        if line.startswith('Known failures:'):
-            paths.update(re.findall(r'tests/test_\d{3}\.test\.mjs',line))
-    return sorted(paths),text,decoded
+    # Keep each rendered FAIL/PASS block independent. A diagnostic belongs only
+    # to the paths printed in that block, never to every path in the response.
+    starts=list(re.finditer(r'^\s*(FAIL|PASS)\s+', text, re.M))
+    blocks=[]
+    for i, match in enumerate(starts):
+        block=text[match.start():starts[i+1].start() if i+1<len(starts) else len(text)]
+        names=sorted(set(re.findall(r'(?m)^\s*(?:\[[^]]+\]\s+)?(tests/test_\d{3}\.test\.mjs)\b', block)))
+        value=re.search(r'wrong value (-?\d+)', block)
+        blocks.append({'word':match.group(1).lower(),'paths':names,
+                       'value':int(value.group(1)) if value else None,
+                       'unconfirmed':'not confirmed' in block.lower()})
+    paths=sorted({path for block in blocks for path in block['paths']})
+    return paths,text,decoded,blocks
 
 
 def logs(p):
@@ -83,8 +89,8 @@ def batch(p,label,active=False):
             if entry not in result['entries'] and proc.poll() is not None:
                 raw={'exit':proc.returncode,'out':out.read_text(),'err':err.read_text(),
                      'begin':starts[entry][0],'ended_at':now(),'seconds':time.monotonic()-starts[entry][1]}
-                paths,text,decoded=failure_paths(raw)
-                result['entries'][entry]={'raw':raw,'failure_paths':paths,'text':text,'decoded':decoded}
+                paths,text,decoded,blocks=failure_paths(raw)
+                result['entries'][entry]={'raw':raw,'failure_paths':paths,'blocks':blocks,'text':text,'decoded':decoded}
         sync_done=all(e in result['entries'] for e in entries if e!='waiter')
         if sync_done and sync_end is None:sync_end=now()
         heard={path for e in result['entries'].values() for path in e['failure_paths']}
@@ -103,8 +109,8 @@ def batch(p,label,active=False):
         proc.terminate();proc.wait(timeout=5)
         raw={'exit':proc.returncode,'out':out.read_text(),'err':err.read_text(),
              'begin':starts[entry][0],'ended_at':now(),'seconds':time.monotonic()-starts[entry][1]}
-        paths,text,decoded=failure_paths(raw)
-        result['entries'][entry]={'raw':raw,'failure_paths':paths,'text':text,'decoded':decoded,
+        paths,text,decoded,blocks=failure_paths(raw)
+        result['entries'][entry]={'raw':raw,'failure_paths':paths,'blocks':blocks,'text':text,'decoded':decoded,
             'cancelled_after_observation':True}
     for handle in handles:handle.close()
     result['sync_entries_finished_at']=sync_end

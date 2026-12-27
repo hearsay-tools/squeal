@@ -1,16 +1,15 @@
-# Row 032-1066 pilot probes
+# Row 032-1066 review probes
 
-These probes are review-only. They run only on a disposable GitHub runner and
-keep raw hook output, SQLite snapshots, and plain-run outcomes together.
+These review-only probes run on disposable GitHub runners. `review.py` owns the
+honesty matrix and records exact edit, hook and run end times. `packages.py`
+mutates a real installed package between Stops and during one, then compares
+stored key/outcome rows with a plain node:test run. `seccomp_openat2.c` denies
+openat2 and prints a direct `EPERM` proof before exec, so the fallback path is
+visible. `stop_cost.py` measures ordinary, post-edit and beside-running-pass
+Stops.
 
-The pilot is two rounds per version before the full matrix. `proof.py` and its
-helpers exercise the real `start`, `SessionStart`, `UserPromptSubmit`, `Stop`,
-`stop-slow`, `waiter`, and post-stop hook sequence. `stop_cost.py` measures the
-ordinary and immediately-after-edit Stop on node:test and Vitest fixtures at
-120 and 2,000 files, with linked and copied installs.
-
-The judge must parse each FAIL/PASS block separately, use `runs.ended_at` for
-run completion (never compare an observed revision with wall time), use
-`PostToolUse` for Codex, snapshot ordinary Stop samples before any later loop,
-and wait for every run and queue to drain before a rested sample. Linked
-`node_modules` directories must be private per version.
+The pilot is two rounds per version before the full matrix. Every FAIL/PASS
+block is parsed independently (path, diagnostic value and confirmation marker).
+Codex uses `PostToolUse`; linked `node_modules` installs are private per
+version. Rest samples wait for no queued or running run. Raw rows are uploaded
+before any summary.

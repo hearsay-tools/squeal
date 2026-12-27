@@ -2,7 +2,7 @@
 """Row 032-1066 pilot, temporary: what the `stop` hook of a turn costs, and where.
 stop_cost.py <node|vitest> <files> <rest seconds> <rounds> <name>=<program> ...
 A program that ends in `dist` is a published stable."""
-import json, os, re, shutil, sqlite3, statistics, subprocess as sp, sys, tempfile, time
+import hashlib, json, os, re, shutil, sqlite3, statistics, subprocess as sp, sys, tempfile, time
 from pathlib import Path
 
 KIND, FILES, REST, ROUNDS = sys.argv[1], int(sys.argv[2]), float(sys.argv[3]), int(sys.argv[4])
@@ -34,7 +34,11 @@ class Project:
         if os.environ.get('INSTALL') == 'copy':
             sp.run(['cp', '-a', MODULES, str(self.root / 'node_modules')], check=True)
         elif os.environ.get('INSTALL') != 'none':
-            os.symlink(MODULES, self.root / 'node_modules')
+            # Keep each version's linked tree private; mutations in one leg
+            # must never reach the other program.
+            private = self.home / 'linked-node_modules'
+            shutil.copytree(MODULES, private)
+            os.symlink(private, self.root / 'node_modules')
         load = "import test from'node:test';" if KIND == 'node' else "import{test}from'vitest';"
         for n in range(FILES):
             self.source(n, 1)
@@ -54,9 +58,12 @@ class Project:
             return [NODE, f'{self.program}/{entry}.mjs']
         return [self.program, 'hook', 'claude-code', entry]
 
-    def cli(self, *args):
+    def cli_args(self, *args):
         first = [NODE, f'{self.program}/cli/squeal.mjs'] if self.program.endswith('dist') else [self.program]
-        return sp.run([*first, *args], cwd=self.root, env=self.env, capture_output=True, text=True, timeout=900)
+        return [*first, *args]
+
+    def cli(self, *args):
+        return sp.run(self.cli_args(*args), cwd=self.root, env=self.env, capture_output=True, text=True, timeout=900)
 
     def packet(self, event):
         x = {'session_id': 'aaaaaaaa-0000-4000-8000-000000000001', 'cwd': str(self.root), 'hook_event_name': event}
@@ -97,7 +104,7 @@ class Project:
         while time.monotonic() < end:
             rows = self.sql("select k.outcome from known_states k join checks c on c.id=k.check_id "
                             f"where c.kind='test' and k.validity='current' and c.test_path='{path}'")
-            if rows and all(r[0] == value for r in rows) and not self.sql('select 1 from runs where ended_at is null'):
+            if rows and all(r[0] == value for r in rows) and not self.sql("select 1 from runs where ended_at is null or end_state in ('queued','running')"):
                 return
             time.sleep(.05)
         raise RuntimeError(f'{self.name}: {path} is not {value}: {self.cli("status").stdout[-1500:]}')
@@ -116,6 +123,7 @@ def stops(p, label, count, told, gap=0, trio=False):
     ms = []
     for n in range(count):
         before = p.log() if told is not None else {}
+        running = p.sql("select count(*) from runs where ended_at is null or end_state in ('queued','running')")[0][0]
         if trio:
             p.beside()
         took, out = p.hook('Stop')
@@ -124,7 +132,7 @@ def stops(p, label, count, told, gap=0, trio=False):
             p.end_beside()
         ms.append(took)
         if told is not None and (n in (0, 1, count - 1)):
-            told.append((f'{label} #{n + 1} {took} ms {"told" if out.strip() else "silent"}', ''.join(t[len(before.get(f, '')):] for f, t in p.log().items())))
+            told.append((f'{label} #{n + 1} {took} ms running={running} {"told" if out.strip() else "silent"}', ''.join(t[len(before.get(f, '')):] for f, t in p.log().items())))
         time.sleep(gap)
     return ms
 
@@ -132,11 +140,14 @@ def stops(p, label, count, told, gap=0, trio=False):
 def main():
     times, detail = {}, {}
     projects = [Project(name, program) for name, program in PROGRAMS]
+    for name, program in PROGRAMS:
+        binary = Path(program) if not program.endswith('dist') else Path(program) / 'cli/squeal.mjs'
+        print(f'BINARY_SHA {name} {hashlib.sha256(binary.read_bytes()).hexdigest()}')
     try:
         for p in projects:
             assert p.cli('start').returncode == 0
             if os.environ.get('ALL'):
-                r = p.cli('run', '--all')
+                r = p.cli('run', '--all', '--force')
                 print('ALL', p.name, r.returncode, (r.stdout + r.stderr)[-300:].replace('\n', ' | '))
                 end = time.monotonic() + 900
                 query = "select count(*) from known_states where validity='current' and outcome='pass'"
@@ -149,6 +160,18 @@ def main():
         for p in projects:
             p.settled('tests/t0000.test.mjs', 'pass')
             p.hook('PostToolBatch')
+        # One cell keeps a full pass running beside the Stop programs. The
+        # process is joined before the project is closed, so its result is part
+        # of the raw evidence rather than an orphaned background run.
+        if os.environ.get('RUNNING_PASS'):
+            for p in projects:
+                full = sp.Popen(p.cli_args('run', '--all'), cwd=p.root, env=p.env,
+                                stdout=sp.PIPE, stderr=sp.PIPE, text=True)
+                ms = stops(p, 'beside running full pass', 2, None, trio=True)
+                print(f'RUNNING_PASS {p.name} {ms}')
+                full.communicate(timeout=900)
+                if full.returncode != 0:
+                    raise RuntimeError(f'full pass failed for {p.name}: {full.returncode}')
         for n in range(1, ROUNDS + 1):
             turn = projects[n % len(projects):] + projects[:n % len(projects)]
             def add(p, what, ms):

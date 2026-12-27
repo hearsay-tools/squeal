@@ -4,6 +4,7 @@ Based on the observable fixtures in 6fa546c943:probe1046.py and
 c9b970c8dc:probe.py. Raw evidence always precedes any plain-run comparison.
 """
 import collections
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -103,7 +104,10 @@ class Project:
         self.put('squeal.config.json', json.dumps(cfg))
         self.put('package.json', '{"name":"joint-review","private":true,"type":"module"}')
         self.put('.gitignore', 'node_modules/\n__pycache__/\n.pytest_cache/\n')
-        (self.root / 'node_modules').symlink_to(W / 'node_modules')
+        private_modules = self.home / 'linked-node_modules'
+        shutil.copytree(W / 'node_modules', private_modules)
+        (self.root / 'node_modules').symlink_to(private_modules)
+        self.install_mode = os.environ.get('PROBE_INSTALL', 'linked')
         for n in range(files):
             self.source(n, 1)
             self.put(self.path(n), self.test(n))
@@ -112,6 +116,8 @@ class Project:
             r = self.cmd(args)
             assert r['exit'] == 0, r
         self.select(version)
+        binary = self.bin[0] if self.bin and str(self.bin[0]).endswith('squeal') else self.bin[1]
+        self.binary_sha = hashlib.sha256(Path(binary).read_bytes()).hexdigest()
 
     def select(self, version):
         self.version = version
@@ -123,7 +129,7 @@ class Project:
             self.env['SQUEAL_RUNNER_HOST'] = str(W / 'published/beta236/dist/cli/runner-host.mjs')
         else:
             self.bin = [W / 'binaries' / version / 'squeal']
-            self.env['SQUEAL_RUNNER_HOST'] = str(W / 'binaries' / version / 'dist/cli/squeal.mjs')
+            self.env['SQUEAL_RUNNER_HOST'] = str(W / 'binaries' / version / 'host/dist/cli/squeal.mjs')
 
     def path(self, n):
         return f'tests/test_{n:03}.py' if RUNNER == 'pytest' else f'tests/test_{n:03}.test.mjs'
