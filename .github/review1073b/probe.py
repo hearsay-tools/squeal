@@ -60,9 +60,10 @@ def sshd(root: pathlib.Path) -> tuple[subprocess.Popen[bytes], list[str], str]:
         f"Port {port}\nListenAddress 127.0.0.1\nHostKey {host_key}\n"
         f"PidFile {root / 'sshd.pid'}\nAuthorizedKeysFile {auth / 'authorized_keys'}\n"
         "StrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n"
-        "UsePAM yes\nAllowUsers guest\nLogLevel VERBOSE\n"
+        "UsePAM no\nPermitRootLogin no\nPubkeyAuthentication yes\nAllowUsers guest\nLogLevel VERBOSE\n"
     )
-    log = (root / "sshd.log").open("w")
+    log_path = root / "sshd.log"
+    log = log_path.open("w")
     server = subprocess.Popen(["sudo", "-n", "/usr/sbin/sshd", "-D", "-e", "-f", str(config)], stdout=log, stderr=log)
     args = [
         "-p", str(port), "-i", str(client_key), "-o", "IdentitiesOnly=yes",
@@ -77,7 +78,7 @@ def sshd(root: pathlib.Path) -> tuple[subprocess.Popen[bytes], list[str], str]:
             break
         time.sleep(0.1)
     if check is None or check["code"] != 0:
-        raise RuntimeError(check)
+        raise RuntimeError({"check": check, "serverExit": server.poll(), "sshdLog": log_path.read_text()})
     return server, args, target
 
 
