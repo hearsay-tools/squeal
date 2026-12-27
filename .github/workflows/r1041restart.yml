@@ -31,13 +31,15 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            new/rust/target
+            rust/target
           key: none
           restore-keys: Linux-X64-cargo-
       - name: Build both
         run: |
-          rm -rf new/rust/target/debug/incremental
-          cp -r new/rust/target old/rust/target
+          if [ -d rust/target ]; then
+            rm -rf rust/target/debug/incremental
+            cp -r rust/target old/rust/target; mv rust/target new/rust/target
+          fi
           for t in old new; do
             (cd $t && git rev-parse HEAD && pnpm install --frozen-lockfile > /dev/null
              cp ../probe/.github/r1041/restarted.rs rust/crates/squeal-cli/tests/status_wait/pruned/restarted.rs
