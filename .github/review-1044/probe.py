@@ -136,17 +136,20 @@ test('recorded value', async () => {
             args = [NODE, "--test", "tests/value.test.mjs"]
         else:
             args = [NODE, WORKSPACE / "node_modules/vitest/vitest.mjs", "run",
-                    "tests/value.test.mjs", "--maxWorkers=1", "--minWorkers=1"]
+                    "tests/value.test.mjs", "--maxWorkers=1"]
         r = command(args, self.root, env, timeout=45)
         return {"exit": r["exit"], "verdict": "pass" if r["exit"] == 0 else "fail",
                 "stdout": r["stdout"], "stderr": r["stderr"]}
 
-    def held_run(self, round_no: int) -> tuple[subprocess.Popen[str], Path]:
+    def held_run(self, round_no: int, force: bool = True) -> tuple[subprocess.Popen[str], Path]:
         hold = self.hold
         before = hold.parent.joinpath("started.log").stat().st_size if hold.parent.joinpath("started.log").exists() else 0
         hold.write_text("hold")
         env = dict(self.env, PROBE_ROUND=str(round_no))
-        p = subprocess.Popen([str(BIN), "run", "--all", "--wait", "120000"], cwd=self.root,
+        args = [str(BIN), "run", "--all", "--wait", "120000"]
+        if force:
+            args.insert(3, "--force")
+        p = subprocess.Popen(args, cwd=self.root,
                              env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         until = time.monotonic() + 45
         while time.monotonic() < until:
@@ -204,6 +207,9 @@ def exercise(label: str, rounds: int, load: bool = False) -> list[dict[str, obje
                 burners.append(subprocess.Popen(["yes"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         for n in range(rounds):
             f.set_value(0)
+            failed = f.sq("run", "--all", "--wait", "120000", timeout=150)
+            if failed["exit"] not in (0, 1):
+                raise RuntimeError(failed)
             p, hold = f.held_run(n * 2)
             plain = f.plain()
             h = f.hook()
@@ -212,6 +218,9 @@ def exercise(label: str, rounds: int, load: bool = False) -> list[dict[str, obje
             if not results[-1]["comparison"]["expected_observed"]:
                 raise AssertionError(results[-1])
             f.set_value(1)
+            fixed = f.sq("run", "--all", "--wait", "120000", timeout=150)
+            if fixed["exit"] not in (0, 1):
+                raise RuntimeError(fixed)
             p, hold = f.held_run(n * 2 + 1)
             plain = f.plain()
             h = f.hook()
