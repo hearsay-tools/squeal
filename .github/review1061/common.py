@@ -41,7 +41,7 @@ def snapshot(root):
 def current_key(s,path):return next((r['key']for r in s['keys']if r['path']==path),None)
 def record(s,key):return next((r for r in s['coverage']if r['key']==key),None)
 def integrity(s,executions):
- saved={r['key']for r in s['results']};bad=[]
+ saved={r['key']for r in s['results']};bad=[dict(reason='record-decode-error',error=e)for e in s['record_errors']]
  for r in s['coverage']:
   if r['key']not in saved:bad.append(dict(reason='record-without-result',key=r['key']))
   for src in r['sources']:

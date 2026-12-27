@@ -9,7 +9,7 @@ permissions:
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
   REVIEW_PHASE: pilot
-  REVIEW_PROBE_REV: observe-cut-key-and-decode-parts
+  REVIEW_PROBE_REV: hold-until-cut-terminal
 jobs:
   probe:
     runs-on: ubuntu-24.04
@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [nodeTest, vitest]
-        group: [edit, own-source, stop, daemon-kill, payload]
+        group: [edit]
     steps:
       - uses: actions/checkout@v4
         with:

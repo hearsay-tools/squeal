@@ -27,7 +27,8 @@ def one(side,n):
   else:
    changed_seen=f.until(lambda:current_key(f.snap(),'b.test.mjs')!=current_key(active,'b.test.mjs'),20)
    assert changed_seen,'edited key was not observed while the old run was held'
-   time.sleep(.15)
+   cut_seen=f.until(lambda:any('a.test.mjs'in r['test_files']and'b.test.mjs'in r['test_files']and r['started_at']<=changed_at<=r['ended_at']for r in f.snap()['runs']),20)
+   assert cut_seen,'the stale held file did not cause its old shared run to end'
   (f.dir/'hold').unlink(missing_ok=True)
   checkpoint=f.collect()
   named=None
@@ -35,7 +36,7 @@ def one(side,n):
   before=f.snap();by=time.monotonic()+8
   while GROUP in ['edit','own-source','stop']and time.monotonic()<by:
    key=current_key(before,'a.test.mjs');covered=record(before,key)
-   crap=[r for r in before['states']if r['path']=='subject.js'and r['measure']=='crap']
+   crap=[r for r in before['states']if r['path']=='subject.js'and r['measure']=='crap'and r['blob']==blob((f.root/'subject.js').read_text())]
    if covered and crap:break
    time.sleep(.05);before=f.snap()
   executions=f.executions();shared=[r for r in before['runs']if 'a.test.mjs'in r['test_files']and'b.test.mjs'in r['test_files']and r['started_at']<=changed_at and r['ended_at']>=changed_at];shared_run=bool(shared)
@@ -64,9 +65,10 @@ def one(side,n):
   same_coverage=first_source==reference_source if first_source is not None else False
   first_crap=[{k:r[k]for k in ['path','measure','outcome','value','threshold','blob']}for r in before['states']if r['path']=='subject.js'and r['measure']=='crap']
   reference_crap=[{k:r[k]for k in ['path','measure','outcome','value','threshold','blob']}for r in reference['states']if r['path']=='subject.js'and r['measure']=='crap']
+  same_crap=first_crap==reference_crap
   missing=GROUP in ['edit','own-source']and accepted and covered is None
-  head_bad=bool(faults or missing or not oracle_ok or not refrecord or reference_run['code']!=0 or (GROUP=='edit'and covered is not None and not same_coverage))
-  save(dict(type='cut',side=side,case=GROUP,round=n,source=(W/'releases'/side/'source-sha.txt').read_text().strip(),cpus=CPUS,start=start,delay=delay,changed_at=changed_at,overlap=ready,shared_run=shared_run,shared_runs=shared,run_logs=run_logs,warm=warm,warm_state=warm_state,active=active,active_status=active_status,checkpoint=checkpoint,stop=stop,killed_pid=pid,named=named,seconds_until_snapshot=time.monotonic()-moment,before=before,executions=executions,key=key,accepted=accepted,has_record=covered is not None,integrity_faults=faults,plain=plain,plain_events=plain_events,oracle_ok=oracle_ok,reference_run=reference_run,reference=reference,reference_key=refkey,reference_has_record=refrecord is not None,same_coverage=same_coverage,first_crap=first_crap,reference_crap=reference_crap,head_bad=head_bad,calls=f.calls))
+  head_bad=bool(faults or missing or not oracle_ok or not refrecord or reference_run['code']!=0 or (GROUP=='edit'and covered is not None and (not same_coverage or not same_crap)))
+  save(dict(type='cut',side=side,case=GROUP,round=n,source=(W/'releases'/side/'source-sha.txt').read_text().strip(),cpus=CPUS,start=start,delay=delay,changed_at=changed_at,overlap=ready,shared_run=shared_run,shared_runs=shared,run_logs=run_logs,warm=warm,warm_state=warm_state,active=active,active_status=active_status,checkpoint=checkpoint,stop=stop,killed_pid=pid,named=named,seconds_until_snapshot=time.monotonic()-moment,before=before,executions=executions,key=key,accepted=accepted,has_record=covered is not None,integrity_faults=faults,plain=plain,plain_events=plain_events,oracle_ok=oracle_ok,reference_run=reference_run,reference=reference,reference_key=refkey,reference_has_record=refrecord is not None,same_coverage=same_coverage,same_crap=same_crap,first_crap=first_crap,reference_crap=reference_crap,head_bad=head_bad,calls=f.calls))
  except Exception:
   save(dict(type='error',side=side,case=GROUP,round=n,error=traceback.format_exc(),active=locals().get('active'),before=locals().get('before'),calls=f.calls))
  finally:f.close()
