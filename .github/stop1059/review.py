@@ -231,30 +231,33 @@ def busy_case(version, n, failing):
 
 def timing_case(version, n):
     p = Target(version, f'1059-timing-{n}')
+    row = {'scenario': 'timing', 'version': version, 'round': n, 'runner': RUNNER,
+           'harness': HARNESS, 'confirmed': [], 'clean': [],
+           'confirmed_texts': [], 'clean_texts': [], 'untold_texts': [],
+           'untold_not_confirmed': 0}
     try:
         setup(p); p.source(1, 0); p.source(2, 0); wait_owed(p)
         call(p, 'A', 'PostToolBatch')  # make the failure confirmed/told
-        confirmed = []
-        texts = []
         for _ in range(100):
-            t = time.monotonic(); x = call(p, 'A', 'Stop'); confirmed.append(time.monotonic() - t)
-            texts.append(raw_words(x)[1])
+            t = time.monotonic(); x = call(p, 'A', 'Stop'); row['confirmed'].append(time.monotonic() - t)
+            row['confirmed_texts'].append(raw_words(x)[1])
         p.source(1, 1); p.source(2, 1); wait_green(p, ['tests/test_001.test.mjs', 'tests/test_002.test.mjs'])
-        clean = []; clean_text = []
+        # Tell the recovery before starting another failure. Otherwise the
+        # next FAIL is not owed to this session and the probe loses its loop.
+        call(p, 'A', 'PostToolBatch')
         for _ in range(100):
-            t = time.monotonic(); x = call(p, 'A', 'Stop'); clean.append(time.monotonic() - t)
-            clean_text.append(raw_words(x)[1])
-        untold = []; untold_text = []
+            t = time.monotonic(); x = call(p, 'A', 'Stop'); row['clean'].append(time.monotonic() - t)
+            row['clean_texts'].append(raw_words(x)[1])
         for _ in range(20):
             p.source(1, 0); wait_owed(p); time.sleep(5)
-            x = call(p, 'A', 'Stop'); untold.append(raw_words(x)[0]); untold_text.append(raw_words(x)[1])
+            x = call(p, 'A', 'Stop'); row['untold_texts'].append(raw_words(x)[1])
+            row['untold_not_confirmed'] += 'not confirmed' in row['untold_texts'][-1].lower()
             p.source(1, 1); wait_green(p, ['tests/test_001.test.mjs'])
-        return {'scenario': 'timing', 'version': version, 'round': n, 'runner': RUNNER,
-                'harness': HARNESS, 'confirmed': confirmed, 'clean': clean,
-                'confirmed_texts': texts, 'clean_texts': clean_text, 'untold_texts': untold_text,
-                'untold_not_confirmed': sum('not confirmed' in t.lower() for t in untold_text)}
+            call(p, 'A', 'PostToolBatch')
+        return row
     except Exception:
-        return {'scenario': 'timing', 'version': version, 'round': n, 'error': traceback.format_exc()}
+        row['error'] = traceback.format_exc()
+        return row
     finally: p.close(f'1059-timing-{version}-{n}')
 
 
