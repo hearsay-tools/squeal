@@ -48,9 +48,6 @@ jobs:
             ~/.cargo/git/db
             subject/rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('subject/rust/rust-toolchain.toml', 'subject/rust/Cargo.lock') }}
-      - name: Shipping binary before test injection
-        working-directory: subject/rust
-        run: cargo build --locked --release -j 2 -p squeal-cli
       - name: Independent tests only
         run: |
           python3 .github/review1060/inject.py subject
@@ -60,11 +57,19 @@ jobs:
           from pathlib import Path
           assert set(Path('injected-paths.txt').read_text().splitlines()) == {'rust/crates/squeal-engine/tests/assembly/remote/routing/lanes.rs','rust/crates/squeal-remote/tests/remote/lane/daemon.rs'}
           PY
-      - name: Compile independent proofs
+      - name: Compile independent proofs with visible diagnostics
+        run: python3 .github/review1060/compile.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1060-build-diagnostics-${{ matrix.side }}
+          path: |
+            engine-build.jsonl
+            remote-build.jsonl
+          retention-days: 7
+      - name: Shipping binary from unmodified product sources
         working-directory: subject/rust
-        run: |
-          cargo test --locked -j 2 -p squeal-engine --test assembly --no-run --message-format=json > ../../engine-build.jsonl
-          cargo test --locked -j 2 -p squeal-remote --test remote --no-run --message-format=json > ../../remote-build.jsonl
+        run: cargo build --locked --release -j 2 -p squeal-cli
       - name: Pack exact binary, host and test executables
         run: |
           mkdir -p release/host
