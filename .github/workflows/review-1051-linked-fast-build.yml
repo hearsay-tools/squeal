@@ -17,7 +17,7 @@ jobs:
       matrix:
         include:
           - side: head
-            sha: 1195f9bede13aa4352ace18882eaf7fc3a9074d0
+            sha: 261b4afc50f45faf8ea407876c8fd90f9462fa9a
     steps:
       - uses: actions/checkout@v4
         with:
