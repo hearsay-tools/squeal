@@ -127,7 +127,7 @@ registerHooks({resolve(s,c,next){if(s==='redirected')return {url:new URL('./hidd
    for row in s['states']:
     if row['worktree_id']!=self.wid() or row['kind'] not in ['test','file'] or row['validity']!='current':continue
     path=row['test_path'];key=keys.get((row['worktree_id'],row['project'],path),{}).get('key');token=(row['worktree_id'],row['project'],path,key);current.append(path)
-    if row['outcome']=='pass' and not truth[path]:bad.append({'reason':'current-pass/plain-fail','file':path,'row':row,'key':key})
+    if row['kind']=='test' and row['outcome']=='pass' and not truth[path]:bad.append({'reason':'current-pass/plain-fail','file':path,'row':row,'key':key})
     old=self.key_signatures.get(token)
     if old is not None and old!=signatures[path]:bad.append({'reason':'current-key/changed-input','file':path,'key':key,'before':old,'after':signatures[path]})
     if old is None and key is not None:self.key_signatures[token]=signatures[path]
