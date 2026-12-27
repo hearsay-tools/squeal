@@ -49,11 +49,16 @@ impl WorktreeEngine {
         let mut scan = std::mem::take(&mut self.scan);
         self.first.keep(&mut scan);
         self.cache.extend(std::mem::take(&mut scan.cache));
-        if let Call::Routed(call) = &scan.call
-            && matches!(self.hosts.get(scan.part), Some(Host::Routed(r)) if r.native.is_none())
-            && let Some(part) = call.walks()
-        {
-            self.cache.insert(scan.part, part);
+        let mut asked = std::mem::take(&mut scan.ahead);
+        if let Call::Routed(call) = std::mem::take(&mut scan.call) {
+            asked.insert(scan.part, call);
+        }
+        for (part, call) in asked {
+            if matches!(self.hosts.get(part), Some(Host::Routed(r)) if r.native.is_none())
+                && let Some(walks) = call.walks()
+            {
+                self.cache.insert(part, walks);
+            }
         }
         self.keep_walks(scan, true);
     }

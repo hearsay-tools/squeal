@@ -48,15 +48,18 @@ pub fn start_remote_host(options: RemoteHostOptions) -> Result<RemoteHost> {
         looked = Some(launch.look(&commands)?);
     }
     let mapped = coverage == Coverage::Remote;
-    let options =
-        if options.get("process").is_some() || (mapped && options.get("coverage").is_some()) {
-            remote_adapter_options(&options, &launch.absolute()?, coverage)?
-        } else {
-            remote_adapter_options(&options, "", coverage)?
-        };
     let policy = remote_policy(policy, coverage)?;
+    // Each of these is an ssh connection of its own, so the folders are made
+    // while the host connects (032-1032). It gets its first request after them.
     let channel = launch.open(&cli, event)?;
-    let start = || {
+    let mut start = || {
+        let there = options.get("process").is_some() || mapped && options.get("coverage").is_some();
+        let tree = if there {
+            launch.absolute()?
+        } else {
+            String::new()
+        };
+        let options = remote_adapter_options(&options, &tree, coverage)?;
         launch.prepare(&channel, || {
             if launch.setup.is_some() {
                 looked = Some(launch.look(&commands)?);

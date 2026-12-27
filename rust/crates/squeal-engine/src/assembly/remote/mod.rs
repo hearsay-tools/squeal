@@ -4,7 +4,7 @@ mod discover;
 mod dormant;
 #[cfg(test)]
 pub(super) use discover::Discovered;
-pub(super) use discover::Discovery;
+pub(super) use discover::{Discovery, Listed};
 mod proof;
 mod wake;
 type ListingFailure = (String, Option<Value>);

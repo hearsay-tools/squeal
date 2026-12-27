@@ -135,7 +135,8 @@ impl WorktreeEngine {
                 let top = self.listing.top();
                 let of_key = |current: Current| {
                     let current = current.with_top(top);
-                    if chosen { current } else { current.exact() }
+                    let current = if chosen { current } else { current.exact() };
+                    if unmoved { current.unmoved() } else { current }
                 };
                 let index = inv.index.as_ref()?;
                 if let Some(machine) = f.machines.get(file) {
@@ -147,7 +148,7 @@ impl WorktreeEngine {
                 if let Some(name) = self.config.hosts[inv.part(id)].remote() {
                     current = current.on_remote(name);
                 }
-                Some(if unmoved { current.unmoved() } else { current })
+                Some(current)
             },
         );
         let batch = match batch {

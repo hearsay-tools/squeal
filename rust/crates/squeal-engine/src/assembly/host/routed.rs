@@ -115,10 +115,6 @@ impl Routed {
                 spec.event = Arc::new(move |event| {
                     let _ = send.send(event.clone());
                 });
-                // A promoted batch uses edit routing, not a group policy.
-                if id == "batch" {
-                    spec.tiers = Some(vec![RemoteTier::Edit]);
-                }
                 let mut pass = Self::bind(
                     remote,
                     spec,
@@ -284,7 +280,7 @@ impl Routed {
         let rx = self.send(Task::Run, move |r, stop| {
             run.shutdown = stop;
             let answer = if owned {
-                let id = run.options["lane"].as_str().unwrap_or("batch");
+                let id = run.options["lane"].as_str().unwrap_or("pass");
                 let answer = after_run(&evidence, r.run(&files, &run), || {
                     if let Err(e) = r.close() {
                         eprintln!("closing Vitest {id}: {e}");

@@ -76,7 +76,7 @@ impl Lane {
             self.flush(h)?;
             // A sibling may compare again before this reply arrives. Tag the
             // result with the exact identity used by this attempt.
-            let snapshot = self.compare(h)?;
+            let snapshot = self.compare(h, inputs.configs())?;
             let need = files
                 .iter()
                 .map(|f| (self.o.hooks.created_by_run)(f))

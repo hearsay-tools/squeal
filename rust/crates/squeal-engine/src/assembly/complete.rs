@@ -310,10 +310,11 @@ impl WorktreeEngine {
     pub(super) fn can_verify_tier(&self) -> bool {
         self.settled_inventory()
             && self.can_ask(true)
-            && self
-                .flights
-                .first()
-                .is_some_and(|f| !f.active() && self.stood(f) && self.selected(f))
+            && self.flights.first().is_some_and(|f| {
+                // A run on another machine than the listing's gets its key there.
+                let keyed = f.others.values().all(|o| o.key.is_some());
+                !f.active() && keyed && self.stood(f) && self.selected(f)
+            })
     }
 
     /// A pytest run had the environment that is published.

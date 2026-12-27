@@ -572,6 +572,15 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   one look at the container, its image and its packages, where there were two
   listings (032-982). One answer is for every run that had ended when it was
   asked. A hook has a container listed again.
+  A run on a machine asks its own lane: a JS runner for its files and environment
+  once more, pytest for its install (032-1032). The other lanes are not asked: a
+  change of their packages there during the run is found by their own next run.
+- **Questions to a machine go together** (032-1032). Each turn costs a round trip.
+  Before a run the walks go with the environment, then the machine with the
+  environment and its files. After an edit every connected lane is asked at once
+  (`Scan::ask_ahead`), and accepted in the order of the parts. An edit during that
+  keeps the walks of each. No answer is compared with one that another call
+  waits for, and the worktree is read after the last of them.
 - **Listing beside a run.** A JS session answers planning calls while it runs
   tests, as the stable's gate does; only exclusive calls wait. A planning call
   then gets the longer `call_budget`. It waits when the session must be
@@ -581,6 +590,8 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   Vitest: a tier beside a batch or a hung tier runs on a session of its own,
   and a listing beside a batch or backlog tier gets a new one while the tier
   keeps its old one (`owned`, `detached`).
+  On a machine only the tier beside a batch, and the group and slow passes, open
+  a session of their own: each one is a new connection (032-1032).
 - **Containers.** Runs go on beside each other in the one container of a
   project, and beside its listings (`container/place.rs`, 032-982). One thread
   checks, starts and closes the container, and it alone asks the open JS host.

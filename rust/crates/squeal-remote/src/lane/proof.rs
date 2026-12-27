@@ -9,6 +9,10 @@ pub(super) struct Inputs {
     by_file: Vec<(Value, Vec<JsString>)>,
 }
 impl Inputs {
+    /// The files of the environments.
+    pub fn configs(&self) -> &[JsString] {
+        &self.configs
+    }
     pub fn for_files(&self, files: &[Value]) -> Vec<JsString> {
         let mut seen = HashSet::new();
         self.configs
@@ -69,21 +73,21 @@ impl Lane {
         if remote {
             self.flush(h)?;
         }
-        let call = |method, args| {
-            if remote {
-                h.call(|host| host.call(method, args))
-            } else {
-                self.o.local.call(method, args)
-            }
+        let walks = files.iter().map(|f| (Method::Closure, vec![f.clone()]));
+        let asks: Vec<_> = walks.chain([(Method::Environment, vec![])]).collect();
+        let mut answers = if remote {
+            h.call(|host| host.call_together(asks))?
+        } else {
+            let here = asks.into_iter().map(|(m, args)| self.o.local.call(m, args));
+            here.collect::<Result<_>>()?
         };
+        let env = answers.pop().unwrap();
         let mut by_file = vec![];
-        for (f, extra) in files.iter().zip(declared) {
-            let closure = call(Method::Closure, vec![f.clone()])?;
+        for ((f, extra), closure) in files.iter().zip(declared).zip(&answers) {
             let mut all = paths(&closure["paths"]);
             all.extend_from_slice(extra);
             by_file.push((f.clone(), all));
         }
-        let env = call(Method::Environment, vec![])?;
         let configs = list(&env).iter().flat_map(|r| paths(&r["files"])).collect();
         Ok(Inputs { configs, by_file })
     }

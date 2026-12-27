@@ -213,7 +213,7 @@ impl Lane {
         let plans = self.o.config.planning == Planning::Remote;
         let checked = self
             .flush(&session)
-            .and_then(|_| self.compare(&session))
+            .and_then(|_| self.compare(&session, &[]))
             .and_then(|core| {
                 if plans && let Err(e) = session.call(|h| h.call(Method::Affected, vec![array![]]))
                 {

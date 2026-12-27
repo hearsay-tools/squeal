@@ -28,6 +28,8 @@ pub(super) struct Scan {
     pub retry: Option<std::sync::Arc<squeal_remote::machine_share::ListingRetry>>,
     part: usize,
     call: Call,
+    /// Questions to lanes that are not at their turn yet (032-1032).
+    ahead: HashMap<usize, remote::Discovery>,
     proof: Option<host::Reply<host::Discovery>>,
     /// What a worker said about itself (`Discovery::remark`).
     pub remarks: Vec<String>,
@@ -108,6 +110,7 @@ impl Scan {
         self.late.iter_mut().for_each(|l| l.retain(|q| q.0 != part));
         self.cache.remove(&part);
         self.aside.remove(&part);
+        self.ahead.remove(&part);
         if self.part == part {
             self.call = Call::Begin;
             self.listed = false;
@@ -126,7 +129,49 @@ impl Scan {
     /// holds, or there is nothing to compare its answer with. Known before
     /// the walks that follow it.
     pub fn moved(&self) -> bool {
-        self.moved || matches!(&self.call, Call::Routed(d) if d.moved())
+        self.moved
+            || matches!(&self.call, Call::Routed(d) if d.moved())
+            || self.ahead.values().any(remote::Discovery::moved)
+    }
+
+    fn ask_lane(
+        &mut self,
+        part: usize,
+        h: &host::Routed,
+        changes: &[InvalidatedPath],
+        remote: &remote::Remote,
+        budget: Duration,
+    ) -> Result<remote::Discovery, ClientError> {
+        h.retry.set(self.retry.as_ref());
+        let known = self.cache.remove(&part);
+        let pick = self.pick.clone().filter(|_| h.native.is_none());
+        let first = self.first.clone().map(|lanes| (part, lanes));
+        remote::Discovery::submit(h, changes, known, pick, first, remote, budget)
+    }
+
+    /// Each lane has a connection of its own, and over a slow one its answers
+    /// take several round trips. One that is connected is asked beside the
+    /// others. A first part leaves lanes out, and a retry has a permit for one.
+    fn ask_ahead(
+        &mut self,
+        hosts: &[Host],
+        changes: &[InvalidatedPath],
+        remote: &remote::Remote,
+        budget: Duration,
+    ) {
+        if self.pick.is_some() || self.retry.is_some() {
+            return;
+        }
+        for (part, host) in hosts.iter().enumerate().skip(self.part + 1) {
+            if let Host::Routed(h) = host
+                && h.is_connected()
+                && !self.ahead.contains_key(&part)
+                // Its turn says why this lane has none.
+                && let Ok(call) = self.ask_lane(part, h, changes, remote, budget)
+            {
+                self.ahead.insert(part, call);
+            }
+        }
     }
 
     /// Kept walks of a long listing are not for a first part.
@@ -182,17 +227,15 @@ impl Scan {
             if let Host::Routed(h) = host {
                 match &self.call {
                     Call::Begin => {
-                        h.retry.set(self.retry.as_ref());
                         remote.listing = None;
-                        let known = self.cache.remove(&self.part);
-                        let pick = self.pick.clone().filter(|_| h.native.is_none());
-                        let first = self.first.clone().map(|lanes| (self.part, lanes));
-                        self.call = Call::Routed(
-                            remote::Discovery::submit(
-                                h, changes, known, pick, first, remote, budget,
-                            )
-                            .inspect_err(|e| remote.listing = Some((e.to_string(), None)))?,
-                        )
+                        let asked = match self.ahead.remove(&self.part) {
+                            Some(asked) => Ok(asked),
+                            None => self.ask_lane(self.part, h, changes, remote, budget),
+                        };
+                        let failed = |e: &ClientError| Some((e.to_string(), None));
+                        let asked = asked.inspect_err(|e| remote.listing = failed(e))?;
+                        self.call = Call::Routed(asked);
+                        self.ask_ahead(hosts, changes, remote, budget);
                     }
                     Call::Routed(reply) => {
                         let result = match reply.try_take() {

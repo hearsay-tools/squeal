@@ -48,10 +48,18 @@ impl WorktreeEngine {
         self.can_ask(false)
     }
     /// `workers`: a container's worker is asked too. It alone can tell whether
-    /// its last listing stands (`container/kept.rs`, 032-982).
+    /// its last listing stands (`container/kept.rs`, 032-982). So is the lane of
+    /// a run on a machine: it names its files and environment again (032-1032).
     pub(super) fn can_ask(&self, workers: bool) -> bool {
         let live = |h: &&Host| !matches!(h, Host::Failed);
-        let js = |h: &&Host| matches!(h, Host::Js(_));
+        let routed = |h: &Host| matches!(h, Host::Routed(r) if r.native.is_none());
+        let js = |h: &&Host| matches!(h, Host::Js(_)) || routed(h);
+        let awake = || (self.remote()).is_some_and(|r| !r.dormant() && r.why().is_none());
+        let peer = |spec: &Spec| {
+            let project = spec.required_project();
+            let proof = project.and_then(|p| self.inventory.admissions.get(p));
+            proof.is_some_and(|a| matches!(&**a, host::Admission::PeerPython(p) if !p.asleep()))
+        };
         let admitted = |spec: &Spec| {
             let project = spec.required_project();
             let proof = project.and_then(|p| self.inventory.admissions.get(p));
@@ -72,6 +80,13 @@ impl WorktreeEngine {
                         Host::Js(_) => h.omitted().is_some(),
                         Host::Pytest(_) => admitted(spec),
                         Host::Container(_) => workers,
+                        Host::Routed(r) => {
+                            workers
+                                && awake()
+                                && h.healthy()
+                                && h.omitted().is_some()
+                                && (r.native.is_none() || peer(spec))
+                        }
                         Host::Failed => true,
                         _ => false,
                     })
