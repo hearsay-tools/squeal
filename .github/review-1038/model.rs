@@ -107,7 +107,10 @@ fn history(seed: u64) -> Result<(usize, usize, usize), String> {
                 let lane = r.n(4) as u32;
                 let mut w = work(lane, r.n(24) as u32, rev, &mut r);
                 let origin = match r.n(4) { 0 => Origin::Edit, 1 => Origin::CatchUp, 2 => Origin::EditCatchUp, _ => Origin::Backlog };
-                w.edited = origin == Origin::Edit;
+                // These are external source/config edits, not key churn caused
+                // by the flight's own reads. Do not model a deliberate rest as
+                // a promised rerun.
+                w.edited = true;
                 if origin == Origin::Backlog && r.n(4) == 0 { (w.forced, w.second) = (true, true); }
                 if lane == 3 && r.n(3) == 0 { w.group = Some(7); }
                 add(&mut s, &mut m, now, w, origin);

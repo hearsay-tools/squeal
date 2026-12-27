@@ -32,9 +32,9 @@ jobs:
           mkdir -p evidence
           cp .github/review-1038/model.rs rust/crates/squeal-scheduler/tests/review_model.rs
           cp .github/review-1038/model.rs base/rust/crates/squeal-scheduler/tests/review_model.rs
-          (cd rust && cargo clean -p squeal-scheduler && cargo test --locked --release -j2 -p squeal-scheduler --test review_model -- --nocapture) > evidence/model-head.txt 2>&1
+          (cd rust && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/head-model-target" cargo test --locked --release -j2 -p squeal-scheduler --test review_model -- --nocapture) > evidence/model-head.txt 2>&1
           echo "head=$?" >> evidence/model-codes.txt
-          (cd base/rust && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/rust/target" cargo clean -p squeal-scheduler && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/rust/target" cargo test --locked --release -j2 -p squeal-scheduler --test review_model -- --nocapture) > evidence/model-base.txt 2>&1
+          (cd base/rust && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/base-model-target" cargo test --locked --release -j2 -p squeal-scheduler --test review_model -- --nocapture) > evidence/model-base.txt 2>&1
           echo "base=$?" >> evidence/model-codes.txt
           cat evidence/model-codes.txt
           grep 'MODEL ' evidence/model-head.txt evidence/model-base.txt
