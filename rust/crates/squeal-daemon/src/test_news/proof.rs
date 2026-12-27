@@ -188,7 +188,11 @@ pub(super) fn verify(
                 None => continue,
             };
             f.verify(live, &mut read.states, b)?;
-            if live.grown && f.states.values().any(|&i| untold(read, i)) {
+            // The old failure of a run that has ended is not told: its result
+            // is about to be saved (032-1057).
+            let fails = |i: usize| read.states[i].seen.outcome == news::Outcome::Fail;
+            let held = |&i: &usize| (live.grown || live.ended && fails(i)) && untold(read, i);
+            if f.states.values().any(held) {
                 read.withheld
                     .insert(TestFileRef::new(&live.project, &live.path));
             }
@@ -196,6 +200,7 @@ pub(super) fn verify(
         if !files.is_empty() {
             return Err(Error::InvalidQuery);
         }
+        hold_fixes(p, read);
     } else {
         // Move only the already charged evidence, not the result witnesses.
         read.history_keys = files.into_iter().map(|(name, f)| (name, f.key)).collect();
@@ -204,6 +209,27 @@ pub(super) fn verify(
         s.validity = s.effective_validity(read.fresh);
     }
     Ok(())
+}
+
+/// A fix waits for the run that is open of its file (032-1057). Its failure
+/// stays told until then.
+fn hold_fixes(p: &Evidence, read: &mut Collected) {
+    let again = p.files.iter().filter(|f| f.runs_again());
+    let again: HashSet<_> = again.map(|f| (&*f.project, &*f.path)).collect();
+    if again.is_empty() {
+        return;
+    }
+    let failed = |v: &&news::View| v.seen.outcome == news::Outcome::Fail;
+    for told in read.view.iter().filter(failed) {
+        let (_, project, path, _) = identity(&told.check);
+        let open = (project.as_str().zip(path.as_str())).is_some_and(|f| again.contains(&f));
+        if open
+            && let Some(i) = read.ids.get(&identity(&told.check)).and_then(|m| m.state)
+            && read.states[i].seen.outcome == news::Outcome::Pass
+        {
+            read.states[i].evidence.unproved = true;
+        }
+    }
 }
 
 fn untold(read: &Collected, i: usize) -> bool {

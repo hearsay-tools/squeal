@@ -55,7 +55,10 @@ pub(super) fn check(
         }
         phase_override |= k.pending != pending;
         k.pending = pending;
-        if checked || !f.current {
+        // Its rows still have to be the results that the engine knows. What
+        // the hooks read then has them as pending, never as current.
+        let again = f.runs_again();
+        if checked || !(f.current || again) {
             continue;
         }
         let known = f.known.as_ref().ok_or(Error::InvalidQuery)?;
@@ -71,6 +74,7 @@ pub(super) fn check(
                 Outcome::Pass => "pass",
                 Outcome::Fail => "fail",
                 Outcome::Skip => "skip",
+                Outcome::Unknown if again => continue,
                 Outcome::Unknown => return Err(Error::InvalidQuery),
             };
             let fingerprint = c
@@ -81,7 +85,7 @@ pub(super) fn check(
             if expected
                 .insert(
                     (f.project.as_str(), f.path.as_str(), name),
-                    Cell::new(Some((outcome, fingerprint))),
+                    (Cell::new(Some((outcome, fingerprint))), again),
                 )
                 .is_some()
             {
@@ -107,13 +111,13 @@ pub(super) fn check(
             _ => return Err(Error::InvalidQuery),
         };
         let key = (r.get_ref(1)?.as_str()?, r.get_ref(2)?.as_str()?, name);
-        if expected.get(&key).and_then(Cell::take)
+        if expected.get(&key).and_then(|(row, _)| row.take())
             != Some((r.get_ref(4)?.as_str()?, r.get_ref(5)?.as_str_or_null()?))
         {
             return Err(Error::InvalidQuery);
         }
     }
-    if expected.values().any(|v| v.get().is_some()) {
+    if (expected.values()).any(|(row, again)| !again && row.get().is_some()) {
         return Err(Error::InvalidQuery);
     }
     if let Some(v) = epoch

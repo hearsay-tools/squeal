@@ -214,6 +214,7 @@ fn same(a: &File, b: &File) -> bool {
         && a.key == b.key
         && a.current == b.current
         && (a.grown || !b.grown)
+        && (a.ended || !b.ended)
         && pending(a) == pending(b)
         && a.known.as_ref().map(|r| &r.checks) == b.known.as_ref().map(|r| &r.checks)
 }

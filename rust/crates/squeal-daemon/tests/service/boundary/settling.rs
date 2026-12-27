@@ -117,6 +117,30 @@ fn the_old_failure_of_the_finished_run_itself_is_not_told() {
     t.silent(&f);
 }
 
+/// The same with a failure of another file, which that run does not touch.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn another_failure_is_told_beside_a_file_that_ran_again() {
+    let (f, t) = start(peer_config());
+    t.request(&f, "b.test.mjs");
+    t.settled(&f, "b.test.mjs", "pass");
+    t.silent(&f);
+    t.edit(&f, "a.test.mjs", "broken", "fail");
+    t.edit(&f, "b.test.mjs", "broken", "fail");
+    fs::write(t.home.join("fails"), "").unwrap();
+    t.hold("testFiles");
+    let before = t.held("testFiles");
+    t.force(&f, "a.test.mjs");
+    wait(|| t.held("testFiles") > before);
+    t.stands(&f);
+    let text = told(t.batch(&f), FAILED, "b.test.mjs");
+    assert!(!text.contains("[app] a.test.mjs"), "{text}");
+    t.untold(&f);
+    t.release("testFiles");
+    t.settled(&f, "a.test.mjs", "pass");
+    t.silent(&f);
+}
+
 /// Two worktrees with a lane each, both in the window at once.
 #[test]
 #[ignore = "requires paired Node executables"]

@@ -76,6 +76,14 @@ pub(super) fn read<'a>(
                 .pending = true;
         }
     }
+    // The failures that the policy's text calls known. One of a file that runs
+    // again is among them up to the new result, and is not current for a
+    // required group (032-1057).
+    let known = i.status.known.iter();
+    let known: HashSet<_> = known
+        .filter(|f| snapshot.fresh && f.validity == Validity::Current)
+        .map(|f| identity(&f.check))
+        .collect();
     let mut matched = HashMap::<J, i64>::new();
     let untold = if recorded.is_some() {
         recorded::untold
@@ -90,6 +98,9 @@ pub(super) fn read<'a>(
             snapshot.fresh && state.validity == Validity::Current
         };
         if !valid {
+            files.current_failure |= recorded.is_none()
+                && state.seen.outcome == Outcome::Fail
+                && known.contains(&identity(&state.check));
             continue;
         }
         *matched.entry(id(&state.check)).or_default() += 1;

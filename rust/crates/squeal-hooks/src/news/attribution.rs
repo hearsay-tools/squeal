@@ -101,7 +101,8 @@ pub struct Evidence {
     pub recent: Vec<RecentResult>,
     pub worktree: JsString,
     /// The stored result has no matching proof: another version wrote it, or
-    /// it is damaged. Neither news nor an answer to earlier news until a run.
+    /// it is damaged. Or it is a fix whose file runs once more. Neither news
+    /// nor an answer to earlier news until a run.
     pub unproved: bool,
     /// Seen in a run of a file that keeps no result: current at no key, ever.
     /// It says why, if that is known.
