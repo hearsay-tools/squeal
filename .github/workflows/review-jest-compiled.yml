@@ -1,0 +1,52 @@
+name: Review Jest compiled independent
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [pilot, full]
+        default: pilot
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [head, base]
+        node: ['22.19.0', '26.13.0']
+    steps:
+      - uses: actions/checkout@v4
+      - run: cp -r .github/review-jest /tmp/review-jest-scripts
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.version == 'head' && 'bf44f794d9d1a1ae9c0783d8b2650b7324b406a9' || '17f21eef3b' }}
+      - run: cp -r /tmp/review-jest-scripts .github/review-jest
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - name: Pilot and exact-tree checks
+        run: |
+          set +e
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/commit
+          pnpm install --frozen-lockfile > evidence/install.log 2>&1
+          echo $? > evidence/install.exit
+          pnpm exec tsx .github/review-jest/pilot.ts > evidence/pilot.log 2>&1
+          echo $? > evidence/pilot.exit
+          cat evidence/pilot.log
+          if [ '${{ matrix.version }}' = head ]; then
+            pnpm exec vitest run test/runners/jest/compiled.test.ts > evidence/targeted.log 2>&1
+            echo $? > evidence/targeted.exit
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pilot-${{ matrix.version }}-${{ matrix.node }}
+          path: evidence
+          retention-days: 7
