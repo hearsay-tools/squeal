@@ -1,5 +1,8 @@
 name: Review 1034c pytest focused probes
 on:
+  push:
+    branches: [cez/60735288-1034c-probes]
+    paths: [.github/workflows/rev1034c-pytest-probes.yml]
   workflow_dispatch:
     inputs:
       build_run: {required: true, type: string}
