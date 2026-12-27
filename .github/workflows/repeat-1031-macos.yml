@@ -1,0 +1,82 @@
+name: Repeat macOS hook tests (temporary)
+'on':
+  push:
+    branches:
+    - cez/60735288-large-store-bench
+    paths:
+    - .github/workflows/repeat-1031-macos.yml
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  repeat:
+    name: ${{ matrix.name }} ${{ matrix.copy }}
+    runs-on: macos-26
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - name: with
+          copy: 1
+          commit: c63ae7fa71d569409ede4efa0fde57c59592dc36
+        - name: without
+          copy: 1
+          commit: 9c9420acff5296a5327ab3f65009a4b7ca8085a2
+        - name: with
+          copy: 2
+          commit: c63ae7fa71d569409ede4efa0fde57c59592dc36
+        - name: without
+          copy: 2
+          commit: 9c9420acff5296a5327ab3f65009a4b7ca8085a2
+        - name: growth
+          copy: 1
+          commit: ${{ github.sha }}
+    env:
+      CARGO_INCREMENTAL: '0'
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ matrix.commit }}
+    - name: Toolchain from rust-toolchain.toml
+      working-directory: rust
+      run: rustup toolchain install && rustc --version
+    - name: Restore the cargo registry and rust/target
+      uses: actions/cache/restore@v4
+      with:
+        path: '~/.cargo/registry/index
+
+          ~/.cargo/registry/cache
+
+          ~/.cargo/git/db
+
+          rust/target
+
+          '
+        key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+        restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+    - name: Let timers end in time
+      run: sudo sysctl -w kern.timer.coalescing_enabled=0
+    - uses: pnpm/action-setup@v6.1.0
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22.19.0
+    - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+    - uses: actions/setup-node@v4
+      with:
+        node-version-file: .node-version
+    - name: Build the bundles
+      run: pnpm install --frozen-lockfile && pnpm run build
+    - name: Series
+      working-directory: rust
+      timeout-minutes: 90
+      shell: bash {0}
+      env:
+        RUST_BACKTRACE: '1'
+        KIND: ${{ matrix.name }}
+      run: "export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE SQUEAL_BIN=$PWD/target/debug/squeal\ncargo build --locked -p squeal-cli || exit 1\nD=\"cargo test --locked -p squeal-daemon\
+        \ --features dev-harness\"\nif [ \"$KIND\" = growth ]; then\n  $D --test store_and_engine -- journal::growth --ignored --test-threads=2\n  exit $?\nfi\n$D --lib --no-run || exit 1\nfor i in 1 2\
+        \ 3 4 5 6 7 8; do\n  echo \"ROUND $i\"\n  $D --lib -- boundary::live::busy slow::live::group_run_rejected before::races fast::live::readers --ignored --test-threads=2 2>&1 | tee -a \"$RUNNER_TEMP/all.log\"\
+        \ndone\necho \"SUM rounds $(grep -c \"^test result\" \"$RUNNER_TEMP/all.log\") good $(grep -c \"^test result: ok\" \"$RUNNER_TEMP/all.log\")\"\ngrep -E \"\\.\\.\\. FAILED\" \"$RUNNER_TEMP/all.log\"\
+        \ | sed \"s/^/SUM /\"\nexit 0\n"
