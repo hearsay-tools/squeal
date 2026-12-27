@@ -9,6 +9,9 @@ child=sp.Popen(['/usr/bin/ssh',*sys.argv[1:]],stdin=sp.PIPE,stdout=sp.PIPE)
 log(event='open',command=sys.argv[1:])
 def observe(line,direction):
     global runner,after_run
+    marker=b'\x01squeal-runner-host '
+    if marker not in line:return
+    line=line.split(marker,1)[1]
     try:x=json.loads(line)
     except Exception:return
     if not isinstance(x,dict):return
