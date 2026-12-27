@@ -10,6 +10,17 @@ def quiet(f,min_revision=0,limit=240):
     raise RuntimeError(json.dumps(dict(reason='not quiet',status=status,files=files))[:5000])
 def boundary(f,phase,mutate):
     old,_=quiet(f);arm(f,phase,'hold');f.edit(False,phase);hooks=[f.hook()];hit=await_hit(f);during=f.snapshot();f.edit(True,phase+'-moved');mutate();(f.wire/'release').touch()
+    if phase=='save':
+        invalidated=f.snapshot(wait=True)
+        emit(type='lock-moved-view',tag=f.tag,status=invalidated,stored=f.db_rows())
+        # A changed lock is not an installed environment. Make both installations
+        # consistent before asking for current verdicts after this mutation.
+        modules=f.root/'node_modules'
+        if modules.is_symlink():modules.unlink()
+        install=run(['npm','ci','--ignore-scripts','--no-audit','--no-fund'],f.root,f.env,timeout=120)
+        emit(type='local-install-repair',tag=f.tag,command=install);assert install['code']==0,install
+        f.cli('stop','--until-start',timeout=60);assert f.cli('start')['code']==0
+        hooks.append(f.hook('session-start'))
     hooks.append(f.hook());status,files=quiet(f,old['revision']+1);hooks.extend([f.hook(),f.hook('stop'),f.hook()]);f.compare(phase+'-changed-inputs',status,files,hooks)
     emit(type='mutation-window',tag=f.tag,phase=phase,hit=hit,during=during,after=status,hooks=hooks)
 
