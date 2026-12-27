@@ -1,0 +1,47 @@
+name: Review row 1039
+on:
+  push:
+    branches: [cez/60735288-rev-1039]
+    paths: [.github/workflows/rev-1039.yml, .github/rev-1039/**]
+  workflow_dispatch:
+    inputs:
+      phase:
+        type: choice
+        options: [pilot, full]
+        default: pilot
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1'}
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: {version: [base, head]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0', cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: rev-retries-binaries
+          path: binaries
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 52096757783
+      - run: chmod +x binaries/*/squeal
+      - name: Independent checkpoint comparisons
+        env:
+          PROBE_VERSION: ${{ matrix.version }}
+          PROBE_PHASE: ${{ inputs.phase || 'pilot' }}
+        run: |
+          set -o pipefail
+          python3 -u .github/rev-1039/probe.py | tee evidence.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rev-1039-${{ inputs.phase || 'pilot' }}-${{ matrix.version }}
+          path: evidence*
+          retention-days: 7
