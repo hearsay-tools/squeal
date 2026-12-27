@@ -60,6 +60,13 @@ try:
                                    lock=(shared / '.package-lock.json').read_text())
                     start = f.cli('start') if mode == 'stopped' else None
                     statuses = [f.cli('status') for _ in range(3)]
+                    before_named = []
+                    if mode == 'live':
+                        began_observing = time.monotonic()
+                        for target in [.1, .5, 2]:
+                            time.sleep(max(0, target - (time.monotonic() - began_observing)))
+                            observed = f.cli('status', '--json')
+                            before_named.append(dict(at=time.monotonic()-began_observing, call=observed, wrong=stale_pass(observed)))
                     named = f.cli('status', 'tests/t00.test.mjs', '--json')
                     snapshot = f.snapshot()
                     counter = f.counts()
@@ -70,7 +77,7 @@ try:
                     wrong = ([stale_pass(start)] if start else []) + [stale_pass(r) for r in statuses + [named]]
                     save(dict(type='package-edit', side=f.side, mode=mode, round=n,
                               calls=f.calls[began:], start=start, statuses=statuses, named=named,
-                              changed=changed, snapshot=snapshot, executions_before_plain=counter,
+                              changed=changed, before_named=before_named, snapshot=snapshot, executions_before_plain=counter,
                               plain=plain, oracle_ok=plain['valid'] and len(plain['failed']) == 5 and package_unchanged,
                               wrong_current=wrong, settled=settled, settled_wrong=stale_pass(settled)))
                 except Exception as e:
@@ -83,9 +90,11 @@ rows = [r for r in ROWS if r['type'] == 'package-edit']
 errors = [r for r in ROWS if r['type'] == 'error']
 expected = 3 * 2 * (2 if PHASE == 'packages-pilot' else 6)
 head_wrong = [r for r in rows if r['side'] == 'head' and (any(r['wrong_current']) or r['settled_wrong'])]
+base_wrong = [r for r in rows if r['side'] == 'base' and (any(r['wrong_current']) or r['settled_wrong'])]
+head_only = [r for r in head_wrong if not any(b['mode'] == r['mode'] and b['round'] == r['round'] for b in base_wrong)]
 summary = dict(type='package-comparison', expected=expected, observed=len(rows), errors=len(errors),
-               head_wrong=len(head_wrong), bad_oracles=sum(not r['oracle_ok'] for r in rows))
-summary['match'] = len(rows) == expected and not errors and not head_wrong and not summary['bad_oracles']
+               head_wrong=len(head_wrong), base_wrong=len(base_wrong), head_only=len(head_only), bad_oracles=sum(not r['oracle_ok'] for r in rows))
+summary['match'] = len(rows) == expected and not errors and not head_only and not summary['bad_oracles']
 save(summary)
 (OUT / 'summary.json').write_text(json.dumps(summary, indent=2))
 raise SystemExit(0 if summary['match'] else 1)

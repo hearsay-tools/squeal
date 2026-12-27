@@ -8,7 +8,7 @@ permissions:
   actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
-  PROBE_PHASE: pilot
+  PROBE_PHASE: full
   PROBE_FILLER: '0'
 jobs:
   probe:
@@ -18,6 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [nodeTest, vitest]
+        group: [symlink, real, forced, seams, packages]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,39 +55,44 @@ jobs:
           node --version
           lscpu
       - name: Alternating real starts and independent plain runs
+        if: matrix.group == 'symlink' || matrix.group == 'real'
         env:
           PROBE_RUNNER: ${{ matrix.runner }}
+          PROBE_GROUP: ${{ matrix.group }}
         run: |
           set -euo pipefail
           python .github/review1051/natural.py > probe.log 2>&1
       - name: Forced first look released after the first status
-        if: always()
+        if: matrix.group == 'forced'
         env:
           PROBE_RUNNER: ${{ matrix.runner }}
-          PROBE_PHASE: forced-pilot
+          PROBE_PHASE: forced-full
+          PROBE_GROUP: forced
         run: |
           set -euo pipefail
           python .github/review1051/forced.py > forced.log 2>&1
       - name: Bounded readers and killed-start compatibility
-        if: always()
+        if: matrix.group == 'seams'
         env:
           PROBE_RUNNER: ${{ matrix.runner }}
           PROBE_PHASE: seams
+          PROBE_GROUP: seams
         run: |
           set -euo pipefail
           python .github/review1051/seams.py > seams.log 2>&1
       - name: Linked package changes while stopped and live
-        if: always()
+        if: matrix.group == 'packages'
         env:
           PROBE_RUNNER: ${{ matrix.runner }}
-          PROBE_PHASE: packages-pilot
+          PROBE_PHASE: packages-full
+          PROBE_GROUP: packages
         run: |
           set -euo pipefail
           python .github/review1051/packages.py > packages.log 2>&1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: review-1051-${{ env.PROBE_PHASE }}-${{ matrix.runner }}
+          name: review-1051-${{ env.PROBE_PHASE }}-${{ matrix.group }}-${{ matrix.runner }}
           path: |
             evidence
             probe.log
