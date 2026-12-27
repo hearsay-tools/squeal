@@ -125,7 +125,7 @@ registerHooks({resolve(s,c,next){if(s==='redirected')return {url:new URL('./hidd
   for s in snapshots:
    keys={(k['worktree_id'],k['project'],k['path']):k for k in s['keys']};current=[];bad=[]
    for row in s['states']:
-    if row['worktree_id']!=self.wid() or row['kind']!='test' or row['validity']!='current':continue
+    if row['worktree_id']!=self.wid() or row['kind'] not in ['test','file'] or row['validity']!='current':continue
     path=row['test_path'];key=keys.get((row['worktree_id'],row['project'],path),{}).get('key');token=(row['worktree_id'],row['project'],path,key);current.append(path)
     if row['outcome']=='pass' and not truth[path]:bad.append({'reason':'current-pass/plain-fail','file':path,'row':row,'key':key})
     old=self.key_signatures.get(token)
@@ -154,14 +154,14 @@ registerHooks({resolve(s,c,next){if(s==='redirected')return {url:new URL('./hidd
    a,b=self.w/'rename-a.txt',self.w/'rename-b.txt';(a if a.exists() else b).rename(b if a.exists() else a)
   elif kind=='head':assert self.run(['git','commit','--allow-empty','-qm',f'head {i}'])['exit']==0
   elif kind=='settings':
-   self.config['runner']['tierSize']=3+i%2;self.write('squeal.config.json',json.dumps(self.config))
+   self.config['runner']['tierSize']=4 if self.config['runner']['tierSize']==3 else 3;self.write('squeal.config.json',json.dumps(self.config))
   elif kind=='install':
    if RUNNER=='vitest':self.write('pnpm-lock.yaml',self.install_lock+f'\n# revision {i}\n')
    else:self.write('package-lock.json',json.dumps({'name':'lazy-review-fixture','lockfileVersion':3,'packages':{'':{'version':f'1.0.{i}'}}}))
   elif kind=='test-three':
    for number in [17,19,21]:self.write_test(number,'1',i)
   elif kind=='hidden.cjs':self.write(kind,f'module.exports={{value:{value}}}; //{i}')
-  elif kind=='hidden.txt':self.write(kind,str(value))
+  elif kind=='hidden.txt':self.write(kind,f'{value} /* revision {i} */')
   elif kind.endswith('.json'):self.write(kind,json.dumps({'value':value,'epoch':i}))
   else:self.write(kind,f'export const value={value}; //{i}')
   return value
@@ -203,7 +203,7 @@ def main():
     if MODE=='pilot' and VERSION=='head' and i==1:assert len(result['trials'][-1]['withdrawn_first'])==3,('selective withdrawal not exercised',result['trials'][-1]['withdrawn_first'])
   elif MODE=='kill':
    for i,(first,second) in enumerate([('test-three','leaf-static.mjs'),('leaf-nested.mjs','test-three'),('test-three','leaf-lazy.mjs'),('shared.mjs','leaf-barrel.mjs')],1):
-    p.epoch=i;put(p.control/'epoch',str(i));put(p.control/'arm-list','hold');(p.control/'list-blocked').unlink(missing_ok=True);p.edit(first,i*10)
+    p.audit_commits('before-edit',p.oracle,p.signatures);p.epoch=i;put(p.control/'epoch',str(i));put(p.control/'arm-list','hold');(p.control/'list-blocked').unlink(missing_ok=True);p.edit(first,i*10)
     p.wait(lambda:(p.control/'list-blocked').exists(),'listing gate');cut=p.live();assert any(k[1] is None for k in cut['keys']),('gate before withdrawal',cut)
     truth=p.plain();p.audit_commits('before-kill',truth,p.sigs());pid=p.pid();os.kill(pid,signal.SIGKILL);time.sleep(.1);p.edit(second,i*10+1);(p.control/'arm-list').unlink(missing_ok=True);p.cli('start');truth=p.plain();sigs=p.sigs();p.wait(p.settled,'recovery');p.audit_commits('after-kill',truth,sigs);final=p.live();actual={r[0]:r[1]=='pass' for r in final['states']};assert actual==truth,('recovery differs',actual,truth);result['trials'].append({'first':first,'second':second,'cut':cut,'final':final,'plain':truth});p.signatures=sigs;p.oracle=truth
   elif MODE=='peers':
