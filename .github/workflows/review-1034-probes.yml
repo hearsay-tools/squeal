@@ -30,6 +30,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '26.13.0'
+      - name: Wait for paired release artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ inputs.build_run || '52056086553' }}
+        run: gh run watch "$BUILD_RUN" --exit-status
       - uses: actions/download-artifact@v4
         with:
           run-id: ${{ inputs.build_run || '52056086553' }}
@@ -43,6 +48,7 @@ jobs:
           mkdir -p binaries/head binaries/base tools evidence
           cp -a downloaded/release-head/. binaries/head/
           cp -a downloaded/release-base/. binaries/base/
+          test -f binaries/head/squeal && test -f binaries/base/squeal || exit 1
           chmod +x binaries/*/squeal
           echo '{"private":true,"dependencies":{"vitest":"5.0.3","jest":"29.7.0"}}' > tools/package.json
           (cd tools && pnpm install) > evidence/tools-install.log 2>&1
