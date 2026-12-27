@@ -107,7 +107,7 @@ fn lost_output_keeps_only_the_admitted_failure_paid_without_a_vote() {
         }
     };
     for _ in 0..2 {
-        let answer = next(&c);
+        let answer = still(|| next(&c));
         assert!(
             matches!(&answer, Reply::Answer{ generation:Some(same), report:None, answer:Answer::Silent } if same == g),
             "{:?}",
@@ -132,7 +132,7 @@ fn lost_output_keeps_only_the_admitted_failure_paid_without_a_vote() {
     let (still_paid, changed) = fingerprints(&c);
     assert_eq!(paid, still_paid);
     assert_ne!(paid, changed);
-    let answer = next(&c);
+    let answer = still(|| next(&c));
     assert!(
         matches!(
             answer,

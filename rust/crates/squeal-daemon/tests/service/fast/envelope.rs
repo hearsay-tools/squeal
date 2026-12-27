@@ -153,7 +153,7 @@ fn combined(width: usize) {
     assert!(rejected == accepted);
     for _ in 0..2 {
         assert!(matches!(
-            c.main(false),
+            still(|| c.main(false)),
             Reply::Answer {
                 report: None,
                 answer: Answer::Silent,

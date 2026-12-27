@@ -44,7 +44,7 @@ fn required_failure_during_record_grace_is_news_not_an_open_group_hold() {
         assert!(text.as_str().unwrap().contains("red"));
         assert_eq!(c.turn("main").unwrap().0.holds, 0);
         c.vote("main", id, accepted);
-        reply = c.main(true);
+        reply = still(|| c.main(true));
     }
     for _ in 0..2 {
         assert!(
@@ -59,7 +59,7 @@ fn required_failure_during_record_grace_is_news_not_an_open_group_hold() {
             "{:?}",
             reply.encode()
         );
-        reply = c.main(false);
+        reply = still(|| c.main(false));
     }
 }
 
