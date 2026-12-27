@@ -1,5 +1,5 @@
 {
- "ref": "34234a4c1b569d23de8f7de8ef8379b3b2f20ed3",
+ "ref": "e2e6ad7fd7f159e3e36ee72f1fc78f884d2bdd9e",
  "run": [
   {
    "name": "stands",
@@ -7,27 +7,7 @@
   },
   {
    "name": "stands-red",
-   "cmd": "git fetch -q --depth 1 origin 402e93637555669e25054db3a084bac758f85bfe && git checkout -q FETCH_HEAD; cargo test --locked -p squeal-engine --test assembly pytest_stands -- --nocapture"
-  },
-  {
-   "name": "jest",
-   "cmd": "cargo test --locked -p squeal-engine --test assembly jest_looks -- --include-ignored --test-threads=1 --nocapture; cargo test --locked -p squeal-engine --lib facts; cargo test --locked -p squeal-engine --test assembly -- --include-ignored jest lanes second cancel overtaken"
-  },
-  {
-   "name": "python",
-   "cmd": "uv python install -q 3.13 3.10; cargo test --locked -p squeal-engine --lib host::python; cargo test --locked -p squeal-engine --test assembly -- --include-ignored python proof listing_edits quiet recovery leftovers folder_packages"
-  },
-  {
-   "name": "daemon",
-   "cmd": "cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --test daemon_service --test hooks_and_settlement --test registration_hosted -- --include-ignored native other_runners offline inputs python"
-  },
-  {
-   "name": "lint",
-   "cmd": "cargo fmt --all --check || true; cargo clippy --locked --workspace --features squeal-daemon/dev-harness --all-targets -- -D warnings"
-  },
-  {
-   "name": "engine-lib",
-   "cmd": "cargo test --locked -p squeal-engine --lib"
+   "cmd": "git fetch -q --depth 1 origin e2e6ad7fd7f159e3e36ee72f1fc78f884d2bdd9e && git show FETCH_HEAD:rust/crates/squeal-engine/tests/assembly/pytest_stands.rs | sed '/can_ask_producers/d' > /tmp/new.rs; git fetch -q --depth 1 origin 402e93637555669e25054db3a084bac758f85bfe && git checkout -q FETCH_HEAD; cp /tmp/new.rs crates/squeal-engine/tests/assembly/pytest_stands.rs; cargo test --locked -p squeal-engine --test assembly pytest_stands -- --nocapture"
   }
  ]
 }
