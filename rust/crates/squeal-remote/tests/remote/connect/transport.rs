@@ -291,6 +291,34 @@ fn lockfile_writes_then_installs_before_invalidation_touch_sends_no_write() {
     host.close().unwrap();
 }
 
+/// Each command there is a connection of its own, and over a slow line that
+/// is a second (032-1032).
+#[test]
+fn the_folders_are_made_while_the_host_connects_and_before_its_first_request() {
+    let mut r = Rig::new();
+    let options = r.options().options;
+    let mut o = peer(&mut r, "");
+    o.options = options;
+    r.script(
+        r#"case "$cmd" in
+    *' runner-host '*) : > connected; exec node fake.cjs;;
+    *'pwd -P') i=0; while [ ! -e connected ]; do [ $i -lt 30 ] || exit 1; i=$((i+1)); sleep 0.1; done
+      sleep 0.3; sh -c "$cmd"; : > made;;
+    *) echo '{"node":"vFake","bundle":"present"}';;
+esac"#,
+    );
+    o.launch.target = r.ssh.clone();
+    let path = r.env.home().join("fake.cjs");
+    let source = fs::read_to_string(&path).unwrap().replace(
+        "const reply=",
+        "if (!require('fs').existsSync('made')) process.exit(1);const reply=",
+    );
+    fs::write(path, source).unwrap();
+    let host = start_remote_host(o).unwrap();
+    assert!(r.tree().join("cache").is_dir());
+    host.close().unwrap();
+}
+
 #[test]
 fn rejects_source_launch_before_ssh_and_stops_before_tree_on_disk_failure() {
     let mut r = Rig::new();
