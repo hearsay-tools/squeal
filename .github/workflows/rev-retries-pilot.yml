@@ -25,6 +25,8 @@ jobs:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           run-id: ${{ inputs.build_run }}
+      - name: Restore binary directory
+        run: mkdir -p binaries && mv head base binaries/
       - name: Run pilot
         run: set -o pipefail; python3 -u .github/rev-retries/probe.py | tee evidence.log
       - uses: actions/upload-artifact@v4
