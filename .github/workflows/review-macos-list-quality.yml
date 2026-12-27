@@ -1,0 +1,46 @@
+name: Temporary independent event-list quality checks
+on:
+  push:
+    branches: [cez/60735288-rev-macos-list-ci]
+    paths: ['.github/workflows/review-macos-list-quality.yml']
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7425d35b30847f39bd7018120557123f6b73feb9
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+          cache: pnpm
+      - name: Required repository verification
+        shell: bash
+        run: |
+          set +e
+          mkdir review-quality
+          git rev-parse HEAD > review-quality/sha.txt
+          pnpm install --frozen-lockfile > review-quality/install.log 2>&1
+          install_code=$?
+          pnpm run lint > review-quality/lint.log 2>&1
+          lint_code=$?
+          pnpm run typecheck > review-quality/typecheck.log 2>&1
+          typecheck_code=$?
+          pnpm run build > review-quality/build.log 2>&1
+          build_code=$?
+          git diff --exit-code > review-quality/drift.log 2>&1
+          drift_code=$?
+          printf '{"install":%s,"lint":%s,"typecheck":%s,"build":%s,"drift":%s}\n' "$install_code" "$lint_code" "$typecheck_code" "$build_code" "$drift_code" > review-quality/results.json
+          cat review-quality/results.json
+          test "$install_code$lint_code$typecheck_code$build_code$drift_code" = 00000
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-list-quality
+          path: review-quality/
