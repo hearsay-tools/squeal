@@ -48,7 +48,7 @@ jobs:
       - name: Eight original-versus-broken product rules
         run: |
           set +e
-          python3 -u review-probes/scripts/review-macos-list/mutations.py --checkout "$GITHUB_WORKSPACE" --output "$GITHUB_WORKSPACE/review-mutations" --timeout-seconds 1200 --plan review-probes/scripts/review-macos-list/repair-plan.json
+          python3 -u review-probes/scripts/review-macos-list/mutations.py --checkout "$GITHUB_WORKSPACE" --output "$GITHUB_WORKSPACE/review-mutations" --timeout-seconds 1200 --plan review-probes/scripts/review-macos-list/repair-plan.json --cases R01
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -56,3 +56,5 @@ jobs:
           path: review-mutations/
 
 # Corrected dev-harness selection and checked-proof mutant; retain earlier three actual reds.
+
+# Select only repair R01 from strict eight-distinct-test manifest.

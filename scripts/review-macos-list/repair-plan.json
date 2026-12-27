@@ -27,6 +27,184 @@
         "line_end": 22,
         "panic_regex": "the first proof was wrong"
       }
+    },
+    {
+      "id": "M02",
+      "rule": "An uncovered path disappearing before offer confirmation invalidates the offer.",
+      "product_file": "rust/crates/squeal-daemon/src/hook_read/guard.rs",
+      "product_sha256": "8bfad28a1d8c1dee3d2578d6c940798c15b865c1ecfec02001e11f4830e22c18",
+      "anchor": "        if let Some(old) = self.existing\n            && g.external.existing(self.scratch, &g.pin, g.end)? != *old",
+      "replacement": "        if let Some(old) = self.existing.filter(|_| false)\n            && g.external.existing(self.scratch, &g.pin, g.end)? != *old",
+      "test_file": "rust/crates/squeal-daemon/tests/hook_read/live.rs",
+      "test_sha256": "41fe0639a595933624770426ae761cfeb6514aa108da7f35a5a9123e1dcb7444",
+      "test_name": "hook_read::live_reads::uncovered_edit_is_probed_before_sql_and_checked_again_before_offer",
+      "package": "squeal-daemon",
+      "target": [
+        "--test",
+        "store_and_engine"
+      ],
+      "features": [
+        "dev-harness"
+      ],
+      "expected_assertion": {
+        "file_suffix": "hook_read/live.rs",
+        "line_start": 140,
+        "line_end": 143,
+        "panic_regex": "assertion|called `Result::unwrap_err\\(\\)` on an `Ok` value"
+      },
+      "status": "planned; not executed"
+    },
+    {
+      "id": "M03",
+      "rule": "The immediate edited-post guard rejects SQL key, revision, ledger and outcome changes.",
+      "product_file": "rust/crates/squeal-daemon/src/hook_read/guard.rs",
+      "product_sha256": "8bfad28a1d8c1dee3d2578d6c940798c15b865c1ecfec02001e11f4830e22c18",
+      "anchor": "        Ok(self.whole(tx)? && Instant::now() < self.end)",
+      "replacement": "        Ok(Instant::now() < self.end)",
+      "test_file": "rust/crates/squeal-daemon/tests/hook_read/live.rs",
+      "test_sha256": "41fe0639a595933624770426ae761cfeb6514aa108da7f35a5a9123e1dcb7444",
+      "test_name": "hook_read::live_reads::edited_post_confirms_dispatch_but_not_result_or_disk_movement",
+      "package": "squeal-daemon",
+      "target": [
+        "--test",
+        "store_and_engine"
+      ],
+      "features": [
+        "dev-harness"
+      ],
+      "expected_assertion": {
+        "file_suffix": "hook_read/live.rs",
+        "line_start": 265,
+        "line_end": 265,
+        "panic_regex": "assertion"
+      },
+      "status": "planned; not executed"
+    },
+    {
+      "id": "M04",
+      "rule": "Hold-end counts cannot accept queued-to-running dispatch under their original proof.",
+      "product_file": "rust/crates/squeal-daemon/src/hook_read/mod.rs",
+      "product_sha256": "2f796374fb1891e6b1f89e4369e5abe02fb7ba980c354472c316e5d4fa6f7978",
+      "anchor": "            guard.allow_edit_launch = plan.edited() && holds(&delta.prepared.bundle.patches);",
+      "replacement": "            guard.allow_edit_launch = plan.edited();",
+      "test_file": "rust/crates/squeal-daemon/tests/hook_read/live.rs",
+      "test_sha256": "41fe0639a595933624770426ae761cfeb6514aa108da7f35a5a9123e1dcb7444",
+      "test_name": "hook_read::live_reads::edited_post_never_offers_queued_hold_end_counts_after_dispatch",
+      "package": "squeal-daemon",
+      "target": [
+        "--test",
+        "store_and_engine"
+      ],
+      "features": [
+        "dev-harness"
+      ],
+      "expected_assertion": {
+        "file_suffix": "hook_read/live.rs",
+        "line_start": 248,
+        "line_end": 248,
+        "panic_regex": "assertion|called `Result::unwrap_err\\(\\)` on an `Ok` value"
+      },
+      "status": "planned; not executed"
+    },
+    {
+      "id": "M05",
+      "rule": "An unknown group rejects a whole manual-lint batch before releasing any work.",
+      "product_file": "rust/crates/squeal-daemon/src/registration/groups.rs",
+      "product_sha256": "cd67a1d48506bf0396af5bcdde19d8bda20a181e17e87dbe3206c1ccb48cfe10",
+      "anchor": "                Some(_) => tests.push(name.clone()),\n                None => return Err(io::ErrorKind::InvalidInput.into()),",
+      "replacement": "                Some(_) => tests.push(name.clone()),\n                None => continue,",
+      "test_file": "rust/crates/squeal-daemon/tests/registration/analysis.rs",
+      "test_sha256": "83244501446aaa5388d4775d4eb7689a6d316a68b46816b8fc5208e148deb6aa",
+      "test_name": "registration::analysis::manual_lint_releases_only_the_requested_snapshot",
+      "package": "squeal-daemon",
+      "target": [
+        "--test",
+        "store_and_engine"
+      ],
+      "features": [
+        "dev-harness"
+      ],
+      "expected_assertion": {
+        "file_suffix": "registration/analysis.rs",
+        "line_start": 112,
+        "line_end": 112,
+        "panic_regex": "assertion"
+      },
+      "status": "planned; not executed"
+    },
+    {
+      "id": "M06",
+      "rule": "A successful joined-listing read reports the revision that includes the intervening edit.",
+      "product_file": "rust/crates/squeal-daemon/src/registration/evidence.rs",
+      "product_sha256": "e38d15444098fc22a72634c805523f2043a4e41f093628ad6df625be00ac50ce",
+      "anchor": "    pub(crate) fn fresh(&self, deadline: Instant) -> io::Result<Evidence> {\n        self.read_evidence(Command::Fresh { compare: true }, deadline)\n    }",
+      "replacement": "    pub(crate) fn fresh(&self, deadline: Instant) -> io::Result<Evidence> {\n        self.read_evidence(Command::Fresh { compare: true }, deadline).map(|mut proof| {\n            proof.revision = 0;\n            proof\n        })\n    }",
+      "test_file": "rust/crates/squeal-daemon/tests/registration/publication.rs",
+      "test_sha256": "97c3b22fc981c867fdaa5425852a7fc963311104f980892279547d43d105083e",
+      "test_name": "registration::faults::publication::a_joined_listing_is_still_compared_with_disk",
+      "package": "squeal-daemon",
+      "target": [
+        "--lib"
+      ],
+      "features": [
+        "dev-harness"
+      ],
+      "expected_assertion": {
+        "file_suffix": "registration/publication.rs",
+        "line_start": 246,
+        "line_end": 246,
+        "panic_regex": "^Evidence \\{ revision: 0, [^\\n]*fresh: true, files: 1,"
+      },
+      "status": "planned; not executed"
+    },
+    {
+      "id": "M07",
+      "rule": "A folder moving outside observed test inputs leaves confirmation live and mostly affirmative.",
+      "product_file": "rust/crates/squeal-engine/src/assembly/confirm.rs",
+      "product_sha256": "cf41f705232941ee4659884a03e50087eb2b4eb38c9d77d1658936b56ce47356",
+      "anchor": "    pub fn poll_confirm_inputs(&mut self, at: i64, end: Instant) -> io::Result<Option<bool>> {\n        self.poll_comparison(at, end, false)\n    }",
+      "replacement": "    pub fn poll_confirm_inputs(&mut self, at: i64, end: Instant) -> io::Result<Option<bool>> {\n        self.poll_comparison(at, end, false).map(|answer| answer.map(|_| false))\n    }",
+      "test_file": "rust/crates/squeal-engine/tests/assembly/moving_folder.rs",
+      "test_sha256": "5a5bfeef9bc3e352eefcd2035ad216ecb3c760a580bb86c3786f3e12d54b53c2",
+      "test_name": "moving_folder::a_folder_that_moves_all_the_time_costs_no_run_and_no_runner",
+      "package": "squeal-engine",
+      "target": [
+        "--test",
+        "assembly"
+      ],
+      "features": [],
+      "expected_assertion": {
+        "file_suffix": "assembly/moving_folder.rs",
+        "line_start": 158,
+        "line_end": 158,
+        "panic_regex": "^\\[30, 0\\](?:\\n|$)"
+      },
+      "status": "planned; not executed"
+    },
+    {
+      "id": "M08",
+      "rule": "An explicit group request returns the count of test files it queued or joined.",
+      "product_file": "rust/crates/squeal-daemon/src/registration/groups.rs",
+      "product_sha256": "cd67a1d48506bf0396af5bcdde19d8bda20a181e17e87dbe3206c1ccb48cfe10",
+      "anchor": "    pub fn request_groups(&self, names: &[&str], deadline: Instant) -> io::Result<usize> {\n        self.dispatch_groups(names, deadline, None)\n    }",
+      "replacement": "    pub fn request_groups(&self, names: &[&str], deadline: Instant) -> io::Result<usize> {\n        self.dispatch_groups(names, deadline, None).map(|_| 0)\n    }",
+      "test_file": "rust/crates/squeal-daemon/tests/service/slow/live.rs",
+      "test_sha256": "68559def140226778d81366d3404b923ea91222e752e03491492777dceb922cb",
+      "test_name": "service::faults::hooks_test::driver::slow::live::group_run_rejected_then_accepted_failure_and_recovery",
+      "package": "squeal-daemon",
+      "target": [
+        "--lib"
+      ],
+      "features": [
+        "dev-harness"
+      ],
+      "expected_assertion": {
+        "file_suffix": "service/slow/live.rs",
+        "line_start": 152,
+        "line_end": 152,
+        "panic_regex": "assertion"
+      },
+      "status": "planned; not executed"
     }
   ]
 }
