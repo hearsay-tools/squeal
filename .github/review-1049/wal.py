@@ -12,6 +12,9 @@ class Wal:
   self.db=Path(db);self.wal=Path(str(db)+'-wal');self.out=Path(out);self.out.mkdir(parents=True,exist_ok=True);self.path=self.out/'replay.sqlite';self.pos=32;self.pages=[];self.commits=0;self.frames=0
   os.kill(pid,signal.SIGSTOP)
   try:
+   # A setup-only private meta marker creates a WAL end mark before pinning.
+   # No product row or schema is changed; it is outside measured edits.
+   with sqlite3.connect(self.db) as seed:seed.execute("INSERT OR REPLACE INTO meta(key,value) VALUES ('dev.review1049.pin','1')")
    self.pin=sqlite3.connect(f'file:{db}?mode=ro',uri=True);self.pin.execute('BEGIN');self.pin.execute('select count(*) from known_states').fetchone()
    with sqlite3.connect(self.path) as dst:self.pin.backup(dst)
    raw=self.wal.read_bytes();self.header=raw[:32];magic,_,self.size=struct.unpack('>III',raw[:12]);assert magic in [0x377f0682,0x377f0683],hex(magic)

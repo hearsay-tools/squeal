@@ -180,7 +180,7 @@ def main():
   original=Project.fixture
   def fixture(self):put(self.control/'epoch','0');original(self)
   Project.fixture=fixture
-  p=Project(MODE,fallback=MODE=='fallback',proxy=MODE in ['kill','peers'])
+  p=object.__new__(Project);Project.__init__(p,MODE,fallback=MODE=='fallback',proxy=MODE in ['kill','peers'])
   kinds=['leaf-static.mjs','leaf-lazy.mjs','leaf-nested.mjs','leaf-barrel.mjs','data.json','shared.mjs','setup-target.mjs','conditional.mjs','conditional-flag','missing','shadow','new-import','new.mjs','test-three','add-delete','rename','head','settings','install']
   if MODE in ['random','pilot','fallback']:
    if MODE=='fallback':kinds=['hidden.mjs','hidden.cjs','hidden.txt','test-three','shared.mjs']
