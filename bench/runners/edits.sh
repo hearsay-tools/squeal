@@ -18,9 +18,12 @@ if [ -n "${VARIANTS:-}" ]; then
         [ "$label" = stable ] && install=/home/user/stable/plugins/claude-code
         out=results/edits-$leg-${v%%:*}-$label-r$round.json
         mapfile -t words < <(tr , '\n' <<<"${v#*:}")
+        : > results/trace.log
         env VARIANT="${v%%:*}" "${words[@]}" timeout 600 node in/edits.mjs "$label" "$install" "$runner" 30 1 20 "$out" | cut -c1-330
+        if [ -s results/trace.log ]; then mv results/trace.log "${out%.json}.trace"; node in/trace.mjs "$out" "${out%.json}.trace"; fi
         node in/phases.mjs "$runner-1-$label${LOCAL:+-l}-${v%%:*}" "$out" || true
         pkill -f '/home/user/work/' || true
+        docker ps -aq | xargs -r docker rm -f >/dev/null
       done
     done
   done

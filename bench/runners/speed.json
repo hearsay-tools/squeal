@@ -4,10 +4,16 @@
  },
  "limit": [],
  "edits": [
+  "vitest",
+  "node-test",
+  "jest",
   "pytest",
   "docker-pytest"
  ],
  "rounds": 1,
- "variants": [],
+ "variants": [
+  "pause:PAUSE=1500,POLL=15",
+  "none:PAUSE=0,POLL=15"
+ ],
  "trees": "1"
 }
