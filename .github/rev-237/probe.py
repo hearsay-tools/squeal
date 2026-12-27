@@ -513,7 +513,9 @@ def main():
     else:
         fn={'A':case_a,'C':case_c,'E':case_e}[CASE]
         rows=[]
-        for n in range(1,ROUNDS+1):
+        start=int(os.environ.get('PROBE_SHARD','0'))*5 if PHASE=='full' and CASE in ('A','C') else 0
+        total=5 if PHASE=='full' and CASE in ('A','C') else ROUNDS
+        for n in range(start+1,start+total+1):
             row=fn(n,VERSION)
             rows.append(row)
             emit(row)

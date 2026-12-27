@@ -11,6 +11,7 @@ for path in Path('collected').rglob('rows.jsonl'):
 want = {}
 for case, runners in {'A':['node','pytest'], 'C':['node','vitest'],
                        'E':['node','vitest'], 'F':['node','vitest']}.items():
+    if case not in os.environ.get('PROBE_CASES','A,C,E,F').split(','):continue
     for runner in runners:
         for version in ['base','head']:
             want[(case,runner,version)] = 1 if case=='F' else 2 if mode=='pilot' else 30 if case in ['A','C'] else 2

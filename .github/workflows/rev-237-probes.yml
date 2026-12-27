@@ -1,37 +1,42 @@
 name: Review beta 237 A C E F matrix
 on:
-  push:
-    branches: [cez/60735288-rev-237-probes]
-    paths: [.github/workflows/rev-237-probes.yml]
   workflow_dispatch:
     inputs:
       build_run: {required: true, type: string}
       mode: {required: true, type: choice, options: [pilot, full], default: pilot}
+      cases: {required: true, type: string, default: 'A,C,E,F'}
 permissions: {contents: read, actions: read}
 env: {GIT_NO_REPLACE_OBJECTS: '1'}
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - id: matrix
+        env:
+          MODE: ${{ inputs.mode }}
+          CASES: ${{ inputs.cases }}
+        run: |
+          python3 - <<'PYPLAN'
+          import os,json
+          rows=[]
+          for case,runners in {'A':['node','pytest'],'C':['node','vitest'],'E':['node','vitest'],'F':['node','vitest']}.items():
+              if case not in os.environ['CASES'].split(','):continue
+              for runner in runners:
+                  for version in (['paired'] if case=='F' else ['base','head']):
+                      for shard in range(6 if os.environ['MODE']=='full' and case in ['A','C'] else 1):
+                          rows.append(dict(case=case,runner=runner,version=version,shard=shard))
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:f.write('matrix='+json.dumps({'include':rows})+'\n')
+          PYPLAN
   probe:
+    needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {case: A, runner: node, version: base}
-          - {case: A, runner: node, version: head}
-          - {case: A, runner: pytest, version: base}
-          - {case: A, runner: pytest, version: head}
-          - {case: C, runner: node, version: base}
-          - {case: C, runner: node, version: head}
-          - {case: C, runner: vitest, version: base}
-          - {case: C, runner: vitest, version: head}
-          - {case: E, runner: node, version: base}
-          - {case: E, runner: node, version: head}
-          - {case: E, runner: vitest, version: base}
-          - {case: E, runner: vitest, version: head}
-          - {case: F, runner: node, version: paired}
-          - {case: F, runner: vitest, version: paired}
-    name: ${{ inputs.mode || 'pilot' }}-${{ matrix.case }}-${{ matrix.runner }}-${{ matrix.version }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ inputs.mode || 'pilot' }}-${{ matrix.case }}-${{ matrix.runner }}-${{ matrix.version }}-${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
@@ -85,13 +90,14 @@ jobs:
           PROBE_VERSION: ${{ matrix.version }}
           PROBE_RUNNER: ${{ matrix.runner }}
           PROBE_MODE: ${{ inputs.mode || 'pilot' }}
+          PROBE_SHARD: ${{ matrix.shard }}
         run: |
           set -o pipefail
           python3 -u .github/rev-237/probe.py | tee evidence.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rev-237-${{ inputs.mode || 'pilot' }}-${{ matrix.case }}-${{ matrix.runner }}-${{ matrix.version }}
+          name: rev-237-${{ inputs.mode || 'pilot' }}-${{ matrix.case }}-${{ matrix.runner }}-${{ matrix.version }}-${{ matrix.shard }}
           path: |
             evidence
             evidence.log
@@ -111,7 +117,7 @@ jobs:
           pattern: rev-237-${{ inputs.mode || 'pilot' }}-*
           path: collected
       - name: Require each raw row and compare measured values
-        env: {PROBE_MODE: "${{ inputs.mode || 'pilot' }}"}
+        env: {PROBE_MODE: "${{ inputs.mode || 'pilot' }}", PROBE_CASES: "${{ inputs.cases }}"}
         run: |
           set -o pipefail
           python3 .github/rev-237/aggregate.py | tee comparison.log
