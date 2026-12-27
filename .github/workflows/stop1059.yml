@@ -7,10 +7,15 @@ on:
         options: [pilot, full]
         default: pilot
         required: true
+      artifact_run_id:
+        description: 'Completed run id containing base/head artifacts'
+        required: false
+        default: ''
 permissions: {contents: read, actions: read}
 env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0"}
 jobs:
   build:
+    if: inputs.artifact_run_id == ''
     strategy:
       matrix:
         include:
@@ -33,6 +38,7 @@ jobs:
         with: {name: "${{ matrix.name }}", path: out, retention-days: 7}
   probe:
     needs: build
+    if: always() && (needs.build.result == 'success' || inputs.artifact_run_id != '')
     name: ${{ matrix.scenario }} ${{ matrix.harness }} ${{ matrix.runner }} ${{ matrix.shard }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -50,9 +56,17 @@ jobs:
         with: {node-version: "26.13.0", cache: pnpm}
       - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
+        if: inputs.artifact_run_id == ''
         with: {name: base, path: binaries/base}
       - uses: actions/download-artifact@v4
+        if: inputs.artifact_run_id == ''
         with: {name: head, path: binaries/head}
+      - uses: actions/download-artifact@v4
+        if: inputs.artifact_run_id != ''
+        with: {name: base, path: binaries/base, run-id: ${{ fromJSON(inputs.artifact_run_id) }}, github-token: ${{ github.token }}}
+      - uses: actions/download-artifact@v4
+        if: inputs.artifact_run_id != ''
+        with: {name: head, path: binaries/head, run-id: ${{ fromJSON(inputs.artifact_run_id) }}, github-token: ${{ github.token }}}
       - run: |
           set -euo pipefail
           chmod +x binaries/*/squeal
