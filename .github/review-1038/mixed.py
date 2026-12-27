@@ -21,7 +21,7 @@ class Fixture:
   f=self
   class Handler(http.server.BaseHTTPRequestHandler):
    def do_GET(me):
-    f.connections+=1;f.gate.wait(900);me.send_response(200);me.end_headers();me.wfile.write(b'ok')
+    f.connections+=1;f.gate.wait(2700);me.send_response(200);me.end_headers();me.wfile.write(b'ok')
    def log_message(me,*a):pass
   self.server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler);threading.Thread(target=self.server.serve_forever,daemon=True).start()
   self.env={'PATH':os.environ['PATH'],'HOME':str(self.home),'XDG_CONFIG_HOME':str(self.home/'config'),'XDG_CACHE_HOME':str(self.home/'cache'),'XDG_RUNTIME_DIR':str(self.home),'TMPDIR':str(self.home),'SQUEAL_RUNNER_HOST':str(W/'plugins/claude-code/dist/cli/squeal.mjs'),'CI':'1','GIT_NO_REPLACE_OBJECTS':'1'}
@@ -68,7 +68,7 @@ class Fixture:
  def phase(self,step):
   good=step%2==1;self.value(good,step);started=time.monotonic();hooks=[self.hook('post-tool-use')];gone=False;before=None;recoveries=[];last={};files={};seen_gone=set()
   # Read-only snapshots first: never promote a blocked test to make the probe green.
-  while time.monotonic()-started<65:
+  while time.monotonic()-started<(65 if self.tag=='head' else 12):
    last,files,raw=self.status()
    if self.matches(files,good):break
    state=last.get('daemon',{}).get('state');reason=last.get('selection',{}).get('reason')
@@ -80,7 +80,7 @@ class Fixture:
   elapsed=round(1000*(time.monotonic()-started));plain,judge=self.judge(step)
   actual={P.Path(p).name:f.get('verdict') if f.get('state')=='current' else f.get('state') for p,f in files.items()};wrong={p:[v,plain.get(p)] for p,v in actual.items() if v in ['pass','fail'] and v!=plain.get(p)};unknown=12-sum(v in ['pass','fail'] for v in actual.values())
   for _ in range(3):hooks.append(self.hook('post-tool-use'));time.sleep(.05)
-  text='\n'.join('\n'.join(strings(parsed(h)))+'\n'+h['err'] for h in hooks)
+  text='\n'.join(('\n'.join(strings(parsed(h))) if parsed(h) else h['out'])+'\n'+h['err'] for h in hooks)
   rows=[line for line in text.splitlines() if re.search(r'\b(FAIL|PASS)\b.*v/t\d+\.test\.mjs',line)]
   result=dict(type='edit',tag=self.tag,step=step,good=good,ms=elapsed,engine_ended=gone,recovery_hooks=len(recoveries),right=self.matches(files,good),actual=actual,plain=plain,wrong=wrong,unknown=unknown,gate_connections=self.connections,notification_rows=rows,hooks=hooks,before_recovery=before,last_status=last,judge=judge)
   emit(**result);return result
