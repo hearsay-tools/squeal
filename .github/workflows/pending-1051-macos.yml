@@ -1,0 +1,81 @@
+name: The pending wait on macOS (temporary)
+'on':
+  push:
+    branches: [cez/60735288-large-store-bench]
+    paths: [.github/workflows/pending-1051-macos.yml]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  turns:
+    name: turns ${{ matrix.copy }}
+    runs-on: macos-26
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2, 3]
+    steps:
+    - uses: actions/checkout@v4
+      with: {ref: 73d2c1b5ee50114b666e80e23cffae813d214566, fetch-depth: 0}
+    - run: rustup toolchain install && rustc --version
+      working-directory: rust
+    - name: Restore the cargo registry and rust/target
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+          rust/target
+        key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+        restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+    - name: Let timers end in time
+      run: sudo sysctl -w kern.timer.coalescing_enabled=0
+    - uses: pnpm/action-setup@v6.1.0
+    - uses: actions/setup-node@v4
+      with: {node-version: 22.19.0}
+    - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+    - uses: actions/setup-node@v4
+      with: {node-version-file: .node-version}
+    - run: pnpm install --frozen-lockfile && pnpm run build
+    - name: Build the three
+      working-directory: rust
+      shell: bash
+      run: |
+        set -euo pipefail
+        B="$RUNNER_TEMP/b"; mkdir -p "$B"
+        build() { # name commit repair
+          git reset -q --hard "$2"
+          if [ "$3" = yes ]; then git cherry-pick -n b2235909c9dcc4e9dc14690b0898dca26af74ac2; fi
+          # A cache or an earlier variant must not count as newer than these files.
+          find crates -name '*.rs' -exec touch {} +
+          cargo build --locked -p squeal-cli
+          t=$(cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json \
+            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const l of s.split("\n")){if(!l)continue;const m=JSON.parse(l);if(m.executable&&m.profile?.test)console.log(m.executable)}})' | tail -1)
+          cp "$t" "$B/$1.test"; cp target/debug/squeal "$B/$1.squeal"
+          echo "BUILT $1 $(git rev-parse --short HEAD) repair=$3 $(shasum "$B/$1.test" | cut -c1-12) $(git diff --cached --stat | tail -1)"
+        }
+        build old-repaired e0b3d516dc yes
+        build new-repaired 73d2c1b5ee yes
+        build new-plain 73d2c1b5ee no
+    - name: In turn
+      working-directory: rust/crates/squeal-daemon
+      timeout-minutes: 70
+      shell: bash {0}
+      run: |
+        export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
+        B="$RUNNER_TEMP/b"; T=reread::quiet::a_result_that_lands_before_or_in_a_stop_is_told_once
+        for i in $(seq 1 36); do
+          for v in old-repaired new-repaired new-plain; do
+            s=$(date +%s)
+            SQUEAL_BIN="$B/$v.squeal" "$B/$v.test" "$T" --ignored --test-threads=1 > "$RUNNER_TEMP/out" 2>&1
+            rc=$?; ran=$(grep -c "test result: .* 1 passed\|test result: .* 1 failed" "$RUNNER_TEMP/out")
+            echo "TURN $i $v rc=$rc ran=$ran $(($(date +%s) - s))s"
+            if [ $rc != 0 ]; then grep -A4 "panicked at" "$RUNNER_TEMP/out" | cut -c1-600; fi
+          done
+        done | tee "$RUNNER_TEMP/all"
+        grep '^TURN' "$RUNNER_TEMP/all" | awk '{print "SUM", $3, $4, $5}' | sort | uniq -c
+        exit 0
