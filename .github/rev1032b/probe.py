@@ -106,7 +106,8 @@ class Fixture:
             c=sqlite3.connect(f'file:{p}?mode=ro',uri=True);dest=sqlite3.connect(self.out/'store.sqlite');c.backup(dest);dest.close();c.close()
 def re_has_test(result):
     import re
-    return bool(re.search(r'Test Files\s+1\s+(passed|failed)',result['out']+result['err']))
+    text=re.sub(r'\x1b\[[0-9;]*m','',result['out']+result['err'])
+    return bool(re.search(r'Test Files\s+1\s+(passed|failed)',text))
 def pilot(lab,tag):
     f=Fixture(lab,tag);executed=0
     try:
