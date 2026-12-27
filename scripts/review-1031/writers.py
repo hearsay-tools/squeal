@@ -146,7 +146,7 @@ def _stable_import(w, n, root, cli):
     parts = w.out.resolve() / 'stable-parts'
     bundle = w.out.resolve() / 'stable-results.json.gz'
     node = os.environ['SQUEAL_NODE']
-    command = ([node, '--test', 'active.test.mjs', 'quiet.test.mjs']
+    command = (['/bin/sh','-c','exec "$SQUEAL_NODE" --test --test-reporter="$SQUEAL_NODE_TEST_REPORTER" --test-reporter-destination=stderr active.test.mjs quiet.test.mjs']
                if w.runner == 'node' else
                [node, str(root / 'node_modules/vitest/vitest.mjs'), 'run',
                 'active.test.mjs', 'quiet.test.mjs', '--maxWorkers=1'])

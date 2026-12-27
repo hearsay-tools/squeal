@@ -43,7 +43,7 @@ jobs:
           echo "REVIEW_BETA_BIN=$binary" >> "$GITHUB_ENV"
           echo "REVIEW_STABLE_CLI=$GITHUB_WORKSPACE/plugins/claude-code/dist/cli/squeal.mjs" >> "$GITHUB_ENV"
       - name: Independent B
-        run: python3 -u scripts/review-1031/writers.py
+        run: python3 -u scripts/review-1031/foreign.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -51,3 +51,5 @@ jobs:
           path: review-1031-evidence/
 
 # Fixture revision 2: runner-specific discovery and decoded hook envelope.
+
+# Supplement only: crashes and local writers already completed on both SHAs.
