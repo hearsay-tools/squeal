@@ -1,0 +1,41 @@
+name: Review 1046 Vitest pilot
+on:
+  push:
+    branches: [cez/60735288-rev-retries]
+    paths: [.github/workflows/rev1046-vitest.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: rev-retries-binaries
+          path: .
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 52096757783
+      - run: mkdir -p binaries && mv head base binaries/ && chmod +x binaries/*/squeal
+      - name: Two byte-gated attempts on each version
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 -u .github/rev-retries/probe1046.py base vitest 2 | tee evidence1046-base.log
+          python3 -u .github/rev-retries/probe1046.py head vitest 2 | tee evidence1046-head.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rev1046-vitest
+          path: evidence1046*
