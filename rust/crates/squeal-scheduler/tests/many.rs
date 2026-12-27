@@ -196,3 +196,141 @@ fn what_another_lane_shows_says_nothing_of_them() {
     complete(&mut s, &quick);
     assert_eq!(start(&mut s, 0, 8).files.len(), 4);
 }
+
+/// As the engine queues an edit that reaches every file of a slot runner.
+fn slots(s: &mut Scheduler, files: u32, revision: u64) {
+    for path in 0..files {
+        let mut w = work(path, revision);
+        (w.many, w.slot) = (path >= 4, Some(5));
+        s.enqueue(0, w, Origin::Edit);
+    }
+}
+
+#[test]
+fn a_runner_with_slots_opens_several_of_them() {
+    let mut s = scheduler();
+    slots(&mut s, 60, 1);
+    // The first ones need no permit, and the others do not wait for their end.
+    let first = start(&mut s, 0, 1);
+    assert_eq!((first.kind, first.files.len()), (Kind::Edit, 4));
+    let mut open = vec![];
+    for _ in 0..4 {
+        let tier = start(&mut s, 0, 1);
+        assert_eq!((tier.kind, tier.files.len()), (Kind::Backlog, 5));
+        assert_eq!(tier.allocation, Allocation::Local(1));
+        assert_eq!(tier.pool, PoolAsk::of(Kind::Backlog));
+        assert_eq!(s.origin(tier.files[0]), Origin::Edit);
+        open.push(tier);
+    }
+    // No more than the background has, whatever the pool says.
+    assert!(matches!(
+        s.step(0, |_| Some(Grant::local(1))),
+        Step::Idle(_)
+    ));
+    // The next edit waits for none of them.
+    complete(&mut s, &first);
+    let mut other = work(900, 2);
+    (other.priority, other.slot) = (Priority::Edited, Some(5));
+    s.enqueue(1, other, Origin::Edit);
+    let next = start(&mut s, 1, 0);
+    assert_eq!((next.kind, next.files[0].path), (Kind::Edit, 900));
+    complete(&mut s, &next);
+    complete(&mut s, &open.pop().unwrap());
+    assert_eq!(start(&mut s, 2, 1).files.len(), 5);
+}
+
+#[test]
+fn what_an_edit_changed_starts_before_the_rest_of_the_edit_before() {
+    let mut s = scheduler();
+    slots(&mut s, 60, 1);
+    let first = start(&mut s, 0, 1);
+    let mut other = work(900, 2);
+    (other.priority, other.slot) = (Priority::Edited, Some(5));
+    s.enqueue(1, other, Origin::Edit);
+    // It waits for the run of the edit before. No other may take its place.
+    assert!(matches!(
+        s.step(1, |_| Some(Grant::local(1))),
+        Step::Idle(_)
+    ));
+    complete(&mut s, &first);
+    assert_eq!(start(&mut s, 2, 1).files[0].path, 900);
+}
+
+#[test]
+fn without_a_permit_a_runner_with_slots_has_one_run_at_a_time() {
+    let mut s = scheduler();
+    slots(&mut s, 30, 1);
+    for run in 0..3 {
+        let tier = start(&mut s, run, 0);
+        assert_eq!((tier.kind, tier.files.len()), (Kind::Edit, 4), "{run}");
+        assert!(matches!(s.step(run, |_| None), Step::Idle(_)), "{run}");
+        complete(&mut s, &tier);
+    }
+    // Nor one without a permit beside those that have one.
+    let open = start(&mut s, 3, 1);
+    assert_eq!(open.kind, Kind::Backlog);
+    assert!(matches!(s.step(3, |_| None), Step::Idle(Some(_))));
+    complete(&mut s, &open);
+    assert_eq!(start(&mut s, 4, 0).kind, Kind::Edit);
+}
+
+/// As for every run of such a runner: its host ends it, and what the disk says
+/// then decides whether the result counts.
+#[test]
+fn the_next_edit_of_all_cuts_no_run_of_a_runner_with_slots() {
+    let mut s = scheduler();
+    slots(&mut s, 60, 1);
+    let open: Vec<_> = (0..4).map(|_| start(&mut s, 0, 1)).collect();
+    let taken: Vec<_> = open.iter().flat_map(|t| t.files.clone()).collect();
+    slots(&mut s, 60, 2);
+    // Nor does a file run twice at once, or another run take more places.
+    let mut more = vec![];
+    loop {
+        match s.step(1, |_| Some(Grant::local(1))) {
+            Step::Start(tier) => more.push(tier),
+            Step::Idle(_) => break,
+            Step::Cancel(..) => panic!("cut"),
+        }
+    }
+    assert!(more.len() <= 1, "{more:?}");
+    let files = more.iter().flat_map(|t| &t.files);
+    assert!(files.clone().all(|id| !taken.contains(id)), "{more:?}");
+}
+
+#[test]
+fn two_worktrees_with_broad_edits_share_few_permits() {
+    let mut trees = [scheduler(), scheduler()];
+    let mut open: [Vec<Tier>; 2] = Default::default();
+    let mut ran = [0, 0];
+    for s in &mut trees {
+        slots(s, 60, 1);
+    }
+    for now in 0..200 {
+        for (n, s) in trees.iter_mut().enumerate() {
+            let held = |open: &[Vec<Tier>; 2]| {
+                let all = open.iter().flatten();
+                all.filter(|t| t.allocation != Allocation::Unleased).count()
+            };
+            while let Step::Start(tier) = {
+                let free = 2 - held(&open);
+                s.step(now, |_| (free > 0).then(|| Grant::local(1)))
+            } {
+                open[n].push(tier);
+            }
+            // The pool has two, and each worktree at most one run without.
+            assert!(held(&open) <= 2);
+            let more = open[n].iter().filter(|t| t.kind == Kind::Edit);
+            assert!(more.count() <= 1);
+            // Neither of them waits for the end of the other's edit.
+            assert!(!open[n].is_empty() || s.queued().next().is_none());
+        }
+        for (n, s) in trees.iter_mut().enumerate() {
+            if !open[n].is_empty() {
+                let tier = open[n].remove(0);
+                complete(s, &tier);
+                ran[n] += tier.files.len();
+            }
+        }
+    }
+    assert_eq!(ran, [60, 60]);
+}
