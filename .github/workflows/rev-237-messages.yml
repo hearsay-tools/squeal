@@ -15,9 +15,8 @@ jobs:
       fail-fast: false
       matrix:
         case: [B, D]
-        version: [base, head]
         runner: [node, vitest]
-    name: ${{ inputs.mode }}-${{ matrix.case }}-${{ matrix.runner }}-${{ matrix.version }}
+    name: ${{ inputs.mode }}-${{ matrix.case }}-${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
         with: {ref: cez/60735288-rev-237-messages-probes}
@@ -34,7 +33,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          pnpm install --frozen-lockfile
+          if [ '${{ matrix.runner }}' = 'vitest' ]; then
+            mkdir -p fixture-template
+            node - <<'NODE'
+            const p=require('./package.json'); const v=p.devDependencies?.vitest || p.dependencies?.vitest; require('fs').writeFileSync('fixture-template/package.json', JSON.stringify({private:true,devDependencies:{vitest:v}}));
+            NODE
+            pnpm install --dir fixture-template --no-frozen-lockfile --ignore-scripts
+          fi
           mkdir -p binaries
           cp -a downloaded/release-base binaries/base
           cp -a downloaded/release-head binaries/head
@@ -45,17 +50,17 @@ jobs:
         shell: bash
         env:
           PROBE_CASE: ${{ matrix.case }}
-          PROBE_VERSION: ${{ matrix.version }}
           PROBE_RUNNER: ${{ matrix.runner }}
           PROBE_MODE: ${{ inputs.mode }}
           PROBE_ROUNDS: ${{ inputs.rounds }}
+          PROBE_TEMPLATE: ${{ github.workspace }}/fixture-template
         run: |
           set -o pipefail
           python3 -u .github/rev-237/messages_probe.py | tee evidence.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rev-237-messages-${{ inputs.mode }}-${{ matrix.case }}-${{ matrix.runner }}-${{ matrix.version }}-${{ github.run_id }}
+          name: rev-237-messages-${{ inputs.mode }}-${{ matrix.case }}-${{ matrix.runner }}-${{ github.run_id }}
           path: evidence*
           retention-days: 7
   aggregate:
@@ -72,6 +77,7 @@ jobs:
           path: collected
       - name: Join every raw row
         shell: bash
+        env: {PROBE_ROUNDS: '${{ inputs.rounds }}'}
         run: |
           set -o pipefail
           python3 .github/rev-237/messages_aggregate.py | tee comparison.log
