@@ -23,6 +23,11 @@ const ABSENT: &str = "UPDATE test_files SET closure_paths=json_insert(closure_pa
 const LISTS: &str = "UPDATE test_files SET closure_paths=json_insert(closure_paths,'$[#]','lib/')
     WHERE path='x.test.mjs';";
 
+/// A `batch` hook compares nothing after this, and logs `UNCOMPARED`: it keeps the
+/// last 500 of its 1800 ms for its message. It asks the engine until about 1200.
+const COMPARES: Duration = Duration::from_millis(1300);
+const UNCOMPARED: &str = "its inputs cannot be compared here";
+
 struct Bed {
     f: Fixture,
     id: String,
@@ -70,10 +75,26 @@ impl Bed {
     fn store(&self, sql: &'static str) {
         write(&self.f.service.writers[0], sql);
     }
+    /// A hook that had time to compare, and its line in the log. On a slow machine
+    /// one can have none left, and then it tells nothing.
+    fn hook(&self) -> (Option<String>, String) {
+        for _ in 0..5 {
+            let (text, took) = batch(&self.f, &self.id);
+            let line = logged().pop().unwrap_or_default();
+            if text.is_some() || took < COMPARES || !line.contains(UNCOMPARED) {
+                return (text, line);
+            }
+        }
+        panic!("no hook had time to compare");
+    }
+    fn fix(&self) -> String {
+        let (text, line) = self.hook();
+        text.unwrap_or_else(|| panic!("the fix: {line}"))
+    }
     /// The hook has the fix, does not tell it, and the log says why.
     fn withheld(&self, why: &str) {
-        assert_eq!(batch(&self.f, &self.id).0, None);
-        let line = logged().pop().expect("a line");
+        let (text, line) = self.hook();
+        assert_eq!(text, None);
         assert!(line.contains(why), "{why}: {line}");
     }
     /// As the engine stores an edit, and `sql` with it.
@@ -157,7 +178,7 @@ fn a_changed_input_withholds_the_fix() {
         fs::rename(&dep, &moved).unwrap();
         std::os::unix::fs::symlink(&moved, &dep).unwrap();
     });
-    let text = batch(&b.f, &b.id).0.expect("the fix");
+    let text = b.fix();
     assert!(text.contains("FAIL -> PASS"), "{text}");
 }
 
@@ -197,11 +218,11 @@ fn a_new_file_where_none_was_or_in_a_listed_folder_withholds_the_fix() {
     ] {
         let new = root.join(new);
         fs::write(&new, "").unwrap();
-        b.withheld("its inputs cannot be compared here");
+        b.withheld(UNCOMPARED);
         fs::remove_file(&new).unwrap();
     }
     // Its names are the old ones again, but the hook sees only that it changed.
-    b.withheld("its inputs cannot be compared here");
+    b.withheld(UNCOMPARED);
 }
 
 #[test]
@@ -209,7 +230,7 @@ fn a_new_file_where_none_was_or_in_a_listed_folder_withholds_the_fix() {
 fn an_unchanged_listed_folder_holds_back_nothing() {
     let b = bed();
     b.store(LISTS);
-    let text = batch(&b.f, &b.id).0.expect("the fix");
+    let text = b.fix();
     assert!(text.contains("FAIL -> PASS"), "{text}");
 }
 
@@ -234,7 +255,7 @@ fn a_pass_that_does_not_count_at_the_key_is_withheld() {
         (
             "UPDATE test_files SET updated_by='~'||updated_by",
             "UPDATE test_files SET updated_by=substr(updated_by,2)",
-            "its inputs cannot be compared here",
+            UNCOMPARED,
         ),
     ] {
         b.store(sql);
@@ -242,7 +263,7 @@ fn a_pass_that_does_not_count_at_the_key_is_withheld() {
         b.store(undo);
     }
     // Again the pass of its own run at this key.
-    let text = batch(&b.f, &b.id).0.expect("the fix");
+    let text = b.fix();
     assert!(text.contains("FAIL -> PASS"), "{text}");
 }
 
