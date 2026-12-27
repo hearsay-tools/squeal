@@ -56,6 +56,7 @@ exec)
   case $1 in
     stat) /usr/bin/stat -c '%d:%i' . 2>/dev/null || /usr/bin/stat -f '%d:%i' .;;
     sh)
+      if [ -f "$HOME/rebuilt" ] && [ -f "$HOME/change-env" ];then export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1;fi
       if [ "$#" = 1 ];then
         echo shell >> "$HOME/calls"
         { echo 'node() { :; }; stat() { if [ -f "$HOME/node-file" ];then /bin/cat "$HOME/node-file";else echo first;fi; }'
@@ -71,7 +72,6 @@ exec)
         own=*) shift; exec /bin/sh "$@";;
       esac
       if [ "${4##*/}" = exit ]; then
-        if [ -f "$HOME/rebuilt" ] && [ -f "$HOME/change-env" ];then export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1;fi
         case ${9-} in
           *'not the graph'*) echo asked >> "$HOME/calls"; shift; exec /bin/sh "$@";;
           *squeal-graph*) echo listed >> "$HOME/calls"; shift; exec /bin/sh "$@";;
