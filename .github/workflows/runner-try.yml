@@ -32,7 +32,7 @@ jobs:
   try:
     name: ${{ matrix.part.name }}
     needs: plan
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.part.os || 'ubuntu-24.04' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -54,6 +54,8 @@ jobs:
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - if: runner.os == 'macOS'
+        run: sudo sysctl -w kern.timer.coalescing_enabled=0
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
