@@ -174,6 +174,10 @@ pub const PASS: &str = "import test from 'node:test'; test('works',()=>{});";
 
 // A frozen epoch puts the peer and this owner at the same recorded time.
 pub fn drive(j: &mut Journal, stop: impl Fn(&Journal) -> bool) -> Vec<Notification> {
+    drive_at(j, 1, stop)
+}
+/// `now`: in ms, for what waits a time, such as a file that rests.
+pub fn drive_at(j: &mut Journal, now: u64, stop: impl Fn(&Journal) -> bool) -> Vec<Notification> {
     let mut news = vec![];
     let start = Instant::now();
     loop {
@@ -185,7 +189,7 @@ pub fn drive(j: &mut Journal, stop: impl Fn(&Journal) -> bool) -> Vec<Notificati
         if j.engine().pending().is_none() {
             j.sync_shared().unwrap();
         }
-        j.engine_mut().step(1, 1000).unwrap();
+        j.engine_mut().step(now, 1000).unwrap();
         assert!(
             j.engine().control().problem.is_none(),
             "{:?}",

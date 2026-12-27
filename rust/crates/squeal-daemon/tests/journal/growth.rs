@@ -6,7 +6,8 @@ use squeal_daemon::{
     journal::Journal,
     results::{self, classified},
 };
-use squeal_engine::assembly::Write;
+use squeal_engine::assembly::{FileStatus, Write};
+use squeal_scheduler::Phase;
 use std::{
     collections::BTreeMap,
     fs,
@@ -45,6 +46,22 @@ impl Tree<'_> {
         drive(&mut self.j, |j| {
             let files = j.engine().status().files;
             j.engine().control().ready && files.len() == FILES && files.iter().all(|f| f.current)
+        });
+    }
+
+    /// After three edits during three runs in a row a file rests for a time
+    /// (032-585), and the clock of these tests stands still.
+    fn rested(&mut self) {
+        drive(&mut self.j, |j| {
+            let e = j.engine();
+            let rests = |f: &FileStatus| f.phase == Some(Phase::Unknown);
+            let ended = e.pending().is_none() && !e.control().running;
+            ended && e.control().ready && e.status().files.iter().all(|f| f.current || rests(f))
+        });
+        // This step starts the rest, which is over at the next one.
+        self.j.engine_mut().step(1, 1000).unwrap();
+        drive_at(&mut self.j, 1_000_000, |j| {
+            j.engine().control().ready && j.engine().status().files.iter().all(|f| f.current)
         });
     }
 
@@ -259,7 +276,7 @@ fn no_order_of_two_worktrees_saves_leaves_a_state_that_a_whole_look_changes() {
     }
     eprintln!("{saves} saves, {narrow} narrow");
     for tree in &mut trees {
-        tree.current();
+        tree.rested();
         tree.proven();
     }
     for tree in trees {
