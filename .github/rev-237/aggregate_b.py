@@ -21,6 +21,8 @@ for runner in ('node','vitest'):
    c=r['comparison'];summary['settled']+=int(r['settled']);summary['calls']+=len(r['calls']);summary['plain_files']+=len(r['plain']['expected'])
    if len(r['plain']['expected'])!=120 or len(r['edits'])!=8 or len([x for x in r['calls'] if x['event']=='Stop'])!=1:errors.append(ident|{'incomplete_shape':True})
    if c['parse_ambiguities']:errors.append(ident|{'parse_ambiguities':c['parse_ambiguities']})
+   if not c['missing_failures'] and len(c['latency'])<8:errors.append(ident|{'missing_delivery_measurements':len(c['latency'])})
+   summary['delivery_measurements']=summary.get('delivery_measurements',0)+len(c['latency'])
    problems={k:c[k] for k in ('stored_differences','missing_failures','last_word_differences','duplicates','over_budget') if c[k]}
    if c['first_stop']['let_through_with_untold']:problems['first_stop']=c['first_stop']
    if not r['settled']:problems['settled']=r['settled']

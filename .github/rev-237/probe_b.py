@@ -134,32 +134,41 @@ def compare(row,p):
                 result['missing_failures'].append({'session':session,'path':path,'plain':want,'last':word})
             if word and word['word']!=want:
                 result['last_word_differences'].append({'session':session,'path':path,'plain':want,'last':word})
-        # Every distinct observed result of an edited file carries the FIRST
-        # subsequent hook separately. Initial untouched passes are not news.
-        observed={}
+        # A stored state's observed_at is a REVISION, never a wall clock.
+        # Snapshot timestamps bound when this read-only observer first saw it.
+        previous_failure={}
+        delivered=set()
         for call in calls:
-            for phase in ('before','after'):
-                snap=call[phase]
-                for state in snap['known']:
-                    path=state['path']
-                    if path not in p.names[:6] or state['validity']!='current':continue
-                    epoch=sum(path in edit['paths'] and edit['at']<=snap['at'] for edit in row['edits'])
-                    if epoch==0 or state['observed_at'] is None:continue
-                    # Reject a still-current older result before the watcher sees this edit.
-                    latest=max(edit['saved_at'] for edit in row['edits'] if path in edit['paths'] and edit['at']<=snap['at'])
-                    if state['observed_at']<latest:continue
-                    ident=(path,epoch,state['outcome'],state['fingerprint'])
-                    observed.setdefault(ident,{'snapshot_at':snap['at'],'observed_at':state['observed_at'],'call':call['index'],'phase':phase})
-        for (path,epoch,outcome,fingerprint),fact in observed.items():
-            following=[c for c in calls if c['session']==session and c['raw']['begin']>=fact['snapshot_at']]
-            told=[(i,c) for i,c in enumerate(following,1) if any(w['path']==path and w['word']==outcome and w['epoch']==epoch for w in c['words'])]
-            same_hook=next((c for c in calls if c['index']==fact['call'] and c['session']==session and any(w['path']==path and w['word']==outcome and w['epoch']==epoch for w in c['words'])),None)
-            result['latency'].append({'session':session,'path':path,'epoch':epoch,'outcome':outcome,'fingerprint':fingerprint,'stored_seen':fact,
-                 'first_hook':following[0]['index'] if following else None,
-                 'first_words':following[0]['words'] if following else [],
-                 'told_in_observing_hook':same_hook and same_hook['index'],
-                 'hooks_to_tell':0 if same_hook else told[0][0] if told else None,
-                 'telling_hook':same_hook['index'] if same_hook else told[0][1]['index'] if told else None})
+            if call['session']!=session:continue
+            for word in call['words']:
+                path=word['path'];outcome=word['word'];fingerprint=word['fingerprint']
+                identity=(path,word['epoch'],outcome,fingerprint)
+                if identity in delivered:continue
+                delivered.add(identity)
+                since=previous_failure.get(path,0) if outcome=='pass' else 0
+                facts=[]
+                for seen_call in calls:
+                    if seen_call['index']>call['index']:break
+                    for phase in ('before','after'):
+                        snap=seen_call[phase]
+                        if snap['at']<since:continue
+                        for state in snap['known']:
+                            if state['path']==path and state['outcome']==outcome and state['fingerprint']==fingerprint:
+                                facts.append({'snapshot_at':snap['at'],'observed_revision':state['observed_at'],
+                                              'validity':state['validity'],'call':seen_call['index'],'phase':phase})
+                if not facts:
+                    result['parse_ambiguities'].append({'call':call['index'],'unattributed_word':word})
+                    continue
+                fact=min(facts,key=lambda x:x['snapshot_at'])
+                following=[c for c in calls if c['session']==session and c['raw']['begin']>=fact['snapshot_at']]
+                first=following[0] if following else None
+                during=fact['call']==call['index'] and fact['phase']=='after'
+                count=len([c for c in following if c['index']<=call['index']])
+                result['latency'].append({'session':session,'path':path,'epoch':word['epoch'],'outcome':outcome,
+                    'fingerprint':fingerprint,'stored_seen':fact,'first_hook':first and first['index'],
+                    'first_words':first['words'] if first else [],'told_in_observing_hook':during,
+                    'hooks_to_tell':0 if during else count,'telling_hook':call['index']})
+                if outcome=='fail':previous_failure[path]=call['raw']['begin']
     stop=next(c for c in calls if c['event']=='Stop')
     earlier=[c for c in calls if c['session']=='A' and c['index']<stop['index']]
     owes=[]
