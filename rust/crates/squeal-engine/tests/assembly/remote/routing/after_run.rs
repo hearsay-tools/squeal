@@ -268,3 +268,59 @@ fn an_edit_asks_every_connected_lane_at_once() {
         w.e.shutdown().unwrap();
     }
 }
+
+/// A hook asks pytest's machine whether its install stands, and that takes a
+/// round trip. A result that is saved meanwhile, or a look of the watch, says
+/// nothing of the install: every runner keeps its session.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_hook_that_asks_a_machine_meanwhile_restarts_no_runner() {
+    for (looks, moves) in [(false, false), (false, true), (true, false)] {
+        let (t, mut w) = remote("hook-asks", PY);
+        let old = key(&w, PY[1]);
+        let gate = hold(&t, &mut w, PY[0]);
+        let starts = |t: &Scratch| {
+            let calls = calls(t).into_iter();
+            calls.filter(|(_, c)| c.starts_with("start ")).count()
+        };
+        let before = starts(&t);
+        let from = calls(&t).len();
+        let answer = t.0.join("hold-recheck");
+        fs::write(&answer, "").unwrap();
+        let end = Instant::now() + Duration::from_secs(20);
+        assert_eq!(w.e.poll_confirm_inputs(1_000, end).unwrap(), None);
+        w.until("asked", |_| came(&t, from, &["held recheck"]));
+        if looks {
+            w.e.reconcile();
+            for _ in 0..20 {
+                w.batches.extend(pump(&mut w.e, 1_000));
+                assert_eq!(w.e.poll_confirm_inputs(1_000, end).unwrap(), None);
+            }
+        }
+        fs::remove_file(&gate).unwrap();
+        if !looks {
+            w.until("saved", |w| w.said(PY[0]) == [PASS, PASS]);
+        }
+        if moves {
+            fs::write(t.0.join("py-hash"), "moved").unwrap();
+        }
+        fs::remove_file(&answer).unwrap();
+        let stands = loop {
+            if let Some(stands) = w.e.poll_confirm_inputs(1_000, end).unwrap() {
+                break stands;
+            }
+            std::thread::sleep(Duration::from_millis(3));
+        };
+        assert_eq!(stands, !moves, "{looks}");
+        if moves {
+            w.until("again", |w| key(w, PY[1]) != old);
+        }
+        w.until("saved", |w| w.said(PY[0]).len() > 1);
+        w.settled();
+        if !moves {
+            assert_eq!(starts(&t), before, "{looks}: {:?}", calls(&t));
+            assert_eq!(w.said(PY[1]), [PASS]);
+        }
+        w.e.shutdown().unwrap();
+    }
+}
