@@ -1,7 +1,7 @@
 // TEMPORARY (032-1054): `squeal start` and the status after it, stable and two binaries in turn.
 // usage: start-times.mjs <files> <rounds> <stable squeal.mjs> <old binary> <new binary>
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const [files, rounds, ...bins] = process.argv.slice(2);
 const names = ["stable", "old", "new"];
@@ -27,6 +27,11 @@ const legs = names.map((name, i) => {
     join(root, "squeal.config.json"),
     '{"nodeTest":[{"name":"app","include":["src/*.test.mjs"]}],"coverage":{"enabled":false}}',
   );
+  // LINK=<folder>: node_modules is a link to it, as many worktrees have it.
+  if (process.env.LINK) {
+    symlinkSync(process.env.LINK, join(root, "node_modules"));
+    writeFileSync(join(root, ".gitignore"), "node_modules\n");
+  }
   run("chmod", "700", home);
   run("git", "init", "-q");
   run("git", "add", ".");
