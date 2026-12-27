@@ -23,11 +23,11 @@ jobs:
       - name: Await exact paired release builds
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run watch 52066311919 --interval 20 || true
+        run: gh run watch 52066700474 --interval 20 || true
       - uses: actions/download-artifact@v4
         with:
-          name: joint235-build-52066311919
-          run-id: 52066311919
+          name: joint235-build-52066700474
+          run-id: 52066700474
           github-token: ${{ github.token }}
       - name: Dependencies
         run: |
@@ -64,11 +64,11 @@ jobs:
       - name: Await exact paired release builds
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run watch 52066311919 --interval 20 || true
+        run: gh run watch 52066700474 --interval 20 || true
       - uses: actions/download-artifact@v4
         with:
-          name: joint235-build-52066311919
-          run-id: 52066311919
+          name: joint235-build-52066700474
+          run-id: 52066700474
           github-token: ${{ github.token }}
       - name: Real container lifecycle
         env:
@@ -97,11 +97,11 @@ jobs:
       - name: Await exact paired release builds
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run watch 52066311919 --interval 20 || true
+        run: gh run watch 52066700474 --interval 20 || true
       - uses: actions/download-artifact@v4
         with:
-          name: joint235-build-52066311919
-          run-id: 52066311919
+          name: joint235-build-52066700474
+          run-id: 52066700474
           github-token: ${{ github.token }}
       - name: Jest fixture dependency
         run: |
