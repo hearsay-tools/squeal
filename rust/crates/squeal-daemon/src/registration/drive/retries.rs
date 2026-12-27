@@ -4,6 +4,9 @@
 //! A verdict belongs to one worktree here, so a pass in another one clears no
 //! FAIL. A retry is therefore run and ended by the worktree that it was asked
 //! in, as long as that one is open and has the file at the retry's key.
+//!
+//! What runs when it is asked began before the user's repair. So it is no
+//! answer, and the retry gets a run of its own after it (032-1046).
 use super::{Owner, WorktreeEngine, epoch};
 use crate::{
     journal::queue::{Request, Step},
@@ -111,7 +114,7 @@ impl Drain {
         let load = squeal_presence::host::host_load();
         let heavy = load.one_minute.is_some_and(|n| n >= load.cpus as f64);
         let mut dispatch = Vec::new();
-        let mut changed = false;
+        let (mut changed, mut waits) = (false, false);
         let view = e.status_view();
         for f in view.files() {
             let key = (TestFileRef::new(f.project, f.path), f.key.to_owned());
@@ -129,8 +132,24 @@ impl Drain {
                 continue;
             }
             let run = f.known.map(|k| k.run.run_id.clone());
+            // Without our claim: asked after this retry's run was asked for.
+            let (ours, later): (Vec<usize>, Vec<usize>) = (indices.iter().copied())
+                .partition(|&i| rows[i]["claim"]["worktreeId"] == owner.id.as_str());
+            if ours.is_empty() {
+                self.active.remove(&key);
+            }
             if let Some(previous) = self.active.get(&key) {
-                if f.looks_again || matches!(f.phase, Some(Phase::Queued | Phase::Running(_))) {
+                if f.phase == Some(Phase::Queued) {
+                    // It has not begun, so it is an answer to them too.
+                    for i in later {
+                        if let Value::Object(o) = &mut rows[i] {
+                            o.insert("claim", object! {"worktreeId"=>&owner.id,"at"=>at});
+                            changed = true;
+                        }
+                    }
+                    continue;
+                }
+                if f.looks_again || matches!(f.phase, Some(Phase::Running(_))) {
                     continue;
                 }
                 let mut end = object! {"outcome"=>"unknown","at"=>at,"worktreeId"=>&owner.id};
@@ -144,7 +163,7 @@ impl Drain {
                     let failed = k.states.iter().any(|s| s.outcome == Outcome::Fail);
                     end = object! {"outcome"=>if failed {"failed"}else{"passed"},"at"=>at,"worktreeId"=>&owner.id,"runId"=>&k.run.run_id};
                 }
-                for &i in &indices {
+                for i in ours {
                     if let Value::Object(o) = &mut rows[i] {
                         o.insert("end", end.clone());
                         changed = true;
@@ -180,7 +199,11 @@ impl Drain {
                     changed = true;
                 }
             }
-            if claimed && !gated {
+            // A file without a result has no failure to repair: its run counts.
+            let answers = |&i: &usize| rows[i]["noResult"].as_bool() == Some(true);
+            if matches!(f.phase, Some(Phase::Running(_))) && !indices.iter().all(answers) {
+                waits = true;
+            } else if claimed && !gated {
                 dispatch.push((key, run));
             }
         }
@@ -216,7 +239,7 @@ impl Drain {
             e.request_live_forced(&files)?;
             self.active.extend(dispatch);
         }
-        if !self.active.is_empty() {
+        if waits || !self.active.is_empty() {
             self.next = Some(Instant::now() + Duration::from_millis(100));
         }
         Ok(())

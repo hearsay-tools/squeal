@@ -108,7 +108,8 @@ impl WorktreeEngine {
 
     /// Re-run settled inputs through normal live admission (including remote
     /// placement, holds and claims). Unlike a named wait this never promotes
-    /// a retry. Join an existing flight instead of replacing its scheduler row.
+    /// a retry. Join an existing flight instead of replacing its scheduler row,
+    /// but not a second look: its end is followed by a run of the asker's own.
     pub fn request_live_forced(&mut self, files: &[TestFileRef]) -> io::Result<()> {
         self.request_joined(files, true, false)
     }
@@ -137,7 +138,9 @@ impl WorktreeEngine {
             .iter()
             .filter(|file| {
                 !self.inventory.id(&self.ledger, file).is_some_and(|id| {
-                    matches!(self.scheduler.state(id), Some((_, Phase::Running(_))))
+                    // A second look began before this ask, so it is no answer.
+                    let looks = forced && self.scheduler.looks_again(id);
+                    !looks && matches!(self.scheduler.state(id), Some((_, Phase::Running(_))))
                 })
             })
             .cloned()
