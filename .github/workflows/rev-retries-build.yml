@@ -1,0 +1,42 @@
+name: Review retries exact binaries
+on:
+  push:
+    branches: [cez/60735288-rev-retries]
+    paths:
+      - '.github/workflows/rev-retries-build.yml'
+      - '.github/rev-retries/probe.py'
+      - 'rust/**'
+      - 'src/**'
+      - 'plugins/claude-code/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+  workflow_dispatch:
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0', cache: pnpm}
+      - name: Build exact release binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p binaries/head binaries/base
+          pnpm install --frozen-lockfile
+          pnpm run build >/tmp/head-build.log 2>&1
+          (cd rust && cargo build --release --locked -p squeal-cli)
+          cp rust/target/release/squeal binaries/head/squeal
+          cp -a plugins/claude-code/dist binaries/head/dist
+          git fetch --no-tags origin 4fe98a6a7cfc95799005f2dfc157b426c7ff5106
+          git worktree add --detach /tmp/squeal-base 4fe98a6a7cfc95799005f2dfc157b426c7ff5106
+          (cd /tmp/squeal-base && pnpm install --frozen-lockfile && pnpm run build >/tmp/base-build.log 2>&1 && cd rust && cargo build --release --locked -p squeal-cli)
+          cp /tmp/squeal-base/rust/target/release/squeal binaries/base/squeal
+          cp -a /tmp/squeal-base/plugins/claude-code/dist binaries/base/dist
+          chmod +x binaries/*/squeal
+      - uses: actions/upload-artifact@v4
+        with: {name: rev-retries-binaries, path: binaries, retention-days: 7}

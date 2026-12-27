@@ -1,8 +1,11 @@
 name: Review retries pilot
 on:
-  push:
-    branches: [cez/60735288-rev-retries]
-    paths: [.github/rev-retries/probe.py, .github/workflows/rev-retries-pilot.yml]
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: 'Successful rev-retries-build run id'
+        required: true
+        type: string
 permissions: {contents: read}
 env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
 jobs:
@@ -14,24 +17,16 @@ jobs:
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with: {node-version: '26.13.0', cache: pnpm}
-      - name: Build exact release binaries
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p binaries/head binaries/base
-          pnpm install --frozen-lockfile
-          pnpm run build >/tmp/head-build.log 2>&1
-          (cd rust && cargo build --release --locked -p squeal-cli)
-          cp rust/target/release/squeal binaries/head/squeal
-          cp -a plugins/claude-code/dist binaries/head/dist
-          git fetch --no-tags origin 4fe98a6a7cfc95799005f2dfc157b426c7ff5106
-          git worktree add --detach /tmp/squeal-base 4fe98a6a7cfc95799005f2dfc157b426c7ff5106
-          (cd /tmp/squeal-base && pnpm install --frozen-lockfile && pnpm run build >/tmp/base-build.log 2>&1 && cd rust && cargo build --release --locked -p squeal-cli)
-          cp /tmp/squeal-base/rust/target/release/squeal binaries/base/squeal
-          cp -a /tmp/squeal-base/plugins/claude-code/dist binaries/base/dist
-          chmod +x binaries/*/squeal
+      - name: Download exact release binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: rev-retries-binaries
+          path: .
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.build_run }}
       - name: Run pilot
-        run: python3 -u .github/rev-retries/probe.py | tee evidence.log
+        run: set -o pipefail; python3 -u .github/rev-retries/probe.py | tee evidence.log
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: rev-retries-pilot, path: 'evidence*', retention-days: 7}

@@ -19,6 +19,9 @@ def wait_for(fn, timeout=30):
 def fixture(version, runner, round):
     root=Path(tempfile.mkdtemp(prefix=f'retry-{version}-{runner}-{round}-',dir='/tmp'))
     (root/'tests').mkdir(); (root/'package.json').write_text('{"name":"retry-probe","private":true}')
+    # The test increments this file before entering its held body. Seed it so
+    # the real runner can reach the body instead of failing during module load.
+    (root/'runs').write_text('')
     if runner=='node':
         cfg={'nodeTest':[{'name':'app','node':shutil.which('node'),'include':['tests/*.test.mjs']}]}
         test="""import test from 'node:test'; import fs from 'node:fs';
@@ -42,7 +45,8 @@ test('probe',async()=>{ while(fs.existsSync('hold')) await new Promise(r=>setTim
         try:return len((root/'runs').read_text())
         except OSError:return 0
     try:
-        assert cli('start')['exit']==0
+        started = cli('start')
+        assert started['exit']==0, started
         initial=subprocess.Popen([exe,'run','tests','--wait','30000'],cwd=root,env=env,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         wait_for(lambda: count()==1)
         # The second look is held; retry now must be answered only by its own later run.
@@ -57,8 +61,9 @@ test('probe',async()=>{ while(fs.existsSync('hold')) await new Promise(r=>setTim
         (root/'want').write_text('pass'); (root/'hold').unlink()
         wait_for(lambda: row() and row()[-1].get('end') is not None)
         initial.wait(timeout=60); stored=row()[-1]['end']; plain=run([shutil.which('node'),'--test',str(root/f'tests/probe.test.{ext}')],root,env,60) if runner=='node' else run([shutil.which('node'),str(ROOT/'node_modules/vitest/vitest.mjs'),'run'],root,env,60)
-        result={'version':version,'runner':runner,'round':round,'stored':stored,'plainExit':plain['exit'],'runs':count(),'initialExit':initial.returncode}
-        if stored.get('outcome')!='passed' or plain['exit']!=0 or count()!=3: raise RuntimeError(result)
+        daemon_runs = count()
+        result={'version':version,'runner':runner,'round':round,'stored':stored,'plainExit':plain['exit'],'runs':daemon_runs,'initialExit':initial.returncode,'startedExit':started['exit']}
+        if stored.get('outcome')!='passed' or plain['exit']!=0 or daemon_runs!=3: raise RuntimeError(result)
         return result
     finally:
         try: cli('stop',timeout=30)
