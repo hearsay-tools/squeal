@@ -55,7 +55,7 @@ fn hold(t: &Scratch, w: &mut Watched, path: &str) -> std::path::PathBuf {
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn a_run_that_ended_asks_its_own_lane_once_and_no_other() {
-    for (files, path, asked) in [
+    for (files, path, questions) in [
         (JS, "a.test.mjs", ["there environment", "there testFiles"]),
         (JS, "v.spec.mjs", ["there environment", "there testFiles"]),
         (PY, "test_sample.py", ["there environment", "there recheck"]),
@@ -81,7 +81,7 @@ fn a_run_that_ended_asks_its_own_lane_once_and_no_other() {
             .map(|(pid, c)| (pid, c.as_str()))
             .collect();
         there.sort_unstable();
-        assert_eq!(there, asked.map(|c| (own, c)), "{calls:?}");
+        assert_eq!(there, questions.map(|c| (own, c)), "{calls:?}");
         w.settled();
         w.e.shutdown().unwrap();
     }
