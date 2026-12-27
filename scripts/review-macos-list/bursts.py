@@ -52,7 +52,7 @@ def phase(w,leg,trial,kind):
  expected='PASS -> FAIL' if kind=='break' else 'FAIL -> PASS'
  hooks=[];by=time.monotonic()+10
  while time.monotonic()<by:
-  h=w.hook(w.roots[0]);hooks.append(h)
+  h=w.hook(w.roots[0],marked=len(hooks)==0);hooks.append(h)
   assert h['code']==0,('HOOK_FAILED',h)
   if expected in h['text']:
    assert h['text'].count(expected)==1 and 'ROOT_0_active' in h['text'],('BAD_DELIVERY',h)
@@ -60,7 +60,7 @@ def phase(w,leg,trial,kind):
   assert not any(s in h['text'] for s in ('PASS -> FAIL','FAIL -> PASS')),('WRONG_TRANSITION',h)
   time.sleep(.05)
  else:raise AssertionError(('NEWS_MISSING',expected,hooks))
- told=time.monotonic();quiet=w.hook(w.roots[0]);assert not any(s in quiet['text'] for s in ('PASS -> FAIL','FAIL -> PASS')),('DUPLICATE',quiet)
+ told=time.monotonic();quiet=w.hook(w.roots[0],marked=False);assert not any(s in quiet['text'] for s in ('PASS -> FAIL','FAIL -> PASS')),('DUPLICATE',quiet)
  status=w.call(w.roots[0],['status','active.test.mjs','quiet.test.mjs','--json']);state=json.loads(status.stdout);assert state['selection']['result']==want,('QUIET_STATUS',state)
  source_at=max(p['tested_change'] for p in pulses)
  return dict(kind='burst-phase',leg=leg,trial=trial,phase=kind,double=double,pulses=sorted(pulses,key=lambda p:p['part']),state=rows,plain=plain,hook_attempts=len(hooks),ready_ms=(ready-source_at)*1000,told_ms=(told-source_at)*1000,whole_ms=(told-began)*1000)
@@ -78,7 +78,7 @@ for leg in ('base','head'):
      try:
       w.restart()
       while True:
-       h=w.hook(w.roots[0])
+       h=w.hook(w.roots[0],marked=False)
        if not any(t in h['text'] for t in ('PASS -> FAIL','FAIL -> PASS')):break
      except BaseException as recovery:row['recovery_error']=repr(recovery)
     allrows.append(row);emit('burst-result',**{k:v for k,v in row.items() if k!='kind'})

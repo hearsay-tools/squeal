@@ -40,9 +40,11 @@ class World:
   prefix=cli if isinstance(cli,list) else [str(cli or self.cli)];began=time.monotonic()
   p=subprocess.run([str(x) for x in prefix+list(args)],cwd=root,env=self.env,text=True,capture_output=True,timeout=timeout)
   self.serial+=1;(self.out/f'call-{self.serial}.json').write_text(json.dumps(dict(args=[str(x) for x in prefix+list(args)],root=root.name,code=p.returncode,out=p.stdout,err=p.stderr,ms=(time.monotonic()-began)*1000),indent=2));return p
- def hook(self,root,event='post-tool-batch',session=None):
+ def hook(self,root,event='post-tool-batch',session=None,marked=None):
   session=session or self.sessions[str(root)];hook_event={'session-start':'SessionStart','post-tool-batch':'PostToolBatch','pre-tool-use':'PreToolUse','stop':'Stop'}[event]
-  payload={'cwd':str(root),'session_id':session,'hook_event_name':hook_event,'source':'startup'};began=time.monotonic()
+  payload={'cwd':str(root),'session_id':session,'hook_event_name':hook_event,'source':'startup'}
+  if marked is not None:payload['tool_calls']=[{'tool_name':'Write' if marked else 'Read','tool_input':{'file_path':str(root/'dep0.mjs')}}]
+  began=time.monotonic()
   command=([self.node,str(REPO/'stable/plugins/claude-code/dist'/(event+'.mjs'))] if self.leg=='stable' else [str(self.cli),'hook','claude-code',event])
   p=subprocess.run(command,cwd=root,env=self.env,input=json.dumps(payload),text=True,capture_output=True,timeout=12)
   rendered=p.stdout
