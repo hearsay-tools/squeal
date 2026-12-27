@@ -49,7 +49,10 @@ impl Repo {
         cmd
     }
     pub(super) fn put(&self, path: &str, data: &str) {
-        fs::write(self.root.join(path), data).unwrap();
+        // At once: a daemon that looks meanwhile must not find it empty.
+        let new = self.root.join("../put");
+        fs::write(&new, data).unwrap();
+        fs::rename(new, self.root.join(path)).unwrap();
     }
     pub(super) fn cli(&self, args: &[&str], code: i32) -> String {
         let out = self
