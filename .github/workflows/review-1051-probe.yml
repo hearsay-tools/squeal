@@ -9,7 +9,7 @@ permissions:
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
   PROBE_PHASE: pilot
-  PROBE_FILLER: '12000'
+  PROBE_FILLER: '0'
 jobs:
   probe:
     runs-on: ubuntu-24.04

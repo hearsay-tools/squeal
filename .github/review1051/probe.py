@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import shlex
 import sqlite3
 import statistics
 import subprocess
@@ -60,7 +61,7 @@ def stale_pass(r):
     text = ANSI.sub('', r['out'] + r['err'])
     if 'Known failures: 0;' in text and re.search(r'all 30 test files current', text):
         return True
-    if r['args'][1:2] == ['status'] and r['code'] == 0:
+    if r['args'][1:2] == ['status'] and r['code'] == 0 and ('--wait' in r['args'] or any(a.startswith('tests/') for a in r['args'][2:])):
         return True
     d = parsed(r)
     files = d.get('selection', {}).get('testFiles', [])
@@ -119,7 +120,7 @@ class Fixture:
                     f"test('file {i}',()=>{{{assertion}}});\n")
             self.put(f'tests/t{i:02d}.test.mjs', body)
         self.edit(False, 'initial')
-        for i in range(int(os.environ.get('PROBE_FILLER', '12000'))):
+        for i in range(int(os.environ.get('PROBE_FILLER', '0'))):
             self.put(f'filler/{i // 100:03d}/f{i:05d}.txt', 'ordinary tracked input\n')
         self.git('init', '-qb', 'good')
         self.git('add', '-A')
@@ -134,7 +135,7 @@ class Fixture:
         self.calls = []
         save(dict(type='fixture', side=side, source_sha=(W / 'releases' / side / 'source-sha.txt').read_text().strip(),
                   binary_sha256=hashlib.sha256(self.bin.read_bytes()).hexdigest(),
-                  filler=int(os.environ.get('PROBE_FILLER', '12000')), calls=[self.cli('--version')]))
+                  filler=int(os.environ.get('PROBE_FILLER', '0')), calls=[self.cli('--version')]))
 
     def put(self, path, text):
         p = self.root / path
@@ -224,6 +225,22 @@ class Fixture:
                     valid=len(actual) == 30 and len(set(a['file'] for a in actual)) == 30
                     and before == after and r['code'] == (1 if failed else 0))
 
+    def slow_env(self, delay):
+        folder = self.dir / 'slow-git'
+        folder.mkdir(exist_ok=True)
+        once = folder / 'once'
+        once.write_text(str(delay))
+        log = folder / 'calls'
+        script = folder / 'git'
+        script.write_text('#!/bin/sh\ncase " $* " in *" ls-files "*)\n' +
+                          f'if [ -e {shlex.quote(str(once))} ]; then\n' +
+                          f'delay=$(cat {shlex.quote(str(once))})\n' +
+                          f'rm {shlex.quote(str(once))}\n' +
+                          f'echo "$delay $*" >>{shlex.quote(str(log))}\n' +
+                          '/bin/sleep "$delay"\nfi ;;\nesac\nexec /usr/bin/git "$@"\n')
+        script.chmod(0o755)
+        return dict(self.env, PATH=str(folder) + ':' + self.env['PATH'])
+
     def round(self, mode, n):
         began = len(self.calls)
         token = f'{PHASE}-{mode}-{n}'
@@ -248,15 +265,19 @@ class Fixture:
                 self.git('switch', '-q', 'broken')
             else:
                 self.edit(True, token + '-bad', self.active)
-            start = self.cli('start')
+            delay = 0 if mode == 'ordinary' else [.5, 1, 3][n % 3]
+            startup_env = self.slow_env(delay) if delay else self.env
+            start = self.cli('start', env=startup_env)
             statuses = [self.cli('status') for _ in range(3)]
             # Capture before the plain runner can write anything.
             snapshot = self.snapshot()
             executed = self.counts()
             plain = self.plain()
+            time.sleep(max(0, delay + .3 - start['seconds'] - sum(r['seconds'] for r in statuses) - plain['command']['seconds']))
+            settled = self.cli('status', '--json')
             wrong = stale_pass(start) or any(stale_pass(r) for r in statuses)
             save(dict(type='edit', side=self.side, mode=mode, round=n, killed=killed,
-                      calls=self.calls[began:], start=start, statuses=statuses, snapshot=snapshot,
+                      calls=self.calls[began:], start=start, statuses=statuses, snapshot=snapshot, delay=delay, settled=settled, settled_wrong=stale_pass(settled),
                       executions_before_plain=executed, plain=plain,
                       oracle_ok=plain['valid'] and plain['failed'] == [f'tests/t{i:02d}.test.mjs' for i in range(5)],
                       wrong_current_pass=wrong))
@@ -273,7 +294,11 @@ class Fixture:
     def clean_setup(self):
         self.active = self.root
         self.edit(False, PHASE + '-clean')
+        self.git('add', 'src')
+        self.git('commit', '-qm', 'unchanged setup')
         self.seed()
+        time.sleep(1)
+        self.cli('status', '--wait', '60000', '.')
         self.before_clean = self.snapshot()['runs']
         self.before_count = self.counts()
 
@@ -285,9 +310,11 @@ class Fixture:
             status = self.cli('status')
             snap = self.snapshot()
             count = self.counts()
+            time.sleep(1)
+            later = self.cli('status', '--json')
             ok = start['code'] == status['code'] == 0 and all('all 30 test files current' in r['out'] for r in [start, status]) and snap['runs'] == self.before_clean and count == self.before_count
             save(dict(type='unchanged', side=self.side, round=n, start=start, status=status,
-                      calls=self.calls[began:], snapshot=snap, executions=count,
+                      calls=self.calls[began:], snapshot=snap, executions=count, later=later,
                       expected_executions=self.before_count, expected_runs=self.before_clean, match=ok))
         except Exception as e:
             save(dict(type='error', side=self.side, mode='unchanged', round=n,
@@ -310,6 +337,7 @@ def summary(fixtures, sizes):
     head_wrong = [r for r in edits if r['side'] == 'head' and r['wrong_current_pass']]
     base_wrong = [r for r in edits if r['side'] == 'base' and r['wrong_current_pass']]
     bad_oracles = [r for r in edits if not r['oracle_ok']]
+    bad_settled = [r for r in edits if r.get('settled_wrong')]
     bad_clean = [r for r in clean if not r['match']]
     times = {}
     for side in SIDES:
@@ -318,11 +346,11 @@ def summary(fixtures, sizes):
             data = sorted(r[command]['seconds'] for r in clean if r['side'] == side)
             times[side][command] = dict(n=len(data), median=statistics.median(data) if data else None,
                                        p95=data[min(len(data) - 1, int(len(data) * .95))] if data else None)
-    ok = complete and not errors and not head_wrong and not bad_oracles and not bad_clean and bool(base_wrong)
+    ok = complete and not errors and not head_wrong and not bad_oracles and not bad_clean and not bad_settled and bool(base_wrong)
     data = dict(type='comparison', complete=complete, expected=expected, observed=len(observations),
                 counts={str(k): v for k, v in counts.items()}, errors=len(errors),
                 head_wrong_current=len(head_wrong), base_wrong_current=len(base_wrong),
-                bad_oracles=len(bad_oracles), unchanged_mismatches=len(bad_clean),
+                bad_oracles=len(bad_oracles), settled_wrong=len(bad_settled), unchanged_mismatches=len(bad_clean),
                 unchanged_times=times, match=ok)
     save(data)
     (OUT / 'summary.json').write_text(json.dumps(data, indent=2))
@@ -332,13 +360,16 @@ def summary(fixtures, sizes):
 def main():
     fixtures = []
     ok = False
-    sizes = dict(stop=2, kill=2, switch=2, linked=2, unchanged=2) if PHASE == 'pilot' else dict(stop=100, kill=30, switch=30, linked=30, unchanged=200)
+    sizes = dict(stop=3, ordinary=2, kill=2, switch=2, linked=2, unchanged=2) if PHASE == 'pilot' else dict(stop=100, ordinary=30, kill=30, switch=30, linked=30, unchanged=200)
     try:
         fixtures = [Fixture(side) for side in SIDES]
-        for mode in ['stop', 'kill', 'switch', 'linked']:
+        for mode in ['stop', 'ordinary', 'kill', 'switch', 'linked']:
             for n in range(sizes[mode]):
                 for f in fixtures:
                     f.round(mode, n)
+        for f in fixtures:
+            f.close()
+        fixtures = [Fixture(side) for side in SIDES]
         for f in fixtures:
             f.clean_setup()
         for n in range(sizes['unchanged']):
