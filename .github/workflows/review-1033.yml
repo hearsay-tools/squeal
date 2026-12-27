@@ -2,7 +2,7 @@ name: Independent retry review
 on:
   push:
     branches: [cez/60735288-rev-1033]
-    paths: [.github/workflows/review-1033.yml, .github/review-1033/**]
+    paths: [.github/workflows/review-1033.yml]
 permissions:
   contents: read
 jobs:

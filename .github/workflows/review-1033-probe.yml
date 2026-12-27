@@ -1,5 +1,5 @@
 name: Independent retry judged probes
-# Baseline commands use the supported group/path form; no --force with a group.
+# Four held roots share the runner permits; the waiting wrapper already holds validation.
 on:
   push:
     branches: [cez/60735288-rev-1033]

@@ -1,6 +1,9 @@
+import threading
 import os,sys,json,time,subprocess as sp,pathlib as P,tempfile,hashlib,signal,concurrent.futures,traceback,shutil
 W=P.Path.cwd(); OUT=W/'evidence';OUT.mkdir(exist_ok=True)
-def emit(**x):print(json.dumps(x),flush=True)
+PRINT_LOCK=threading.Lock()
+def emit(**x):
+ with PRINT_LOCK:print(json.dumps(x),flush=True)
 def run(a,cwd=None,env=None,timeout=70):
  t=time.monotonic()
  try:
@@ -70,8 +73,10 @@ class Fixture:
    code=f"import pathlib,time;pathlib.Path({str(marker)!r}).touch();\nwhile not pathlib.Path({str(self.release)!r}).exists():time.sleep(.05)"
    args,env=self.command(i,['hold','--','python3','-c',code]);log=open(self.d/f'hold{i}.log','w');p=sp.Popen(args,cwd=self.roots[i],env=env,stdout=log,stderr=log);self.holds.append(p)
    end=time.monotonic()+10
-   while not marker.exists() and time.monotonic()<end:time.sleep(.05)
-   if not marker.exists():raise Exception('hold failed '+(self.d/f'hold{i}.log').read_text())
+   while not marker.exists() and time.monotonic()<end:
+    if 'waiting for a host permit' in (self.d/f'hold{i}.log').read_text():break
+    time.sleep(.05)
+   if not marker.exists() and 'waiting for a host permit' not in (self.d/f'hold{i}.log').read_text():raise Exception('hold failed '+(self.d/f'hold{i}.log').read_text())
  def unhold(self):
   if hasattr(self,'release'):self.release.touch()
   for p in self.holds:
@@ -185,7 +190,8 @@ def C(tag):
   f.save('C-'+tag)
  finally:f.close()
 
-for p in (W/'bins').glob('*/squeal'):p.chmod(0o755)
+for p in (W/'bins').rglob('squeal'):
+ if p.is_file():p.chmod(0o755)
 mode=os.environ.get('MODE','smoke');emit(type='start',mode=mode)
 phases=[('smoke-head',lambda:A('head',True)),('smoke-base',lambda:A('base',True))] if mode=='smoke' else [('A-head',lambda:A('head')),('A-base',lambda:A('base')),('B',B)]+[('C-'+tag,lambda tag=tag:C(tag)) for tag in ['stable','base','head']]
 errors=0
