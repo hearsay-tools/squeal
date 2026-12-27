@@ -76,8 +76,7 @@ jobs:
         env:
           RUSTFLAGS: -C target-feature=+crt-static -C force-frame-pointers=yes
           CFLAGS: -fno-omit-frame-pointer
-          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
-          CARGO_PROFILE_RELEASE_STRIP: none
+          CARGO_PROFILE_RELEASE_STRIP: debuginfo
           CC_x86_64_unknown_linux_musl: musl-gcc
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
         run: |

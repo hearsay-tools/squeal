@@ -16,5 +16,6 @@
  ],
  "files": 2000,
  "rounds": 1,
- "profile": 1
+ "profile": 1,
+ "note": "stripped of debug info, names kept"
 }
