@@ -21,7 +21,14 @@ use squeal_hooks::{
     Answer,
     stop::{Slow, SlowAction},
 };
-use std::io;
+use std::{
+    io, thread,
+    time::{Duration, Instant},
+};
+
+/// How long one poll asks again while the engine takes in an edit.
+const SETTLES: Duration = Duration::from_secs(1);
+const AGAIN: Duration = Duration::from_millis(10);
 
 fn answer(ctx: &Live<'_>, answer: Answer) -> Reply {
     Reply::Answer {
@@ -60,6 +67,7 @@ fn run_with_turn(
     };
     let clock = step.entry().clock;
     let harness = step.entry().harness;
+    let settled_by = ctx.deadline.min(Instant::now() + SETTLES);
     let retry = loop {
         let mode = mode(ctx, &owner)?;
         let read = |s: hook_read::Step<'_>, _| {
@@ -79,6 +87,14 @@ fn run_with_turn(
             // The engine went on during the read, as when its next run starts.
             // `decide` kept nothing of it: the same wait polls again.
             Err(miss) if miss.moved => break 1,
+            // An edit during the read. The client gives a refused Stop up, so
+            // ask again here, with the evidence chosen anew. Nothing was kept
+            // of this read either.
+            Err(miss) if miss.refusal == Refusal::Busy && Instant::now() + AGAIN < settled_by => {
+                thread::sleep(AGAIN);
+                ctx.recheck()?;
+                continue;
+            }
             Err(miss) => return Err(miss.refusal),
         };
         ctx.presence()?;
