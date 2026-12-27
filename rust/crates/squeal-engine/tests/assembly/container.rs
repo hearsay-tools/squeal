@@ -8,7 +8,7 @@ const DOCKER: &str = r#"#!/bin/sh
 set -eu
 if command -v node; then exit 90; fi
 cd "$HOME/repo"
-echo "$1" >> "$HOME/calls"
+[ -n "${IN_SHELL-}" ] || echo "$1" >> "$HOME/calls"
 image() {
   image=abc; [ ! -f "$HOME/rebuilt" ] || image=def
   extra=''
@@ -22,6 +22,10 @@ image)
   image;;
 inspect)
   if [ ! -f "$HOME/live" ]; then echo 'No such object: abcd' >&2; exit 1; fi
+  if [ -f "$HOME/meet" ]; then
+    n=0; until /usr/bin/grep -q listed "$HOME/calls" || [ $n = 300 ]; do n=$((n+1)); /bin/sleep 0.01; done
+    [ $n -lt 300 ] || echo alone >> "$HOME/calls"
+  fi
   start=one; [ ! -f "$HOME/restarted" ] || start=two
   echo '{"Id":"'"$(/usr/bin/cut -f1 "$HOME/live")"'","State":{"Status":"running","StartedAt":"'"$start"'"}}'; image;;
 ps) if [ -f "$HOME/live" ]; then
@@ -59,7 +63,9 @@ exec)
       if [ -f "$HOME/rebuilt" ] && [ -f "$HOME/change-env" ];then export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1;fi
       if [ "$#" = 1 ];then
         echo shell >> "$HOME/calls"
-        { echo 'node() { :; }; stat() { if [ -f "$HOME/node-file" ];then /bin/cat "$HOME/node-file";else echo first;fi; }'
+        # A run of tests there is as one of a `docker exec`.
+        { echo "sh() { IN_SHELL=1 exec /bin/sh '$0' exec \"\$(/usr/bin/cut -f1 \"\$HOME/live\")\" sh \"\$@\"; }"
+          echo 'node() { :; }; stat() { if [ -f "$HOME/node-file" ];then /bin/cat "$HOME/node-file";else echo first;fi; }'
           while IFS= read -r line;do
             case $line in *'not the graph'*) ;; *squeal-graph*) echo listed >> "$HOME/calls";; esac
             printf '%s\n' "$line"
