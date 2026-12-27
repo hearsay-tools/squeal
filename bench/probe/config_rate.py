@@ -4,8 +4,8 @@ root, fixed = sys.argv[1], sys.argv[2] == "fixed"
 p = root + "/rust/crates/squeal-cli/tests/run/newer_revision.rs"
 s = open(p).read()
 line = 'let line = format!("completed at revision {last}: no known failures");\n'
-assert s.count(line) == 2
-s = s.replace(line, line + '''        if !text.contains(&line) {
+at = s.index(line, s.index('fn followed('))
+s = s[:at] + line + '''        if !text.contains(&line) {
             let db = r.db();
             let mut q = db.prepare("SELECT * FROM revisions").unwrap();
             let n = q.column_count();
@@ -15,7 +15,7 @@ s = s.replace(line, line + '''        if !text.contains(&line) {
             }).collect::<Vec<_>>().join(" "))).unwrap();
             for row in rows { println!("REVISION {}", row.unwrap()); }
         }
-''')
+''' + s[at + len(line):]
 open(p, "w").write(s)
 if fixed:
     p = root + "/rust/crates/squeal-cli/tests/run/repo.rs"
