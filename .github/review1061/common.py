@@ -19,7 +19,7 @@ def snapshot(root):
  result=dict(results=[],runs=[],keys=[],coverage=[],parts=[],states=[],meta=[],record_errors=[])
  with open_db(root/'.git/squeal/store.sqlite')as db:
   result['results']=[dict(r)for r in db.execute('SELECT c.test_path,c.kind,c.full_name,r.key,r.run_id,r.outcome,r.recorded_at FROM results r JOIN checks c ON c.id=r.check_id')]
-  result['runs']=[dict(r)for r in db.execute('SELECT id,test_files,started_at,ended_at,end_state FROM runs ORDER BY started_at')]
+  result['runs']=[dict(r)for r in db.execute('SELECT id,test_files,started_at,ended_at,end_state,log_dir FROM runs ORDER BY started_at')]
   result['keys']=[dict(r)for r in db.execute('SELECT project,path,key,pending FROM test_file_keys')]
  with open_db(root/'.git/squeal/code.sqlite')as db:
   result['states']=[dict(r)for r in db.execute('SELECT c.path,c.qualified_name,s.measure,s.outcome,s.value,s.threshold,s.blob FROM states s JOIN checks c ON c.id=s.check_id')]
@@ -45,7 +45,7 @@ def integrity(s,executions):
  for r in s['coverage']:
   if r['key']not in saved:bad.append(dict(reason='record-without-result',key=r['key']))
   for src in r['sources']:
-   if src['path']=='subject.js'and src['blob']not in [blob(SOURCE),blob(SOURCE.replace('OLD','NEW'))]:bad.append(dict(reason='wrong-source-blob',key=r['key'],source=src))
+   if src['path']=='subject.js'and src['blob']not in [blob(SOURCE.replace('OLD',mark))for mark in ['WARM','OLD','NEW']]:bad.append(dict(reason='wrong-source-blob',key=r['key'],source=src))
   producers=[x for x in s['results']if x['key']==r['key']and x['test_path']=='a.test.mjs']
   for producer in producers:
    run=next((x for x in s['runs']if x['id']==producer['run_id']),None)
@@ -62,7 +62,7 @@ class Fixture:
   self.bin=W/'releases'/side/'squeal';self.host=W/'releases'/side/'host/cli/squeal.mjs';self.env=dict(os.environ,HOME=str(self.home),TMPDIR=str(self.tmp),XDG_CONFIG_HOME=str(self.home/'.config'),XDG_STATE_HOME=str(self.home/'.state'),XDG_CACHE_HOME=str(self.home/'.cache'),XDG_RUNTIME_DIR=str(self.home),SQUEAL_RUNNER_HOST=str(self.host),GIT_NO_REPLACE_OBJECTS='1')
   for k in ['GH_TOKEN','GITHUB_TOKEN','ACTIONS_RUNTIME_TOKEN','ACTIONS_ID_TOKEN_REQUEST_TOKEN']:self.env.pop(k,None)
   (self.root/'node_modules').symlink_to(W/'subject/node_modules',target_is_directory=True)
-  self.put('package.json','{"type":"module","devDependencies":{"vitest":"*"}}');self.put('.gitignore','node_modules\n');self.put('subject.js',SOURCE)
+  self.put('package.json','{"type":"module","devDependencies":{"vitest":"*"}}');self.put('.gitignore','node_modules\n');self.put('subject.js',SOURCE.replace('OLD','WARM'))
   cfg=dict(baseline=dict(onStart='lookup-only'),observe=dict(runtimeInputs=False),coverage=dict(enabled=True,untested=False),lint=dict(enabled=False),complexity=dict(enabled=True,threshold=20,include=['subject.js']),crap=dict(enabled=True,threshold=4),interrupt=dict(onRegression=False),runner=dict(timeoutMs=30000,tierSize=4))
   if RUNNER=='nodeTest':cfg.update(nodeTest=[dict(name='app',argv=['--test-concurrency=2'],include=['*.test.mjs'])],vitest=dict(exclude=['**/*']))
   self.put('squeal.config.json',json.dumps(cfg));self.put('vitest.config.mjs',"export default{test:{include:['*.test.mjs'],fileParallelism:true,maxWorkers:2,watch:false}}")

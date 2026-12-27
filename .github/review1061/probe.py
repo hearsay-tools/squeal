@@ -8,10 +8,15 @@ ROUNDS=(2 if PHASE=='pilot'else 20)if GROUP=='edit'else(2 if PHASE=='pilot'else 
 def one(side,n):
  f=Fixture(side)
  try:
+  (f.dir/'hold').unlink(missing_ok=True)
   start=f.cli('start');assert start['code']==0,start
-  f.full()
+  warm=f.cli('run','--all','--wait','60000',timeout=75);assert warm['code']==0,warm
+  assert f.until(lambda:len(f.snap()['coverage'])>=2), 'warm coverage not saved'
+  warm_state=f.snap()
+  for name in ['a.test.mjs-end','a.test.mjs-open','b.test.mjs-end','b.test.mjs-open']:(f.dir/name).unlink(missing_ok=True)
+  (f.dir/'hold').touch();f.put('subject.js',SOURCE)
   ready=f.until(lambda:(f.dir/'a.test.mjs-end').exists()and(f.dir/'b.test.mjs-open').exists());assert ready,'the two files did not overlap'
-  active=f.snap();shared_run=any('a.test.mjs'in r['test_files']and'b.test.mjs'in r['test_files']and r['ended_at']is None for r in active['runs']);assert shared_run,'the files did not share an active checkpoint run';delay=[0,.025,.05,.1,.2][n%5];time.sleep(delay)
+  active=f.snap();active_status=f.cli('status','--json');delay=[0,.025,.05,.1,.2][n%5];time.sleep(delay)
   moment=time.monotonic();changed_at=int(time.time()*1000)
   if GROUP=='own-source':f.put('subject.js',SOURCE.replace('OLD','NEW'))
   if GROUP in ['edit','own-source']:f.put('b.test.mjs',f.test('b',False)+'// edited after the other file ended\n')
@@ -30,7 +35,9 @@ def one(side,n):
    crap=[r for r in before['states']if r['path']=='subject.js'and r['measure']=='crap']
    if covered and crap:break
    time.sleep(.05);before=f.snap()
-  executions=f.executions();key=current_key(before,'a.test.mjs');covered=record(before,key)
+  executions=f.executions();shared=[r for r in before['runs']if 'a.test.mjs'in r['test_files']and'b.test.mjs'in r['test_files']and r['started_at']<=changed_at and r['ended_at']>=changed_at];shared_run=bool(shared)
+  assert shared_run,dict(reason='files did not share the cut run',active=active,before=before,executions=executions)
+  key=current_key(before,'a.test.mjs');covered=record(before,key)
   accepted=any(r['test_path']=='a.test.mjs'and r['key']==key and r['outcome']=='pass'for r in before['results'])
   faults=integrity(before,executions)
   captured=len(executions);plain=f.plain();plain_events=f.executions()[captured:]
@@ -51,9 +58,9 @@ def one(side,n):
   reference_crap=[{k:r[k]for k in ['path','measure','outcome','value','threshold','blob']}for r in reference['states']if r['path']=='subject.js'and r['measure']=='crap']
   missing=GROUP in ['edit','own-source']and accepted and covered is None
   head_bad=bool(faults or missing or not oracle_ok or not refrecord or reference_run['code']!=0 or (GROUP=='edit'and covered is not None and not same_coverage))
-  save(dict(type='cut',side=side,case=GROUP,round=n,source=(W/'releases'/side/'source-sha.txt').read_text().strip(),cpus=CPUS,start=start,delay=delay,changed_at=changed_at,overlap=ready,shared_run=shared_run,active=active,checkpoint=checkpoint,stop=stop,killed_pid=pid,named=named,seconds_until_snapshot=time.monotonic()-moment,before=before,executions=executions,key=key,accepted=accepted,has_record=covered is not None,integrity_faults=faults,plain=plain,plain_events=plain_events,oracle_ok=oracle_ok,reference_run=reference_run,reference=reference,reference_key=refkey,reference_has_record=refrecord is not None,same_coverage=same_coverage,first_crap=first_crap,reference_crap=reference_crap,head_bad=head_bad,calls=f.calls))
+  save(dict(type='cut',side=side,case=GROUP,round=n,source=(W/'releases'/side/'source-sha.txt').read_text().strip(),cpus=CPUS,start=start,delay=delay,changed_at=changed_at,overlap=ready,shared_run=shared_run,shared_runs=shared,warm=warm,warm_state=warm_state,active=active,active_status=active_status,checkpoint=checkpoint,stop=stop,killed_pid=pid,named=named,seconds_until_snapshot=time.monotonic()-moment,before=before,executions=executions,key=key,accepted=accepted,has_record=covered is not None,integrity_faults=faults,plain=plain,plain_events=plain_events,oracle_ok=oracle_ok,reference_run=reference_run,reference=reference,reference_key=refkey,reference_has_record=refrecord is not None,same_coverage=same_coverage,first_crap=first_crap,reference_crap=reference_crap,head_bad=head_bad,calls=f.calls))
  except Exception:
-  save(dict(type='error',side=side,case=GROUP,round=n,error=traceback.format_exc(),calls=f.calls))
+  save(dict(type='error',side=side,case=GROUP,round=n,error=traceback.format_exc(),active=locals().get('active'),before=locals().get('before'),calls=f.calls))
  finally:f.close()
 for n in range(ROUNDS):
  for side in ['base','head']if n%2==0 else['head','base']:one(side,n)

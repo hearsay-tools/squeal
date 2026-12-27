@@ -18,15 +18,15 @@ def one(side,n):
   except (ValueError,UnicodeDecodeError)as e:parse_error=str(e)
   assert parse_error and info['written']<info['requested'],dict(info=info,bytes=len(partial),parse_error=parse_error)
   executions=f.executions();producers=[r for r in executions if r['pid']==info['pid']];assert producers,dict(info=info,executions=executions)
-  before=f.snap();running=[r for r in before['runs']if r['ended_at']is None]
+  before=f.snap();killed_at=int(time.time()*1000)
   os.kill(info['pid'],signal.SIGKILL);stop=f.cli('stop',timeout=20);checkpoint=f.collect();after=f.snap()
-  killed_files=sorted(set(r['file']for r in producers));runids={r['id']for r in running}
-  killed_results=[r for r in after['results']if r['test_path']in killed_files and r['run_id']in runids and r['outcome']=='pass']
+  killed_files=sorted(set(r['file']for r in producers));runids={r['id']for r in after['runs']if r['started_at']<=killed_at<=r['ended_at']and any(name in r['test_files']for name in killed_files)}
+  killed_results=[r for r in after['results']if r['test_path']in killed_files and r['run_id']in runids and r['kind']=='file'and r['outcome']=='pass']
   saved={r['key']for r in after['results']};orphan=[r['key']for r in after['coverage']if r['key']not in saved]
-  keys={r['key']for r in killed_results};records=[r for r in after['coverage']if r['key']in keys]
+  keys={r['key']for r in after['results']if r['test_path']in killed_files and r['run_id']in runids};records=[r for r in after['coverage']if r['key']in keys]
   crap_fail=[r for r in after['states']if r['measure']=='crap'and r['outcome']=='fail']
   bad=bool(killed_results or orphan or records or crap_fail)
-  save(dict(type='payload-kill',side=side,round=n,source=(W/'releases'/side/'source-sha.txt').read_text().strip(),cpus=CPUS,start=start,gate=info,payload_bytes=len(partial),partial_base64=base64.b64encode(partial).decode(),parse_error=parse_error,killed_files=killed_files,running_ids=sorted(runids),before=before,after=after,executions=executions,stop=stop,checkpoint=checkpoint,killed_results=killed_results,orphan_records=orphan,killed_records=records,crap_failures=crap_fail,bad=bad,calls=f.calls))
+  save(dict(type='payload-kill',side=side,round=n,source=(W/'releases'/side/'source-sha.txt').read_text().strip(),cpus=CPUS,start=start,gate=info,payload_bytes=len(partial),partial_base64=base64.b64encode(partial).decode(),parse_error=parse_error,killed_at=killed_at,killed_files=killed_files,running_ids=sorted(runids),before=before,after=after,executions=executions,stop=stop,checkpoint=checkpoint,killed_results=killed_results,orphan_records=orphan,killed_records=records,crap_failures=crap_fail,bad=bad,calls=f.calls))
  except Exception:save(dict(type='error',side=side,round=n,error=traceback.format_exc(),calls=f.calls))
  finally:f.close()
 for n in range(ROUNDS):
