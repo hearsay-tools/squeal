@@ -2,7 +2,7 @@ name: Independent 1045 re-review three-tree shipping comparisons
 on:
   push:
     branches: [cez/60735288-rev-1045-r2-ci]
-    paths: [.github/workflows/review-1045-r2-probe.yml]
+    paths: [.github/workflows/review-1045-r2-probe.yml, .github/rev1045r2/probe.py]
 permissions: {contents: read, actions: read}
 jobs:
   compare:

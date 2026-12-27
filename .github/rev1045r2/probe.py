@@ -1,6 +1,6 @@
 """Independent shipping-binary Stop probes. Verdicts come from SQLite and plain runs."""
 import concurrent.futures as cf,collections,hashlib,json,os,pathlib as P,re,shutil,signal,sqlite3,subprocess as sp,sys,tempfile,threading,time,uuid
-W=P.Path.cwd();OUT=W/'evidence'/os.environ.get('PROBE_ROUND','matrix');OUT.mkdir(exist_ok=True)
+W=P.Path.cwd();OUT=W/'evidence'/os.environ.get('PROBE_ROUND','matrix');OUT.mkdir(parents=True,exist_ok=True)
 def emit(**v):print(json.dumps(v),flush=True)
 def run(args,cwd,env,stdin=None,timeout=40):
     began=time.time_ns()//1000;clock=time.monotonic()
