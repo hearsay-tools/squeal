@@ -84,10 +84,16 @@ def packet_subprocess(*args, **kwargs):
     # Instrument the actual subprocess boundary rather than the preceding SQL
     # snapshot. Each concurrent packet keeps its own clock in thread local data.
     PACKET_CLOCK.began_ns = time.monotonic_ns()
+    measurement = OUT / ('hook-memory-' + uuid.uuid4().hex + '.txt')
+    command = ['/usr/bin/time', '-v', '-o', str(measurement)] + list(args[0])
     try:
-        return subprocess.run(*args, **kwargs)
+        return subprocess.run(command, *args[1:], **kwargs)
     finally:
         PACKET_CLOCK.ended_ns = time.monotonic_ns()
+        import re
+        measured = measurement.read_text() if measurement.exists() else ''
+        match = re.search(r'Maximum resident set size \(kbytes\): (\d+)', measured)
+        PACKET_CLOCK.rss_kib = int(match[1]) if match else None
 
 
 series.subprocess = types.SimpleNamespace(run=packet_subprocess)
@@ -277,7 +283,7 @@ def hooks(w, phase, stage, changed, count=2):
         ended = PACKET_CLOCK.ended_ns
         after = snapshot(w)
         row.update(label=w.label, tree=index, ordinal=ordinal, stage=stage, began_ns=began,
-                   ended_ns=ended, before=before, after=after)
+                   ended_ns=ended, hook_rss_kib=PACKET_CLOCK.rss_kib, before=before, after=after)
         emit('resource-hook', **row)
         return row
 
@@ -466,7 +472,7 @@ def phase(w, size, mode, name, want):
     plain = plain_agreement(w, name, want)
     result = dict(size=size, mode=mode, phase=name, wanted=want, trees=2,
                   completed_tree_phases=2, plain=plain, ready=ready,
-                  hook_ms=[dict(tree=r['tree'], stage=r['stage'], ms=r['hook_ms'])
+                  hook_ms=[dict(tree=r['tree'], stage=r['stage'], ms=r['hook_ms'],rss_kib=r['hook_rss_kib'])
                            for r in all_hooks])
     emit('resource-phase-complete', label=w.label, **result)
     return result
