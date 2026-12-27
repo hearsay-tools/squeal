@@ -152,7 +152,7 @@ def test_probe_{n:03}():
     assert value==1
 '''
         header = "import test from 'node:test';" if RUNNER == 'node' else "import{test}from'vitest';"
-        return header + f'''import{{value}}from'../value_{n:03}.mjs';import fs from'node:fs';
+        text = header + f'''import{{value}}from'../value_{n:03}.mjs';import fs from'node:fs';
 const d=process.env.PROBE_DIR,p=d+'/{n:03}.jsonl';
 const seen=fs.existsSync(p)?fs.readFileSync(p,'utf8').trim().split('\\n').filter(Boolean).map(s=>JSON.parse(s)):[];
 const attempt=1+seen.filter(s=>s.phase==='start').length;
@@ -164,6 +164,10 @@ test('probe_{n:03}',async()=>{{
  if(value!==1)throw Error('wrong value '+value);
 }});
 '''
+        if CASE=='C' and n==0:
+            text=text.replace('import{value}', 'import{value as sourceValue}')
+            text=text.replace("const d=process.env.PROBE_DIR", "const value=fs.existsSync(process.env.PROBE_DIR+'/repair-000')?1:sourceValue;\nconst d=process.env.PROBE_DIR")
+        return text
 
     def cmd(self, args, **kw):
         r = command(args, self.root, self.env, **kw)
@@ -231,6 +235,8 @@ test('probe_{n:03}',async()=>{{
     def plain(self):
         directory = self.home / ('plain-' + str(uuid.uuid4()))
         directory.mkdir()
+        if (self.control/'repair-000').exists():
+            (directory/'repair-000').write_text('')
         env = {**self.env, 'PROBE_DIR': str(directory)}
         args = ([PYTHON, '-m', 'pytest', '-q', *self.names] if RUNNER == 'pytest'
                 else [NODE, '--test', *self.names] if RUNNER == 'node'
@@ -378,6 +384,8 @@ def case_c(n, version):
         # Another file's imported source changes while both requests wait.
         row['edit_target'] = 0 if n % 2 == 0 else 1
         p.source(row['edit_target'], 1 if row['edit_target']==0 else 0)
+        if row['edit_target']==1:
+            (p.control/'repair-000').write_text('')
         row['edit_at_ms'] = time.time_ns() // 1_000_000
         p.release(0, held)
         row['forced_command'] = p.finish(forced)
@@ -387,12 +395,13 @@ def case_c(n, version):
         row['trace_before_plain'] = p.trace()
         row['plain'] = p.plain()
         row['differences'] = p.compare(row['saved_before_plain'], row['plain'])
+        current_key = next(r['key'] for r in row['saved_before_plain']['keys'] if r['path']==p.path(0))
         completions = []
         for r in row['saved_before_plain']['retries']:
             end = r.get('end') or {}
             run = next((x for x in row['saved_before_plain']['runs'] if x['id']==end.get('runId')), None)
             want = row['plain']['expected'][p.path(0)]
-            completions.append({'request': r, 'run': run,
+            completions.append({'request': r, 'run': run, 'lapsed':r['key']!=current_key,
                                 'after_ask': bool(run) and run['started_at'] >= r['askedAt'],
                                 'outcome_matches_plain': end.get('outcome') == ('passed' if want=='pass' else 'failed')})
         row['completion_comparisons'] = completions
@@ -417,6 +426,10 @@ def case_e(n, version):
             else:
                 p.source(0, 1 if stage % 2 == 0 else 0)
             result['status'] = p.cli('status', '--wait', '60000', '.', '--json', timeout=75)
+            if selected=='stable':
+                result['before_explicit_demand']={'status':result['status'],'stored':p.stored()}
+                result['explicit_demand']=p.cli('run','tests','--wait','60000')
+                result['status']=p.cli('status','--wait','60000','.','--json',timeout=75)
             result['saved_before_plain'] = p.stored()
             result['trace_before_plain'] = p.trace()
             result['plain'] = p.plain()
