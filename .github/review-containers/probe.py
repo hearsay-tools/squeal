@@ -90,7 +90,7 @@ class Pair:
         start=time.monotonic()
         p=sp.run([self.binary,'hook','claude-code',name],cwd=self.roots[i],env=self.env,input=json.dumps(payload),text=True,capture_output=True,timeout=10)
         ms=round((time.monotonic()-start)*1000,3)
-        emit(stage='hook',version=self.version,runner=self.runner,side=i,name=name,ms=ms,code=p.returncode,slow=ms>1814)
+        emit(stage='hook',version=self.version,runner=self.runner,side=i,name=name,ms=ms,code=p.returncode,slow=ms>1814,text=p.stdout[:6000],err=p.stderr[:1000])
         return p.stdout
     def source(self,i,n,mode='normal',extra=False):
         if self.runner!='pytest':
