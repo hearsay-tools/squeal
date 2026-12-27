@@ -5,6 +5,8 @@ use rusqlite::params;
 use squeal_remote::coverage::{COVERAGE_RECORD_VERSION, SharedRecord};
 
 pub(crate) type Records = Vec<(String, Arc<SharedRecord>)>;
+/// The records of each run, with its time.
+pub(crate) type Timed = Vec<(i64, Records)>;
 
 pub(super) struct Saving {
     pub token: u64,
@@ -19,7 +21,7 @@ impl Journal {
         if records.is_empty() {
             return None;
         }
-        Some(self.record_job(run.batch.at, records))
+        Some(self.record_job(vec![(run.batch.at, records)]))
     }
     pub(crate) fn coverage_stats(&self) -> CoverageStats {
         self.mapper.stats
@@ -27,8 +29,8 @@ impl Journal {
     pub(super) fn poll_local(&mut self) {
         let request = if let Some(request) = self.local_save.take() {
             request
-        } else if let Some((at, records)) = self.mapper.poll(&self.bundle) {
-            Request::new(self.record_job(at, records))
+        } else if let Some(records) = self.mapper.poll(&self.bundle) {
+            Request::new(self.record_job(records))
         } else {
             return;
         };
@@ -47,7 +49,7 @@ impl Journal {
         self.mapper.stats.drops += 1;
         eprintln!("coverage for {}: {e}", self.engine.worktree());
     }
-    fn record_job(&self, at: i64, records: Records) -> Job<()> {
+    fn record_job(&self, runs: Timed) -> Job<()> {
         Job::new(
             self.engine.worktree().to_owned(),
             Priority::Ledger,
@@ -61,7 +63,8 @@ impl Journal {
                      ON CONFLICT DO UPDATE SET record=excluded.record,
                          recorded_at=max(excluded.recorded_at, recorded_at+1)",
                 )?;
-                for (key, record) in &records {
+                let records = runs.iter().flat_map(|(at, r)| r.iter().map(move |r| (at, r)));
+                for (at, (key, record)) in records {
                     let manifest = manifest(record, |hash, part| {
                         parts.query_row(params![hash,part,at],|r|r.get(0))
                     })?;

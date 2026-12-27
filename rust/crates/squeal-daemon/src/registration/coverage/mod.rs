@@ -3,7 +3,7 @@
 mod stage;
 mod worker;
 use super::Temp;
-use crate::journal::coverage::Records;
+use crate::journal::coverage::Timed;
 use rustix::fs::{Mode, OFlags, open};
 use squeal_engine::assembly::{LocalCoverage, WorktreeEngine};
 use squeal_json::{Value, object};
@@ -47,8 +47,13 @@ pub(super) fn provider(cli: &Path) -> Option<PathBuf> {
     Some(provider)
 }
 
+/// The jobs that waiting runs may bring to one helper together, as in stable.
+const MAX_JOBS: usize = 25;
+
 struct Batch {
     stage: Stage,
+    /// When its run was: its records keep this time, whichever helper maps them.
+    at: i64,
     env: Arc<WorktreeEnv>,
     format: ObjectFormat,
     exclude: Value,
@@ -56,6 +61,19 @@ struct Batch {
     keys: Vec<String>,
     wires: Vec<Value>,
     dropped: u64,
+    /// The helper that it shared has failed.
+    alone: bool,
+}
+impl Batch {
+    /// `next` ran right after it, in the same place and by the same rules. So
+    /// both leave out the same paths: a path is left out for its name only.
+    fn joins(&self, next: &Self) -> bool {
+        !self.alone
+            && !next.alone
+            && Arc::ptr_eq(&self.env, &next.env)
+            && self.format == next.format
+            && self.exclude == next.exclude
+    }
 }
 
 #[derive(Default, Debug, Clone, Copy)]
@@ -66,16 +84,17 @@ pub struct Stats {
     pub drops: u64,
 }
 
+/// The batches come back only if the helper that they shared has failed.
+type Mapped = (Vec<Batch>, io::Result<(Timed, u64)>);
 struct Active {
-    at: i64,
     count: u64,
-    thread: thread::JoinHandle<io::Result<(Records, u64)>>,
+    thread: thread::JoinHandle<Mapped>,
 }
 
 #[derive(Default)]
 pub(crate) struct Mapper {
     pub(crate) pid: Arc<std::sync::atomic::AtomicU32>,
-    queue: VecDeque<(i64, Batch)>,
+    queue: VecDeque<Batch>,
     stop: Arc<AtomicBool>,
     active: Option<Active>,
     pub stats: Stats,
@@ -95,7 +114,6 @@ impl Mapper {
         let Some(run) = engine.take_local_coverage() else {
             return;
         };
-        let at = engine.pending_run().unwrap().batch.at;
         match Batch::stage(engine, run) {
             Err(e) => {
                 eprintln!("coverage staging: {e}");
@@ -106,49 +124,69 @@ impl Mapper {
                 if batch.keys.is_empty() {
                     return;
                 }
-                if self.queue.len() >= 4 {
-                    self.stats.drops += batch.keys.len() as u64;
-                    return;
-                }
-                self.queue.push_back((at, batch));
+                self.queue.push_back(batch);
                 self.stats.pending = true;
             }
         }
     }
-    pub fn poll(&mut self, cli: &Path) -> Option<(i64, Records)> {
+    /// The batches of the next helper: the first, and those behind it that can join.
+    fn next(&mut self) -> Vec<Batch> {
+        let mut batches: Vec<_> = self.queue.pop_front().into_iter().collect();
+        let mut jobs = batches.first().map_or(0, |b| b.jobs.len());
+        while let Some(next) = self.queue.front() {
+            jobs += next.jobs.len();
+            if jobs > MAX_JOBS || !batches[0].joins(next) {
+                break;
+            }
+            batches.extend(self.queue.pop_front());
+        }
+        batches
+    }
+    pub fn poll(&mut self, cli: &Path) -> Option<Timed> {
         if let Some(active) = &self.active {
             if !active.thread.is_finished() {
                 return None;
             }
             let active = self.active.take().unwrap();
-            match active
-                .thread
-                .join()
-                .unwrap_or_else(|_| Err(io::Error::other("coverage mapper panicked")))
-            {
+            let panicked = |_| (vec![], Err(io::Error::other("coverage mapper panicked")));
+            let (batches, mapped) = active.thread.join().unwrap_or_else(panicked);
+            match mapped {
                 Ok((records, drops)) => {
                     self.stats.drops += drops;
                     if !records.is_empty() {
-                        return Some((active.at, records));
+                        return Some(records);
                     }
                 }
                 Err(e) => {
-                    self.stats.drops += active.count;
                     eprintln!("coverage mapper: {e}");
+                    if batches.is_empty() {
+                        self.stats.drops += active.count;
+                    }
+                    // One of them can be at fault. The others still get theirs.
+                    for mut batch in batches.into_iter().rev() {
+                        batch.alone = true;
+                        self.queue.push_front(batch);
+                    }
                 }
             }
         }
-        if let Some((at, batch)) = self.queue.pop_front() {
-            let count = batch.keys.len() as u64;
+        let mut batches = self.next();
+        if !batches.is_empty() {
+            let count = batches.iter().map(|b| b.keys.len() as u64).sum();
             let pid = self.pid.clone();
             let stop = self.stop.clone();
             let bundle = cli.to_owned();
             match thread::Builder::new()
                 .name("coverage-map".into())
-                .spawn(move || batch.map(&stop, &bundle, &pid))
-            {
+                .spawn(move || {
+                    let mapped = Batch::map(&batches, &stop, &bundle, &pid);
+                    if mapped.is_ok() || batches.len() == 1 {
+                        batches.clear();
+                    }
+                    (batches, mapped)
+                }) {
                 Ok(thread) => {
-                    self.active = Some(Active { thread, count, at });
+                    self.active = Some(Active { thread, count });
                     self.stats.helpers += 1;
                 }
                 Err(e) => {

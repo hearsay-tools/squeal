@@ -197,6 +197,7 @@ impl Batch {
         }
         Ok(Self {
             stage,
+            at: pending.batch.at,
             env,
             format,
             exclude,
@@ -204,6 +205,7 @@ impl Batch {
             jobs,
             keys,
             dropped,
+            alone: false,
         })
     }
 }
