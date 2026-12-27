@@ -7,7 +7,4 @@ for (const e of r.edits) { const t = trees.find((x) => x.root.endsWith(e.root ? 
   const v = revs.find((x) => x.worktree_id === t && x.created_at >= e.at - 5), mine = runs.filter((x) => x.worktree_id === t && x.started_at >= e.at - 5 && x.started_at <= end); if (!v || !mine.length) { rows.push({}); continue; }
   const u = mine[0]; rows.push({ see: v.created_at - e.at, plan: u.started_at - v.created_at, run: u.ended_at - u.started_at, tell: end - u.ended_at, runs: mine.length, ...docker(e.at, u, end), told: e.told }); }
 function docker(at, u, end) { const o = {}; for (const [k, a, b] of [["dl", at, u.started_at], ["dr", u.started_at, u.ended_at], ["dt", u.ended_at, end]]) { const c = calls.filter(([x]) => x >= a && x < b); o[k + "n"] = c.length; o[k] = c.reduce((s, [x, y]) => s + y - x, 0); } return o; }
-// Whether coverage was taken: the rows of each table that names it.
-const cov = d.prepare("select name from sqlite_master where type='table' and name like '%coverage%'").all().map((t) => `${t.name} ${d.prepare(`select count(*) n from "${t.name}"`).get().n}`);
-if (cov.length) console.log(w.padEnd(20), "COVERAGE", cov.join(", "));
 const m = (k) => q(rows.map((x) => x[k])); console.log(w.padEnd(20), `n ${rows.filter((x) => x.told).length}/${rows.length}`, "seen", m("see"), "| list+plan", m("plan"), "| run", m("run"), "| record+tell", m("tell"), "| told", m("told"), "| runs", m("runs"), log ? `| docker before run ${m("dln")}x ${m("dl")} ms, in run ${m("drn")}x ${m("dr")} ms, after ${m("dtn")}x ${m("dt")} ms` : "");
