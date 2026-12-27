@@ -154,7 +154,7 @@ There is no store connection, socket, shared capacity manager or runtime here.
   if the environment's link or the program behind it changed, or if nothing
   proves that this very program answered: a script or a shim started another
   one, the answer is of a shared libpython, or there is no `/proc` (macOS).
-  Discovery always starts it (032-745).
+  So does a listing after the first one of its worker (032-745, 032-981).
   Explicit shutdown reports cleanup errors. Drop is a fallback.
 
 ## Quiet and owner-loop observations (032-59 for 68)
