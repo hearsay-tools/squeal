@@ -127,7 +127,9 @@ def test_value():
         ids=must(['docker','ps','-q','--filter=label=org.squeal.managed=true']).split()
         if not ids: return None
         for cid in ids:
-            mounts=json.loads(must(['docker','inspect','--format={{json .Mounts}}',cid]))
+            inspected=command(['docker','inspect','--format={{json .Mounts}}',cid])
+            if inspected['code']: continue
+            mounts=json.loads(inspected['out'])
             if any(m['Source']==str(self.roots[i]) for m in mounts): return cid
         return None
     def judge(self,i):
@@ -156,7 +158,8 @@ def test_value():
         return r,[('main.test.cjs','value','pass' if r['code']==0 else 'fail')]
     def answer(self,i,round,kind,force=False):
         self.hook(i)
-        r=self.cli(i,'run','--all',*(['--force'] if force else []),'--wait','30000',timeout=40)
+        # Join the validation already started by the edit.
+        r=self.cli(i,'run','--all','--wait','30000',timeout=40)
         status=self.cli(i,'status','--wait','30000','--json',timeout=40)
         judge,cases=self.judge(i)
         db=self.db(i)
@@ -177,10 +180,17 @@ def test_value():
             (c/name).unlink(missing_ok=True)
         self.source(i,n,mode)
         self.hook(i)
-        future=POOL.submit(self.cli,i,'run','--all','--force','--wait','15000',timeout=25)
+        future=POOL.submit(self.cli,i,'run','--all','--wait','15000',timeout=25)
         deadline=time.monotonic()+15
         while time.monotonic()<deadline:
-            if (c/'started').exists(): return future,self.container(i),int((c/'started').read_text())
+            if (c/'started').exists():
+                cid=self.container(i)
+                try: pid=int((c/'started').read_text())
+                except ValueError: continue
+                if cid:
+                    code="import pathlib,sys; print((pathlib.Path('/proc')/sys.argv[1]/'cmdline').read_bytes())"
+                    seen=command(['docker','exec',cid,'/opt/venv/bin/python','-c',code,str(pid)])
+                    if seen['code']==0 and 'pytest' in seen['out']: return future,cid,pid
             time.sleep(.05)
         raise RuntimeError(('never started',future.result(),self.db(i)))
     def close(self):
