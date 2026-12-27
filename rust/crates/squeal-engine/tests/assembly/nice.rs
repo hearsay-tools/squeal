@@ -4,7 +4,11 @@ use super::*;
 
 /// What this test process runs at. A runner is never raised above it.
 fn own() -> i32 {
-    let out = Command::new("nice").output().unwrap();
+    let pid = std::process::id().to_string();
+    let out = Command::new("ps")
+        .args(["-o", "nice=", "-p", &pid])
+        .output()
+        .unwrap();
     String::from_utf8(out.stdout)
         .unwrap()
         .trim()

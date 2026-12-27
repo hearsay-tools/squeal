@@ -80,6 +80,8 @@ fn stdout_eof_before_exit_still_drains_bounded_diagnostic() {
         r#"
         if(m==='run') {
             require('fs').closeSync(1);
+            // Or Node on macOS crashes, see eof_without_exit_is_not_enough.
+            require('fs').openSync('/dev/null');
             setTimeout(()=>{
                 require('fs').writeSync(2,'discard'+ 'é'.repeat(1999) + '\n');
                 process.exit(255);
