@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 const run = await import("../../bench/run-all.mjs" as string);
-it("alternates each pair by cell and repetition and rejects TS-only cells", () => {
+it("starts each cell with stable, alternates by repetition and rejects TS-only cells", () => {
   const plugins = [
     { backend: "ts", label: "ts-a" },
     { backend: "rust", label: "rust-b" },
@@ -10,7 +10,7 @@ it("alternates each pair by cell and repetition and rejects TS-only cells", () =
     run
       .schedule(run.selectCells("ref,wt-3"), plugins, 3)
       .map((c: { backend: string }) => c.backend),
-  ).toEqual(["ts", "rust", "rust", "ts", "ts", "rust", "rust", "ts", "ts", "rust", "rust", "ts"]);
+  ).toEqual(["ts", "rust", "rust", "ts", "ts", "rust", "ts", "rust", "rust", "ts", "ts", "rust"]);
   for (const name of ["store-7g", "age-store", "ff", "ff-ci", "churn"])
     expect(() => run.schedule([{ name }], plugins, 1)).toThrow(/unsupported.*Rust/i);
 });

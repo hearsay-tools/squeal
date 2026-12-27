@@ -162,9 +162,10 @@ export function schedule(chosen, plugins, repeat, profile = "default") {
     for (const c of chosen) assertSupported(c);
   // Names: `<cell>`, `<cell>@<version>` when paired, `-r<n>` added when repeated. Never `#`:
   // the name is a folder in the project's path, and Vite cuts a path at `#` (2026-11-20: every test failed to load).
-  return chosen.flatMap((c, i) =>
+  return chosen.flatMap((c) =>
     Array.from({ length: repeat }, (_, k) => {
-      const order = (i + k) % 2 === 0 ? plugins : [...plugins].reverse();
+      // Each cell's first pair starts with the first plugin, stable: a run that ends early has its number.
+      const order = k % 2 === 0 ? plugins : [...plugins].reverse();
       return order.map((p) => ({
         ...c,
         profile,
@@ -318,9 +319,9 @@ async function run(ctx) {
     if (o.rust && i % legs === legs - 1)
       elapsed.set(c.base, Math.max(Date.now() - start, elapsed.get(c.base) ?? 0));
     save(out, meta);
-    // A used-store leg that failed is a result: the other leg still runs, unless the failed one
+    // A leg that failed is a result: the other leg still runs, unless the failed one
     // left its work folder, which the next leg needs. The scorecard reports the failure.
-    if (meta.format && code !== 0 && !(c.used && !existsSync(ctx.pairedWork))) {
+    if (meta.format && code !== 0 && existsSync(ctx.pairedWork)) {
       meta.partial = `failed ${c.name} exit ${code}`;
       break;
     }
