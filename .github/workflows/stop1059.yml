@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: ${{ fromJSON(inputs.phase == 'full' && '["target","repair","change","timing"]' || '["target"]') }}
+        scenario: ${{ fromJSON(inputs.phase == 'full' && '["target","repair","change","delete","input","timing"]' || '["target"]') }}
         harness: [claude-code, codex]
         runner: [node, vitest]
     steps:
@@ -55,13 +55,16 @@ jobs:
       - run: |
           set -euo pipefail
           chmod +x binaries/*/squeal
+          mkdir -p published/stable-plugin
+          git fetch -q --depth 1 origin tag v0.1.812
+          git archive v0.1.812 plugins/claude-code | tar x -C published/stable-plugin
           python3 -u .github/stop1059/review.py | tee evidence.log
         env:
           PROBE_RUNNER: ${{ matrix.runner }}
           HARNESS: ${{ matrix.harness }}
           SCENARIO: ${{ matrix.scenario }}
           STOP_ARM: trio
-          VERSIONS: "base head"
+          VERSIONS: ${{ matrix.harness == 'claude-code' && 'base head stable' || 'base head' }}
           ROUNDS: ${{ inputs.phase == 'full' && (matrix.harness == 'codex' && '20' || '30') || '2' }}
       - uses: actions/upload-artifact@v4
         if: always()
