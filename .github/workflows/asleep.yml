@@ -1,0 +1,100 @@
+name: Session start beside closed hosts (temporary)
+
+# Row 032-1018, a measurement: stable 0.1.812 beside release builds of the Rust core.
+# `bench/asleep/refs` names the builds, one `name sha` per line (`.` is this commit).
+on:
+  push:
+    branches: ["cez/60735288-speed-start"]
+    paths: [".github/workflows/asleep.yml", "bench/asleep/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  refs:
+    runs-on: ubuntu-24.04
+    outputs:
+      refs: ${{ steps.r.outputs.refs }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: r
+        run: |
+          echo "refs=$(sed "s/ \.$/ $GITHUB_SHA/" bench/asleep/refs | jq -Rnc '[inputs | select(length>0) | split(" ") | {name: .[0], sha: .[1]}]')" >> "$GITHUB_OUTPUT"
+  build:
+    needs: refs
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        ref: ${{ fromJSON(needs.refs.outputs.refs) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref.sha }}
+      - run: git rev-parse HEAD:rust > /tmp/tree
+      - id: bin
+        uses: actions/cache@v4
+        with:
+          path: /tmp/leg
+          key: speed-bin-fp-${{ matrix.ref.sha }}
+      - if: steps.bin.outputs.cache-hit != 'true'
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_RELEASE_STRIP=none \
+            RUSTFLAGS='-C force-frame-pointers=yes' CFLAGS='-fno-omit-frame-pointer' \
+            cargo build --release --locked -p squeal-cli --bin squeal
+          mkdir -p /tmp/leg
+          cp target/release/squeal /tmp/leg/squeal
+          cp -a ../plugins/claude-code /tmp/leg/plugin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: leg-${{ matrix.ref.name }}
+          path: /tmp/leg
+          retention-days: 3
+  measure:
+    needs: [refs, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        coverage: ["on"]
+        what:
+          - { run: start, files: 500, seed: 1, profile: "" }
+          - { run: start, files: 2000, seed: 1, profile: "" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: squeal--v0.1.812
+          path: stable
+      - uses: actions/download-artifact@v4
+        with:
+          path: legs
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -qy strace linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -qy strace
+          lscpu | head -20
+          chmod +x legs/*/squeal legs/*/plugin/bin/* legs/*/plugin/hooks/run 2>/dev/null || true
+          args=()
+          while read -r name _; do args+=(--rust "$name=legs/leg-$name/squeal=legs/leg-$name/plugin"); done < bench/asleep/refs
+          [ ${{ matrix.what.run }} = edits ] && args+=(--seed ${{ matrix.what.seed }})
+          node bench/speed-start/${{ matrix.what.run }}.mjs ${{ matrix.what.profile }} --coverage ${{ matrix.coverage }} --files ${{ matrix.what.files }} --out "$RUNNER_TEMP/out" --asleep --stable stable/plugins/claude-code "${args[@]}"
+      - if: always()
+        run: |
+          mkdir -p up && sudo chown -R "$USER" "$RUNNER_TEMP/out"
+          cp -r "$RUNNER_TEMP"/out/{*.gz,rows.json,*.jsonl,logs-*} up/ 2>/dev/null || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.what.run }}-${{ matrix.what.files }}-${{ matrix.what.seed }}-cov-${{ matrix.coverage }}
+          path: up
+          retention-days: 7

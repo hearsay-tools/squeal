@@ -15,6 +15,7 @@ const { values: o } = parseArgs({
     rounds: { type: "string", default: "4" },
     calls: { type: "string", default: "8" },
     coverage: { type: "string", default: "on" },
+    asleep: { type: "boolean", default: false },
     profile: { type: "boolean", default: false },
   },
 });
@@ -135,6 +136,23 @@ for (const leg of legs) {
   const full = await cli(leg, ["run", "--all", "--wait", "900000"], 1_000_000);
   await settled(leg);
   say({ leg: leg.name, kind: "full", ms: full.ms, code: full.code });
+  // The test hosts close 120 s after the last work. None of these starts may open one.
+  if (o.asleep) {
+    await must("git", ["update-index", "-q", "--refresh"], { cwd: leg.root });
+    const hosts = () => daemon(leg).filter(([, c]) => c.includes("node")).length;
+    const open = hosts();
+    for (let i = 0; i < 2; i++) {
+      await sleep(i === 0 ? 140_000 : 40_000);
+      for (let n = 0; n < 8; n++) {
+        const before = hosts();
+        const r = await hook(leg);
+        await sleep(700);
+        say({ leg: leg.name, kind: "asleep", round: i, n, open, before, after: hosts(), confirmed: /run on the files as they are now/.test(r.text), ...r });
+      }
+    }
+    await cli(leg, ["stop"]);
+    continue;
+  }
   for (let i = 0; i < Number(o.rounds); i++) {
     await cli(leg, ["stop"]);
     await sleep(1500);
@@ -169,6 +187,12 @@ writeFileSync(join(out, "rows.json"), JSON.stringify(rows, null, 1));
 const q = (v, p) => v.sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(v.length * p))];
 const fr = (leg) => rows.filter((r) => r.leg === leg.name && r.kind === "fresh-index").map((r) => r.ms);
 const rested = (leg) => rows.filter((r) => r.leg === leg.name && r.kind === "rested").map((r) => r.ms);
+if (o.asleep)
+  for (const leg of legs) {
+    const s = rows.filter((r) => r.leg === leg.name && r.kind === "asleep");
+    const m = (f) => q(s.filter(f).map((r) => r.ms), 0.5)?.toFixed(0);
+    console.log(`| ${files} cov ${o.coverage} ${leg.name} | first after the rest ${s.filter((r) => r.n === 0).map((r) => r.ms.toFixed(0))} | later median ${m((r) => r.n > 0)} | confirmed ${s.filter((r) => r.confirmed).length} of ${s.length} | node processes ${s[0].open} open, ${Math.max(...s.map((r) => r.before))} before, ${Math.max(...s.map((r) => r.after))} after |`);
+  }
 const table = ["| leg | first call median | first max | later median | later max | n | fresh index median | after 36 s of rest median | max |", "|---|---|---|---|---|---|---|---|---|"];
 for (const leg of legs) {
   const s = rows.filter((r) => r.leg === leg.name && r.kind === "start");
