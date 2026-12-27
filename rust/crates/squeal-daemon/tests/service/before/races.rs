@@ -175,9 +175,12 @@ fn a_withdrawn_key_cannot_spend_and_the_new_failure_can() {
         loop {
             let hook = command(&f.settings, Harness::ClaudeCode);
             match send(s, &f.settings, &id, hook) {
-                // macOS can tell of the edit above during this read. The hook
-                // then ends without an answer, and spends nothing.
-                Err(Refusal::Busy) if cfg!(target_os = "macos") && Instant::now() < by => {
+                // macOS can tell of the edit above during this read, or before
+                // its check. The hook then has no answer and spends nothing.
+                Err(e @ (Refusal::Busy | Refusal::Unavailable))
+                    if cfg!(target_os = "macos") && Instant::now() < by =>
+                {
+                    eprintln!("{e:?}: asked again");
                     std::thread::sleep(Duration::from_millis(10));
                 }
                 reply => return reply.unwrap(),

@@ -121,6 +121,7 @@ fn told(p: &Pair, session: &str) -> Option<String> {
         if text.is_some() || !cfg!(target_os = "macos") || Instant::now() > by {
             return text;
         }
+        eprintln!("no news: asked again");
         std::thread::sleep(Duration::from_millis(10));
     }
 }
