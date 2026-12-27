@@ -15,7 +15,7 @@ jobs:
           - {tag: base, sha: 573920cd36acf3e9e787b002275cb001e9ab934e, build: 52088206775, artifact: independent1045-build-base-52088206775}
           - {tag: head, sha: 593c9ffad29cdf7eb544bf5d6fa8ce1c5eb771af, build: 52088206775, artifact: independent1045-build-head-52088206775}
           - {tag: fixed, sha: 616698c73b904026c865e95ae8a5c90dbb93616f, build: 52096122055, artifact: independent1045-r2-build-52096122055}
-    env: {GH_TOKEN: '${{ github.token }}', CARGO_INCREMENTAL: '0', GIT_NO_REPLACE_OBJECTS: '1'}
+    env: {GH_TOKEN: '${{ github.token }}', REVIEW_TAG: '${{ matrix.tag }}', CARGO_INCREMENTAL: '0', GIT_NO_REPLACE_OBJECTS: '1'}
     steps:
       - uses: actions/checkout@v4
       - run: gh run watch 52096122055 --exit-status
