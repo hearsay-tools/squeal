@@ -1,13 +1,9 @@
 {
- "ref": "6b18f530ca21f0fae44a4cc655e87129750ddb4e",
+ "ref": "1563aecf4931f135fb0a8091fd0c80018ee8cd58",
  "run": [
   {
-   "name": "rests",
-   "cmd": "nvm=$(npx -y node@22.19.0 -p process.execPath); export SQUEAL_PEER_NODE=$nvm; cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib registration::handle -- --include-ignored --test-threads=2; for i in 1 2 3; do cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib registration::handle::rests -- --include-ignored --test-threads=4; done"
-  },
-  {
-   "name": "lint",
-   "cmd": "cargo fmt --all --check; cargo clippy --locked --workspace --features squeal-daemon/dev-harness --all-targets -- -D warnings"
+   "name": "red",
+   "cmd": "nvm=$(npx -y node@22.19.0 -p process.execPath); export SQUEAL_PEER_NODE=$nvm; cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --test hook_process -- --ignored --test-threads=1 --nocapture many::"
   }
  ]
 }
