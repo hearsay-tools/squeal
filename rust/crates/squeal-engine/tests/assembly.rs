@@ -75,7 +75,10 @@ impl Scratch {
             .into(),
         )
         .unwrap();
-        Registration::new(env, cli, "test".into())
+        let mut reg = Registration::new(env, cli, "test".into());
+        // A Mac of the CI can keep every new process waiting for 5 s.
+        reg.git_timeout = Duration::from_secs(20);
+        reg
     }
 }
 
