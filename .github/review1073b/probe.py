@@ -197,7 +197,7 @@ def run_vitest(side: str, version: str, round_no: int) -> dict[str, Any]:
             "import {join} from 'node:path';import {pathToFileURL} from 'node:url';"
             f"{witness_js('A', witness)}test('temporary import',async()=>{{{reset}const d=mkdtempSync(join(tmpdir(),'review-1073b-'+crypto.randomUUID()+'-'));"
             "const file=join(d,'m-'+crypto.randomUUID()+'.mjs');writeFileSync(file,'export default 1');"
-            "try{expect(await load(pathToFileURL(file).href)).toBe(1)}finally{rmSync(d,{recursive:true,force:true})}}});\n"
+            "try{expect(await load(file)).toBe(1)}finally{rmSync(d,{recursive:true,force:true})}}});\n"
         )
         setup_vitest(repo, version, source)
         subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
@@ -205,6 +205,10 @@ def run_vitest(side: str, version: str, round_no: int) -> dict[str, Any]:
         install = run(["pnpm", "install", "--ignore-scripts", "--no-frozen-lockfile"], repo, env, 180)
         if install["code"] != 0:
             raise RuntimeError(install)
+        plain_before = run(["pnpm", "exec", "vitest", "run", "--reporter=json"], repo, env, 120)
+        if plain_before["code"] != 0:
+            raise AssertionError({"plainBeforeSqueal": plain_before})
+        witness.write_text("")
         calls = start_daemon(repo, side, env, target, ssh_args)
         launch = side_command(side, env)
         waits = []
@@ -243,7 +247,7 @@ def run_vitest(side: str, version: str, round_no: int) -> dict[str, Any]:
             transitions = [{"broken": status_rows(json.loads(broken["stdout"]))}, {"repaired": status_rows(json.loads(repaired["stdout"]))}]
         plain = run(["pnpm", "exec", "vitest", "run", "--reporter=json"], repo, env, 120)
         calls.append(plain)
-        return {"side": side, "version": version, "round": round_no, "sourceSha": artifact(side, "source-sha.txt").read_text().strip(), "testFiles": base_files(repo), "waitRows": rows, "final": verdicts, "accepted": accepted, "plainExit": plain["code"], "plainSeconds": plain["seconds"], "remoteWitness": witness, "transitions": transitions, "calls": calls}
+        return {"side": side, "version": version, "round": round_no, "sourceSha": artifact(side, "source-sha.txt").read_text().strip(), "testFiles": base_files(repo), "plainBefore": plain_before, "waitRows": rows, "final": verdicts, "accepted": accepted, "plainExit": plain["code"], "plainSeconds": plain["seconds"], "remoteWitness": witness, "transitions": transitions, "calls": calls}
     finally:
         if launch is not None:
             run([*launch, "stop"], repo, env, 30)
@@ -406,18 +410,23 @@ def main() -> None:
     for round_no in range(args.rounds):
         for side in sides:
             for version in ("4.1.10", "5.0.3"):
-                row = run_vitest(side, version, round_no)
-                if side == "base":
-                    reasons = {path: value.get("reason", "") for path, value in row["final"].items()}
-                    if any("3 runs in a row read paths no earlier run had read" not in reason for reason in reasons.values()):
-                        raise AssertionError({"base": row})
-                else:
-                    if not row["accepted"] or row["plainExit"] != 0:
+                try:
+                    row = run_vitest(side, version, round_no)
+                    if side == "base":
+                        reasons = {path: value.get("reason", "") for path, value in row["final"].items()}
+                        if any("3 runs in a row read paths no earlier run had read" not in reason for reason in reasons.values()):
+                            raise AssertionError({"base": row})
+                    elif not row["accepted"] or row["plainExit"] != 0:
                         raise AssertionError({"head": row})
+                except Exception as error:
+                    row = {"side": side, "version": version, "round": round_no, "error": repr(error)}
                 all_rows.append(row)
+                (EVIDENCE / f"{side}-vitest-{version}-round-{round_no}.json").write_text(json.dumps(row, indent=2))
     output = EVIDENCE / "probe.json"
     output.write_text(json.dumps({"base": BASE_SHA, "head": HEAD_SHA, "stable": STABLE_SHA, "rows": all_rows}, indent=2))
     print(output)
+    if any("error" in row for row in all_rows):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
