@@ -168,6 +168,7 @@ class Fixture:
         counts = collections.Counter(v['file'] for v in self.executions())
         assert set(counts) == {str(p.relative_to(self.root)) for p in (self.root / 'tests').glob('*.test.mjs')}, counts
         self.baseline = initial
+        self.seed_ids = {r['id'] for r in self.stored()['checkpoints']}
 
     def close(self):
         (self.root / 'hold').unlink(missing_ok=True)
@@ -195,6 +196,37 @@ def check_row(f, case, force, round):
     time.sleep(.5)
     assert request[0].poll() is None, 'request ended before the mutation window'
     before_hashes = f.hashes()
+    mutate(f, case)
+    # Let the watcher publish the mutation while the forced admission is held.
+    time.sleep(.25)
+    (f.root / 'hold').unlink()
+    result = f.end(request)
+    gate_result = f.end(gate)
+    saved = f.stored()
+    executions = f.executions()[before:]
+    hashes = f.hashes()
+    plain = f.plain()
+    assert f.hashes() == hashes, 'plain runner changed the compared bytes'
+    counts = execution_counts(executions, set(before_hashes) | set(hashes))
+    assert counts.get('tests/gate.test.mjs', 0) >= 1, counts
+    comparison = compare(case, result, saved, plain)
+    admissions = [c for c in saved['checkpoints'] if c['id'] not in f.seed_ids]
+    assert len(admissions) <= 1, admissions
+    owning = [r for r in saved['runs'] if admissions and r['checkpoint_id'] == admissions[0]['id']]
+    owned_counts = collections.Counter(v['path'] for r in owning for v in json.loads(r['test_files']))
+    if force and comparison['verdict_matches']:
+        assert dict(owned_counts) == {p: 1 for p in comparison['expected_files']}, owned_counts
+    row = {'type': 'round', 'version': VERSION, 'source_sha': SHAS[VERSION], 'runner': f.runner,
+           'case': case, 'force': force, 'round': round, 'args': args, 'result': result,
+           'gate': gate_result, 'baseline': f.baseline, 'before_hashes': before_hashes,
+           'hashes': hashes, 'stored': saved, 'executions': executions, 'counts': counts,
+           'plain': plain, 'admissions': admissions, 'owned_counts': dict(owned_counts), **comparison}
+    emit(row)
+    assert comparison['acceptable'], row
+    return row
+
+
+def mutate(f, case):
     if case == 'source':
         f.put('source.mjs', 'export const value=0;\n')
     elif case == 'ignored':
@@ -206,63 +238,121 @@ def check_row(f, case, force, round):
         f.put('squeal.config.json', json.dumps({**f.config, 'slow': {'include': ['tests/two.test.mjs']}}))
     else:
         raise ValueError(case)
-    # Let the watcher publish the mutation while the forced admission is held.
-    time.sleep(.25)
-    (f.root / 'hold').unlink()
-    result = f.end(request)
-    gate_result = f.end(gate)
-    saved = f.stored()
-    executions = f.executions()[before:]
-    hashes = f.hashes()
-    plain = f.plain()
-    assert f.hashes() == hashes, 'plain runner changed the compared bytes'
-    counts = dict(collections.Counter(v['file'] for v in executions))
-    assert counts.get('tests/gate.test.mjs', 0) >= 1, counts
+
+
+def execution_counts(executions, paths):
+    counted = collections.Counter(v['file'] for v in executions)
+    return {p: counted[p] for p in sorted(paths) if p.startswith('tests/') and p.endswith('.test.mjs')}
+
+
+def stored_matches(saved, wanted):
+    keys = {r['path']: r for r in saved['keys']}
+    matches = {}
+    for path, want in wanted.items():
+        rows = [r for r in saved['states'] if r['path'] == path and r['key'] == keys.get(path, {}).get('key')]
+        matches[path] = bool(rows) and all(r['outcome'] == r['result_outcome'] == want and r['validity'] == 'current' for r in rows)
+    return matches
+
+
+def compare(case, result, saved, plain):
     text = result['out'] + result['err']
     none = result['exit'] == 3 and ('No verdict' in text or 'has no verdict' in text or 'without a current result' in text)
     expected_files = [p for p in plain['files'] if case != 'fast-config' or p != 'tests/two.test.mjs']
     wanted = {v['file']: 'pass' if v['value'] == 1 else 'fail' for v in plain['actual'] if v['file'] in expected_files}
-    keys = {r['path']: r for r in saved['keys']}
-    matches = {}
-    for path in expected_files:
-        rows = [r for r in saved['states'] if r['path'] == path and r['key'] == keys.get(path, {}).get('key')]
-        matches[path] = bool(rows) and all(r['outcome'] == r['result_outcome'] == wanted[path] and r['validity'] == 'current' for r in rows)
+    matches = stored_matches(saved, wanted)
     expected_exit = int('fail' in wanted.values())
     verdict_match = result['exit'] == expected_exit and all(matches.values()) and f'{len(expected_files)} test file' in text
     # A null verdict is honest even when some newer files have no stored run.
     acceptable = none or verdict_match
-    row = {'type': 'round', 'version': VERSION, 'source_sha': SHAS[VERSION], 'runner': f.runner,
-           'case': case, 'force': force, 'round': round, 'args': args, 'result': result,
-           'gate': gate_result, 'baseline': f.baseline, 'before_hashes': before_hashes,
-           'hashes': hashes, 'stored': saved, 'executions': executions, 'counts': counts,
-           'plain': plain, 'expected_files': expected_files, 'expected_exit': expected_exit,
-           'stored_matches': matches, 'null_verdict': none, 'verdict_matches': verdict_match,
-           'acceptable': acceptable, 'refusal': 'daemon refused the request' in text}
-    emit(row)
-    assert acceptable, row
-    return row
+    return {'expected_files': expected_files, 'expected_exit': expected_exit,
+            'stored_matches': matches, 'null_verdict': none, 'verdict_matches': verdict_match,
+            'acceptable': acceptable, 'refusal': 'daemon refused the request' in text}
 
 
-def main():
-    rows = []
+def self_changing(runner, force, round):
+    f = Fixture(runner, f'self-{force}-{round}')
+    try:
+        f.seed()
+        f.put('data/self', '0')
+        test = f.test('reader').replace("Number(fs.readFileSync('data/x','utf8'))",
+                                     "Number(fs.readFileSync('data/self','utf8'))")
+        assertion = 'assert.equal(value,1);' if runner == 'node' else 'expect(value).toBe(1);'
+        test = test.replace(assertion, "fs.writeFileSync('data/self',String(value+1));")
+        f.put('tests/reader.test.mjs', test)
+        before = len(f.executions())
+        args = ['run', '--all', *(['--force'] if force else []), '--wait', '8000']
+        result = f.cli(*args, timeout=15)
+        executions = f.executions()[before:]
+        # Stop further mutation before the independent execution of the bytes
+        # this caller left. Stop itself cannot produce a validation verdict.
+        stopped = f.cli('stop', '--until-start', timeout=40)
+        assert stopped['exit'] == 0, stopped
+        saved = f.stored()
+        hashes = f.hashes()
+        value_before_plain = int((f.root / 'data/self').read_text())
+        plain = run(['node', '--test', 'tests/reader.test.mjs'] if runner == 'node'
+                    else ['node', str(W / 'node_modules/vitest/vitest.mjs'), 'run', 'tests/reader.test.mjs'],
+                    f.root, {**f.env, 'PROBE_PLAIN': '1'})
+        actual = []
+        for line in (plain['out'] + '\n' + plain['err']).splitlines():
+            if 'PROBE_ACTUAL=' in line:
+                actual.append(json.JSONDecoder().raw_decode(line.split('PROBE_ACTUAL=', 1)[1])[0])
+        expected = [{'file': 'tests/reader.test.mjs', 'value': value_before_plain}]
+        values = [{'file': v['file'], 'value': v['value']} for v in actual]
+        counts = execution_counts(executions, hashes)
+        assert counts.get('tests/reader.test.mjs', 0) > 0, counts
+        text = result['out'] + result['err']
+        none = result['exit'] == 3 and ('No verdict' in text or 'has no verdict' in text)
+        acceptable = none and result['seconds'] < 10 and plain['exit'] == 0 and values == expected
+        row = {'type': 'self-changing', 'version': VERSION, 'source_sha': SHAS[VERSION],
+               'runner': runner, 'force': force, 'round': round, 'result': result,
+               'stored': saved, 'executions': executions, 'counts': counts, 'hashes': hashes,
+               'plain': plain, 'plain_actual': values, 'plain_expected': expected,
+               'input_after_plain': int((f.root / 'data/self').read_text()),
+               'acceptable': acceptable}
+        emit(row)
+        assert acceptable, row
+        return row
+    finally:
+        f.close()
+
+
+def cells():
     for runner in (['node'] if PHASE == 'pilot' else ['node', 'vitest']):
         for force in ([True] if PHASE == 'pilot' else [True, False]):
             for case in (['source', 'ignored'] if PHASE == 'pilot' else ['source', 'ignored', 'listing', 'config', 'fast-config']):
                 if case == 'fast-config' and not force:
                     continue
                 for round in range(1, (2 if PHASE == 'pilot' else 30) + 1):
-                    f = Fixture(runner, f'{case}-{force}-{round}')
-                    try:
-                        f.seed()
-                        rows.append(check_row(f, case, force, round))
-                    finally:
-                        f.close()
+                    yield runner, force, case, round
+
+
+def bounded_cells():
+    if PHASE == 'full':
+        for runner in ['node', 'vitest']:
+            for force in [True, False]:
+                for round in range(1, 31):
+                    yield runner, force, round
+
+
+def main():
+    rows = []
+    for runner, force, case, round in cells():
+        f = Fixture(runner, f'{case}-{force}-{round}')
+        try:
+            f.seed()
+            rows.append(check_row(f, case, force, round))
+        finally:
+            f.close()
     expected = 4 if PHASE == 'pilot' else 540
     assert len(rows) == expected, (len(rows), expected)
     reached = sum(r['refusal'] for r in rows if r['case'] in ['source', 'ignored'])
     if VERSION == 'base':
         assert reached > 0, 'base never reached the refused-admission window'
+    bounded = [self_changing(runner, force, round) for runner, force, round in bounded_cells()]
+    assert len(bounded) == (120 if PHASE == 'full' else 0), len(bounded)
     emit({'type': 'complete', 'version': VERSION, 'phase': PHASE, 'rounds': len(rows),
+          'self_changing_rounds': len(bounded),
           'refusals': sum(r['refusal'] for r in rows), 'source_ignored_refusals': reached,
           'null_verdicts': sum(r['null_verdict'] for r in rows),
           'verdict_matches': sum(r['verdict_matches'] for r in rows)})

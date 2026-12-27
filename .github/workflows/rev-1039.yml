@@ -35,13 +35,13 @@ jobs:
       - name: Independent checkpoint comparisons
         env:
           PROBE_VERSION: ${{ matrix.version }}
-          PROBE_PHASE: ${{ inputs.phase || 'pilot' }}
+          PROBE_PHASE: ${{ inputs.phase || 'full' }}
         run: |
           set -o pipefail
           python3 -u .github/rev-1039/probe.py | tee evidence.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rev-1039-${{ inputs.phase || 'pilot' }}-${{ matrix.version }}
+          name: rev-1039-${{ inputs.phase || 'full' }}-${{ matrix.version }}
           path: evidence*
           retention-days: 7
