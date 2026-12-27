@@ -24,6 +24,7 @@ VERSION = os.environ.get("PROBE_VERSION", "head")
 NODE = shutil.which("node")
 MODE = os.environ.get("PROBE_MODE", "pilot")
 SHARD = int(os.environ.get("PROBE_SHARD", "0"))
+SHARD_SIZE = int(os.environ.get("PROBE_SHARD_SIZE", "10"))
 ROUNDS = 2 if MODE == "pilot" else 30
 
 
@@ -361,8 +362,8 @@ def run_block(n):
 def main():
     global VERSION
     # Three shards of ten rows keep each free runner job near ten minutes.
-    start = SHARD * 10 + 1
-    stop = min(start + (2 if MODE == "pilot" else 10), ROUNDS + 1)
+    start = SHARD * SHARD_SIZE + 1
+    stop = min(start + (2 if MODE == "pilot" else SHARD_SIZE), ROUNDS + 1)
     rows = []
     versions = ("base", "head") if VERSION == "paired" else (VERSION,)
     for n in range(start, stop):

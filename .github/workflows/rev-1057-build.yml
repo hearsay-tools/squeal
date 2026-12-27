@@ -152,24 +152,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - version: paired
-            runner: node
-            shard: 0
-          - version: paired
-            runner: node
-            shard: 1
-          - version: paired
-            runner: node
-            shard: 2
-          - version: paired
-            runner: vitest
-            shard: 0
-          - version: paired
-            runner: vitest
-            shard: 1
-          - version: paired
-            runner: vitest
-            shard: 2
+          - {version: paired, runner: node, shard: 0}
+          - {version: paired, runner: node, shard: 1}
+          - {version: paired, runner: node, shard: 2}
+          - {version: paired, runner: node, shard: 3}
+          - {version: paired, runner: node, shard: 4}
+          - {version: paired, runner: node, shard: 5}
+          - {version: paired, runner: vitest, shard: 0}
+          - {version: paired, runner: vitest, shard: 1}
+          - {version: paired, runner: vitest, shard: 2}
+          - {version: paired, runner: vitest, shard: 3}
+          - {version: paired, runner: vitest, shard: 4}
+          - {version: paired, runner: vitest, shard: 5}
           - version: stable
             runner: node
             shard: 0
@@ -213,6 +207,7 @@ jobs:
           PROBE_RUNNER: ${{ matrix.runner }}
           PROBE_MODE: full
           PROBE_SHARD: ${{ matrix.shard }}
+          PROBE_SHARD_SIZE: ${{ matrix.version == 'stable' && '10' || '5' }}
         run: |
           set -o pipefail
           python3 -u .github/rev-1057/probe.py | tee evidence.log

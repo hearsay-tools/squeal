@@ -24,7 +24,8 @@ summary = {}
 for key, got in sorted(per_job.items()):
     version, runner, job = key
     expected_cases = {"block"} if version == "stable" else {"1057", "1055", "block"}
-    expected = expected_rounds * len(expected_cases)
+    rounds_for_job = 2 if mode == "pilot" else (10 if version == "stable" else 5)
+    expected = rounds_for_job * len(expected_cases)
     if len(got) != expected:
         failures.append(f"{job}: expected {expected} rows, got {len(got)}")
     for row in got:
