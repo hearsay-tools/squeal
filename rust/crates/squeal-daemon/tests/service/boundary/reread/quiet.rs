@@ -198,15 +198,41 @@ fn a_result_that_lands_before_or_in_a_stop_is_told_once() {
         let p = Pair::decoding(|| ());
         FETCHED.take();
         match look {
-            0 => p.lands()(),
+            0 => {
+                p.lands()();
+                // A new failure runs once more, and that result is read as well.
+                landed(&p.f, &p.id, "x.test.mjs", FAIL);
+            }
             _ => before_look(look, p.lands()),
         }
         let told = p.ends().unwrap();
         assert!(BEFORE_FRESH.take().is_none(), "no look {look}");
-        assert_eq!(FETCHED.take(), 1, "{look}: {told:?}");
+        // Each of the two results can come between two reads of a slow Stop.
+        let read = FETCHED.take();
+        let most = if look == 0 { 1 } else { 2 };
+        assert!((1..=most).contains(&read), "{look}: {read}, {told:?}");
         let waits = Event::Wait { timeout_ms: 60_000 };
         let waits = event(Harness::ClaudeCode, "main", None, waits);
-        let woken = match call(&p.f, &p.id, waits.clone()).unwrap() {
+        let by = end();
+        let mut reply = call(&p.f, &p.id, waits.clone()).unwrap();
+        // It tells nothing before the second run of the failure has ended.
+        while look == 2
+            && let Reply::Pending { wait, retry_ms } = reply
+        {
+            assert!(Instant::now() < by, "the wait never told it");
+            thread::sleep(Duration::from_millis(retry_ms.into()));
+            let action = Action::Poll(wait);
+            reply = call(
+                &p.f,
+                &p.id,
+                Hook {
+                    action,
+                    ..waits.clone()
+                },
+            )
+            .unwrap();
+        }
+        let woken = match reply {
             Reply::Answer {
                 report: Some(report),
                 answer: Answer::Wake(text),
