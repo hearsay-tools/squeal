@@ -63,4 +63,5 @@ jobs:
         working-directory: rust
         env:
           SQUEAL_NODE: /opt/hostedtoolcache/node/26.13.0/x64/bin/node
-        run: cargo test --locked -j 2 -p squeal-cli --test cli -- daemon::first_look:: --include-ignored --test-threads=1
+        run: |
+          cargo test --locked -j 2 -p squeal-cli --test cli -- daemon::first_look:: --include-ignored --test-threads=1
