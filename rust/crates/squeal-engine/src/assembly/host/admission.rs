@@ -136,6 +136,11 @@ pub(in crate::assembly) struct Proving {
     /// Only the worker knows its container, so it answers itself.
     containers: Vec<Reply<Discovery>>,
 }
+impl Proving {
+    pub(in crate::assembly) fn is_for(&self, f: &Flight) -> bool {
+        self.ended.contains(&f.sequence)
+    }
+}
 impl WorktreeEngine {
     pub fn abandon_confirmation(&mut self) {
         if self.probe.as_ref().is_some_and(|p| p.caller.is_some()) {

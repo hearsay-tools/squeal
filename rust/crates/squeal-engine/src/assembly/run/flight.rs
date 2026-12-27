@@ -62,6 +62,8 @@ pub(in crate::assembly) struct Flight {
     /// before the save. Known here and not only by the scheduler: settings
     /// that change replace that one meanwhile (032-602).
     pub left_place: bool,
+    /// How many bytes it keeps, if it can wait for others (`gather.rs`).
+    pub keeps: Option<usize>,
 }
 pub(super) struct Cut {
     cause: CancelCause,
@@ -311,7 +313,7 @@ impl Flight {
         self.loss.is_some() || self.not_started
     }
     /// Retain the raw reply through ack, not as publication or planning input.
-    pub(super) fn valid_report(&self) -> Option<&Value> {
+    pub(in crate::assembly) fn valid_report(&self) -> Option<&Value> {
         self.report.as_ref().filter(|_| self.loss.is_none())
     }
     /// Files that the remote machine did not run are queued again to run here.
