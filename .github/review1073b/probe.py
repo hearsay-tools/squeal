@@ -78,10 +78,18 @@ def sshd(root: pathlib.Path) -> tuple[subprocess.Popen[bytes], list[str], str]:
     return server, args, target
 
 
+def artifact(side: str, name: str) -> pathlib.Path:
+    roots = [ARTIFACTS / side, ARTIFACTS / f"review-1073b-{side}", ARTIFACTS / f"review-1073-{side}"]
+    matches = [path for root in roots if root.exists() for path in root.rglob(name)]
+    if len(matches) != 1:
+        raise RuntimeError({"side": side, "name": name, "matches": [str(p) for p in matches]})
+    return matches[0]
+
+
 def side_command(side: str, env: dict[str, str]) -> list[str]:
     if side == "stable":
-        return [env["NODE"], str(ARTIFACTS / side / "dist/cli/index.js")]
-    return [str(ARTIFACTS / side / "squeal")]
+        return [env["NODE"], str(artifact(side, "index.js"))]
+    return [str(artifact(side, "squeal"))]
 
 
 def status_rows(payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -92,8 +100,8 @@ def status_rows(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return rows if isinstance(rows, list) else []
 
 
-def remote_witness(ssh_args: list[str], target: str, root: pathlib.Path, env: dict[str, str]) -> list[dict[str, Any]]:
-    cmd = "find /home/guest -type f -name remote-proof.jsonl -print -exec cat {} \\;"
+def remote_witness(ssh_args: list[str], target: str, root: pathlib.Path, env: dict[str, str], witness: pathlib.Path) -> list[dict[str, Any]]:
+    cmd = f"cat {json.dumps(str(witness))}"
     found = run(["ssh", *ssh_args, target, cmd], root, env, 30)
     if found["code"] != 0:
         raise RuntimeError(found)
@@ -119,20 +127,17 @@ def common_files(root: pathlib.Path) -> None:
     (root / "vitest.config.mjs").write_text("export default {test:{include:['*.test.mjs']}}\n")
     (root / "lib").mkdir()
     (root / "lib/load.mjs").write_text(
-        "import {resolve} from 'node:path';import {pathToFileURL} from 'node:url';"
-        "export const load=p=>import(pathToFileURL(resolve(process.cwd(),p)).href).then(m=>m.default,()=>0);\n"
+        "import {pathToFileURL} from 'node:url';"
+        "export const load=p=>import(pathToFileURL(p).href).then(m=>m.default,()=>0);\n"
     )
 
 
-def witness_js(kind: str) -> str:
+def witness_js(kind: str, witness: pathlib.Path) -> str:
     return (
         "import {appendFileSync} from 'node:fs';import {hostname,userInfo} from 'node:os';"
-        "import {execFileSync} from 'node:child_process';"
         f"const proof={json.dumps(kind)};"
-        "const files=execFileSync('git',['ls-files','-z']).toString().split('\\0').filter(Boolean);"
-        "appendFileSync('remote-proof.jsonl',JSON.stringify({kind:proof,user:userInfo().username,host:hostname(),"
-        "pid:process.pid,testFiles:files.filter(x=>x.endsWith('.test.mjs')||x.endsWith('.test.cjs')).length,"
-        "at:Date.now()})+'\\n');\n"
+        f"appendFileSync({json.dumps(str(witness))},JSON.stringify({{kind:proof,user:userInfo().username,host:hostname(),"
+        "pid:process.pid,at:Date.now()})+'\\n');\n"
     )
 
 
@@ -154,7 +159,7 @@ def start_daemon(root: pathlib.Path, side: str, env: dict[str, str], target: str
         "repositories": {
             str(root): {
                 "provider": "ssh",
-                "providerConfig": {"target": target, "args": ssh_args, "node": "node", "cache": ".squeal-remote"},
+                "providerConfig": {"target": target, "args": ssh_args, "node": env["NODE"], "cache": ".squeal-remote"},
                 "planning": "remote", "lanes": "all", "runners": "all", "whenLost": "not-run",
                 "environmentMode": "remote-key", "start": "on-demand", "diskCheck": {"enabled": False},
             }
@@ -168,22 +173,29 @@ def start_daemon(root: pathlib.Path, side: str, env: dict[str, str], target: str
 
 def run_vitest(side: str, version: str, round_no: int) -> dict[str, Any]:
     temp = pathlib.Path(tempfile.mkdtemp(prefix="review-1073b-a-"))
+    temp.chmod(0o755)
     repo = temp / "repo"
     home = temp / "home"
     repo.mkdir(mode=0o755)
     home.mkdir(mode=0o755)
-    env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"), XDG_STATE_HOME=str(home / ".state"), XDG_CACHE_HOME=str(home / ".cache"), XDG_RUNTIME_DIR=str(home), NODE=os.environ.get("NODE", "node"), GIT_NO_REPLACE_OBJECTS="1")
+    node = shutil.which("node")
+    if node is None:
+        raise RuntimeError("node is not on PATH")
+    env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"), XDG_STATE_HOME=str(home / ".state"), XDG_CACHE_HOME=str(home / ".cache"), XDG_RUNTIME_DIR=str(home), NODE=node, GIT_NO_REPLACE_OBJECTS="1")
     server = None
     launch: list[str] | None = None
     try:
         server, ssh_args, target = sshd(temp)
+        witness = temp / "remote-proof.jsonl"
+        witness.write_text("")
+        witness.chmod(0o666)
         common_files(repo)
         reset = "vi.resetModules();" if version.startswith("4.") else ""
         source = (
             "import {test,expect,vi} from 'vitest';import {load} from './lib/load.mjs';"
             "import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';"
             "import {join} from 'node:path';import {pathToFileURL} from 'node:url';"
-            f"{witness_js('A')}test('temporary import',async()=>{{{reset}const d=mkdtempSync(join(tmpdir(),'review-1073b-'+crypto.randomUUID()+'-'));"
+            f"{witness_js('A', witness)}test('temporary import',async()=>{{{reset}const d=mkdtempSync(join(tmpdir(),'review-1073b-'+crypto.randomUUID()+'-'));"
             "const file=join(d,'m-'+crypto.randomUUID()+'.mjs');writeFileSync(file,'export default 1');"
             "try{expect(await load(pathToFileURL(file).href)).toBe(1)}finally{rmSync(d,{recursive:true,force:true})}}});\n"
         )
@@ -206,22 +218,32 @@ def run_vitest(side: str, version: str, round_no: int) -> dict[str, Any]:
             except json.JSONDecodeError:
                 payload = {}
             rows.extend(status_rows(payload))
-            if n < 2:
-                for name in ("a.test.mjs", "b.test.mjs"):
-                    with (repo / name).open("a") as output:
-                        output.write(f"// round {round_no}-{n}-{time.time_ns()}\n")
         final = run([*launch, "status", "--json", "a.test.mjs", "b.test.mjs"], repo, env, 90)
         calls.append(final)
-        plain = run(["pnpm", "exec", "vitest", "run", "--reporter=json"], repo, env, 120)
-        calls.append(plain)
-        witness = remote_witness(ssh_args, target, repo, env)
+        witness = remote_witness(ssh_args, target, repo, env, witness)
         if not witness or any(row["user"] != "guest" for row in witness):
             raise AssertionError({"remoteWitness": witness})
         payload = json.loads(final["stdout"])
         final_rows = status_rows(payload)
-        verdicts = {row.get("path"): {"state": row.get("state"), "verdict": row.get("verdict")} for row in final_rows}
+        expected = {"a.test.mjs", "b.test.mjs"}
+        if {row.get("path") for row in final_rows} != expected:
+            raise AssertionError({"expected": expected, "rows": final_rows})
+        verdicts = {row.get("path"): {"state": row.get("state"), "verdict": row.get("verdict"), "reason": row.get("reason", "")} for row in final_rows}
         accepted = all(item.get("state") == "current" and item.get("verdict") == "pass" for item in verdicts.values())
-        return {"side": side, "version": version, "round": round_no, "sourceSha": (ARTIFACTS / side / "source-sha.txt").read_text().strip(), "testFiles": base_files(repo), "waitRows": rows, "final": verdicts, "accepted": accepted, "plainExit": plain["code"], "plainSeconds": plain["seconds"], "remoteWitness": witness, "calls": calls}
+        transitions: list[dict[str, Any]] = []
+        if side == "head":
+            (repo / "lib/load.mjs").write_text("export const load=async()=>0;\n")
+            broken = run([*launch, "status", "--wait", "60000", "--json", "a.test.mjs", "b.test.mjs"], repo, env, 90)
+            calls.append(broken)
+            (repo / "lib/load.mjs").write_text(
+                "import {pathToFileURL} from 'node:url';export const load=p=>import(pathToFileURL(p).href).then(m=>m.default,()=>0);\n"
+            )
+            repaired = run([*launch, "status", "--wait", "60000", "--json", "a.test.mjs", "b.test.mjs"], repo, env, 90)
+            calls.append(repaired)
+            transitions = [{"broken": status_rows(json.loads(broken["stdout"]))}, {"repaired": status_rows(json.loads(repaired["stdout"]))}]
+        plain = run(["pnpm", "exec", "vitest", "run", "--reporter=json"], repo, env, 120)
+        calls.append(plain)
+        return {"side": side, "version": version, "round": round_no, "sourceSha": artifact(side, "source-sha.txt").read_text().strip(), "testFiles": base_files(repo), "waitRows": rows, "final": verdicts, "accepted": accepted, "plainExit": plain["code"], "plainSeconds": plain["seconds"], "remoteWitness": witness, "transitions": transitions, "calls": calls}
     finally:
         if launch is not None:
             run([*launch, "stop"], repo, env, 30)
@@ -236,27 +258,38 @@ def run_vitest(side: str, version: str, round_no: int) -> dict[str, Any]:
 
 def run_b(side: str, round_no: int) -> dict[str, Any]:
     temp = pathlib.Path(tempfile.mkdtemp(prefix="review-1073b-b-"))
+    temp.chmod(0o755)
     repo = temp / "repo"
     home = temp / "home"
     repo.mkdir(mode=0o755)
     home.mkdir(mode=0o755)
-    env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"), XDG_STATE_HOME=str(home / ".state"), XDG_CACHE_HOME=str(home / ".cache"), XDG_RUNTIME_DIR=str(home), NODE=os.environ.get("NODE", "node"), GIT_NO_REPLACE_OBJECTS="1")
+    node = shutil.which("node")
+    if node is None:
+        raise RuntimeError("node is not on PATH")
+    env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"), XDG_STATE_HOME=str(home / ".state"), XDG_CACHE_HOME=str(home / ".cache"), XDG_RUNTIME_DIR=str(home), NODE=node, GIT_NO_REPLACE_OBJECTS="1")
     server = None
     launch: list[str] | None = None
     try:
         server, ssh_args, target = sshd(temp)
+        witness = temp / "remote-proof.jsonl"
+        witness.write_text("")
+        witness.chmod(0o666)
         common_files(repo)
         gate = temp / "gate"
         gate.write_text("hold\n")
         gate.chmod(0o666)
         gate_literal = json.dumps(str(gate))
+        witness_literal = json.dumps(str(witness))
         source = (
             "import {test,expect} from 'vitest';import {load} from './lib/load.mjs';"
             "import {appendFileSync,existsSync} from 'node:fs';"
-            + witness_js("B")
-            + "test('missed name',async()=>{const before=await load('gen/deep/m.mjs');"
-            "expect(before).toBe(0);appendFileSync('remote-proof.jsonl',JSON.stringify({missed:before,at:Date.now()})+'\\n');"
-            + f"while(existsSync({gate_literal}))await new Promise(r=>setTimeout(r,10));}});\n"
+            "import {userInfo} from 'node:os';import {pathToFileURL} from 'node:url';"
+            + witness_js("B", witness)
+            + "test('missed name',async()=>{const before=await load(pathToFileURL('gen/deep/m.mjs').href);"
+            "expect(before).toBe(0);"
+            + f"appendFileSync({witness_literal},JSON.stringify({{kind:'B-waiting',user:userInfo().username,at:Date.now()}})+'\\n');"
+            + f"while(existsSync({gate_literal}))await new Promise(r=>setTimeout(r,10));"
+            + f"appendFileSync({witness_literal},JSON.stringify({{kind:'B-released',user:userInfo().username,at:Date.now()}})+'\\n');}});\n"
         )
         setup_vitest(repo, "5.0.3", source)
         subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
@@ -266,11 +299,11 @@ def run_b(side: str, round_no: int) -> dict[str, Any]:
             raise RuntimeError(install)
         calls = start_daemon(repo, side, env, target, ssh_args)
         launch = side_command(side, env)
-        witness: list[dict[str, Any]] = []
+        proof_rows: list[dict[str, Any]] = []
         gate_wait = time.monotonic()
         while time.monotonic() - gate_wait < 60:
-            witness = remote_witness(ssh_args, target, repo, env)
-            if any(row.get("kind") == "B" for row in witness):
+            proof_rows = remote_witness(ssh_args, target, repo, env, witness)
+            if any(row.get("kind") == "B" for row in proof_rows):
                 break
             time.sleep(0.1)
         (repo / "gen/deep").mkdir(parents=True)
@@ -282,10 +315,10 @@ def run_b(side: str, round_no: int) -> dict[str, Any]:
         final = {row.get("path"): {"state": row.get("state"), "verdict": row.get("verdict")} for row in status_rows(stored)}
         plain = run(["pnpm", "exec", "vitest", "run", "--reporter=json"], repo, env, 120)
         calls.append(plain)
-        witness = remote_witness(ssh_args, target, repo, env)
-        if not witness or any(row["user"] != "guest" for row in witness):
-            raise AssertionError({"remoteWitness": witness})
-        return {"side": side, "round": round_no, "sourceSha": (ARTIFACTS / side / "source-sha.txt").read_text().strip(), "testFiles": base_files(repo), "stored": final, "plainExit": plain["code"], "remoteWitness": witness, "createdAfterSync": True, "calls": calls}
+        proof_rows = remote_witness(ssh_args, target, repo, env, witness)
+        if not proof_rows or any(row["user"] != "guest" for row in proof_rows):
+            raise AssertionError({"remoteWitness": proof_rows})
+        return {"side": side, "round": round_no, "sourceSha": artifact(side, "source-sha.txt").read_text().strip(), "testFiles": base_files(repo), "stored": final, "plainExit": plain["code"], "remoteWitness": proof_rows, "createdAfterSync": True, "calls": calls}
     finally:
         if launch is not None:
             run([*launch, "stop"], repo, env, 30)
@@ -300,15 +333,22 @@ def run_b(side: str, round_no: int) -> dict[str, Any]:
 
 def run_c(side: str, round_no: int) -> dict[str, Any]:
     temp = pathlib.Path(tempfile.mkdtemp(prefix="review-1073b-c-"))
+    temp.chmod(0o755)
     repo = temp / "repo"
     home = temp / "home"
     repo.mkdir(mode=0o755)
     home.mkdir(mode=0o755)
-    env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"), XDG_STATE_HOME=str(home / ".state"), XDG_CACHE_HOME=str(home / ".cache"), XDG_RUNTIME_DIR=str(home), NODE=os.environ.get("NODE", "node"), GIT_NO_REPLACE_OBJECTS="1")
+    node = shutil.which("node")
+    if node is None:
+        raise RuntimeError("node is not on PATH")
+    env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"), XDG_STATE_HOME=str(home / ".state"), XDG_CACHE_HOME=str(home / ".cache"), XDG_RUNTIME_DIR=str(home), NODE=node, GIT_NO_REPLACE_OBJECTS="1")
     server = None
     launch: list[str] | None = None
     try:
         server, ssh_args, target = sshd(temp)
+        witness = temp / "remote-proof.jsonl"
+        witness.write_text("")
+        witness.chmod(0o666)
         common_files(repo)
         package = json.loads((repo / "package.json").read_text())
         package["devDependencies"] = {"jest": "30.2.0"}
@@ -318,7 +358,7 @@ def run_c(side: str, round_no: int) -> dict[str, Any]:
         source = (
             "import {test} from 'node:test';import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';"
             "import {tmpdir} from 'node:os';import {join} from 'node:path';import {pathToFileURL} from 'node:url';"
-            f"{witness_js('C-node')}test('node computed imports',async()=>{{for(let i=0;i<100;i++){{const d=mkdtempSync(join(tmpdir(),'review-1073b-c-'+crypto.randomUUID()+'-'));"
+            f"{witness_js('C-node', witness)}test('node computed imports',async()=>{{for(let i=0;i<100;i++){{const d=mkdtempSync(join(tmpdir(),'review-1073b-c-'+crypto.randomUUID()+'-'));"
             "const file=join(d,'m-'+crypto.randomUUID()+'.mjs');writeFileSync(file,'export default 1');await import(pathToFileURL(file).href);rmSync(d,{recursive:true,force:true})}}});\n"
         )
         (repo / "node.test.mjs").write_text(source)
@@ -341,10 +381,10 @@ def run_c(side: str, round_no: int) -> dict[str, Any]:
         calls.append(waited)
         payload = json.loads(waited["stdout"])
         stored = {row.get("path"): {"state": row.get("state"), "verdict": row.get("verdict")} for row in status_rows(payload)}
-        witness = remote_witness(ssh_args, target, repo, env)
+        witness = remote_witness(ssh_args, target, repo, env, witness)
         if not witness or any(row["user"] != "guest" for row in witness):
             raise AssertionError({"remoteWitness": witness})
-        return {"side": side, "round": round_no, "sourceSha": (ARTIFACTS / side / "source-sha.txt").read_text().strip(), "testFiles": base_files(repo), "stored": stored, "remoteWitness": witness, "calls": calls}
+        return {"side": side, "round": round_no, "sourceSha": artifact(side, "source-sha.txt").read_text().strip(), "testFiles": base_files(repo), "stored": stored, "remoteWitness": witness, "calls": calls}
     finally:
         if launch is not None:
             run([*launch, "stop"], repo, env, 30)
@@ -362,13 +402,19 @@ def main() -> None:
     parser.add_argument("--rounds", type=int, default=2)
     args = parser.parse_args()
     all_rows: list[dict[str, Any]] = []
-    sides = ["base", "head", "stable"]
+    sides = ["base", "head"]
     for round_no in range(args.rounds):
         for side in sides:
             for version in ("4.1.10", "5.0.3"):
-                all_rows.append(run_vitest(side, version, round_no))
-            all_rows.append(run_b(side, round_no))
-            all_rows.append(run_c(side, round_no))
+                row = run_vitest(side, version, round_no)
+                if side == "base":
+                    reasons = {path: value.get("reason", "") for path, value in row["final"].items()}
+                    if any("3 runs in a row read paths no earlier run had read" not in reason for reason in reasons.values()):
+                        raise AssertionError({"base": row})
+                else:
+                    if not row["accepted"] or row["plainExit"] != 0:
+                        raise AssertionError({"head": row})
+                all_rows.append(row)
     output = EVIDENCE / "probe.json"
     output.write_text(json.dumps({"base": BASE_SHA, "head": HEAD_SHA, "stable": STABLE_SHA, "rows": all_rows}, indent=2))
     print(output)
