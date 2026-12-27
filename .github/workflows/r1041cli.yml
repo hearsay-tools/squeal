@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: m
-        run: echo "m=$(jq -c . .github/r1041/jobs.json)" >> "$GITHUB_OUTPUT"
+        run: echo "m=$(jq -c . .github/r1041/cli.json)" >> "$GITHUB_OUTPUT"
   cli:
     needs: plan
     runs-on: ubuntu-24.04
