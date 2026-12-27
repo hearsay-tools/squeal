@@ -1,6 +1,6 @@
 name: First start on a large store (temporary)
 
-# Row 032-1054, a measurement, second try: what an ordinary start on a large store reads, Rust beside stable.
+# Row 032-1054, a measurement, with the repair: what an ordinary start on a large store reads, Rust beside stable.
 on:
   push:
     branches: ["cez/60735288-large-store-bench"]

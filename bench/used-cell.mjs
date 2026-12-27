@@ -395,7 +395,7 @@ function diskKiB() {
  * writes each statement into a file and is no measure of the time.
  */
 async function probeStart(ctx, step) {
-  const { cell, meter, roots, dir, o, now } = ctx;
+  const { cell, meter, roots, dir, o } = ctx;
   const sampler = setInterval(meter.sample, SAMPLE_MS);
   const sh = (command) => timed("sh", ["-c", command], { timeoutMs: 600_000 });
   cell.probe = [];
@@ -420,9 +420,13 @@ async function probeStart(ctx, step) {
     await startAll(ctx, step);
     const left = await ended();
     console.log(`SWITCHED ${JSON.stringify({ backend: cell.backend, left, errors: cell.errors })}`);
-    const rounds = ["start", "hook"].flatMap((by) =>
-      ["cold", "hot", "cold", "hot", "traced cold", "traced hot"].map((cache) => ({ by, cache })),
-    );
+    const rounds = ["cold", "hot", "cold", "hot", "cold", "hot"].map((cache) => ({ by: "start", cache }));
+    const named = (await sh(`git -C ${roots[0]} ls-files '*.test.*' | head -1`)).stdout.trim();
+    const command = async (...args) => {
+      const [cmd, ...argv] = statusCommand(o, args);
+      const r = await timed(cmd, argv, { cwd: roots[0], env: ctx.env });
+      return { code: r.code, ms: r.ms, text: r.stdout.replaceAll(roots[0], "ROOT") };
+    };
     for (const [n, { by, cache }] of rounds.entries()) {
       if (cache.endsWith("cold")) await sh("sync; echo 3 | sudo tee /proc/sys/vm/drop_caches");
       if (cache.startsWith("traced")) await sh("rm -f /tmp/sqltrace.log; touch /tmp/sqltrace.on");
@@ -434,11 +438,14 @@ async function probeStart(ctx, step) {
         const s = cell.startup[0];
         round.ms = s.returned - s.spawn;
         round.readKiB = diskKiB() - before;
-        round.says = started.stdout.split("\n").slice(2, 5);
-        const at = now();
-        const [cmd, ...args] = statusCommand(o, []);
-        const { code } = await timed(cmd, args, { cwd: roots[0], env: ctx.env });
-        round.status = { code, ms: now() - at };
+        round.says = started.stdout.replaceAll(roots[0], "ROOT");
+        round.status = await command();
+        round.path = await command(named);
+        round.json = await command("--json");
+        round.code = await timed(statusCommand(o, [])[0], [...statusCommand(o, []).slice(1, -1), "code"], {
+          cwd: roots[0],
+          env: ctx.env,
+        }).then((r) => ({ code: r.code, ms: r.ms, text: r.stdout.slice(0, 1500) }));
       } else {
         const r = await ctx.bridge.sessionStart(roots[0], `probe-${n}`);
         round.ms = r.ms;
@@ -453,7 +460,7 @@ async function probeStart(ctx, step) {
         await sh(`rm -f /tmp/sqltrace.on; mv /tmp/sqltrace.log ${to}`);
       }
       cell.probe.push(round);
-      console.log(`PROBE ${JSON.stringify(round)}`);
+      console.log(`PROBE ${JSON.stringify(round, (k, v) => (k === "text" ? v.length : v))}`);
     }
   } finally {
     clearInterval(sampler);

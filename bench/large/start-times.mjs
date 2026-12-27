@@ -1,10 +1,10 @@
-// TEMPORARY (032-1051): `squeal start` and the status after it, two binaries in turn.
-// usage: start-times.mjs <files> <rounds> <old binary> <new binary>
+// TEMPORARY (032-1054): `squeal start` and the status after it, stable and two binaries in turn.
+// usage: start-times.mjs <files> <rounds> <stable squeal.mjs> <old binary> <new binary>
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const [files, rounds, ...bins] = process.argv.slice(2);
-const names = ["old", "new"];
+const names = ["stable", "old", "new"];
 const base = mkdtempSync("/tmp/st-");
 const legs = names.map((name, i) => {
   const home = join(base, name);
@@ -31,22 +31,27 @@ const legs = names.map((name, i) => {
   run("git", "init", "-q");
   run("git", "add", ".");
   run("git", "-c", "user.name=T", "-c", "user.email=t@example.org", "commit", "-qm", "x");
-  const squeal = (...args) => run(bins[i], ...args);
+  const lead = bins[i].endsWith(".mjs") ? [process.execPath, bins[i]] : [bins[i]];
+  const squeal = (...args) => run(...lead, ...args);
   squeal("start");
   squeal("run", "--all", "--wait", "120000");
   console.log(name, squeal("status", "--wait", "60000").text.split("\n")[1]);
   squeal("stop");
-  return { name, squeal, start: [], status: [], failures: [], odd: 0 };
+  return { name, squeal, start: [], status: [], path: [], odd: 0 };
 });
 for (let n = 0; n < Number(rounds); n++)
-  for (const leg of n % 2 ? legs : legs.toReversed()) {
+  for (const leg of [...legs.slice(n % 3), ...legs.slice(0, n % 3)]) {
     const s = leg.squeal("start");
     if (!s.text.includes(`all ${files} test files current`)) leg.odd++ || console.log(leg.name, s.text);
     leg.start.push(s.ms);
-    for (const what of ["status", "failures"]) leg[what].push(leg.squeal(what).ms);
+    const status = leg.squeal("status");
+    const path = leg.squeal("status", "src/m0.test.mjs");
+    leg.status.push(status.ms);
+    leg.path.push(path.ms);
+    if (n === 0) for (const r of [s, status, path]) console.log(`TEXT ${leg.name} exit ${r.code}\n${r.text}`);
     leg.squeal("stop");
   }
 const q = (a, p) => a.toSorted((x, y) => x - y)[Math.floor((a.length - 1) * p)].toFixed(1);
 for (const leg of legs)
-  for (const what of ["start", "status", "failures"])
+  for (const what of ["start", "status", "path"])
     console.log(`TIMES files ${files} ${leg.name} ${what}: median ${q(leg[what], 0.5)} ms, p90 ${q(leg[what], 0.9)} ms, n ${rounds}; starts without "all current": ${leg.odd}`);
