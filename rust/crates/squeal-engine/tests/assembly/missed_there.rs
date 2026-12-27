@@ -394,3 +394,33 @@ fn a_name_known_to_be_missing_costs_a_remote_run_nothing() {
     assert_eq!(file.decision, Decision::Accepted, "{file:?}");
     e.shutdown().unwrap();
 }
+
+/// Pilot for 032-1073: a tracked ancestor can change while a remote run misses
+/// a child. The pass must not survive the create/remove window.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn pilot_tracked_ancestor_changes_during_remote_run_refuse_pass() {
+    for round in 0..2 {
+        let t = Scratch::new(&format!("missed-tracked-ancestor-{round}"));
+        repo(&t, "", &held(&t, "if(await load('/src/x.mjs')!==0)throw Error('found');", ""));
+        put(&t, "src/keep.mjs", "export default 1;");
+        git(&t, &["add", "-A"]);
+        let mut e = there(&t);
+        until(|| {
+            assert!(pump(&mut e, 0).is_none());
+            t.0.join("entered").exists()
+        });
+        put(&t, "src/x.mjs", "export default 2;");
+        fs::remove_file(t.0.join("repo/src/x.mjs")).unwrap();
+        fs::remove_file(t.0.join("entered")).unwrap();
+        fs::remove_file(t.0.join("gate")).unwrap();
+        let batch = result(&mut e, 0);
+        let file = batch
+            .files
+            .iter()
+            .find(|f| f.file.path == FILES[0])
+            .unwrap();
+        assert_ne!(file.decision, Decision::Accepted, "round {round}: {file:?}");
+        e.shutdown().unwrap();
+    }
+}
