@@ -1,0 +1,54 @@
+name: Review 1044 real hook probes
+on:
+  workflow_dispatch:
+    inputs:
+      build_run: {required: true, type: string}
+      mode: {required: true, type: choice, options: [pilot, rounds, load, two-worktrees]}
+      rounds: {required: true, type: string}
+permissions: {contents: read, actions: read}
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix: {runner: [node, vitest], version: [base, head]}
+    name: ${{ inputs.mode }}-${{ matrix.runner }}-${{ matrix.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '${{ inputs.build_run }}'
+          github-token: '${{ github.token }}'
+          pattern: release-*
+          path: downloaded
+      - name: Prepare exact binaries and Vitest
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p binaries/head binaries/base evidence
+          cp -a downloaded/release-head/. binaries/head/
+          cp -a downloaded/release-base/. binaries/base/
+          chmod +x binaries/*/squeal
+          pnpm install --frozen-lockfile > evidence/install.log 2>&1
+          test "$(cat binaries/head/commit)" = 5372882dc52d27dffb4d985a06563c91fb49ee2e
+          test "$(cat binaries/base/commit)" = 761f5589d8
+      - name: Run exact probe
+        shell: bash
+        env:
+          RUNNER: ${{ matrix.runner }}
+          VERSION: ${{ matrix.version }}
+          MODE: ${{ inputs.mode }}
+          ROUNDS: ${{ inputs.rounds }}
+        run: |
+          set -euo pipefail
+          python3 .github/review-1044/probe.py | tee evidence/probe.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-${{ inputs.mode }}-${{ matrix.runner }}-${{ matrix.version }}
+          path: evidence
+          retention-days: 7
