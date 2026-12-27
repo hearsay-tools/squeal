@@ -14,10 +14,13 @@ env: {GIT_NO_REPLACE_OBJECTS: '1'}
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix: {version: [base, head]}
+      matrix:
+        version: [base, head]
+        runner: [node, vitest]
+        case: [source, ignored, listing, config, fast-config, self]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
@@ -36,12 +39,34 @@ jobs:
         env:
           PROBE_VERSION: ${{ matrix.version }}
           PROBE_PHASE: ${{ inputs.phase || 'full' }}
+          PROBE_RUNNER: ${{ matrix.runner }}
+          PROBE_CASE: ${{ matrix.case }}
         run: |
           set -o pipefail
           python3 -u .github/rev-1039/probe.py | tee evidence.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rev-1039-${{ inputs.phase || 'full' }}-${{ matrix.version }}
+          name: rev-1039-${{ inputs.phase || 'full' }}-${{ matrix.version }}-${{ matrix.runner }}-${{ matrix.case }}
           path: evidence*
+          retention-days: 7
+  aggregate:
+    needs: probe
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rev-1039-${{ inputs.phase || 'full' }}-*
+          path: collected
+      - name: Require every round and compare the raw evidence
+        env: {PROBE_PHASE: '${{ inputs.phase || ''full'' }}'}
+        run: python3 .github/rev-1039/aggregate.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rev-1039-comparison
+          path: comparison*
           retention-days: 7

@@ -321,6 +321,8 @@ def cells():
     for runner in (['node'] if PHASE == 'pilot' else ['node', 'vitest']):
         for force in ([True] if PHASE == 'pilot' else [True, False]):
             for case in (['source', 'ignored'] if PHASE == 'pilot' else ['source', 'ignored', 'listing', 'config', 'fast-config']):
+                if os.environ.get('PROBE_RUNNER', runner) != runner or os.environ.get('PROBE_CASE', case) != case:
+                    continue
                 if case == 'fast-config' and not force:
                     continue
                 for round in range(1, (2 if PHASE == 'pilot' else 30) + 1):
@@ -330,6 +332,8 @@ def cells():
 def bounded_cells():
     if PHASE == 'full':
         for runner in ['node', 'vitest']:
+            if os.environ.get('PROBE_RUNNER', runner) != runner or os.environ.get('PROBE_CASE', 'self') != 'self':
+                continue
             for force in [True, False]:
                 for round in range(1, 31):
                     yield runner, force, round
@@ -344,14 +348,15 @@ def main():
             rows.append(check_row(f, case, force, round))
         finally:
             f.close()
-    expected = 4 if PHASE == 'pilot' else 540
+    expected = len(list(cells()))
     assert len(rows) == expected, (len(rows), expected)
     reached = sum(r['refusal'] for r in rows if r['case'] in ['source', 'ignored'])
-    if VERSION == 'base':
+    if VERSION == 'base' and any(r['case'] in ['source', 'ignored'] for r in rows):
         assert reached > 0, 'base never reached the refused-admission window'
     bounded = [self_changing(runner, force, round) for runner, force, round in bounded_cells()]
-    assert len(bounded) == (120 if PHASE == 'full' else 0), len(bounded)
+    assert len(bounded) == len(list(bounded_cells())), len(bounded)
     emit({'type': 'complete', 'version': VERSION, 'phase': PHASE, 'rounds': len(rows),
+          'shard_runner': os.environ.get('PROBE_RUNNER'), 'shard_case': os.environ.get('PROBE_CASE'),
           'self_changing_rounds': len(bounded),
           'refusals': sum(r['refusal'] for r in rows), 'source_ignored_refusals': reached,
           'null_verdicts': sum(r['null_verdict'] for r in rows),
