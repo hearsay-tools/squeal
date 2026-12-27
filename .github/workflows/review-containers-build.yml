@@ -1,0 +1,60 @@
+name: Container review release builds
+on:
+  push:
+    branches: [cez/60735288-rev-containers-three-ci]
+    paths: [.github/workflows/review-containers-build.yml]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 45a9c7a0e4f6d95819ef35c3dacaac9e74eaf89e
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: 9c9420acff5296a5327ab3f65009a4b7ca8085a2
+          path: base
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.0
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: candidate/package.json
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: container-review-registry
+          restore-keys: Linux-X64-cargo-
+      - name: Verify candidate bundles
+        working-directory: candidate
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          test -z "$(git status --porcelain)"
+      - name: Build both pinned release binaries
+        run: |
+          mkdir bins
+          cd candidate/rust
+          cargo build --locked --release -j2 -p squeal-cli
+          cp target/release/squeal ../../bins/head
+          cd ../../base/rust
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/candidate/rust/target" cargo build --locked --release -j2 -p squeal-cli
+          cp "$GITHUB_WORKSPACE/candidate/rust/target/release/squeal" ../../bins/base
+          cd ../..
+          sha256sum bins/* > bins/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: container-review-binaries
+          path: bins
+          retention-days: 7
