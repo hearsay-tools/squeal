@@ -38,6 +38,13 @@
  * them. Test files and the sources they load run in Jest's sandbox, never
  * through Node's loader, and are neither.
  *
+ * Node's compile cache is on for this process alone (032-1034): Jest's own
+ * modules load compiled from Squeal's folder beside Jest's cache. A user's
+ * own cache or `NODE_DISABLE_COMPILE_CACHE` stays as it is. No variable says
+ * so, and a test that asks Node hears what it heard without it. Test files
+ * and sources run in Jest's sandbox, which never uses it, so neither their
+ * code nor their coverage comes from there.
+ *
  * Without its parent (the channel closes) it kills its own group at once,
  * so no worker outlives the runner that started it. Node built-ins only.
  */
@@ -168,9 +175,18 @@ function load(dir) {
   return loaded.default ?? loaded;
 }
 
+/** Node writes the folder when this process exits. One that it cannot use costs only time. */
+function compileCache(directory) {
+  const { enableCompileCache, getCompileCacheDir, constants } = Module;
+  if (enableCompileCache === undefined || getCompileCacheDir() !== undefined) return;
+  if (enableCompileCache(directory).status !== constants.compileCacheStatus.ENABLED) return;
+  Module.getCompileCacheDir = () => undefined;
+}
+
 async function init(options) {
   root = typeof options.root === "string" ? options.root : null;
   fs.mkdirSync(options.cacheDir, { recursive: true });
+  compileCache(path.join(options.cacheDir, "../compiled"));
   core = require(options.coreDir);
   const { readConfigs } = require(options.configDir);
   const Runtime = load(options.runtimeDir);
