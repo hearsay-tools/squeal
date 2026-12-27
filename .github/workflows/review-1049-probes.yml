@@ -67,7 +67,7 @@ jobs:
       matrix:
         runner: [node, vitest]
         version: [base, head]
-        mode: [fallback, kill]
+        mode: [random]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
