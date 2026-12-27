@@ -16,6 +16,8 @@ mod lost;
 mod once;
 #[path = "reread/quiet.rs"]
 mod quiet;
+#[path = "reread/started.rs"]
+mod started;
 #[path = "reread/stop.rs"]
 mod stop;
 #[path = "reread/taken.rs"]
