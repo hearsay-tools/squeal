@@ -247,7 +247,7 @@ jobs:
       fail-fast: false
       matrix:
         pair: [floor-first, dev-first]
-        part: [remote, rest]
+        part: [remote, files, rest]
     steps:
       - uses: actions/checkout@v4
       - *toolchain
