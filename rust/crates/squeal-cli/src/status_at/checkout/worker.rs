@@ -74,6 +74,33 @@ fn setup(c: &Call, id: &CommitIdentity) -> Result<std::result::Result<Live, Valu
     live.wake()?;
     Ok(Ok(live))
 }
+/// The stop that asked this owner to end retires the registration next. A run
+/// can still end until then, such as the second look at a new failure, and its
+/// result replaces the one that has a proof. So the last cut comes after that.
+fn retired(live: &mut Live) {
+    let by = deadline(10);
+    let mut gone = 0;
+    // A question that the stop overtakes ends like one after it: ask twice.
+    while gone < 2 && Instant::now() < by {
+        live.end = deadline(1);
+        match live.snapshot(false, false) {
+            Ok(_) => gone = 0,
+            // Busy while it retires, or the daemon closes the connection.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::UnexpectedEof
+                        | io::ErrorKind::ConnectionReset
+                        | io::ErrorKind::WouldBlock
+                ) =>
+            {
+                gone = 0;
+            }
+            Err(_) => gone += 1,
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+}
 pub(super) fn owner(c: &mut Call) -> Result<()> {
     Scratch::open_live(&c.root)?;
     let dir = folder(c, &fingerprint(c));
@@ -107,6 +134,7 @@ pub(super) fn owner(c: &mut Call) -> Result<()> {
 
             thread::sleep(Duration::from_millis(75));
             if stopping(&dir) {
+                retired(&mut live);
                 proven::complete(c, &id, &mut checked)?;
                 return Ok(());
             }
