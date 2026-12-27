@@ -213,9 +213,7 @@ impl<'a> ContainerRunner<'a> {
         batch: &Batch,
         cancel: Option<&AtomicBool>,
     ) -> Result<ContainerReport, Refusal> {
-        let result = self
-            .looked(&batch.command, cancel, Look::Full)?
-            .run(batch, cancel);
+        let result = self.beside(&batch.command, cancel)?.run(batch, cancel);
         // Killing the local docker client does not signal the daemon's exec.
         // Tear down the labelled container separately, outside the cancelled pool.
         match result {

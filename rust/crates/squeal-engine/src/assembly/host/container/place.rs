@@ -227,6 +227,9 @@ impl<'a> Placed<'a> {
                     None => Ok(None),
                     Some(js::Turn::Report(value)) => Ok(Some(value)),
                     Some(_) => {
+                        // The lost one has begun to write in its folder.
+                        let fresh = RunLogs::create(&self.dir.join("logs"))?;
+                        std::mem::replace(&mut run.logs, fresh).cleanup_with_bytecode()?;
                         let (logs, stop) = (&run.logs.path, &self.target.stop);
                         let begun = self.own_host(threads, &run.job, &run.selected, stop, logs)?;
                         begun.map_or_else(
