@@ -1,0 +1,73 @@
+name: Temporary independent changed-test repetitions
+on:
+  push:
+    branches: [cez/60735288-rev-macos-list-ci]
+    paths: ['.github/workflows/review-macos-list-repeat.yml']
+permissions:
+  contents: read
+jobs:
+  repetitions:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, ubuntu-24.04]
+        part: [cli, store, lib, service, engine-process, engine-remote, extra]
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7425d35b30847f39bd7018120557123f6b73feb9
+      - uses: actions/checkout@v4
+        with:
+          path: review-probes
+          sparse-checkout: scripts/review-macos-list
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+          cache: pnpm
+      - run: |
+          set +e
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+          installed=$?
+          pnpm run build
+          built=$?
+          test "$installed" = 0 && test "$built" = 0
+      - uses: astral-sh/setup-uv@v10.3.0
+      - name: Prepare Python fixture
+        if: matrix.part == 'engine-process'
+        run: |
+          set +e
+          uv python install 3.13
+          uv sync --locked --python 3.13 --project test/keys/validity/python
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: mac-list-repeat-${{ runner.os }}-${{ matrix.part }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Equal per-version planned repetitions
+        shell: bash
+        run: |
+          set +e
+          rounds=10
+          if [ "$RUNNER_OS" = macOS ]; then rounds=30; fi
+          python3 -u review-probes/scripts/review-macos-list/repeat.py --part "$PART" --rounds "$rounds"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-list-repeat-${{ matrix.os }}-${{ matrix.part }}
+          path: review-repetitions/
