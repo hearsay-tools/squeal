@@ -112,10 +112,23 @@ fn gone(p: &Pair) {
     run(&p.f, &p.id, &PASS.replace("works", "another"));
 }
 
+/// The news of one hook. macOS can tell of the edit before it during the read:
+/// then this hook has no news, and a later one tells it.
+fn told(p: &Pair, session: &str) -> Option<String> {
+    let by = end();
+    loop {
+        let (text, _) = super::super::busy::batch_in(&p.f, &p.id, session, false);
+        if text.is_some() || !cfg!(target_os = "macos") || Instant::now() > by {
+            return text;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// Told in this session, once.
 fn once_in(p: &Pair, session: &str) {
     let batch = || super::super::busy::batch_in(&p.f, &p.id, session, false).0;
-    let text = batch().unwrap_or_else(|| panic!("never told: {session}"));
+    let text = told(p, session).unwrap_or_else(|| panic!("never told: {session}"));
     assert!(text.contains("failed"), "{text}");
     assert_eq!((batch(), batch()), (None, None), "{session}");
 }
@@ -138,8 +151,7 @@ fn a_failure_whose_test_was_gone_unseen_is_told_once() {
     }
     // One session heard that it is gone, the other did not.
     gone(&p);
-    let (text, _) = super::super::busy::batch_in(&p.f, &p.id, "one", false);
-    assert!(text.is_some());
+    assert!(told(&p, "one").is_some());
     run(&p.f, &p.id, FAIL);
     for session in ["one", "two"] {
         once_in(&p, session);
