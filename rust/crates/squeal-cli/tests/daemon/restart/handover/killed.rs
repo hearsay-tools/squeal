@@ -136,7 +136,7 @@ fn a_kill_during_the_confirming_run_of_owed_work_leaves_nothing_queued() {
     start(&repo);
     wait_failed(&repo, 1);
     let looks = || -> i64 {
-        let sql = "SELECT count(*) FROM meta,json_each(value) WHERE meta.key LIKE 'reruns:%'
+        let sql = "SELECT count(*) FROM meta,json_each(meta.value) WHERE meta.key LIKE 'reruns:%'
             AND json_extract(json_each.value,'$.pending')";
         super::db(&repo).query_row(sql, [], |r| r.get(0)).unwrap()
     };
