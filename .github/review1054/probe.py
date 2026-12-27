@@ -29,7 +29,7 @@ class Fixture:
         self.calls=[]; self.large=large; self.side='base'
         self.stable=self.dir/'stable-squeal'; self.stable.write_text('#!/bin/sh\nexec node "'+str(W/'stable/plugins/claude-code/dist/cli/squeal.mjs')+'" "$@"\n'); self.stable.chmod(0o755)
         for n in ['package.json','pnpm-lock.yaml']:shutil.copy2(W/n,self.root/n)
-        (self.root/'node_modules').mkdir(); (self.root/'node_modules/vitest').symlink_to(W/'node_modules/vitest',target_is_directory=True)
+        shutil.copytree(W/'node_modules',self.root/'node_modules',symlinks=True)
         self.put('.gitignore','node_modules\n'); self.put('vitest.config.mjs',"export default{test:{include:['tests/*.test.mjs'],maxWorkers:2,fileParallelism:false,watch:false}};\n")
         self.git('init','-qb','fixture'); self.profile(0)
         self.db=self.root/'.git/squeal'; self.back=self.dir/'backup'
@@ -68,7 +68,12 @@ class Fixture:
         imported='f001' if p==7 else 'f000'; assertion='v>=0' if p==3 else 'f0(0)===0'
         imports='v' if p==3 else 'f0'
         test=("import test from'node:test';import assert from'node:assert/strict';" if RUNNER=='nodeTest' else "import{test,expect}from'vitest';")+f"import{{{imports}}}from'../src/{imported}.mjs';const ok={assertion};"+("test('value',()=>assert.equal(ok,true));" if RUNNER=='nodeTest' else "test('value',()=>expect(ok).toBe(true));")
+        self.failing=n%2==1
+        if self.failing:test=test.replace('assert.equal(ok,true)', 'assert.equal(ok,false)').replace('expect(ok).toBe(true)', 'expect(ok).toBe(false)')
         self.put('tests/value.test.mjs',test)
+        self.put('src/x.mjs','export const x=0;\n')
+        lazy=("import test from'node:test';import assert from'node:assert/strict';" if RUNNER=='nodeTest' else "import{test,expect}from'vitest';")+"test('lazy',async()=>{const {x}=await import('../src/x.mjs');"+("assert.equal(x,0);" if RUNNER=='nodeTest' else "expect(x).toBe(0);")+"});\n"
+        self.put('tests/lazy.test.mjs',lazy)
         self.git('add','-A'); self.git('commit','--allow-empty','-qm',f'fixture state {n}')
     def stop(self):
         r=self.cli('stop')
@@ -79,16 +84,16 @@ class Fixture:
         while True:
             r=self.cli('status','--json'); v=parsed(r); reads.append(r)
             code=v.get('code',{})
-            if v.get('refinedRevision')==v.get('revision') and (not code or code.get('pending')==0):break
+            if v.get('testFilesListed') and not v.get('awaitingInstall') and v.get('refinedRevision')==v.get('revision') and (not code or code.get('pending')==0):break
             if time.monotonic()>deadline:raise RuntimeError(dict(error='not settled',last=r))
             time.sleep(.1)
         # Let any automatic retry/request finish before capturing the source store.
         time.sleep(.4);return reads
     def seed(self,n):
         self.profile(n);self.side='stable' if GROUP=='stable' else 'head' if GROUP=='rollback' else 'base';began=len(self.calls)
-        s=self.cli('start');r=self.cli('run','--all','--force','--wait','60000'); self.settle()
+        s=self.cli('start');self.settle();r=self.cli('run','--all','--force','--wait','60000'); self.settle()
         check=self.cli('status','--json');v=parsed(check)
-        if s['code'] or r['code'] or not v.get('available'):raise RuntimeError(dict(seed=self.calls[began:]))
+        if s['code'] or r['code']!=int(self.failing) or not v.get('available'):raise RuntimeError(dict(seed=self.calls[began:]))
         # Verify we exercised the intended real complexity state; no synthetic verdicts.
         if self.expected is not None and v.get('code',{}).get('over')!=self.expected:raise RuntimeError(dict(error='profile over count',expected=self.expected,status=check))
         self.stop()
@@ -117,6 +122,7 @@ class Fixture:
         return out
     def read_side(self,side,n):
         self.side=side;self.restore();began=len(self.calls)
+        if n%2==1:self.put('tests/value.test.mjs', self.test_original+'// edited after backup\n')
         start=self.cli('start'); self.settle()
         if n%10==9:
             with sqlite3.connect(self.db/'code.sqlite') as c:c.execute('DROP INDEX IF EXISTS states_non_pass')
@@ -129,11 +135,13 @@ class Fixture:
         snap=self.snapshot();self.stop()
         return dict(commands=commands,snapshot=snap,calls=self.calls[began:])
     def pair(self,n):
-        self.seed(n); sides={}
+        self.seed(n);self.test_original=(self.root/'tests/value.test.mjs').read_text(); sides={}
         for side in ['base','head'] if n%2==0 else ['head','base']:sides[side]=self.read_side(side,n)
         norms={s:[normalize(r,self) for r in d['commands']] for s,d in sides.items()}
         equal=[a==b for a,b in zip(norms['base'],norms['head'])]
-        save(dict(type='pair',n=n,profile=n%10,expected_over=self.expected,coverage=self.coverage,sides=sides,normalized=norms,equal=equal,match=all(equal)))
+        base_alerts=[dict(command=i,code=r['code'],empty=not(r['out'].strip() or r['err'].strip()),out=r['out'],err=r['err']) for i,r in enumerate(sides['base']['commands']) if r['code'] or not(r['out'].strip() or r['err'].strip())]
+        if base_alerts:save(dict(type='base-alert',n=n,alerts=base_alerts))
+        save(dict(type='pair',n=n,profile=n%10,expected_over=self.expected,coverage=self.coverage,failing=self.failing,edited_after_backup=n%2==1,sides=sides,normalized=norms,equal=equal,base_alerts=base_alerts,match=all(equal)))
     def close(self):
         self.cli('stop')
 # Named masks only. Times/durations and executable locations differ by invocation.
@@ -160,7 +168,7 @@ def performance():
         f.seed(1); f.side='base';f.restore();f.cli('start');f.settle();times=[]
         for n in range(2 if PHASE=='pilot' else 30):
             for side in ['base','head'] if n%2==0 else ['head','base']:
-                f.side=side;start=f.cli('start');status=f.cli('status');save(dict(type='timing',n=n,side=side,start=start,status=status,files=420));times.append((side,start,status))
+                f.side=side;f.stop();start=f.cli('start');status=f.cli('status');save(dict(type='timing',n=n,side=side,start=start,status=status,files=420));times.append((side,start,status))
         result={}
         for side in ['base','head']:
             result[side]={}
