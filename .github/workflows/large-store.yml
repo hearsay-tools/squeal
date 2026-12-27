@@ -4,6 +4,7 @@ name: Large, long-used store (temporary)
 # TypeScript beside the Rust core with temporary log lines.
 # With the repair of the save and without a listing for reads that are known (ba6e08b64c).
 # An edit withdraws only the tests it reaches (e0b3d516dc). The log counts rows per table.
+# Every test runs once in each worktree before the edits (row 032-1050).
 on:
   push:
     branches: ["cez/60735288-large-store-bench"]
@@ -24,7 +25,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cell: [used-store, used-one]
+        # Twice the same cell: stable's own median moves by 20 % between machines.
+        run: [1, 2]
+        cell: [used-store]
+        include:
+          - { cell: used-store-small, run: 1 }
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
@@ -47,9 +52,9 @@ jobs:
           cp rust/shims/client/socket.mjs bench/clone-socket.mjs
           # The memory of the nightly's machine: with more, the 5 GB file would stay in the cache.
           sudo systemd-run --scope -q -p MemoryMax=7800M -p MemorySwapMax=0 \
-            sudo -u "$USER" --preserve-env env -u CI PATH="$PATH" HOME="$HOME" \
+            sudo -u "$USER" --preserve-env env -u CI FORCE_ALL=1 PATH="$PATH" HOME="$HOME" \
             node bench/run-all.mjs --plugin plugins/claude-code --rust "$GITHUB_SHA" --ts-sha "$GITHUB_SHA" \
-              --cells ${{ matrix.cell }} --repeat 1 --deadline $(($(date +%s) + 19000)) --out "$HOME/b/results" || rc=$?
+              --cells ${{ matrix.cell }} --repeat 1 --deadline $(($(date +%s) + 19800)) --out "$HOME/b/results" || rc=$?
           echo "${rc:-0}" > "$HOME/b/exit"
           # A leg that failed is a result; a run without two legs is not.
           [ "$(ls "$HOME"/b/results/cells/*/cell.json | wc -l)" = 2 ]
@@ -64,6 +69,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.cell }}
+          name: ${{ matrix.cell }}-${{ matrix.run }}
           path: up
           retention-days: 14

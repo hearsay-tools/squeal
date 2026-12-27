@@ -308,6 +308,7 @@ export async function measureUsed(ctx) {
     await step.run("start-up proof", () => proveStart(ctx, started));
     cell.owners ??= daemonsOf(meter.alive());
     if (cell.errors.length) ctx.limits = { ...LIMITS, ...FAILED };
+    if (process.env.FORCE_ALL) await forceAll(ctx);
     await step.run("idle", async () => {
       const offset = meter.samples.length;
       const start = meter.cpu();
@@ -375,5 +376,31 @@ async function probe(ctx) {
     }
   } finally {
     clearInterval(sampler);
+  }
+}
+
+/**
+ * TEMPORARY (032-1050): a full run in each worktree, one after the other, before the edits, so
+ * that every test has run once under this backend. What does not settle is named, and the
+ * sessions keep their usual limits: the coverage records of a TS leg can stay behind.
+ */
+async function forceAll(ctx) {
+  const { cell, roots, bridge, now } = ctx;
+  cell.used.forced = [];
+  const slow = { ...ctx, limits: { ...ctx.limits, settleMs: 1_800_000 } };
+  for (const [i, root] of roots.entries()) {
+    const begin = now();
+    const ran = await bridge.force(root, 2_400_000);
+    const row = { wt: i, code: ran.code, ranMs: now() - begin, out: ran.stdout?.slice(-600) };
+    try {
+      cell.baseline[i].revision = await settle(slow, i);
+      await quiet(slow);
+    } catch (error) {
+      row.unsettled = error.message.slice(0, 600);
+    }
+    row.ms = now() - begin;
+    row.ended = Date.now();
+    cell.used.forced.push(row);
+    console.log(`FORCED ${JSON.stringify(row)}`);
   }
 }

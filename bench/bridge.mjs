@@ -103,6 +103,8 @@ export function driver(o, anchor, env, invoke = timed, observe = liveStats) {
       }
       return result;
     },
+    // TEMPORARY (032-1050): every test runs once under this backend.
+    force: (root, ms) => run(root, ["run", "--all", "--force", "--wait", String(ms)], ms + 120000),
     full: (ms = 600000) => run(anchor, ["run", "--all", "--wait", String(ms)], ms + 120000),
     /**
      * The start of session `id`: `{ ms, code, stderr, text }`. It is never ended: a TS daemon
