@@ -32,9 +32,13 @@ fn fresh_demand_reaches_the_machine_before_lane_backoff() {
             e.retry_failed();
         }
         e.reconcile();
+        // A Mac can tell of the edit after the full look. The engine then waits
+        // a moment for more, so time has to pass until it wakes the machine.
         let mut body = None;
         until(|| {
-            body = pump(&mut e, 1100);
+            let woken = operations(&t).matches("wake").count() == 2;
+            let now = clock.fetch_add(i64::from(!woken), SeqCst) as u64;
+            body = pump(&mut e, now);
             body.is_some()
         });
         assert_eq!(operations(&t), "acquire\nsleep\nwake\nwake\n");
