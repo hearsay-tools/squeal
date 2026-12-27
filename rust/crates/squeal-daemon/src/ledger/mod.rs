@@ -6,6 +6,7 @@ mod revision;
 mod rows;
 mod serving;
 pub(crate) mod unanswered;
+pub(crate) mod unlooked;
 
 pub use evidence::{Inventory, replace_exact};
 pub use revision::{Revision, apply};

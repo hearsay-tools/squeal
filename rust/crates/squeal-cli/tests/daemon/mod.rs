@@ -7,6 +7,8 @@ mod codex_forwarder;
 #[cfg(target_os = "linux")]
 mod deadline;
 #[cfg(target_os = "linux")]
+mod first_look;
+#[cfg(target_os = "linux")]
 mod hung;
 #[cfg(target_os = "linux")]
 mod no_watcher;

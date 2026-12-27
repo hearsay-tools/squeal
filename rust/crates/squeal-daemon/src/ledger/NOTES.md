@@ -100,3 +100,11 @@ of earlier ones (`has_unfinished_work`). Every later revision is a
 reason to run a file that reads its paths and has not run since. No write is
 added to a hook, an edit's file or a result. A clean stop deletes the number
 when its marks name everything.
+
+## The first look (032-1051)
+
+The registration also calls `unlooked::owe`. The row goes away with the first
+`Write::Revision` if that one withdraws, or if `engine.unlisted_stand()`; else
+with the first whole `Write::Inventory`. Until then the CLI (`look::first`)
+calls no stored result current. An install that changed without any file of the
+ledger is not seen before the inventory.

@@ -36,10 +36,16 @@ pub(super) fn silent(e: &io::Error) -> bool {
 /// The proofs that no daemon serves this worktree: nothing listens, or the one
 /// that does says that it stops or that it has no work here. One of another
 /// version cannot serve this command. Every other error says nothing about it.
-fn gone(e: &io::Error) -> bool {
+pub(super) fn gone(e: &io::Error) -> bool {
     use io::ErrorKind::*;
     matches!(e.kind(), NotFound | ConnectionRefused | NotConnected)
         || socket::OtherVersion::of(e).is_some()
+}
+
+/// The daemon is only starting, or only its work on this worktree is.
+pub(super) fn starting(e: &io::Error) -> bool {
+    use io::ErrorKind::*;
+    !gone(e) && matches!(e.kind(), WouldBlock | InvalidData)
 }
 
 /// Whether a live daemon serves this worktree, after a question that failed

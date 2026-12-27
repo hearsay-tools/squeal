@@ -13,6 +13,7 @@ mod registered;
 mod revisions;
 mod shell;
 mod test_files;
+mod unlooked;
 mod worktrees;
 
 pub use consumers::{Consumer, ConsumerRecord, consumers};
@@ -21,4 +22,5 @@ pub use registered::{Registration, registered_meta_key, registration, slot};
 pub use revisions::{Revision, Trigger, latest_revision, revision};
 pub use shell::{ShellSession, wait_consumer};
 pub use test_files::{PendingPhase, TestFileKey, TestFileRef, test_file_id, test_file_keys};
+pub use unlooked::{unlooked, unlooked_meta_key};
 pub use worktrees::{DaemonRecord, DaemonToken, WorktreeRecord, worktree};

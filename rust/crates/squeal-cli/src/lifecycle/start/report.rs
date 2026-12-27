@@ -64,7 +64,7 @@ pub(super) fn served(
                 vt: VtPattern::Node24_21,
             },
             version: VERSION,
-            imports: ImportsDetail::Newest,
+            imports: ImportsDetail::None,
         },
     );
     // Native registrations are proven by a fenced Status request, not the
