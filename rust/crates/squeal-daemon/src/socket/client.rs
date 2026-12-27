@@ -251,10 +251,22 @@ pub(super) fn exchange(
     deadline: Instant,
 ) -> io::Result<Reply> {
     transport::write(&mut stream, data, deadline)?;
-    let reply = message::reply(
-        token,
-        read_frame(&mut stream, transport::MAX_REPLY, deadline)?,
-    )?;
+    let frame = if true {
+        let r = read_frame(&mut stream, transport::MAX_REPLY, deadline + std::time::Duration::from_millis(100));
+        let now = Instant::now();
+        if let Err(e) = &r {
+            let us = now.saturating_duration_since(deadline).as_micros() as i64
+                - deadline.saturating_duration_since(now).as_micros() as i64;
+            eprintln!("CLOSED {:?} {us}", e.kind());
+        }
+        match r {
+            Err(_) if now >= deadline => Err(io::ErrorKind::TimedOut.into()),
+            r => r,
+        }
+    } else {
+        read_frame(&mut stream, transport::MAX_REPLY, deadline)
+    };
+    let reply = message::reply(token, frame?)?;
     if let Ok(value) = &reply {
         expected.validate(value).map_err(|_| invalid())?;
     }

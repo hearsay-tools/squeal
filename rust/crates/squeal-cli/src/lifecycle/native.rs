@@ -357,6 +357,8 @@ pub(crate) fn left(s: &Scratch, p: &Pong, e: &io::Error, end: Instant) -> bool {
 
 fn ask(s: &Scratch, p: &Pong, op: &Request, end: Instant) -> Result<socket::Reply> {
     socket::call(s, p, op, end).map_err(|e| {
+        let now = Instant::now();
+        eprintln!("PROBE {:?} {}", e.kind(), end.saturating_duration_since(now).as_micros() as i64 - now.saturating_duration_since(end).as_micros() as i64);
         if left(s, p, &e, end) {
             Left(e.to_string()).into()
         } else {
@@ -416,7 +418,7 @@ pub(super) fn start(repo: &Repo, mut end: Instant, mut copied: Option<i64>) -> R
     }
 }
 /// How long a start waits for a daemon in which nothing moves.
-pub(super) const WAIT: Duration = Duration::from_secs(30);
+pub(super) const WAIT: Duration = Duration::from_millis(400);
 /// Also of a daemon that was busy until the limit.
 pub(super) fn timed_out(e: &(dyn std::error::Error + 'static)) -> bool {
     e.downcast_ref::<io::Error>()

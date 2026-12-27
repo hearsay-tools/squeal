@@ -99,3 +99,30 @@ fn a_first_start_without_the_stable_release_says_nothing_of_a_copy() {
     let err = String::from_utf8(out.stderr).unwrap();
     assert!(!err.contains(LINE), "{err}");
 }
+
+#[test]
+fn probe_early() {
+    let r = switched();
+    let mut start = r.cli();
+    start.arg("start").stdout(Stdio::piped());
+    let mut start = start.stderr(Stdio::piped()).spawn().unwrap();
+    let began = Instant::now();
+    let mut seen = 0;
+    while began.elapsed() < Duration::from_secs(25) && start.try_wait().unwrap().is_none() {
+        let end = Instant::now() + Duration::from_secs(5);
+        while copied(&r).is_none_or(|n| n <= seen) && Instant::now() < end {
+            thread::sleep(Duration::from_millis(1));
+        }
+        let Some(n) = copied(&r) else { break };
+        let writing = Writing::to(&r, "store.sqlite");
+        seen = n;
+        thread::sleep(Duration::from_millis(120));
+        drop(writing);
+    }
+    let at = began.elapsed();
+    let out = start.wait_with_output().unwrap();
+    eprintln!("FIRST {:?} at {at:?} files {seen} left {:?}: {}", out.status.code(), copied(&r), String::from_utf8_lossy(&out.stderr));
+    let t = Instant::now();
+    let next = r.cli().arg("start").output().unwrap();
+    eprintln!("NEXT {:?} {:?} left {:?} out {} err {}", next.status.code(), t.elapsed(), copied(&r), String::from_utf8_lossy(&next.stdout), String::from_utf8_lossy(&next.stderr));
+}
