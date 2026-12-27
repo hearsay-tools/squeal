@@ -207,22 +207,31 @@ impl Bed {
                 self.touch(root, &[path, gone]);
             }
             9 => {
-                // Alone, or it also withdraws the keys of the other one.
-                let alone = r.below(2) == 0;
+                // Alone, or it also takes keys of the other one: all, or of a file.
+                let other = if root == "w" { "peer" } else { "w" };
+                let (some, all) = (r.below(3) != 0, r.below(2) == 0);
                 self.submit(root, move |tx| {
                     tx.execute(
                         "UPDATE test_file_keys SET key='A' WHERE worktree_id=?",
                         [root],
                     )?;
                     results::reclassify(tx, root, &[])?;
-                    if !alone {
-                        results::invalidate(tx, if root == "w" { "peer" } else { "w" }, None)?;
+                    let mut taken = vec![];
+                    if some && all {
+                        results::invalidate(tx, other, None)?;
+                        taken.push((other.into(), None));
+                    } else if some {
+                        let files = vec![file.clone()];
+                        results::invalidate_files(tx, other, &files)?;
+                        taken.push((other.into(), Some(files)));
                     }
-                    Ok(Effect::Verified { alone })
+                    Ok(Effect::Verified.and_taken(taken))
                 });
                 self.touched.insert(root, None);
-                if !alone {
-                    self.forget();
+                if some && all {
+                    self.touched.insert(other, None);
+                } else if some {
+                    self.touch(other, &[path]);
                 }
             }
             10 => {
