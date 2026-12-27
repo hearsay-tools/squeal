@@ -1,15 +1,5 @@
 name: Review retries exact binaries
 on:
-  push:
-    branches: [cez/60735288-rev-retries]
-    paths:
-      - '.github/workflows/rev-retries-build.yml'
-      - '.github/rev-retries/probe.py'
-      - 'rust/**'
-      - 'src/**'
-      - 'plugins/claude-code/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
   workflow_dispatch:
 permissions: {contents: read}
 env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
