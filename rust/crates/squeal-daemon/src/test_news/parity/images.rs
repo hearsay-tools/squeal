@@ -332,7 +332,7 @@ impl Bed {
             for _ in 0..overtaken {
                 self.commit(r);
             }
-            cache::decode(tx, &pin)
+            cache::decode(tx, pin.key())
         })
         .unwrap();
     }

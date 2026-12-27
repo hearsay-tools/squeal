@@ -24,6 +24,8 @@ pub enum Contact {
 }
 
 /// Delete auxiliary registration evidence only alongside the matching owed clear.
+/// Only rows of this consumer, never a result, a key or an inventory: `touches`
+/// relies on it.
 pub type Cleanup = fn(&Transaction<'_>, &consumers::Pin) -> rusqlite::Result<()>;
 
 /// Keep the guard private: callers can still add unrelated public patches,
@@ -296,9 +298,10 @@ impl Bundle {
     }
 
     /// A told message writes slots and the view of its consumer, never a
-    /// result. A cleanup is any function, and a new turn also ends evidence.
+    /// result, and neither does a `Cleanup`: the start that follows uses what
+    /// this one read (032-1018). A new turn also ends evidence.
     pub(super) fn touches(&self) -> fn() -> Effect {
-        if self.cleanup.is_some() || self.advance {
+        if self.advance {
             || Effect::Unknown
         } else if self.view_only() {
             || Effect::Settlement

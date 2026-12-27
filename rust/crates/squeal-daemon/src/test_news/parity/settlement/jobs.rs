@@ -201,8 +201,10 @@ fn view_added_to_cached_rows_cannot_exceed_the_cold_byte_budget() {
     .unwrap();
 }
 
+/// It removes rows of its consumer alone, so the next start uses what this one
+/// read (032-1018).
 #[test]
-fn accepted_registration_cleanup_discards_the_base() {
+fn accepted_registration_cleanup_leaves_the_base() {
     let mut case = Case::new();
     let guards = case.check(2, None);
     let clear = case
@@ -225,5 +227,5 @@ fn accepted_registration_cleanup_discards_the_base() {
         .verdict(&case.pin, &report, true, 5, deadline())
         .unwrap()
         .unwrap();
-    case.check(2, Some(&guards));
+    case.check(0, Some(&guards));
 }

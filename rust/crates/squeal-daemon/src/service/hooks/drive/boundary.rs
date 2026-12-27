@@ -102,11 +102,26 @@ impl Step<'_> {
             .then(|| ctx.bind_owner(unavailable))
             .transpose()?;
         let mut seen = None;
+        // The comparison after the read is the proof. One before it took as
+        // long again, at each start (032-1018). When something did change, the
+        // reads that follow compare first: they tell the record if they must.
+        if let Some(owner) = &owner {
+            match self.read(ctx, c, display, Some((owner, false)), &mut seen) {
+                Err(miss) if miss.moved => ctx.recheck()?,
+                read => return Ok(read?),
+            }
+        }
         let mut reads = 0;
         loop {
             reads += 1;
             let began = Instant::now();
-            let mut miss = match self.read(ctx, c, display, owner.as_ref(), &mut seen) {
+            let mut miss = match self.read(
+                ctx,
+                c,
+                display,
+                owner.as_ref().map(|o| (o, true)),
+                &mut seen,
+            ) {
                 Ok(read) => return Ok(read),
                 Err(miss) => miss,
             };
@@ -117,16 +132,19 @@ impl Step<'_> {
 
     /// One read from a new publication to the last comparison. `seen` keeps
     /// the authority of the read before: another turn or a paid debt ends it.
+    /// With an owner: whether to compare its publication before the read too.
     fn read(
         &self,
         ctx: &Live<'_>,
         c: &crate::consumers::Pin,
         display: &header::Display<'_>,
-        owner: Option<&hook_read::Owner<'_>>,
+        owner: Option<(&hook_read::Owner<'_>, bool)>,
         seen: &mut Option<delivery::Admission>,
     ) -> std::result::Result<(delivery::Prepared, Option<f64>), Miss> {
         let cut = match owner {
-            Some(owner) => owner.published(ctx.deadline).map_err(unavailable)?,
+            Some((owner, compare)) => {
+                (owner.publication(compare, ctx.deadline)).map_err(unavailable)?
+            }
             None => None,
         };
         let process = self.prepare().process.as_ref();

@@ -212,6 +212,10 @@ impl Header {
 impl Seed for Header {
     type Data = context::Seed;
 
+    fn by(&self) -> Option<Instant> {
+        self.by
+    }
+
     fn read(&self, tx: &Transaction<'_>, key: &Key) -> Sql<(Facts, Self::Data)> {
         if let Some(guard) = &self.guard
             && !guard.revalidate(tx)?

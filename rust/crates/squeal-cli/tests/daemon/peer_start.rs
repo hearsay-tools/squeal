@@ -9,7 +9,7 @@ umask 077
 if [ -e "$0.armed" ] && [ "$1" != rev-parse ]; then
     echo "$@" >> "$0.calls"
     n=$(($(/usr/bin/wc -l < "$0.calls")))
-    if [ "$n" = 3 ]; then
+    if [ "$n" = 1 ]; then
         : > "$0.held"
         while [ ! -e "$0.go" ]; do /bin/sleep 0.002; done
     fi
@@ -123,9 +123,10 @@ fn a_real_start_beside_a_publishing_peer_prints_one_message() {
     });
     let text = String::from_utf8(out.stdout.clone()).unwrap();
     let calls = fs::read_to_string(file(".calls")).unwrap();
-    // Four calls a read. The peer's paths no longer vouch for the start's
-    // seed, so the wording proves which read was printed.
-    assert_eq!(calls.lines().count(), 8, "{out:?} {calls}");
+    // Two calls for the first read, which compares after it only, and four for
+    // the second. The peer's paths no longer vouch for the start's seed, so the
+    // wording proves which read was printed.
+    assert_eq!(calls.lines().count(), 6, "{out:?} {calls}");
     assert!(text.contains("workspace not confirmed."), "{text}");
     for part in [
         "SQUEAL · registered at revision 0",
