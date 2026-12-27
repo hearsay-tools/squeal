@@ -71,17 +71,17 @@ impl Draft<'_> {
         self.entries
     }
 
-    /// The passes that a read beside a busy engine holds back.
-    pub(crate) fn passes(&self) -> Result<Option<test_news::Told>> {
-        if !matches!(self.scope, Scope::Failures(_)) {
-            return Ok(None);
-        }
-        let snapshot = self.read.snapshot(self.request.roots);
-        let pass = |e: &news::Entry<'_>| {
-            let state = e.state;
-            state.is_some_and(|s| s.seen.outcome == news::Outcome::Pass)
+    /// What a read beside a busy engine holds back: the passes, and at the end
+    /// of a turn the failures.
+    pub(crate) fn held_back(&self) -> Result<Option<test_news::Told>> {
+        let outcome = match self.scope {
+            Scope::Failures(_) => news::Outcome::Pass,
+            Scope::Compared(_) => news::Outcome::Fail,
+            _ => return Ok(None),
         };
-        let plan = news::plan(&snapshot, Some(&pass));
+        let snapshot = self.read.snapshot(self.request.roots);
+        let held = |e: &news::Entry<'_>| e.state.is_some_and(|s| s.seen.outcome == outcome);
+        let plan = news::plan(&snapshot, Some(&held));
         let any = !plan.entries.is_empty();
         any.then(|| self.read.told(&plan)).transpose()
     }
@@ -112,14 +112,18 @@ impl Draft<'_> {
         self.tell(tx, ext, Scope::Confirmed(files.collect()))
     }
 
-    /// Tells those of `passes` that are proven now, with the failures.
-    pub(crate) fn add_passes(
+    /// Tells those of `held_back` that are proven now, with the failures.
+    pub(crate) fn add_proven(
         &mut self,
         tx: &Transaction<'_>,
         ext: &External,
         proven: HashSet<TestFileRef>,
     ) -> Result<()> {
-        self.tell(tx, ext, Scope::Failures(proven))
+        let scope = match self.scope {
+            Scope::Compared(_) => Scope::Compared(proven),
+            _ => Scope::Failures(proven),
+        };
+        self.tell(tx, ext, scope)
     }
 
     fn tell(&mut self, tx: &Transaction<'_>, ext: &External, scope: Scope) -> Result<()> {

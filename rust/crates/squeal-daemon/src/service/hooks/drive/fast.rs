@@ -5,6 +5,7 @@ pub(super) mod first;
 pub(in crate::service) mod history;
 mod observe;
 mod output;
+mod recorded;
 use super::*;
 use crate::service::unbound;
 use crate::{
@@ -137,6 +138,8 @@ struct Driver<'a> {
     // own standalone silent contact retakes idle. Live checks the new pin.
     turn: u64,
     step: Step<'a>,
+    /// A recorded failure may be untold that no read of this Stop has reached.
+    owes: bool,
     pi: Option<PiRegistration>,
     debt: Option<settlement::Bundle>,
     #[cfg(test)]
@@ -257,16 +260,33 @@ fn drive_step(
     {
         driver.probe = probe;
     }
+    driver.may_owe();
     owner.start_stop_attempt();
     let mut reads = 0;
     loop {
         reads += 1;
+        let cut = driver.cut(ctx);
         let by = reread::until(ctx, reads);
+        let by = cut.map_or(by, |cut| by.min(cut));
         let next = match driver.observe(ctx, observe::Source::Live(&owner), by) {
             Ok(next) => next,
             Err(miss) => {
+                let late = cut.is_some_and(|cut| Instant::now() >= cut);
                 // The same phase again, from new evidence.
-                reread::again_until(ctx, miss, reads)?;
+                let again = if late {
+                    Err(miss.refusal)
+                } else {
+                    reread::again_until(ctx, miss, reads)
+                };
+                if let Err(refusal) = again {
+                    if let Some(reply) = driver.recorded(ctx) {
+                        return Ok(reply);
+                    }
+                    if !late {
+                        return Err(refusal);
+                    }
+                    reads = 0;
+                }
                 owner.start_stop_attempt();
                 continue;
             }
@@ -290,6 +310,7 @@ fn drive_step(
                 if driver.phase == Phase::Decide {
                     owner.start_stop_attempt();
                 }
+                driver.owes &= phase != Phase::Decide;
                 driver.phase = phase;
             }
             Next::Done(reply) => return Ok(reply),

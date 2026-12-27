@@ -35,6 +35,9 @@ pub(super) enum Scope {
     /// be older than the last edit, so only failures are told (032-545), and
     /// the passes of files that the hook itself has proven (032-607).
     Failures(HashSet<TestFileRef>),
+    /// The same read at the end of a turn, where nothing after it says more: the
+    /// failures of the files that the hook itself has compared (032-1059).
+    Compared(HashSet<TestFileRef>),
     /// The same read, after the engine named each of these files as current:
     /// its failures and its passes (032-715).
     Confirmed(HashSet<TestFileRef>),
@@ -45,7 +48,10 @@ pub(super) enum Scope {
 impl Scope {
     /// Nothing of the workspace is proven, and the message says so.
     pub(super) fn unconfirmed(&self) -> bool {
-        matches!(self, Self::Failures(_) | Self::Peek { recorded: true })
+        matches!(
+            self,
+            Self::Failures(_) | Self::Compared(_) | Self::Peek { recorded: true }
+        )
     }
     pub(super) fn capture(
         tx: &Transaction<'_>,
@@ -102,6 +108,7 @@ impl Scope {
                 Self::Waiter(settlement::idle(&idle).map_err(invalid)?, keys)
             }
             Event::Tool | Event::Prompt if ext.unanswered => Self::Failures(HashSet::new()),
+            Event::Stop if ext.unanswered => Self::Compared(HashSet::new()),
             Event::Tool | Event::Prompt if !read.withheld().is_empty() => {
                 Self::Without(read.withheld().clone())
             }
@@ -120,6 +127,15 @@ impl Scope {
                         news::Outcome::Pass => file(e.check).is_ok_and(|f| proven.contains(&f)),
                         _ => false,
                     })
+                }),
+            ),
+            Self::Compared(files) => news::plan(
+                snapshot,
+                Some(&|e| {
+                    let failed = e
+                        .state
+                        .is_some_and(|s| s.seen.outcome == news::Outcome::Fail);
+                    failed && file(e.check).is_ok_and(|f| files.contains(&f))
                 }),
             ),
             Self::Confirmed(files) => news::plan(

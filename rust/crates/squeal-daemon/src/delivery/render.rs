@@ -57,7 +57,9 @@ pub(super) fn delta(
             .map(bounded)
             .transpose();
     }
-    let stop = req.event == Event::Stop;
+    // Without the state of the groups and the counts, which an unconfirmed read
+    // has as not run.
+    let stop = req.event == Event::Stop && !scope.unconfirmed();
     let tests = !plan.entries.is_empty();
     let cmd = req.display.command;
     let mut ctx = news::Context {
@@ -157,7 +159,7 @@ pub(super) fn delta(
     let render = |max| news::render_complete(plan, cmd, max, &ctx);
     let mut text = match warning {
         Some(w) => w.append_spoken(render),
-        None if stop => news::render(plan, cmd, news::MESSAGE_CAP, &ctx),
+        None if req.event == Event::Stop => news::render(plan, cmd, news::MESSAGE_CAP, &ctx),
         None => render(news::MESSAGE_CAP),
     }
     .ok_or(Error::InvalidQuery)?;

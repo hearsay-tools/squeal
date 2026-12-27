@@ -193,13 +193,15 @@ impl External {
                     mark
                 }
             };
-            if slow || stop {
+            // Read beside an engine that did not answer, they are no news.
+            let marks = stop && !report.alone;
+            if slow || marks {
                 held.push(match slow_mark {
                     Some(v) => pin.patch(tx, Change::SlowTier(v.into()))?,
                     None => pin.read(tx, Slot::SlowTier)?.clear(),
                 });
             }
-            if !groups.is_empty() || stop {
+            if !groups.is_empty() || marks {
                 let mark = recorded.map_or_else(|| h.group_mark(), |r| r.group_mark());
                 held.push(match mark {
                     Some(v) => pin.patch(tx, Change::Groups(v.into()))?,

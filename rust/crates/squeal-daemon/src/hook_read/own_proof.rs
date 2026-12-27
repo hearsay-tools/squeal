@@ -40,12 +40,24 @@ struct Proof {
     store: Store,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+/// Of several inputs the greatest counts.
+#[derive(Clone, Copy, PartialEq, PartialOrd, Eq, Ord)]
 enum Look {
     Same,
-    Moved,
     /// The hook cannot tell.
     Unknown,
+    /// There where the store has none. That alone proves no change.
+    New,
+    Moved,
+}
+impl Look {
+    fn proves(self) -> bool {
+        self == Self::Same
+    }
+    /// Enough for a failure that is told as not confirmed.
+    fn allows(self) -> bool {
+        self < Self::New
+    }
 }
 
 impl Step<'_> {
@@ -57,7 +69,8 @@ impl Step<'_> {
         env: &WorktreeEnv,
         draft: &mut delivery::Draft<'_>,
     ) -> io::Result<Option<Held>> {
-        Ok(self.prove(env, draft, self.guard.end)?.and_then(|p| p.held))
+        let proof = self.prove(env, draft, self.guard.end, Look::proves)?;
+        Ok(proof.and_then(|p| p.held))
     }
 
     /// Ends `Plan::Told` for a hook whose only news are passes: all of them by
@@ -80,7 +93,7 @@ impl Step<'_> {
             return Ok(None);
         }
         let by = || self.guard.end.min(Instant::now() + ROOM + FIRST);
-        let proof = self.prove(env, &mut draft, by())?;
+        let proof = self.prove(env, &mut draft, by(), Look::proves)?;
         let Some(Proof { held: None, store }) = proof else {
             return Ok(None);
         };
@@ -103,19 +116,39 @@ impl Step<'_> {
         Ok(same.then_some((delta, self.guard)))
     }
 
-    /// None without a pass to tell.
+    /// Ends `Plan::Told` for a Stop whose engine did not answer in time: the
+    /// failures that count at the key of now, but for files that were edited
+    /// since. The agent leaves without them otherwise (032-1059). None without
+    /// one. Code and lint are left for a hook with an engine.
+    pub(crate) fn settle_failures(mut self) -> io::Result<Option<(delivery::Delta, Guard)>> {
+        let Mode::Unanswered(env) = self.mode else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        let (mut draft, _) = self.draft.take().ok_or(io::ErrorKind::InvalidInput)?;
+        let by = Instant::now() + ROOM + FIRST;
+        self.prove(env, &mut draft, by, Look::allows)?;
+        if !draft.tells_failures() {
+            return Ok(None);
+        }
+        let delta = draft.complete(Default::default(), None)?;
+        self.recheck()?;
+        Ok(Some((delta, self.guard)))
+    }
+
+    /// None without news that is held back.
     fn prove(
         &self,
         env: &WorktreeEnv,
         draft: &mut delivery::Draft<'_>,
         by: Instant,
+        proves: fn(Look) -> bool,
     ) -> io::Result<Option<Proof>> {
-        let Some(passes) = draft.passes().map_err(io::Error::other)? else {
+        let Some(told) = draft.held_back().map_err(io::Error::other)? else {
             return Ok(None);
         };
         let wt = self.guard.external().worktree();
         let store = writer::snapshot(self.scratch, StoreKind::Main, |tx| {
-            Store::read(tx, wt, &passes)
+            Store::read(tx, wt, &told)
         })?;
         #[cfg(test)]
         if let Some(run) = BEFORE_LOOK.take() {
@@ -125,14 +158,14 @@ impl Step<'_> {
         let any = |look| looks.values().any(|l| *l == look);
         let why = if any(Look::Moved) {
             "an input changed on the disk"
-        } else if any(Look::Unknown) {
+        } else if any(Look::Unknown) || any(Look::New) {
             "its inputs cannot be compared here"
         } else {
             "it has no key now"
         };
-        let same = looks.iter().filter(|(_, look)| **look == Look::Same);
+        let same = looks.iter().filter(|(_, look)| proves(**look));
         let same = same.map(|(file, _)| (*file).clone()).collect();
-        let held = self.add(draft, &passes, same, &store, why)?;
+        let held = self.add(draft, &told, same, &store, why)?;
         Ok(Some(Proof { held, store }))
     }
 
@@ -140,7 +173,7 @@ impl Step<'_> {
     fn add(
         &self,
         draft: &mut delivery::Draft<'_>,
-        passes: &test_news::Told,
+        told: &test_news::Told,
         mut proven: HashSet<TestFileRef>,
         store: &Store,
         why: &'static str,
@@ -151,7 +184,7 @@ impl Step<'_> {
             Some((r.key.clone(), r.revision))
         };
         writer::snapshot(self.scratch, StoreKind::Main, |tx| {
-            let replaced = passes.replaced_since(tx, ext.worktree(), at)?;
+            let replaced = told.replaced_since(tx, ext.worktree(), at)?;
             let before = proven.len();
             proven.retain(|file| !replaced.contains(file));
             let why = if proven.len() == before {
@@ -159,10 +192,10 @@ impl Step<'_> {
             } else {
                 "its result or key changed"
             };
-            let left = passes.names().filter(|name| !proven.contains(*name));
+            let left = told.names().filter(|name| !proven.contains(*name));
             let held = Held::of(left, why);
             if !proven.is_empty() {
-                draft.add_passes(tx, ext, proven)?;
+                draft.add_proven(tx, ext, proven)?;
             }
             Ok(held)
         })
@@ -172,7 +205,7 @@ impl Step<'_> {
 impl Store {
     /// The key, and the inputs it stands for: those of the test file, and the
     /// files of its project's environment, such as configurations and locks.
-    fn read(tx: &Transaction<'_>, wt: &str, passes: &test_news::Told) -> Result<Self> {
+    fn read(tx: &Transaction<'_>, wt: &str, told: &test_news::Told) -> Result<Self> {
         // A list of paths counts for its producer, and for the same key.
         let mut files = tx.prepare(
             "SELECT k.key,k.revision,r.created_at,t.closure_paths,w.files
@@ -190,7 +223,7 @@ impl Store {
         )?;
         let mut store = Self::default();
         let mut left = BYTES;
-        for (file, key) in passes.keyed() {
+        for (file, key) in told.keyed() {
             let found = files.query_row(params![wt, file.project, file.path], |r| {
                 let mut inputs = Some(vec![]);
                 for list in [3, 4] {
@@ -214,7 +247,7 @@ impl Store {
             let Some(found) = found.optional()?.filter(|f| f.key.as_deref() == Some(key)) else {
                 continue;
             };
-            for name in found.inputs.iter().flatten() {
+            for name in found.inputs.iter().flatten().chain([&file.path]) {
                 if store.stats.contains_key(name) || name.ends_with('/') {
                     continue;
                 }
@@ -248,6 +281,7 @@ impl Store {
                 // Many tests name a file that is not there, such as a snapshot.
                 (row, Ok(now)) if now == row => Look::Same,
                 (Some(_), Ok(_)) => Look::Moved,
+                (None, Ok(_)) => Look::New,
                 _ => Look::Unknown,
             }
         };
@@ -258,7 +292,7 @@ impl Store {
             } else {
                 Look::Unknown
             };
-            for name in f.inputs.iter().flatten() {
+            for name in f.inputs.iter().flatten().chain([&file.path]) {
                 let look = if name == ".git" {
                     Look::Same // Its content is in no key.
                 } else if name.ends_with('/') {
@@ -266,10 +300,8 @@ impl Store {
                 } else {
                     *seen.entry(name.as_str()).or_insert_with(|| of(name))
                 };
-                if look != Look::Same {
-                    all = look;
-                }
-                if look == Look::Moved {
+                all = all.max(look);
+                if all == Look::Moved {
                     break;
                 }
             }
