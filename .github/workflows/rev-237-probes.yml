@@ -1,5 +1,8 @@
 name: Review beta 237 A C E F matrix
 on:
+  push:
+    branches: [cez/60735288-rev-237-probes]
+    paths: [.github/workflows/rev-237-probes.yml]
   workflow_dispatch:
     inputs:
       build_run: {required: true, type: string}
@@ -28,7 +31,7 @@ jobs:
           - {case: E, runner: vitest, version: head}
           - {case: F, runner: node, version: paired}
           - {case: F, runner: vitest, version: paired}
-    name: ${{ inputs.mode }}-${{ matrix.case }}-${{ matrix.runner }}-${{ matrix.version }}
+    name: ${{ inputs.mode || 'pilot' }}-${{ matrix.case }}-${{ matrix.runner }}-${{ matrix.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
@@ -37,7 +40,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
-          run-id: ${{ inputs.build_run }}
+          run-id: ${{ inputs.build_run || '52109427767' }}
           github-token: ${{ github.token }}
           path: downloaded
       - name: Install fixture tools and verify inputs
@@ -81,14 +84,14 @@ jobs:
           PROBE_CASE: ${{ matrix.case }}
           PROBE_VERSION: ${{ matrix.version }}
           PROBE_RUNNER: ${{ matrix.runner }}
-          PROBE_MODE: ${{ inputs.mode }}
+          PROBE_MODE: ${{ inputs.mode || 'pilot' }}
         run: |
           set -o pipefail
           python3 -u .github/rev-237/probe.py | tee evidence.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rev-237-${{ inputs.mode }}-${{ matrix.case }}-${{ matrix.runner }}-${{ matrix.version }}
+          name: rev-237-${{ inputs.mode || 'pilot' }}-${{ matrix.case }}-${{ matrix.runner }}-${{ matrix.version }}
           path: |
             evidence
             evidence.log
@@ -105,16 +108,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          pattern: rev-237-${{ inputs.mode }}-*
+          pattern: rev-237-${{ inputs.mode || 'pilot' }}-*
           path: collected
       - name: Require each raw row and compare measured values
-        env: {PROBE_MODE: '${{ inputs.mode }}'}
+        env: {PROBE_MODE: "${{ inputs.mode || 'pilot' }}"}
         run: |
           set -o pipefail
           python3 .github/rev-237/aggregate.py | tee comparison.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rev-237-${{ inputs.mode }}-comparison
+          name: rev-237-${{ inputs.mode || 'pilot' }}-comparison
           path: comparison*
           retention-days: 7
