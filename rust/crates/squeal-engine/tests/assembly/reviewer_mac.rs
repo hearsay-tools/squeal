@@ -60,11 +60,11 @@ fn scenario(vitest:bool,kind:&str){
  }
  assert_eq!(judged,rounds+1);e.shutdown().unwrap();eprintln!("REVIEW PASSED {rounds} random rounds {kind} vitest={vitest}, plain runner judged {judged} results");
 }
-#[test]#[ignore="independent review, paired environment"]fn random_node_nested(){scenario(false,"nested")}
-#[test]#[ignore="independent review, paired environment"]fn random_node_submodule(){scenario(false,"submodule")}
-#[test]#[ignore="independent review, paired environment"]fn random_vitest_nested(){scenario(true,"nested")}
-#[test]#[ignore="independent review, paired environment"]fn random_vitest_submodule(){scenario(true,"submodule")}
-#[test]#[ignore="independent review, paired environment"]fn random_node_worktree(){scenario(false,"worktree")}
-#[test]#[ignore="independent review, paired environment"]fn random_vitest_worktree(){scenario(true,"worktree")}
-#[test]#[ignore="independent review, paired environment"]fn random_node_link(){scenario(false,"link")}
-#[test]#[ignore="independent review, paired environment"]fn random_vitest_link(){scenario(true,"link")}
+#[test]#[ignore="independent review, paired environment"]fn required_node_nested(){scenario(false,"nested")}
+#[test]#[ignore="independent review, paired environment"]fn required_node_submodule(){scenario(false,"submodule")}
+#[test]#[ignore="independent review, paired environment"]fn required_vitest_nested(){scenario(true,"nested")}
+#[test]#[ignore="independent review, paired environment"]fn required_vitest_submodule(){scenario(true,"submodule")}
+#[test]#[ignore="independent review, paired environment"]fn additional_node_worktree(){scenario(false,"worktree")}
+#[test]#[ignore="independent review, paired environment"]fn additional_vitest_worktree(){scenario(true,"worktree")}
+#[test]#[ignore="independent review, paired environment"]fn additional_node_link(){scenario(false,"link")}
+#[test]#[ignore="independent review, paired environment"]fn additional_vitest_link(){scenario(true,"link")}

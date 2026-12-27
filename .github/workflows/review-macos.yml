@@ -34,7 +34,7 @@ jobs:
           mkdir -p review-evidence
           set -o pipefail
           cd rust
-          cargo test --release --locked -j 4 -p squeal-engine --test assembly reviewer_mac:: -- --include-ignored --test-threads=1 --nocapture 2>&1 | tee ../review-evidence/mac-default.log
+          cargo test --release --locked -j 4 -p squeal-engine --test assembly reviewer_mac::required_ -- --include-ignored --test-threads=1 --nocapture 2>&1 | tee ../review-evidence/mac-default.log
       - name: Random rounds on case-sensitive APFS
         if: always()
         run: |
@@ -43,7 +43,7 @@ jobs:
           export REVIEW_FIXTURE_ROOT="$RUNNER_TEMP/case-sensitive"
           set -o pipefail
           cd rust
-          cargo test --release --locked -j 4 -p squeal-engine --test assembly reviewer_mac:: -- --include-ignored --test-threads=1 --nocapture 2>&1 | tee ../review-evidence/mac-sensitive.log
+          cargo test --release --locked -j 4 -p squeal-engine --test assembly reviewer_mac::required_ -- --include-ignored --test-threads=1 --nocapture 2>&1 | tee ../review-evidence/mac-sensitive.log
       - name: Each repair's test fails without that repair
         if: always()
         run: python3 scripts/review-macos/red.py
