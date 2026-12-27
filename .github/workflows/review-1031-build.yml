@@ -1,0 +1,28 @@
+name: Temporary independent 1031 release preparation
+on:
+  push:
+    branches: [cez/60735288-rev-1031-ci]
+    paths:
+      - '.github/workflows/review-1031-build.yml'
+      - 'scripts/review-1031/build.py'
+      - 'rust/crates/squeal-daemon/examples/review_1031_oracle.rs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+      - run: python3 scripts/review-1031/build.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1031-bins
+          path: review-1031-bins/
