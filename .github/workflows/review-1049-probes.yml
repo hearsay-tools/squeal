@@ -1,0 +1,109 @@
+name: Review 1049 every-publication commands
+on:
+  push:
+    branches: [cez/60735288-rev-1049-probes]
+    paths: [.github/review-1049/**, .github/workflows/review-1049-probes.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [node, vitest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+          cache: pnpm
+      - name: Await exact paired builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52088113538 --exit-status
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52088113538
+          github-token: ${{ github.token }}
+          pattern: release-*
+          path: downloaded
+      - name: Prepare exact runtimes
+        run: |
+          set +e
+          mkdir -p binaries/head binaries/base evidence
+          for version in base head; do cp -a downloaded/release-$version/. binaries/$version/; done
+          chmod +x binaries/*/squeal
+          pnpm install --frozen-lockfile > evidence/install.log 2>&1
+          echo $? > evidence/install.exit
+      - name: Paired fixture pilots
+        run: |
+          set +e
+          for version in base head; do
+            python3 .github/review-1049/probe.py '${{ matrix.runner }}' "$version" pilot > evidence/pilot-$version.log 2>&1
+            echo $? > evidence/pilot-$version.exit
+            mv evidence/summary.json evidence/summary-$version.json
+            cat evidence/pilot-$version.log
+          done
+          python3 -c "from pathlib import Path; assert all(p.read_text().strip()=='0' for p in Path('evidence').glob('*.exit'))"
+      - name: Collect exact evidence
+        if: always()
+        run: tar --exclude='*-wal' --exclude='*-shm' --exclude=node_modules -czf pilot-${{ matrix.runner }}.tgz evidence .github/review-1049
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pilot-${{ matrix.runner }}
+          path: pilot-*.tgz
+          retention-days: 7
+  comparisons:
+    needs: pilot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [node, vitest]
+        version: [base, head]
+        mode: [random, fallback, kill, peers]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+          cache: pnpm
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52088113538
+          github-token: ${{ github.token }}
+          pattern: release-*
+          path: downloaded
+      - name: Prepare exact paired runtimes
+        run: |
+          set +e
+          mkdir -p binaries/head binaries/base evidence
+          for version in base head; do cp -a downloaded/release-$version/. binaries/$version/; done
+          chmod +x binaries/*/squeal
+          pnpm install --frozen-lockfile > evidence/install.log 2>&1
+          echo $? > evidence/install.exit
+          lscpu > evidence/cpu
+      - name: Retain every committed publication and trial
+        run: |
+          set +e
+          python3 .github/review-1049/probe.py '${{ matrix.runner }}' '${{ matrix.version }}' '${{ matrix.mode }}' > evidence/probe.log 2>&1
+          code=$?
+          cat evidence/probe.log
+          echo "$code" > evidence/probe.exit
+          exit "$code"
+      - name: Collect every-publication evidence
+        if: always()
+        run: tar --exclude='*-wal' --exclude='*-shm' --exclude=node_modules -czf probes-${{ matrix.runner }}-${{ matrix.version }}-${{ matrix.mode }}.tgz evidence .github/review-1049
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probes-${{ matrix.runner }}-${{ matrix.version }}-${{ matrix.mode }}
+          path: probes-*.tgz
+          retention-days: 7
