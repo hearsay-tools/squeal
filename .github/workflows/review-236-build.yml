@@ -1,0 +1,60 @@
+name: Independent beta 236 replacement build
+on:
+  push:
+    branches: [cez/60735288-rev-235-ci]
+    paths: [.github/workflows/review-236-build.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: f701cababdbee3788db317af7a03610e6e19b6ed
+          path: head
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            head/rust/target
+          key: joint235-release-${{ runner.os }}-${{ hashFiles('head/rust/Cargo.lock') }}
+          restore-keys: |
+            empty-pick-review-v3-Linux-
+            empty-pick-review-Linux-
+      - name: Exact source and paired release compilation
+        run: |
+          set +e
+          mkdir -p evidence bins hosts
+          for tag in head; do
+            git -C "$tag" rev-parse HEAD > "evidence/$tag.sha"
+            (cd "$tag" && pnpm install --frozen-lockfile && pnpm run build) > "evidence/js-$tag.txt" 2>&1
+            echo "js-$tag=$?" >> evidence/checks.txt
+            cp -r "$tag/plugins/claude-code/dist" "hosts/$tag"
+            (cd "$tag/rust" && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/head/rust/target" cargo clean --release -p squeal-hosts -p squeal-engine -p squeal-daemon -p squeal-scheduler -p squeal-cli && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/head/rust/target" cargo build --locked --release -j2 -p squeal-cli) > "evidence/release-$tag.txt" 2>&1
+            result=$?
+            echo "release-$tag=$result" >> evidence/checks.txt
+            if [ "$result" = 0 ]; then cp head/rust/target/release/squeal "bins/$tag"; fi
+          done
+          (cd head && pnpm run lint && pnpm run typecheck) > evidence/quality.txt 2>&1
+          echo "quality=$?" >> evidence/checks.txt
+          sha256sum bins/* > evidence/binaries.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: joint236-build-${{ github.run_id }}
+          path: |
+            evidence
+            bins
+            hosts
+          retention-days: 7
