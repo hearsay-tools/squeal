@@ -207,3 +207,33 @@ fn a_file_that_no_test_reads_never_costs_the_news() {
         assert!(!text.contains("No result for"), "{text}");
     }
 }
+
+/// 032-1042: the hook of a write had no answer, so its edit is still open. The
+/// next hook reads the changed files for it, also when its tool only read. The
+/// engine is too slow to be asked about the one file with news.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_read_after_a_write_without_an_answer_hears_the_news() {
+    let (f, id) = live();
+    let prompt = event(
+        Harness::ClaudeCode,
+        "main",
+        None,
+        Event::Prompt { interactive: true },
+    );
+    let r = spoken(&f, &id, &prompt, &[header::OPENING]);
+    vote(&f, &id, &prompt, r, true);
+    assert!(silent(call(&f, &id, tool(true))));
+    let engine = {
+        let mut registry = f.service.registry.lock().unwrap();
+        let engine = registry.engine(&f.settings.root, end()).unwrap();
+        engine.unwrap().handle.clone()
+    };
+    assert!(engine.edit("s\nmain").is_some(), "no open edit");
+    for i in 0..2100 {
+        fs::write(f.settings.root.join(format!("{i}.txt")), "").unwrap();
+    }
+    run(&f, &id, FAIL);
+    engine.compared_in(900);
+    spoken(&f, &id, &tool(false), &["PASS -> FAIL"]);
+}
