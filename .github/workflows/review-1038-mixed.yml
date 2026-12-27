@@ -1,0 +1,51 @@
+name: Independent mixed-runner edit comparison
+on:
+  push:
+    branches: [cez/60735288-rev-1038]
+    paths: [.github/workflows/review-1038-mixed.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  mixed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.0
+      - uses: pnpm/action-setup@v6.1.0
+      - name: Prepare source-generated runner host
+        run: |
+          set +e
+          mkdir -p evidence
+          pnpm install --frozen-lockfile > evidence/install.txt 2>&1
+          echo "install=$?" >> evidence/checks.txt
+          pnpm run build > evidence/build.txt 2>&1
+          echo "build=$?" >> evidence/checks.txt
+          git status --porcelain > evidence/generated-status.txt
+      - name: Wait for independently compiled exact releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52058587033 --interval 20 || true
+      - uses: actions/download-artifact@v4
+        with:
+          name: empty-selection-build-52058587033
+          run-id: 52058587033
+          path: prepared
+          github-token: ${{ github.token }}
+      - name: Run 3 harness smoke before full equal-count comparison
+        run: |
+          set +e
+          mkdir -p bins
+          cp prepared/bins/* bins/
+          chmod +x bins/*
+          cp -r prepared/evidence evidence/build-proof
+          python3 -u .github/review-1038/mixed.py 2 | tee evidence/mixed.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: empty-selection-mixed-${{ github.run_id }}
+          path: evidence
+          retention-days: 7
