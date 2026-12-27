@@ -1,5 +1,5 @@
 use squeal_scheduler::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex};
 
@@ -15,7 +15,7 @@ impl Rng {
 #[derive(Default)]
 struct Shadow {
     wanted: BTreeMap<FileId, String>,
-    accepted: BTreeMap<FileId, String>,
+    accepted: BTreeSet<(FileId, String)>,
     starts: usize,
     background_unleased: usize,
 }
@@ -38,7 +38,7 @@ fn finish(s: &mut Scheduler, m: &mut Shadow, t: &Tier, end: End) {
     if end == End::Completed {
         for id in &t.files {
             let w = s.selected(t.id, *id).unwrap();
-            m.accepted.insert(*id, w.key.clone());
+            m.accepted.insert((*id, w.key.clone()));
         }
         s.finish(t.id, end, t.files.iter().map(|id| (*id, Report::Accepted)));
     } else {
@@ -165,7 +165,7 @@ fn history(seed: u64) -> Result<(usize, usize, usize), String> {
             Step::Idle(wake) => {
                 if s.unfinished().next().is_none() {
                     for (id, key) in &m.wanted {
-                        if m.accepted.get(id) != Some(key) || s.state(*id).map(|(_, p)| p) != Some(Phase::Settled) {
+                        if !m.accepted.contains(&(*id, key.clone())) || s.state(*id).map(|(_, p)| p) != Some(Phase::Settled) {
                             return Err(format!("missing latest accepted outcome {id:?}: {key}"));
                         }
                     }
