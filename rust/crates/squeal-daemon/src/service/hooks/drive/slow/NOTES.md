@@ -98,7 +98,14 @@ guarded skips. No new public types, wire fields, registration or launch.
   but only `hook_read::published`: a publication, or a run that started or
   ended. With the shared pool a run starts some ms after the result before
   it, and a poll in that gap lost its wait when the next run started. Policy,
-  side, authority and Busy still refuse. See `movement/starts.rs`.
+  side and authority still refuse. See `movement/starts.rs`.
+- An edit during the read makes the engine refuse as Busy until it has taken
+  the edit in. The client gives a refused Stop up: no hold, no failure news.
+  So the same poll asks again for up to one second, inside its own deadline
+  and the original one of the wait for the groups, then refuses as before.
+  The request for the required groups does the same: a refused one queued
+  nothing, and each try compares handoff and policy. See `movement/edits.rs`
+  and `movement/groups.rs`.
 
 ## First accepted handoff (032-200)
 

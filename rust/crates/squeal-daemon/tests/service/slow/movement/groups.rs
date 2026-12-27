@@ -5,7 +5,11 @@ use crate::registration::{AFTER_GROUPS_SENT, BEFORE_GROUPS, GroupPin, Handle};
 use std::io::ErrorKind::{TimedOut, WouldBlock};
 
 fn mixed() -> Rc<Case> {
-    let f = fixture(10000, GATE);
+    mixed_with(10000, GATE)
+}
+
+pub(super) fn mixed_with(wait_ms: u32, x: &str) -> Rc<Case> {
+    let f = fixture(wait_ms, x);
     let path = f.settings.root.join("squeal.config.json");
     let config = fs::read_to_string(&path).unwrap().replace(
         r#"{"name":"suite","runner":"nodeTest","at":"stop"}"#,
@@ -147,17 +151,44 @@ fn identical_end_during_publication_invalidates_the_dispatch() {
 #[ignore = "requires paired Node executables"]
 fn withdrawal_during_publication_rejects_all_names() {
     let c = mixed();
-    let token = during_dispatch(&c, |case, _| {
-        fs::write(case.f.settings.root.join("x.test.mjs"), RED).unwrap();
-    });
-    assert!(matches!(c.send(Action::Poll(token)), Err(Refusal::Busy)));
-    assert_eq!(Step::slow_calls(), (1, 1));
-    assert_eq!(c.state().0.holds, 0);
+    c.handoff(hooks::now().unwrap());
     c.event(|ctx| {
         let h = ctx.engine().unwrap();
+        let pin = group_pin(ctx);
+        let release = stall(&c, h);
+        let path = c.f.settings.root.join("x.test.mjs");
+        AFTER_GROUPS_SENT.set(Some(Box::new(move || {
+            fs::write(path, RED).unwrap();
+            release.send(()).unwrap();
+        })));
+        let result = h.dispatch_groups(&["suite", "other"], end(), Some(pin));
+        assert_eq!(result.unwrap_err().kind(), WouldBlock);
         wait(|| h.last().is_ok_and(|o| o.ready && !o.running));
         other_not_queued(h);
     });
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_stop_asks_for_its_groups_again_after_a_withdrawal() {
+    let c = mixed();
+    let token = during_dispatch(&c, |case, _| {
+        fs::write(case.f.settings.root.join("x.test.mjs"), RED).unwrap();
+    });
+    let next = pending(c.send(Action::Poll(token)).unwrap());
+    assert_eq!(Step::slow_calls(), (1, 1));
+    c.event(|ctx| {
+        let h = ctx.engine().unwrap();
+        wait(|| {
+            let proof = h.fresh(end());
+            proof.is_ok_and(|proof| proof.files.iter().all(|f| f.current))
+        });
+        // The edited file writes no start of its own.
+        assert_eq!(fs::read(h.temp().join("starts")).unwrap(), b"xy");
+    });
+    let report = held(c.send(Action::Poll(next)).unwrap());
+    assert_eq!(c.state().0.holds, 1);
+    c.vote(report, true);
 }
 
 #[test]

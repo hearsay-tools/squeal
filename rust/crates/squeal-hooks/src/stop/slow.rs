@@ -92,6 +92,11 @@ impl Slow {
         self.started.saturating_add(OUTER_MS)
     }
 
+    /// When the wait for the required groups ends, or would end if it began now.
+    pub fn groups_until(&self, now: u64) -> u64 {
+        self.group_deadline(self.waiting_since.unwrap_or(now))
+    }
+
     /// Use the writer's live snapshot for a terminal decision. A poll on a stale read may
     /// suggest dispatch, never authorize a takeover. A lost pin cancels instead of polling.
     pub fn poll<'a>(

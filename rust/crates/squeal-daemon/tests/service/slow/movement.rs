@@ -329,3 +329,6 @@ mod groups;
 
 #[path = "movement/starts.rs"]
 mod starts;
+
+#[path = "movement/edits.rs"]
+mod edits;
