@@ -78,7 +78,11 @@ impl Bed {
     /// A hook that had time to compare, and its line in the log. On a slow machine
     /// one can have none left, and then it tells nothing.
     fn hook(&self) -> (Option<String>, String) {
+        self.hook_after(|| {})
+    }
+    fn hook_after(&self, before: impl Fn()) -> (Option<String>, String) {
         for _ in 0..5 {
+            before();
             let (text, took) = batch(&self.f, &self.id);
             let line = logged().pop().unwrap_or_default();
             if text.is_some() || took < COMPARES || !line.contains(UNCOMPARED) {
@@ -128,20 +132,21 @@ impl Bed {
 #[ignore = "requires paired Node executables"]
 fn a_fix_of_the_last_edit_is_told_while_the_engine_stays_busy() {
     let b = bed();
-    let told: Vec<_> = (0..3)
-        .map(|_| {
-            b.store(OTHER);
-            let writer = b.f.service.writers[0].clone();
-            BEFORE_LOOK.set(Some(Box::new(move || write(&writer, OTHER))));
-            batch(&b.f, &b.id).0
-        })
-        .collect();
-    let text = told[0].as_deref().expect("the fix");
+    let other_run = || {
+        b.store(OTHER);
+        let writer = b.f.service.writers[0].clone();
+        BEFORE_LOOK.set(Some(Box::new(move || write(&writer, OTHER))));
+    };
+    let (text, line) = b.hook_after(other_run);
+    let text = text.unwrap_or_else(|| panic!("the fix: {line}"));
     assert!(
         text.contains("FAIL -> PASS") && text.contains("workspace not confirmed"),
         "{text}"
     );
-    assert_eq!(told[1..], [None, None]);
+    for _ in 0..2 {
+        other_run();
+        assert_eq!(batch(&b.f, &b.id).0, None);
+    }
     let looked = BEFORE_LOOK.take().is_none();
     assert!(!looked, "a look without a fix to tell");
     b.free();
