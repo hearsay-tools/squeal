@@ -96,7 +96,8 @@ fn block(
     shell: &ShellSession,
 ) -> Result<Option<Object>, StoreError> {
     let code = &CodeReads::new(store);
-    let states = code.states(worktree_id)?;
+    // Nothing below asks for one that passes.
+    let states = code.states_not_passing(worktree_id)?;
     let count = |measure: Measure, outcome: Outcome| {
         let n = states
             .iter()

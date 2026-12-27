@@ -197,10 +197,33 @@ impl<'s, 'c> CodeReads<'s, 'c> {
 
     /// Every state of the worktree, in `states.list`'s order: by path, name, occurrence, measure.
     pub fn states(&self, worktree_id: &str) -> Result<Vec<CodeState>, StoreError> {
+        self.states_in(worktree_id, "states s", "")
+    }
+
+    /// Those that do not pass, of each measure, in the same order. A long-used
+    /// store holds 200,000 that pass (032-1054). TypeScript's store has the
+    /// index too; one that an older release made can lack it.
+    pub fn states_not_passing(&self, worktree_id: &str) -> Result<Vec<CodeState>, StoreError> {
+        let index = "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'states_non_pass'";
+        let indexed = !self.query(index, [], |_, _| Ok(()))?.is_empty();
+        let from = if indexed {
+            "states s INDEXED BY states_non_pass"
+        } else {
+            "states s"
+        };
+        self.states_in(worktree_id, from, "AND s.outcome != 'pass'")
+    }
+
+    fn states_in(
+        &self,
+        worktree_id: &str,
+        from: &str,
+        and: &str,
+    ) -> Result<Vec<CodeState>, StoreError> {
         let sql = format!(
             "SELECT s.measure, s.outcome, s.value, s.threshold, s.counted_at, s.blob, s.changed_at,
                c.path, c.qualified_name, c.occurrence
-             FROM states s JOIN checks c ON c.id = s.check_id WHERE s.worktree_id = ?1
+             FROM {from} JOIN checks c ON c.id = s.check_id WHERE s.worktree_id = ?1 {and}
              {ORDER}, s.measure"
         );
         self.query(&sql, [worktree_id], |r, row| {

@@ -66,7 +66,7 @@ pub(super) fn served(
                 vt: VtPattern::Node24_21,
             },
             version: VERSION,
-            imports: ImportsDetail::Newest,
+            imports: ImportsDetail::None,
         },
     );
     squeal_store::sqltrace::mark("cli: the report is read");

@@ -345,3 +345,28 @@ fn an_import_is_exported_again_while_it_is_whole() {
     second.run(&["export", "--out", file.to_str().unwrap()], 1);
     assert!(!file.exists());
 }
+
+/// 032-1054: the newest import costs a second on a large store. `start` does
+/// not name it, as in the stable release.
+#[test]
+fn a_start_tells_nothing_of_an_import_that_status_names() {
+    let (from, file) = donor("");
+    let r = clone(&from.root);
+    r.run(&["import", file.to_str().unwrap()], 0);
+    let mut child = r.start();
+    r.state();
+    let other = "INSERT INTO environments
+          SELECT 'there',replace(descriptor,'\"platform\":\"','\"platform\":\"not-'),1
+          FROM environments WHERE hash=(SELECT max(environment) FROM import_files);
+        UPDATE import_files SET key='other',environment='there';
+        UPDATE import_exported_files SET key='other',environment='there';";
+    r.store().execute_batch(other).unwrap();
+    let named = |text: &str| text.contains("not-");
+    let status = r.run(&["status"], 0);
+    assert!(named(&status), "{status}");
+    let start = r.run(&["start"], 0);
+    assert!(start.contains("Known failures: 0"), "{start}");
+    assert!(!named(&start), "{start}");
+    r.stop();
+    assert!(child.wait().unwrap().success());
+}
