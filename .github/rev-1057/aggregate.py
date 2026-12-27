@@ -20,6 +20,7 @@ for path, row in rows:
 expected_rounds = 2 if mode == "pilot" else 10
 failures = []
 observed = []
+summary = {}
 for key, got in sorted(per_job.items()):
     version, runner, job = key
     expected_cases = {"block"} if version == "stable" else {"1057", "1055", "block"}
@@ -27,6 +28,12 @@ for key, got in sorted(per_job.items()):
     if len(got) != expected:
         failures.append(f"{job}: expected {expected} rows, got {len(got)}")
     for row in got:
+        bucket = summary.setdefault((row.get("version"), row.get("case")), {"rows": 0, "silent": 0, "untold": 0, "twice": 0, "stored_plain": 0})
+        bucket["rows"] += 1
+        bucket["silent"] += int(row.get("silent_with_owed_failure", False))
+        bucket["untold"] += len(row.get("untold_until_end", []))
+        bucket["twice"] += len(row.get("told_twice", []))
+        bucket["stored_plain"] += len(row.get("stored_plain_differences", []))
         if row.get("bad") or row.get("error") or row.get("silent_with_owed_failure"):
             out_line = json.dumps({"job": job, "round": row.get("round"), "case": row.get("case"), "bad": row.get("bad"), "silent": row.get("silent_with_owed_failure"), "error": row.get("error")})
             # Base's known 1055 silence is an expected control observation.
@@ -38,6 +45,9 @@ with open("comparison.log", "w") as out:
     out.write(f"mode={mode} rows={len(rows)} jobs={len(per_job)}\n")
     for key, got in sorted(per_job.items()):
         out.write(json.dumps({"job": key[2], "version": key[0], "runner": key[1], "rows": len(got)}) + "\n")
+    out.write("COUNTS\n")
+    for key, value in sorted(summary.items()):
+        out.write(json.dumps({"version": key[0], "case": key[1], **value}) + "\n")
     for line in observed:
         out.write("OBSERVED " + line + "\n")
     for failure in failures:

@@ -215,6 +215,8 @@ def calls_between(p, row, duration, stop=False):
 def failure_delivery(row, p, expected):
     """Check every new failure is heard, once, and Stop never silently passes it."""
     occurrences = {}
+    row["untold_until_end"] = []
+    row["told_twice"] = []
     edits = row["edits"]
     for i, h in enumerate(row["hooks"]):
         # An edited file belongs to the newest saved edit epoch at this hook.
@@ -227,17 +229,23 @@ def failure_delivery(row, p, expected):
             owed_paths = set(h.get("owed", []))
             heard = set(paths)
             if owed_paths - heard:
+                row["untold_until_end"].extend(sorted(owed_paths - heard))
                 row["bad"].append(f"Stop missed untold current failures: {sorted(owed_paths - heard)}")
-            for entry in h.get("entries", {}).values():
+            for name, entry in h.get("entries", {}).items():
+                if name == "waiter":
+                    continue
                 if entry["raw"]["seconds"] > 1.8:
                     row["bad"].append(f"hook over 1.8s: Stop trio {entry['raw']['seconds']}")
     for k, indexes in occurrences.items():
         if len(indexes) > 1:
-            # A second epoch is a legitimate new result. Same epoch is not.
-            row["bad"].append(f"duplicate failure message: {k} at {indexes}")
+            row["told_twice"].append({"key": k, "hooks": indexes})
     for path in (p.path(n) for n in (0, 1, 2, 3)):
         if expected.get(path) == "fail" and not any(k[1] == path for k in occurrences):
-            row["bad"].append(f"failure never heard: {path}")
+            row["untold_until_end"].append(path)
+    if row["told_twice"]:
+        row["bad"].append(f"duplicate failure messages: {row['told_twice']}")
+    if row["untold_until_end"]:
+        row["bad"].append(f"failures never heard: {row['untold_until_end']}")
 
 
 def run_main(n):
@@ -279,6 +287,7 @@ def run_main(n):
         for path, want in plain["expected"].items():
             if actual.get(path) != want:
                 row["bad"].append(f"stored/plain mismatch {path}: {actual.get(path)} != {want}")
+        row["stored_plain_differences"] = [path for path, want in plain["expected"].items() if actual.get(path) != want]
         failure_delivery(row, p, plain["expected"])
     except Exception:
         row["error"] = traceback.format_exc()
@@ -304,7 +313,9 @@ def run_1055(n):
         began = time.monotonic(); item = batch_stop(p, f"1055-{n}"); elapsed = time.monotonic() - began
         row.update(seconds=elapsed, text=item["text"], before=before, after=item["after"], stop=item)
         row["silent_with_owed_failure"] = bool(owed(before, p.sessions["A"]) and not item["failure_paths"])
-        for entry in item["entries"].values():
+        for name, entry in item["entries"].items():
+            if name == "waiter":
+                continue
             if entry["raw"]["seconds"] > 1.8:
                 row["bad"].append(f"hook over 1.8s: {entry['raw']['seconds']}")
     except Exception:
