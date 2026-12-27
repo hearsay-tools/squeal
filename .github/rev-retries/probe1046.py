@@ -217,7 +217,7 @@ def scenario(case,n):
 def main():
     rows=[]
     cases=[('one',REPS),('two',REPS),('forced',REPS),('edit',REPS),('stop',min(REPS,10)),('kill',min(REPS,10)),('checkpoint',min(REPS,20))]
-    if RUNNER=='vitest': cases=[('one',2)]
+    if RUNNER=='vitest': cases=[('one',REPS),('two',REPS),('forced',REPS),('edit',REPS),('stop',min(REPS,10)),('kill',min(REPS,10))]
     for case,reps in cases:
         for n in range(1,reps+1):rows.append(scenario(case,n))
     summary=[]
