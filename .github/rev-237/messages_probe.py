@@ -48,6 +48,36 @@ def poll(fn,seconds,label):
         time.sleep(.05)
     raise RuntimeError('timeout '+label)
 
+def judge_session(hooks, session, plain, changed_steps):
+    last={}; last_token={}; failures=set(); duplicates=[]
+    for item in hooks:
+        if item.get('session')!=session: continue
+        token=changed_steps.get(item.get('step'),-1)
+        ev=item['reply'].get('events',{})
+        for path,kind in ev.items():
+            if path=='__unnamed_recovery__':
+                if kind: last['__unnamed_recovery__']='recovery'
+                continue
+            if last.get(path)==kind and last_token.get(path)==token: duplicates.append(path)
+            if kind=='failure': failures.add(path)
+            last[path]=kind; last_token[path]=token
+    wrong=[]
+    unnamed=last.get('__unnamed_recovery__')=='recovery'
+    for path,result in plain.items():
+        if result.get('verdict')=='fail' and last.get(path)!='failure': wrong.append(path)
+        if result.get('verdict')=='pass' and path in failures and last.get(path)!='recovery' and not unnamed: wrong.append(path)
+    return {'last_event':last,'duplicates':duplicates,'wrong_last_word':sorted(set(wrong))}
+
+def judgement_selfcheck():
+    sample=[{'session':'s','step':0,'reply':{'events':{'tests/a.test.mjs':'failure'}}},
+            {'session':'s','step':'drain','reply':{'events':{'tests/a.test.mjs':'failure'}}},
+            {'session':'s','step':2,'reply':{'events':{}}},
+            {'session':'s','step':'drain','reply':{'events':{}}}]
+    sample[2]['reply']['events']={'tests/b.test.mjs':'failure','tests/d.test.mjs':'failure'}
+    sample[3]['reply']['events']={'tests/b.test.mjs':'recovery'}
+    got=judge_session(sample,'s',{'tests/a.test.mjs':{'verdict':'fail'},'tests/b.test.mjs':{'verdict':'pass'},'tests/c.test.mjs':{'verdict':'fail'},'tests/d.test.mjs':{'verdict':'pass'}},{0:0,'drain':0,2:1})
+    assert got['duplicates']==['tests/a.test.mjs'] and got['wrong_last_word']==['tests/c.test.mjs','tests/d.test.mjs']
+
 class Fixture:
     def __init__(self,version,label,n):
         self.version=version; self.tmp=pathlib.Path(tempfile.mkdtemp(prefix=f'r237-{CASE}-{version}-{RUNNER}-{label}-')); self.root=self.tmp/'repo'; self.root.mkdir(); (self.root/'tests').mkdir(); (self.root/'src').mkdir(); self.control=self.tmp/'control'; self.control.mkdir(); self.runs=self.control/'runs.jsonl'; self.env=dict(os.environ); self.env.update(HOME=str(self.tmp/'home'),XDG_RUNTIME_DIR=str(self.tmp/'runtime'),SQUEAL_RUNNER_HOST=str(W/'binaries'/version/'dist/cli/squeal.mjs'),GIT_NO_REPLACE_OBJECTS='1',PROBE_CONTROL=str(self.control)); pathlib.Path(self.env['XDG_RUNTIME_DIR']).mkdir(mode=0o700); self.bin=W/'binaries'/version/'squeal'; self.children=[]; self.n=n
@@ -135,7 +165,7 @@ def b_round(version,n):
         # Continue hooks until the first pass has settled, and three extra rounds.
         quiet_rounds=0
         settled=False
-        for j in range(40):
+        for j in range(120):
             ha=f.hook(a); ha['events']=events(ha['text'],all_paths); hooks.append({'step':'drain','session':a,'reply':ha})
             if j%2==0:
                 hb=f.hook(b); hb['events']=events(hb['text'],all_paths); hooks.append({'step':'drain','session':b,'reply':hb})
@@ -146,6 +176,7 @@ def b_round(version,n):
         changed_paths=sorted({p for e in steps for p in e['paths']}); other_paths=[f'tests/t{i}.test.mjs' for i in range(120) if f'tests/t{i}.test.mjs' not in changed_paths]
         final_plain={p:f.plain(p) for p in changed_paths}; bulk=f.run(([NODE,'--test',*other_paths] if RUNNER=='node' else [NODE,W/'node_modules/vitest/vitest.mjs','run',*other_paths,'--maxWorkers=1']),timeout=120); bulk['verdict']='pass' if bulk['exit']==0 else 'fail' if bulk['exit']==1 else 'unknown'; final_plain.update({p:bulk for p in other_paths})
         stored=f.states()
+        stop_end=f.hook(a,event='Stop',entry='stop',active=False)
         standing=[p for p,v in final_plain.items() if v['verdict']=='fail']
         told_a={p:sum(1 for h in hooks if h['session']==a and h['reply'].get('events',{}).get(p)=='failure') for p in standing}
         untold=[p for p in standing if told_a[p]==0]
@@ -153,9 +184,10 @@ def b_round(version,n):
         for active in (False,True,True,True,True):
             s=f.hook(a,event='Stop',entry='stop',active=active); s['decision_block']=('"decision":"block"' in s.get('stdout','') or '"decision": "block"' in s.get('stdout','')); stops.append(s)
             if not s['decision_block']:break
-        last={s:{p:next((h['reply']['events'].get(p) for h in reversed(hooks) if h['session']==s and p in h['reply'].get('events',{})),None) for p in all_paths} for s in (a,b)}
-        return {'case':'B','version':version,'runner':RUNNER,'round':n,'start':start,'session_starts':starts,'steps':steps,'hooks':hooks,'stored':stored,'plain':final_plain,'stop':stops,
-          'computed':{'result_counts':[x['result_count_after'] for x in steps],'stored_matches_plain':all(stored.get(p,{}).get('verdict')==v['verdict'] for p,v in final_plain.items()),'standing_failures':standing,'untold_at_stop':untold,'stop_held_iff_untold':bool(stops and stops[0]['decision_block'])==bool(untold),'settled':settled,'last_event':last,'duplicates':{},'hooks_under_1_8s':all(h['reply'].get('seconds',99)<=1.8 for h in hooks+[{'reply':x} for x in stops])}}
+        changed_steps={i:i for i in range(len(plan))}; changed_steps['drain']=len(plan)
+        judged={s:judge_session(hooks,s,final_plain,changed_steps) for s in (a,b)}
+        return {'case':'B','version':version,'runner':RUNNER,'round':n,'start':start,'session_starts':starts,'steps':steps,'hooks':hooks,'stored':stored,'plain':final_plain,'stop_beside':{'stored':stored_at_stop,'untold':untold,'poll':stops},'stop_end':stop_end,
+          'computed':{'result_counts':[x['result_count_after'] for x in steps],'stored_matches_plain':all(stored.get(p,{}).get('verdict')==v['verdict'] for p,v in final_plain.items()),'standing_failures':standing,'untold_at_stop':untold,'stop_held_iff_untold':bool(stops and stops[0]['decision_block'])==bool(untold),'settled':settled,'judged':judged,'wrong_last_word':{s:v['wrong_last_word'] for s,v in judged.items() if v['wrong_last_word']},'duplicates':{s:v['duplicates'] for s,v in judged.items() if v['duplicates']},'hooks_under_1_8s':all(h['reply'].get('seconds',99)<=1.8 for h in hooks+[{'reply':x} for x in stops+[stop_end]])}}
     finally:
         f.close()
 
@@ -180,29 +212,31 @@ def d_round(version,n):
         f.run(['git','switch','other']); switch=[]
         failures=[f'tests/t{i}.test.mjs' for i in range(3)]; switch_seen={}; switch_started=time.monotonic()
         for j in range(45):
-            h=f.hook(session); h['events']=events(h['text'],[f'tests/t{i}.test.mjs' for i in range(40)]); switch.append(h); switch_seen.update(h['events'])
+            h=f.hook(session); h['session']=session; h['step']=j; h['events']=events(h['text'],[f'tests/t{i}.test.mjs' for i in range(40)]); switch.append(h); switch_seen.update({k:v for k,v in h['events'].items() if v=='failure'})
             if all(p in switch_seen for p in failures):break
             time.sleep(1)
+        switch_seconds=time.monotonic()-switch_started if all(p in switch_seen for p in failures) else None
         wait_other=f.status(wait=60000); stored_other=f.states(); after_runs=marker_count(f)
         plain_other={f'tests/t{i}.test.mjs':f.plain(f'tests/t{i}.test.mjs') for i in range(40)}
         (f.root/'src/m0.mjs').write_text('export const value=1; export const unchanged=0;\n'); repairs=[]; repair_seen={}; m0paths=['tests/t0.test.mjs']
         for j in range(45):
-            h=f.hook(session,edited=(j==0),path='src/m0.mjs'); h['events']=events(h['text'],m0paths); repairs.append(h)
-            repair_seen.update(h['events'])
+            h=f.hook(session,edited=(j==0),path='src/m0.mjs'); h['session']=session; h['step']=j; h['events']=events(h['text'],m0paths); repairs.append(h)
+            repair_seen.update({k:v for k,v in h['events'].items() if v=='recovery'})
             if all(x in repair_seen for x in m0paths):break
             time.sleep(.5)
         f.run(['git','switch','main']); back=[]; back_seen={}; failed=[p for p,v in plain_other.items() if v['verdict']=='fail']
         for j in range(45):
-            h=f.hook(session); h['events']=events(h['text'],failed); back.append(h)
-            back_seen.update(h['events'])
+            h=f.hook(session); h['session']=session; h['step']=j; h['events']=events(h['text'],failed); back.append(h)
+            back_seen.update({k:v for k,v in h['events'].items() if v=='recovery'})
             if all(p in back_seen for p in failed if p not in m0paths):break
             time.sleep(1)
         wait_main=f.status(wait=60000); stored_main=f.states(); plain_main={f'tests/t{i}.test.mjs':f.plain(f'tests/t{i}.test.mjs') for i in range(40)}
         return {'case':'D','version':version,'runner':RUNNER,'round':n,'start':start,'start_hook':start_hook,'main_run':main_run,'switch_hooks':switch,'status_other':wait_other,'stored_other':stored_other,'runs_before_wait':before_runs,'runs_after_wait':after_runs,'plain_other':plain_other,'repair_hooks':repairs,'back_hooks':back,'status_main':wait_main,'stored_main':stored_main,'plain_main':plain_main,
-          'computed':{'switch_events':[{"hook":i,"events":h.get('events',{}),'seconds':h.get('seconds')} for i,h in enumerate(switch)],'switch_untold_failures':[p for p in failures if p not in switch_seen],'switch_seconds_until_told':time.monotonic()-switch_started,'repair_untold':[p for p in m0paths if p not in repair_seen],'back_untold':[p for p in failed if p not in back_seen],'stored_other_matches_plain':all(stored_other.get(p,{}).get('verdict')==v['verdict'] for p,v in plain_other.items()),'stored_main_matches_plain':all(stored_main.get(p,{}).get('verdict')==v['verdict'] for p,v in plain_main.items()),'all_40_other':len(stored_other)==40,'all_40_main':len(stored_main)==40,'runs_after_status':after_runs-before_runs,'repair_events':repair_seen,'back_events':back_seen,'hook_limit_1_8s':all(h.get('seconds',99)<=1.8 for h in switch+repairs+back)}}
+          'computed':{'switch_events':[{"hook":i,"events":h.get('events',{}),'seconds':h.get('seconds')} for i,h in enumerate(switch)],'switch_untold_failures':[p for p in failures if p not in switch_seen],'switch_seconds_until_told':switch_seconds,'repair_untold':[p for p in m0paths if p not in repair_seen],'back_untold':[p for p in failed if p not in back_seen],'other_last':judge_session(switch,session,plain_other,{}),'repair_last':judge_session(repairs,session,plain_other,{}),'main_last':judge_session(back,session,plain_main,{}),'stored_other_matches_plain':all(stored_other.get(p,{}).get('verdict')==v['verdict'] for p,v in plain_other.items()),'stored_main_matches_plain':all(stored_main.get(p,{}).get('verdict')==v['verdict'] for p,v in plain_main.items()),'all_40_other':len(stored_other)==40,'all_40_main':len(stored_main)==40,'runs_after_status':after_runs-before_runs,'repair_events':repair_seen,'back_events':back_seen,'hook_limit_1_8s':all(h.get('seconds',99)<=1.8 for h in switch+repairs+back)}}
     finally:f.close()
 
 def main():
+    judgement_selfcheck()
     rows=[]
     for n in range(1,ROUNDS+1):
         version='base' if n % 2 else 'head'
