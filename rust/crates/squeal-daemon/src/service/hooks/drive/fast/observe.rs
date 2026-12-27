@@ -1,7 +1,10 @@
 use super::*;
 
-/// A comparison with the disk counts for the silent end that follows at once.
-/// Behind a slow writer the end compares again.
+/// How old the news' comparison with the disk may be for a silent end. The end
+/// compares all evidence of the engine and the store once more, but neither
+/// knows of an edit that the watcher has not reported yet. So this bounds how
+/// late such an edit can be missed, as one just after the Stop is. The end
+/// comes some ms after the news. Behind a slow writer it compares again.
 const PROVED: Duration = Duration::from_millis(100);
 
 pub(super) enum Source<'a> {
