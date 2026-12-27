@@ -130,6 +130,16 @@ fn reconcile(
     runners(tx, worktree)
 }
 
+/// How many files the saves of each worktree looked at.
+#[cfg(feature = "dev-harness")]
+static CLASSIFIED: std::sync::Mutex<std::collections::BTreeMap<String, usize>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+#[cfg(feature = "dev-harness")]
+pub fn classified(worktree: &str) -> usize {
+    (CLASSIFIED.lock().unwrap().get(worktree)).map_or(0, |n| *n)
+}
+
 fn classify_files(
     tx: &Transaction<'_>,
     worktree: &str,
@@ -157,6 +167,11 @@ fn classify_files(
          WHERE {SCOPE} AND (validity IS NOT {validity} OR pending_phase IS NOT ?6)"
     ))?;
     let mut visit = |row: &rusqlite::Row<'_>| -> Result<()> {
+        #[cfg(feature = "dev-harness")]
+        {
+            let mut all = CLASSIFIED.lock().unwrap();
+            *all.entry(worktree.into()).or_default() += 1;
+        }
         let file = TestFileRef {
             project: row.get(0)?,
             path: row.get(1)?,
