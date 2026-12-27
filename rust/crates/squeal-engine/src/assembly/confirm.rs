@@ -18,6 +18,10 @@ impl WorktreeEngine {
                 .values()
                 .any(|a| matches!(&**a, host::Admission::PeerPython(p) if p.asleep()))
     }
+    pub(super) fn remote_pytest(&self) -> bool {
+        let mut producers = self.inventory.admissions.values();
+        producers.any(|a| matches!(**a, host::Admission::PeerPython(_)))
+    }
     /// Only live, complete local JS sessions can refresh by comparison alone.
     /// A native graph probe runs between reading the producer and confirming
     /// it for a denial. Skipping that probe can miss a late install or image change.

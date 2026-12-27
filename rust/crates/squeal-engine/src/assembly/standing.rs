@@ -114,9 +114,12 @@ impl WorktreeEngine {
         StatusView::new(self, self.control().named() == Standing::Yes)
     }
 
-    /// A hook can compare a retired listing only until its first withdrawal.
+    /// A hook can compare a retired listing until its first withdrawal: with
+    /// the disk and the local producers, which needs no host (032-1018). A
+    /// remote Python that is awake would have to be asked over its connection.
     pub fn can_compare_asleep(&self) -> bool {
-        self.sleeping_pytest()
+        self.state == State::Quiet
+            && (self.sleeping_pytest() || !self.remote_pytest())
             && self.published()
             && self.stands == Some(self.withdrawals)
             && self.inventory.quiet_omitted.is_some()
