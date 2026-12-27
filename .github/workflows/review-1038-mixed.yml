@@ -35,14 +35,14 @@ jobs:
           run-id: 52058587033
           path: prepared
           github-token: ${{ github.token }}
-      - name: Run 3 harness smoke before full equal-count comparison
+      - name: Run 3 full equal-count release comparison
         run: |
           set +e
           mkdir -p bins
           cp prepared/bins/* bins/
           chmod +x bins/*
           cp -r prepared/evidence evidence/build-proof
-          python3 -u .github/review-1038/mixed.py 2 | tee evidence/mixed.jsonl
+          python3 -u .github/review-1038/mixed.py 30 | tee evidence/mixed.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:

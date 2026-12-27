@@ -29,7 +29,7 @@ class Fixture:
   (self.root/'node_modules').symlink_to(W/'node_modules',target_is_directory=True)
   (self.root/'v').mkdir();(self.root/'n').mkdir()
   self.write('.gitignore','node_modules/\n');self.write('package.json','{"type":"module"}')
-  self.write('squeal.config.json',json.dumps({'baseline':{'onStart':'lookup-then-run-missing'},'coverage':{'enabled':False},'interrupt':{'onRegression':False},'runner':{'tierSize':4,'backlogTierSize':200,'timeoutMs':300000},'nodeTest':[{'name':'native','include':['n/*.test.mjs'],'env':{'GATE_PORT':str(self.server.server_address[1])}}]}))
+  self.write('squeal.config.json',json.dumps({'baseline':{'onStart':'lookup-then-run-missing'},'coverage':{'enabled':False},'interrupt':{'onRegression':False},'runner':{'tierSize':4,'backlogTierSize':200,'timeoutMs':2700000},'nodeTest':[{'name':'native','include':['n/*.test.mjs'],'env':{'GATE_PORT':str(self.server.server_address[1])}}]}))
   self.write('vitest.config.mjs',"export default {test:{include:['v/*.test.mjs'],maxWorkers:1,fileParallelism:false,testTimeout:10000}};")
   self.value(True,-1);self.write('n-input.mjs','export const value=1;\n')
   for i in range(12):self.write(f'v/t{i}.test.mjs',"import {test,expect} from 'vitest';import {value} from '../v-input.mjs';test('value',()=>expect(value).toBe(1));\n")
@@ -82,10 +82,10 @@ class Fixture:
   for _ in range(3):hooks.append(self.hook('post-tool-use'));time.sleep(.05)
   text='\n'.join(('\n'.join(strings(parsed(h))) if parsed(h) else h['out'])+'\n'+h['err'] for h in hooks)
   rows=[line for line in text.splitlines() if re.search(r'\b(FAIL|PASS)\b.*v/t\d+\.test\.mjs',line)]
-  result=dict(type='edit',tag=self.tag,step=step,good=good,ms=elapsed,engine_ended=gone,recovery_hooks=len(recoveries),right=self.matches(files,good),actual=actual,plain=plain,wrong=wrong,unknown=unknown,gate_connections=self.connections,notification_rows=rows,hooks=hooks,before_recovery=before,last_status=last,judge=judge)
+  result=dict(type='edit',tag=self.tag,step=step,good=good,ms=elapsed,engine_ended=gone,recovery_hooks=len(recoveries),right=self.matches(files,good),actual=actual,plain=plain,wrong=wrong,unknown=unknown,gate_connections=self.connections,notification_rows=rows,recovery_counts=[int(n) for n in re.findall(r'PASS\s+(\d+) checks recovered',text)],hooks=hooks,before_recovery=before,last_status=last,judge=judge)
   emit(**result);return result
  def end(self):
-  self.gate.set();r=self.cli(['status','--wait','60000','n','--json']);x,files,_=self.status('n');plain=cmd(['node','--test','--test-concurrency=1']+sorted((self.root/'n').glob('*.test.mjs')),self.root,self.env,timeout=40);emit(type='native_final',tag=self.tag,right=self.matches(files,True),status=r,files=files,plain=plain,gate_connections=self.connections)
+  self.gate.set();self.hook('post-tool-use');r=self.cli(['status','--wait','60000','n','--json']);x,files,_=self.status('n');plain=cmd(['node','--test','--test-concurrency=1']+sorted((self.root/'n').glob('*.test.mjs')),self.root,dict(self.env,GATE_PORT=str(self.server.server_address[1])),timeout=40);emit(type='native_final',tag=self.tag,right=self.matches(files,True),status=r,files=files,plain=plain,gate_connections=self.connections)
  def close(self):
   self.gate.set();self.hook('session-end');self.cli(['stop','--until-start']);out=OUT/f'mixed-{self.tag}';out.mkdir(exist_ok=True);(out/'calls.json').write_text(json.dumps(self.calls,indent=2));(out/'logs.json').write_text(json.dumps(self.logs(),indent=2));self.server.shutdown()
 def run(tag,count):
