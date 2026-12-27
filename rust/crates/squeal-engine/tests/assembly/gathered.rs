@@ -371,16 +371,17 @@ fn a_result_of_an_edit_and_a_failure_hurry_and_the_others_do_not() {
     e.shutdown().unwrap();
 }
 
-/// 032-1034. Of a wait for many files, only the last one's result hurries: the
-/// scores for all of them are judged then. So does the one file that another
-/// wait asks for.
+/// 032-1034. While a file of a wait for many goes on, the results of the others
+/// do not hurry: the scores for all of them are judged with the last. The one
+/// file that another wait asks for hurries. A file has the place of one that
+/// ended before that one is saved, so each is held until the earlier are told.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn of_many_named_files_the_last_result_hurries() {
     let (t, mut e) = project("gather-named", Node, 1, 9);
     e.gather_for(NONE, ROOM);
     (0..9).for_each(|n| hold(&t, n));
-    let end = Instant::now() + Duration::from_secs(20);
+    let end = Instant::now() + Duration::from_secs(60);
     let step = |e: &mut WorktreeEngine, told: &mut Vec<(String, bool)>| {
         assert!(Instant::now() < end, "{told:?}");
         e.step(now(), 1000).unwrap();
@@ -406,8 +407,12 @@ fn of_many_named_files_the_last_result_hurries() {
     let named: Vec<_> = queued[2..].iter().map(|n| file(*n)).collect();
     e.request(&named, now() + 60_000).unwrap();
     let one = file(queued[4]);
-    (0..9).for_each(|n| release(&t, n));
+    let mut released = 0;
     while told.len() < 9 {
+        if let Some(n) = ran(&t).get(told.len()).filter(|_| released == told.len()) {
+            release(&t, *n);
+            released += 1;
+        }
         e.await_files(&[(one.clone(), String::new())]);
         step(&mut e, &mut told);
     }
