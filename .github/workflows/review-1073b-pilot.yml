@@ -27,6 +27,8 @@ jobs:
         with: {package_json_file: package.json}
       - uses: actions/setup-node@v4
         with: {node-version: 26.13.0}
+      - name: Prepare local sshd privilege separation
+        run: sudo -n mkdir -p /run/sshd
       - name: Run two-round independent probe
         run: python3 .github/review1073b/probe.py --rounds 2
       - uses: actions/upload-artifact@v4

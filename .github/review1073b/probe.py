@@ -43,6 +43,8 @@ def run(argv: list[str], cwd: pathlib.Path, env: dict[str, str], timeout: int = 
 def sshd(root: pathlib.Path) -> tuple[subprocess.Popen[bytes], list[str], str]:
     user = "guest"
     subprocess.run(["sudo", "-n", "useradd", "-m", "-s", "/bin/bash", user], capture_output=True)
+    subprocess.run(["sudo", "-n", "usermod", "-p", "*", user], check=True)
+    subprocess.run(["sudo", "-n", "mkdir", "-p", "/run/sshd"], check=True)
     host_key = root / "host-key"
     client_key = root / "client-key"
     run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(host_key)], root, os.environ.copy())
@@ -60,7 +62,7 @@ def sshd(root: pathlib.Path) -> tuple[subprocess.Popen[bytes], list[str], str]:
         f"Port {port}\nListenAddress 127.0.0.1\nHostKey {host_key}\n"
         f"PidFile {root / 'sshd.pid'}\nAuthorizedKeysFile {auth / 'authorized_keys'}\n"
         "StrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n"
-        "UsePAM no\nPermitRootLogin no\nPubkeyAuthentication yes\nAllowUsers guest\nLogLevel VERBOSE\n"
+        "UsePAM yes\nPermitRootLogin no\nPubkeyAuthentication yes\nAllowUsers guest\nLogLevel VERBOSE\n"
     )
     log_path = root / "sshd.log"
     log = log_path.open("w")
@@ -260,6 +262,9 @@ def run_vitest(side: str, version: str, round_no: int) -> dict[str, Any]:
     finally:
         if launch is not None:
             run([*launch, "stop"], repo, env, 30)
+        pid_file = temp / "sshd.pid"
+        if pid_file.exists():
+            subprocess.run(["sudo", "-n", "kill", "-TERM", pid_file.read_text().strip()], check=False)
         if server is not None:
             server.terminate()
             try:
@@ -335,6 +340,9 @@ def run_b(side: str, round_no: int) -> dict[str, Any]:
     finally:
         if launch is not None:
             run([*launch, "stop"], repo, env, 30)
+        pid_file = temp / "sshd.pid"
+        if pid_file.exists():
+            subprocess.run(["sudo", "-n", "kill", "-TERM", pid_file.read_text().strip()], check=False)
         if server is not None:
             server.terminate()
             try:
@@ -401,6 +409,9 @@ def run_c(side: str, round_no: int) -> dict[str, Any]:
     finally:
         if launch is not None:
             run([*launch, "stop"], repo, env, 30)
+        pid_file = temp / "sshd.pid"
+        if pid_file.exists():
+            subprocess.run(["sudo", "-n", "kill", "-TERM", pid_file.read_text().strip()], check=False)
         if server is not None:
             server.terminate()
             try:
