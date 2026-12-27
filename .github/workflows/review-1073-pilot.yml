@@ -1,7 +1,7 @@
 name: Review 1073 pilot
 on:
   push:
-    branches: [cez/60735288-rev-1073*]
+    branches: ['cez/60735288-rev-1073*']
     paths: [.github/workflows/review-1073-pilot.yml, .github/review1073/**]
   workflow_dispatch:
 permissions:
