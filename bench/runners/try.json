@@ -1,5 +1,5 @@
 {
- "ref": "37d2173d4cbb81be203d9fc1becd007e5b1a986d",
+ "ref": "34234a4c1b569d23de8f7de8ef8379b3b2f20ed3",
  "run": [
   {
    "name": "stands",
@@ -7,7 +7,7 @@
   },
   {
    "name": "stands-red",
-   "cmd": "git fetch -q --depth 1 origin 0f8dce7c97ad9b60a58700c2c1be0bfcf1946fe2 && git checkout -q FETCH_HEAD; cargo test --locked -p squeal-engine --test assembly pytest_stands -- --nocapture"
+   "cmd": "git fetch -q --depth 1 origin 402e93637555669e25054db3a084bac758f85bfe && git checkout -q FETCH_HEAD; cargo test --locked -p squeal-engine --test assembly pytest_stands -- --nocapture"
   },
   {
    "name": "jest",
@@ -15,7 +15,7 @@
   },
   {
    "name": "python",
-   "cmd": "cargo test --locked -p squeal-engine --lib host::python; cargo test --locked -p squeal-engine --test assembly -- --include-ignored python proof listing_edits quiet recovery leftovers folder_packages"
+   "cmd": "uv python install -q 3.13 3.10; cargo test --locked -p squeal-engine --lib host::python; cargo test --locked -p squeal-engine --test assembly -- --include-ignored python proof listing_edits quiet recovery leftovers folder_packages"
   },
   {
    "name": "daemon",
