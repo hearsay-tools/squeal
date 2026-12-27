@@ -31,6 +31,9 @@ pub(crate) struct Folders<'a> {
 impl Launch {
     /// `None` proves nothing, as does every error after it.
     pub fn folders<'a>(&'a self, ledger: &'a Ledger) -> Option<Folders<'a>> {
+        if self.there.is_some() {
+            return None;
+        }
         let mut above = HashSet::new();
         for &id in &self.names.members.ids {
             for dir in path(ledger.paths().require(id).ok()?).ancestors().skip(1) {

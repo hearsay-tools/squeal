@@ -49,7 +49,7 @@ impl Stamp {
         Self::of(fd).ok()?.proof(now)
     }
 
-    fn proof(self, now: Duration) -> Option<Self> {
+    pub(super) fn proof(self, now: Duration) -> Option<Self> {
         const STEP: Duration = Duration::from_millis(50);
         let at =
             |s: i64, ns: i64| Some(Duration::new(s.try_into().ok()?, ns.try_into().ok()?) + STEP);

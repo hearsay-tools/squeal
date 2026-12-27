@@ -330,8 +330,32 @@ do not refuse the run that read them:
   every run rewrites, or a new file in an existing subdirectory of an ignored
   directory. The stable saves these. Whether the run read the old bytes first
   is unknown.
-- A routed guest's scratch: no launch evidence is taken for it.
+- A routed guest's scratch: nothing here says what stood there. Only the names
+  that a load missed count (next).
 - An unignored file only a child process wrote. The stable refuses it too.
+
+**A name that a load missed on a guest (032-1073).** A test that imports a module
+from a new temporary folder names new missing files in each run (032-957), and on
+a guest it never got a result. `Listing::launch_there` keeps git's names and the
+time of the launch, and reads no disk. After the run `Stood::missing_there` finds
+the topmost part that nothing has here. It is learned as for a run here, so both
+make the same key. What proves it:
+
+- The report says that a load missed the name and that nothing else asked for it.
+- The lane's proof of the guest has every name in `paths`, and one that is there
+  after the run and not here refuses it.
+- Here nothing has the topmost part when the run has ended, nor when it is judged.
+- Each folder above that part was here at the launch: git named it or something
+  in it, or the folder that it is in has not changed since. Another one, a file
+  or a link there refuses the run, as does an ignored name that has gone.
+
+The rest of a launch (own scratch, unmoved folders, `.git`, the watch) says
+nothing of a guest and is not used for it. Known limits:
+
+- The guest's proof is of files: a folder that the run left at a missed name there
+  is not seen. As before, for a name that an earlier run had learned.
+- An empty folder that git does not ignore, in one that changes all the time,
+  refuses the run: git never names it.
 
 ## A file that a run did not find (032-566)
 
