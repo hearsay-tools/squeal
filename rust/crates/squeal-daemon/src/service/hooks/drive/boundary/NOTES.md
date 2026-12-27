@@ -84,9 +84,13 @@ then has the record told.
   unpublished. The hook tells what is recorded, as after a first read without
   an answer (032-998). Not after an answer that names a grown file: its old
   result no longer counts, and the record does not say so. For a workspace
-  that differs from the read it is not asked again: a hook that compared only
-  after its read then tells what is recorded (032-691), any other refuses,
-  unless the time for a comparison is over (032-702).
+  that differs from the read it is not asked again. The hook tells what is
+  recorded: one that compared only after its read (032-691), one whose time for
+  a comparison is over (032-702), and one after an edit whose engine has no
+  answer to its last comparison (032-1044). That hook ended without a word
+  before, with half of its time left. The refusal was of 032-551, when a result
+  older than the edit was told as if it were current. An UNKNOWN and the report
+  of a commit still need the engine.
 - An agent that edits one file again and again: each saved result is older than
   the file. Beside such an engine a failure is told as "stale", a fix is held
   back until the last text has run.

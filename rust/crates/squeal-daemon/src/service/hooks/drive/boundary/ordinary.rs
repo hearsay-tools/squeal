@@ -274,8 +274,9 @@ pub(super) fn reads(
             }
             Err(miss) => miss,
         };
-        // The one comparison found a change, or did not end. What is recorded
-        // is still told, as when a comparison before the read says so (032-691).
+        // The one comparison found a change, or did not end, or the engine had
+        // no answer to the last of two. What is recorded is still told, as when
+        // a comparison before the read says so (032-691, 032-1044).
         // There is time: `AFTER_CUT` is left at least.
         if path.recorded {
             ctx.recheck()?;
@@ -456,10 +457,18 @@ pub(super) fn read(
         },
     );
     path.asked(question);
-    path.recorded = owner.as_ref().is_some_and(|owner| owner.unproven());
     path.grown |= owner
         .as_ref()
         .is_some_and(|owner| owner.names_a_grown_file());
+    // Beside an edit, or a run that has just ended, the engine can have no
+    // answer to the last comparison: another read would meet the same. What is
+    // recorded says itself that it is not confirmed (032-1044).
+    let no_answer = compare == Compare::Twice
+        && !path.grown
+        && matches!(&read, Err(miss) if miss.refusal == Refusal::Busy);
+    path.recorded = owner
+        .as_ref()
+        .is_some_and(|owner| no_answer || owner.unproven());
     if let (true, Some((took, answered))) = (path.recorded, &mut path.engine) {
         (*took, *answered) = (began.elapsed(), false);
     }

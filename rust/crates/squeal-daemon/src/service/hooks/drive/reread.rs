@@ -40,8 +40,8 @@ impl Miss {
             refusal: unavailable(error),
         }
     }
-    /// News does not wait for an edit that is not published yet: what a later
-    /// read finds recorded can be older than that edit.
+    /// News does not wait for an edit that is not published yet. Its hook tells
+    /// what is recorded instead (`ordinary::read`, 032-1044).
     pub fn news(error: std::io::Error) -> Self {
         Self {
             moved: hook_read::published(&error),
