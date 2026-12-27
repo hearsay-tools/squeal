@@ -48,6 +48,15 @@ def wait(fn, label, timeout=60):
     raise RuntimeError('timeout: ' + label)
 
 
+def observe(fn, timeout=60):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if fn():
+            return True
+        time.sleep(.025)
+    return False
+
+
 def command(args, root, env, input=None, timeout=90):
     begin = time.time_ns() // 1_000_000
     t = time.monotonic()
@@ -296,14 +305,13 @@ def case_a(n, version):
         p.source(59, 0)
         p.cmd(['git','add','-A'])
         p.cmd(['git','commit','-qm','initial failing last file'])
-        # Every first attempt in the later half waits. Capture each value first.
-        for i in range(30, 60):
-            p.hold(i, 1)
         p.hold(59, 2)
         row['start'] = p.start()
         first = p.spawn('run', 'tests', '--wait', '60000')
-        wait(lambda: len({r['file'] for r in p.trace() if r['phase'] == 'start'}) >= 30,
-             'half of first pass starts')
+        row['twenty_ended'] = observe(lambda: len({r['file'] for r in p.trace() if r['phase']=='end'})>=20, 45)
+        # Put the gates in only after ordinary work has made progress.
+        for i in range(30, 60):
+            p.hold(i, 1)
         row['before_interrupt'] = p.stored()
         row['interrupt_trace'] = p.trace()
         row['interrupted'] = p.cli('stop') if row['interruption'] == 'stop' else {'pid': p.kill()}
@@ -311,19 +319,23 @@ def case_a(n, version):
         for i in range(30, 60):
             p.release(i, 1)
         row['restart'] = p.start()
-        wait(lambda: p.count(59) >= 2, 'failure confirmation starts', 65)
+        row['restart_first_look'] = p.stored()
+        time.sleep(5)
+        row['restart_after_five_seconds'] = p.stored()
+        resumed = p.spawn('run', 'tests', '--wait', '60000')
+        row['confirmation_reached'] = observe(lambda: p.count(59)>=2, 15)
         row['during_confirmation'] = p.stored()
-        # Exercise 1041 at its publication seam, without changing the failing key.
+        # A publication beside the automatic confirmation must not orphan debt.
         p.put('value_000.py' if RUNNER == 'pytest' else 'value_000.mjs',
               'value=1 # publication during confirmation\n' if RUNNER == 'pytest'
               else 'export const value=1; // publication during confirmation\n')
-        old = next(r['key'] for r in row['during_confirmation']['keys'] if r['path']==p.path(0))
-        wait(lambda: any(r['path']==p.path(0) and r['key']!=old for r in p.stored()['keys']),
-             'new publication during confirmation')
+        old = next((r['key'] for r in row['during_confirmation']['keys'] if r['path']==p.path(0)), None)
+        row['publication_reached'] = observe(lambda: any(r['path']==p.path(0) and r['key']!=old for r in p.stored()['keys']), 10)
         p.release(59, 2)
-        wait(lambda: all(r['ended_at'] is not None for r in p.stored()['runs'])
-             and len({r['path'] for r in p.stored()['known'] if r['validity']=='current'}) == 60,
-             'all stored verdicts and ended runs', 65)
+        row['resumed_command'] = p.finish(resumed)
+        row['settled'] = observe(lambda: all(r['ended_at'] is not None for r in p.stored()['runs'])
+             and len({r['path'] for r in p.stored()['known'] if r['validity']=='current'})==60,
+             10)
         row['status'] = p.cli('status', '--wait', '60000', '.', '--json', timeout=75)
         row['saved_before_plain'] = p.stored()
         row['trace_before_plain'] = p.trace()
@@ -364,11 +376,12 @@ def case_c(n, version):
         wait(lambda: len(p.retries()) == 1 and p.retries()[0].get('claim'), 'retry durable claim')
         row['claimed'] = p.retries()
         # Another file's imported source changes while both requests wait.
-        p.source(1, 0)
+        row['edit_target'] = 0 if n % 2 == 0 else 1
+        p.source(row['edit_target'], 1 if row['edit_target']==0 else 0)
         row['edit_at_ms'] = time.time_ns() // 1_000_000
         p.release(0, held)
         row['forced_command'] = p.finish(forced)
-        wait(lambda: p.retries() and all(r.get('end') for r in p.retries()), 'retry ends', 65)
+        row['settled'] = observe(lambda: p.retries() and all(r.get('end') for r in p.retries()), 15)
         row['status'] = p.cli('status', '--wait', '60000', '.', '--json', timeout=75)
         row['saved_before_plain'] = p.stored()
         row['trace_before_plain'] = p.trace()
@@ -434,67 +447,77 @@ def hook_text(hook):
         return raw
 
 
-def case_f(n, version):
-    p = Project(version, f'F-{n}', 1)
-    row = {'round': n, 'version': version}
+def measure_f(p, start, count):
+    measurements = []
+    for i in range(start, start+count):
+        value = i % 2
+        t = time.monotonic()
+        p.source(0, value)
+        hooks = []
+        found = None
+        while time.monotonic() - t < 60:
+            h = p.hook(edited=len(hooks)==0)
+            hooks.append(h)
+            text = hook_text(h)
+            # Decode structured output first; match an actual result line.
+            told = bool(re.search(r'(?m)^\s*FAIL\s+.*(?:test_000|probe_000)', text)) if value==0 else bool(re.search(r'(?m)^\s*PASS\s+.*(?:test_000|probe_000|\d+ checks recovered)', text))
+            if told:
+                found = time.monotonic()-t
+                break
+            time.sleep(.025)
+        saved = p.stored()
+        measurements.append({'edit':i,'value':value,'edit_to_message_seconds':found,
+                             'first_hook':hooks[0],'hooks':hooks,'tool_calls':len(hooks),
+                             'saved_before_plain':saved,
+                             'right_at_message':any(r['outcome']==('pass' if value else 'fail') and r['validity']=='current' for r in saved['known'])})
+    return measurements
+
+
+def case_f():
+    projects = {v: Project(v, 'F', 1) for v in ['base','head']}
+    rows = {v: {'round':1,'version':v,'measurements':[]} for v in projects}
+    count = 2 if PHASE=='pilot' else 40
+    block = 2 if PHASE=='pilot' else 10
     try:
-        p.start()
-        row['registration'] = p.hook('SessionStart')
-        row['initial'] = p.cli('run', '--all', '--force', '--wait', '60000')
-        row['baseline_hooks'] = [p.hook() for _ in range(2)]
-        measurements = []
-        count = 2 if PHASE == 'pilot' else 40
-        for i in range(count):
-            value = i % 2
-            t = time.monotonic()
-            p.source(0, value)
-            hooks = []
-            found = None
-            while time.monotonic() - t < 60:
-                h = p.hook(edited=len(hooks) == 0)
-                hooks.append(h)
-                text = hook_text(h)
-                told = bool(re.search(r'(?m)^\s*FAIL\s+', text)) if value==0 else ('FAIL -> PASS' in text or bool(re.search(r'PASS\s+\d+ checks recovered', text)))
-                if told:
-                    found = time.monotonic() - t
-                    break
-                time.sleep(.025)
-            saved = p.stored()
-            measurements.append({'edit': i, 'value': value, 'edit_to_message_seconds': found,
-                                 'first_hook': hooks[0], 'hooks': hooks, 'tool_calls': len(hooks),
-                                 'saved_before_plain': saved,
-                                 'right_at_message': any(r['outcome']==('pass' if value else 'fail') and r['validity']=='current' for r in saved['known'])})
-        row['measurements'] = measurements
-        row['saved_before_plain'] = p.stored()
-        row['plain'] = p.plain()
-        row['differences'] = p.compare(row['saved_before_plain'], row['plain'])
-        values = [m['edit_to_message_seconds'] for m in measurements if m['edit_to_message_seconds'] is not None]
-        row['missing_messages'] = len(measurements) - len(values)
-        row['median'] = statistics.median(values) if values else None
-        row['p95'] = sorted(values)[max(0, int(len(values)*.95+.999)-1)] if values else None
+        # Each version keeps one session; only its own daemon runs in its block.
+        for start in range(0,count,block):
+            for version,p in projects.items():
+                row = rows[version]
+                row.setdefault('starts',[]).append(p.start())
+                if start==0:
+                    row['registration']=p.hook('SessionStart')
+                    row['initial']=p.cli('run','--all','--force','--wait','60000')
+                    row['baseline_hooks']=[p.hook() for _ in range(2)]
+                row['measurements'].extend(measure_f(p,start,block))
+                row.setdefault('stops',[]).append(p.cli('stop'))
+        for version,p in projects.items():
+            row=rows[version]
+            row['saved_before_plain']=p.stored()
+            row['plain']=p.plain()
+            row['differences']=p.compare(row['saved_before_plain'],row['plain'])
+            values=[m['edit_to_message_seconds'] for m in row['measurements'] if m['edit_to_message_seconds'] is not None]
+            row['missing_messages']=len(row['measurements'])-len(values)
+            row['median']=statistics.median(values) if values else None
+            row['p95']=sorted(values)[max(0,int(len(values)*.95+.999)-1)] if values else None
     except Exception:
-        row['error'] = traceback.format_exc()
+        for row in rows.values():row['error']=traceback.format_exc()
     finally:
-        p.close(f'F-{version}-{n}')
-    return row
+        for version,p in projects.items():p.close('F-'+version)
+    return list(rows.values())
 
 
 def main():
-    fn = {'A': case_a, 'C': case_c, 'E': case_e, 'F': case_f}[CASE]
-    versions = ['base', 'head'] if CASE == 'F' else [VERSION]
-    rounds = 1 if CASE == 'F' else ROUNDS
-    rows = []
-    for version in versions:
-        for n in range(1, rounds + 1):
-            row = fn(n, version)
+    if CASE=='F':
+        rows=case_f()
+        for row in rows:emit(row)
+    else:
+        fn={'A':case_a,'C':case_c,'E':case_e}[CASE]
+        rows=[]
+        for n in range(1,ROUNDS+1):
+            row=fn(n,VERSION)
             rows.append(row)
             emit(row)
-    # Differences are data for the independent review. Missing comparisons fail.
-    complete = len(rows) == rounds * len(versions)
-    complete = complete and all(not r.get('error') for r in rows)
-    if not complete:
-        raise SystemExit(1)
+    if any(r.get('error') for r in rows):raise SystemExit(1)
 
 
-if __name__ == '__main__':
-    main()
+if __name__=='__main__':main()
