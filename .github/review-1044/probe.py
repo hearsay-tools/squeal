@@ -194,7 +194,7 @@ test('recorded value', async () => {
                 worktree = wid[0]
                 out["worktree"] = worktree
                 for name, sql in {
-                    "known": "select c.test_path,k.outcome,k.validity,k.revision from known_states k join checks c on c.id=k.check_id where k.worktree_id=?",
+                    "known": "select c.test_path,k.outcome,k.validity from known_states k join checks c on c.id=k.check_id where k.worktree_id=?",
                     "runs": "select id,revision,end_state,test_files from runs where worktree_id=? order by id desc limit 8",
                     "consumers": "select session_id,agent_id,last_seen_at from consumers where worktree_id=?",
                     "views": "select session_id,agent_id,check_id,outcome,told_at from views where worktree_id=? order by told_at desc limit 16",
