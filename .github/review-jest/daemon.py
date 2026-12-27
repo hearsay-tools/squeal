@@ -42,7 +42,7 @@ class Project:
   x=self.cli('start');assert x['exit']==0,x
  def stop(self):return self.cli('stop',timeout=40)
  def settle(self,before=-1,timeout=100):
-  deadline=time.monotonic()+timeout
+  deadline=time.monotonic()+timeout;s={}
   while time.monotonic()<deadline:
    if len(lines(self.trace))>before:
     x=self.cli('status','--wait','60000','--json','--full');

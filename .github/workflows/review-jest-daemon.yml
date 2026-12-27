@@ -2,7 +2,7 @@ name: Review Jest real daemon comparisons
 on:
   push:
     branches: [cez/60735288-rev-jest-compiled-probes]
-    paths: [.github/workflows/review-jest-daemon.yml]
+    paths: [.github/workflows/review-jest-daemon.yml, .github/review-jest/daemon.py]
   workflow_dispatch:
 permissions:
   contents: read
