@@ -1,0 +1,52 @@
+name: Review 1057 exact release binaries
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: base
+            commit: e836c846a5efdfb67ac3b3b3e68398bb84b8a6a2
+          - name: head
+            commit: a344931d3217f8d43492c2be68548a40d7a872fd
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.commit }}
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+          cache: pnpm
+      - name: Build exact binary and runner host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output/logs
+          git --no-replace-objects rev-parse HEAD | tee output/commit
+          pnpm install --frozen-lockfile > output/logs/install 2>&1
+          pnpm run build > output/logs/build 2>&1
+          git diff --exit-code > output/build-drift
+          pnpm run lint > output/logs/lint 2>&1
+          pnpm run typecheck > output/logs/typecheck 2>&1
+          (cd rust && cargo build --locked --release -p squeal-cli) > output/logs/cargo 2>&1
+          cp rust/target/release/squeal output/squeal
+          cp -a plugins/claude-code/dist output/dist
+          sha256sum output/squeal > output/binary.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1057-release-${{ matrix.name }}
+          path: output
+          if-no-files-found: error
+          retention-days: 7

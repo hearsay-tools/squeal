@@ -1,0 +1,139 @@
+name: Review 1057 and 1055 paired probes
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Run ID of Review 1057 exact release binaries
+        required: true
+        type: string
+      mode:
+        description: Two-round pilot or 30-round full matrix
+        required: true
+        type: choice
+        options: [pilot, full]
+        default: pilot
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.make.outputs.matrix }}
+    steps:
+      - id: make
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os
+          full = os.environ['MODE'] == 'full'
+          rows=[]
+          for version in ('base','head'):
+              for runner in ('node','vitest'):
+                  for shard in range(3 if full else 1):
+                      rows.append(dict(version=version,runner=runner,shard=shard))
+          for shard in range(2 if full else 1):
+              rows.append(dict(version='stable',runner='node',shard=shard))
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              f.write('matrix='+json.dumps({'include':rows})+'\n')
+          PY
+  probe:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ inputs.mode }}-${{ matrix.version }}-${{ matrix.runner }}-${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+          cache: pnpm
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
+          pattern: review-1057-release-*
+          path: downloaded
+      - name: Install exact inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p binaries
+          cp -a downloaded/review-1057-release-base binaries/base
+          cp -a downloaded/review-1057-release-head binaries/head
+          test "$(cat binaries/base/commit)" = e836c846a5efdfb67ac3b3b3e68398bb84b8a6a2
+          test "$(cat binaries/head/commit)" = a344931d3217f8d43492c2be68548a40d7a872fd
+          chmod +x binaries/*/squeal
+          pnpm install --frozen-lockfile
+          python3 -m venv .review-venv
+          .review-venv/bin/pip install pytest==9.0.2
+      - name: Download stable 0.1.812 control
+        if: matrix.version == 'stable'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p published/stable/assets
+          gh release download squeal--v0.1.812 --repo hearsay-tools/squeal \
+            --pattern 'squeal-codex-runtime.json*' --dir published/stable/assets
+          python3 - <<'PY'
+          import base64, gzip, hashlib, json, pathlib
+          root=pathlib.Path('published/stable'); asset=root/'assets'
+          manifest=json.loads((asset/'squeal-codex-runtime.json').read_text())
+          blob=(asset/'squeal-codex-runtime.json.gz').read_bytes()
+          assert hashlib.sha256(blob).hexdigest() == json.loads((asset/'squeal-codex-runtime.json').read_text())['sha256']
+          data=json.loads(gzip.decompress(blob))
+          assert data['version']=='0.1.812'
+          for record in data['files']:
+              p=root/record['path']; p.parent.mkdir(parents=True,exist_ok=True)
+              p.write_bytes(base64.b64decode(record['data'])); p.chmod(record['mode'])
+          PY
+      - name: Run paired probe
+        env:
+          PROBE_VERSION: ${{ matrix.version }}
+          PROBE_RUNNER: ${{ matrix.runner }}
+          PROBE_MODE: ${{ inputs.mode }}
+          PROBE_SHARD: ${{ matrix.shard }}
+        run: |
+          set -o pipefail
+          python3 -u .github/rev-1057/probe.py | tee evidence.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1057-${{ inputs.mode }}-${{ matrix.version }}-${{ matrix.runner }}-${{ matrix.shard }}
+          path: |
+            evidence
+            evidence.log
+            binaries/*/commit
+          if-no-files-found: error
+          retention-days: 7
+  aggregate:
+    needs: probe
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: review-1057-${{ inputs.mode }}-*
+          path: collected
+      - name: Require complete, clean evidence
+        env:
+          PROBE_MODE: ${{ inputs.mode }}
+        run: |
+          set -o pipefail
+          python3 .github/rev-1057/aggregate.py | tee comparison.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1057-${{ inputs.mode }}-comparison
+          path: comparison.log
+          retention-days: 7
