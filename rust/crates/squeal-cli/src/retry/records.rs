@@ -140,14 +140,19 @@ impl Request<'_> {
             ));
         }
         let unbound = self.unbound(db)?;
-        let joins = rows.iter().any(pending);
+        // Another worktree's retry gives no verdict here, so it spends none of
+        // ours and nothing joins it.
+        let here = |r: &Value| r["askedIn"] == self.id;
+        let joins = rows.iter().any(|r| pending(r) && here(r));
         if failure {
             if let Some(r) = rows.iter().rev().find(|r| {
                 matches(r)
+                    && here(r)
                     && r["session"] == self.session
                     && r["noResult"].as_bool() != Some(true)
                     && (pending(r)
-                        || matches!(r["end"]["outcome"].as_str(), Some("passed" | "failed")))
+                        || r["end"]["worktreeId"] == self.id
+                            && matches!(r["end"]["outcome"].as_str(), Some("passed" | "failed")))
             }) {
                 let how = match r["end"]["outcome"].as_str() {
                     Some("passed") => "it passed",
