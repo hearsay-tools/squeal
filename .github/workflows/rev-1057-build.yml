@@ -1,4 +1,4 @@
-name: Review 1057 exact release binaries
+name: Review 1057 exact release binaries # pilot rerun after prompt/trio probe repair
 on:
   push:
     branches: [cez/60735288-rev-1057]
