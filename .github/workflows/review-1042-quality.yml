@@ -1,0 +1,102 @@
+name: Temporary row1042 exact candidate quality and history regression
+on:
+  push:
+    branches: [cez/60735288-rev-1042-ci]
+    paths: ['.github/workflows/review-1042-quality.yml']
+permissions:
+  contents: read
+jobs:
+  delivery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: repair-1042
+            sha: 96e7744e9e8662574928a283d7cb6d45b2064314
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+      REVIEW_VERSION: ${{ matrix.version }}
+      REVIEW_SHA: ${{ matrix.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+      - uses: actions/checkout@v4
+        with:
+          path: review-probes
+          sparse-checkout: scripts/review-1042
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+          cache: pnpm
+      - name: Exact version runner host and bridge
+        run: |
+          set +e
+          pnpm install --frozen-lockfile
+          installed=$?
+          pnpm run build
+          built=$?
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          echo "SQUEAL_REVIEW_DIST=$GITHUB_WORKSPACE/plugins/claude-code/dist" >> "$GITHUB_ENV"
+          test "$installed" = 0 && test "$built" = 0
+      - uses: actions/cache@v4
+        if: matrix.version != 'stable-812'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: linux-review-1042-${{ matrix.version }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: mac-list-release-Linux-
+      - name: Exact release executable
+        run: |
+          set +e
+          mkdir -p review-1042-bins scripts/review-1042
+          cp review-probes/scripts/review-1042/*.py scripts/review-1042/
+          if [ "$REVIEW_VERSION" = stable-812 ]; then
+            python3 -c 'from pathlib import Path; Path("review-1042-bins/base-squeal").write_text("#!/bin/sh\nif [ \"$1\" = hook ]; then shift 2; exec \"$SQUEAL_NODE\" \"$SQUEAL_REVIEW_DIST/$1.mjs\"; fi\nexec \"$SQUEAL_NODE\" \"$SQUEAL_REVIEW_DIST/cli/squeal.mjs\" \"$@\"\n")'
+          else
+            cd rust
+            cargo build --release --locked -j 3 -p squeal-cli --bin squeal > ../release-build.log 2>&1
+            built=$?
+            cd ..
+            if [ "$built" != 0 ]; then tail -80 release-build.log; exit "$built"; fi
+            cp rust/target/release/squeal review-1042-bins/base-squeal
+          fi
+          chmod +x review-1042-bins/base-squeal
+          git rev-parse HEAD > source-sha.txt
+      - name: Exact candidate quality and focused history tests
+        run: |
+          set +e
+          pnpm run lint > review-lint.log 2>&1
+          linted=$?
+          pnpm run typecheck > review-typecheck.log 2>&1
+          typed=$?
+          pnpm run build > review-build.log 2>&1
+          bundled=$?
+          git diff --exit-code > review-drift.log 2>&1
+          drift=$?
+          cd rust
+          cargo test --locked -j 3 -p squeal-daemon --features dev-harness --test hooks_and_settlement no_number_of_changes_ends_a_read -- --nocapture > ../review-history.log 2>&1
+          history=$?
+          cargo test --locked -j 3 -p squeal-daemon --lib only_files_of_the_project_are_on_the_disk -- --nocapture > ../review-links.log 2>&1
+          links=$?
+          cd ..
+          python3 -c "import json;from pathlib import Path;Path('quality.json').write_text(json.dumps(dict(lint=$linted,typecheck=$typed,build=$bundled,drift=$drift,history=$history,links=$links)))"
+          cat quality.json
+          test "$linted$typed$bundled$drift$history$links" = 000000
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: row1042-quality-${{ matrix.version }}
+          path: |
+            review-1042-evidence/
+            source-sha.txt
+            release-build.log
+            review-*.log
+            quality.json
+            review-1042-bins/
