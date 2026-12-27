@@ -1,5 +1,9 @@
 //! 032-910. A test that lists the worktree itself has the names there in its
 //! key, but not those that git ignores: they come and go all the time.
+//!
+//! Three of these tests do not run on macOS: its watcher does not say which entry
+//! of the root moved, so a run there is refused also for an ignored one. It runs
+//! up to three times and can stay without a result, never with a wrong pass.
 use super::root_entries::{Act, ENTRIES, IGNORED};
 use super::scratch::{git, paused, project, saves, spec, start};
 use super::*;
@@ -36,8 +40,18 @@ fn quiet(e: &mut WorktreeEngine) {
 
 /// Ten files list the root, and three of them also make and remove an ignored
 /// entry there, at the same time. Each runs once.
-#[test]
-#[ignore = "requires SQUEAL_NODE and pnpm install"]
+#[cfg_attr(
+    not(target_os = "macos"),
+    test,
+    ignore = "requires SQUEAL_NODE and pnpm install"
+)]
+#[cfg_attr(
+    target_os = "macos",
+    expect(
+        dead_code,
+        reason = "032-910: FSEvents does not name the entries of the root"
+    )
+)]
 fn readers_beside_writers_of_ignored_names_run_once() {
     for (make, drop) in [
         ("fs.writeFileSync(p,'1')", "fs.rmSync(p)"),
@@ -193,14 +207,34 @@ fn entries_that_move_and_move_back(jest: bool) {
     );
 }
 
-#[test]
-#[ignore = "requires SQUEAL_NODE and pnpm install"]
+#[cfg_attr(
+    not(target_os = "macos"),
+    test,
+    ignore = "requires SQUEAL_NODE and pnpm install"
+)]
+#[cfg_attr(
+    target_os = "macos",
+    expect(
+        dead_code,
+        reason = "032-910: FSEvents does not name the entries of the root"
+    )
+)]
 fn entries_that_move_and_move_back_refuse_a_vitest_run_unless_ignored() {
     entries_that_move_and_move_back(false);
 }
 
-#[test]
-#[ignore = "requires SQUEAL_NODE and pnpm install"]
+#[cfg_attr(
+    not(target_os = "macos"),
+    test,
+    ignore = "requires SQUEAL_NODE and pnpm install"
+)]
+#[cfg_attr(
+    target_os = "macos",
+    expect(
+        dead_code,
+        reason = "032-910: FSEvents does not name the entries of the root"
+    )
+)]
 fn entries_that_move_and_move_back_refuse_a_jest_run_unless_ignored() {
     entries_that_move_and_move_back(true);
 }
