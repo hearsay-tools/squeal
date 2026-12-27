@@ -42,7 +42,7 @@ test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise
     env={**os.environ,'SQUEAL_RUNNER_HOST':str(BIN/version/'dist/cli/squeal.mjs'),'CLAUDE_CODE_SESSION_ID':f'{version}-{runner}-{round}'}; exe=str(BIN/version/'squeal')
     def cli(*args, **kw): return run([exe,*args],root,env,kw.get('timeout',60))
     def count():
-        try:return len((root/'runs').read_text())
+        try:return int((root/'runs').read_text() or 0)
         except OSError:return 0
     try:
         started = cli('start')
