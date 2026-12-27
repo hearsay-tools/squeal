@@ -7,11 +7,12 @@ case $1 in
 version) echo 26;;
 image) id=abc; [ ! -f "$HOME/rebuilt" ] || id=def
   echo '{"Id":"sha256:'"$id"'","Architecture":"arm64","Os":"linux","Config":{"Env":["PATH=/image/bin"]}}';;
-ps) for f in "$HOME"/live.*; do if [ -f "$f" ]; then case "$*" in
-    *--filter=name=*) /usr/bin/cut -f1,2 "$f";;
-    *--filter=id=*) /usr/bin/cut -f1 "$f";;
-    *) /bin/cat "$f";;
-  esac; fi; done;;
+ps) # Another call can remove one meanwhile, and `run` puts one there whole.
+  /bin/cat "$HOME"/live.* 2>/dev/null | case "$*" in
+    *--filter=name=*) /usr/bin/cut -f1,2;;
+    *--filter=id=*) /usr/bin/cut -f1;;
+    *) /bin/cat;;
+  esac;;
 run)
   for x in "$@"; do case "$x" in
     --name=*) name=${x##*=};;
@@ -22,7 +23,8 @@ run)
     sha256:*) image=$x;;
   esac; done
   id=$(echo "$wt" | /usr/bin/cut -c1-12)
-  printf '%s\t%s\trunning\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$wt" "$target" "$image" "$pid" "$stamp" > "$HOME/live.$id"
+  printf '%s\t%s\trunning\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$wt" "$target" "$image" "$pid" "$stamp" > "$HOME/.live.$id.$$"
+  /bin/mv -f "$HOME/.live.$id.$$" "$HOME/live.$id"
   echo "$id";;
 rm) /bin/rm -f "$HOME/live.$4";;
 exec)
