@@ -71,6 +71,8 @@ pub(in crate::assembly) struct RunnerFacts {
     /// the walk is incomplete then, and the loads can differ at the same key.
     /// Never for pytest and Jest, whose walks name none. Else the place decides.
     pub missing_imports_block_reuse: bool,
+    /// A cut ends the worker that runs its files, and the next run starts one.
+    pub cut_ends_worker: bool,
 }
 
 pub(in crate::assembly) fn runner(kind: Kind) -> RunnerFacts {
@@ -85,6 +87,7 @@ pub(in crate::assembly) fn runner(kind: Kind) -> RunnerFacts {
             dormant_listing: true,
             closure_names_imports: true,
             missing_imports_block_reuse: false,
+            cut_ends_worker: false,
         },
         Kind::NodeTest => RunnerFacts {
             native: false,
@@ -96,6 +99,7 @@ pub(in crate::assembly) fn runner(kind: Kind) -> RunnerFacts {
             dormant_listing: true,
             closure_names_imports: true,
             missing_imports_block_reuse: true,
+            cut_ends_worker: false,
         },
         Kind::Pytest => RunnerFacts {
             native: true,
@@ -107,6 +111,7 @@ pub(in crate::assembly) fn runner(kind: Kind) -> RunnerFacts {
             dormant_listing: false,
             closure_names_imports: false,
             missing_imports_block_reuse: false,
+            cut_ends_worker: false,
         },
         Kind::Jest => RunnerFacts {
             native: false,
@@ -118,6 +123,7 @@ pub(in crate::assembly) fn runner(kind: Kind) -> RunnerFacts {
             dormant_listing: false,
             closure_names_imports: false,
             missing_imports_block_reuse: false,
+            cut_ends_worker: true,
         },
     }
 }
@@ -147,6 +153,10 @@ impl At {
     /// Wherever it runs: the walk is the runner's.
     pub fn missing_imports_block_reuse(self) -> bool {
         self.asks(|r| r.missing_imports_block_reuse)
+    }
+    /// Only here. A cut in a container ends more than a worker.
+    pub fn cut_ends_worker(self) -> bool {
+        self.place == Place::JsHere && self.asks(|r| r.cut_ends_worker)
     }
     /// A container has its own Node, whatever the project names.
     pub fn own_node(self) -> bool {

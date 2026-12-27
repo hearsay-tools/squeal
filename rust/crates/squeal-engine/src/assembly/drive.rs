@@ -232,13 +232,15 @@ impl WorktreeEngine {
                 Spec::Js(squeal_wire::HostRunner::Vitest, _)
             );
             let vitest_batch = vitest && f.tier.kind == squeal_scheduler::Kind::Batch;
-            if f.bar_all
-                // A re-keyed member of a promoted Vitest batch can run at
-                // its new key beside the original. Its old key stays barred.
-                || (!vitest_batch
-                    && self.hold.is_none_or(|t| t <= now)
-                    && f.tier.files.iter().all(|id| self.affected.contains(id)))
-            {
+            // A re-keyed member of a promoted Vitest batch can run at its new
+            // key beside the original. Its old key stays barred.
+            f.overtaken |= !vitest_batch
+                && self.hold.is_none_or(|t| t <= now)
+                && f.tier.files.iter().all(|id| self.affected.contains(id));
+            let may_end = !self.restart
+                && self.config.hosts[f.part].at().cut_ends_worker()
+                && f.looks_and_ends_soon(&self.scheduler, now);
+            if f.bar_all || f.overtaken && !may_end {
                 f.cancel(&mut self.hosts, now, self.reg.cut_timeout(), false)?;
             }
             wake = wake

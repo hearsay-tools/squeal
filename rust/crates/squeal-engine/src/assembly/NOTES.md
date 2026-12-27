@@ -524,6 +524,11 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   and executable probes, finds no edit. The epoch is no part of that: a pass
   that found nothing moves it too, and then each listing asked for the next
   one for every other open run (032-602).
+- **Jest's second look is not cut at once** (`looks_and_ends_soon`, 032-981). A
+  cut ends the warm worker, and the edit's run then starts a cold one, about
+  600 ms more. So a second look that should end within a second may end. Its
+  files are barred as before, so it answers for no edit. One that takes longer,
+  or goes on for a second past its last time, is cut. The stable cuts none.
 - **A refused plan** stands for 25 ms while the open runs are polled more
   often. `kept_ask` tells the caller of such a step that the request holds,
   so that the pool's answer finds it (032-602).

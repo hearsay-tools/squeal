@@ -245,6 +245,7 @@ impl WorktreeEngine {
             launch: None,
             barred: HashSet::new(),
             bar_all: false,
+            overtaken: false,
             left_place: false,
             moved: Default::default(),
             open,
