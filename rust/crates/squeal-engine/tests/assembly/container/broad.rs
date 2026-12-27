@@ -8,8 +8,8 @@ use crate::lanes::{FAIL, PASS, Watched};
 
 const FILES: usize = 30;
 
-/// Each file imports `m.py`, waits while `hold` stands if that said 2, and
-/// fails at 0.
+/// Each file imports `m.py` and fails if that says 0. At 2 it leaves a name in
+/// `began` and waits while `hold` stands.
 fn project(t: &Scratch, reg: Registration, (place, more): (&str, &str)) -> Watched {
     t.write(
         "squeal.config.json",
@@ -18,12 +18,15 @@ fn project(t: &Scratch, reg: Registration, (place, more): (&str, &str)) -> Watch
         ),
     );
     t.write("m.py", "V = 1\n");
-    let hold = t.0.join("hold");
+    let (hold, began) = (t.0.join("hold"), t.0.join("began"));
+    fs::create_dir(&began).unwrap();
     let body = format!(
         "import os, time, m\ndef test_it():\n    end = time.time() + 15\n\
+         \x20   if m.V == 2:\n        open(f'{}/{{os.getpid()}}', 'w').close()\n\
          \x20   while m.V == 2 and os.path.exists('{}'):\n\
          \x20       assert time.time() < end\n        time.sleep(.01)\n\
          \x20   assert m.V\n",
+        began.display(),
         hold.display()
     );
     for n in 0..FILES {
@@ -41,6 +44,11 @@ fn several_runs_and_the_next_edit_counts(t: &Scratch, mut w: Watched) {
     let files: Vec<_> = w.e.active_tiers().flat_map(|t| t.files.clone()).collect();
     let once: std::collections::BTreeSet<_> = files.iter().copied().collect();
     assert_eq!((files.len(), once.len()), (24, 24));
+    // One that is cut as its client starts can be lost, and its container.
+    let began = t.0.join("began");
+    w.until("in their tests", |_| {
+        fs::read_dir(&began).unwrap().count() >= 5
+    });
     // What they still say is of a text that is gone.
     t.write("m.py", "V = 0\n");
     fs::remove_file(t.0.join("hold")).unwrap();
@@ -66,7 +74,7 @@ fn an_edit_that_reaches_every_file_opens_several_runs_in_one_container() {
         r#","containers":{"backend":{"image":"demo","keyMode":"image-id"}}"#,
     );
     several_runs_and_the_next_edit_counts(&t, project(&t, reg, place));
-    // A run that was cut before it began costs no container either.
+    // The runs that were cut ended alone.
     assert_eq!(
         (count(&t, "run"), count(&t, "rm")),
         (1, 1),

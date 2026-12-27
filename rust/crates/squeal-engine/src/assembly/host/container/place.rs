@@ -129,10 +129,6 @@ impl<'a> Placed<'a> {
         idle: bool,
         tx: Answer<Value>,
     ) -> Result<Open, (Answer<Value>, io::Result<Value>)> {
-        // Cut before it began. Not even a look, which would cost the container.
-        if job.cancel.load(Ordering::Acquire) {
-            return Err((tx, Ok(report::Report::default().finish())));
-        }
         let logs = match RunLogs::create(&self.dir.join("logs")) {
             Ok(logs) => logs,
             Err(e) => return Err((tx, Err(e))),
