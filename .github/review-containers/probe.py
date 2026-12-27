@@ -99,6 +99,7 @@ class Pair:
             return
         self.write(i,'test_main.py',f'''import os, pathlib, time, subprocess, signal, sys
 ROOT=pathlib.Path(__file__).parent
+# probe nonce {time.time_ns()}
 def test_value():
     c=ROOT/'.control'
     c.mkdir(exist_ok=True)
@@ -180,7 +181,7 @@ def test_value():
             (c/name).unlink(missing_ok=True)
         self.source(i,n,mode)
         self.hook(i)
-        future=POOL.submit(self.cli,i,'run','--all','--wait','15000',timeout=25)
+        future=POOL.submit(self.cli,i,'status','--wait','15000','test_main.py',timeout=25)
         deadline=time.monotonic()+15
         while time.monotonic()<deadline:
             if (c/'started').exists():
@@ -207,12 +208,14 @@ def histories(version):
         for n in range(rounds):
             special=n<60
             kind=['config','conftest','package','image','container'][n%5] if special else 'test'
-            overlap=special and n%3==0
+            overlap=special and (n%3==0 or kind=='container')
             futures=[]
+            containers={}
             for i in [0,1]:
                 if overlap:
                     f,cid,pid=p.start_block(i,n+90)
                     futures.append(f)
+                    containers[i]=cid
                 else: p.source(i,n+1,extra=rng.choice([True,False]))
             for i in [0,1]:
                 if kind=='config':
@@ -227,7 +230,7 @@ def histories(version):
                         code=f"import pathlib,sysconfig; d=pathlib.Path(sysconfig.get_paths()['purelib'])/'review_package-1.dist-info'; d.mkdir(exist_ok=True); (d/'METADATA').write_text('Name: review-package\\nVersion: {n}\\n')"
                         must(['docker','exec','--user=0',cid,'/opt/venv/bin/python','-c',code])
                 elif kind=='container':
-                    cid=p.container(i)
+                    cid=containers[i]
                     if cid: must(['docker','restart','--time=0',cid])
             if kind=='image': must(['docker','tag',f'review-full:{"one" if (n//5)%2 else "two"}',p.tag])
             if overlap:
