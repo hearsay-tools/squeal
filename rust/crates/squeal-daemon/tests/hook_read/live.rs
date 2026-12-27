@@ -124,25 +124,27 @@ fn uncovered_edit_is_probed_before_sql_and_checked_again_before_offer() {
     fs::write(&path, "export default 2;").unwrap();
     let command = "sq".into();
     let req = request(&pin, &command);
-    req.observe(
-        &repo.scratch,
-        Mode::Fresh(&owner),
-        live(),
-        Plan::News(news(Event::Tool)),
-        |step| {
-            assert!(step.facts.is_none());
-            let d = step.delta.as_ref().unwrap();
-            let text = d.prepared.text.as_ref().unwrap().as_str().unwrap();
-            assert!(text.contains("No result for peer.mjs"), "{text}");
-            step.recheck()?;
-            fs::remove_file(&path)?;
-            assert_eq!(
-                step.recheck().unwrap_err().to_string(),
-                "edited paths changed"
-            );
-            Ok(())
-        },
-    )
+    compared(|| {
+        req.observe(
+            &repo.scratch,
+            Mode::Fresh(&owner),
+            live(),
+            Plan::News(news(Event::Tool)),
+            |step| {
+                assert!(step.facts.is_none());
+                let d = step.delta.as_ref().unwrap();
+                let text = d.prepared.text.as_ref().unwrap().as_str().unwrap();
+                assert!(text.contains("No result for peer.mjs"), "{text}");
+                step.recheck()?;
+                fs::remove_file(&path)?;
+                assert_eq!(
+                    step.recheck().unwrap_err().to_string(),
+                    "edited paths changed"
+                );
+                Ok(())
+            },
+        )
+    })
     .unwrap();
     h.retire(end()).unwrap();
 }
