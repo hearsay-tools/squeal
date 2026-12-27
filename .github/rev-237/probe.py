@@ -418,6 +418,22 @@ def case_e(n, version):
     return row
 
 
+def hook_text(hook):
+    def strings(value):
+        if isinstance(value, str):
+            return [value]
+        if isinstance(value, dict):
+            return [s for child in value.values() for s in strings(child)]
+        if isinstance(value, list):
+            return [s for child in value for s in strings(child)]
+        return []
+    raw = hook['out'] + hook['err']
+    try:
+        return '\n'.join(strings(json.loads(hook['out']))) + '\n' + hook['err']
+    except (ValueError, TypeError):
+        return raw
+
+
 def case_f(n, version):
     p = Project(version, f'F-{n}', 1)
     row = {'round': n, 'version': version}
@@ -437,7 +453,7 @@ def case_f(n, version):
             while time.monotonic() - t < 60:
                 h = p.hook(edited=len(hooks) == 0)
                 hooks.append(h)
-                text = h['out'] + h['err']
+                text = hook_text(h)
                 told = bool(re.search(r'(?m)^\s*FAIL\s+', text)) if value==0 else ('FAIL -> PASS' in text or bool(re.search(r'PASS\s+\d+ checks recovered', text)))
                 if told:
                     found = time.monotonic() - t
