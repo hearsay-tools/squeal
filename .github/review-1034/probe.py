@@ -227,6 +227,27 @@ def interruption(version,rep,kind='kill'):
     print(json.dumps({'event':kind,'version':version,'rep':rep,'duplicates':result.get('duplicate_files'),'differences':result.get('differences')}),flush=True)
     return result
 
+def large(version):
+    p=Project(version,'large-reports',count=20);result={'kind':'large','version':version,'samples':[]}
+    for n in range(20):
+        path=p.w/p.path(n)
+        path.write_text(path.read_text().replace("tell('start');", "tell('start');fs.writeSync(1,'X'.repeat(12*1024*1024));"))
+    try:
+        p.start();deadline=time.monotonic()+120;bad=False;first=None
+        while time.monotonic()<deadline:
+            trace=readlines(p.d/'trace.jsonl');starts=sum(r['phase']=='start' for r in trace);ends=sum(r['phase']=='end' for r in trace)
+            committed=p.query('select count(*) from runs where ended_at is not null');saved=committed[0][0] if committed else 0
+            sample={'at':time.time_ns(),'started':starts,'ended':ends,'saved':saved};result['samples'].append(sample)
+            if saved and first is None:first=sample
+            if starts>4 and saved==0:bad=True
+            if ends>=20:break
+            time.sleep(.005)
+        result['final']=p.settle();result['started_before_first_save']=first;result['refilled_before_save']=bad
+        assert all(r[1:] == ['pass','current'] or tuple(r[1:])==('pass','current') for r in result['final']['rows'])
+    finally:p.close();p.save(result)
+    print(json.dumps({'event':'large','version':version,'first_save':first,'refilled_before_save':bad}),flush=True)
+    return result
+
 def main():
     results=[];errors=[]
     def case(fn,*args):
@@ -245,6 +266,8 @@ def main():
         if SHARD==0:
             for kind in ('stop','branch'):
                 for v in ('head','base'):case(interruption,v,40,kind)
+            if RUNNER=='node':
+                for v in ('head','base'):case(large,v)
     summary={'runner':RUNNER,'shard':SHARD,'mode':MODE,'results':results,'errors':errors}
     (OUT/f'summary-{RUNNER}-{SHARD}.json').write_text(json.dumps(summary,indent=2))
     print('COMPLETE',RUNNER,SHARD,'results',len(results),'errors',len(errors),flush=True)
