@@ -40,6 +40,20 @@ fn released(f: &Fixture, t: &Tree) {
     }
 }
 
+/// The text of the next hook. One that waited in vain for the commit, as on a
+/// slow computer, ends the asking for a while (032-716). Then that is over.
+fn told(f: &Fixture, t: &Tree) -> String {
+    let handle = t.handle(f);
+    for _ in 0..5 {
+        handle.unpause(PAUSED);
+        if let Some(text) = t.batch(f).unwrap() {
+            return text;
+        }
+        assert!(handle.paused(PAUSED), "silent without a wait in vain");
+    }
+    panic!("no hook told the commit")
+}
+
 /// How many of `n` hooks read in full beside an engine without an answer.
 fn full_reads(n: usize, hook: impl Fn()) -> usize {
     let one = || {
@@ -96,7 +110,7 @@ fn a_commit_that_no_hook_can_tell_yet_costs_no_full_read() {
     assert_eq!(full_reads(5, || t.silent(&f)), 0);
     assert_eq!(logged(), [""; 0]);
     released(&f, &t);
-    let text = t.batch(&f).unwrap().expect("the commit");
+    let text = told(&f, &t);
     assert!(text.contains(LINE), "{text}");
     t.silent(&f);
 }
@@ -147,6 +161,7 @@ fn a_session_that_goes_on_hears_of_later_commits() {
     released(&f, &t);
     let mut later = || {
         for _ in 0..3 {
+            t.handle(&f).unpause(PAUSED);
             told += &t.batch(&f).unwrap().unwrap_or_default();
         }
         std::mem::take(&mut told)
@@ -298,7 +313,7 @@ fn a_commit_is_nothing_to_wait_for_beside_a_settling_run() {
     assert_eq!(asks(4, || t.silent(&f)), 0);
     t.release("testFiles");
     t.settled(&f, "b.test.mjs", "pass");
-    let text = t.batch(&f).unwrap().expect("the commit");
+    let text = told(&f, &t);
     assert!(text.contains(LINE), "{text}");
     t.silent(&f);
 }
