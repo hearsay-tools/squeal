@@ -1,14 +1,12 @@
 name: Review 1051 linked fast lag
 on:
-  push:
-    branches: [cez/60735288-rev-1051-linked-fast-probes]
-    paths: [.github/workflows/review-1051-linked-fast-lag.yml, .github/review1051fast/lag.py]
+  workflow_dispatch:
 permissions:
   contents: read
   actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
-  PROBE_PHASE: pilot
+  PROBE_PHASE: full
   PROBE_FILLER: '0'
 jobs:
   probe:
@@ -18,7 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         runner: [nodeTest, vitest]
-        group: [normal, large, broken, hang]
+        group: [normal, large, broken, hang, hang-two]
+        shard: [0, 1]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,7 +38,7 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in $(seq 1 90); do
-            count=$(gh api repos/hearsay-tools/squeal/actions/runs/52125584059/artifacts --jq '[.artifacts[] | select(.name == "review-1051-linked-fast-head")] | length')
+            count=$(gh api repos/hearsay-tools/squeal/actions/runs/52129815950/artifacts --jq '[.artifacts[] | select(.name == "review-1051-linked-fast-head")] | length')
             if [ "$count" = 1 ]; then exit 0; fi
             sleep 10
           done
@@ -48,7 +47,7 @@ jobs:
         with:
           name: review-1051-linked-fast-head
           path: releases/head
-          run-id: 52125584059
+          run-id: 52129815950
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
@@ -61,7 +60,7 @@ jobs:
           set -euo pipefail
           chmod +x releases/{base,head}/squeal
           test "$(cat releases/base/source-sha.txt)" = 8c0c4a106636db2b72e045b2fbaf3b244ef95896
-          test "$(cat releases/head/source-sha.txt)" = 1195f9bede13aa4352ace18882eaf7fc3a9074d0
+          test "$(cat releases/head/source-sha.txt)" = 261b4afc50f45faf8ea407876c8fd90f9462fa9a
           sha256sum releases/{base,head}/squeal
           node --version
           lscpu
@@ -69,13 +68,14 @@ jobs:
         env:
           PROBE_RUNNER: ${{ matrix.runner }}
           PROBE_GROUP: ${{ matrix.group }}
+          PROBE_SHARD: ${{ matrix.shard }}
         run: |
           set -euo pipefail
           python .github/review1051fast/lag.py > probe.log 2>&1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: review-1051-fast-${{ env.PROBE_PHASE }}-${{ matrix.group }}-${{ matrix.runner }}
+          name: review-1051-fast-${{ env.PROBE_PHASE }}-${{ matrix.group }}-${{ matrix.runner }}-${{ matrix.shard }}
           path: |
             evidence
             probe.log

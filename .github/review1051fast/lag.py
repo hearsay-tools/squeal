@@ -1,7 +1,7 @@
 """Bound the post-start package-edit window, including broken and hung hosts."""
 from probe import *
 from installs import setup,install
-from seams_common import held_host
+from seams_common import held_host,fake_vitest,both_runners
 
 MODE=GROUP
 if MODE=='large':os.environ['PROBE_FILLER']='1970'
@@ -13,18 +13,6 @@ def current_pass(r,total):
     return d.get('testFileCounts',{}).get('current')==total and d.get('knownFailureCounts',{}).get('current')==0
 
 
-def fake_vitest(f,shared):
-    link=shared/'vitest';real=link.resolve();link.unlink();link.mkdir()
-    manifest=(real/'package.json').read_text()
-    for child in real.iterdir():
-        if child.name!='package.json':(link/child.name).symlink_to(child,target_is_directory=child.is_dir())
-    (link/'package.json').write_text(manifest)
-    if RUNNER=='nodeTest':
-        config=json.loads((f.root/'squeal.config.json').read_text());config['vitest']={'exclude':[]}
-        f.put('squeal.config.json',json.dumps(config));f.put('vitest.config.mjs',"export default{test:{include:['v.spec.mjs'],maxWorkers:2,watch:false}};")
-        f.put('v.spec.mjs',"import{test,expect}from'vitest';import dep from'review-dep';test('package',()=>expect(dep).toBe(1));")
-        f.git('add','squeal.config.json','vitest.config.mjs','v.spec.mjs');f.git('commit','-qm','Vitest lane beside node test')
-    return link,manifest
 
 
 def checkpoint(f,target,changed,total):
@@ -33,18 +21,28 @@ def checkpoint(f,target,changed,total):
     queries=[(['status'],None),(['status','--json'],None),(['status','--wait','200','tests/t00.test.mjs','--json'],None)]
     for phase,event in [('post-tool-use','PostToolUse'),('stop','Stop')]:
         queries.append((['hook','codex',phase],json.dumps(dict(payload,hook_event_name=event))))
+    def read(q):
+        if f.side=='stable' and q[0][0]=='hook':
+            args=['node','--disable-warning=ExperimentalWarning',W/'stable/plugins/codex/seed/dist'/f'{q[0][-1]}.mjs']
+            result=call(args,f.root,f.env,stdin=q[1],timeout=12)
+            f.calls.append(result)
+            return result
+        return f.cli(*q[0],stdin=q[1],timeout=12)
     with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
-        calls=list(pool.map(lambda q:f.cli(*q[0],stdin=q[1],timeout=12),queries))
+        calls=list(pool.map(read,queries))
     return dict(target=target,at=time.monotonic()-changed,calls=calls,old_pass=current_pass(calls[1],total),wait_exit=calls[2]['code'],snapshot=f.snapshot())
 
 
 fixtures=[]
 try:
     for side in ['base','head','stable']:
-        f,shared=setup(side);hold=held_host(f) if MODE=='hang' else None
+        f,shared=setup(side);hold=held_host(f) if MODE in ['hang','hang-two'] else None
         runner=fake_vitest(f,shared) if MODE=='broken' else None
+        if MODE=='hang-two':both_runners(f)
         fixtures.append((f,shared,hold,runner))
-    for n in range(2 if PHASE=='pilot' else 10):
+    count=2 if PHASE=='pilot' else 5
+    shard=int(os.environ.get('PROBE_SHARD','0'))
+    for n in range(shard*count,(shard+1)*count):
         for f,shared,hold,runner in fixtures if n%2==0 else list(reversed(fixtures)):
             try:
                 install(shared,1)
@@ -58,7 +56,7 @@ try:
                     manifest=json.loads(runner[1]);manifest['version']='9999.0.0';manifest['exports']={'.':'./broken.mjs','./node':'./broken.mjs','./runners':'./broken.mjs','./config':'./broken.mjs'}
                     (runner[0]/'package.json').write_text(json.dumps(manifest))
                     (shared/'.package-lock.json').write_text(json.dumps(dict(packages={'node_modules/review-dep':{'version':f'{2+n}.0.0'},'node_modules/vitest':{'version':'9999.0.0'}})))
-                changed=time.monotonic();observed=[];total=31 if MODE=='broken' and RUNNER=='nodeTest' else 30
+                changed=time.monotonic();observed=[];total=31 if MODE=='hang-two' or MODE=='broken' and RUNNER=='nodeTest' else 30
                 if MODE in ['normal','large']:
                     while time.monotonic()-changed<36:
                         s=f.cli('status','--json',timeout=6);old=current_pass(s,total)
@@ -96,5 +94,5 @@ for r in rows:
             if o['at']>=35 and o['old_pass']:
                 base=next((p for p in rows if p['round']==r['round'] and p['side']=='base'),None)
                 if base and not any(b['old_pass'] for b in base['observed'] if b.get('target')==o.get('target')):head_only.append(dict(case=MODE,round=r['round'],target=o.get('target'),at=o['at']))
-summary=dict(type='summary',n=len(rows),expected=3*(2 if PHASE=='pilot' else 10),errors=sum(r['type']=='error' for r in ROWS),bad_oracles=sum(not r['oracle_ok'] for r in rows),head_only=head_only,figures=figures)
+summary=dict(type='summary',n=len(rows),expected=3*(2 if PHASE=='pilot' else 5),errors=sum(r['type']=='error' for r in ROWS),bad_oracles=sum(not r['oracle_ok'] for r in rows),head_only=head_only,figures=figures)
 summary['match']=summary['n']==summary['expected'] and not summary['errors'] and not summary['bad_oracles'] and not head_only;save(summary);raise SystemExit(0 if summary['match'] else 1)
