@@ -264,22 +264,37 @@ fn an_earlier_state_of_this_worktree_is_taken_over() {
 
 fn with_coverage(root: &Path) {
     let config = fs::read_to_string(root.join("squeal.config.json")).unwrap();
-    let on =
-        r#""coverage":{"enabled":true},"complexity":{"enabled":true,"include":["subject.js"]}"#;
+    let on = r#""coverage":{"enabled":true},"complexity":{"enabled":true,"include":["subject.js","subject.py"]}"#;
     let config = config.replace(r#""coverage":{"enabled":false}"#, on);
     fs::write(root.join("squeal.config.json"), config).unwrap();
 }
 
-/// 032-726. Its runs measure nothing, also with coverage on.
+/// 032-726. Its runs measure nothing, also with coverage on. So its source is
+/// unknown at once, and waits for no record.
 #[test]
 fn pytest_gives_no_record() {
-    let two = Two::new(Pytest, pass(Pytest));
+    let test = "from subject import f\n\ndef test_works():\n    f()\n";
+    let two = Two::new(Pytest, test);
+    let source = two.repo.root.join("subject.py");
+    fs::write(source, "def f():\n    return 1\n").unwrap();
     with_coverage(&two.repo.root);
     let h = two.start(&two.repo.root);
     current(&h, None);
     wait(|| h.last().unwrap().analysis[0].revision.is_some());
     let stats = h.last().unwrap().coverage;
     assert_eq!((stats.helpers, stats.commits, stats.drops), (0, 0, 0));
+    wait(|| {
+        squeal_daemon::writer::snapshot(&two.repo.scratch, squeal_store::StoreKind::Code, |tx| {
+            tx.query_row(
+                r#"SELECT count(*)=1 FROM meta WHERE key LIKE 'coverage:%'
+                   AND json_extract(value,'$.files."subject.py".cause')='no-record'
+                   AND json_extract(value,'$.files."subject.py".runners[0]')='pytest'"#,
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap()
+    });
     end_all([h]);
 }
 

@@ -131,3 +131,27 @@ fn a_source_with_another_text_in_the_same_helper_keeps_its_own() {
     assert_eq!(alone.0.len(), 3);
     assert_eq!(records(true), alone);
 }
+
+/// Its record could be one of those that still wait for the helper. So a
+/// result of any age waits too, until the helper has nothing left.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_old_result_waits_for_its_record_while_a_helper_is_busy() {
+    let repo = every_runner::node_test("");
+    let (pool, _) = single_slot(&repo);
+    let h = pool.start(settings(&repo.root)).unwrap();
+    current(&h, 0);
+    wait(|| !h.last().unwrap().coverage.pending && !keys(&repo).is_empty());
+    assert!(!h.retire(end()).unwrap().failed);
+    every_runner::aged(&repo, 60_000);
+    let other = "import test from 'node:test'; test('works',()=>{});";
+    fs::write(repo.root.join("b.check.mjs"), other).unwrap();
+    let h = pool.start(held(&repo, usize::MAX)).unwrap();
+    started(&repo);
+    wait(|| summaries(&repo, "pending", Some("record")) == 1);
+    assert!(h.last().unwrap().coverage.pending);
+    fs::write(repo.root.with_file_name("release"), "").unwrap();
+    wait(|| every_runner::unknown(&repo));
+    assert_eq!(runs(&repo), 2);
+    assert!(!h.retire(end()).unwrap().failed);
+}

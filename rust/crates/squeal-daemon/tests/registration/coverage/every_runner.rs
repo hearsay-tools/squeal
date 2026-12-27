@@ -223,6 +223,46 @@ fn an_old_result_without_a_record_is_not_waited_for() {
     assert!(!h.retire(end()).unwrap().failed);
 }
 
+/// One of two files changes while both run. The run goes on for the other one.
+/// What it measured of the changed file is not kept for the old text.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_test_that_changed_while_it_ran_gives_no_record() {
+    let repo = score_project();
+    let near = |name: &str| repo.root.with_file_name(name);
+    let test = "import {it} from 'vitest'; import {existsSync,writeFileSync} from 'node:fs';
+        import './subject.js'; it('works',async()=>{ if(!existsSync('../hold')) return;
+        writeFileSync('../inside',''); while(!existsSync('../go')) await new Promise(r=>setTimeout(r,10)); });";
+    for name in ["x.test.mjs", "y.test.mjs"] {
+        fs::write(repo.root.join(name), test).unwrap();
+    }
+    let (pool, _) = single_slot(&repo);
+    let h = pool.start(settings(&repo.root)).unwrap();
+    let all_current = |rev| {
+        wait(|| {
+            let s = h.status(true, end()).unwrap();
+            let files = s.detail.unwrap().files;
+            s.observation.revision == rev && files.len() == 2 && files.iter().all(|f| f.current)
+        });
+        wait(|| !h.last().unwrap().coverage.pending);
+    };
+    all_current(0);
+    fs::write(near("hold"), "").unwrap();
+    let text = fs::read_to_string(repo.root.join("subject.js")).unwrap();
+    fs::write(repo.root.join("subject.js"), format!("{text}\n// newer")).unwrap();
+    wait(|| near("inside").exists());
+    // The source waits for the run, not for a record.
+    wait(|| summaries(&repo, "pending", Some("run")) == 1);
+    fs::write(repo.root.join("x.test.mjs"), format!("{test}\n// newer")).unwrap();
+    wait(|| h.status(false, end()).unwrap().observation.revision == 2);
+    fs::write(near("go"), "").unwrap();
+    all_current(2);
+    // Two at first, one of the run that went on, one of the changed file.
+    let done = h.last().unwrap().coverage;
+    assert_eq!((keys(&repo).len(), done.drops), (4, 1), "{done:?}");
+    assert!(!h.retire(end()).unwrap().failed);
+}
+
 /// Only the files that the run itself wrote, at the place where its runner
 /// writes them, are taken over.
 #[test]
