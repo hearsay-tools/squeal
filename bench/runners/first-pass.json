@@ -1,8 +1,8 @@
 {
- "refs": { "gather": "516b438c30f25bb278351b52e009fa8e076f9a30" },
- "runners": ["jest", "pytest"],
- "coverage": ["on"],
- "ways": ["all", "start"],
- "files": 2000,
- "rounds": 3
+ "refs": { "base": "9c9420acff5296a5327ab3f65009a4b7ca8085a2", "row726": "24542f70f8a2d7c031e7b2763796bf31cf3e1df5", "gather": "516b438c30f25bb278351b52e009fa8e076f9a30", "both": "aebf7426731364c86fb9dd5a6e656a52d2f99d01" },
+ "runners": ["node-test", "jest"],
+ "coverage": ["on", "off"],
+ "ways": ["start"],
+ "files": 300,
+ "rounds": 5
 }
