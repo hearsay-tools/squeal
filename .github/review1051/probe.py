@@ -64,6 +64,8 @@ def stale_pass(r):
     if r['args'][1:2] == ['status'] and r['code'] == 0 and ('--wait' in r['args'] or any(a.startswith('tests/') for a in r['args'][2:])):
         return True
     d = parsed(r)
+    if d.get('testFileCounts', {}).get('current', 0) > 25 and d.get('breakdown', {}).get('fileLevelByOutcome', {}).get('pass', 0) > 25:
+        return True
     files = d.get('selection', {}).get('testFiles', [])
     return any(f.get('path') in [f'tests/t{i:02d}.test.mjs' for i in range(5)]
                and f.get('state') == 'current' and f.get('verdict') == 'pass' for f in files)
@@ -233,11 +235,13 @@ class Fixture:
         log = folder / 'calls'
         script = folder / 'git'
         script.write_text('#!/bin/sh\ncase " $* " in *" ls-files "*)\n' +
+                          "parent=$(tr '\\000' ' ' </proc/$PPID/cmdline)\n" +
+                          'case "$parent" in *--serve-live*)\n' +
                           f'if [ -e {shlex.quote(str(once))} ]; then\n' +
                           f'delay=$(cat {shlex.quote(str(once))})\n' +
                           f'rm {shlex.quote(str(once))}\n' +
                           f'echo "$delay $*" >>{shlex.quote(str(log))}\n' +
-                          '/bin/sleep "$delay"\nfi ;;\nesac\nexec /usr/bin/git "$@"\n')
+                          '/bin/sleep "$delay"\nfi ;;\nesac\n;;\nesac\nexec /usr/bin/git "$@"\n')
         script.chmod(0o755)
         return dict(self.env, PATH=str(folder) + ':' + self.env['PATH'])
 
@@ -277,7 +281,7 @@ class Fixture:
             settled = self.cli('status', '--json')
             wrong = stale_pass(start) or any(stale_pass(r) for r in statuses)
             save(dict(type='edit', side=self.side, mode=mode, round=n, killed=killed,
-                      calls=self.calls[began:], start=start, statuses=statuses, snapshot=snapshot, delay=delay, settled=settled, settled_wrong=stale_pass(settled),
+                      calls=self.calls[began:], start=start, statuses=statuses, snapshot=snapshot, delay=delay, slow_git_calls=(self.dir / 'slow-git/calls').read_text() if delay and (self.dir / 'slow-git/calls').exists() else '', settled=settled, settled_wrong=stale_pass(settled),
                       executions_before_plain=executed, plain=plain,
                       oracle_ok=plain['valid'] and plain['failed'] == [f'tests/t{i:02d}.test.mjs' for i in range(5)],
                       wrong_current_pass=wrong))
