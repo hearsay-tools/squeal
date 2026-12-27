@@ -1,0 +1,65 @@
+name: Review 1061 build
+on:
+  push:
+    branches: [cez/60735288-rev-1061-probes]
+    paths: [.github/workflows/review-1061-build.yml]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - side: head
+            sha: de5119cd682bb4057b58ec379cef6da57ba8436b
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - name: Toolchain
+        working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - name: Release binary and exact committed runner host
+        run: |
+          set -euo pipefail
+          cd rust
+          cargo build --locked --release -j 2 -p squeal-cli
+          cd ..
+          mkdir -p release/host
+          cp rust/target/release/squeal release/squeal
+          cp -a plugins/claude-code/dist/. release/host/
+          git rev-parse HEAD > release/source-sha.txt
+          release/squeal --version > release/version.txt
+          sha256sum release/squeal > release/binary.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: review-1061-${{ matrix.side }}
+          path: release
+          retention-days: 7
+      - name: Completed-file cancellation regressions
+        working-directory: rust
+        env:
+          SQUEAL_NODE: /opt/hostedtoolcache/node/26.13.0/x64/bin/node
+        run: |
+          cargo test --locked -j 2 -p squeal-engine --test assembly -- a_cut_run_keeps_the_coverage_of_a_file_that_had_ended --include-ignored --test-threads=1
+          cargo test --locked -j 2 -p squeal-daemon --test registration -- a_file_that_ended_before_its_run_was_cut_keeps_its_record --include-ignored --test-threads=1
