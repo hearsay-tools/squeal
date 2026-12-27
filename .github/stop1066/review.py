@@ -297,7 +297,7 @@ def judge(rows):
 
 def main():
     rows = []
-    shard = int(os.environ.get('PROBE_SHARD', '0')); start = shard * ROUNDS + 1
+    shard = int(os.environ.get('PROBE_SHARD') or '0'); start = shard * ROUNDS + 1
     for n in range(start, start + ROUNDS):
         order = VERSIONS[(n - start) % len(VERSIONS):] + VERSIONS[:(n - start) % len(VERSIONS)]
         for version in order:
