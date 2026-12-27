@@ -19,6 +19,7 @@ def wait_for(fn, timeout=30):
 def fixture(version, runner, round):
     root=Path(tempfile.mkdtemp(prefix=f'retry-{version}-{runner}-{round}-',dir='/tmp'))
     (root/'tests').mkdir(); (root/'package.json').write_text('{"name":"retry-probe","private":true}')
+    (root/'node_modules').symlink_to(ROOT/'node_modules')
     # The test increments this file before entering its held body. Seed it so
     # the real runner can reach the body instead of failing during module load.
     (root/'runs').write_text('')
