@@ -337,7 +337,7 @@ impl WorktreeEngine {
                 // These runners do not say what a file loads.
                 let mute = matches!(
                     self.hosts.get(work.part as usize),
-                    Some(Host::Pytest(_) | Host::Process(_) | Host::Container(_))
+                    Some(Host::Pytest(_) | Host::Container(_))
                 );
                 let path = self.ledger.paths().lookup(file.path.as_bytes());
                 let own = path.is_some_and(|p| self.changed.contains(&p));
