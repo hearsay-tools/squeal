@@ -296,6 +296,8 @@ mod groups;
 mod harmless_reads;
 #[path = "assembly/ignored_seed.rs"]
 mod ignored_seed;
+#[path = "assembly/jest_looks.rs"]
+mod jest_looks;
 #[path = "assembly/kept_edits.rs"]
 mod kept_edits;
 #[path = "assembly/known_reads.rs"]
