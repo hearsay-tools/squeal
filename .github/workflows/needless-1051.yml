@@ -1,0 +1,41 @@
+name: Needless queue after a start (temporary)
+'on':
+  push:
+    branches: [cez/60735288-large-store-bench]
+    paths: [.github/workflows/needless-1051.yml]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  probe:
+    name: probe (${{ matrix.name }}, ${{ matrix.copy }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [old, new]
+        copy: [1, 2, 3]
+        include:
+        - {name: old, commit: e0b3d516dc}
+        - {name: new, commit: 73d2c1b5ee}
+    steps:
+    - uses: actions/checkout@v4
+      with: {path: bench-branch}
+    - uses: actions/checkout@v4
+      with: {path: src, fetch-depth: 0}
+    - uses: pnpm/action-setup@v6.1.0
+      with: {package_json_file: src/package.json}
+    - uses: actions/setup-node@v4
+      with: {node-version-file: src/.node-version}
+    - name: Probe
+      run: |
+        cd src && git checkout -q ${{ matrix.commit }} && pnpm install --frozen-lockfile >/dev/null
+        cat ../bench-branch/bench/probe/needless.rs >> rust/crates/squeal-cli/tests/daemon/no_watcher.rs
+        cd rust && rustup toolchain install && cargo build --locked -p squeal-cli
+        for i in 1 2 3 4; do
+          cargo test --locked -p squeal-cli --test cli needless_queue -- --ignored --nocapture --test-threads 1 > log-$i 2>&1 & done; wait
+        grep -h NEED log-* | sort -u -k2 | head -3; tail -n 6 log-1
+        grep -h NEED log-* | sed -E 's/NEED [0-9]+ //' | sort | uniq -c
