@@ -22,7 +22,10 @@ class Project:
   self.fixture();self.db=self.w/'.git/squeal/store.sqlite'
   for cmd in [['git','init','-q'],['git','add','-A'],['git','commit','-qm','fixture']]:assert self.run(cmd)['exit']==0
   self.cli('start');self.wait(self.settled,'initial verdicts',120);time.sleep(1);self.cli('status','--json');self.cli('impact','common-target.mjs','--json')
-  self.oracle=self.plain();self.signatures=self.sigs();self.holder=Wal(self.db,self.d/'wal',self.pid());self.initialize(self.holder.previous)
+  self.oracle=self.plain();self.signatures=self.sigs()
+  pinargs=[BINS/'squeal','run','--all','--force','--wait','60000'];pinrun=sp.Popen(list(map(str,pinargs)),cwd=self.w,env=self.env,stdout=sp.PIPE,stderr=sp.PIPE,text=True)
+  self.holder=Wal(self.db,self.d/'wal',self.pid());out,err=pinrun.communicate(timeout=80);self.commands.append(dict(args=list(map(str,pinargs)),exit=pinrun.returncode,out=out,err=err));assert pinrun.returncode==0,(out,err)
+  self.wait(self.settled,'pin baseline');self.initialize(self.holder.previous);self.audit_commits('pin-baseline',self.oracle,self.signatures)
  def run(self,args,**kw):
   x=execute(args,self.w,self.env,**kw);self.commands.append(x);return x
  def cli(self,*args,**kw):return self.run([BINS/'squeal',*args],**kw)
@@ -205,7 +208,7 @@ def main():
    for i,(first,second) in enumerate([('test-three','leaf-static.mjs'),('leaf-nested.mjs','test-three'),('test-three','leaf-lazy.mjs'),('shared.mjs','leaf-barrel.mjs')],1):
     p.audit_commits('before-edit',p.oracle,p.signatures);p.epoch=i;put(p.control/'epoch',str(i));put(p.control/'arm-list','hold');(p.control/'list-blocked').unlink(missing_ok=True);p.edit(first,i*10)
     p.wait(lambda:(p.control/'list-blocked').exists(),'listing gate');cut=p.live();assert any(k[1] is None for k in cut['keys']),('gate before withdrawal',cut)
-    truth=p.plain();p.audit_commits('before-kill',truth,p.sigs());pid=p.pid();os.kill(pid,signal.SIGKILL);time.sleep(.1);p.edit(second,i*10+1);(p.control/'arm-list').unlink(missing_ok=True);p.cli('start');truth=p.plain();sigs=p.sigs();p.wait(p.settled,'recovery');p.audit_commits('after-kill',truth,sigs);final=p.live();actual={r[0]:r[1]=='pass' for r in final['states']};assert actual==truth,('recovery differs',actual,truth);result['trials'].append({'first':first,'second':second,'cut':cut,'final':final,'plain':truth});p.signatures=sigs;p.oracle=truth
+    truth=p.plain();p.audit_commits('before-kill',truth,p.sigs());pid=p.pid();os.kill(pid,signal.SIGKILL);time.sleep(.1);p.audit_commits('killed-before-gap-edit',truth,p.sigs());boundary={'commit':p.holder.commits,'frame':p.holder.frames};p.edit(second,i*10+1);(p.control/'arm-list').unlink(missing_ok=True);p.cli('start');truth=p.plain();sigs=p.sigs();p.wait(p.settled,'recovery');p.audit_commits('after-kill',truth,sigs);final=p.live();actual={r[0]:r[1]=='pass' for r in final['states']};assert actual==truth,('recovery differs',actual,truth);result['trials'].append({'first':first,'second':second,'cut':cut,'before_second_edit':boundary,'final':final,'plain':truth});p.signatures=sigs;p.oracle=truth
   elif MODE=='peers':
    peer=p.w.parent/'peer';assert p.run(['git','worktree','add','--detach',peer,'HEAD'])['exit']==0;sp.run(['cp','-a',str(p.w/'node_modules'),str(peer/'node_modules')],check=True)
    q=object.__new__(Project);q.__dict__={**p.__dict__,'w':peer,'commands':[],'audit':[],'violations':[],'holder':None};q.cli('start');q.wait(q.settled,'same-key peer');own=p.live();other=q.live();assert {k[0]:k[1] for k in own['keys']}=={k[0]:k[1] for k in other['keys']},('same-key peers',own,other)

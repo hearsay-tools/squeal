@@ -10,16 +10,27 @@ def checksum(data,byteorder,state=(0,0)):
 class Wal:
  def __init__(self,db,out,pid):
   self.db=Path(db);self.wal=Path(str(db)+'-wal');self.out=Path(out);self.out.mkdir(parents=True,exist_ok=True);self.path=self.out/'replay.sqlite';self.pos=32;self.pages=[];self.commits=0;self.frames=0
-  os.kill(pid,signal.SIGSTOP)
+  # A reader of an already backfilled WAL can use read-mark zero and does
+  # not prevent a reset. Pin only while a real daemon commit is unbackfilled.
+  deadline=time.monotonic()+15
+  while True:
+   os.kill(pid,signal.SIGSTOP)
+   shm=Path(str(db)+'-shm').read_bytes()
+   mx=struct.unpack_from('<I',shm,16)[0];backfill=struct.unpack_from('<I',shm,96)[0]
+   if mx>backfill:break
+   os.kill(pid,signal.SIGCONT)
+   if time.monotonic()>deadline:raise TimeoutError('no unbackfilled daemon commit for WAL pin')
+   time.sleep(.001)
   try:
    self.pin=sqlite3.connect(f'file:{db}?mode=ro',uri=True);self.pin.execute('BEGIN');self.pin.execute('select count(*) from known_states').fetchone()
    with sqlite3.connect(self.path) as dst:self.pin.backup(dst)
    raw=self.wal.read_bytes();self.header=None
    if len(raw)>=32:
     self.begin(raw[:32])
-    while self.pos+24+self.size<=len(raw):
+    committed=32+mx*(24+self.size)
+    while self.pos+24+self.size<=committed:
      frame=raw[self.pos:self.pos+24+self.size];self.crc=self.verify(frame,self.crc);self.pos+=24+self.size
-    assert self.pos==len(raw),('initial partial WAL',self.pos,len(raw))
+    assert self.pos==committed,('initial committed WAL',self.pos,committed)
   finally:os.kill(pid,signal.SIGCONT)
   self.previous=self.snapshot()
  def begin(self,header):
