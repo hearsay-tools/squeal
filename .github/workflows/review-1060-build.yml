@@ -1,0 +1,88 @@
+name: Review 1060 build
+on:
+  push:
+    branches: [cez/60735288-rev-1060-probes]
+    paths: [.github/workflows/review-1060-build.yml]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - side: base
+            sha: ce838a1253b0c20ca03cd8db8a753ef15e9dc008
+          - side: head
+            sha: 13369f9c40ef457e978ca81e3598a8a16b3b3fde
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          path: subject
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: subject/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: subject/.node-version
+      - run: pnpm install --frozen-lockfile
+        working-directory: subject
+      - name: Toolchain
+        working-directory: subject/rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            subject/rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('subject/rust/rust-toolchain.toml', 'subject/rust/Cargo.lock') }}
+      - name: Shipping binary before test injection
+        working-directory: subject/rust
+        run: cargo build --locked --release -j 2 -p squeal-cli
+      - name: Independent tests only
+        run: |
+          python3 .github/review1060/inject.py subject
+          git -C subject diff --stat
+          git -C subject diff --name-only > injected-paths.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          assert set(Path('injected-paths.txt').read_text().splitlines()) == {'rust/crates/squeal-engine/tests/assembly/remote/routing/lanes.rs','rust/crates/squeal-remote/tests/remote/lane/daemon.rs'}
+          PY
+      - name: Compile independent proofs
+        working-directory: subject/rust
+        run: |
+          cargo test --locked -j 2 -p squeal-engine --test assembly --no-run --message-format=json > ../../engine-build.jsonl
+          cargo test --locked -j 2 -p squeal-remote --test remote --no-run --message-format=json > ../../remote-build.jsonl
+      - name: Pack exact binary, host and test executables
+        run: |
+          mkdir -p release/host
+          cp subject/rust/target/release/squeal release/squeal
+          cp -a subject/plugins/claude-code/dist/. release/host/
+          git -C subject rev-parse HEAD > release/source-sha.txt
+          sha256sum release/squeal > release/binary.sha256
+          python3 - <<'PY'
+          import json,shutil
+          from pathlib import Path
+          for name in ['engine','remote']:
+            rows=[json.loads(l) for l in Path(name+'-build.jsonl').read_text().splitlines()]
+            exes=[r['executable'] for r in rows if r.get('reason')=='compiler-artifact' and r.get('executable') and r.get('profile',{}).get('test')]
+            assert len(exes)==1,exes
+            shutil.copy(exes[0],'release/'+name+'-proof')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: review-1060-${{ matrix.side }}
+          path: release
+          retention-days: 7
