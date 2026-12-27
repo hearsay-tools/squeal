@@ -21,8 +21,8 @@ pub(super) struct Path {
     /// Why the store alone could not end the hook.
     pub doubt: Option<crate::context::Doubt>,
     pub told: bool,
-    /// The one comparison of the last read did not prove it. The next one reads
-    /// what is recorded.
+    /// The one comparison of the last read did not prove it, or the engine had no
+    /// answer to the last of two. The next one reads what is recorded.
     pub recorded: bool,
     /// The engine has answered this hook that the result of a file no longer
     /// counts. The record does not say so, and is not told instead (032-998).
