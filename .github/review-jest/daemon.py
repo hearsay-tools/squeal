@@ -11,7 +11,9 @@ def lines(p):
 class Project:
  def __init__(self,v,name):
   self.v=v;self.d=OUT/name/v;self.w=self.d/'w';self.w.mkdir(parents=True);self.env=os.environ.copy();self.trace=self.w/'.scratch/trace';self.env['REVIEW_TRACE']=str(self.trace);self.env['XDG_RUNTIME_DIR']=str(self.d/'runtime');(self.d/'runtime').mkdir(mode=0o700)
-  self.cliargs=[NODE,BINS/'stable/dist/cli/squeal.mjs'] if v=='stable' else [BINS/v/'squeal'];self.env['SQUEAL_RUNNER_HOST']=str(BINS/v/'dist/cli/squeal.mjs')
+  self.cliargs=[BINS/'stable/bin/squeal-launcher'] if v=='stable' else [BINS/v/'squeal'];self.env['SQUEAL_RUNNER_HOST']=str(BINS/v/'dist/cli/squeal.mjs')
+  self.env['CLAUDE_CONFIG_DIR']=str(self.d/'claude-config');self.env['XDG_CACHE_HOME']=str(self.d/'cache');self.env['CODEX_HOME']=str(self.d/'codex');
+  if v=='stable':put(self.d/'claude-config/plugins/installed_plugins.json',json.dumps({'version':2,'plugins':{'squeal@hearsay':[{'scope':'user','version':'0.1.812','installPath':str(BINS/'stable')}]}}))
   self.log=[];self.last=0;self.base={
    'package.json':'{"name":"probe","private":true,"version":"1.0.1"}',
    '.gitignore':'node_modules/\n.scratch/\ncoverage/\n',
@@ -108,9 +110,34 @@ def timing():
    except Exception:pass
    p.save([r for r in rows if r['version']==p.v])
  put(OUT/'timing.json',json.dumps(rows,indent=2))
+def api():
+ rows=[]
+ for version in ['stable','base','head']:
+  for mode in ['own-enable','get-after-enable','tool']:
+   p=Project(version,'api-'+mode);result={'version':version,'mode':mode}
+   body="const m=require('node:module');const target=require('node:path').join(__dirname,'..','.scratch','own-cache');const response=m.enableCompileCache(target);const dir=m.getCompileCacheDir();fs.writeFileSync(require('node:path').join(__dirname,'..','.scratch','said.json'),JSON.stringify({response,dir,env:process.env.NODE_COMPILE_CACHE}));"
+   if mode=='own-enable':body+="expect(response.status).toBe(m.constants.compileCacheStatus.ENABLED);expect(response.directory).toBe(target);"
+   if mode=='get-after-enable':body+="expect(dir?.startsWith(target)).toBe(true);"
+   if mode=='tool':
+    put(p.w/'tool.cjs',"require('node:module').enableCompileCache();exports.run=(n)=>n*3;")
+    body="expect(require('../tool.cjs').run(4)).toBe(12);"
+   put(p.w/'tests/a.test.cjs',"const fs=require('node:fs');test('api',()=>{fs.appendFileSync(process.env.REVIEW_TRACE,JSON.stringify({pid:process.pid,at:Date.now()})+'\\n');"+body+"});")
+   p.run(['git','add','-A']);p.run(['git','commit','-qm',mode])
+   try:
+    plain=p.plain();result['plain']=plain;result['plainSaid']=json.loads((p.w/'.scratch/said.json').read_text()) if (p.w/'.scratch/said.json').exists() else None
+    p.start();result['final']=p.settle();result['daemonSaid']=json.loads((p.w/'.scratch/said.json').read_text()) if (p.w/'.scratch/said.json').exists() else None
+   except Exception as e:result['error']=repr(e)
+   finally:
+    try:p.stop()
+    except Exception:pass
+    p.save(result)
+   rows.append(result);print(json.dumps(result),flush=True)
+ put(OUT/'api.json',json.dumps(rows,indent=2))
+
 if __name__=='__main__':
  try:
-  if sys.argv[1]=='timing':timing()
+  if sys.argv[1]=='api':api()
+  elif sys.argv[1]=='timing':timing()
   else:sys.exit(bool(editing(sys.argv[1])))
  except Exception:
   traceback.print_exc();sys.exit(2)
