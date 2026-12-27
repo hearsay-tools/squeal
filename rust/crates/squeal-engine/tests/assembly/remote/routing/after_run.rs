@@ -7,12 +7,12 @@ use crate::lanes::{FAIL, PASS, Watched, both};
 const JS: [&str; 2] = ["a.test.mjs", "v.spec.mjs"];
 const PY: [&str; 2] = ["a.test.mjs", "test_sample.py"];
 
-/// Two runners there. Every file has run once.
+/// Two runners there, and Vitest is one of them. Every file has run once.
 fn remote(name: &str, files: [&str; 2]) -> (Scratch, Watched) {
     let t = both(name, "");
     let python = files == PY;
     if python {
-        t.write("squeal.config.json", r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],"pytest":[{"name":"py","python":"./none","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
+        t.write("squeal.config.json", r#"{"pytest":[{"name":"py","python":"./none","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
     }
     for path in files.iter().chain(&["setup.mjs"]) {
         t.write(path, "1\n");
@@ -29,7 +29,7 @@ fn remote(name: &str, files: [&str; 2]) -> (Scratch, Watched) {
     let mut w = Watched::new(e);
     w.settled();
     for path in files {
-        assert_eq!(w.said(path), [PASS], "{path}: {:?}", w.batches);
+        assert_eq!(w.said(path), [PASS]);
     }
     (t, w)
 }
