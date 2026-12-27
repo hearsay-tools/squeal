@@ -2,7 +2,7 @@
 // The first full pass of a project with an empty store: `run --all`, or the pass that `start` begins unasked
 // (baseline.onStart is lookup-then-run-missing then; the default runs nothing). COVERAGE=on|off.
 // CGROUP: a writable cgroup folder; processor time and peak memory of every process of Squeal come from it.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { cpus, homedir } from "node:os";
 import { basename, join } from "node:path";
@@ -64,11 +64,26 @@ function sample() {
 }
 const sampler = (async () => { while (sampling) { sample(); await sleep(250); } })();
 
+// PROFILE: 40 s of the daemon's stacks from the 20th second on, as folded lines with the thread's name; then the pass is cut.
+async function profile() {
+  await sleep(20000);
+  const pid = pids().find((p) => kind(p) === "squeal .git" || /squeal/.test(text(`/proc/${p}/comm`)) && !/run/.test(kind(p) ?? ""));
+  console.log("profile", pid, kind(pid), JSON.stringify(readdirSync(`/proc/${pid}/task`).map((t) => text(`/proc/${pid}/task/${t}/comm`).trim())));
+  const at = () => Object.fromEntries(readdirSync(`/proc/${pid}/task`).map((t) => { const f = text(`/proc/${pid}/task/${t}/stat`); const g = f.slice(f.lastIndexOf(")") + 2).split(" "); return [`${t} ${text(`/proc/${pid}/task/${t}/comm`).trim()}`, (Number(g[11]) + Number(g[12])) / 100]; }));
+  const a = at(), n = () => read("select count(*) n from runs where ended_at is not null")[0].n, before = n();
+  const data = `${out}.perf`;
+  await new Promise((done) => spawn("sudo", ["perf", "record", "-q", "-F", "299", "-g", "-o", data, "-p", pid, "--", "sleep", "40"], { stdio: "inherit" }).on("close", done));
+  const b = at();
+  console.log("runs in 40 s", n() - before, "threads", JSON.stringify(Object.entries(b).map(([k, v]) => [k, Math.round((v - (a[k] ?? 0)) * 10) / 10]).filter(([, v]) => v > 0.2).sort((x, y) => y[1] - x[1])));
+  spawnSync("sh", ["-c", `sudo chown $(id -u) "$1"; perf script -i "$1" -F comm,tid,ip,sym --no-inline 2>/dev/null | node "$2" > "$1.folded"; rm -f "$1"`, "sh", data, new URL("fold.mjs", import.meta.url).pathname], { stdio: "inherit" });
+  side.halt(); process.exit(0);
+}
 const rec = { side: name, runner, files, way, coverage: process.env.COVERAGE ?? "default", cores: cpus().length };
 const store = join(root, ".git/squeal/store.sqlite");
 const read = (sql) => { const d = new DatabaseSync(store, { readOnly: true }); try { return d.prepare(sql).all(); } finally { d.close(); } };
 try {
   await side.start(root);
+  if (process.env.PROFILE && files > 100) profile();
   rec.start = (await side.squeal(["start"], { cwd: root })).ms;
   const began = Date.now(), from = now(); rec.beganAt = began;
   if (way === "all") {

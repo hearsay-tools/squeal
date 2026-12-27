@@ -13,7 +13,7 @@ sudo chown -R "$(id -u):$(id -g)" $C/fp
 echo $$ | sudo tee $C/fp/bench/cgroup.procs >/dev/null
 export CGROUP=$C/fp
 mkdir -p results
-for round in $(seq 0 "$rounds"); do
+for round in $(seq 1 "$rounds"); do
   labels=("$@") n=$files
   # Round 0 is short: it fills the page cache with both installs and shows at once whether each side works.
   [ "$round" = 0 ] && n=40

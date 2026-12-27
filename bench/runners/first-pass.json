@@ -1,8 +1,20 @@
 {
- "refs": { "beta": "76bf01c692a7359e3c112ae598cc7b988cd3d50c" },
- "runners": ["node-test", "vitest", "jest", "pytest"],
- "coverage": ["on", "off"],
- "ways": ["all", "start"],
+ "refs": {
+  "beta": "76bf01c692a7359e3c112ae598cc7b988cd3d50c"
+ },
+ "runners": [
+  "node-test",
+  "jest",
+  "pytest"
+ ],
+ "coverage": [
+  "on",
+  "off"
+ ],
+ "ways": [
+  "all"
+ ],
  "files": 2000,
- "rounds": 3
+ "rounds": 1,
+ "profile": 1
 }

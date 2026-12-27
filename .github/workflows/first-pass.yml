@@ -69,12 +69,15 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             rust/target
-          key: first-pass-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-${{ matrix.side.ref }}
+          key: first-pass-prof-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-${{ matrix.side.ref }}
           restore-keys: |
-            first-pass-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-
+            first-pass-prof-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-
       - name: Build and package as rust-release.yml does
         env:
-          RUSTFLAGS: -C target-feature=+crt-static
+          RUSTFLAGS: -C target-feature=+crt-static -C force-frame-pointers=yes
+          CFLAGS: -fno-omit-frame-pointer
+          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+          CARGO_PROFILE_RELEASE_STRIP: none
           CC_x86_64_unknown_linux_musl: musl-gcc
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
         run: |
@@ -107,6 +110,7 @@ jobs:
         with:
           path: bundles
           merge-multiple: true
+      - run: sudo apt-get update -qq && sudo apt-get install -yqq linux-tools-$(uname -r) linux-tools-common >/dev/null; perf --version
       - name: Set the machine up
         run: |
           sudo mkdir -p /home/user && sudo chown "$USER" /home/user && mkdir -p /home/user/in
@@ -118,7 +122,8 @@ jobs:
           lscpu | grep -E '^(Model name|CPU\(s\)):' | tee /home/user/results/machine.txt
       - env:
           COVERAGE: ${{ matrix.coverage }}
-        run: HOME=/home/user bash /home/user/in/first-pass.sh ${{ matrix.runner }} ${{ needs.plan.outputs.files }} ${{ matrix.way }} ${{ needs.plan.outputs.rounds }} stable ${{ needs.plan.outputs.labels }} | tee /home/user/results/lines.txt
+          PROFILE: "1"
+        run: HOME=/home/user bash /home/user/in/first-pass.sh ${{ matrix.runner }} ${{ needs.plan.outputs.files }} ${{ matrix.way }} ${{ needs.plan.outputs.rounds }} ${{ needs.plan.outputs.labels }} | tee /home/user/results/lines.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
