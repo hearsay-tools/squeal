@@ -1,0 +1,124 @@
+name: Independent joint beta 235 probes
+on:
+  push:
+    branches: [cez/60735288-rev-235-ci]
+    paths: [.github/workflows/review-235-probes.yml, .github/review-235/**]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  mixed:
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [base, head]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.0
+      - uses: pnpm/action-setup@v6.1.0
+      - name: Await exact paired release builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52066311919 --interval 20 || true
+      - uses: actions/download-artifact@v4
+        with:
+          name: joint235-build-52066311919
+          run-id: 52066311919
+          github-token: ${{ github.token }}
+      - name: Dependencies
+        run: |
+          pnpm install --frozen-lockfile
+          python3 -m venv .review-venv
+          .review-venv/bin/pip install pytest==8.4.2
+          chmod +x bins/*
+      - name: Two worktrees, Vitest with node then pytest
+        env:
+          TAG: ${{ matrix.tag }}
+        run: |
+          set +e
+          python3 -u .github/review-235/probe.py mixed "$TAG" 2 | tee mixed.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: joint235-mixed-${{ matrix.tag }}-${{ github.run_id }}
+          path: |
+            mixed.jsonl
+            evidence/probes
+          retention-days: 7
+  docker:
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [base, head]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.0
+      - name: Await exact paired release builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52066311919 --interval 20 || true
+      - uses: actions/download-artifact@v4
+        with:
+          name: joint235-build-52066311919
+          run-id: 52066311919
+          github-token: ${{ github.token }}
+      - name: Real container lifecycle
+        env:
+          TAG: ${{ matrix.tag }}
+        run: |
+          set +e
+          chmod +x bins/*
+          python3 -u .github/review-235/probe.py container "$TAG" | tee docker.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: joint235-docker-${{ matrix.tag }}-${{ github.run_id }}
+          path: |
+            docker.jsonl
+            evidence/probes
+          retention-days: 7
+  store:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.0
+      - uses: pnpm/action-setup@v6.1.0
+      - name: Await exact paired release builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52066311919 --interval 20 || true
+      - uses: actions/download-artifact@v4
+        with:
+          name: joint235-build-52066311919
+          run-id: 52066311919
+          github-token: ${{ github.token }}
+      - name: Jest fixture dependency
+        run: |
+          pnpm install --frozen-lockfile
+          mkdir -p jest-deps
+          echo '{"private":true}' > jest-deps/package.json
+          npm install --prefix jest-deps --no-audit --no-fund jest@30.2.0
+          chmod +x bins/*
+      - name: Used-store base head base
+        run: |
+          set +e
+          python3 -u .github/review-235/probe.py store | tee store.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: joint235-store-${{ github.run_id }}
+          path: |
+            store.jsonl
+            evidence/probes
+          retention-days: 7
