@@ -62,9 +62,13 @@ impl Slot {
     }
 
     pub(super) fn capture(&mut self, e: &WorktreeEngine) -> Option<String> {
-        // The parent's result can arrive while the child row is committing.
-        let (Self::Running(active) | Self::Opening(active, ..)) = self else {
-            return None;
+        // The parent's result can arrive while the child row is committing. One
+        // that comes while ours closes is no run of ours any more, but the
+        // close can be refused.
+        let (active, closing) = match self {
+            Self::Running(active) | Self::Opening(active, ..) => (active, false),
+            Self::Closing(active, _) => (active, true),
+            Self::Idle => return None,
         };
         let batch = e.pending_run()?.batch;
         // Later is fine: only an accepted result counts, never a run whose
@@ -74,14 +78,18 @@ impl Slot {
         }
         let mut matched = false;
         for file in &batch.files {
-            if let Some(input) = active.selected.get_mut(&file.file)
-                && input.run.is_none()
-                && input.requested
-            {
-                matched = true;
-                if file.decision == Decision::Accepted {
-                    input.run = Some(batch.run.run_id.clone());
-                }
+            let Some(input) = active.selected.get_mut(&file.file) else {
+                continue;
+            };
+            let first = input.run.is_none();
+            if first && (closing || !input.requested) {
+                continue;
+            }
+            matched |= first;
+            // Somebody can retry a file that we have the run of. The later run
+            // has the result from then on, so it is the one that counts (032-1046).
+            if file.decision == Decision::Accepted {
+                input.run = Some(batch.run.run_id.clone());
             }
         }
         matched.then(|| active.id.clone())
