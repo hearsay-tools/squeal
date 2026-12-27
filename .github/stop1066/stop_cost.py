@@ -7,7 +7,7 @@ from pathlib import Path
 
 KIND, FILES, REST, ROUNDS = sys.argv[1], int(sys.argv[2]), float(sys.argv[3]), int(sys.argv[4])
 PROGRAMS = [a.split('=', 1) for a in sys.argv[5:]]
-MODULES, NODE = os.environ['MODULES'], shutil.which('node')
+MODULES, NODE = os.environ.get('MODULES') or str(Path(os.environ.get('GITHUB_WORKSPACE', '.')).resolve() / 'node_modules'), shutil.which('node')
 HARNESS = os.environ.get('HARNESS', 'claude-code')
 TOOL_EVENT = 'PostToolUse' if HARNESS == 'codex' else 'PostToolBatch'
 
@@ -23,7 +23,7 @@ class Project:
         self.control.mkdir()
         self.env = {'PATH': os.environ['PATH'], 'HOME': str(self.home), 'TMPDIR': str(self.home),
                     'XDG_RUNTIME_DIR': str(self.home), 'CLAUDE_CODE_SESSION_ATTENDED': '1',
-                    'CLAUDE_CODE_ENTRYPOINT': 'cli', 'SQUEAL_RUNNER_HOST': os.environ['SQUEAL_RUNNER_HOST'],
+                    'CLAUDE_CODE_ENTRYPOINT': 'cli',
                     'PROBE_HOLD': str(self.control),
                     **{f'GIT_{w}_{k}': v for w in ('AUTHOR', 'COMMITTER')
                        for k, v in (('NAME', 'T'), ('EMAIL', 't@example.test'))}}
@@ -44,14 +44,16 @@ class Project:
             # Keep each version's linked tree private; mutations in one leg
             # must never reach the other program.
             private = self.home / 'linked-node_modules'
-            shutil.copytree(MODULES, private)
+            sp.run(['cp', '-a', MODULES, str(private)], check=True)
             os.symlink(private, self.root / 'node_modules')
         load = "import test from'node:test';import fs from'node:fs';" if KIND == 'node' else "import{test}from'vitest';import fs from'node:fs';"
         pause = "await new Promise(r=>setTimeout(r,2));" if os.environ.get('RUNNING_STOP') else ''
+        shared = "import'../src/shared.mjs';" if os.environ.get('RUNNING_STOP') else ''
+        if shared: self.put('src/shared.mjs', 'export const shared=1;\n')
         for n in range(FILES):
             self.source(n, 1)
-            self.put(f'tests/t{n:04}.test.mjs', f"{load}import{{value}}from'../src/v{n:04}.mjs';"
-                     f"test('t{n}',async()=>{{while(fs.existsSync(process.env.PROBE_HOLD+'/hold-{n:04}-1'))await new Promise(r=>setTimeout(r,5));{pause}if(value<1)throw Error('wrong '+value)}});\n")
+            self.put(f'tests/t{n:04}.test.mjs', f"{load}import{{value}}from'../src/v{n:04}.mjs';{shared}"
+                     f"test('t{n}',async()=>{{while(fs.existsSync(process.env.PROBE_HOLD+'/hold-{n:04}-1'))await new Promise(r=>setTimeout(r,5));{pause}if(value<1)throw Error('wrong value '+value)}});\n")
         for args in (['init', '-qb', 'main'], ['add', '-A'], ['commit', '-qm', 'x']):
             sp.run(['git', *args], cwd=self.root, env=self.env, check=True)
 
