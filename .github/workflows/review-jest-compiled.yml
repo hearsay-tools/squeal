@@ -1,5 +1,8 @@
 name: Review Jest compiled independent
 on:
+  push:
+    branches: [cez/60735288-rev-jest-compiled-probes]
+    paths: [.github/review-jest/**, .github/workflows/review-jest-compiled.yml]
   workflow_dispatch:
     inputs:
       mode:
