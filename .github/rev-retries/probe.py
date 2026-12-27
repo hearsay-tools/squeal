@@ -70,7 +70,10 @@ test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise
         except RuntimeError:
             raise RuntimeError({'asked':asked,'retryRows':row(),'initial':initial.poll(),'started':started})
         (root/'want').write_text('pass'); (root/'hold2').unlink()
-        wait_for(lambda: row() and row()[-1].get('end') is not None)
+        try:
+            wait_for(lambda: row() and row()[-1].get('end') is not None, 60)
+        except RuntimeError:
+            raise RuntimeError({'asked':asked,'retryRows':row(),'initial':initial.poll()})
         initial.wait(timeout=60); stored=row()[-1]['end']; plain=run([shutil.which('node'),'--test',str(root/f'tests/probe.test.{ext}')],root,env,60) if runner=='node' else run([shutil.which('node'),str(ROOT/'node_modules/vitest/vitest.mjs'),'run'],root,env,60)
         daemon_runs = count()
         result={'version':version,'runner':runner,'round':round,'stored':stored,'plainExit':plain['exit'],'runs':daemon_runs,'initialExit':initial.returncode,'startedExit':started['exit']}
