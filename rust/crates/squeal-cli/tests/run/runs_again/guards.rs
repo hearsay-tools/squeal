@@ -11,6 +11,10 @@ use std::path::Path;
 const REQUIRED: &str = r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],
     "checks":[{"name":"last","runner":"nodeTest","tests":["x.test.mjs"],"at":"stop"}],
     "baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#;
+/// Each known failure holds a turn.
+const BLOCKING: &str = r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],
+    "stop":{"blockOnKnownFailures":true},
+    "baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#;
 const HELD: &str = r#""decision":"block""#;
 
 impl Bed {
@@ -103,10 +107,32 @@ fn a_stop_does_not_end_on_the_pass_of_a_file_that_runs_again() {
     b.stops(4, false);
 }
 
-/// Nothing of the first fix is told, neither beside its run nor beside the next
-/// text. The failure of the other file is.
+/// The policy holds a turn for each known failure, also for one that runs again.
 #[test]
-fn a_fix_waits_when_its_file_changes_during_the_run() {
+fn a_stop_is_held_for_the_failure_of_a_file_that_runs_again() {
+    let b = Bed::with(BLOCKING);
+    let start = |turn| {
+        for who in ["stop", "codex-stop"] {
+            b.starts(&format!("{who}-{turn}"));
+        }
+    };
+    start(0);
+    b.stops(0, false);
+    b.breaks("x");
+    (1..=3).for_each(start);
+    b.stops(1, true);
+    b.hold("x", 3);
+    b.0.cli(&["retry", "x.test.mjs", "--reason", "environment"], 0);
+    b.began("x", 3);
+    b.stops(2, true);
+    b.release(3);
+    b.stops(3, true);
+}
+
+/// An edit during the run: the fix is of an older text. As for each edited
+/// file, it is told as that, and never as a result of the files now.
+#[test]
+fn a_fix_is_of_an_older_text_when_its_file_changes_during_the_run() {
     let b = Bed::new();
     b.breaks("x");
     b.told(BROKEN, &["x"]);
@@ -116,11 +142,17 @@ fn a_fix_waits_when_its_file_changes_during_the_run() {
     b.hold("x", 2);
     let mut run = b.forced(2);
     b.edits_x("// repaired better");
-    b.told(BROKEN, &["y"]);
+    for who in HOOKS {
+        let text = b.hook(who);
+        assert!(text.contains(BROKEN), "{who}: {text:?}");
+        let fix = text.split_once(FIXED).map(|(_, rest)| rest);
+        let older = |fix: &str| fix.split("revision ").any(unsure);
+        assert!(fix.is_none_or(older), "{who}: {text:?}");
+    }
+    b.silent();
     fs::remove_file(b.path("hold", "x", 1)).unwrap();
     b.release(2);
     run.wait().unwrap();
-    b.told(FIXED, &["x"]);
 }
 
 /// The mark of a retry whose daemon was killed does not stay.
