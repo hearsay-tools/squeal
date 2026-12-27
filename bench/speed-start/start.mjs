@@ -39,6 +39,7 @@ await must(NODE, [join(import.meta.dirname, "../gen-project.mjs"), template, Str
 if (o.coverage === "off") writeFileSync(join(template, "squeal.config.json"), '{"coverage":{"enabled":false}}\n');
 await must("pnpm", ["install", "--silent"], { cwd: template });
 await must("git", ["init", "-q", "-b", "main"], { cwd: template });
+await must("git", ["config", "maintenance.auto", "false"], { cwd: template });
 await must("git", ["add", "-A"], { cwd: template });
 await must("git", ["-c", "user.name=bench", "-c", "user.email=bench@example.invalid", "commit", "-qm", "p"], { cwd: template });
 const quiet = async () => {
