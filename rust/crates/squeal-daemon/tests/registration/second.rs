@@ -9,9 +9,12 @@ use squeal_store::layout::worktree_id_of_real_path;
 use std::{
     fs,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 const X: &str = "x.test.mjs";
+/// For a set-up of many runs, on a slow machine.
+const SLOW: Duration = Duration::from_secs(120);
 
 /// A test that marks each of its runs with one byte beside the checkout, fails
 /// in the first `red` of them, and stays in run `n` while `hold<n>` exists.
@@ -432,7 +435,10 @@ test('works',()=>{{appendFileSync('{dir}/old','x')}});"
         }
         let old = || fs::read(format!("{dir}/old")).map_or(0, |b| b.len());
         let (pool, h) = start(&repo);
-        wait(|| old() == 60 && has(&h, X, Outcome::Pass));
+        // 62 files, two at a time: a Mac of the CI can need more than one wait.
+        let all = |n: usize| crate::poll::until(Instant::now() + SLOW, 20, || old() == n);
+        all(60);
+        wait(|| has(&h, X, Outcome::Pass));
         wait(|| !h.last().unwrap().running);
         assert!(!h.retire(end()).unwrap().failed);
         // It fails in its next run, and every other file runs again as well.
@@ -455,7 +461,8 @@ test('works',()=>{{appendFileSync('{dir}/old','x')}});"
         if edited {
             assert_eq!(began(&repo, "y.test.mjs"), 1);
         }
-        wait(|| has(&h, X, Outcome::Pass) && old() == 120);
+        all(120);
+        wait(|| has(&h, X, Outcome::Pass));
         assert!(!h.retire(end()).unwrap().failed);
     }
 }
