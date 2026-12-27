@@ -247,9 +247,12 @@ impl<'a> Placed<'a> {
 
     fn judge(&mut self, ended: Ended, job: &Job) -> io::Result<Value> {
         if self.runner.holds(&ended.ready) {
-            if ended.cut {
-                // Killing the Docker client ends nothing in the container.
+            // Killing the Docker client ends nothing in the container.
+            if ended.lost {
                 self.runner.close().map_err(refused)?;
+            }
+            for cut in &ended.cut {
+                self.runner.end(cut).map_err(refused)?;
             }
             return ended.report;
         }

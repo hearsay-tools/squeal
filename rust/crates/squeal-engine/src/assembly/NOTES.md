@@ -578,9 +578,12 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   pytest run splits into batches of `batchSize` with the workers of its tier,
   in the slots of the project. A project whose Python or pytest environment
   names the slot has only slot 1: that is the one that was listed.
-  What ends a container (a cut pytest command, a changed image, a lost host)
-  ends it for all runs in it. Those are re-keyed and run again; nothing that
-  they said counts. A run that was lost with the host of another starts again
+  A cut command of pytest is ended by the mark of its run, and the container
+  stays if the shell around the command then records its end within a second
+  (`ContainerRunner::end`). What ends a container (that proof missing, a changed
+  image, a lost host) ends it for all runs in it. Those are re-keyed and run
+  again; nothing that they said counts. No run in a container takes coverage,
+  as spec 027 D4.4 says; what a test loaded is told without it. A run that was lost with the host of another starts again
   in a host of its own.
 - **A disturbed look.** A file that is written while the engine reads it fails
   the look with `WouldBlock`, before anything changed. That is no loss

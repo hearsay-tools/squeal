@@ -1,11 +1,20 @@
 //! Commands in the selected container on other threads than its owner's: beside
 //! each other, and beside what the owner asks there meanwhile (032-982).
 use super::{
-    Batch, ContainerOptions, ContainerReport, ContainerRunner, DockerCli, Ready, Refusal,
+    Batch, ContainerOptions, ContainerReport, ContainerRunner, Cut, DockerCli, Ready, Refusal,
     consent::Target, docker::Session, verified::Look,
 };
 use squeal_worktree::WorktreeEnv;
-use std::sync::atomic::AtomicBool;
+use std::{
+    sync::atomic::AtomicBool,
+    thread,
+    time::{Duration, Instant},
+};
+
+/// For the shell around a command whose processes were ended.
+const ENDED: Duration = Duration::from_secs(1);
+/// A command can start after its processes were looked for. So look again.
+const AGAIN: Duration = Duration::from_millis(50);
 
 pub struct Beside<'a> {
     env: &'a WorktreeEnv,
@@ -39,16 +48,37 @@ impl<'a> ContainerRunner<'a> {
     pub fn holds(&self, ready: &Ready) -> bool {
         self.owns(&ready.id)
     }
+
+    /// Ends what was cut, and nothing else in the container. That goes only if
+    /// the shell around the command does not say in time that it ended.
+    pub fn end(&mut self, cut: &Cut) -> Result<(), Refusal> {
+        let last = Instant::now() + ENDED;
+        while self.owns(&cut.id) {
+            self.end_left(&cut.mark, None)?;
+            let again = Instant::now() + AGAIN;
+            while !cut.ended() && Instant::now() < again {
+                thread::sleep(Duration::from_millis(1));
+            }
+            if cut.ended() {
+                return Ok(());
+            }
+            if last <= Instant::now() {
+                return self.close();
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Beside<'_> {
     /// After an error, or a report of one, the command can still go on in the
-    /// container: the owner closes it, and every other command in there ends.
+    /// container. The owner ends what was cut. Without a `Cut` it closes the
+    /// container, and every other command in there ends.
     pub fn run(
         &self,
         batch: &Batch,
         cancel: Option<&AtomicBool>,
-    ) -> Result<ContainerReport, Refusal> {
+    ) -> Result<(ContainerReport, Option<Cut>), Refusal> {
         // It holds no container, so its end removes none.
         let mut host = ContainerRunner::new(self.env, self.opts.clone()).with_cli(self.cli);
         host.nice = self.nice;
@@ -57,12 +87,9 @@ impl Beside<'_> {
             target: &self.target,
             cancel,
         };
-        let report = session.execute(&self.ready.id, batch)?;
+        let (report, cut) = session.execute(&self.ready.id, batch)?;
         let key = self.ready.key.clone();
-        Ok(ContainerReport::from_command(
-            &self.opts.target,
-            key,
-            report,
-        ))
+        let report = ContainerReport::from_command(&self.opts.target, key, report);
+        Ok((report, cut))
     }
 }

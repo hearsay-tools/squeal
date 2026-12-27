@@ -17,7 +17,7 @@ mod wrapper;
 pub use batch::{Batch, ContainerReport};
 pub use beside::Beside;
 pub use consent::ConsentSettings;
-pub use docker::{DockerCall, DockerCli, RealDocker};
+pub use docker::{Cut, DockerCall, DockerCli, RealDocker};
 pub use guard::{MANAGED_LABEL, guarded};
 pub use key::ContainerKey;
 pub use preflight::{ImageInfo, Ready, Refusal, State};

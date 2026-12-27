@@ -217,7 +217,7 @@ impl<'a> ContainerRunner<'a> {
         // Killing the local docker client does not signal the daemon's exec.
         // Tear down the labelled container separately, outside the cancelled pool.
         match result {
-            Ok(mut report) => {
+            Ok((mut report, _)) => {
                 if matches!(report.outcome, HostOutcome::Error(_)) {
                     report.cleanup_error = self.close().err();
                 }

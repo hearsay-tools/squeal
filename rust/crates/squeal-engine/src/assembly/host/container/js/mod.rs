@@ -122,7 +122,7 @@ impl Target {
     fn options(&self, temp: &Path, cache: &Path) -> io::Result<Value> {
         Ok(object! {"childEnv"=>object!{},"process"=>object!{
             "project"=>self.project.clone(),"tempDir"=>text(temp)?,
-            "cacheDir"=>text(cache)?,"coverage"=>true
+            "cacheDir"=>text(cache)?
         }})
     }
     fn batch(&self, logs: &Path, job: Option<&Job>, output: &Path) -> io::Result<Batch> {
@@ -214,19 +214,22 @@ impl Target {
         logs: &Path,
         job: &Job,
     ) -> Ended {
-        let mut cut = false;
+        let (mut cut, mut lost) = (vec![], false);
         let report = (|| {
             let mut batch = self.batch(logs, Some(job), &job.logs)?;
             batch.mark = Some(mark(tree.root(), self.kind.as_str(), &job.run_id));
             let result = match beside.run(&batch, Some(&job.cancel)) {
-                Ok(result) => result,
+                Ok((result, part)) => {
+                    cut.extend(part);
+                    result
+                }
                 Err(e) => {
-                    cut = e.state != State::Cancelled;
+                    lost = e.state != State::Cancelled;
                     return not_run(e, job);
                 }
             };
             if matches!(result.outcome, HostOutcome::Error(_)) {
-                cut = true;
+                lost = cut.is_empty();
                 return Ok(failed(job, result));
             }
             if result.outcome != HostOutcome::Pass {
@@ -250,6 +253,7 @@ impl Target {
         Ended {
             report,
             cut,
+            lost,
             ready: beside.ready,
         }
     }
