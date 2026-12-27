@@ -3,7 +3,7 @@ its whole suite and each of its tests reads a new file. Temporary (032-1031)."""
 import json, os, pathlib as P, random, re, shutil, subprocess as sp, sys, tempfile, threading, time, uuid
 
 mode, binary, host, out, N = sys.argv[1], P.Path(sys.argv[2]).resolve(), P.Path(sys.argv[3]).resolve(), P.Path(sys.argv[4]), int(sys.argv[5])
-SECONDS, OWN = int(sys.argv[6]), 12
+SECONDS, OWN, GROUPS = int(sys.argv[6]), 12, max(1, N // 40)
 out.mkdir(parents=True, exist_ok=True)
 d = P.Path(tempfile.mkdtemp(prefix='window-'))
 home = d / 'home'; home.mkdir(mode=0o700)
@@ -38,12 +38,14 @@ def shared(kind):
 def test(i, value=1, note=''):
     return ("import { test } from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';\n"
             "import { name } from '../shared.mjs';\n"
-            f"test('t{i}', () => {{ readFileSync(new URL('../data/' + name({i}), import.meta.url)); assert.equal({value}, 1); }}); // {note}\n")
+            f"import {{ value }} from '../g/g{i % GROUPS}.mjs';\n"
+            f"test('t{i}', () => {{ readFileSync(new URL('../data/' + name({i}), import.meta.url)); assert.equal(value, {value}); }}); // {note}\n")
 def own(value=1, note=''):
     return f"import {{ test }} from 'node:test'; import assert from 'node:assert/strict';\ntest('own', () => assert.equal({value}, 1)); // {note}\n"
 
 write(A, '.gitignore', 'node_modules/\n'); write(A, 'package.json', '{"type":"module"}'); write(A, 'shared.mjs', shared('base')); write(A, 'data/base.txt', '1')
 for i in range(N): write(A, f't/t{i}.test.mjs', test(i)); write(A, f'data/n{i}.txt', '1')
+for i in range(GROUPS): write(A, f'g/g{i}.mjs', 'export const value = 1;\n')
 for i in range(OWN): write(A, f'own/x{i}.test.mjs', own())
 write(A, 'squeal.config.json', json.dumps(dict(nodeTest=[dict(name='native', include=['t/*.test.mjs', 'own/*.test.mjs'])], baseline=dict(onStart='lookup-then-run-missing'),
       coverage=dict(enabled=False), complexity=dict(enabled=False), interrupt=dict(onRegression=False))))
@@ -80,6 +82,21 @@ def cycle(k, path, good, body):
     emit(type='cycle', k=k, path=path, good=good, at=began, result=None if ready is None else round(ready - began, 2), told=None if told is None else round(told - began, 2),
          silent=None if told is None or ready is None else round(told - ready, 2), hooks=len(hooks), slowest=max(hooks), beside=not done.is_set(), unconfirmed='not confirmed' in text)
 
+def group(k, g, good):
+    """One edit of a file that 40 tests read. When each is told, and what the store said meanwhile."""
+    mine = {f't/t{i}.test.mjs' for i in range(g, N, GROUPS)}; want = ('current', 'pass' if good else 'fail')
+    write(A, f'g/g{g}.mjs', f"export const value = {1 if good else 0}; // {k}\n"); began = now()
+    told = n = 0; first = ready = whole = None; slowest = 0; steps = []
+    while now() - began < 240 and n < len(mine):
+        text, ms = hook(path=f'g/g{g}.mjs'); slowest = max(slowest, ms)
+        found = re.search(r'(\d+) checks? changed', text)
+        if found:
+            n += int(found[1]); first = first or round(now() - began, 2); whole = round(now() - began, 2)
+        got = files(A); right = sum(got.get(p) == want for p in mine); others = sum(s != 'current' for p, (s, _) in got.items() if p not in mine)
+        if ready is None and right == len(mine): ready = round(now() - began, 2)
+        steps.append((round(now() - began, 2), n, right, others)); time.sleep(.2)
+    emit(type='group', k=k, g=g, good=good, at=began, files=len(mine), told=n, first=first, whole=whole if n >= len(mine) else None, ready=ready, slowest=slowest, beside=not done.is_set(), steps=steps)
+
 try:
     print(cli(A, 'start').stderr); hook('SessionStart'); emit(type='first', ok=settled(A, 900), at=now())
     print(cli(B, 'start').stderr); emit(type='second', ok=settled(B, 300), at=now()); hook()
@@ -87,6 +104,8 @@ try:
     else: threading.Thread(target=other, daemon=True).start(); time.sleep(4)
     k, pick, began = 0, random.Random(1), now()
     while not done.is_set() and now() - began < SECONDS:
+        if k % 4 != 3:
+            g = pick.randrange(GROUPS); group(k, g, False); group(k, g, True); k += 1; continue
         path = f'own/x{k % OWN}.test.mjs' if k % 2 == 0 else f't/t{pick.randrange(N)}.test.mjs'
         make = (lambda v, n: own(v, n)) if k % 2 == 0 else (lambda v, n: test(int(path[3:-9]), v, n))
         cycle(k, path, False, make(0, f'broken {k}')); cycle(k, path, True, make(1, f'fixed {k}')); k += 1
@@ -98,7 +117,7 @@ finally:
 rows = [json.loads(l) for l in open(out / 'window.jsonl')]
 print(mode, [r for r in rows if r['type'] in ('first', 'second', 'other_edit', 'other_end', 'end')])
 for r in rows:
-    if r['type'] == 'cycle': print({k: v for k, v in r.items() if k != 'type'})
+    if r['type'] in ('cycle', 'group'): print({k: v for k, v in r.items() if k not in ('type', 'steps')})
 for i, p in enumerate(sorted(out.glob('daemon-*.log'))):
     text = p.read_text(errors='replace').replace(str(d), '')
     for why in ('held back', 'told as recorded', 'nothing told', 'no engine answer'): print(p.name, why, len(re.findall(why, text)))

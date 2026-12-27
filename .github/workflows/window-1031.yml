@@ -5,28 +5,12 @@ on:
     paths: [".github/workflows/window-1031.yml", "bench/large/window.py"]
 permissions:
   contents: read
+  actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_INCREMENTAL: "0"
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      matrix:
-        include:
-          - {tree: with, ref: c63ae7fa71d569409ede4efa0fde57c59592dc36}
-          - {tree: without, ref: 9c9420acff5296a5327ab3f65009a4b7ca8085a2}
-    steps:
-      - uses: actions/checkout@v4
-        with: {ref: "${{ matrix.ref }}"}
-      - run: rustup toolchain install && cargo build --locked --release -p squeal-cli
-        working-directory: rust
-      - run: mkdir up && cp rust/target/release/squeal up/ && cp -r plugins/claude-code/dist up/dist && tar -cf up.tar up
-      - uses: actions/upload-artifact@v4
-        with: {name: "bin-${{ matrix.tree }}", path: up.tar, retention-days: 3}
   window:
-    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -39,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version}
       - uses: actions/download-artifact@v4
-        with: {name: "bin-${{ matrix.tree }}"}
+        with: {name: "bin-${{ matrix.tree }}", run-id: 52070828410, github-token: "${{ github.token }}"}
       - run: tar -xf up.tar && env -u CI python3 -u bench/large/window.py ${{ matrix.mode }} up/squeal up/dist/cli/squeal.mjs out 2000 1200
       - if: always()
         uses: actions/upload-artifact@v4
