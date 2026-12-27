@@ -9,7 +9,7 @@ def context(h):
 def notice_count(hooks,good):
     texts=[context(h) for h in hooks]
     if good:
-        return sum(sum(map(int,re.findall(r'PASS\s+(\d+) checks recovered',t)))+len(re.findall(r'^PASS\s+[^\n].*FAIL -> PASS',t,re.M)) for t in texts)
+        return sum(sum(map(int,re.findall(r'PASS\s+(\d+) checks recovered',t)))+len(re.findall(r'^PASS\s+[^\n].*FAIL -> PASS',re.sub(r'^PASS\s+\d+ checks recovered[^\n]*','',t,flags=re.M),re.M)) for t in texts)
     return sum(len(re.findall(r'^FAIL\s+',t,re.M)) for t in texts)
 
 class Mixed(Fixture):
