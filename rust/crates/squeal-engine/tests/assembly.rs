@@ -490,7 +490,21 @@ fn confirmation_consumes_only_pre_pass_hints() {
     e.step(0, 1000).unwrap();
     e.ack(token).unwrap();
     e.step(501, 1501).unwrap();
-    assert!(e.pending().is_none(), "queued duplicate observation");
+    // macOS tells of the edit only after the pass that read it. Then one more
+    // look finds nothing new.
+    let late = match e.pending() {
+        Some((token, Write::Revision(look))) if cfg!(target_os = "macos") => {
+            assert_eq!(look.number(), None);
+            Some(token)
+        }
+        other => {
+            assert!(other.is_none(), "queued duplicate observation");
+            None
+        }
+    };
+    if let Some(token) = late {
+        e.ack(token).unwrap();
+    }
     t.write("n.mjs", "export default 3;");
     e.step(502, 1502).unwrap();
     e.step(1003, 2003).unwrap();
