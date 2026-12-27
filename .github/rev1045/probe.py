@@ -22,7 +22,7 @@ def recoveries(calls,s):
         text=context(c)
         total+=sum(map(int,re.findall(r'^PASS\s+(\d+) checks recovered',text,re.M)))
         text=re.sub(r'^PASS\s+\d+ checks recovered[^\n]*','',text,flags=re.M)
-        total+=len(re.findall(r'^PASS\s+\[',text,re.M))
+        total+=len(re.findall(r'^PASS\s+\S',text,re.M))
     return total
 class Fixture:
     def __init__(self,tag,runner,groups,wait_ms=3000,label='churn'):
