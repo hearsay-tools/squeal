@@ -1,0 +1,126 @@
+name: First pass (branch only)
+
+# The first full pass of a large project, the builds of first-pass.json beside stable 0.1.812.
+on:
+  push:
+    branches: ["cez/60735288-full-pass*"]
+    paths: ["bench/runners/first-pass.json"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  TARGET: x86_64-unknown-linux-musl
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      refs: ${{ steps.read.outputs.refs }}
+      labels: ${{ steps.read.outputs.labels }}
+      runners: ${{ steps.read.outputs.runners }}
+      coverage: ${{ steps.read.outputs.coverage }}
+      ways: ${{ steps.read.outputs.ways }}
+      files: ${{ steps.read.outputs.files }}
+      rounds: ${{ steps.read.outputs.rounds }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        run: |
+          f=bench/runners/first-pass.json
+          {
+            echo "refs=$(jq -c '.refs | to_entries | map({label: .key, ref: .value})' $f)"
+            echo "labels=$(jq -r '.refs | keys_unsorted | join(" ")' $f)"
+            for k in runners coverage ways files rounds; do echo "$k=$(jq -c ".$k" $f)"; done
+          } >> "$GITHUB_OUTPUT"
+  build:
+    needs: plan
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        side: ${{ fromJSON(needs.plan.outputs.refs) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.side.ref }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - working-directory: rust
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+          sudo apt-get update -qq && sudo apt-get install -yqq musl-tools
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: first-pass-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-${{ matrix.side.ref }}
+          restore-keys: |
+            first-pass-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-
+      - name: Build and package as rust-release.yml does
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: |
+          (cd rust && cargo build --locked --release --target "$TARGET" -p squeal-cli)
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" \
+            --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$(git --no-replace-objects rev-parse HEAD)"
+          mv bundles/squeal-linux-x64.tar.gz "${{ matrix.side.label }}.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.side.label }}
+          path: ${{ matrix.side.label }}.tar.gz
+          if-no-files-found: error
+  pass:
+    name: ${{ matrix.runner }} ${{ matrix.coverage }} ${{ matrix.way }}
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(needs.plan.outputs.runners) }}
+        coverage: ${{ fromJSON(needs.plan.outputs.coverage) }}
+        way: ${{ fromJSON(needs.plan.outputs.ways) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: bundles
+          merge-multiple: true
+      - name: Set the machine up
+        run: |
+          sudo mkdir -p /home/user && sudo chown "$USER" /home/user && mkdir -p /home/user/in
+          cp bench/runners/*.mjs bench/runners/*.sh /home/user/in/
+          git archive --format=tar.gz squeal--v0.1.812 plugins/claude-code > /home/user/in/stable.tgz
+          cp "bundles/$(echo '${{ needs.plan.outputs.labels }}' | cut -d' ' -f1).tar.gz" /home/user/in/beta.tar.gz
+          HOME=/home/user MEASURE=0 bash /home/user/in/sandbox.sh 100 ${{ matrix.runner }}
+          for l in ${{ needs.plan.outputs.labels }}; do mkdir -p "/home/user/$l"; tar xzf "bundles/$l.tar.gz" -C "/home/user/$l"; done
+          lscpu | grep -E '^(Model name|CPU\(s\)):' | tee /home/user/results/machine.txt
+      - env:
+          COVERAGE: ${{ matrix.coverage }}
+        run: HOME=/home/user bash /home/user/in/first-pass.sh ${{ matrix.runner }} ${{ needs.plan.outputs.files }} ${{ matrix.way }} ${{ needs.plan.outputs.rounds }} stable ${{ needs.plan.outputs.labels }} | tee /home/user/results/lines.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pass-${{ matrix.runner }}-${{ matrix.coverage }}-${{ matrix.way }}
+          path: /home/user/results
