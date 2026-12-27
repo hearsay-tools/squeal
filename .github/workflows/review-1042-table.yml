@@ -1,7 +1,7 @@
 name: Temporary row1042 independent version series
 on:
   push:
-    branches: [cez/60735288-rev-macos-list-ci]
+    branches: [cez/60735288-rev-1042-ci]
     paths: ['.github/workflows/review-1042-table.yml']
 permissions:
   contents: read
