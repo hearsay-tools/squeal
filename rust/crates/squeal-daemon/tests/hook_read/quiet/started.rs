@@ -32,7 +32,7 @@ fn claimed() -> Effect {
 /// All queued in a store that is known to be whole, and the engine's copy.
 fn queued() -> (Bed, Evidence) {
     let bed = Bed::new();
-    engine_writes(&bed, QUEUED, || Effect::Verified { alone: true });
+    engine_writes(&bed, QUEUED, || Effect::Verified);
     // With decoded results the epoch outlives a second without writes.
     let pin = bed.agents[0].consumer.clone();
     let decoded = writer::snapshot(&bed.r.scratch, StoreKind::Main, |tx| {

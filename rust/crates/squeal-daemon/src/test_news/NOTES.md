@@ -140,7 +140,8 @@ only read once more. So a missed touch is the one danger. Each case:
 
 - *A write of this daemon.* The job declares its `Effect`. `Files` lists its
   files, `Worktree` and `Verified` end the images they concern, `Unknown` ends
-  all. The default is `Unknown`. The touch is noted under the observer's lock
+  all. The default is `Unknown`. `Shared` is one of these with what the job took
+  from other worktrees: their files are touched, or their images end. The touch is noted under the observer's lock
   together with the new epoch, so no reader has the commit without the touch.
 - *A write of another process* moves `data_version`. The next sample starts a
   new chain with no image. A reader samples before and after it opens its
@@ -155,6 +156,17 @@ only read once more. So a missed touch is the one danger. Each case:
 - *A wrong image after all.* The projection compares each key with the engine's
   evidence. The first refusal can be a race. After the second in a row the
   image goes and the next hook reads all.
+
+**The worktrees that the writer trusts (032-1031).** `Epoch::verified` names
+those whose states are all what a look at every file would make of them. There a
+save classifies only the files that it moved. A run that reads something new
+grows the list that all worktrees share, and `shared::publish` then takes keys
+from the others. They stay trusted: a row whose key was taken is NULL, and
+`Inventory::membership` counts each such row as moved. The own keys of that save
+name the new reads already, so a file they changed is in the same list. Only a
+growth that this worktree had not yet applied makes its save look at every file
+(`journal/batch.rs`, `known`). `tests/journal/growth.rs` compares both ways after
+each save of two worktrees in random order.
 
 In doubt a new `Effect` user declares `Unknown`. That costs one whole read.
 

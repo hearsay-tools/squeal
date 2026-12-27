@@ -438,9 +438,15 @@ impl Epoch {
         if (self.disputed.get()).is_some_and(|(wt, _)| effect.spares(root, wt)) {
             next.disputed.clone_from(&self.disputed);
         }
+        let (effect, taken) = match effect {
+            Effect::Shared { own, taken } => (*own, taken),
+            effect => (effect, vec![]),
+        };
         match effect {
             // Nothing carries over an arbitrary write.
-            Effect::Unknown | Effect::Unchanged => return Self::default(),
+            Effect::Unknown | Effect::Unchanged | Effect::Shared { .. } => {
+                return Self::default();
+            }
             Effect::Settlement => {
                 next.durable.clone_from(&self.durable);
                 let last = || self.carried.lock().unwrap().clone();
@@ -453,15 +459,15 @@ impl Epoch {
                 next.verified.remove(root);
                 self.images.end(root, next.commit);
             }
-            Effect::Verified { alone } => {
-                if alone {
-                    self.images.end(root, next.commit);
-                } else {
-                    // It also took keys from peers.
-                    next = Self::default();
-                }
+            Effect::Verified => {
+                self.images.end(root, next.commit);
                 next.verified.insert(root.clone());
             }
+        }
+        // They stay verified: a row without a key says itself that it is to be
+        // looked at again.
+        for (wt, files) in taken {
+            self.images.taken(&wt, next.commit, files);
         }
         next
     }

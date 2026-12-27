@@ -225,6 +225,16 @@ impl Images {
         }
     }
 
+    /// Another worktree took the keys of these files, or of any. A worktree
+    /// that no hook has read here needs no list of them.
+    pub fn taken(&self, wt: &Arc<str>, commit: u64, files: Option<Vec<TestFileRef>>) {
+        let kept = self.0.lock().unwrap().contains_key(wt);
+        match files.filter(|_| kept) {
+            Some(files) => self.touch(wt, commit, files, None),
+            None => self.end(wt, commit),
+        }
+    }
+
     pub fn end(&self, wt: &Arc<str>, commit: u64) {
         self.0
             .lock()
