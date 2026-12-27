@@ -248,7 +248,9 @@ and fence the vote even if the numbered revision has not changed.
 - On **edits only**, for uncovered coverage first call
   `ext.existing(&scratch, &pin, end)?` outside the decision transaction. It
   collects non-start changes outside registration gaps, releases SQL, then
-  checks paths under this root. `ext.warning(tx, &pin, &status, existing.as_ref().zip(closures),
+  checks paths under this root. It leaves out each path that is odd, and gives
+  no hint where that takes too long: the hint never ends a hook (032-1042).
+  `ext.warning(tx, &pin, &status, existing.as_ref().zip(closures),
   display.command, showing)?` returns `(header::Warning, Option<Patch>)`.
   `showing` means this header is actually shown. Down needs neither proof nor
   path scan. Otherwise require a fresh, complete, refined listing and every
@@ -267,8 +269,8 @@ and fence the vote even if the numbered revision has not changed.
 The deadline is cooperative around filesystem and process operations, not a
 syscall interrupt. Scratch requires a private stable clone. Limits include
 8 KiB refs, 4 MiB packed refs, 1 MiB config and command row, 256 command
-holders, 32,768 proof files, 2,048 existence probes, 4,096 revisions and 4 MiB of
-change JSON per range. Reject invalid or oversized evidence, not partial lists.
+holders and 32,768 proof files. Changed paths and revisions have none: a session
+reaches any number of them. Reject invalid or oversized evidence, not partial lists.
 Slot permits are not probed in SQL; the shared reader retains published facts.
 
 The baseline engine does not publish equivalent heartbeat/rest, running and
