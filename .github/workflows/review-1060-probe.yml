@@ -1,0 +1,103 @@
+name: Review 1060 probes
+on:
+  push:
+    branches: [cez/60735288-rev-1060-probes]
+    paths: [.github/workflows/review-1060-probe.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  REVIEW_ROUNDS: '2'
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [engine, machine, ssh]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 13369f9c40ef457e978ca81e3598a8a16b3b3fde
+          path: subject
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: subject/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: subject/.node-version
+      - run: pnpm install --frozen-lockfile
+        working-directory: subject
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-1060-head
+          path: releases/head
+          run-id: 52134800016
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-1060-base
+          path: releases/base
+          run-id: 52134800016
+          github-token: ${{ github.token }}
+      - name: Confirm exact sources and executables
+        run: |
+          set -euo pipefail
+          chmod +x releases/{base,head}/{squeal,engine-proof,remote-proof}
+          test "$(cat releases/base/source-sha.txt)" = ce838a1253b0c20ca03cd8db8a753ef15e9dc008
+          test "$(cat releases/head/source-sha.txt)" = 13369f9c40ef457e978ca81e3598a8a16b3b3fde
+          mkdir -p subject/rust/target/tmp
+          sha256sum releases/{base,head}/{squeal,engine-proof,remote-proof}
+          node --version
+      - name: Real isolated full filesystem
+        if: matrix.group == 'machine'
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /tmp/review1060-full
+          sudo mount -t tmpfs -o size=8M,mode=0777,nosuid,nodev tmpfs /tmp/review1060-full
+          mkdir -p /tmp/review1060-full/squeal
+          python3 - <<'PY'
+          import os
+          with open('/tmp/review1060-full/fill','wb',buffering=0) as f:
+            try:
+              while True:f.write(b'x'*4096)
+            except OSError as e:
+              assert e.errno==28,e
+          s=os.statvfs('/tmp/review1060-full')
+          assert s.f_bavail==0,s.f_bavail
+          print('Full isolated tmpfs: available blocks',s.f_bavail)
+          PY
+      - name: Own localhost OpenSSH server prerequisites
+        if: matrix.group == 'ssh'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq openssh-server
+          sudo mkdir -p /run/sshd
+      - name: Independent proof
+        env:
+          REVIEW_GROUP: ${{ matrix.group }}
+          REVIEW_FULL_DISK: /tmp/review1060-full
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.group }}" = ssh ]; then
+            python3 .github/review1060/ssh.py > probe.log 2>&1
+          else
+            python3 .github/review1060/run.py > probe.log 2>&1
+          fi
+      - name: Unmount own full filesystem
+        if: always() && matrix.group == 'machine'
+        run: sudo umount /tmp/review1060-full
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1060-pilot-${{ matrix.group }}
+          path: |
+            evidence
+            probe.log
+          retention-days: 7
