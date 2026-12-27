@@ -9,15 +9,17 @@ use squeal_store::repos::unlooked_meta_key;
 
 /// Call inside the registration job. A new worktree has no result that could be
 /// outdated, and its first start need not wait. `copies`: results come later.
-pub fn owe(tx: &Transaction<'_>, id: &str, incarnation: &str, copies: bool) -> Result<()> {
+/// Answers whether there is a row to take away.
+pub fn owe(tx: &Transaction<'_>, id: &str, incarnation: &str, copies: bool) -> Result<bool> {
     let key = unlooked_meta_key(id);
     let current =
         "SELECT EXISTS(SELECT 1 FROM known_states WHERE worktree_id=? AND validity='current')";
     if copies || tx.query_row(current, [id], |r| r.get(0))? {
-        return super::put(tx, &key, incarnation);
+        super::put(tx, &key, incarnation)?;
+        return Ok(true);
     }
     tx.execute("DELETE FROM meta WHERE key=?", [key])?;
-    Ok(())
+    Ok(false)
 }
 
 /// Not the row of a later daemon.
