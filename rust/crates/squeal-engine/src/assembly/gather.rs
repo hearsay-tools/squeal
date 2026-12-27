@@ -93,7 +93,8 @@ impl WorktreeEngine {
     /// The run that is being saved is none of those that wait for each other:
     /// an edit's, a failed one, one that somebody waits for.
     pub fn pending_hurries(&self) -> bool {
-        self.flights.first().is_some_and(|f| !self.waits(f))
+        let first = self.flights.first();
+        first.is_some_and(|f| !self.can_wait(|other| other.tier.id == f.tier.id))
     }
     /// Files run, or more are due for the slots.
     pub fn goes_on(&self) -> bool {
@@ -161,6 +162,11 @@ impl WorktreeEngine {
     /// has its answer once all its files have one, so only the last of them to
     /// end ends the wait of the others. A wait for many leaves the rest alone.
     fn all_wait(&self) -> bool {
+        self.can_wait(|_| true)
+    }
+
+    /// The same, asked of these runs only. The others count as ended.
+    fn can_wait(&self, asked: impl Fn(&Flight) -> bool) -> bool {
         let ended = || self.flights.iter().filter(|f| !f.active());
         let ids: Vec<_> = ended().map(|f| f.tier.id).collect();
         if ids.is_empty() {
@@ -176,7 +182,7 @@ impl WorktreeEngine {
             .filter(|(files, end)| *end > self.now && !files.iter().any(goes_on))
             .flat_map(|(files, _)| files)
             .collect();
-        ended().all(|f| {
+        ended().filter(|f| asked(f)).all(|f| {
             let id = f.tier.id;
             f.waits
                 && !f.routed
