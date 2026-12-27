@@ -18,8 +18,8 @@ Medians of 18 edits (result) and 8 edits (message), in seconds, result / message
 |---|---|---|---|
 | large, one worktree | 5.55 / 4.02, stable 4.88 / 3.16 | 4.34 / 3.25, stable 3.75 / 2.29 | 3.82 / 3.22, stable 4.50 / 2.85 |
 | large and young, one | 5.94 / 3.87, stable 4.96 / 2.23 | not run | not run |
-| large, two: first | cut off by the job limit | 7.46 / 3.59, stable 5.85 / 3.03 | still running |
-| large, two: second | cut off by the job limit | 9.42 / 4.46, stable 5.68 / 3.17 | still running |
+| large, two: first | cut off by the job limit | 7.46 / 3.59, stable 5.85 / 3.03 | 10.66 / 4.89, stable 6.52 / 3.32 |
+| large, two: second | cut off by the job limit | 9.42 / 4.46, stable 5.68 / 3.17 | 8.97 / 4.29, stable 6.15 / 3.42 |
 | small, first | 1.10 / 1.06, stable 1.61 / 1.20 | 1.14 / 1.10, stable 1.68 / 1.23 | 1.09 / 1.06, stable 1.61 / 1.19 |
 | small, second | 1.24 / 1.13, stable 1.70 / 1.23 | 1.50 / 1.23, stable 2.26 / 1.32 | 1.23 / 1.13, stable 1.67 / 1.22 |
 
@@ -27,13 +27,18 @@ All 18 edits together, large store, one worktree: 168 s against 98 s (1.71), the
 120 against 80 (1.50), then 97 against 84 (1.15). Stable's own median moved by
 20 % between runs, so the sum says more than the median.
 
+Two worktrees, all 18 edits: with 1031 199 s against 116 (1.72) and 225 against
+125 (1.80); with the listing repair 208 against 143 (1.45) and, without one edit
+that waited 110 s for a lock of stable, 250 against 162 (1.54).
+
 ## Causes
 
 | Cause | What it cost | State | Danger for a wrong "current" |
 |---|---|---|---|
 | After a new read, each save compared all files | see 1031's commits | repaired, 50a4ce02d5 | a file that moved is left out; pinned by tests |
 | A whole new listing after each group of tests | about 0.8 s for each group; 6 s of 14 s in an edit of 25 tests | repaired, ba6e08b64c | a read that is new is taken as known; pinned by tests |
-| The save of the list writes 145,000 rows for each edit | 0.34 s before the first test starts | not examined | not known yet |
+| New reads of the other worktree list everything again here | 15 of 36 edits: 1.90 times stable; the other 21: 1.14 | cause known, not built | see below |
+| Each edit withdraws all keys and writes them back, 145,000 rows for each save | about 0.2 s and 0.34 s before the first test starts | built, e0b3d516dc; figures on the large store follow | an edit that does not find a test leaves its old pass; pinned by tests |
 | New keys for each edit | 0.33 s | not examined | high: this makes the keys |
 | Results are saved for one group after the other | 0.05 to 0.3 s each | not examined | not known yet |
 
@@ -54,6 +59,18 @@ a new daemon that lists everything made the same 30 keys and ran nothing.
 A read that is really new still asks for a listing: at the first run of a test
 in a store without records, and for a folder or a file that was only read before
 and is loaded now.
+
+### New reads of the other worktree
+
+Two worktrees share the record of what tests read. When a run in one of them
+adds names, the other one (`merge_shared`) lists and keys everything again and
+saves the list, also when its own walks have those names already. The save of
+that run has also withdrawn the key of the test in the other worktree, so that
+one has to write it back. In the run above this came 52 times inside 15 of the
+36 single edits, up to 8 times in one edit. Reading the record alone took 44 s
+of their 278 s (0.6 to 1.1 s each time). It is a comparison of edits, not a
+proof with the cause removed: some of the 15 are slow for other reasons too.
+It ends for a test after its first run on the store.
 
 ## Repairs that are told late (window of 1031)
 
