@@ -32,6 +32,8 @@ pub(super) struct Commit {
     pub cursor: Option<ledger::Cursor>,
     pub growth: Option<inventory::Growth>,
     pub notifications: Vec<results::Notification>,
+    /// Every input was compared with the disk for the first time.
+    pub looked: bool,
     /// New failures to look at again, by the key they failed at.
     pub looks: Vec<(TestFileRef, String)>,
 }
@@ -72,8 +74,15 @@ impl Journal {
                 });
                 let narrow = engine.pending_withdrawal();
                 let stamp = self.stamp;
+                // What it withdraws is no longer called current. Else each file
+                // must be as it was, or the first listing is the look.
+                let looked = self.unlooked && (revoke || engine.unlisted_stand());
+                let first = looked.then(|| self.incarnation.clone());
                 let job = Job::journal(id.clone(), Priority::Ledger, move |tx, verified| {
                     let cursor = ledger::apply(tx, &pass)?;
+                    if let Some(owner) = &first {
+                        ledger::unlooked::looked(tx, &id, owner)?;
+                    }
                     if let Some(value) = &moved {
                         tx.execute(
                             "INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)",
@@ -98,14 +107,19 @@ impl Journal {
                     Ok((
                         Commit {
                             cursor: Some(cursor),
+                            looked,
                             ..Default::default()
                         },
                         effect,
                     ))
                 });
-                // Without a withdrawal or ledger delta, apply only checks the
-                // cursor. Keep that read ordered with this root's other jobs.
-                if revoke { job } else { job.deferred() }
+                // Without a withdrawal, ledger delta or first look, apply only
+                // checks the cursor. Keep that read ordered with this root's other jobs.
+                if revoke || looked {
+                    job
+                } else {
+                    job.deferred()
+                }
             }
             Write::Inventory(_) => {
                 let exact = ledger::Inventory::capture(
@@ -126,6 +140,7 @@ impl Journal {
                 let revision = engine.ledger().number();
                 let partial = engine.partial_inventory();
                 let unfinished = engine.has_unfinished_work();
+                let first = (self.unlooked && !partial).then(|| self.incarnation.clone());
                 let last = Arc::new(move |tx: &Transaction<'_>, verified, end: Instant| {
                     let (removed, mut dirty) = inventory.replace_tracked(tx)?;
                     let (growth, taken) = shared::publish(tx, &id, &delta, Some(applied))?;
@@ -153,6 +168,9 @@ impl Journal {
                         Effect::Verified
                     };
                     let cursor = ledger::replace_exact(tx, &exact)?;
+                    if let Some(owner) = &first {
+                        ledger::unlooked::looked(tx, &id, owner)?;
+                    }
                     // Row 032-448: the same transaction lists this checked revision.
                     let before = if partial {
                         ledger::refined::pending(tx, &cursor)?
@@ -164,6 +182,7 @@ impl Journal {
                     Ok((
                         Commit {
                             retained,
+                            looked: first.is_some(),
                             cursor: Some(cursor),
                             growth: Some(growth),
                             notifications,

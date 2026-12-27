@@ -1,6 +1,6 @@
 //! 023 D7.3: join never starts, and a wait bound never cancels either queue.
 use super::*;
-use crate::run::live::Live;
+use crate::{run::live::Live, status_wait::look};
 use queue::Queue;
 use std::{io, thread};
 
@@ -16,8 +16,9 @@ pub(super) fn now(c: &Call, end: Instant) -> io::Result<Queue> {
         live: Some(live),
         ..Queue::default()
     };
-    // Without a file watcher only a `Refresh` sees the last edit (032-916).
-    let look = c.args.run || crate::status_wait::look::limited(&c.root);
+    // Without a file watcher, or before the daemon's first look, only a
+    // `Refresh` sees the last edit (032-916, 032-1051).
+    let look = c.args.run || look::limited(&c.root) || look::unlooked(&c.root);
     q.read(c, look)?;
     if !c.args.run {
         q.join(c, &Value::Null);

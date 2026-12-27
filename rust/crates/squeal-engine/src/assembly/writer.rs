@@ -1,6 +1,10 @@
 use super::*;
-use crate::keying::{Impact, Lazy};
+use crate::{
+    keying::{Impact, Lazy},
+    revision::FileStat,
+};
 use squeal_watch::Batch;
+use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
 pub(super) struct PendingPass {
     pass: Pass,
@@ -52,6 +56,27 @@ impl WorktreeEngine {
         self.pass
             .as_ref()
             .is_some_and(|p| p.changed() || p.force_withdrawal)
+    }
+
+    /// After a start git does not list an ignored input, and the first pass
+    /// leaves what the ledger knows of it unverified (032-1051). Whether each
+    /// such file is as it was recorded, by its stat alone. An error is no yes.
+    pub fn unlisted_stand(&self) -> bool {
+        let Some(batch) = &self.pass else {
+            return false;
+        };
+        let seen: HashSet<_> = (batch.pass.revision().updates().iter())
+            .map(|u| u.path)
+            .collect();
+        let root = self.reg.env.root();
+        let mut rest = self.ledger.unverified().filter(|id| !seen.contains(id));
+        rest.all(|id| {
+            let Ok(name) = self.ledger.paths().require(id) else {
+                return false;
+            };
+            let now = FileStat::on_disk(&root.join(OsStr::from_bytes(name)));
+            now.is_ok_and(|now| now == self.ledger.record(id).map(|r| r.stat))
+        })
     }
 
     /// A subset is valid only for this exact revision, and only if the

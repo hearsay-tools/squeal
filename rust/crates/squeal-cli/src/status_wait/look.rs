@@ -2,10 +2,15 @@
 //! named is news to it only every 30 s. A command that prints stored results
 //! asks it to look first, or it calls a result current that an edit has outdated.
 //! A look that fails or does not end in time leaves no result current.
-use super::live::Live;
+//!
+//! 032-1051: the same holds for a daemon that began and has not compared the
+//! disk yet. It does so at once, so a command only waits for it.
+use super::live::{Live, gone, starting};
 use squeal_json::Value;
 use squeal_sections::daemon_notes::daemon_notes;
-use squeal_store::{ReadOptions, StoreError, StoreKind, layout::worktree_id_for, read_with};
+use squeal_store::{
+    ReadOptions, Snapshot, StoreError, StoreKind, layout::worktree_id_for, read_with, repos,
+};
 use std::{
     io,
     path::Path,
@@ -14,6 +19,10 @@ use std::{
 
 /// For the look at all files, and for the first listing after a change.
 const LOOK: Duration = Duration::from_secs(2);
+/// For the daemon's answer whether it serves the worktree yet.
+const ANSWER: Duration = Duration::from_millis(250);
+/// Between two questions whether its first look is over.
+const AGAIN: Duration = Duration::from_millis(5);
 
 /// Why a named status without a verdict says so in JSON.
 pub(super) const REASON: &str = "unsynced";
@@ -38,11 +47,11 @@ pub(crate) fn first(cwd: &Path) -> Look {
 
 /// For a status whose own `Refresh` got no answer.
 pub(super) fn confirmed(root: &Path) -> bool {
-    let limited = limited(root);
-    if limited {
+    let old = limited(root) || unlooked(root);
+    if old {
         squeal_store::unsynced();
     }
-    !limited
+    !old
 }
 
 impl Look {
@@ -71,22 +80,53 @@ impl Look {
 /// Whether the results can be older than the last edit.
 fn unseen(cwd: &Path) -> Option<bool> {
     let root = squeal_store::layout::find_worktree_root(cwd)?;
+    let end = Instant::now() + LOOK;
+    if before_first_look(&root, end) {
+        return Some(true);
+    }
     if !limited(&root) {
         return Some(false);
     }
-    let end = Instant::now() + LOOK;
     let answer = Live::connect(&root, false, end).and_then(|(live, _)| live.status(true, end));
     // Whatever the reason: without an answer nobody has looked.
     Some(answer.is_err())
 }
 
-/// Whether the daemon works without a file watch.
-pub(crate) fn limited(root: &Path) -> bool {
-    noted(root).unwrap_or(false)
+/// Waits for the first look of a daemon that began just now. One that ended
+/// before it has left the mark, and nobody waits for that.
+fn before_first_look(root: &Path, end: Instant) -> bool {
+    loop {
+        let by = end.min(Instant::now() + ANSWER);
+        let waits = match Live::connect(root, false, by) {
+            Err(e) if gone(&e) => return unlooked(root),
+            Err(e) if starting(&e) => true,
+            // Also a daemon that is too busy to answer: the store tells.
+            _ => unlooked(root),
+        };
+        if !waits || Instant::now() + AGAIN >= end {
+            return waits;
+        }
+        std::thread::sleep(AGAIN);
+    }
 }
 
-/// The daemon's own note says so, for as long as it lasts.
-fn noted(root: &Path) -> Option<bool> {
+/// Whether the daemon began and has not saved a pass over the disk yet.
+pub(crate) fn unlooked(root: &Path) -> bool {
+    tells(root, repos::unlooked).unwrap_or(false)
+}
+
+/// Whether the daemon works without a file watch. Its own note says so, for as
+/// long as it lasts.
+pub(crate) fn limited(root: &Path) -> bool {
+    let noted = |s: &Snapshot<'_>, id: &str| Ok(daemon_notes(s, id)?.iter().any(is_limit));
+    tells(root, noted).unwrap_or(false)
+}
+
+/// What the store says of this worktree's daemon.
+fn tells(
+    root: &Path,
+    read: impl Fn(&Snapshot<'_>, &str) -> Result<bool, StoreError>,
+) -> Option<bool> {
     let wait = Duration::from_millis(500);
     let options = ReadOptions {
         retry: wait,
@@ -95,8 +135,8 @@ fn noted(root: &Path) -> Option<bool> {
     let id = worktree_id_for(root).ok()?;
     let common = squeal_store::layout::resolve_common_dir(root).ok()??;
     let store = squeal_store::layout::StorePaths::of(&common).store;
-    match read_with(&store, StoreKind::Main, options, |s| daemon_notes(s, &id)) {
-        Ok(notes) => Some(notes.iter().any(is_limit)),
+    match read_with(&store, StoreKind::Main, options, |s| read(s, &id)) {
+        Ok(told) => Some(told),
         // Nobody knows: ask the daemon.
         Err(StoreError::Busy { .. }) => Some(true),
         Err(_) => None,
