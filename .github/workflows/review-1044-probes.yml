@@ -1,5 +1,8 @@
 name: Review 1044 real hook probes
 on:
+  push:
+    branches: [cez/60735288-rev-1044]
+    paths: [.github/workflows/review-1044-probes.yml]
   workflow_dispatch:
     inputs:
       build_run: {required: true, type: string}
@@ -8,6 +11,7 @@ on:
 permissions: {contents: read, actions: read}
 jobs:
   probe:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     strategy:

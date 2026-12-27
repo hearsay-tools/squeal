@@ -1,5 +1,8 @@
 name: Review 1044 exact release builds
 on:
+  push:
+    branches: [cez/60735288-rev-1044]
+    paths: [.github/workflows/review-1044-build.yml]
   workflow_dispatch:
 permissions: {contents: read}
 env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
