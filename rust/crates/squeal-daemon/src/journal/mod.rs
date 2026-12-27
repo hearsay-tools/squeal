@@ -58,6 +58,8 @@ pub struct Journal {
     sweep: Option<Request<Option<Sweep>>>,
     linked: linked::Linked,
     logged_loss: Option<String>,
+    /// The first pass over the disk is not saved yet.
+    unlooked: bool,
     pub(crate) coverage_generation: Arc<AtomicU64>,
     failed: bool,
 }
@@ -100,6 +102,7 @@ impl Journal {
         fence(writer, &id)?;
         start.done("waiting for earlier writes of the worktree");
         let expected = scratch.database(StoreKind::Main)?;
+        let owner = reg.incarnation.clone();
         let register = Job::new(id, Priority::Ledger, move |tx| {
             // Validate the injected writer too, before even registering a root.
             if tx.path().map(Path::new) != Some(expected.as_path()) {
@@ -110,6 +113,7 @@ impl Journal {
             ledger::serving(tx, &squeal_keys::files::worktree_id(&root))?;
             let id = ledger::register(tx, &root, &common, main, at)?;
             let owed = results::owe_legacy(tx, &id)?;
+            ledger::unlooked::owe(tx, &id, &owner, owed)?;
             Ok((id, owed))
         });
         let (id, owed) = Request::new(register).wait(writer)?;
@@ -195,6 +199,7 @@ impl Journal {
             sweep: None,
             linked,
             logged_loss: None,
+            unlooked: true,
             coverage_generation: Arc::default(),
             failed: false,
         };
@@ -312,6 +317,7 @@ impl Journal {
         {
             self.stamp = growth.after;
         }
+        self.unlooked &= !commit.looked;
         if let Some(sweep) = commit.sweep {
             self.sweep = Some(Request::new(sweep.job(self.engine.worktree())));
         }

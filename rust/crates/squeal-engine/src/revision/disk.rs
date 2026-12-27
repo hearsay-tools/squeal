@@ -218,6 +218,18 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
 }
 
 impl FileStat {
+    /// Of a file or a link, not through it. `None`: there is neither.
+    pub(crate) fn on_disk(path: &Path) -> io::Result<Option<Self>> {
+        match rustix::fs::lstat(path) {
+            Ok(s) => match FileType::from_raw_mode(s.st_mode) {
+                FileType::RegularFile | FileType::Symlink => Self::from_disk(&s).map(Some),
+                _ => Ok(None),
+            },
+            Err(Errno::NOENT | Errno::NOTDIR) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     pub(crate) fn from_disk(s: &rustix::fs::Stat) -> io::Result<Self> {
         // Nanoseconds are unsigned on Linux and signed on macOS.
         fn nanos(n: impl TryInto<i64>) -> io::Result<i64> {

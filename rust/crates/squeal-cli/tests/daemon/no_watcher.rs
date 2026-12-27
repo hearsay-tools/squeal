@@ -41,7 +41,7 @@ fn refuse(cmd: &mut Command, call: libc::c_long, errno: i32) {
     unsafe { cmd.pre_exec(set) };
 }
 
-fn project() -> Repo {
+pub(super) fn project() -> Repo {
     let repo = Repo::new();
     let config =
         r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],"coverage":{"enabled":false}}"#;
@@ -65,13 +65,13 @@ fn project() -> Repo {
 }
 
 /// As an editor does it: nobody tells Squeal.
-fn write(repo: &Repo, body: &str) {
+pub(super) fn write(repo: &Repo, body: &str) {
     let text = format!("import test from 'node:test'; test('a',()=>{{{body}}});");
     fs::write(repo.root.join("a.test.mjs"), text).unwrap();
 }
 
 /// The exit code and all that it says.
-fn say(cmd: &mut Command, args: &[&str]) -> (Option<i32>, String) {
+pub(super) fn say(cmd: &mut Command, args: &[&str]) -> (Option<i32>, String) {
     let out = cmd.args(args).output().unwrap();
     let text = [out.stdout, out.stderr].concat();
     (out.status.code(), String::from_utf8(text).unwrap())
@@ -171,7 +171,7 @@ fn without_a_file_watcher_no_command_calls_an_outdated_result_current() {
 
 /// Each command that prints stored results, and its exit code when nobody could
 /// look. `start` and `setup` tell with it whether they did their own work.
-const DOUBT: [(&[&str], i32); 15] = [
+pub(super) const DOUBT: [(&[&str], i32); 15] = [
     (&["start"], 0),
     (&["status"], 3),
     (&["status", "--json"], 3),
@@ -236,7 +236,7 @@ fn after_a_look_without_an_answer_no_command_calls_a_result_current() {
     }
 }
 
-fn doubted(args: &[&str], text: &str) {
+pub(super) fn doubted(args: &[&str], text: &str) {
     for claim in [", current", "file current", "1 unchanged"] {
         assert!(!text.contains(claim), "{args:?}: {text}");
     }
