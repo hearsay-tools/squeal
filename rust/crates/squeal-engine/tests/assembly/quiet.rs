@@ -223,6 +223,29 @@ fn ignored_install_change_wakes_even_without_a_revision() {
     e.shutdown().unwrap();
 }
 
+/// Git shows no change after either of these, but a runner that starts could
+/// find one. The ordinary pass opens the hosts for such an event, and a
+/// comparison takes it out of the watch (032-1018).
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_comparison_beside_closed_hosts_keeps_an_event_without_a_change() {
+    let t = Scratch::new("event");
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    result(&mut e, 0);
+    assert_quiet(&mut e);
+    assert!(e.confirm_inputs(1000).unwrap());
+    assert_quiet(&mut e);
+    t.write("gone.txt", "");
+    fs::remove_file(t.0.join("repo/gone.txt")).unwrap();
+    assert!(!e.confirm_inputs(1000).unwrap());
+    until(|| {
+        pump(&mut e, 0);
+        e.control().ready && e.control().hosts == 1
+    });
+    assert!(e.status().files[0].current);
+    e.shutdown().unwrap();
+}
+
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn dead_host_is_loss_not_quiet() {
