@@ -25,12 +25,15 @@ const jobs = {
       ...["--skip", "kit::"],
     ],
   },
-  // 11.3 minutes of tests for remote and 11.2 for rest on beta.208, two at a time.
+  // 8.7, 9.4 and 9.0 minutes of tests, from the time of each test in a run at beta.233's code,
+  // two at a time.
   engine: {
     parts: {
-      remote: [
-        ...["remote::", "walks_again::", "globs::", "contract::"],
-        ...["own_tests::", "first_folders::", "discovery::"],
+      remote: ["remote::", "walks_again::", "contract::", "discovery::"],
+      files: [
+        ...["globs::", "own_tests::", "own_names::", "own_folders::", "open_modules::"],
+        ...["missed_imports::", "first_folders::", "first_run::", "rests::"],
+        ...["linked_writes::", "linked_saves::", "linked_undone::", "linked_loads::"],
       ],
     },
     args: [
