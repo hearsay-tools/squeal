@@ -2,6 +2,7 @@
 //! run and after an edit go together. When a run has ended, its own lane is
 //! asked whether its listing still stands, and no other lane is.
 use super::*;
+use crate::discovery::busy::now;
 use crate::lanes::{FAIL, PASS, Watched, both};
 
 const JS: [&str; 2] = ["a.test.mjs", "v.spec.mjs"];
@@ -293,7 +294,7 @@ fn a_hook_that_asks_a_machine_meanwhile_restarts_no_runner() {
         if looks {
             w.e.reconcile();
             for _ in 0..20 {
-                w.batches.extend(pump(&mut w.e, 1_000));
+                w.batches.extend(pump(&mut w.e, now()));
                 assert_eq!(w.e.poll_confirm_inputs(1_000, end).unwrap(), None);
             }
         }
