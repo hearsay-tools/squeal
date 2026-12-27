@@ -90,3 +90,5 @@ jobs:
           retention-days: 7
 
 # pilot setup fixed in 00e59dd5a2; rerun measured rows
+
+# named status rows fixed in 1058bc5396
