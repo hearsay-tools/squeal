@@ -5,6 +5,7 @@ on:
     paths: [.github/workflows/review-1061-build.yml]
 permissions:
   contents: read
+  actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
   CARGO_INCREMENTAL: '0'
@@ -39,18 +40,18 @@ jobs:
             ~/.cargo/git/db
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - name: Release binary and exact committed runner host
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-1061-head
+          path: release
+          run-id: 52137003086
+          github-token: ${{ github.token }}
+      - name: Reuse the exact successful release build
         run: |
           set -euo pipefail
-          cd rust
-          cargo build --locked --release -j 2 -p squeal-cli
-          cd ..
-          mkdir -p release/host
-          cp rust/target/release/squeal release/squeal
-          cp -a plugins/claude-code/dist/. release/host/
-          git rev-parse HEAD > release/source-sha.txt
-          release/squeal --version > release/version.txt
-          sha256sum release/squeal > release/binary.sha256
+          test "$(cat release/source-sha.txt)" = "$(git rev-parse HEAD)"
+          chmod +x release/squeal
+          sha256sum release/squeal
       - uses: actions/upload-artifact@v4
         with:
           name: review-1061-${{ matrix.side }}
@@ -62,4 +63,4 @@ jobs:
           SQUEAL_NODE: /opt/hostedtoolcache/node/26.13.0/x64/bin/node
         run: |
           cargo test --locked -j 2 -p squeal-engine --test assembly -- a_cut_run_keeps_the_coverage_of_a_file_that_had_ended --include-ignored --test-threads=1
-          cargo test --locked -j 2 -p squeal-daemon --test registration -- a_file_that_ended_before_its_run_was_cut_keeps_its_record --include-ignored --test-threads=1
+          cargo test --locked -j 2 -p squeal-daemon --test store_and_engine -- a_file_that_ended_before_its_run_was_cut_keeps_its_record --include-ignored --test-threads=1
