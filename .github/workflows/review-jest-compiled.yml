@@ -26,7 +26,7 @@ jobs:
       - run: cp -r .github/review-jest /tmp/review-jest-scripts
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.version == 'head' && 'bf44f794d9d1a1ae9c0783d8b2650b7324b406a9' || '17f21eef3b' }}
+          ref: ${{ matrix.version == 'head' && 'bf44f794d9d1a1ae9c0783d8b2650b7324b406a9' || '17f21eef3b1ea613874fac96072a70ee8cc283b8' }}
       - run: cp -r /tmp/review-jest-scripts .github/review-jest
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
