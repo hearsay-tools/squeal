@@ -10,6 +10,7 @@ use crate::process::{
     group::{GroupProcess, piped, spawn_stdio},
     pool::ProcessPoolOptions,
 };
+use squeal_wire::leftovers::Mark;
 use squeal_worktree::WorktreeEnv;
 use std::{
     fs,
@@ -69,7 +70,7 @@ pub(super) fn nonce() -> String {
     format!("{:016x}", RandomState::new().hash_one(std::process::id()))
 }
 
-struct Scratch(PathBuf);
+pub(super) struct Scratch(PathBuf);
 impl Scratch {
     fn new(parent: &Path) -> io::Result<Self> {
         let dir = parent.join(format!("docker-{}", nonce()));
@@ -81,6 +82,21 @@ impl Drop for Scratch {
     fn drop(&mut self) {
         // Best effort only on drop. Never remove the parent worktree temp.
         let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A command whose Docker client was stopped before it ended. That ends
+/// nothing in the container: `ContainerRunner::end` does.
+pub struct Cut {
+    pub(super) id: String,
+    pub(super) mark: Mark,
+    /// Where the shell around it records that it ended, as its last step.
+    status: PathBuf,
+    _scratch: Scratch,
+}
+impl Cut {
+    pub(super) fn ended(&self) -> bool {
+        self.status.is_file()
     }
 }
 
@@ -111,7 +127,7 @@ impl Session<'_, '_> {
         options: &[&str],
         payload: &[String],
         batch: &Batch,
-    ) -> Result<CommandReport, Refusal> {
+    ) -> Result<(CommandReport, Option<Cut>), Refusal> {
         let scratch = Scratch::new(&self.host.opts.cache)
             .map_err(|e| self.refusal(State::StartFailed, format!("docker exec scratch: {e}")))?;
         let status = scratch.0.join("exit");
@@ -135,7 +151,14 @@ impl Session<'_, '_> {
             nice: self.host.nice,
         });
         self.confirm_exit(&report, &status)?;
-        Ok(report)
+        let mark = batch.mark.clone();
+        let cut = (mark.filter(|_| report.cancelled || report.expired)).map(|mark| Cut {
+            id: id.to_owned(),
+            mark,
+            status,
+            _scratch: scratch,
+        });
+        Ok((report, cut))
     }
 
     fn confirm_exit(&self, report: &CommandReport, status: &Path) -> Result<(), Refusal> {

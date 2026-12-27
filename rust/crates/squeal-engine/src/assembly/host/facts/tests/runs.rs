@@ -118,6 +118,8 @@ fn cancel() {
             }
         };
         assert_eq!(seen, at.place.facts().cancel, "{at:?}");
+        let jest = at.runner == Some(Kind::Jest) && at.place == Place::JsHere;
+        assert_eq!(at.cut_ends_worker(), jest, "{at:?}");
         bed.end();
     });
 }

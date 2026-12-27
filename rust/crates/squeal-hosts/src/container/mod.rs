@@ -1,6 +1,7 @@
 //! Native Rust container runner host (032 Wave 8a, row 032-277).
 mod attach;
 mod batch;
+mod beside;
 mod consent;
 mod docker;
 mod guard;
@@ -14,12 +15,14 @@ mod verified;
 mod wrapper;
 
 pub use batch::{Batch, ContainerReport};
+pub use beside::Beside;
 pub use consent::ConsentSettings;
-pub use docker::{DockerCall, DockerCli, RealDocker};
+pub use docker::{Cut, DockerCall, DockerCli, RealDocker};
 pub use guard::{MANAGED_LABEL, guarded};
 pub use key::ContainerKey;
 pub use preflight::{ImageInfo, Ready, Refusal, State};
 pub use runner::{Admission, ContainerOptions, ContainerRunner};
+pub use wrapper::mark;
 
 use std::{
     fs::File,

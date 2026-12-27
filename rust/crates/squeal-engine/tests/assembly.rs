@@ -296,6 +296,8 @@ mod groups;
 mod harmless_reads;
 #[path = "assembly/ignored_seed.rs"]
 mod ignored_seed;
+#[path = "assembly/jest_looks.rs"]
+mod jest_looks;
 #[path = "assembly/kept_edits.rs"]
 mod kept_edits;
 #[path = "assembly/known_reads.rs"]
@@ -370,6 +372,8 @@ mod policy;
 mod project_node;
 #[path = "assembly/pulled_edits.rs"]
 mod pulled_edits;
+#[path = "assembly/pytest_stands.rs"]
+mod pytest_stands;
 #[path = "assembly/quiet.rs"]
 mod quiet;
 #[path = "assembly/recovery.rs"]

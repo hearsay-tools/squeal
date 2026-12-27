@@ -123,7 +123,7 @@ pub(super) fn build(
         vec![]
     };
     let config_file = config.as_ref().map(|c| relative(&c.path)).transpose()?;
-    let overlay = overlay(tree, p);
+    let overlay = overlay(p, &Slot::new(tree, 1));
     let request = object! {
         "image" => local.is_none(), "overlay" => overlay, "config" => config_file,
         "files" => &files, "cwd" => relative(&cwd)?, "rootdir" => relative(top)?,
@@ -219,8 +219,8 @@ pub(super) fn local(
     graph
 }
 
-pub(super) fn overlay(tree: &WorktreeEnv, p: &Project) -> Value {
-    let slot = Slot::new(tree, 1);
+/// The environment of the project in this slot.
+pub(super) fn overlay(p: &Project, slot: &Slot) -> Value {
     let mut overlay = squeal_json::Object::new();
     for (name, value) in &p.env {
         overlay.insert(name, slot.expand(value));
@@ -228,8 +228,15 @@ pub(super) fn overlay(tree: &WorktreeEnv, p: &Project) -> Value {
     overlay.into()
 }
 
+/// A container is listed with slot 1. Where that number is in what Python or
+/// pytest reads, no other slot has the environment that was listed.
+pub(super) fn first_slot_only(tree: &WorktreeEnv, p: &Project) -> bool {
+    let first = Slot::new(tree, 1);
+    (p.env.iter()).any(|(name, value)| name.starts_with("PY") && first.expand(value) != *value)
+}
+
 // A local batch can take any permit. Refuse an unbounded or excessive graph
-// rather than certifying only its first slot. Container batches use slot 1.
+// rather than certifying only its first slot.
 fn local_variants(tree: &WorktreeEnv, p: &Project) -> io::Result<Vec<Value>> {
     let keys = ["PYTHONPATH", "PYTEST_ADDOPTS", "PYTEST_PLUGINS"];
     let first = Slot::new(tree, 1);

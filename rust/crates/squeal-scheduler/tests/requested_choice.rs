@@ -189,7 +189,7 @@ fn nothing_about_an_asked_group_stops_the_background_for_good() {
             if roll(2) == 0 {
                 w = away(w);
             }
-            (w.part, w.alone) = (roll(2) as u32, roll(2) == 0);
+            w.part = roll(2) as u32;
             w.lane = Lane(w.part);
             w
         };

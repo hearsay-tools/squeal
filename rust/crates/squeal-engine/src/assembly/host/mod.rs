@@ -2,7 +2,7 @@
 //! all process waits, including retirement before a replacement can start.
 mod admission;
 mod attempt;
-pub(super) use admission::{Admission, Probe};
+pub(super) use admission::{Admission, Probe, Proving};
 pub(super) use attempt::{Attempt, Polled};
 mod container;
 mod events;

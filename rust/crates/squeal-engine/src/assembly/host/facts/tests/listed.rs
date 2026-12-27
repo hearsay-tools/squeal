@@ -8,18 +8,12 @@ use crate::outcomes;
 use squeal_policy::Kind;
 
 #[test]
-fn exclusive_and_node_modules() {
+fn needs_node() {
     each(|at| {
         let mut bed = Bed::new(at, "");
         bed.publish();
         let e = &bed.e;
-        let (id, file) = e.inventory.files(&e.ledger).next().unwrap();
         let facts = at.place.facts();
-        assert_eq!(
-            e.work(&e.inventory, id, &file).alone,
-            facts.exclusive,
-            "{at:?}"
-        );
         // The packages of a project here are an input. A native runner has its own.
         let roots = e.inventory.install_roots.len();
         assert_eq!(roots, usize::from(facts.needs_node), "{at:?}");
@@ -40,6 +34,8 @@ fn confirms_refresh_and_compares_routed() {
             facts.confirms_refresh,
             "{at:?}"
         );
+        let asks = facts.confirms_refresh || at.place == Place::PytestHere;
+        assert_eq!(bed.e.can_ask_producers(), asks, "{at:?}");
         let routed = bed.e.can_compare_routed_status();
         assert_eq!(routed, facts.compares_routed, "{at:?}");
         bed.end();

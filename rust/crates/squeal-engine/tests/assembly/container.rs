@@ -23,7 +23,7 @@ image)
 inspect)
   if [ ! -f "$HOME/live" ]; then echo 'No such object: abcd' >&2; exit 1; fi
   start=one; [ ! -f "$HOME/restarted" ] || start=two
-  echo '{"Id":"abcd","State":{"Status":"running","StartedAt":"'"$start"'"}}'; image;;
+  echo '{"Id":"'"$(/usr/bin/cut -f1 "$HOME/live")"'","State":{"Status":"running","StartedAt":"'"$start"'"}}'; image;;
 ps) if [ -f "$HOME/live" ]; then
   case "$*" in
     *--filter=name=*) /usr/bin/cut -f1,2 "$HOME/live";;
@@ -40,27 +40,38 @@ run)
     --label=org.squeal.config=*) stamp=${x##*=};;
     sha256:*) image=$x;;
   esac; done
-  printf 'abcd\t%s\trunning\t%s\t%s\t%s\t%s\t%s\n' "$name" "$wt" "$target" "$image" "$pid" "$stamp" > "$HOME/live"
+  id=abcd
+  if [ -f "$HOME/ids" ]; then echo x >> "$HOME/ids"; id=abcd$(( $(/usr/bin/wc -l < "$HOME/ids") )); fi
+  printf "$id"'\t%s\trunning\t%s\t%s\t%s\t%s\t%s\n' "$name" "$wt" "$target" "$image" "$pid" "$stamp" > "$HOME/live"
   if [ -f "$HOME/delay-run" ]; then echo $$ > "$HOME/entered";exec /bin/sleep 10;fi
-  echo abcd;;
+  echo "$id";;
 rm) if [ -f "$HOME/fail-rm" ];then echo busy >&2;exit 1;fi
-  if [ -f "$HOME/delay-rm" ];then /bin/sleep 1;fi; [ "$4" = abcd ]; /bin/rm -f "$HOME/live";;
+  if [ -f "$HOME/delay-rm" ];then /bin/sleep 1;fi; [ "$4" = "$(/usr/bin/cut -f1 "$HOME/live")" ]; /bin/rm -f "$HOME/live"
+  # Everything in a container ends with it.
+  if [ -f "$HOME/ids" ]; then for p in $(/bin/cat "$HOME/payloads"); do kill -KILL "$p" 2>/dev/null || :; done; fi;;
 exec)
-  while [ "$1" != abcd ];do shift;done;shift
+  while [ "${1#abcd}" = "$1" ];do case $1 in --env=SQUEAL_*) export "${1#--env=}";; esac;shift;done
+  [ "$1" = "$(/usr/bin/cut -f1 "$HOME/live")" ] || exit 1
+  shift
   case $1 in
     stat) /usr/bin/stat -c '%d:%i' . 2>/dev/null || /usr/bin/stat -f '%d:%i' .;;
     sh)
+      if [ -f "$HOME/rebuilt" ] && [ -f "$HOME/change-env" ];then export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1;fi
       if [ "$#" = 1 ];then
         echo shell >> "$HOME/calls"
-        { echo 'node() { :; }; stat() { if [ -f "$HOME/node-file" ];then /bin/cat "$HOME/node-file";else echo first;fi; }'; /bin/cat; } | /bin/sh
+        { echo 'node() { :; }; stat() { if [ -f "$HOME/node-file" ];then /bin/cat "$HOME/node-file";else echo first;fi; }'
+          while IFS= read -r line;do
+            case $line in *'not the graph'*) ;; *squeal-graph*) echo listed >> "$HOME/calls";; esac
+            printf '%s\n' "$line"
+          done; } | /bin/sh
         exit
       fi
       case $3 in
         *'%Z'*) if [ -f "$HOME/node-file" ];then /bin/cat "$HOME/node-file";else echo first;fi;exit 0;;
         *dpkg-query*) echo none;exit 0;;
+        own=*) shift; exec /bin/sh "$@";;
       esac
       if [ "${4##*/}" = exit ]; then
-        if [ -f "$HOME/rebuilt" ] && [ -f "$HOME/change-env" ];then export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1;fi
         case ${9-} in
           *'not the graph'*) echo asked >> "$HOME/calls"; shift; exec /bin/sh "$@";;
           *squeal-graph*) echo listed >> "$HOME/calls"; shift; exec /bin/sh "$@";;
@@ -69,6 +80,12 @@ exec)
         if [ -f "$HOME/empty" ];then printf 0 > "$4"; exit 0;fi
         if [ -f "$HOME/block" ];then : > "$TMPDIR/started"; exec /bin/sleep 60;fi
         if [ -f "$HOME/js" ];then read -r PATH < "$HOME/js";export PATH;fi
+        if [ -f "$HOME/daemon" ];then
+          # A real daemon owns the payload: it goes on when its client is killed.
+          shift; /usr/bin/setsid /bin/sh -c 'echo $$ >> "$HOME/payloads"; exec /bin/sh "$@"' sh "$@" & wait $!
+          exit
+        fi
+        echo $$ >> "$HOME/payloads"
         shift; exec /bin/sh "$@"
       fi
       echo executable;;
@@ -319,8 +336,12 @@ fn rebuild_mandatory_env() {
 fn rebuild_equivalent_content() {
     rebuild(false, false);
 }
+#[path = "container/beside.rs"]
+mod beside;
 #[path = "container/bytecode.rs"]
 mod bytecode;
+#[path = "container/coverage.rs"]
+mod coverage;
 #[path = "container/digest.rs"]
 mod digest;
 #[path = "container/kept.rs"]

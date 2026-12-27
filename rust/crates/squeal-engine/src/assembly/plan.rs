@@ -12,6 +12,8 @@ pub(super) struct Inventory {
     pub lanes: Option<std::sync::Arc<first::Lanes>>,
     pub cuts: HashMap<usize, edit::Cut>,
     pub admissions: HashMap<String, std::sync::Arc<host::Admission>>,
+    /// The count of withdrawals that its listing answered for.
+    pub withdrawals: Option<u64>,
     pub quiet_omitted: Option<usize>,
     pub install_roots: Vec<(String, Option<PathId>)>,
     projects: HashMap<String, u32>,
@@ -53,6 +55,7 @@ impl Inventory {
             lanes: None,
             cuts: HashMap::new(),
             admissions: scan.admissions.clone(),
+            withdrawals: Some(scan.withdrawals),
             quiet_omitted: None,
             install_roots: vec![],
             projects: self.projects.clone(),
@@ -189,7 +192,6 @@ impl WorktreeEngine {
         w.placement = self.reg.background;
         w.promoted_placement = self.reg.promoted;
         w.slot = slot;
-        w.alone = matches!(self.config.hosts[part as usize], Spec::Container(..));
         let group = inventory.owner(id);
         let g = &self.config.facts.groups()[group];
         if g.index.is_some() || g.name != "tests" {

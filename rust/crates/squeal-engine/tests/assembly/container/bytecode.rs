@@ -158,7 +158,12 @@ subprocess.run([python, '-S', '-c', code, image + '/site'], env=env, check=True)
             python.args([&image, &mount, &work]).arg(n);
             let mut found = vec![];
             let value = said(&mut python);
-            pyc(&work.join("kept"), &mut found);
+            let known = fs::read_to_string(work.join("kept/known.json")).unwrap();
+            let known = squeal_json::parse(&known).unwrap();
+            pyc(
+                &work.join("kept").join(known[2].as_str().unwrap()),
+                &mut found,
+            );
             let mut made = found
                 .iter()
                 .map(|p| (p.clone(), p.metadata().unwrap().ino()));
@@ -174,6 +179,8 @@ subprocess.run([python, '-S', '-c', code, image + '/site'], env=env, check=True)
         change(&image.join("site"));
         let third = run("3");
         assert_eq!(third.0, "2", "{name}");
+        // A run that began before the change can still use it.
+        assert!(first.1.as_ref().unwrap().0.exists(), "{name}");
         let fourth = run("4");
         assert_eq!(fourth.0, "2", "{name}");
         // Behind a link each folder counts, also one that others write in.
@@ -189,4 +196,37 @@ fn module(folder: &Path, value: &str) {
     let second = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let file = fs::File::options().append(true).open(&file).unwrap();
     file.set_modified(second).unwrap();
+}
+
+/// Batches of one run start at once.
+#[test]
+fn starts_beside_each_other_all_find_their_bytecode_folder() {
+    const RUN: &str = "\
+image, mount, work = sys.argv[1:]
+site.getsitepackages = lambda: [image + '/site']
+sys.base_prefix, sys.executable = image, image + '/bin/python'
+children = []
+for n in range(8):
+    if not (child := os.fork()):
+        prefix = work + '/run' + str(n)
+        bytecode(prefix, work + '/kept', mount)
+        os._exit(not os.path.isdir(prefix + image + '/site'))
+    children.append(child)
+print(sum(os.waitpid(c, 0)[1] for c in children))
+";
+    let t = Scratch::new("kept-beside");
+    let image = t.0.canonicalize().unwrap().join("image");
+    let folder = image.join("site/pkg");
+    fs::create_dir_all(&folder).unwrap();
+    module(&folder, "1");
+    std::thread::sleep(Duration::from_millis(20));
+    let work = t.0.join("work");
+    for _ in 0..3 {
+        let mut python = start_with(RUN);
+        python.args([&image, &t.0.join("repo"), &work]);
+        assert_eq!(said(&mut python), "0");
+        for n in 0..8 {
+            fs::remove_dir_all(work.join(format!("run{n}"))).unwrap();
+        }
+    }
 }

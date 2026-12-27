@@ -1,5 +1,9 @@
 //! One command with an optional batch of worktree-relative test file arguments.
-use super::{ContainerKey, Refusal, State, docker::Session, key::SLOTS};
+use super::{
+    ContainerKey, Refusal, State,
+    docker::{Cut, Session},
+    key::SLOTS,
+};
 use crate::process::{
     command::{CommandReport, HostOutcome, ProcessCommand},
     group::ProcessExit,
@@ -138,7 +142,11 @@ impl Session<'_, '_> {
         Ok(words)
     }
 
-    pub fn execute(&self, id: &str, batch: &Batch) -> Result<CommandReport, Refusal> {
+    pub fn execute(
+        &self,
+        id: &str,
+        batch: &Batch,
+    ) -> Result<(CommandReport, Option<Cut>), Refusal> {
         let mut options = vec![
             "--interactive".to_owned(),
             format!("--workdir={}", self.target.workdir),

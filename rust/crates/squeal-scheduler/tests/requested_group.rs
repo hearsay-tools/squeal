@@ -199,20 +199,19 @@ fn a_run_is_not_cut_for_a_group_without_a_place() {
     let mut wide = Group::slow(Moment::Manual, 1);
     wide.workers_per_file = 2;
     s.configure_group(GROUP, wide);
-    let alone = |w| Work { alone: true, ..w };
-    let run = background(&mut s, |w| away(Work { alone: true, ..w }));
-    ask(&mut s, 1, &away(alone(manual(1))), Origin::Edit);
+    let run = background(&mut s, away);
+    ask(&mut s, 1, &away(manual(1)), Origin::Edit);
     idle(&mut s, 1);
     complete(&mut s, &run);
     let next = start(&mut s, 2);
     assert_eq!(next.kind, Kind::Backlog);
-    s.enqueue(3, alone(manual(2)), Origin::Edit);
+    s.enqueue(3, manual(2), Origin::Edit);
     assert!(s.request(work(2).id, "k2"));
     s.remote_dormant(true);
     idle(&mut s, 3);
     s.remote_dormant(false);
-    // Its host takes one run at a time, so this remote run is in the way.
-    assert_eq!(step(&mut s, 4), Step::Cancel(next.id, Cancel::Backlog));
+    // This remote run is not in the way of a group that runs here.
+    assert_eq!(start(&mut s, 4).files, [work(2).id]);
 }
 
 /// A start that fails before it runs, each time: after three the background

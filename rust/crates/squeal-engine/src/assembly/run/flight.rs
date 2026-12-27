@@ -56,6 +56,8 @@ pub(in crate::assembly) struct Flight {
     pub open: crate::install::Open,
     pub before: crate::install::Before,
     pub bar_all: bool,
+    /// An edit moved the keys of all its files.
+    pub overtaken: bool,
     /// It ran in a slot and ended cleanly, so its place in the pool is free
     /// before the save. Known here and not only by the scheduler: settings
     /// that change replace that one meanwhile (032-602).
@@ -148,6 +150,15 @@ impl Flight {
     }
     pub fn beside_batch(&self) -> bool {
         self.beside && self.paired_batch
+    }
+    /// A second look at a failure that should end within a second. The edit's
+    /// run waits for that, which is less than a new Jest worker takes, and the
+    /// barred result counts for nothing (032-981). One that goes on is no more.
+    pub fn looks_and_ends_soon(&self, scheduler: &Scheduler, now: u64) -> bool {
+        let mut files = self.tier.files.iter();
+        !self.routed
+            && (self.tier.estimated_end - now as f64).abs() <= 1_000.
+            && files.all(|id| (scheduler.selected(self.tier.id, *id)).is_some_and(|w| w.second))
     }
     pub fn cutting(&self) -> bool {
         self.cut.is_some()

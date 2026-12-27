@@ -34,6 +34,45 @@ impl WorktreeEngine {
             })
     }
 
+    /// The same with pytest here, whose session cannot tell. Its import graph
+    /// comes from files that the disk pass compares and from the environment
+    /// that its admission reads again, so a listing that nothing was withdrawn
+    /// from since stands if both do (032-981). Whoever asks this reads the
+    /// producers first and the disk after them. For a hook a container is listed
+    /// again.
+    pub fn can_ask_producers(&self) -> bool {
+        self.can_ask(false)
+    }
+    /// `workers`: a container's worker is asked too. It alone can tell whether
+    /// its last listing stands (`container/kept.rs`, 032-982).
+    pub(super) fn can_ask(&self, workers: bool) -> bool {
+        let live = |h: &&Host| !matches!(h, Host::Failed);
+        let js = |h: &&Host| matches!(h, Host::Js(_));
+        let admitted = |spec: &Spec| {
+            let project = spec.required_project();
+            let proof = project.and_then(|p| self.inventory.admissions.get(p));
+            proof.is_some_and(|a| a.local_selection().is_some())
+        };
+        self.can_confirm_refresh()
+            || !self.tentative_inventory()
+                && !self.inventory.partial
+                && self.inventory.withdrawals == Some(self.withdrawals)
+                && self.hosts.len() == self.config.hosts.len()
+                && self.hosts.iter().any(|h| live(&h))
+                && self.cache.len() == self.hosts.iter().filter(js).count()
+                && self
+                    .hosts
+                    .iter()
+                    .zip(&self.config.hosts)
+                    .all(|(h, spec)| match h {
+                        Host::Js(_) => h.omitted().is_some(),
+                        Host::Pytest(_) => admitted(spec),
+                        Host::Container(_) => workers,
+                        Host::Failed => true,
+                        _ => false,
+                    })
+    }
+
     /// A JS listing is due or under way, here or on an awake routed lane. A
     /// reader that arrives now can wait for its publication and compare that
     /// with the producers and disk, as for one published before the call.

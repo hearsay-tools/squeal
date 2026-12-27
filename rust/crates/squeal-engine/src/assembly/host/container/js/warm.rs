@@ -4,10 +4,13 @@
 //! compared before each question and again after each run, so an old host
 //! never answers for a new container. A lost host costs nothing but time: the
 //! same question goes to a host of its own, as it did before there was this one.
+//! Runs are asked beside each other. One that was lost with the host of another
+//! starts again in the same way.
 use super::*;
 use crate::assembly::host::container::kept::{installed, same};
 use live::Live;
-use squeal_wire::{Client, Method, runner::InvalidatedPath};
+use squeal_wire::{Call, Client, Method, runner::InvalidatedPath};
+use std::time::Instant;
 
 mod live;
 
@@ -32,6 +35,29 @@ pub(in crate::assembly::host::container) struct Place<'a, 'env> {
     pub dir: &'a Path,
     /// Where the last listing found the project.
     pub root: &'a str,
+}
+
+/// A run that the host was asked for.
+pub(in crate::assembly::host::container) struct Asked {
+    call: Call,
+    mark: Mark,
+    /// The container and the host that it goes on in.
+    ready: Ready,
+    host: u32,
+    /// Cancelled: how long the host has for its answer.
+    cut: Option<(Instant, [Call; 2])>,
+}
+impl Asked {
+    fn overdue(&self) -> bool {
+        self.call.deadline() <= Instant::now()
+    }
+}
+
+pub(in crate::assembly::host::container) enum Turn {
+    Asked(Box<Asked>),
+    Report(Value),
+    /// Lost with its host.
+    Lost,
 }
 
 impl Warm {
@@ -101,6 +127,7 @@ impl Warm {
         )?;
         whole(place.tree, client.started())?;
         self.live = Some(Live {
+            number: self.starts,
             client,
             ready,
             root: place.root.to_owned(),
@@ -205,81 +232,134 @@ impl Warm {
         Ok(frames)
     }
 
-    /// The report of a run in the container that was selected. `None` if the
-    /// host was lost, and the run with it.
-    pub fn run(
+    /// Starts a run in the container that was selected.
+    pub fn ask(
         &mut self,
         target: &Target,
         place: &mut Place<'_, '_>,
         selected: &Ready,
         logs: &Path,
         job: &Job,
-    ) -> io::Result<Option<Value>> {
+        stop: &AtomicBool,
+    ) -> io::Result<Turn> {
         if self.given_up() {
-            return Ok(None);
+            return Ok(Turn::Lost);
         }
-        // A cancelled check costs the container. The short one before a run on
-        // an open host ends sooner than that.
+        // The short check before a run on an open host ends sooner than a
+        // new container starts.
         let stop = if self.live.is_some() {
             &target.stop
         } else {
-            &job.cancel
+            stop
         };
         let ready = match place.runner.still_selected("node", Some(stop)) {
             Ok(ready) => ready,
-            Err(e) => return not_run(e, job).map(Some),
+            Err(e) => return not_run(e, job).map(Turn::Report),
         };
         if job.cancel.load(Ordering::Acquire) {
-            return Ok(Some(report::Report::default().finish()));
+            return Ok(Turn::Report(report::Report::default().finish()));
         }
         self.keep_current(place, &ready);
         if self.live.is_none()
             && let Err(e) = self.start(target, place)
         {
-            return self.failed(target, place, e).map(|()| None);
+            return self.failed(target, place, e).map(|()| Turn::Lost);
         }
         let live = self.live.as_mut().unwrap();
         if !same_node(selected, &ready.key, live.client.started())? {
             self.live = None;
-            return Ok(Some(report::Report::rekey(
+            return Ok(Turn::Report(report::Report::rekey(
                 &job.files,
                 "container JS host changed".into(),
             )));
         }
-        let mark = Mark::of_run(place.tree.root(), target.kind.as_str(), &job.run_id);
-        let said = live.report(target, logs, job, &mark);
+        let mark = mark(place.tree.root(), target.kind.as_str(), &job.run_id);
+        match live.run(logs, job, &mark) {
+            Ok(call) => Ok(Turn::Asked(Box::new(Asked {
+                call,
+                mark,
+                ready,
+                host: live.number,
+                cut: None,
+            }))),
+            Err(e) => self.failed(target, place, e).map(|()| Turn::Lost),
+        }
+    }
+
+    /// What came of the run, if it ended.
+    pub fn poll(
+        &mut self,
+        target: &Target,
+        place: &mut Place<'_, '_>,
+        asked: &mut Asked,
+        job: &Job,
+    ) -> io::Result<Option<Turn>> {
+        let live = self.live.as_mut().filter(|l| l.number == asked.host);
+        let Some(live) = live else {
+            return self.gone(target, place, asked, job).map(Some);
+        };
+        let Some(said) = live.said(asked, target, job) else {
+            return Ok(None);
+        };
         // This host started the tests and stays. Any other end of a run takes
         // the container along.
         if matches!(
             said,
             Ok(_) | Err(ClientError::Rejected(_) | ClientError::Invalid(_))
-        ) && let Err(e) = place.runner.end_left(&mark, Some(&target.stop))
+        ) && let Err(e) = place.runner.end_left(&asked.mark, Some(&target.stop))
         {
-            return not_run(e, job).map(Some);
+            return not_run(e, job).map(|value| Some(Turn::Report(value)));
         }
         let value = match said {
             Ok(value) => own(value)?,
             Err(_) if job.cancel.load(Ordering::Acquire) => {
                 self.live = None;
                 place.runner.close().map_err(refused)?;
-                return Ok(Some(report::Report::default().finish()));
+                return Ok(Some(Turn::Report(report::Report::default().finish())));
             }
+            // One run without an answer ends the host for all of them.
             Err(ClientError::Lost {
                 timed_out: true, ..
-            }) => {
+            }) if asked.overdue() => {
                 self.lose(place)?;
-                return Ok(Some(report::Report::hung()));
+                return Ok(Some(Turn::Report(report::Report::hung())));
             }
-            Err(e) => return self.failed(target, place, e).map(|()| None),
+            Err(e) => {
+                return self.failed(target, place, e).map(|()| Some(Turn::Lost));
+            }
         };
         self.losses = 0;
-        match place.runner.still_selected("node", Some(&target.stop)) {
-            Ok(after) if same(&after, &ready) => Ok(Some(value)),
-            Ok(_) => Ok(Some(report::Report::rekey(
-                &job.files,
-                "the container changed during the run".into(),
-            ))),
-            Err(e) => not_run(e, job).map(Some),
+        let after = match place.runner.still_selected("node", Some(&target.stop)) {
+            Ok(after) => after,
+            Err(e) => return not_run(e, job).map(|value| Some(Turn::Report(value))),
+        };
+        Ok(Some(Turn::Report(if same(&after, &asked.ready) {
+            value
+        } else {
+            report::Report::rekey(&job.files, "the container changed during the run".into())
+        })))
+    }
+
+    /// The host ended for another run or for a listing.
+    fn gone(
+        &mut self,
+        target: &Target,
+        place: &mut Place<'_, '_>,
+        asked: &Asked,
+        job: &Job,
+    ) -> io::Result<Turn> {
+        // What this run started can go on in the container without its host.
+        if place.runner.holds(&asked.ready)
+            && let Err(e) = place.runner.end_left(&asked.mark, Some(&target.stop))
+        {
+            return not_run(e, job).map(Turn::Report);
         }
+        if job.cancel.load(Ordering::Acquire) {
+            return Ok(Turn::Report(report::Report::default().finish()));
+        }
+        if asked.overdue() {
+            return Ok(Turn::Report(report::Report::hung()));
+        }
+        Ok(Turn::Lost)
     }
 }

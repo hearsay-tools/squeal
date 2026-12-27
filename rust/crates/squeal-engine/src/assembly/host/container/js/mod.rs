@@ -11,7 +11,7 @@ use std::{
     io::{Read, Write},
     os::unix::fs::MetadataExt,
 };
-pub(super) use warm::{Place, Warm};
+pub(super) use warm::{Asked, Place, Turn, Warm};
 
 // One outstanding id. Closing stdin early aborts the adapter, so request
 // close only after the last reply. Project data is never executable source.
@@ -122,7 +122,7 @@ impl Target {
     fn options(&self, temp: &Path, cache: &Path) -> io::Result<Value> {
         Ok(object! {"childEnv"=>object!{},"process"=>object!{
             "project"=>self.project.clone(),"tempDir"=>text(temp)?,
-            "cacheDir"=>text(cache)?,"coverage"=>true
+            "cacheDir"=>text(cache)?
         }})
     }
     fn batch(&self, logs: &Path, job: Option<&Job>, output: &Path) -> io::Result<Batch> {
@@ -209,33 +209,52 @@ impl Target {
     pub(super) fn js_run(
         &self,
         tree: &WorktreeEnv,
-        runner: &mut ContainerRunner<'_>,
-        ready: &Ready,
+        beside: Beside<'_>,
+        listed: &Ready,
         logs: &Path,
         job: &Job,
-    ) -> io::Result<Value> {
-        let mut batch = self.batch(logs, Some(job), &job.logs)?;
-        batch.mark = Some(Mark::of_run(tree.root(), self.kind.as_str(), &job.run_id));
-        let report = match execute(runner, &batch, job)? {
-            Ok(r) => r,
-            Err(value) => return Ok(value),
-        };
-        if report.outcome != HostOutcome::Pass {
-            return Err(io::Error::other(format!(
-                "container run: {:?}",
-                report.failure
-            )));
+    ) -> Ended {
+        let (mut cut, mut lost) = (vec![], false);
+        let report = (|| {
+            let mut batch = self.batch(logs, Some(job), &job.logs)?;
+            batch.mark = Some(mark(tree.root(), self.kind.as_str(), &job.run_id));
+            let result = match beside.run(&batch, Some(&job.cancel)) {
+                Ok((result, part)) => {
+                    cut.extend(part);
+                    result
+                }
+                Err(e) => {
+                    lost = e.state != State::Cancelled;
+                    return not_run(e, job);
+                }
+            };
+            if matches!(result.outcome, HostOutcome::Error(_)) {
+                lost = cut.is_empty();
+                return Ok(failed(job, result));
+            }
+            if result.outcome != HostOutcome::Pass {
+                return Err(io::Error::other(format!(
+                    "container run: {:?}",
+                    result.failure
+                )));
+            }
+            let (started, mut frames) = replies(tree, &written(&result.stdout)?)?;
+            if !same_node(listed, &result.key, &started)? {
+                return Ok(report::Report::rekey(
+                    &job.files,
+                    "container JS host changed".into(),
+                ));
+            }
+            if frames.len() != 1 {
+                return Err(io::Error::other("invalid container run reply"));
+            }
+            own(frames.remove(0))
+        })();
+        Ended {
+            report,
+            cut,
+            lost,
+            ready: beside.ready,
         }
-        let (started, mut frames) = replies(tree, &written(&report.stdout)?)?;
-        if !same_node(ready, &report.key, &started)? {
-            return Ok(report::Report::rekey(
-                &job.files,
-                "container JS host changed".into(),
-            ));
-        }
-        if frames.len() != 1 {
-            return Err(io::Error::other("invalid container run reply"));
-        }
-        own(frames.remove(0))
     }
 }

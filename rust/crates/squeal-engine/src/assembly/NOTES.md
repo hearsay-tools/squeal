@@ -127,17 +127,18 @@ There is no store connection, socket, shared capacity manager or runtime here.
   restart keeps the ID), the same image behind the target's name, and the same
   worktree on the host. Anything else is checked in full again (032-888).
   One `sh` stays open in it over `docker exec` for what is asked inside: the
-  packages, the file of Node, the probe of pytest (`container/shell.rs`). An
-  answer ends with the random name of its question. A shell that gives no
-  whole answer in time, or whose question was cancelled, is dropped with all
-  that it may still say, and a `docker exec` asks instead. After three such
-  shells in a row, containers of that image get no other. A shell counts only
-  after a look at the container that began after its first answer and found the
-  start that was checked. No process outlives its container's end, so each
-  later answer comes from that start. Directly before and after a run only the
-  shell is asked; the full look follows before the result counts
-  (`producer_ready`). The shell ends with its input: with the worker, the
-  daemon, or a kill of either.
+  packages, the file of Node, the probe and the import graph of pytest
+  (`container/shell.rs`). An answer ends with the random name of its question.
+  A shell that gives no whole answer in time, or whose question was cancelled,
+  is dropped with all that it may still say, and a `docker exec` asks instead.
+  After three such shells in a row, containers of that image get no other. A
+  shell counts only after a look at the container that began after its first
+  answer and found the start that was checked. No process outlives its
+  container's end, so each later answer comes from that start. Directly before
+  and after a run, and for the graph right after the look that began its
+  listing, only the shell is asked; the full look follows before the result
+  counts (`producer_ready`). The shell ends with its input: with the worker,
+  the daemon, or a kill of either.
   A question without a change since the last listing gets that listing again
   (`container/kept.rs`), if the image, the target and the packages are the
   same. For pytest the probe in the image says so each time, as the host cannot
@@ -149,12 +150,13 @@ There is no store connection, socket, shared capacity manager or runtime here.
   Python trusts a source's size and time, which `pip` can leave as they were,
   so all of it goes once the kernel's change time says that a source, a link or
   a folder on the way to it is newer than the kept bytecode.
+  The next run then keeps in a new folder, as one beside it may use the old.
   A changed image or Python install requires selection under the new key.
   A comparison of published Python inputs with the disk starts Python only
   if the environment's link or the program behind it changed, or if nothing
   proves that this very program answered: a script or a shim started another
   one, the answer is of a shared libpython, or there is no `/proc` (macOS).
-  Discovery always starts it (032-745).
+  So does a listing after the first one of its worker (032-745, 032-981).
   Explicit shutdown reports cleanup errors. Drop is a fallback.
 
 ## Quiet and owner-loop observations (032-59 for 68)
@@ -524,6 +526,11 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   and executable probes, finds no edit. The epoch is no part of that: a pass
   that found nothing moves it too, and then each listing asked for the next
   one for every other open run (032-602).
+- **Jest's second look is not cut at once** (`looks_and_ends_soon`, 032-981). A
+  cut ends the warm worker, and the edit's run then starts a cold one, about
+  600 ms more. So a second look that should end within a second may end. Its
+  files are barred as before, so it answers for no edit. One that takes longer,
+  or goes on for a second past its last time, is cut. The stable cuts none.
 - **A refused plan** stands for 25 ms while the open runs are polled more
   often. `kept_ask` tells the caller of such a step that the request holds,
   so that the pool's answer finds it (032-602).
@@ -548,6 +555,17 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   Every change that a look finds raises that number. An ignored Python file
   that is new and would win an import is seen with the next change, as with
   the walks of the JS runners.
+- **A pytest listing that stands is not made again** (`can_ask_producers`,
+  032-981). After a run, and for a hook that reads, the published admission reads
+  the environment again on a thread of its own, and one pass of the disk follows.
+  No withdrawal since the listing, the same environment and no edit: its import
+  graph is what the worker would answer from its kept one. Anything else, also no
+  answer in time, is a new listing. An install after the answer does not refuse
+  the run, which had the packages from before. The next hook finds it, as before.
+  For a run in a container its worker is asked whether its last listing stands:
+  one look at the container, its image and its packages, where there were two
+  listings (032-982). One answer is for every run that had ended when it was
+  asked. A hook has a container listed again.
 - **Listing beside a run.** A JS session answers planning calls while it runs
   tests, as the stable's gate does; only exclusive calls wait. A planning call
   then gets the longer `call_budget`. It waits when the session must be
@@ -557,8 +575,20 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   Vitest: a tier beside a batch or a hung tier runs on a session of its own,
   and a listing beside a batch or backlog tier gets a new one while the tier
   keeps its old one (`owned`, `detached`).
-- **Containers.** A container host takes one run at a time, and a listing
-  waits for that run (`Work.alone`). This is a named limit.
+- **Containers.** Runs go on beside each other in the one container of a
+  project, and beside its listings (`container/place.rs`, 032-982). One thread
+  checks, starts and closes the container, and it alone asks the open JS host.
+  Commands of pytest and of a JS host of its own wait on threads of theirs. A
+  pytest run splits into batches of `batchSize` with the workers of its tier,
+  in the slots of the project. A project whose Python or pytest environment
+  names the slot has only slot 1: that is the one that was listed.
+  A cut command of pytest is ended by the mark of its run, and the container
+  stays if the shell around the command then records its end within a second
+  (`ContainerRunner::end`). What ends a container (that proof missing, a changed
+  image, a lost host) ends it for all runs in it. Those are re-keyed and run
+  again; nothing that they said counts. No run in a container takes coverage,
+  as spec 027 D4.4 says; what a test loaded is told without it. A run that was lost with the host of another starts again
+  in a host of its own.
 - **A disturbed look.** A file that is written while the engine reads it fails
   the look with `WouldBlock`, before anything changed. That is no loss
   (`look.rs`, 032-573): `ready` is false, runs and hosts stay, no run starts,

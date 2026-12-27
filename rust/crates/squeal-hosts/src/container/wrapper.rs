@@ -1,6 +1,7 @@
 //! The shell around each payload in a container.
 use super::preflight::EXECUTABLE;
 use squeal_wire::leftovers::{Mark, VARIABLE};
+use std::path::Path;
 
 /// 1 s of TERM, as `Mark::end` gives, then KILL. Its marks are found by one
 /// `grep`, which leaves out the shell and itself: neither has the variable. A
@@ -12,6 +13,12 @@ const SWEEP: &str = concat!(
     r#"for f in $p; do f=${f#/proc/}; [ -z "$s" ] || kill -s "$s" "${f%/environ}" 2>/dev/null; done; "#,
     r#"n=$((n+1)); command -p sleep 0.02 2>/dev/null || { command -p sleep 1; n=$((n+49)); }; done; "#,
 );
+
+/// The mark of a run in a container. `SWEEP` finds it as a piece of text, and
+/// runs go on beside each other there: the end keeps `run-1` out of `run-10`.
+pub fn mark(root: &Path, lane: &str, run: &str) -> Mark {
+    Mark::of_run(root, lane, &format!("{run}."))
+}
 
 /// The words of a mark are the daemon's own. Any other never becomes source.
 fn own(mark: &Mark) -> Option<String> {
@@ -52,9 +59,9 @@ mod tests {
     #[test]
     fn ends_the_processes_of_its_run_alone() {
         let dir = tempfile::tempdir().unwrap();
-        let mark = |run| Mark::of_run(dir.path(), "pytest", run);
+        let mark = |run| super::mark(dir.path(), "pytest", run);
         let mut other = Command::new("/bin/sleep");
-        let mut other = (other.arg("60").env(VARIABLE, mark("run-2").value()))
+        let mut other = (other.arg("60").env(VARIABLE, mark("run-10").value()))
             .spawn()
             .unwrap();
         let payload = r#"/bin/sleep 61 & echo $!; (trap '' TERM; exec /bin/sleep 62) & echo $!; /bin/sleep 0.1; exit 3"#;

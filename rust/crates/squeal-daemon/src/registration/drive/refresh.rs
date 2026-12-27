@@ -96,7 +96,7 @@ impl Driver {
         // after publication, and only if the host still qualifies. If the
         // route changed, require a new pass rather than trusting that scan.
         if refresh.try_confirm
-            && !j.engine().can_confirm_refresh()
+            && !j.engine().can_ask_producers()
             && !(matches!(call.command, Command::Refresh(false))
                 && j.engine().can_compare_routed_status())
         {

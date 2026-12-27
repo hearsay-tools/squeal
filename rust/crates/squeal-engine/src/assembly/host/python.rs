@@ -106,7 +106,8 @@ fn discover<'a>(
     let (env, mut graph) = match same {
         Some(old) => (old.env.clone(), old.graph.unpack()),
         None => {
-            let env = Arc::new(read_environment_cancellable(tree, p, None, Some(stop))?);
+            let known = selected.as_ref().map(|old| &old.env.interpreter);
+            let env = Arc::new(read_environment_cancellable(tree, p, known, Some(stop))?);
             if let Some(old) = selected.as_ref() {
                 env.warm_from(&old.env);
             }
@@ -189,3 +190,6 @@ pub(super) fn serve(
     });
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

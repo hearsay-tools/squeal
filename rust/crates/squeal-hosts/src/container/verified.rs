@@ -60,8 +60,8 @@ pub(super) enum Look {
     /// All, also whether the target still names its image.
     Full,
     /// Not that, if the open shell answers: it tells the same start, its
-    /// packages and its Node. For the time around a run, which a full look
-    /// follows before its result counts.
+    /// packages and its Node. For the time around a run or a listing, which a
+    /// full look follows before its result counts.
     Inside,
 }
 
@@ -112,7 +112,29 @@ impl ContainerRunner<'_> {
         batch: &Batch,
         cancel: Option<&AtomicBool>,
     ) -> Result<Option<(Ready, String)>, Refusal> {
-        let (target, ready) = self.unmoved(&batch.command, cancel, Look::Full)?;
+        self.answer(batch, cancel, Look::Full, COMMAND)
+    }
+
+    /// The same right after a preflight, for a command that can take as long as
+    /// its batch says.
+    pub fn ask_next(
+        &mut self,
+        batch: &Batch,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Option<String>, Refusal> {
+        let limit = Duration::from_millis(batch.timeout_ms);
+        let answer = self.answer(batch, cancel, Look::Inside, limit)?;
+        Ok(answer.map(|(_, said)| said))
+    }
+
+    fn answer(
+        &mut self,
+        batch: &Batch,
+        cancel: Option<&AtomicBool>,
+        look: Look,
+        limit: Duration,
+    ) -> Result<Option<(Ready, String)>, Refusal> {
+        let (target, ready) = self.unmoved(&batch.command, cancel, look)?;
         let Some(shell) = self.verified.as_mut().and_then(|v| v.shell.take()) else {
             return Ok(None);
         };
@@ -128,7 +150,7 @@ impl ContainerRunner<'_> {
         for word in session.words(batch)? {
             words.push(quoted(&word));
         }
-        let (_, answer) = shell.ask(&words.join(" "), "", COMMAND, cancel, || ());
+        let (_, answer) = shell.ask(&words.join(" "), "", limit, cancel, || ());
         self.lost.note(&ready.image.id, answer.is_some());
         let v = self.verified.as_mut().unwrap();
         Ok(match answer {

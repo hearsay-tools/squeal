@@ -2,17 +2,26 @@ use super::{
     kept::{Collected, Kept, Listing, installed},
     *,
 };
+use std::sync::atomic::AtomicU64;
 use worker::Asked;
+
+/// Of all listings in all containers.
+static LISTINGS: AtomicU64 = AtomicU64::new(0);
 
 /// What this worker has listed.
 #[derive(Default)]
 pub(super) struct Listed {
     kept: Option<Kept>,
+    /// Of the last listing that was made, and not only given again.
+    number: u64,
     /// Where the last JS listing found the project.
     root: String,
     warm: js::Warm,
 }
 impl Listed {
+    pub fn number(&self) -> u64 {
+        self.number
+    }
     pub fn remark(&mut self, target: &Target) -> Option<String> {
         self.warm.remark(target)
     }
@@ -48,6 +57,7 @@ impl Target {
             listed.kept = Some(kept);
             return Ok(answer);
         }
+        listed.number = LISTINGS.fetch_add(1, Ordering::Relaxed);
         if self.kind == HostRunner::Pytest {
             let (answer, listing) = self.graph(tree, runner, dir)?;
             listed.kept = asked.changes.map(|changes| Kept {
@@ -112,6 +122,12 @@ impl Target {
         let graph = graph::build(&producer.env, &p, None, &scratch.path, |args, out, err| {
             let mut batch = Batch::new(&command, out.into(), err.into(), self.budget);
             batch.args = args;
+            // The open shell saves a `docker exec`. What went wrong there, the
+            // command of its own tells.
+            let said = runner.ask_next(&batch, Some(&self.stop));
+            if let Some(said) = said.map_err(refused)? {
+                return fs::write(&batch.stdout, said);
+            }
             let report = runner
                 .run_batch(&batch, Some(&self.stop))
                 .map_err(refused)?;
