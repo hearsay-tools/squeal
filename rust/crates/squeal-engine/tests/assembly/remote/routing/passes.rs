@@ -262,7 +262,7 @@ fn beside(expected: End) {
     e.enable_kit();
     e.wake_remote(true).unwrap();
     let calls = || fs::read_to_string(t.0.join("calls")).unwrap_or_default();
-    // Both files pass once. Then a named batch holds an instance of its own.
+    // Both files pass once. Then a named batch holds the session that lists.
     let settle = |e: &mut WorktreeEngine, done: &dyn Fn(&WorktreeEngine) -> bool| {
         until(|| {
             step(e, 0);
@@ -300,13 +300,11 @@ fn beside(expected: End) {
     let mut ids = log
         .lines()
         .filter_map(|line| line.strip_suffix(" start vitest"));
-    let (fast, slow, edit) = (
-        ids.next().unwrap(),
-        ids.next().unwrap(),
-        ids.next().unwrap(),
-    );
-    assert!(edit != fast && edit != slow && fast != slow, "{log}");
-    assert!(log.contains(&format!("{slow} run fast")));
+    // Another session costs a connection for every batch (032-1032). Only the
+    // edit beside the batch has one of its own.
+    let (fast, edit) = (ids.next().unwrap(), ids.next().unwrap());
+    assert!(edit != fast && ids.next().is_none(), "{log}");
+    assert_eq!(log.matches(&format!("{fast} run fast")).count(), 2);
     assert!(log.contains(&format!("{edit} run beside:vitest")));
     let mut now = 1;
     if expected == End::Lost {
@@ -340,8 +338,8 @@ fn beside(expected: End) {
     assert!(e.control().executing);
     let trace = calls();
     assert!(trace.contains(&format!("{edit} close")), "{trace}");
-    assert!(!trace.contains(&format!("{slow} close")));
-    assert!(!trace.contains(&format!("{slow} cancel")));
+    assert!(!trace.contains(&format!("{fast} close")));
+    assert!(!trace.contains(&format!("{fast} cancel")));
     assert_eq!(
         trace.contains(&format!("{edit} cancel")),
         expected == End::Cancelled
@@ -383,12 +381,11 @@ fn beside(expected: End) {
     assert_eq!(e.pending_run().unwrap().started_at, 1000);
     e.ack(second).unwrap();
     assert_eq!(e.take_kit_run().unwrap().delivered, None);
-    assert!(calls().contains(&format!("{slow} close")));
     t.write("b.test.mjs", "export default 3;");
     e.reconcile();
     e.hold_until(None);
     assert_eq!(result(&mut e, now).files[0].decision, Decision::Accepted);
-    assert_eq!(calls().matches(&format!("{fast} run fast")).count(), 2);
+    assert_eq!(calls().matches(&format!("{fast} run fast")).count(), 3);
     assert!(!calls().contains(&format!("{fast} close")));
     assert!(e.status().files.iter().all(|f| f.current));
     e.shutdown().unwrap();
