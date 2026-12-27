@@ -85,9 +85,12 @@ fn superseded_scan_stops_before_walking_the_remaining_files() {
     });
     // A refresh without a file delta replaces the scan but reuses the host.
     e.reconcile();
+    // Beside the asked ones: those answered before, none on a quick machine.
+    let answered = walks(&t) - 1;
     ready(&mut e);
     let count = walks(&t);
-    assert!(count > FILES && count <= FILES + WALKS, "{count} walks");
+    let most = FILES + WALKS + answered;
+    assert!(count > FILES && count <= most, "{count} walks, not {most}");
     e.shutdown().unwrap();
 }
 

@@ -357,7 +357,17 @@ fn first_paid_loss_is_quiet_twice_then_a_new_fingerprint_needs_a_vote() {
     .unwrap();
     h.evidence(end()).unwrap();
     let before = h.last().unwrap().notifications;
-    h.request_groups(&["suite"], end()).unwrap();
+    // macOS can tell of the edit only now. Then the engine says: ask again.
+    wait(|| match h.request_groups(&["suite"], end()) {
+        Err(e) if cfg!(target_os = "macos") && e.kind() == std::io::ErrorKind::WouldBlock => {
+            eprintln!("the group: asked again");
+            false
+        }
+        result => {
+            result.unwrap();
+            true
+        }
+    });
     wait(|| {
         h.last()
             .is_ok_and(|o| o.notifications > before && !o.running)
