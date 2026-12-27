@@ -1,0 +1,190 @@
+diff --git a/rust/crates/squeal-cli/src/hook/provider.rs b/rust/crates/squeal-cli/src/hook/provider.rs
+index a17e1e7a3b..343ad68113 100644
+--- a/rust/crates/squeal-cli/src/hook/provider.rs
++++ b/rust/crates/squeal-cli/src/hook/provider.rs
+@@ -187,11 +187,14 @@ impl Session {
+         };
+         let settings = settings(Path::new(root)).map_err(&mut refused)?;
+         let at = end.checked_sub(HANDOFF).unwrap_or(end);
++        let left = || end.saturating_duration_since(Instant::now());
++        eprintln!("DIAG {:?} start: look, left {:?}", squeal_daemon::diag(), left());
+         let live = if hung::speaks(request.call().event) {
+             launch::ensure_live_or_hung(&scratch, end, Some(at), at)
+         } else {
+             launch::ensure_live_or_starting(&scratch, end, at)
+         };
++        eprintln!("DIAG {:?} start: live {live:?}, left {:?}", squeal_daemon::diag(), left());
+         let owner = match live.map_err(refused)? {
+             Ok(owner) => owner,
+             Err(starting) => {
+@@ -199,7 +202,9 @@ impl Session {
+                     settings: settings.clone(),
+                     hook: request.hook().clone(),
+                 };
+-                match socket::intend(&scratch, &starting, &intent, end) {
++                let sent = socket::intend(&scratch, &starting, &intent, end);
++                eprintln!("DIAG {:?} start: intend {sent:?}, left {:?}", squeal_daemon::diag(), left());
++                match sent {
+                     Ok(Ok(Intended::Accepted)) => return Ok(None),
+                     // Confirmed nonacceptance by this same incarnation.
+                     Ok(Ok(Intended::Ready)) => Pong {
+diff --git a/rust/crates/squeal-cli/tests/startup/first_edit.rs b/rust/crates/squeal-cli/tests/startup/first_edit.rs
+index 4b97080fa0..25cd6c4266 100644
+--- a/rust/crates/squeal-cli/tests/startup/first_edit.rs
++++ b/rust/crates/squeal-cli/tests/startup/first_edit.rs
+@@ -185,7 +185,11 @@ impl Held {
+         let mut stdin = child.stdin.take().unwrap();
+         stdin.write_all(to_string(&payload).as_bytes()).unwrap();
+         drop(stdin);
+-        child.wait_with_output().unwrap()
++        let began = squeal_daemon::diag();
++        let out = child.wait_with_output().unwrap();
++        eprintln!("DIAG hook {name} {began:.3}..{:.3} {:?} out={:?} err={}", squeal_daemon::diag(), out.status.code(),
++            String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
++        out
+     }
+ 
+     fn pre_edit(&self, at: &Path, form: Form) {
+@@ -247,6 +251,33 @@ impl Held {
+     }
+ }
+ 
++impl Held {
++    /// Diagnosis of a red round: what stands now, and what puts it right.
++    fn state(&self, what: &str) {
++        let end = Instant::now() + Duration::from_secs(8);
++        let stats = socket::ping(&self.scratch(), end)
++            .and_then(|o| socket::call(&self.scratch(), &o, &Request::Stats, end));
++        eprintln!("DIAG {:?} {what}: {stats:?}", squeal_daemon::diag());
++        if let Ok(db) = rusqlite::Connection::open(self.root.join(".git/squeal/store.sqlite")) {
++            for sql in ["SELECT group_concat(outcome||'@'||revision||' '||worktree_id,' | ') FROM results",
++                        "SELECT group_concat(name,' ') FROM sqlite_master WHERE type='table'"] {
++                eprintln!("DIAG   {sql}: {:?}", db.query_row(sql, [], |r| r.get::<_, Option<String>>(0)));
++            }
++        }
++    }
++    fn repair(&self, at: &Path, form: Form) {
++        eprintln!("DIAG RED {}", at.display());
++        self.state("at red");
++        fs::write(at.join("x.test.mjs"), format!("{FAILING}\n// next edit")).unwrap();
++        eprintln!("DIAG next edit: told {:?} ran {}", self.told(at, form), self.ran(at));
++        self.state("after the next edit");
++        let _ = self.hook(at, Form::Interactive, "user-prompt-submit", "UserPromptSubmit", object! {});
++        fs::write(at.join("x.test.mjs"), format!("{FAILING}\n// after a prompt")).unwrap();
++        eprintln!("DIAG after a prompt and an edit: told {:?} ran {}", self.told(at, form), self.ran(at));
++        self.state("at the end");
++    }
++}
++
+ impl Drop for Held {
+     fn drop(&mut self) {
+         self.release();
+@@ -307,6 +338,7 @@ fn late_start(held: &Held, trees: &[PathBuf], form: Form) -> Instant {
+     }
+     assert!(missed < Duration::from_secs(2), "{missed:?}");
+     at(t0, RELEASE);
++    eprintln!("DIAG {:?} release {:?}", squeal_daemon::diag(), t0.elapsed());
+     held.release();
+     t0
+ }
+@@ -316,6 +348,9 @@ fn expect_once(held: &Held, tree: &Path, form: Form) {
+     let ran = held.ran(tree);
+     let context = format!("{}: ran {ran}, told {told:#?}", tree.display());
+     eprintln!("356 evidence: {context}");
++    if !ran {
++        held.repair(tree, form);
++    }
+     assert!(ran, "{context}");
+     assert_eq!(told.len(), 1, "{context}");
+ }
+@@ -456,6 +491,9 @@ fn a_held_stop_after_the_intent_started_retires_it_and_tells_nothing() {
+     held.release();
+     let by = Instant::now() + Duration::from_secs(10);
+     while held.phase() != Some("active".into()) {
++        if Instant::now() >= by {
++            held.repair(&a, Form::Interactive);
++        }
+         assert!(Instant::now() < by, "the intent never started the root");
+         thread::sleep(Duration::from_millis(10));
+     }
+diff --git a/rust/crates/squeal-daemon/src/lib.rs b/rust/crates/squeal-daemon/src/lib.rs
+index d870e515ee..69b04d903a 100644
+--- a/rust/crates/squeal-daemon/src/lib.rs
++++ b/rust/crates/squeal-daemon/src/lib.rs
+@@ -77,3 +77,9 @@ use crate as daemon;
+ 
+ mod harness_process;
+ pub use harness_process::harness_process;
++
++/// Diagnosis only: seconds of the day.
++#[doc(hidden)]
++pub fn diag() -> f64 {
++    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() % 86400.0
++}
+diff --git a/rust/crates/squeal-daemon/src/service/intake.rs b/rust/crates/squeal-daemon/src/service/intake.rs
+index 7933c34f49..a0b637e046 100644
+--- a/rust/crates/squeal-daemon/src/service/intake.rs
++++ b/rust/crates/squeal-daemon/src/service/intake.rs
+@@ -54,7 +54,10 @@ pub(super) fn spawn(desk: &Arc<Desk>, intents: Vec<Intent>) -> io::Result<Option
+                 // Ignore each outcome: the hook that sent it is gone and
+                 // nothing waits on it. Later hooks read real state.
+                 run_batch(service, intents, |service, intent| {
+-                    let _ = service.start_intent(intent);
++                    let (root, age, began) = (intent.settings.root.clone(), intent.accepted.elapsed(), Instant::now());
++                    eprintln!("DIAG {:?} intent {} age {age:?}", crate::diag(), root.display());
++                    let done = service.start_intent(intent);
++                    eprintln!("DIAG {:?} intent {} -> {done:?} after {:?}", crate::diag(), root.display(), began.elapsed());
+                 });
+             }
+         });
+@@ -199,7 +202,9 @@ impl Service {
+         let launch = in_turn(end, || {
+             self.preflight(&intent.settings, &intent.hook, None, end)
+         })?;
++        eprintln!("DIAG {:?} preflight took {:?}", crate::diag(), now.elapsed());
+         let (binding, decision) = launch.intent(&self.scratch)?;
++        eprintln!("DIAG {:?} permission {decision:?} at {:?}", crate::diag(), now.elapsed());
+         if decision != Decision::Open {
+             return Ok(Started::Ineligible);
+         }
+@@ -245,6 +250,7 @@ impl Service {
+         // Drain the binding's FIFO; on success the slot is our `Starting`,
+         // which excludes every other registration change for this root.
+         self.close_history(&root, old, Some(end))?;
++        eprintln!("DIAG {:?} reserved, left {:?}", crate::diag(), end.saturating_duration_since(Instant::now()));
+         cut(Cut::Reserved);
+         let open = wanted() && matches!(self.decision_now(&settings, end), Ok(Decision::Open));
+         if !open {
+@@ -252,6 +258,7 @@ impl Service {
+             self.registry.lock().unwrap().release_starting(&root);
+             return Ok(Started::Ineligible);
+         }
++        eprintln!("DIAG {:?} open, left {:?}", crate::diag(), end.saturating_duration_since(Instant::now()));
+         self.start_reserved(root, settings, end)?;
+         Ok(Started::Registered)
+     }
+diff --git a/rust/crates/squeal-daemon/src/socket/intake.rs b/rust/crates/squeal-daemon/src/socket/intake.rs
+index 564b306836..6fe9ef01dc 100644
+--- a/rust/crates/squeal-daemon/src/socket/intake.rs
++++ b/rust/crates/squeal-daemon/src/socket/intake.rs
+@@ -80,6 +80,12 @@ impl Intake {
+     /// `ready` is a confirmed nonacceptance on this incarnation. Every other
+     /// refusal leaves nothing behind. No entry is accepted after the take.
+     pub fn admit(&self, settings: Settings, hook: Hook, now: Instant) -> Reply {
++        let root = settings.root.clone();
++        let reply = self.admit_inner(settings, hook, now);
++        eprintln!("DIAG {:?} admit {} -> {reply:?}", crate::diag(), root.display());
++        reply
++    }
++    fn admit_inner(&self, settings: Settings, hook: Hook, now: Instant) -> Reply {
+         let mut q = self.queue.lock().unwrap();
+         match Lifecycle::load(&self.state) {
+             Lifecycle::Ready if q.taken => return Ok(object! {"intent" => "ready"}),
+@@ -117,6 +123,7 @@ impl Intake {
+     /// Starting to Ready and the only take, atomically for admission.
+     pub fn ready(&self) -> Vec<Intent> {
+         let mut q = self.queue.lock().unwrap();
++        eprintln!("DIAG {:?} ready, entries {}", crate::diag(), q.entries.len());
+         let flipped = self
+             .state
+             .compare_exchange(
