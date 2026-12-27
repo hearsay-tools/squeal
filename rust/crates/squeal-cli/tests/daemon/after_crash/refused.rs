@@ -9,6 +9,7 @@ use std::{
     path::PathBuf,
     process::{Command, Stdio},
     thread,
+    time::{Duration, Instant},
 };
 
 impl Repo {
@@ -67,8 +68,21 @@ impl Repo {
             assert!(tool.status.success() && tool.stdout.is_empty(), "{tool:?}");
         }
     }
+    /// A hook has 1.8 s and then ends without a word. A new store takes longer
+    /// where others write to the same disk, and then the next session tells it.
+    fn told_in_time(&self) -> String {
+        for _ in 0..10 {
+            let began = Instant::now();
+            if let Some(told) = self.session("startup") {
+                return told;
+            }
+            let took = began.elapsed();
+            assert!(took >= Duration::from_millis(1500), "silent after {took:?}");
+        }
+        panic!("ten sessions had no time: {}", self.log());
+    }
     fn works(&self) {
-        let told = self.session("startup").unwrap();
+        let told = self.told_in_time();
         assert!(told.contains("SQUEAL · registered"), "{told}");
         self.starts("022");
     }
