@@ -37,7 +37,7 @@ fn reviewer_first_busy_before_the_group_wait_begins() {
     // The test writer must be released even on the pre-retry tree.
     thread::sleep(Duration::from_millis(1500));
     let next = another_stop(&c);
-    eprintln!("REVIEW_CASE later={next:?}");
+    eprintln!("REVIEW_CASE later_pending={}", matches!(&next, Reply::Pending { .. }));
     let answer = match next {
         Reply::Pending { wait, .. } => finished(&c, wait),
         answer => answer,
@@ -66,7 +66,7 @@ fn reviewer_first_busy_after_the_group_wait_has_expired() {
     thread::sleep(Duration::from_millis(1500));
     c.event(|ctx| fs::write(ctx.engine().unwrap().temp().join("go"), "").unwrap());
     let next = another_stop(&c);
-    eprintln!("REVIEW_CASE later={next:?}");
+    eprintln!("REVIEW_CASE later_pending={}", matches!(&next, Reply::Pending { .. }));
     let answer = match next {
         Reply::Pending { wait, .. } => finished(&c, wait),
         answer => answer,
