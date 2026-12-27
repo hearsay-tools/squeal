@@ -126,8 +126,9 @@ def test_value():
     def container(self,i):
         ids=must(['docker','ps','-q','--filter=label=org.squeal.managed=true']).split()
         if not ids: return None
-        for obj in json.loads(must(['docker','inspect',*ids])):
-            if any(m['Source']==str(self.roots[i]) for m in obj['Mounts']): return obj['Id']
+        for cid in ids:
+            mounts=json.loads(must(['docker','inspect','--format={{json .Mounts}}',cid]))
+            if any(m['Source']==str(self.roots[i]) for m in mounts): return cid
         return None
     def judge(self,i):
         root=self.roots[i]
