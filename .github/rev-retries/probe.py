@@ -50,6 +50,7 @@ test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise
         initial=subprocess.Popen([exe,'run','tests','--wait','30000'],cwd=root,env=env,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         wait_for(lambda: count()==1)
         # The second look is held; retry now must be answered only by its own later run.
+        wait_for(lambda: count()==2)
         asked = cli('retry',f'tests/probe.test.{ext}','--reason','environment')
         wait_for(lambda: (root/'.git/squeal/store.sqlite').exists())
         def row():
