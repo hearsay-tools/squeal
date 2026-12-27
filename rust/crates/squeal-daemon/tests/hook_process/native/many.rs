@@ -28,7 +28,9 @@ fn bash(pair: &Pair<'_>) -> (Duration, String) {
 }
 
 fn write(pair: &Pair<'_>, files: usize, ending: &str) {
-    let dir = pair.roots[0].path.join("a-folder-of-generated-files");
+    let dir = pair.roots[0]
+        .path
+        .join("a-folder-of-generated-files/".repeat(5));
     fs::create_dir_all(&dir).unwrap();
     for i in 0..files {
         fs::write(dir.join(format!("generated-{i}.{ending}")), i.to_string()).unwrap();
@@ -111,11 +113,11 @@ fn news_beside_a_changed_link_out_of_the_project() {
     });
 }
 
-/// More than 4 MiB of recorded changes, as after a switch to an old branch.
-/// It prints how long the hooks take, for a release build.
+/// In a release build, 20,000 files have more than 4 MiB of recorded changes, as
+/// after a switch to an old branch, and every hook has to stay in its time.
 #[test]
 #[ignore = "needs both explicit Node pins and Linux subreaper"]
-fn news_beside_twenty_thousand_changed_files() {
+fn hooks_stay_in_time_beside_changed_files() {
     let rounds = std::env::var("SQUEAL_MANY_ROUNDS").map_or(1, |n| n.parse().unwrap());
     for (files, ending) in [
         (2500, "txt"),

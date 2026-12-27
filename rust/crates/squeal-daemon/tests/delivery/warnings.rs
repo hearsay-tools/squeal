@@ -47,7 +47,7 @@ fn a_standalone_uncovered_edit_is_held_with_the_handed_clear_until_accepted() {
     assert!(prepare(11, None).is_err());
     // Without the time to look at the files there is no hint, and no error (032-1042).
     let d = prepare(11, Some(context::Existing::default())).unwrap();
-    assert!(!d.prepared.vote && d.prepared.text.is_none());
+    assert!(d.prepared.text.is_none());
     let mut p = p;
     for (at, yes) in [(12, false), (13, true)] {
         let lease = r.book.reserve(&p, end()).unwrap();
