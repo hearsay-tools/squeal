@@ -2,6 +2,7 @@
 use crate::{
     inventory::{Delta, Grown, Growth},
     results,
+    writer::Taken,
 };
 use rusqlite::{Error, OptionalExtension, Result, Statement, Transaction};
 use squeal_store::repos::TestFileRef;
@@ -87,15 +88,17 @@ fn withdraw(
 /// Only an inventory can put back a key. Check its applied stamp after
 /// replacing membership (including newly listed projects), but before
 /// advancing project stamps for any additions of its own.
+/// Also tells what it took from other worktrees.
 pub(super) fn publish(
     tx: &Transaction<'_>,
     id: &str,
     delta: &Delta,
     inventory_at: Option<u64>,
-) -> Result<Growth> {
+) -> Result<(Growth, Vec<Taken>)> {
     let (growth, projects) = delta.merge_projects(tx)?;
+    let mut taken = Vec::new();
     if projects.is_empty() && inventory_at.is_none_or(|stamp| stamp == growth.before) {
-        return Ok(growth);
+        return Ok((growth, taken));
     }
     let mut put = tx.prepare("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)")?;
     let mut invalidate = results::Invalidation::new(tx)?;
@@ -138,18 +141,29 @@ pub(super) fn publish(
         while let Some(row) = rows.next()? {
             let project = row.get_ref(1)?.as_str()?;
             if let Some(grown) = projects.get(project) {
+                let peer = row.get_ref(0)?.as_str()?;
                 withdraw(
                     &mut invalidate,
                     &mut put,
-                    row.get_ref(0)?.as_str()?,
+                    peer,
                     project,
                     grown,
                     growth.after,
                 )?;
+                let files = match grown {
+                    Grown::All => None,
+                    Grown::Files(paths) => Some(
+                        paths
+                            .iter()
+                            .map(|p| TestFileRef::new(project, *p))
+                            .collect(),
+                    ),
+                };
+                taken.push((peer.into(), files));
             }
         }
     }
-    Ok(growth)
+    Ok((growth, taken))
 }
 
 #[cfg(test)]
