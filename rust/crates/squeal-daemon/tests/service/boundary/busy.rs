@@ -244,11 +244,18 @@ fn a_busy_engine_costs_no_failure_and_tells_no_old_pass() {
     fs::write(&busy, "").unwrap();
     fs::write(&test, format!("{}//", FAIL)).unwrap();
     logged();
-    let (text, took) = beside_a_blocked_log(|| batch(&f, &id));
-    assert_eq!(text, None);
-    assert!(took < Duration::from_millis(1800), "{took:?}");
-    // The daemon's log says why, and nothing of a hook without news.
-    let line = logged().pop().expect("a line");
+    // The daemon's log says why, and nothing of a hook without news. On a slow
+    // machine a hook can have no time left to compare, and the next one is asked.
+    let mut line = String::new();
+    for _ in 0..5 {
+        let (text, took) = beside_a_blocked_log(|| batch(&f, &id));
+        assert_eq!(text, None);
+        assert!(took < Duration::from_millis(1800), "{took:?}");
+        line = logged().pop().expect("a line");
+        if took < own_proof::COMPARES || !line.ends_with(own_proof::UNCOMPARED) {
+            break;
+        }
+    }
     let why = "held back x.test.mjs: an input changed on the disk";
     assert!(
         line.contains("no engine answer in ") && line.ends_with(why),

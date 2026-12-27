@@ -25,8 +25,8 @@ const LISTS: &str = "UPDATE test_files SET closure_paths=json_insert(closure_pat
 
 /// A `batch` hook compares nothing after this, and logs `UNCOMPARED`: it keeps the
 /// last 500 of its 1800 ms for its message. It asks the engine until about 1200.
-const COMPARES: Duration = Duration::from_millis(1300);
-const UNCOMPARED: &str = "its inputs cannot be compared here";
+pub(super) const COMPARES: Duration = Duration::from_millis(1300);
+pub(super) const UNCOMPARED: &str = "its inputs cannot be compared here";
 
 struct Bed {
     f: Fixture,
