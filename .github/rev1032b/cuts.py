@@ -7,6 +7,7 @@ def isolated_cut(lab,tag,stage):
         assert f.cli('start')['code']==0
         f.hook('session-start');status,files=f.settle('pass',240)
         f.hook();f.compare('baseline',status,files,[])
+        if stage=='run':assert lab.ssh('touch '+shlex.quote(f.gate))['code']==0
         arm(f,stage,'cut');f.edit(False,'isolated-'+stage)
         hooks=[f.hook()]
         forced=f.cli('run','--all','--force')
@@ -17,6 +18,7 @@ def isolated_cut(lab,tag,stage):
             hooks.append(f.hook());f.snapshot();time.sleep(.5)
         hit=await_hit(f,1)
         time.sleep(2);during=f.snapshot();hooks.append(f.hook('stop'))
+        assert lab.ssh('rm -f '+shlex.quote(f.gate))['code']==0
         retry=f.cli('retry','v/t0.test.mjs','--reason','environment')
         hooks.append(f.hook());status,files=f.settle('fail',240)
         f.drain(hooks,False);f.compare(stage+'-restored-fail',status,files,hooks)
