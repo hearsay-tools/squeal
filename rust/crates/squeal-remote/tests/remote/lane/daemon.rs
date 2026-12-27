@@ -299,6 +299,69 @@ fn a_sleeping_command_machine_reopens_the_host_before_the_next_run() {
     assert_eq!(calls.matches("allocated").count(), 1);
     assert_eq!(calls.matches("wake").count(), 1);
 }
+#[test]
+fn a_loss_told_while_another_lane_connects_does_not_end_that_connect() {
+    let d = tempfile::tempdir().unwrap();
+    let env = setup(d.path());
+    settings(&env, BOX, "");
+    let mut o = daemon(&env);
+    let machine = Arc::new(Mutex::new(
+        None::<Arc<squeal_remote::machine_share::SharedMachine>>,
+    ));
+    let starts = Arc::new(AtomicUsize::new(0));
+    let (late, count, start) = (machine.clone(), starts.clone(), o.start_host.clone());
+    o.start_host = Arc::new(move |mut opts| {
+        count.fetch_add(1, SeqCst);
+        if let Some(machine) = late.lock().unwrap().take() {
+            let check = opts.disk_check.take().unwrap();
+            opts.disk_check = Some(Box::new(move || {
+                machine.lost().unwrap();
+                check()
+            }));
+        }
+        start(opts)
+    });
+    let remote = create_daemon_remote(o).unwrap().unwrap();
+    let (first, second) = (remote.wrap(spec()), remote.wrap(spec()));
+    remote.wake();
+    first.plan(Method::TestFiles, vec![]).unwrap();
+    let (listed, _) = first.lane().unwrap().listed_machine().unwrap();
+    *machine.lock().unwrap() = listed.upgrade();
+    let out = second.run(&[file()], &request(&env, "beside")).unwrap();
+    assert_eq!(out["remote"], "box", "{out}");
+    assert_eq!(starts.load(SeqCst), 3);
+    remote
+        .close_with(|| first.close().and(second.close()))
+        .unwrap();
+    remote.release().unwrap();
+}
+#[test]
+fn a_disk_probe_that_fails_costs_no_second_connect() {
+    let d = tempfile::tempdir().unwrap();
+    let env = setup(d.path());
+    settings(&env, BOX, "");
+    let mut o = daemon(&env);
+    let probes = Arc::new(AtomicUsize::new(0));
+    let n = probes.clone();
+    o.probe = Arc::new(move |_| {
+        n.fetch_add(1, SeqCst);
+        Err("no answer in time".into())
+    });
+    let starts = Arc::new(AtomicUsize::new(0));
+    let (count, start) = (starts.clone(), o.start_host.clone());
+    o.start_host = Arc::new(move |opts| {
+        count.fetch_add(1, SeqCst);
+        start(opts)
+    });
+    let remote = create_daemon_remote(o).unwrap().unwrap();
+    let runner = remote.wrap(spec());
+    remote.wake();
+    let out = runner.run(&[file()], &request(&env, "unmeasured")).unwrap();
+    assert_eq!(out["remote"], "box", "{out}");
+    assert_eq!((starts.load(SeqCst), probes.load(SeqCst)), (1, 1));
+    remote.close_with(|| runner.close()).unwrap();
+    remote.release().unwrap();
+}
 
 fn command_machine(env: &WorktreeEnv, extra: &str) {
     let command = r#""provider":"command","providerConfig":{

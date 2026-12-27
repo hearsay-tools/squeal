@@ -102,8 +102,14 @@ impl Pool {
                     let out = decision.clone();
                     let owner = share.clone();
                     let probe = o.probe.clone();
+                    // The check fails only for a machine that changed, or for the exit.
+                    // A probe that fails is a decision: the disk is not measured.
+                    let moved = Arc::new(AtomicBool::new(false));
+                    let changed = moved.clone();
                     opts.disk_check = Some(Box::new(move || {
-                        let d = owner.check_disk(machine.incarnation, move || probe(&launch))?;
+                        let d = owner
+                            .check_disk(machine.incarnation, move || probe(&launch))
+                            .inspect_err(|_| changed.store(true, Ordering::Release))?;
                         let reason = match &d {
                             DiskDecision::Held(r) | DiskDecision::Refused { refusal: r, .. } => {
                                 r.text.clone()
@@ -117,6 +123,11 @@ impl Pool {
                     let result = (o.start_host)(opts);
                     if let_in.load(Ordering::Acquire) {
                         share.wake_answered();
+                    }
+                    // A lane that lost its connection says so after another one
+                    // began to connect. The machine is well: reach it again.
+                    if moved.load(Ordering::Acquire) && attempt == 0 && !gone() {
+                        continue;
                     }
                     match decision.get() {
                         Some(DiskDecision::FreshMachine { .. }) if attempt == 0 && !gone() => {
