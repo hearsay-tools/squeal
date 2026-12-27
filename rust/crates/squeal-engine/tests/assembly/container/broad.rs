@@ -38,7 +38,7 @@ fn in_their_tests(t: &Scratch, w: &mut Watched, runs: usize) {
         fs::read_dir(&began).unwrap().count() >= runs
     });
 }
-fn passed_then_failed(w: &mut Watched, name: fn(usize) -> String) {
+fn passed_then_failed(mut w: Watched, name: fn(usize) -> String) {
     w.settled();
     for n in 0..FILES {
         let mut said = w.said(&name(n));
@@ -59,7 +59,7 @@ fn several_runs_and_the_next_edit_counts(t: &Scratch, mut w: Watched) {
     // One that is cut as its client starts can be lost, and its container.
     in_their_tests(t, &mut w, 5);
     t.write("m.py", "V = 0\n");
-    passed_then_failed(&mut w, |n| format!("test_n{n:02}.py"));
+    passed_then_failed(w, |n| format!("test_n{n:02}.py"));
 }
 
 // The stand-in for a daemon that goes on when its client ends needs Linux.
@@ -116,5 +116,5 @@ if(!v)throw Error('zero');}});",
     t.write("m.mjs", "export default 2;");
     in_their_tests(&t, &mut w, 4);
     t.write("m.mjs", "export default 0;");
-    passed_then_failed(&mut w, |n| format!("n{n:02}.test.mjs"));
+    passed_then_failed(w, |n| format!("n{n:02}.test.mjs"));
 }
