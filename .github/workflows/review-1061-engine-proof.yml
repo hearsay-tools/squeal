@@ -1,0 +1,80 @@
+name: Review 1061 engine red proof
+on:
+  push:
+    branches: [cez/60735288-rev-1061-probes]
+    paths: [.github/workflows/review-1061-engine-proof.yml]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {side: base, sha: 1195f9bede13aa4352ace18882eaf7fc3a9074d0, node: '26.13.0'}
+          - {side: head, sha: de5119cd682bb4057b58ec379cef6da57ba8436b, node: '26.13.0'}
+          - {side: head, sha: de5119cd682bb4057b58ec379cef6da57ba8436b, node: '22.19.0'}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: pnpm install --frozen-lockfile
+      - name: Same head assertion on both product sources
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD > source-sha.txt
+          path=rust/crates/squeal-engine/tests/assembly/cancel/coverage.rs
+          if [ "$SIDE" = base ]; then
+            git fetch --depth=1 origin de5119cd682bb4057b58ec379cef6da57ba8436b
+            git show de5119cd682bb4057b58ec379cef6da57ba8436b:$path > "$path"
+            test "$(git diff --name-only)" = "$path"
+          else
+            test -z "$(git diff --name-only)"
+          fi
+          git diff > test-only.diff
+      - name: Toolchain
+        working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - name: Actual raw assertion and exit
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          set +e
+          export SQUEAL_NODE="$(command -v node)"
+          cd rust
+          cargo test --locked -j 2 -p squeal-engine --test assembly -- a_cut_run_keeps_the_coverage_of_a_file_that_had_ended --include-ignored --test-threads=1 > ../engine-proof.log 2>&1
+          code=$?
+          cd ..
+          echo "$code" > raw-exit.txt
+          cat engine-proof.log
+          if [ "$SIDE" = head ]; then test "$code" = 0; else test "$code" = 101; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1061-engine-${{ matrix.side }}-${{ matrix.node }}
+          path: |
+            source-sha.txt
+            test-only.diff
+            raw-exit.txt
+            engine-proof.log
+          retention-days: 7
