@@ -44,9 +44,10 @@ def phase(w,leg,trial,kind):
  pulses.append(pulse(w,count,trial,kind,1,mode))
  if thread:thread.join()
  assert not errors,errors
+ emit('burst-written',leg=leg,trial=trial,phase=kind,double=double,pulses=pulses)
  time.sleep(.3) # same physical quiet boundary for both versions
  want='fail' if kind=='break' else 'pass'
- rows=wait_state(w,want,oldkey,time.monotonic()+35);ready=time.monotonic()
+ rows=wait_state(w,want,oldkey,time.monotonic()+35);ready=time.monotonic();emit('burst-current',leg=leg,trial=trial,phase=kind,at=ready,state=rows)
  plain=w.plain(w.roots[0]);assert plain['ROOT_0_active']==want,('PLAIN_MISMATCH',plain,rows)
  expected='PASS -> FAIL' if kind=='break' else 'FAIL -> PASS'
  hooks=[];by=time.monotonic()+10
@@ -60,7 +61,7 @@ def phase(w,leg,trial,kind):
   time.sleep(.05)
  else:raise AssertionError(('NEWS_MISSING',expected,hooks))
  told=time.monotonic();quiet=w.hook(w.roots[0]);assert not any(s in quiet['text'] for s in ('PASS -> FAIL','FAIL -> PASS')),('DUPLICATE',quiet)
- status=w.call(w.roots[0],['status','--json']);state=json.loads(status.stdout);assert state['selection']['result']==want,('QUIET_STATUS',state)
+ status=w.call(w.roots[0],['status','active.test.mjs','quiet.test.mjs','--json']);state=json.loads(status.stdout);assert state['selection']['result']==want,('QUIET_STATUS',state)
  source_at=max(p['tested_change'] for p in pulses)
  return dict(kind='burst-phase',leg=leg,trial=trial,phase=kind,double=double,pulses=sorted(pulses,key=lambda p:p['part']),state=rows,plain=plain,hook_attempts=len(hooks),ready_ms=(ready-source_at)*1000,told_ms=(told-source_at)*1000,whole_ms=(told-began)*1000)
 

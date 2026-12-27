@@ -50,4 +50,6 @@ jobs:
           name: macos-list-bursts
           path: |
             review-macos-list-evidence/
-            review-macos-list-bins/sources.json
+            review-macos-list-bins/
+
+# Correct final named status shape; node fixture owns a local packages directory.

@@ -26,7 +26,8 @@ class World:
   for n in range(1,trees):
    root=self.top/f'peer{n}';git(main,'worktree','add','-q','--detach',str(root),'HEAD');self.roots.append(root)
   for n,root in enumerate(self.roots):
-   (root/'node_modules').symlink_to(REPO/'node_modules',target_is_directory=True)
+   if runner=='node':(root/'node_modules').mkdir()
+   else:(root/'node_modules').symlink_to(REPO/'node_modules',target_is_directory=True)
    (root/'active.test.mjs').write_text(self.source(n,0));(root/'quiet.test.mjs').write_text(self.quiet_source(n));self.sessions[str(root)]='review-'+str(uuid.uuid4())
   self.dbPath=main/'.git/squeal/store.sqlite';self.start()
  def source(self,index,n):
