@@ -188,7 +188,11 @@ pub(super) fn verify(
                 None => continue,
             };
             f.verify(live, &mut read.states, b)?;
-            if live.grown && f.states.values().any(|&i| untold(read, i)) {
+            // The old failure of a run that has ended is not told: its result
+            // is about to be saved (032-1057).
+            let fails = |i: usize| read.states[i].seen.outcome == news::Outcome::Fail;
+            let held = |&i: &usize| (live.grown || live.ended && fails(i)) && untold(read, i);
+            if f.states.values().any(held) {
                 read.withheld
                     .insert(TestFileRef::new(&live.project, &live.path));
             }

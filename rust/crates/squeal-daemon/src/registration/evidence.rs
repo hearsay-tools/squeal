@@ -186,6 +186,9 @@ pub struct File {
     /// Its result was at this key until another worktree's run extended its
     /// inputs (032-525).
     pub grown: bool,
+    /// It ran again and that run has ended: the engine has another result than
+    /// the store (032-1057).
+    pub ended: bool,
     pub current: bool,
     pub phase: Option<Phase>,
     pub tier: Option<Kind>,
@@ -397,12 +400,13 @@ fn select(
         .into_iter()
         .map(|row| {
             let f = row.file;
-            File {
+            let mut file = File {
                 project: f.project.into(),
                 path: f.path.into(),
                 key: f.key.into(),
                 keyed: fresh && row.keyed,
                 grown: row.grown,
+                ended: false,
                 current: fresh && f.current,
                 phase: f.phase,
                 tier: row.tier,
@@ -415,7 +419,9 @@ fn select(
                     unmade: row.unmade,
                 },
                 known: f.known.map(Run::from),
-            }
+            };
+            file.ended = row.ended && file.runs_again();
+            file
         })
         .collect();
     Ok(Evidence {

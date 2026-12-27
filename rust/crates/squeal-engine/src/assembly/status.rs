@@ -282,6 +282,8 @@ pub struct FileDetailView<'a> {
     pub keyed: bool,
     /// Another worktree's run extended its inputs since this publication.
     pub grown: bool,
+    /// Its run has ended, and the result is not saved yet.
+    pub ended: bool,
     pub dependencies: &'a str,
     pub runtime: &'a str,
     pub view: Option<&'a str>,
@@ -376,15 +378,15 @@ impl<'a> StatusView<'a> {
                 .control
                 .ready
                 .then(|| &e.config.facts.groups()[e.inventory.owner(id)]);
-            let tier = e
-                .active_tiers()
-                .find(|t| file.phase == Some(Phase::Running(t.id)));
+            let mut flights = e.flights.iter();
+            let flight = flights.find(|f| file.phase == Some(Phase::Running(f.tier.id)));
             FileDetailView {
                 file,
                 owner: group,
-                tier: tier.map(|t| t.kind),
+                tier: flight.map(|f| f.tier.kind),
                 keyed,
                 grown: self.stands && e.grown.contains(&id),
+                ended: flight.is_some_and(|f| !f.active()),
                 dependencies: &key.dependencies,
                 runtime: &key.runtime,
                 view: key.view.as_deref(),
