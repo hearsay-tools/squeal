@@ -88,3 +88,5 @@ jobs:
           name: rev-237-messages-${{ inputs.mode || 'pilot' }}-comparison-${{ github.run_id }}
           path: comparison*
           retention-days: 7
+
+# pilot setup fixed in 00e59dd5a2; rerun measured rows
