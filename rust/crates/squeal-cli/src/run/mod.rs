@@ -166,7 +166,26 @@ impl Plan {
             selection = selection::Selection::new(self, &live, &first)?;
         }
         if matches!(self.args.mode, Mode::All | Mode::Fast) {
-            selection.admitted(live.begin(self, &first, &selection)?);
+            let receipt = loop {
+                match live.begin(self, &first, &selection) {
+                    // 032-1039: a change came before the daemon took the request,
+                    // which began nothing. It is made for the newer listing.
+                    Err(e) if e.kind() == io::ErrorKind::InvalidInput => {
+                        let next = listed(&live)?;
+                        let cut = |v: &Value| {
+                            let n = |v: &Value| v.as_i64();
+                            (n(&v["observation"]["revision"]), n(&v["withdrawals"]))
+                        };
+                        if cut(&next) == cut(&first) || !self.chooses() {
+                            return Err(e);
+                        }
+                        selection = selection::Selection::new(self, &live, &next)?;
+                        first = next;
+                    }
+                    receipt => break receipt?,
+                }
+            };
+            selection.admitted(receipt);
         } else {
             live.queue(&selection.owed())?;
         }
