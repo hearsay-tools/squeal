@@ -26,7 +26,8 @@ def command(args, cwd=None, env=None, timeout=70):
     start = time.monotonic()
     try:
         p = sp.run(list(map(str, args)), cwd=cwd, env=env, text=True, stdout=sp.PIPE, stderr=sp.PIPE, timeout=timeout)
-        return dict(code=p.returncode, out=p.stdout, err=p.stderr, ms=round((time.monotonic()-start)*1000, 3))
+        trim=lambda s: s if len(s)<24000 else s[:12000]+'\n[probe log clipped]\n'+s[-12000:]
+        return dict(code=p.returncode, out=trim(p.stdout), err=trim(p.stderr), ms=round((time.monotonic()-start)*1000, 3))
     except sp.TimeoutExpired:
         return dict(code=124, out='', err='probe command deadline', ms=round((time.monotonic()-start)*1000, 3))
 
@@ -201,7 +202,12 @@ def histories(version):
                     cfg['pytest'][0]['env']={'REVIEW_REVISION':str(n)}
                     p.write(i,'squeal.config.json',json.dumps(cfg))
                 elif kind=='conftest': p.write(i,'conftest.py',f'VALUE = {n}\n')
-                elif kind=='package': p.write(i,'package.json',json.dumps(dict(name='fixture',version=f'1.0.{n}')))
+                elif kind=='package':
+                    p.write(i,'package.json',json.dumps(dict(name='fixture',version=f'1.0.{n}')))
+                    cid=p.container(i)
+                    if cid:
+                        code=f"import pathlib,sysconfig; d=pathlib.Path(sysconfig.get_paths()['purelib'])/'review_package-1.dist-info'; d.mkdir(exist_ok=True); (d/'METADATA').write_text('Name: review-package\\nVersion: {n}\\n')"
+                        must(['docker','exec','--user=0',cid,'/opt/venv/bin/python','-c',code])
                 elif kind=='container':
                     cid=p.container(i)
                     if cid: must(['docker','restart','--time=0',cid])
@@ -237,6 +243,7 @@ def hazards(version):
                     else:
                         p.source(0,n+2)
                         p.hook(0)
+                        time.sleep(1)
                     p.write(0,'.control/release','1')
                     interrupted=f.result()
                     emit(stage='interrupted',version=version,kind=kind,round=n,result=interrupted,db=p.db(0))
