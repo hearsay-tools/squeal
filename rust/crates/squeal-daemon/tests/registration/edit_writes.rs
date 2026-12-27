@@ -73,7 +73,7 @@ fn an_owner_that_dies_between_the_writes_of_an_edit_loses_nothing() {
             Cut::BeforePoll => open.store(j.engine().pending().is_some(), Ordering::SeqCst),
             Cut::Published if open.load(Ordering::SeqCst) && j.engine().pending().is_none() => {
                 let one = |n: usize| n.checked_sub(1);
-                let before = writes.fetch_update(Ordering::SeqCst, Ordering::SeqCst, one);
+                let before = writes.try_update(Ordering::SeqCst, Ordering::SeqCst, one);
                 assert_ne!(before, Ok(1), "dies after a write");
             }
             _ => (),
