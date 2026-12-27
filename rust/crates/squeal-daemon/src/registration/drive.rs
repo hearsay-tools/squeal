@@ -504,9 +504,13 @@ impl Driver {
                     }))
                 }
             }
-            Command::Explicit(Explicit::Holding { revision, files }) => Ok(Response::Checkpoint(
-                squeal_json::object! {"holding"=>e.holding(*revision, files)},
-            )),
+            Command::Explicit(Explicit::Holding { revision, files }) => {
+                e.await_files(files);
+                let holding = e.holding(*revision, files);
+                Ok(Response::Checkpoint(
+                    squeal_json::object! {"holding"=>holding},
+                ))
+            }
             Command::Explicit(Explicit::Stored) => e
                 .take_stored()
                 .map(|listing| Response::Checkpoint(squeal_json::object! {"listing"=>listing})),

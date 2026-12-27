@@ -216,18 +216,23 @@ impl Scheduler {
     /// So many runs of slots may have ended and wait for their save: one look
     /// at the files can judge several of them (032-1034).
     pub fn unsaved_limit(&self) -> usize {
-        16 * self.policy.tier_size
+        16 * self.slots()
+    }
+
+    /// How many slots there are.
+    pub fn slots(&self) -> usize {
+        self.policy.tier_size
     }
 
     /// More files wait for a slot, so runs go on to end for a while, and no
-    /// edit or named wait is due.
+    /// edit is due, nor a named file that has no slot to wait for.
     pub fn slots_go_on(&self, now: u64) -> bool {
         let mut more = false;
         !self.dormant
             && self.hold.is_none_or(|end| end <= now)
             && self.due(now).all(|e| {
                 more |= e.work.slot.is_some();
-                !e.first()
+                !e.first() || (e.origin != Origin::Edit && e.work.slot.is_some())
             })
             && more
     }
@@ -237,13 +242,32 @@ impl Scheduler {
         self.due(now).any(|e| e.first() && !e.work.many)
     }
 
-    /// Somebody waits for a file of this run by its name.
-    pub fn is_named(&self, id: RunId) -> bool {
-        let Some(f) = self.flights.get(&id) else {
-            return false;
-        };
-        let mut files = f.tier.files.iter().filter_map(|id| self.files.get(id));
-        files.any(Entry::first)
+    /// Whether this run has a file that an edit changed or reached.
+    pub fn is_edit(&self, id: RunId) -> bool {
+        self.files_of(id).any(|e| e.origin == Origin::Edit)
+    }
+
+    /// The named waits that this run is for: each asked for all its files at once.
+    pub fn batches_of(&self, id: RunId) -> impl Iterator<Item = u64> {
+        self.files_of(id).filter_map(|e| e.batch)
+    }
+
+    fn files_of(&self, id: RunId) -> impl Iterator<Item = &Entry> {
+        let files = self.flights.get(&id).into_iter();
+        let files = files.flat_map(|f| &f.tier.files);
+        files.filter_map(|id| self.files.get(id))
+    }
+
+    /// The named waits with a file that is queued or runs. `ended` do not run
+    /// any more: only their results are missing.
+    pub fn batches_that_go_on(&self, ended: &[RunId]) -> Vec<u64> {
+        let mut on: Vec<_> = (self.files.values())
+            .filter(|e| e.phase.goes_on(ended))
+            .filter_map(|e| e.batch)
+            .collect();
+        on.sort_unstable();
+        on.dedup();
+        on
     }
 
     /// One admission per call. The offer callback must not acquire resources:
