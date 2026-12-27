@@ -85,6 +85,7 @@ jobs:
           - daemon-state
           - daemon-rest
           - engine-remote
+          - engine-files
           - engine-rest
           - waits-and-kit
     env:
