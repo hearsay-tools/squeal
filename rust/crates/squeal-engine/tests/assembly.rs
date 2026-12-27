@@ -10,7 +10,11 @@ use std::{
 struct Scratch(PathBuf);
 impl Drop for Scratch {
     fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
+        let removed = fs::remove_dir_all(&self.0);
+        // A second panic would end the program, and all tests after this one.
+        if !std::thread::panicking() {
+            removed.unwrap();
+        }
     }
 }
 impl Scratch {
