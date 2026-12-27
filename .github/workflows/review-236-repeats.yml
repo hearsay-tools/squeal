@@ -1,0 +1,183 @@
+name: Independent beta 236 integrated repeats
+on:
+  push:
+    branches: [cez/60735288-rev-235-ci]
+    paths: [.github/workflows/review-236-repeats.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pytest:
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [base, alt]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.0
+      - uses: pnpm/action-setup@v6.1.0
+      - name: Await replacement build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52070480799 --interval 20 || true
+      - uses: actions/download-artifact@v4
+        with:
+          name: joint235-build-52066700474
+          run-id: 52066700474
+          github-token: ${{ github.token }}
+          path: old-build
+      - uses: actions/download-artifact@v4
+        with:
+          name: joint236-build-52070480799
+          run-id: 52070480799
+          github-token: ${{ github.token }}
+          path: alt-build
+      - name: Prepare exact binaries and dependencies
+        run: |
+          set +e
+          mkdir -p bins hosts
+          cp old-build/bins/* bins/
+          cp -r old-build/hosts/* hosts/
+          cp alt-build/bins/head bins/alt
+          cp -r alt-build/hosts/head hosts/alt
+          chmod +x bins/*
+          pnpm install --frozen-lockfile
+          python3 -m venv .review-venv
+          .review-venv/bin/pip install pytest==8.4.2
+      - name: Two worktrees, thirty broad Vitest and pytest edits each
+        env:
+          TAG: ${{ matrix.tag }}
+        run: |
+          set +e
+          python3 -u .github/review-236-recovery.py "$TAG" 30 1 pytest | tee pytest.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: replacement-pytest-${{ matrix.tag }}-${{ github.run_id }}
+          path: |
+            pytest.jsonl
+            evidence/probes
+          retention-days: 7
+  docker:
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [base, head]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.0
+      - uses: pnpm/action-setup@v6.1.0
+      - name: Await replacement build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52070480799 --interval 20 || true
+      - uses: actions/download-artifact@v4
+        with:
+          name: joint235-build-52066700474
+          run-id: 52066700474
+          github-token: ${{ github.token }}
+          path: old-build
+      - uses: actions/download-artifact@v4
+        with:
+          name: joint236-build-52070480799
+          run-id: 52070480799
+          github-token: ${{ github.token }}
+          path: alt-build
+      - name: Prepare exact binaries and dependencies
+        run: |
+          set +e
+          mkdir -p bins hosts
+          cp old-build/bins/* bins/
+          cp -r old-build/hosts/* hosts/
+          cp alt-build/bins/head bins/alt
+          cp -r alt-build/hosts/head hosts/alt
+          chmod +x bins/*
+          pnpm install --frozen-lockfile
+          python3 -m venv .review-venv
+          .review-venv/bin/pip install pytest==8.4.2
+      - name: Select replacement as paired head
+        run: |
+          cp bins/alt bins/head
+          rm -rf hosts/head
+          cp -r hosts/alt hosts/head
+      - name: Paired real Docker lifecycle and host cleanup
+        env:
+          TAG: ${{ matrix.tag }}
+        run: |
+          set +e
+          python3 -u .github/review-235-cleanup.py "$TAG" | tee docker.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: replacement-docker-${{ matrix.tag }}-${{ github.run_id }}
+          path: |
+            docker.jsonl
+            evidence/probes
+          retention-days: 7
+  store:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.0
+      - uses: pnpm/action-setup@v6.1.0
+      - name: Await replacement build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52070480799 --interval 20 || true
+      - uses: actions/download-artifact@v4
+        with:
+          name: joint235-build-52066700474
+          run-id: 52066700474
+          github-token: ${{ github.token }}
+          path: old-build
+      - uses: actions/download-artifact@v4
+        with:
+          name: joint236-build-52070480799
+          run-id: 52070480799
+          github-token: ${{ github.token }}
+          path: alt-build
+      - name: Prepare exact binaries and dependencies
+        run: |
+          set +e
+          mkdir -p bins hosts
+          cp old-build/bins/* bins/
+          cp -r old-build/hosts/* hosts/
+          cp alt-build/bins/head bins/alt
+          cp -r alt-build/hosts/head hosts/alt
+          chmod +x bins/*
+          pnpm install --frozen-lockfile
+          python3 -m venv .review-venv
+          .review-venv/bin/pip install pytest==8.4.2
+      - name: Select replacement as paired head
+        run: |
+          cp bins/alt bins/head
+          rm -rf hosts/head
+          cp -r hosts/alt hosts/head
+      - name: Jest fixture dependency
+        run: |
+          mkdir -p jest-deps
+          echo '{"private":true}' > jest-deps/package.json
+          npm install --prefix jest-deps --no-audit --no-fund jest@30.2.0 vitest@5.0.3
+      - name: Used-store base replacement base including setup-only throw and repair
+        run: |
+          set +e
+          python3 -u .github/review-236-store.py | tee store.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: replacement-store-${{ github.run_id }}
+          path: |
+            store.jsonl
+            evidence/probes
+          retention-days: 7

@@ -7,8 +7,8 @@ def recovered(hooks):
     return sum(m['recoveries'])+sum(not re.match(r'^PASS\s+\d+ checks recovered',s) for s in m['individual_passes'])
 
 class RecoveryPair(Pair):
-    def __init__(self,tag,number,steps):
-        super().__init__(tag,'node')
+    def __init__(self,tag,number,steps,runner='node'):
+        super().__init__(tag,runner)
         self.number=number;self.backup_lock=threading.Lock()
         self.out=OUT/f'recovery-{tag}-pair{number}';self.out.mkdir(parents=True,exist_ok=True)
         for side in range(2):
@@ -19,8 +19,9 @@ class RecoveryPair(Pair):
         return self.cli(i,'hook','codex','stop',stdin=json.dumps(payload),timeout=15)
     def edits(self,i,step,good):
         value=int(good)
-        for name in ['v','n']:
+        for name in (['v','n'] if self.runner=='node' else ['v']):
             self.write(i,f'{name}-input.mjs',f"import fs from 'node:fs';fs.readFileSync('extra{step}.txt','utf8');export const value={value}; // {step}\n")
+        if self.runner=='pytest':self.write(i,'p_input.py',f"from pathlib import Path\nPath('extra{step}.txt').read_text()\nvalue={value} # {step}\n")
     def consumers(self,side,step,stage,backup=False):
         result={}
         for path in self.d.rglob('store.sqlite'):
@@ -65,12 +66,12 @@ class RecoveryPair(Pair):
         total=recovered(hooks+late);final_failures=len(messages(hooks+late)['failures'])
         actual={p:f.get('verdict') if f.get('state')=='current' else f.get('state') for p,f in files.items()}
         wrong={p:[v,expected.get(p)] for p,v in actual.items() if v in ['pass','fail'] and v!=expected.get(p)}
-        row=dict(type='recovery_edit',tag=self.tag,pair=self.number,runner='node',side=i,session=self.sessions[i],step=step,good=good,right=ok,ms=ms,pids=self.pids(),actual=actual,plain=expected,plain_runs=runs,wrong=wrong,judge_count=len(expected),expected_count=24,daemon=last.get('daemon'),hooks=hooks,late_hooks=late,stages=stages,failures_initial=initial_failures,failures_final=final_failures,recoveries_owed=24 if good else 0,recoveries_immediate=min(at_once,24) if good else 0,recoveries_late=max(0,min(total,24)-min(at_once,24)) if good else 0,recoveries_never=max(0,24-total) if good else 0,recoveries_total=total,late_ms=late_ms,elapsed_ms=round(1000*(time.monotonic()-began)))
+        row=dict(type='recovery_edit',tag=self.tag,pair=self.number,runner=self.runner,side=i,session=self.sessions[i],step=step,good=good,right=ok,ms=ms,pids=self.pids(),actual=actual,plain=expected,plain_runs=runs,wrong=wrong,judge_count=len(expected),expected_count=24,daemon=last.get('daemon'),hooks=hooks,late_hooks=late,stages=stages,failures_initial=initial_failures,failures_final=final_failures,recoveries_owed=24 if good else 0,recoveries_immediate=min(at_once,24) if good else 0,recoveries_late=max(0,min(total,24)-min(at_once,24)) if good else 0,recoveries_never=max(0,24-total) if good else 0,recoveries_total=total,late_ms=late_ms,elapsed_ms=round(1000*(time.monotonic()-began)))
         emit(**row)
         return row
 
-def run(tag,steps,pairs):
-    fixtures=[RecoveryPair(tag,n,steps) for n in range(pairs)];rows=[]
+def run(tag,steps,pairs,runner='node'):
+    fixtures=[RecoveryPair(tag,n,steps,runner) for n in range(pairs)];rows=[]
     try:
         with cf.ThreadPoolExecutor(pairs) as pool:list(pool.map(lambda f:f.boot(),fixtures))
         initial=[f.pids() for f in fixtures]
@@ -93,4 +94,4 @@ def run(tag,steps,pairs):
         for f in fixtures:f.save(f'recovery-{tag}-pair{f.number}-pre-stop');f.stop()
 
 if __name__=='__main__':
-    run(sys.argv[1],int(sys.argv[2]),int(sys.argv[3]))
+    run(sys.argv[1],int(sys.argv[2]),int(sys.argv[3]),sys.argv[4] if len(sys.argv)>4 else 'node')
