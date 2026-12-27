@@ -111,8 +111,8 @@ test('works',async()=>{
     fn call(&self, harness: &str, entry: &str, event: &str, who: &str) -> String {
         let tool = if who == "edit" { "Edit" } else { "Read" };
         let input = to_string(&object! {
-            "session_id" => who, "hook_event_name" => event, "cwd" => self.0.root.to_str().unwrap(),
-            "source" => "startup", "prompt" => "go on", "stop_hook_active" => false,
+            "session_id" => who, "hook_event_name" => event,
+            "cwd" => self.0.root.to_str().unwrap(), "source" => "startup", "prompt" => "go on", "stop_hook_active" => false,
             "tool_name" => tool, "tool_calls" => vec![object! {"tool_name" => tool}]
         });
         let mut cmd = self.0.cmd(env!("CARGO_BIN_EXE_squeal"));
