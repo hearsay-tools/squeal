@@ -46,7 +46,8 @@ class Messages(Project):
             known = read("select c.id,c.test_path as path,k.outcome,k.validity,k.pending_phase,k.observed_at,k.summary,k.fingerprint from known_states k join checks c on c.id=k.check_id where c.kind='test' order by c.test_path")
             views = read("select v.session_id,c.test_path as path,v.outcome,v.fingerprint,v.told_at from consumer_views v join checks c on c.id=v.check_id where c.kind='test' order by v.session_id,c.test_path")
             runs = read('select id,started_at,ended_at,end_state from runs order by rowid')
-        return {'begin':began,'at':now(),'keys':keys,'known':known,'views':views,'runs':runs}
+            turns = read("select key,value from meta where key like 'turn:%'")
+        return {'begin':began,'at':now(),'keys':keys,'known':known,'views':views,'runs':runs,'turns':turns}
 
     def hook(self, session, event='PostToolBatch', edits=()):
         entry = {'PostToolBatch':'post-tool-batch','SessionStart':'session-start','Stop':'stop'}[event]

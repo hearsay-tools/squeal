@@ -1,0 +1,118 @@
+name: Review beta 237 four-version Stop
+on:
+  push:
+    branches: [cez/60735288-rev-237-probes]
+    paths: [.github/workflows/rev-237-stop.yml]
+  workflow_dispatch:
+    inputs:
+      mode: {type: choice, options: [pilot, full], default: pilot}
+permissions: {contents: read, actions: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1'}
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - id: matrix
+        env: {MODE: '${{ inputs.mode || ''pilot'' }}'}
+        run: |
+          python3 - <<'PY'
+          import os,json
+          rows=[dict(arm=a,shard=s) for a,n in [('trio',15),('alone',5)] for s in range(n if os.environ['MODE']=='full' else 1)]
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:f.write('matrix='+json.dumps({'include':rows})+'\n')
+          PY
+  probe:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ inputs.mode || 'pilot' }}-Stop-${{ matrix.arm }}-${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          path: stable-plugin
+          sparse-checkout: plugins/claude-code
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0', cache: pnpm}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          run-id: 52109427767
+          github-token: ${{ github.token }}
+          path: downloaded
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-fixed
+          run-id: 52116598389
+          github-token: ${{ github.token }}
+          path: binaries/fixed
+      - name: Verify binaries and install fixture tools
+        run: |
+          set -euo pipefail
+          cp -a downloaded/release-base binaries/base
+          cp -a downloaded/release-head binaries/head
+          test "$(cat binaries/base/commit)" = 7971740a7bd22e76df11867f5df99eeca3bbdf1f
+          test "$(cat binaries/head/commit)" = e836c846a5efdfb67ac3b3b3e68398bb84b8a6a2
+          test "$(cat binaries/fixed/commit)" = 98f66c6fd34f9a6386037633b0bb95342e4eee0f
+          chmod +x binaries/*/squeal
+          pnpm install --frozen-lockfile
+      - name: Download published stable runtime
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          set -euo pipefail
+          mkdir -p published/assets published/stable
+          gh release download squeal--v0.1.812 --pattern 'squeal-codex-runtime.json*' --dir published/assets
+          python3 - <<'PY'
+          import base64,gzip,hashlib,json,pathlib
+          root=pathlib.Path('published');assets=root/'assets'
+          manifest=json.loads((assets/'squeal-codex-runtime.json').read_text())
+          assert manifest['releaseCommit']=='ace84ed8f3eb094a23aca0bf28fb20aa36366dfe'
+          assert hashlib.sha256((assets/'squeal-codex-runtime.json.gz').read_bytes()).hexdigest()==manifest['sha256']
+          data=json.load(gzip.open(assets/'squeal-codex-runtime.json.gz'));assert data['version']=='0.1.812'
+          for r in data['files']:
+              p=root/'stable'/r['path'];assert p.resolve().is_relative_to((root/'stable').resolve())
+              p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(base64.b64decode(r['data']));p.chmod(r['mode'])
+          PY
+      - name: Measure all four versions in turn
+        env:
+          PROBE_RUNNER: node
+          STOP_MODE: ${{ inputs.mode || 'pilot' }}
+          STOP_ARM: ${{ matrix.arm }}
+          STOP_SHARD: ${{ matrix.shard }}
+        run: |
+          set -o pipefail
+          python3 -u .github/rev-237/probe_stop.py | tee evidence.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rev-237-Stop-${{ inputs.mode || 'pilot' }}-${{ matrix.arm }}-${{ matrix.shard }}
+          path: |
+            evidence
+            evidence.log
+            binaries/*/commit
+          retention-days: 7
+  aggregate:
+    needs: probe
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rev-237-Stop-${{ inputs.mode || 'pilot' }}-*
+          path: collected
+      - env: {STOP_MODE: '${{ inputs.mode || ''pilot'' }}'}
+        run: |
+          set -o pipefail
+          python3 .github/rev-237/aggregate_stop.py | tee comparison.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rev-237-Stop-${{ inputs.mode || 'pilot' }}-comparison
+          path: comparison*

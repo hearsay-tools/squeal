@@ -301,4 +301,6 @@ test('probe_{n:03}',async()=>{{
                 src.backup(dst)
             for log in db.parent.glob('*.log'):
                 shutil.copy(log, destination / log.name)
+            if (db.parent/'logs').exists():
+                shutil.copytree(db.parent/'logs',destination/'logs',dirs_exist_ok=True)
         shutil.rmtree(self.home)
