@@ -133,7 +133,14 @@ def test_value():
         root=self.roots[i]
         report=root/'.control/judge.xml'
         if report.exists(): report.unlink()
-        args=['docker','run','--rm','--user',f'{os.getuid()}:{os.getgid()}','-v',f'{root}:/workspace','-w','/workspace',self.tag]
+        cid=self.container(i)
+        if cid:
+            observed=must(['docker','inspect','--format={{.Image}}',cid])
+            target=must(['docker','image','inspect','--format={{.Id}}',self.tag])
+            if observed!=target: emit(stage='judge-image-mismatch',version=self.version,runner=self.runner,side=i,observed=observed,target=target)
+            args=['docker','exec','--workdir=/workspace',cid]
+        else:
+            args=['docker','run','--rm','--user',f'{os.getuid()}:{os.getgid()}','-v',f'{root}:/workspace','-w','/workspace',self.tag]
         if self.runner=='pytest':
             r=command([*args,'/opt/venv/bin/python','-m','pytest','-q','-p','no:cacheprovider','--junitxml=.control/judge.xml'],timeout=30)
             if not report.exists(): raise RuntimeError(('judge',r))
