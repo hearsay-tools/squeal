@@ -31,14 +31,39 @@ Two worktrees, all 18 edits: with 1031 199 s against 116 (1.72) and 225 against
 125 (1.80); with the listing repair 208 against 143 (1.45) and, without one edit
 that waited 110 s for a lock of stable, 250 against 162 (1.54).
 
+### With the narrow withdrawal (e0b3d516dc)
+
+Sums of all edits. A ratio is Rust to stable of the same run.
+
+| Case | Rust | stable | ratio |
+|---|---|---|---|
+| large, one worktree (18 edits) | 105 s | 90 s | 1.17 |
+| large, two, right after the switch (36 edits, 52087723056) | 433 s | 281 s | 1.54 |
+| - the 18 with new reads of the other worktree | 288 s | 145 s | 1.99 |
+| - the 18 without | 144 s | 137 s | 1.05 |
+| large, two, after one `run --all` in each worktree, machine 1 (52088084593) | 210 s | 245 s | 0.85 |
+| the same, machine 2 | 313 s | 360 s | 0.87 |
+| small, two, after one `run --all` in each | 46 s | 76 s | 0.61 |
+
+After the full runs, by the number of tests that an edit runs, machine 1 and 2:
+1 to 3 tests 0.67 and 0.66; 4 to 9 tests 0.89 and 0.78; 10 and more 1.00 and
+1.07. The broad edit: 0.63 and 0.67. None wrong or late, and in none of the 36
+edits a new read of the other worktree came in. So the high ratio is a price paid
+once after the switch, and the figure for the finish line is the later one.
+
+Stable's own `run --all` gave no verdict within 40 minutes in this harness, and
+its daemon of the second worktree had ended by then. Its first edit in a worktree
+was slow (8 to 34 s). Without the first edit of each worktree, and without one more
+edit of stable of 19.4 s on machine 1, the ratios are 0.96 and 0.99.
+
 ## Causes
 
 | Cause | What it cost | State | Danger for a wrong "current" |
 |---|---|---|---|
 | After a new read, each save compared all files | see 1031's commits | repaired, 50a4ce02d5 | a file that moved is left out; pinned by tests |
 | A whole new listing after each group of tests | about 0.8 s for each group; 6 s of 14 s in an edit of 25 tests | repaired, ba6e08b64c | a read that is new is taken as known; pinned by tests |
-| New reads of the other worktree list everything again here | 15 of 36 edits: 1.90 times stable; the other 21: 1.14 | cause known, not built | see below |
-| Each edit withdraws all keys and writes them back, 145,000 rows for each save | about 0.2 s and 0.34 s before the first test starts | built, e0b3d516dc; figures on the large store follow | an edit that does not find a test leaves its old pass; pinned by tests |
+| New reads of the other worktree list everything again here | 15 of 36 edits: 1.90 times stable; the other 21: 1.14 | cause known, not built; ends after one full run | see below |
+| Each edit withdraws all keys and writes them back, 145,000 rows for each save | about 0.2 s and 0.34 s before the first test starts | built, e0b3d516dc | an edit that does not find a test leaves its old pass; pinned by tests |
 | New keys for each edit | 0.33 s | not examined | high: this makes the keys |
 | Results are saved for one group after the other | 0.05 to 0.3 s each | not examined | not known yet |
 
@@ -70,8 +95,8 @@ one has to write it back. In the run above this came 52 times inside 15 of the
 36 single edits, up to 8 times in one edit. Reading the record alone took 44 s
 of their 278 s (0.6 to 1.1 s each time). It is a comparison of edits, not a
 proof with the cause removed: some of the 15 are slow for other reasons too.
-By the code it ends for a test after its first run on the store; the measurement
-follows. Row 032-1050, after stable (decision of 2026-12-27).
+It ends for a test after its first run on the store: 0 in 36 edits after a full run.
+Row 032-1050 is closed without a repair (decision of 2026-12-27).
 
 Proposal, in two parts:
 
@@ -136,3 +161,98 @@ A second worktree: 2.4 to 2.5 s, of it 1.4 s engine and 0.6 s reading.
   `a_start_says_that_it_copies_and_waits_as_long_as_the_copy_moves`,
   `the_line_comes_before_the_copy_and_only_once_for_a_worktree`,
   `a_first_start_without_the_stable_release_says_nothing_of_a_copy`.
+
+## `squeal start` and the session-start hook (032-1054)
+
+The same store, 4.8 GB, nothing changed. Medians in ms. "Before" and "now" were
+two runs on two machines (stable there: 850 / 670 and 648 / 439 for the start), so
+compare the ratios to stable.
+
+| Command | stable cold | before | now (0ac841ca92) | stable warm | before | now |
+|---|---|---|---|---|---|---|
+| `start` | 648 | 4,900 | 2,583 | 439 | 2,880 | 843 |
+| `status` after it | 856 | 1,600 | 1,070 | 632 | 1,760 | 895 |
+| `status` with a path | 1,003 | | 935 | 1,014 | | 928 |
+| `status --json` | 538 | | 597 | 549 | | 585 |
+| `squeal code` | 1,595 | | 1,175 | 971 | | 585 |
+
+Two repairs, both in 0ac841ca92:
+
+1. The report of a start asked how far the imports are, which read the walk of 2,091
+   test files (69 MB, 1.27 s cold and 1.10 s warm). Stable asks nothing of it there.
+2. Every report read all 179,307 code states (27 MB, 1.08 s and 0.77 s). It now
+   reads only those that do not pass, through the index `states_non_pass`.
+
+On 30 and 400 files the repairs change nothing (40 rounds, ms, stable / Rust):
+start 407 / 74 and 435 / 79, status 187 / 152 and 196 / 224, status with a path
+457 / 30 and 490 / 67. A plain status with 400 files is 1.14 times stable, before
+the repairs too.
+
+The hook that starts the daemon takes 1.22 s cold and 0.81 s warm, stable 0.70 s
+and 0.51 s. It holds the write lock for about 0.68 s of it, warm:
+
+| Step under the lock | ms |
+|---|---|
+| 45,900 states with their checks: read, decode, sort | 172 |
+| 2,550 files: proof of each known result | 120 |
+| the same states counted again | 91 |
+| the states merged and sorted for the new session | 36 |
+| the registration itself, not split further | about 253 |
+
+No index is missing. For after stable: read before the lock and check under it that
+nothing changed (about 380 ms less lock), count from the rows that are already read
+(about 90 ms less), and split the last row first.
+
+## The first look after a start (032-1051)
+
+A daemon starts from what the last one left. Files can have changed while Squeal was
+stopped, and until the first look at the disk every command called the old passes
+current. Probe (`bench/large/beside-start.mjs` on cez/60735288-large-store-bench):
+the daemon's first `git ls-files` sleeps 3 s, 5 of 30 files are broken, and the
+commands run beside the hanging start. Told as a current pass:
+
+| Command | e0b3d516dc | repaired |
+|---|---|---|
+| `status` | 8 of 8 | 0 of 8 |
+| `status --json`, as the third command | 3 of 8 | 0 of 8 |
+| `status` with a file | 0 of 8 | 0 of 8 |
+
+The start itself pays the delay, so it was right in each round. A delay shows the
+fault only to a command that runs beside the start.
+
+The repair is a mark that the registration writes and the first look removes
+(1a6f281e21, 73d2c1b5ee). A command waits for it for at most 2 s.
+
+A linked `node_modules` with a lockfile in it needed a second repair (288774d7e5).
+The listing does not look behind a link, so after each start the four names of the
+lockfiles counted as never seen, and all keys were taken back: "30 unknown" for
+about a second. Now they take no key back, and the mark stays until the new keys
+have compared the install. Without that second part, a package that changed while
+Squeal was stopped was told as a current pass.
+
+Release build, a real pnpm install behind the link, 40 rounds, medians in ms (run
+52109742002):
+
+| Files | Command | stable | 73d2c1b5ee | 288774d7e5 |
+|---|---|---|---|---|
+| 30 | `start` | 426 | 357 | 546 |
+| 30 | `status` after it | 204 | 176 | 7 |
+| 400 | `start` | 452 | 455 | 660 |
+| 400 | `status` after it | 206 | 191 | 11 |
+| both | starts without "all current" | 0 of 80 | 80 of 80 | 0 of 80 |
+
+Not measured: a linked worktree whose listing and keys take more than 2 s. There
+the start says that nothing is current yet.
+
+A linked install that changes to a version with which the test fails (run
+52110032536, release builds, npm and pnpm, 25 rounds each, 50 in all):
+
+| Told as a current pass | stable | 73d2c1b5ee | 288774d7e5 |
+|---|---|---|---|
+| Changed while stopped: `start` | 50 of 50 | 0 | 0 |
+| - `status` right after it | 0 | 0 | 0 |
+| - `status --wait` with the file | 0 | 0 | 0 |
+| Changed while the daemon runs: `status --wait` with the file | 0 | 0 | 0 |
+| - plain `status`, for how long after the change | 0.24 to 0.26 s | 0.11 s | 0.11 s |
+
+An install inside the worktree gives the same figures (10 rounds each).
