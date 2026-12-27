@@ -1,0 +1,80 @@
+name: Review 1034 independent probes
+on:
+  push:
+    branches: [cez/60735288-rev-1034-probes]
+    paths: [.github/workflows/review-1034-probes.yml]
+  workflow_dispatch:
+    inputs:
+      mode:
+        default: full
+        type: choice
+        options: [pilot, full]
+      build_run:
+        default: '52056086553'
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [vitest, node, jest, pytest]
+        shard: ${{ fromJSON(github.event_name == 'push' && '[0]' || inputs.mode == 'pilot' && '[0]' || '[0,1,2,3]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.build_run || '52056086553' }}
+          github-token: ${{ github.token }}
+          pattern: release-*
+          path: downloaded
+      - name: Prepare runner tools
+        shell: bash
+        run: |
+          set +e
+          mkdir -p binaries/head binaries/base tools evidence
+          cp -a downloaded/release-head/. binaries/head/
+          cp -a downloaded/release-base/. binaries/base/
+          chmod +x binaries/*/squeal
+          echo '{"private":true,"dependencies":{"vitest":"5.0.3","jest":"29.7.0"}}' > tools/package.json
+          (cd tools && pnpm install) > evidence/tools-install.log 2>&1
+          echo $? > evidence/js-tools.exit
+          python3 -m venv tools/venv
+          tools/venv/bin/pip install pytest > evidence/python-install.log 2>&1
+          echo $? > evidence/py-tools.exit
+          node --version > evidence/node-version
+          python3 -c "from pathlib import Path; assert all(p.read_text().strip()=='0' for p in Path('evidence').glob('*-tools.exit'))"
+      - name: Paired real-daemon probes
+        shell: bash
+        env:
+          MODE: ${{ inputs.mode || 'pilot' }}
+          PROBE_RUNNER: ${{ matrix.runner }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set +e
+          python3 .github/review-1034/probe.py "$PROBE_RUNNER" "$SHARD" "$MODE" > evidence/probe.log 2>&1
+          code=$?
+          cat evidence/probe.log
+          echo "$code" > evidence/probe.exit
+          exit "$code"
+      - name: Package evidence
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          find evidence -name node_modules -type l -delete
+          tar -czf evidence-${{ matrix.runner }}-${{ matrix.shard }}.tgz evidence .github/review-1034
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probes-${{ matrix.runner }}-${{ matrix.shard }}
+          path: evidence-*.tgz
+          retention-days: 7
