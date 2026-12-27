@@ -209,64 +209,69 @@ fn a_file_that_grew_does_not_hold_back_the_news_of_another() {
 #[ignore = "requires paired Node executables"]
 fn a_repair_that_waits_for_a_new_key_is_told_afterwards() {
     let a = "a.test.mjs";
-    thread::scope(|scope| {
-        for case in 0..8 {
-            let (stale, again, every) = (case & 1 != 0, case & 2 != 0, case & 4 != 0);
-            scope.spawn(move || {
-                let case = format!("stale: {stale}, again: {again}, every file: {every}");
-                let (f, first) = start(peer_config());
-                let t = first.second(&f);
-                t.edit(&f, a, "broken", "fail");
-                if stale {
-                    t.window(&f, "b.test.mjs");
-                    t.stands(&f);
-                    fs::write(t.root.join("c.test.mjs"), format!("{PASS}// newer")).unwrap();
-                    let text = told(t.held_batch(&f), FAILED, a);
-                    assert!(text.contains("workspace not confirmed."), "{case}: {text}");
-                    t.release("testFiles");
-                    for name in ["b.test.mjs", "c.test.mjs"] {
-                        t.settled(&f, name, "pass");
-                    }
-                } else {
-                    told(t.held_batch(&f), FAILED, a);
-                }
-                t.silent(&f);
-                t.edit(&f, a, "repaired", "pass");
-
-                t.hold("testFiles");
-                let before = t.held("testFiles");
-                if every {
-                    // Then nothing of the old publication stands.
-                    fs::write(first.home.join("startup"), "tracked").unwrap();
-                }
-                reads(&f, &first, a, r#"{"paths":["tracked"]}"#);
-                wait(|| t.held("testFiles") > before);
-                if !every {
-                    t.stands(&f);
-                }
-                logged();
-                for _ in 0..3 {
-                    if let Ok(Some(text)) = t.batch(&f) {
-                        assert!(!text.contains(FIXED), "{case}: {text}");
-                    }
-                }
-                let log = logged().join("\n");
-                assert!(
-                    !every || log.contains("held back a.test.mjs"),
-                    "{case}: {log}"
-                );
-                t.release("testFiles");
-                t.settled(&f, a, "pass");
-                if again {
-                    // It has passed since the failure that was told, so this is one more.
+    // Eight pairs of worktrees at once are too many for the three cores of a Mac runner.
+    let at_once = if cfg!(target_os = "macos") { 2 } else { 8 };
+    let cases: Vec<_> = (0..8).collect();
+    for cases in cases.chunks(at_once) {
+        thread::scope(|scope| {
+            for &case in cases {
+                let (stale, again, every) = (case & 1 != 0, case & 2 != 0, case & 4 != 0);
+                scope.spawn(move || {
+                    let case = format!("stale: {stale}, again: {again}, every file: {every}");
+                    let (f, first) = start(peer_config());
+                    let t = first.second(&f);
                     t.edit(&f, a, "broken", "fail");
-                    told(t.held_batch(&f), FAILED, a);
+                    if stale {
+                        t.window(&f, "b.test.mjs");
+                        t.stands(&f);
+                        fs::write(t.root.join("c.test.mjs"), format!("{PASS}// newer")).unwrap();
+                        let text = told(t.held_batch(&f), FAILED, a);
+                        assert!(text.contains("workspace not confirmed."), "{case}: {text}");
+                        t.release("testFiles");
+                        for name in ["b.test.mjs", "c.test.mjs"] {
+                            t.settled(&f, name, "pass");
+                        }
+                    } else {
+                        told(t.held_batch(&f), FAILED, a);
+                    }
                     t.silent(&f);
-                    t.edit(&f, a, "repaired again", "pass");
-                }
-                told(t.held_batch(&f), FIXED, a);
-                t.silent(&f);
-            });
-        }
-    });
+                    t.edit(&f, a, "repaired", "pass");
+
+                    t.hold("testFiles");
+                    let before = t.held("testFiles");
+                    if every {
+                        // Then nothing of the old publication stands.
+                        fs::write(first.home.join("startup"), "tracked").unwrap();
+                    }
+                    reads(&f, &first, a, r#"{"paths":["tracked"]}"#);
+                    wait(|| t.held("testFiles") > before);
+                    if !every {
+                        t.stands(&f);
+                    }
+                    logged();
+                    for _ in 0..3 {
+                        if let Ok(Some(text)) = t.batch(&f) {
+                            assert!(!text.contains(FIXED), "{case}: {text}");
+                        }
+                    }
+                    let log = logged().join("\n");
+                    assert!(
+                        !every || log.contains("held back a.test.mjs"),
+                        "{case}: {log}"
+                    );
+                    t.release("testFiles");
+                    t.settled(&f, a, "pass");
+                    if again {
+                        // It has passed since the failure that was told, so this is one more.
+                        t.edit(&f, a, "broken", "fail");
+                        told(t.held_batch(&f), FAILED, a);
+                        t.silent(&f);
+                        t.edit(&f, a, "repaired again", "pass");
+                    }
+                    told(t.held_batch(&f), FIXED, a);
+                    t.silent(&f);
+                });
+            }
+        });
+    }
 }
