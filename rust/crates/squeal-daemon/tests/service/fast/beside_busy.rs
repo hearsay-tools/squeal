@@ -23,7 +23,9 @@ struct Bed {
 /// `x` has run to `body`, which the session has not heard. The engine still
 /// answers.
 fn bed(who: Harness, config: &str, body: &str) -> Bed {
-    let c = Case::configure(who, config, &format!("{DEP}{body}"), |s| {
+    // Its first count is news of its own.
+    let config = format!(r#"{config},"complexity":{{"enabled":false}}"#);
+    let c = Case::configure(who, &config, &format!("{DEP}{body}"), |s| {
         s.git = s.root.parent().unwrap().join("git");
         fs::write(&s.git, GIT).unwrap();
         fs::set_permissions(&s.git, fs::Permissions::from_mode(0o700)).unwrap();
