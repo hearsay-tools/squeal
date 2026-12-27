@@ -115,15 +115,44 @@ const MANY_MS: f64 = 1_000.0;
 /// say too little, a file also costs its start. A file without a last time
 /// counts as the longest that the runs before have `shown`; before the first of
 /// them has ended, or when that alone is too long, it joins none. Where that is
-/// no more than an edit's tier, it is one, and needs no permit. None: the pool
-/// has not answered.
+/// no more than an edit's tier, it is one, and needs no permit. A runner with
+/// slots opens one of them, up to as many as the background has: its hosts run
+/// a few files each, and a longer run would only tell later. None: the pool has
+/// not answered, or it has no permit and others of them run (`beside`).
 pub(super) fn one_of_many(
     queue: &[&Entry],
     policy: Policy,
     last: usize,
     shown: &BTreeMap<Lane, u64>,
+    beside: bool,
     grant: &mut impl FnMut(Ask) -> Option<Grant>,
 ) -> Option<Candidate> {
+    let first = &queue[0].work;
+    if first.slot.is_some() {
+        if first.placement == Placement::Local {
+            let many: Vec<_> = queue.iter().copied().filter(|e| e.work.many).collect();
+            let files = plan::pick(&many, Kind::Backlog, policy.backlog_size);
+            let offer = grant(Ask {
+                lane: first.lane,
+                kind: Kind::Backlog,
+                want: 1,
+                least: 1,
+                pool: PoolAsk::of(Kind::Backlog),
+            });
+            if offer.is_some_and(|g| g.wait) {
+                return None;
+            }
+            if offer.is_some_and(|g| g.workers > 0) {
+                let allocation = Allocation::Local(1);
+                return Some(Candidate::new(&files, Kind::Backlog, allocation));
+            }
+        }
+        if beside {
+            return None;
+        }
+        let files = plan::pick(queue, Kind::Edit, policy.tier_size);
+        return Some(Candidate::new(&files, Kind::Edit, Allocation::Unleased));
+    }
     let size = 2 * last.max(policy.tier_size);
     // As in an edit's tier, a quick file waits for no slow one.
     let mut files = plan::pick(queue, Kind::Turn, size.min(policy.backlog_size));
@@ -133,7 +162,6 @@ pub(super) fn one_of_many(
     files.retain(|e| e.work.many && (quick || e.work.duration_ms.is_some()));
     if let Some(first) = files.first().map(|e| &e.work)
         && first.placement == Placement::Local
-        && first.slot.is_none()
     {
         let ask = Ask {
             lane: first.lane,
