@@ -357,8 +357,9 @@ impl WorktreeEngine {
                 .as_ref()
                 .is_some_and(|i| i.fresh(&self.ledger))
         {
-            check.environment_confirmed =
-                matches!(self.environment_moved(), Ok(false)) && self.check_project_nodes();
+            // `pending_withdrawal` compares the packages, later than here and
+            // for each file.
+            check.environment_confirmed = !self.settings_moved() && self.check_project_nodes();
         }
         Ok(check)
     }

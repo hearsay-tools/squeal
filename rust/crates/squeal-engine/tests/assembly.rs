@@ -625,5 +625,7 @@ fn missing_lazy_scan_cannot_certify_an_unchanged_opaque_segment() {
 }
 #[path = "assembly/lazy_imports.rs"]
 mod lazy_imports;
+#[path = "assembly/package_readings.rs"]
+mod package_readings;
 #[path = "assembly/walks_again.rs"]
 mod walks_again;

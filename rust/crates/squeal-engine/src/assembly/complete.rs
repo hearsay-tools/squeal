@@ -177,8 +177,8 @@ impl WorktreeEngine {
                 &mut self.ledger,
                 &self.config,
             )?;
-            if !self.set_install(&next) {
-                return Ok(()); // keyed once more
+            if !self.tentative_inventory() {
+                self.linked.users.clear();
             }
             next.cuts = std::mem::take(&mut self.scan.cuts);
             next.partial = self.scan.left_out;
@@ -363,7 +363,8 @@ impl WorktreeEngine {
             return Ok(true);
         }
         self.gather.begins();
-        let folders = self.only_folders_moved().is_some();
+        let installs = self.installs(None);
+        let folders = (installs.as_ref()).is_ok_and(|now| self.only_folders_moved(now).is_some());
         self.learn()?;
         if self.state != State::Ready {
             return Ok(true);
@@ -387,7 +388,7 @@ impl WorktreeEngine {
         let moved = if folders {
             Ok(false)
         } else {
-            self.environment_moved()
+            installs.map(|now| self.settings_moved() || !now.stand)
         };
         let stands = moved.map(|moved| !moved && self.check_project_nodes());
         self.gather.looks += 1;
@@ -499,7 +500,7 @@ impl WorktreeEngine {
             self.watch.request_reconcile();
             return Ok(None);
         };
-        let users = self.only_folders_moved();
+        let users = (self.installs(None).ok()).and_then(|now| self.only_folders_moved(&now));
         let old = self.inventory.index.as_ref().unwrap();
         if index.rows().len() != old.rows().len()
             || index.projects.iter().any(|(name, project)| {

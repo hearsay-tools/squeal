@@ -31,6 +31,16 @@ use std::{
 };
 pub(crate) use written::{Before, Open, held, is_watched, watch};
 
+thread_local! {
+    static READINGS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How often the packages of a project were read on this thread, each time
+/// from the disk.
+pub fn package_readings() -> u64 {
+    READINGS.get()
+}
+
 #[derive(Default)]
 pub(crate) struct PatchPaths {
     pub components: BTreeSet<PathBuf>,
@@ -71,8 +81,10 @@ pub struct DiskInstall {
     /// The same for one that reads from the worktree, on the first link.
     real: OnceCell<PathBuf>,
     folders: Rc<RefCell<Folders>>,
-    /// Not what this one holds, or, if it is empty, none of them.
+    /// Not what this one holds.
     apart: Option<String>,
+    /// Not what these hold now, but what they did.
+    held: Rc<Folders>,
     #[cfg(test)]
     fault: Option<(&'static str, rustix::io::Errno)>,
 }
@@ -91,6 +103,7 @@ impl DiskInstall {
             real: OnceCell::new(),
             folders: Rc::default(),
             apart: None,
+            held: Rc::default(),
             #[cfg(test)]
             fault: None,
         })
@@ -104,6 +117,11 @@ impl DiskInstall {
 
     pub(crate) fn apart(mut self, folder: Option<&str>) -> Self {
         self.apart = folder.map(str::to_owned);
+        self
+    }
+
+    pub(crate) fn held(mut self, folders: &Folders) -> Self {
+        self.held = Rc::new(folders.clone());
         self
     }
 
@@ -264,7 +282,12 @@ impl InstallSource for DiskInstall {
             let Some((bytes, inode)) = read_file(dir, name, stat).map_err(changed)? else {
                 return Ok(None);
             };
-            self.first_read.get_or_init(|| path.to_owned());
+            self.first_read.get_or_init(|| {
+                if self.worktree.is_none() {
+                    READINGS.set(READINGS.get() + 1);
+                }
+                path.to_owned()
+            });
             if self
                 .patch_root
                 .get()
@@ -363,15 +386,20 @@ impl InstallSource for DiskInstall {
         outside.worktree = Some(worktree.clone());
         outside.folders = Rc::clone(&self.folders);
         outside.apart.clone_from(&self.apart);
+        outside.held = Rc::clone(&self.held);
         let result = read(dir.trim_start_matches('/'), &outside);
         self.observe("linked folder", path, outside.finish().and(result))
     }
 
     fn folder(&self, path: &str) -> io::Result<String> {
         let dir = format!("/{path}");
-        let apart = self.apart.as_ref();
-        if self.worktree.is_some() && apart.is_some_and(|f| f.is_empty() || *f == dir) {
-            return Ok("apart".into());
+        if self.worktree.is_some() {
+            if self.apart.as_ref() == Some(&dir) {
+                return Ok("apart".into());
+            }
+            if let Some((digest, _)) = self.held.read.get(&dir) {
+                return Ok(digest.clone());
+            }
         }
         let result = match self.worktree {
             Some(_) => written::read(self, &dir),

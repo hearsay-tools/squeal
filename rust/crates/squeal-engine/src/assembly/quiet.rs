@@ -1,7 +1,7 @@
 //! Quiet retains the last inventory, never a dispatchable selection. The
 //! scheduler still owns eligibility; a synthetic start spends no capacity.
 use super::*;
-use crate::install::{DiskInstall, Folders};
+use crate::install::DiskInstall;
 use squeal_keys::packages::Fingerprints;
 use squeal_scheduler::{Ask, End, Grant, Kind, Step};
 
@@ -307,37 +307,51 @@ impl WorktreeEngine {
     // Compare fresh disk fingerprints only to decide whether to wake. Never
     // synthesize new keys from a closed host's environment or closures.
     pub(super) fn environment_moved(&self) -> io::Result<bool> {
-        // Settings that no longer load have moved too. Discovery reads them
-        // again and records why no runner is left (003-52).
-        if !Config::read(&self.reg).is_ok_and(|next| self.config.same_settings(&next)) {
-            return Ok(true);
-        }
-        let index = self.inventory.index.as_ref().unwrap();
-        let mut installs = self.installs(&self.inventory, None)?.into_iter();
-        Ok(installs.any(|(project, installed, _)| installed != index.projects[project].installed))
+        Ok(self.settings_moved() || !self.installs(None)?.stand)
     }
 
-    /// What each project has installed now, and the linked folders in it.
-    /// `apart`: without what this one holds, or, if it is empty, any of them.
-    pub(super) fn installs<'a>(
-        &self,
-        of: &'a Inventory,
-        apart: Option<&str>,
-    ) -> io::Result<Vec<(&'a str, String, Folders)>> {
-        let (mut fingerprints, mut installs) = (Fingerprints::default(), vec![]);
-        for (project, root) in &of.install_roots {
+    /// Settings that no longer load have moved too. Discovery reads them
+    /// again and records why no runner is left (003-52).
+    pub(super) fn settings_moved(&self) -> bool {
+        !Config::read(&self.reg).is_ok_and(|next| self.config.same_settings(&next))
+    }
+
+    /// Reads what each project has installed now, and compares it with what its
+    /// keys were made with. For decisions of this moment only: a later one reads
+    /// again, or a change between them is lost. `held`: as if the linked folders
+    /// of the keys still held what they did then.
+    pub(super) fn installs(&self, held: Option<&Index>) -> io::Result<Packages> {
+        let index = self.inventory.index.as_ref().unwrap();
+        let mut fingerprints = Fingerprints::default();
+        let mut now = Packages {
+            stand: true,
+            folders: BTreeMap::new(),
+        };
+        for (project, root) in &self.inventory.install_roots {
             let name = match root {
                 Some(id) => {
                     str::from_utf8(self.ledger.paths().require(*id)?).map_err(io::Error::other)?
                 }
                 None => "",
             };
-            let source = DiskInstall::new(self.reg.env.root())?.apart(apart);
+            let mut source = DiskInstall::new(self.reg.env.root())?;
+            if let Some(index) = held {
+                source = source.held(&index.projects[project].folders);
+            }
             let installed = fingerprints.of(&source, name)?;
-            let folders = source.folders();
+            let then = &index.projects[project];
+            now.stand &= installed == then.installed;
+            now.folders.extend(source.folders().moved(&then.folders));
             source.finish()?;
-            installs.push((project.as_str(), installed, folders));
         }
-        Ok(installs)
+        Ok(now)
     }
+}
+
+/// The packages at one moment, beside those that the keys were made with.
+pub(super) struct Packages {
+    /// They are the same.
+    pub stand: bool,
+    /// The linked folders that moved, with the file that changed last in each.
+    pub folders: BTreeMap<String, String>,
 }

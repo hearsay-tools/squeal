@@ -145,7 +145,9 @@ impl WorktreeEngine {
     }
     /// Packages moved, or something that no comparison could tell.
     fn invalidate_installs(&mut self) {
-        match self.only_folders_moved() {
+        let now = self.inventory.index.is_some().then(|| self.installs(None));
+        let now = now.and_then(io::Result::ok);
+        match now.and_then(|now| self.only_folders_moved(&now)) {
             Some(_) => self.restart_hosts(),
             None => self.invalidate_hosts(),
         }
