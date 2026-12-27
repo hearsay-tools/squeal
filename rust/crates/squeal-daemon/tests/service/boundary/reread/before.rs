@@ -32,6 +32,10 @@ fn denied(reply: Reply) -> Option<(ReportId, String)> {
     }
 }
 
+/// Until then the hook before an edit has time for another read: it keeps 0.9 of
+/// its 1.8 s, and 0.3 s for the vote.
+const HAD_TIME: Duration = Duration::from_millis(280);
+
 impl Pair {
     /// What the hook before an edit denies, and the git calls it made.
     fn before(&self, agent: &str) -> (Option<String>, usize) {
@@ -43,6 +47,23 @@ impl Pair {
             text
         });
         (text, self.calls() - before)
+    }
+
+    /// What the first later hook with time denies. The edit waits, so a read of
+    /// 0.3 s that the engine moved is not made again, and the edit goes through.
+    fn later(&self) -> String {
+        for _ in 0..5 {
+            let (reply, took) = self.run(&edit("main"), &[], |_| ());
+            assert!(took < BUDGET, "{took:?}");
+            match reply {
+                Ok(reply) => return heard(self, reply),
+                Err(e) => assert!(
+                    e == Refusal::Unavailable && took > HAD_TIME,
+                    "{e:?} after {took:?}"
+                ),
+            }
+        }
+        panic!("no hook had time for a second read");
     }
 
     fn ask(&self, agent: &str, edited: bool) -> Option<String> {
@@ -214,7 +235,7 @@ fn publications_during_the_read_hide_no_regression_from_an_edit() {
         }) {
             Ok(reply) => heard(&p, reply),
             // No time is left for another read. The next hook has it.
-            Err(_) if n > 1 => p.before("main").0.expect("the regression"),
+            Err(_) if n > 1 => p.later(),
             Err(e) => panic!("{e:?} after one publication"),
         };
         assert!(text.contains("denied this Edit call"), "{text}");
