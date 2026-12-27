@@ -180,7 +180,7 @@ impl WorktreeEngine {
         let (failed_runners, retrying) = self.gap_counts();
         Control {
             revision: self.ledger.number(),
-            ready: self.published() && !self.inventory.partial,
+            ready: self.published() && !self.inventory.partial && !self.asks_a_machine(),
             standing: self.standing(),
             first: self.first_standing(),
             problem: self.problem.as_deref(),
