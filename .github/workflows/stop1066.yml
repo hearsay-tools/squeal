@@ -72,6 +72,7 @@ jobs:
           install_delay: 0
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -82,6 +83,7 @@ jobs:
           install_delay: 0
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -92,6 +94,7 @@ jobs:
           install_delay: 50
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -102,6 +105,7 @@ jobs:
           install_delay: 50
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -112,6 +116,7 @@ jobs:
           install_delay: 100
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -122,6 +127,7 @@ jobs:
           install_delay: 100
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -132,6 +138,7 @@ jobs:
           install_delay: 200
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -142,6 +149,7 @@ jobs:
           install_delay: 200
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -152,6 +160,7 @@ jobs:
           install_delay: 400
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -162,6 +171,7 @@ jobs:
           install_delay: 400
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -172,6 +182,7 @@ jobs:
           install_delay: 800
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -182,6 +193,7 @@ jobs:
           install_delay: 800
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -192,6 +204,7 @@ jobs:
           install_delay: 0
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -202,6 +215,7 @@ jobs:
           install_delay: 0
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -212,6 +226,7 @@ jobs:
           install_delay: 50
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -222,6 +237,7 @@ jobs:
           install_delay: 50
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -232,6 +248,7 @@ jobs:
           install_delay: 100
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -242,6 +259,7 @@ jobs:
           install_delay: 100
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -252,6 +270,7 @@ jobs:
           install_delay: 200
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -262,6 +281,7 @@ jobs:
           install_delay: 200
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -272,6 +292,7 @@ jobs:
           install_delay: 400
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -282,6 +303,7 @@ jobs:
           install_delay: 400
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -292,6 +314,7 @@ jobs:
           install_delay: 800
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -302,6 +325,7 @@ jobs:
           install_delay: 800
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -312,6 +336,7 @@ jobs:
           install_delay: 0
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -322,6 +347,7 @@ jobs:
           install_delay: 0
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -332,6 +358,7 @@ jobs:
           install_delay: 50
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -342,6 +369,7 @@ jobs:
           install_delay: 50
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -352,6 +380,7 @@ jobs:
           install_delay: 100
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -362,6 +391,7 @@ jobs:
           install_delay: 100
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -372,6 +402,7 @@ jobs:
           install_delay: 200
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -382,6 +413,7 @@ jobs:
           install_delay: 200
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -392,6 +424,7 @@ jobs:
           install_delay: 400
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -402,6 +435,7 @@ jobs:
           install_delay: 400
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -412,6 +446,7 @@ jobs:
           install_delay: 800
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: node
           harness: claude-code
@@ -422,6 +457,7 @@ jobs:
           install_delay: 800
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -432,6 +468,7 @@ jobs:
           install_delay: 0
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -442,6 +479,7 @@ jobs:
           install_delay: 0
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -452,6 +490,7 @@ jobs:
           install_delay: 50
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -462,6 +501,7 @@ jobs:
           install_delay: 50
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -472,6 +512,7 @@ jobs:
           install_delay: 100
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -482,6 +523,7 @@ jobs:
           install_delay: 100
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -492,6 +534,7 @@ jobs:
           install_delay: 200
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -502,6 +545,7 @@ jobs:
           install_delay: 200
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -512,6 +556,7 @@ jobs:
           install_delay: 400
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -522,6 +567,7 @@ jobs:
           install_delay: 400
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -532,6 +578,7 @@ jobs:
           install_delay: 800
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -542,6 +589,7 @@ jobs:
           install_delay: 800
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -552,6 +600,7 @@ jobs:
           install_delay: 0
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -562,6 +611,7 @@ jobs:
           install_delay: 0
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -572,6 +622,7 @@ jobs:
           install_delay: 50
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -582,6 +633,7 @@ jobs:
           install_delay: 50
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -592,6 +644,7 @@ jobs:
           install_delay: 100
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -602,6 +655,7 @@ jobs:
           install_delay: 100
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -612,6 +666,7 @@ jobs:
           install_delay: 200
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -622,6 +677,7 @@ jobs:
           install_delay: 200
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -632,6 +688,7 @@ jobs:
           install_delay: 400
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -642,6 +699,7 @@ jobs:
           install_delay: 400
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -652,6 +710,7 @@ jobs:
           install_delay: 800
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -662,6 +721,7 @@ jobs:
           install_delay: 800
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -672,6 +732,7 @@ jobs:
           install_delay: 0
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -682,6 +743,7 @@ jobs:
           install_delay: 0
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -692,6 +754,7 @@ jobs:
           install_delay: 50
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -702,6 +765,7 @@ jobs:
           install_delay: 50
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -712,6 +776,7 @@ jobs:
           install_delay: 100
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -722,6 +787,7 @@ jobs:
           install_delay: 100
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -732,6 +798,7 @@ jobs:
           install_delay: 200
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -742,6 +809,7 @@ jobs:
           install_delay: 200
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -752,6 +820,7 @@ jobs:
           install_delay: 400
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -762,6 +831,7 @@ jobs:
           install_delay: 400
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -772,6 +842,7 @@ jobs:
           install_delay: 800
           shard: 0
           rounds: 5
+          project_lock: true
         - kind: packages-race
           runner: vitest
           harness: claude-code
@@ -782,6 +853,7 @@ jobs:
           install_delay: 800
           shard: 1
           rounds: 5
+          project_lock: false
         - kind: running-stop
           runner: node
           harness: claude-code
@@ -1081,6 +1153,7 @@ jobs:
           RUNNING_PASS: ${{ matrix.running_pass }}
           SCENARIO: ${{ matrix.scenario }}
           PACKAGE_LAYOUT: ${{ matrix.package_layout }}
+          PROJECT_LOCK: ${{ matrix.project_lock && 'true' || 'false' }}
           INSTALL_DELAY_MS: ${{ matrix.install_delay }}
           PROBE_SHARD: ${{ matrix.shard }}
           ALL: "1"
@@ -1107,6 +1180,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: evidence-${{ matrix.kind }}-${{ matrix.runner }}-${{ matrix.harness }}-${{ matrix.offset }}-${{ matrix.install }}-${{ matrix.scenario }}-${{ matrix.filter }}-${{ matrix.files }}-${{ matrix.failure_delay }}-${{ matrix.install_delay }}-${{ matrix.shard }}
+          name: evidence-${{ matrix.kind }}-${{ matrix.runner }}-${{ matrix.harness }}-${{ matrix.offset }}-${{ matrix.install }}-${{ matrix.scenario }}-${{ matrix.filter }}-${{ matrix.files }}-${{ matrix.failure_delay }}-${{ matrix.install_delay }}-${{ matrix.shard }}-${{ matrix.project_lock }}
           path: evidence*
           retention-days: 7

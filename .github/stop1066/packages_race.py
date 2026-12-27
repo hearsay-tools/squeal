@@ -8,6 +8,7 @@ RUNNER = os.environ.get('PROBE_RUNNER', 'node')
 LAYOUT = os.environ.get('PACKAGE_LAYOUT', 'linked')
 DELAY = int(os.environ.get('INSTALL_DELAY_MS', '100'))
 ROUNDS = int(os.environ.get('ROUNDS', '1'))
+LOCK = os.environ.get('PROJECT_LOCK', 'true') == 'true'
 OUT = ROOT / 'evidence'
 OUT.mkdir(exist_ok=True)
 
@@ -60,8 +61,9 @@ def install(p, times):
         times['begin'] = ms()
         p.package('2', 'two')
         # npm changes both the project lock and its hidden installed record.
-        lock = p.root / 'package-lock.json'
-        lock.write_text(lock.read_text().replace('1.0.0', '2.0.0'))
+        if LOCK:
+            lock = p.root / 'package-lock.json'
+            lock.write_text(lock.read_text().replace('1.0.0', '2.0.0'))
         times['end'] = ms()
     except Exception:
         times['error'] = traceback.format_exc()
@@ -75,7 +77,7 @@ def plain(p):
     return run(args, p.root, p.env, timeout=60)
 
 def one(version, round_no):
-    row = {'version': version, 'round': round_no, 'runner': RUNNER, 'layout': LAYOUT, 'delay_ms': DELAY}
+    row = {'version': version, 'round': round_no, 'runner': RUNNER, 'layout': LAYOUT, 'delay_ms': DELAY, 'lock': LOCK}
     p = None
     timer = None
     try:
@@ -127,10 +129,12 @@ def main():
             for version in VERSIONS:
                 row = one(version,n); rows.append(row)
                 f.write(json.dumps(row) + '\n'); f.flush()
-                print('ROW',json.dumps({k:row.get(k) for k in ('version','round','runner','layout','delay_ms','wrong','unconfirmed_at_30','error','edit_end','install')}),flush=True)
+                print('ROW',json.dumps({k:row.get(k) for k in ('version','round','runner','layout','delay_ms','lock','wrong','unconfirmed_at_30','error','edit_end','install')}),flush=True)
     for version in VERSIONS:
         mine = [r for r in rows if r['version'] == version]
-        print('SUM', version, 'rows',len(mine),'errors',sum('error' in r for r in mine),'wrong',sum(bool(r.get('wrong')) for r in mine),flush=True)
+        print('SUM', version, 'lock', LOCK, 'rows',len(mine),'errors',sum('error' in r for r in mine),
+              'wrong',sum(bool(r.get('wrong')) for r in mine),
+              'unconfirmed_at_30',sum(bool(r.get('unconfirmed_at_30')) for r in mine),flush=True)
     if any('error' in r for r in rows): raise SystemExit(1)
 
 if __name__ == '__main__': main()
