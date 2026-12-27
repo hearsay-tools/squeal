@@ -50,7 +50,7 @@ rm) if [ -f "$HOME/fail-rm" ];then echo busy >&2;exit 1;fi
   # Everything in a container ends with it.
   if [ -f "$HOME/ids" ]; then for p in $(/bin/cat "$HOME/payloads"); do kill -KILL "$p" 2>/dev/null || :; done; fi;;
 exec)
-  while [ "${1#abcd}" = "$1" ];do shift;done
+  while [ "${1#abcd}" = "$1" ];do case $1 in --env=SQUEAL_*) export "${1#--env=}";; esac;shift;done
   [ "$1" = "$(/usr/bin/cut -f1 "$HOME/live")" ] || exit 1
   shift
   case $1 in

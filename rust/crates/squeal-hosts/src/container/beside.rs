@@ -24,16 +24,7 @@ impl<'a> ContainerRunner<'a> {
         command: &str,
         cancel: Option<&AtomicBool>,
     ) -> Result<Beside<'a>, Refusal> {
-        self.looked(command, cancel, Look::Inside)
-    }
-
-    pub(super) fn looked(
-        &mut self,
-        command: &str,
-        cancel: Option<&AtomicBool>,
-        look: Look,
-    ) -> Result<Beside<'a>, Refusal> {
-        let (target, ready) = self.unmoved(command, cancel, look)?;
+        let (target, ready) = self.unmoved(command, cancel, Look::Full)?;
         Ok(Beside {
             env: self.env,
             opts: self.opts.clone(),
