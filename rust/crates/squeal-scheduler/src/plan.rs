@@ -232,6 +232,11 @@ impl Scheduler {
             && more
     }
 
+    /// A file waits that an edit changed or reached closely, or a named one.
+    pub fn edit_is_due(&self, now: u64) -> bool {
+        self.due(now).any(|e| e.first() && !e.work.many)
+    }
+
     /// Somebody waits for a file of this run by its name.
     pub fn is_named(&self, id: RunId) -> bool {
         let Some(f) = self.flights.get(&id) else {

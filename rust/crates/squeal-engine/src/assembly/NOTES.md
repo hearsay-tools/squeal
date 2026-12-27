@@ -537,7 +537,8 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   withdrawals, and the runs that are left are looked at again.
   None of this delays a failure, an edit, a named wait, somebody who asks
   (`set_asked`) or the last runs of the queue (`slots_go_on`); sixteen runs for
-  each slot, or 32 MB of reports and logs, end the wait too.
+  each slot, or 32 MB of reports and logs, end the wait too, and with so much no
+  background file starts before it is saved (`is_full`).
 - **Jest's second look is not cut at once** (`looks_and_ends_soon`, 032-981). A
   cut ends the warm worker, and the edit's run then starts a cold one, about
   600 ms more. So a second look that should end within a second may end. Its

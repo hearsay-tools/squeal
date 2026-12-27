@@ -92,19 +92,14 @@ impl WorktreeEngine {
 
     fn can_gather(&mut self) -> bool {
         let limit = self.scheduler.unsaved_limit();
-        let (mut runs, mut bytes) = (0, 0);
-        for f in self.flights.iter().filter(|f| !f.active()) {
-            let (Some(keeps), true) = (f.keeps, self.waits(f)) else {
-                return false;
-            };
-            runs += 1;
-            bytes += keeps;
-        }
+        let ended = || self.flights.iter().filter(|f| !f.active());
+        let runs = ended().count();
         if self.gather.asked
             || self.stopping
             || runs >= limit
-            || bytes >= self.gather.bytes
+            || self.keeps_much()
             || self.flights.len() == runs
+            || !ended().all(|f| self.waits(f))
             || !self.settled_inventory()
         {
             return false;
@@ -113,8 +108,20 @@ impl WorktreeEngine {
         *(self.gather.goes_on).get_or_insert_with(|| scheduler.slots_go_on(now))
     }
 
+    /// The runs that have ended keep so much that it is saved before more
+    /// files start. What an edit changed itself starts all the same.
+    pub(super) fn is_full(&self) -> bool {
+        self.keeps_much() && !self.scheduler.edit_is_due(self.now)
+    }
+
+    fn keeps_much(&self) -> bool {
+        let ended = self.flights.iter().filter(|f| !f.active());
+        ended.map(|f| f.keeps).sum::<usize>() >= self.gather.bytes
+    }
+
     fn waits(&self, f: &Flight) -> bool {
-        !f.routed
+        f.waits
+            && !f.routed
             && !f.bar_all
             && f.barred.is_empty()
             && self.scheduler.in_slot(f.tier.id)
@@ -123,16 +130,19 @@ impl WorktreeEngine {
 }
 
 impl Flight {
-    /// What this run keeps until it is saved, if it ended well. None: it has a
-    /// failure to tell, or did not end by itself, and waits for nothing.
-    pub(super) fn can_wait(&self) -> Option<usize> {
-        let report = self.valid_report()?;
-        let rows = |name: &str| report[name].as_array();
-        let passed = rows("fileErrors")?.is_empty()
-            && rows("results")?.iter().all(|r| r["outcome"] != "fail");
-        let told = std::iter::once(report).chain(&self.coverage);
-        let told = told.map(size).sum::<usize>();
-        (self.clean() && passed).then(|| told + on_disk(&self.logs.path))
+    /// It has no failure to tell, and it ended by itself.
+    pub(super) fn passed(&self) -> bool {
+        let none = |name: &str, of: fn(&Value) -> bool| {
+            let rows = self.valid_report().and_then(|r| r[name].as_array());
+            rows.is_some_and(|rows| !rows.iter().any(of))
+        };
+        self.clean() && none("fileErrors", |_| true) && none("results", |r| r["outcome"] == "fail")
+    }
+
+    /// What it keeps until it is saved.
+    pub(super) fn weight(&self) -> usize {
+        let told = self.report.iter().chain(&self.coverage);
+        told.map(size).sum::<usize>() + on_disk(&self.logs.path)
     }
 }
 

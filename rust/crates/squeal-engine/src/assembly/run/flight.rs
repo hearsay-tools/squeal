@@ -62,8 +62,10 @@ pub(in crate::assembly) struct Flight {
     /// before the save. Known here and not only by the scheduler: settings
     /// that change replace that one meanwhile (032-602).
     pub left_place: bool,
-    /// How many bytes it keeps, if it can wait for others (`gather.rs`).
-    pub keeps: Option<usize>,
+    /// It ended well and can wait for others (`gather.rs`).
+    pub waits: bool,
+    /// How many bytes it keeps from its end to its save.
+    pub keeps: usize,
 }
 pub(super) struct Cut {
     cause: CancelCause,

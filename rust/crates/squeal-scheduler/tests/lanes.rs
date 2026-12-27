@@ -328,8 +328,9 @@ fn slots_go_on_while_only_background_files_wait() {
     s.hold_until(Some(5));
     assert!(!s.slots_go_on(4) && s.slots_go_on(5));
     s.hold_until(None);
+    assert!(!s.edit_is_due(6));
     s.enqueue(6, slot(9, 1), Origin::Edit);
-    assert!(!s.slots_go_on(6));
+    assert!(!s.slots_go_on(6) && s.edit_is_due(6));
     s.forget(work(9).id);
     assert!(s.slots_go_on(7) && !s.is_named(run.id));
     s.promote(7, &run.files, 100);
