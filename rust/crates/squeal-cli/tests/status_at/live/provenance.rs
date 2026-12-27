@@ -163,3 +163,72 @@ fn a_different_run_at_the_same_key_needs_its_own_proof() {
     assert_eq!(v["run"]["commit"]["files"], 1, "{v:?}");
     assert_eq!(v["counts"]["pass -> fail"], 1, "{v:?}");
 }
+
+/// 032-1058: a new failure runs once more by itself, and that run can end while
+/// the commit's worktree stops. It has its proof all the same.
+#[test]
+fn a_run_that_ends_during_the_stop_keeps_its_proof() {
+    ends_during_the_stop(false);
+}
+/// Then nothing says that the registration has ended. The owner of the worktree
+/// proves what is stored after its bound.
+#[test]
+fn a_run_that_ends_after_the_stop_has_died_keeps_its_proof() {
+    ends_during_the_stop(true);
+}
+fn ends_during_the_stop(died: bool) {
+    const TWICE: &str = r#"import test from 'node:test';
+import {appendFileSync, existsSync, readFileSync} from 'node:fs';
+const home = process.env.HOME;
+appendFileSync(home + '/runs', 'x');
+const n = readFileSync(home + '/runs', 'utf8').length;
+test('works', async () => {
+    while (n > 1 && !existsSync(home + '/go')) await new Promise(r => setTimeout(r, 10));
+    throw Error('red');
+})"#;
+    let r = Repo::pair(PASS, TWICE);
+    r.put("a.test.mjs", FAIL);
+    r.git(&["commit", "-qam", "fail"]);
+    let _stop = Cleanup(&r, false);
+    r.output(false, &["start"], 0);
+    let args = ["status", "--at=HEAD~1", "a.test.mjs"];
+    let first = r.json(false, &[&args[..], &["--run", "--wait=15000"]].concat(), 0);
+    let home = r.0.path().join("home");
+    until(|| fs::read(home.join("runs")).unwrap().len() == 2);
+
+    // As `stop --at` begins.
+    let tree = Path::new(first["run"]["commit"]["tree"].as_str().unwrap());
+    let run = tree.with_file_name("run");
+    let native = fs::read_dir(run).unwrap().next().unwrap().unwrap().path();
+    fs::create_dir(native.join("stop")).unwrap();
+    // The owner of the worktree looks every 75 ms. It must not leave yet.
+    let pid = native.file_name().unwrap().to_str().unwrap();
+    let pid = pid.strip_prefix("native-").unwrap().parse().unwrap();
+    let by = Instant::now() + Duration::from_secs(1);
+    while squeal_presence::host::pid_runs(pid) && Instant::now() < by {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let db = rusqlite::Connection::open_with_flags(
+        r.0.path().join("repo/.git/squeal/store.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let stored = || {
+        let count =
+            "SELECT count(*) FROM runs r JOIN worktrees w ON w.id=r.worktree_id WHERE w.root=?";
+        let root = tree.to_str().unwrap();
+        db.query_row(count, [root], |r| r.get::<_, i64>(0)).unwrap()
+    };
+    assert_eq!(stored(), 1);
+    fs::write(home.join("go"), "").unwrap();
+    until(|| stored() == 2);
+    if died {
+        until(|| !squeal_presence::host::pid_runs(pid));
+        let v = r.json(false, &args, 0);
+        assert_eq!(v["files"][0]["at"]["state"], "fail", "{v:?}");
+    }
+
+    r.output(false, &["stop", "--at", "HEAD~1"], 0);
+    let v = r.json(false, &[&args[..], &["--wait"]].concat(), 0);
+    assert_eq!(v["files"][0]["at"]["state"], "fail", "{v:?}");
+}
