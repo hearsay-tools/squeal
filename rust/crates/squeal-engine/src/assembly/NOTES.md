@@ -644,7 +644,9 @@ the key it failed at, and runs before all that no newer edit waits for
 owed, also when its run was open at that moment (032-985). Its
 failure stands meanwhile: the file is settled and current in every view, no
 claim marks it `running`, no wait or group moment holds for it, and
-`handover` leaves it out, as the store remembers it. `FileView.looks_again`
+`handover` leaves it out, as the store remembers it. It also ends the debt of
+an engine before (`owed.rs`) at that key: with no claim, nothing would take
+back a row that a publication wrote `queued` for it (032-1041). `FileView.looks_again`
 tells the two places that must know: a forced checkpoint and a retry that ask
 for a run of their own at that moment.
 

@@ -103,6 +103,12 @@ impl WorktreeEngine {
             if !settled || !self.second_look_due(index, &file, &key) {
                 continue;
             }
+            // Its failure at this key has paid what the engine before left. No
+            // claim marks the second look, so a publication that took it for
+            // the owed run would leave the row `queued` for good (032-1041).
+            if matches!(self.owed.get(&file), Some(owed::Debt::Queued(k)) if *k == key) {
+                self.owed.remove(&file);
+            }
             let mut work = self.work(&self.inventory, id, &file);
             (work.forced, work.second) = (true, true);
             self.scheduler.enqueue(self.now, work, Origin::Backlog);
