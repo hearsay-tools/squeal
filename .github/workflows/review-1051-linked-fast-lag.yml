@@ -1,6 +1,8 @@
 name: Review 1051 linked fast lag
 on:
-  workflow_dispatch:
+  push:
+    branches: [cez/60735288-rev-1051-linked-fast-probes]
+    paths: [.github/workflows/review-1051-linked-fast-lag.yml]
 permissions:
   contents: read
   actions: read

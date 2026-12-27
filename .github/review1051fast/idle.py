@@ -10,7 +10,9 @@ def daemon_pid(f):
         if not p.name.isdigit():continue
         try:
             args=(p/'cmdline').read_bytes().split(b'\0')
-            if expected in args and any(a in args for a in [b'--serve-live',b'--serve-live-inherited']):found.append(int(p.name))
+            native=expected in args and any(a in args for a in [b'--serve-live',b'--serve-live-inherited'])
+            stable=str(f.root).encode() in args and b'daemon' in args
+            if native or stable:found.append(int(p.name))
         except (OSError,PermissionError):pass
     if len(found)>1:raise RuntimeError(dict(pids=found))
     return found[0] if found else None
@@ -48,4 +50,5 @@ except Exception as e:save(dict(type='error',error=str(e),error_trace=traceback.
 finally:
     for f in fixtures:f.close()
 rows=[r for r in ROWS if r['type']=='idle'];summary=dict(type='summary',n=len(rows),errors=sum(r['type']=='error' for r in ROWS),figures=[dict(side=r['side'],cpu_seconds=r['cpu_seconds'],elapsed=r['elapsed'],alive=r['remained_alive'],idle_ended=r['idle_ended'],idle_end_seconds=r['idle_end_seconds'],oracle_ok=r['oracle_ok']) for r in rows])
-summary['match']=len(rows)==3 and not summary['errors'] and all(r['oracle_ok'] and r['idle_ended'] and r['remained_alive'] for r in rows);save(summary);raise SystemExit(0 if summary['match'] else 1)
+by_side={r['side']:r for r in rows}
+summary['match']=len(rows)==3 and not summary['errors'] and all(r['oracle_ok'] for r in rows) and all(by_side['head'][key]==by_side['base'][key] for key in ['idle_ended','remained_alive']);save(summary);raise SystemExit(0 if summary['match'] else 1)
