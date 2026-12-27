@@ -1,6 +1,6 @@
 """How long the hooks of one worktree stay silent while another worktree runs
 its whole suite and each of its tests reads a new file. Temporary (032-1031)."""
-import json, os, pathlib as P, random, re, shutil, subprocess as sp, sys, tempfile, threading, time, uuid
+import json, os, pathlib as P, random, re, shutil, sqlite3, subprocess as sp, sys, tempfile, threading, time, uuid
 
 mode, binary, host, out, N = sys.argv[1], P.Path(sys.argv[2]).resolve(), P.Path(sys.argv[3]).resolve(), P.Path(sys.argv[4]), int(sys.argv[5])
 SECONDS, OWN, GROUPS = int(sys.argv[6]), 12, max(1, N // 40)
@@ -36,22 +36,23 @@ def shared(kind):
     name = {'base': "'base.txt'", 'same': "'base' + '.txt'", 'new': "`n${i}.txt`"}[kind]
     return f"export const name = i => {name};\n"
 def test(i, value=1, note=''):
-    return ("import { test } from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';\n"
+    return ("import { test, expect } from 'vitest'; import fs from 'node:fs';\n"
             "import { name } from '../shared.mjs';\n"
             f"import {{ value }} from '../g/g{i % GROUPS}.mjs';\n"
-            f"test('t{i}', () => {{ readFileSync(new URL('../data/' + name({i}), import.meta.url)); assert.equal(value, {value}); }}); // {note}\n")
+            f"test('t{i}', () => {{ fs.readFileSync('data/' + name({i}), 'utf8'); expect(value).toBe({value}); }}); // {note}\n")
 def own(value=1, note=''):
-    return f"import {{ test }} from 'node:test'; import assert from 'node:assert/strict';\ntest('own', () => assert.equal({value}, 1)); // {note}\n"
+    return f"import {{ test, expect }} from 'vitest';\ntest('own', () => expect({value}).toBe(1)); // {note}\n"
 
-write(A, '.gitignore', 'node_modules/\n'); write(A, 'package.json', '{"type":"module"}'); write(A, 'shared.mjs', shared('base')); write(A, 'data/base.txt', '1')
+write(A, '.gitignore', 'node_modules\n'); write(A, 'package.json', '{"type":"module"}'); write(A, 'shared.mjs', shared('base')); write(A, 'data/base.txt', '1')
 for i in range(N): write(A, f't/t{i}.test.mjs', test(i)); write(A, f'data/n{i}.txt', '1')
 for i in range(GROUPS): write(A, f'g/g{i}.mjs', 'export const value = 1;\n')
 for i in range(OWN): write(A, f'own/x{i}.test.mjs', own())
-write(A, 'squeal.config.json', json.dumps(dict(nodeTest=[dict(name='native', include=['t/*.test.mjs', 'own/*.test.mjs'])], baseline=dict(onStart='lookup-then-run-missing'),
+write(A, 'vitest.config.mjs', "export default { test: { include: ['t/*.test.mjs', 'own/*.test.mjs'] } };\n")
+write(A, 'squeal.config.json', json.dumps(dict(baseline=dict(onStart='lookup-then-run-missing'),
       coverage=dict(enabled=False), complexity=dict(enabled=False), interrupt=dict(onRegression=False))))
 git = lambda *a: run(['git', '-c', 'user.name=Probe', '-c', 'user.email=probe@example.invalid', *a], A).check_returncode()
 git('init', '-q'); git('add', '.'); git('commit', '-qm', 'fixture'); git('worktree', 'add', '-q', '--detach', str(B))
-for root in (A, B): (root / 'node_modules').mkdir()
+for root in (A, B): (root / 'node_modules').symlink_to(P.Path(sys.argv[7]).resolve(), target_is_directory=True)
 
 def settled(root, limit):
     end = time.monotonic() + limit
@@ -60,6 +61,10 @@ def settled(root, limit):
         if len(got) == N + OWN and all(s == 'current' for s, _ in got.values()): return True
         time.sleep(2)
     return False
+def grown():
+    c = sqlite3.connect(f"file:{A}/.git/squeal/store.sqlite?mode=ro", uri=True, timeout=5)
+    try: return c.execute("SELECT count(*) FROM test_files WHERE closure_paths LIKE '%data/n%'").fetchone()[0], c.execute("SELECT value FROM meta WHERE key='dev.inventory.growth'").fetchone()
+    finally: c.close()
 done = threading.Event()
 def other():
     """The other worktree: its whole suite runs, with or without new reads."""
@@ -99,7 +104,7 @@ def group(k, g, good):
 
 try:
     print(cli(A, 'start').stderr); hook('SessionStart'); emit(type='first', ok=settled(A, 900), at=now())
-    print(cli(B, 'start').stderr); emit(type='second', ok=settled(B, 300), at=now()); hook()
+    print(cli(B, 'start').stderr); emit(type='second', ok=settled(B, 300), at=now(), grown=grown()); hook()
     if mode == 'idle': threading.Timer(SECONDS / 4, done.set).start()
     else: threading.Thread(target=other, daemon=True).start(); time.sleep(4)
     k, pick, began = 0, random.Random(1), now()
@@ -109,7 +114,7 @@ try:
         path = f'own/x{k % OWN}.test.mjs' if k % 2 == 0 else f't/t{pick.randrange(N)}.test.mjs'
         make = (lambda v, n: own(v, n)) if k % 2 == 0 else (lambda v, n: test(int(path[3:-9]), v, n))
         cycle(k, path, False, make(0, f'broken {k}')); cycle(k, path, True, make(1, f'fixed {k}')); k += 1
-    emit(type='end', at=now(), other_done=done.is_set())
+    emit(type='end', at=now(), other_done=done.is_set(), grown=grown())
 finally:
     done.set()
     for root in (A, B): cli(root, 'stop', '--until-start')

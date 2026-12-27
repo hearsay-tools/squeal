@@ -20,11 +20,13 @@ jobs:
         mode: [idle, same, new]
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version}
       - uses: actions/download-artifact@v4
         with: {name: "bin-${{ matrix.tree }}", run-id: 52070828410, github-token: "${{ github.token }}"}
-      - run: tar -xf up.tar && env -u CI python3 -u bench/large/window.py ${{ matrix.mode }} up/squeal up/dist/cli/squeal.mjs out 2000 1200
+      - run: pnpm install --frozen-lockfile
+      - run: tar -xf up.tar && env -u CI python3 -u bench/large/window.py ${{ matrix.mode }} up/squeal up/dist/cli/squeal.mjs out 2000 1500 node_modules
       - if: always()
         uses: actions/upload-artifact@v4
         with: {name: "window-${{ matrix.tree }}-${{ matrix.mode }}", path: out, retention-days: 7}
