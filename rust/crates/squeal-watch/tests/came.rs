@@ -179,3 +179,33 @@ fn a_lost_event_ends_all_that_was_known() {
     let mark = note(&mut watch, &root);
     assert_eq!(never(&mut watch, mark, &names).len(), 3);
 }
+
+/// Some disks take these for one name: ext4 with `casefold`, ZFS with a
+/// normal form. The event has the one spelling, and the question the other.
+#[test]
+fn a_name_that_a_disk_may_take_for_another_proves_nothing() {
+    let (tmp, plain) = tree();
+    // What stands above the project does not matter.
+    let root = tmp.path().join("projet-\u{e9}t\u{e9}");
+    fs::rename(plain, &root).unwrap();
+    let mut watch = start(&root);
+    for dir in ["box", "src"] {
+        for (comes, asked) in [
+            ("caf\u{e9}", "cafe\u{301}"),
+            ("cafe\u{301}", "caf\u{e9}"),
+            ("\u{17f}.json", "s.json"),
+            ("s.json", "\u{17f}.json"),
+            ("\u{212a}.json", "k.json"),
+            ("k.json", "\u{212a}.json"),
+        ] {
+            let mark = note(&mut watch, &root);
+            flash(root.join(dir).join(comes));
+            let left = never(&mut watch, mark, &[&format!("{dir}/{asked}")]);
+            assert!(left.is_empty(), "{comes:?} {asked:?}");
+        }
+        let mark = note(&mut watch, &root);
+        flash(root.join(dir).join("other"));
+        let not = format!("{dir}/not");
+        assert_eq!(never(&mut watch, mark, &[&not]), [not].into());
+    }
+}

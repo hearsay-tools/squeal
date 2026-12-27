@@ -373,3 +373,20 @@ fn a_tracked_file_that_is_deleted_at_launch_is_no_scratch() {
     );
     assert_eq!(t.own(&t.launch(), &[new]), ["a src/new"]);
 }
+
+/// 032-1013. A disk can take the two for one name. The one that stood at launch
+/// goes, and no event tells of a name that comes.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_name_like_one_that_stood_at_launch_is_not_said_to_be_missing() {
+    let mut t = Tree::new("alike", "box/\n", &["a", "box/\u{17f}.json", "src/f"]);
+    let names = ["box/s.json", "src/s.json"];
+    let rows = [row("a", &names, &[], &[])];
+    for left in [&names[1..], &names[..]] {
+        let mut launch = t.listing.launch(&mut t.watch).unwrap();
+        let _ = fs::remove_file(t.root().join("box/\u{17f}.json"));
+        launch.watched(&t.ledger, &rows, &mut t.watch);
+        let never = launch.never(names.into_iter());
+        assert_eq!(never, left.iter().copied().collect());
+    }
+}
