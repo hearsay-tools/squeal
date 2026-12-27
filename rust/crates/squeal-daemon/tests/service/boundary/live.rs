@@ -203,11 +203,15 @@ fn recount(f: &Fixture) {
 }
 
 fn spoken(f: &Fixture, id: &str, hook: &Hook, parts: &[&str]) -> ReportId {
+    said(call(f, id, hook.clone()).unwrap(), parts)
+}
+
+fn said(reply: Reply, parts: &[&str]) -> ReportId {
     let Reply::Answer {
         report: Some(r),
         answer: Answer::Context(text),
         ..
-    } = call(f, id, hook.clone()).unwrap()
+    } = reply
     else {
         panic!("expected news")
     };
