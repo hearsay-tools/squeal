@@ -1,15 +1,35 @@
 use super::*;
 use crate::late::beside_edit;
 
-/// The proof of a read beside an edit, or of the next one, is confirmed.
+/// Confirms the proof of a read beside an edit, the last one of its test. macOS
+/// can tell of that edit only after the read. The engine has then withdrawn the
+/// proof, and the next one is confirmed. Both saw the same disk: a first one
+/// with a wrong key or wrong inputs fails, and so does a refusal of a proof
+/// that nothing withdrew.
 #[track_caller]
-fn stands(h: &Handle, proof: evidence::Evidence, edit_launch: bool) {
-    let mut first = Some(proof);
-    beside_edit(|| {
-        let proof = first.take().map_or_else(|| h.fresh(end()), Ok)?;
-        let same = h.compare(&proof, end(), edit_launch)?;
-        same.then_some(()).ok_or(io::ErrorKind::WouldBlock.into())
-    });
+fn stands(h: &Handle, mut proof: evidence::Evidence, edit_launch: bool) {
+    let by = end();
+    loop {
+        match h.compare(&proof, end(), edit_launch) {
+            Ok(true) => return,
+            Err(e) if e.kind() != io::ErrorKind::WouldBlock => panic!("{e:?}"),
+            refused => assert!(
+                cfg!(target_os = "macos") && Instant::now() < by,
+                "not confirmed: {refused:?}, {proof:?}"
+            ),
+        }
+        let next = beside_edit(|| h.fresh(end()));
+        assert_eq!(inputs(&proof), inputs(&next), "the first proof was wrong");
+        assert!(next.withdrawals > proof.withdrawals, "nothing moved");
+        eprintln!("withdrawn after the read: the next proof");
+        proof = next;
+    }
+}
+fn inputs(proof: &evidence::Evidence) -> Vec<(&str, Option<&str>, &evidence::Closure)> {
+    let files = proof.files.iter();
+    files
+        .map(|f| (f.path.as_str(), f.verified_key(), &f.closure))
+        .collect()
 }
 
 #[test]
