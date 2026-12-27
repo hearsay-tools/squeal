@@ -7,7 +7,7 @@ use std::{
     io::Write,
     os::unix::fs::{MetadataExt, chown, symlink},
     path::PathBuf,
-    process::{Command, Stdio},
+    process::{Command, Output, Stdio},
     thread,
 };
 
@@ -34,7 +34,9 @@ impl Repo {
             .unwrap()
             .write_all(input.as_bytes())
             .unwrap();
-        let out = hook.wait_with_output().unwrap();
+        Self::told(&hook.wait_with_output().unwrap())
+    }
+    fn told(out: &Output) -> Option<String> {
         assert!(out.status.success(), "{out:?}");
         if out.stdout.is_empty() {
             return None;
@@ -68,7 +70,14 @@ impl Repo {
         }
     }
     fn works(&self) {
-        let told = self.session("startup").unwrap();
+        // 032-1069: a start beside another registration can say nothing. Then the
+        // next prompt of the session has to tell what the start should have told.
+        let told = self.session("startup").unwrap_or_else(|| {
+            eprintln!("a silent start");
+            let (name, event) = ("user-prompt-submit", "UserPromptSubmit");
+            let prompt = self.hook_output("claude-code", "s", name, event, &[]);
+            Self::told(&prompt).unwrap_or_else(|| panic!("nor does the prompt: {prompt:?}"))
+        });
         assert!(told.contains("SQUEAL · registered"), "{told}");
         self.starts("022");
     }
