@@ -91,7 +91,8 @@ impl WorktreeEngine {
                         _ => false,
                     }
             });
-        Some(held)
+        // The result of another run is being judged: a full look proves nothing.
+        (held || !control.judging).then_some(held)
     }
 
     /// Request a fresh dispatch even for settled keys. For isolated local

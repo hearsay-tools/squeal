@@ -58,6 +58,10 @@ poll for jumps of the calendar. No sleep is needed in a test.
    refresh claims or take hits **before** stepping at that boundary. Use
    `hold_until(Some(at))` to prevent starts or edit preemption until `at`,
    `None` to release. Holds never suppress run deadlines.
+   More queued files of slot runners than four edit runs take are a broad wait
+   (`broad.rs`, 032-1034): they fill the slots, before everything else in the
+   background, and are no first-group work. A later wait for few files takes
+   its files out of it.
 6. Drive `step(now, |ask| Some(Grant::local(ask.want)))` with the actual
    capacity provider instead of the example unlimited one. `Ask` is a pure
    query, not a lease; return `None` on refusal. One call emits one action:
@@ -175,8 +179,9 @@ and `finish`, in any order of ending.
   1.7 to 2.4 times as long as with the stable. They wait for the first ones to
   start. When the pool refuses, one run at a time goes on without a grant. A file that still runs waits for its run.
   `answered` says that the run of a slot has ended: its place is free, though
-  its file stays taken up to `finish`. With `tier_size` of those no slot opens,
-  so where saving is slower than running, the runs wait for it.
+  its file stays taken up to `finish`. With sixteen of those for each slot no
+  slot opens (`unsaved_limit`; `tier_size` of them before 032-1034), so where
+  saving is slower than running, the runs wait for it.
 - An asked group (`run --all`) has no permit (`Unleased`), so nothing else
   would bound two such groups. One starts here only when nothing else runs
   here, and no other group starts here beside it; the stable starts it beside

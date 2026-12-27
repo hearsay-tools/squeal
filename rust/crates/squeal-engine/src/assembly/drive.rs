@@ -452,12 +452,15 @@ impl WorktreeEngine {
                     return Ok(now);
                 }
                 if self.is_proven() {
-                    self.complete(at)?;
+                    self.finish_after(at, true)?;
                     return Ok(now);
                 }
                 // A full discovery leaves its scan for complete(). An unchanged
                 // local run has only the published index, never a new scan.
                 if self.scan.parts.is_empty() {
+                    if self.gathers() {
+                        return Ok(wake.min(soon));
+                    }
                     if !self.can_verify_tier() && self.refills_first() {
                         self.relist_ended();
                     } else if !self.verify_tier(at)? {
@@ -499,6 +502,7 @@ impl WorktreeEngine {
     }
     /// A run ended that the publication cannot judge: list again for it.
     fn relist_ended(&mut self) {
+        self.gather.begins();
         if self.can_regrow_routed() {
             self.regrow();
         } else {

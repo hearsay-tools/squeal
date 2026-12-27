@@ -8,6 +8,8 @@ mod edit_writes;
 mod first_part;
 #[path = "../common/engine/mod.rs"]
 pub(super) mod fixture;
+#[path = "held.rs"]
+mod held;
 #[cfg(feature = "daemon-allocator")]
 #[path = "moves.rs"]
 mod moves;
@@ -35,9 +37,9 @@ pub(super) enum Cut {
     Fresh,
     Replied,
 }
-pub(super) type Probe = Box<dyn Fn(Cut, &Journal) + Send + Sync>;
+pub(super) type Probe = Box<dyn Fn(Cut, &mut Journal) + Send + Sync>;
 
-fn install(pool: &mut Owners, f: impl Fn(Cut, &Journal) + Send + Sync + 'static) {
+fn install(pool: &mut Owners, f: impl Fn(Cut, &mut Journal) + Send + Sync + 'static) {
     Arc::get_mut(&mut pool.0).unwrap().probe = Box::new(f);
 }
 
