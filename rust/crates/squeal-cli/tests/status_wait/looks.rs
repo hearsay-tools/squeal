@@ -57,11 +57,16 @@ fn a_wait_makes_no_full_look_while_its_file_runs_and_hears_of_the_end_soon() {
     let mut rest = calls.iter().skip_while(|c| !heard(c));
     let first = rest.next().unwrap_or_else(|| panic!("{why}"));
     assert!(first.at > released, "{why}");
-    let next = if says(first, "null") {
-        rest.find(|c| !says(c, "null") && !says(c, "false"))
-    } else {
-        rest.next()
-    };
+    let mut next = rest.next();
+    if says(first, "null") {
+        while next.is_some_and(|c| says(c, "null")) {
+            next = rest.next();
+        }
+        // This one hears of the end, so the next one is full here too.
+        if next.is_some_and(|c| says(c, "false")) {
+            next = rest.next();
+        }
+    }
     assert!(next.is_some_and(full), "{why}");
 }
 
