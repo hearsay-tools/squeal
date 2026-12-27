@@ -36,4 +36,7 @@ jobs:
           python3 -c "from pathlib import Path; assert all(p.read_text().strip()=='0' for p in Path('output').glob('*.exit'))"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: release-${{ matrix.version }}, path: output, retention-days: 7}
+        with:
+          name: 'release-${{ matrix.version }}'
+          path: output
+          retention-days: 7

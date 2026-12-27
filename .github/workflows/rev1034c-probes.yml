@@ -24,7 +24,11 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: '26.13.0'}
       - uses: actions/download-artifact@v4
-        with: {run-id: ${{ inputs.build_run }}, github-token: '${{ github.token }}', pattern: release-*, path: downloaded}
+        with:
+          run-id: '${{ inputs.build_run }}'
+          github-token: '${{ github.token }}'
+          pattern: 'release-*'
+          path: downloaded
       - name: Prepare tools and exact binaries
         shell: bash
         run: |
@@ -48,4 +52,7 @@ jobs:
           exit "$code"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: evidence-${{ inputs.mode }}-${{ matrix.runner }}-${{ matrix.shard }}, path: evidence, retention-days: 7}
+        with:
+          name: 'evidence-${{ inputs.mode }}-${{ matrix.runner }}-${{ matrix.shard }}'
+          path: evidence
+          retention-days: 7
