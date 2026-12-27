@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [nodeTest, vitest]
-        group: [clean, packages, window]
+        group: [clean, packages, window, seams]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,6 +33,17 @@ jobs:
           ref: squeal--v0.1.812
           path: stable
           persist-credentials: false
+      - name: Wait for the pinned release artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 90); do
+            count=$(gh api repos/hearsay-tools/squeal/actions/runs/52125584059/artifacts --jq '[.artifacts[] | select(.name == "review-1051-linked-fast-head")] | length')
+            if [ "$count" = 1 ]; then exit 0; fi
+            sleep 10
+          done
+          exit 1
       - uses: actions/download-artifact@v4
         with:
           name: review-1051-linked-fast-head
