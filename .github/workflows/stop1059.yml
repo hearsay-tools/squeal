@@ -32,7 +32,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {scenario: timing, harness: claude-code, runner: node, shard: 0}
+          - {scenario: timing, harness: claude-code, runner: node, shard: 1}
+          - {scenario: timing, harness: claude-code, runner: node, shard: 2}
+          - {scenario: timing, harness: claude-code, runner: node, shard: 3}
+          - {scenario: timing, harness: claude-code, runner: node, shard: 4}
           - {scenario: timing, harness: claude-code, runner: vitest, shard: 0}
+          - {scenario: timing, harness: claude-code, runner: vitest, shard: 1}
+          - {scenario: timing, harness: claude-code, runner: vitest, shard: 2}
+          - {scenario: timing, harness: claude-code, runner: vitest, shard: 3}
+          - {scenario: timing, harness: claude-code, runner: vitest, shard: 4}
+          - {scenario: timing, harness: codex, runner: node, shard: 0}
+          - {scenario: timing, harness: codex, runner: node, shard: 1}
+          - {scenario: timing, harness: codex, runner: node, shard: 2}
+          - {scenario: timing, harness: codex, runner: node, shard: 3}
+          - {scenario: timing, harness: codex, runner: node, shard: 4}
+          - {scenario: timing, harness: codex, runner: vitest, shard: 0}
+          - {scenario: timing, harness: codex, runner: vitest, shard: 1}
+          - {scenario: timing, harness: codex, runner: vitest, shard: 2}
+          - {scenario: timing, harness: codex, runner: vitest, shard: 3}
+          - {scenario: timing, harness: codex, runner: vitest, shard: 4}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
