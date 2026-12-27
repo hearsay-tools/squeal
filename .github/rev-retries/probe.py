@@ -55,6 +55,9 @@ test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise
             raise RuntimeError({'started':started,'initial':initial.poll(),'runsText':(root/'runs').read_text(),'initialOut':initial.stdout.read() if initial.stdout else '','initialErr':initial.stderr.read() if initial.stderr else ''})
         # The second look is held; retry now must be answered only by its own later run.
         wait_for(lambda: count()==2)
+        # Vitest's worker teardown can lag its counter write; let the daemon
+        # commit the second-look claim before recording the retry.
+        time.sleep(2)
         asked = cli('retry',f'tests/probe.test.{ext}','--reason','environment')
         wait_for(lambda: (root/'.git/squeal/store.sqlite').exists())
         def row():
