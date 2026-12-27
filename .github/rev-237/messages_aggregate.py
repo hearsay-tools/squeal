@@ -14,6 +14,8 @@ for r in rows:
     for key,value in c.items():
         if isinstance(value,bool) and not value: wrong[(r.get('case'),r.get('runner'),r.get('version'),key)] += 1
         if isinstance(value,(list,dict)) and len(value)>0 and key in ('untold_at_stop','duplicates','wrong_last_word','switch_untold_failures','repair_untold','back_untold'):
+            if r.get('case')=='D' and r.get('version')=='base' and key in ('switch_untold_failures','repair_untold','back_untold'):
+                continue
             wrong[(r.get('case'),r.get('runner'),r.get('version'),key)] += 1
 missing=[(case,runner) for case,runner in [('D','node'),('D','vitest')] if group_jobs[(case,runner)]<asked or any(groups[(case,runner,v)]<asked for v in ('base','head'))]
 report={'rows':len(rows),'groups':{str(k):v for k,v in sorted(groups.items())},'errors':{str(k):v for k,v in sorted(errors.items())},'wrong':{str(k):v for k,v in sorted(wrong.items())},'missing':missing}

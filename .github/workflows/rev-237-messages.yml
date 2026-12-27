@@ -39,7 +39,7 @@ jobs:
           if [ '${{ matrix.runner }}' = 'vitest' ]; then
             mkdir -p fixture-template
             node -e "const p=require('./package.json'); const v=p.devDependencies?.vitest || p.dependencies?.vitest; require('fs').writeFileSync('fixture-template/package.json', JSON.stringify({private:true,devDependencies:{vitest:v}}));"
-            pnpm install --dir fixture-template --no-frozen-lockfile --ignore-scripts
+            npm install --prefix fixture-template --ignore-scripts --no-audit --no-fund
           fi
           mkdir -p binaries
           cp -a downloaded/release-base binaries/base
