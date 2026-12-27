@@ -33,7 +33,7 @@ if __name__=='__main__':
     lab=Lab();errors=[]
     try:
         for tag in ['base','merge']:
-            for stage in ['listing','run','save']:
+            for stage in ([sys.argv[1]] if len(sys.argv)>1 else ['listing','run','save']):
                 try:isolated_cut(lab,tag,stage)
                 except Exception as e:
                     errors.append(repr(e));emit(type='cell_error',tag=tag,stage=stage,error=repr(e),trace=traceback.format_exc())

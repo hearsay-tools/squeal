@@ -2,7 +2,7 @@ name: Independent 1032b four runners and SSH interruptions
 on:
   push:
     branches: [cez/60735288-rev-1032b-ci]
-    paths: [.github/rev1032b/full.py, .github/rev1032b/probe.py, .github/workflows/review-1032b-full.yml]
+    paths: [.github/rev1032b/cuts.py, .github/rev1032b/full.py, .github/rev1032b/probe.py, .github/workflows/review-1032b-full.yml]
 permissions: {contents: read, actions: read}
 jobs:
   compare:
@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix: {mode: [isolated-cuts]}
+      matrix: {mode: [listing, run, save]}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -76,7 +76,7 @@ jobs:
         env: {MODE: '${{ matrix.mode }}'}
         run: |
           set +e
-          python3 .github/rev1032b/cuts.py > "evidence/$MODE.jsonl" 2> "evidence/$MODE.stderr"
+          python3 .github/rev1032b/cuts.py "$MODE" > "evidence/$MODE.jsonl" 2> "evidence/$MODE.stderr"
           result=$?
           echo "$result" > "evidence/$MODE.exit"
           cp "$RUNNER_TEMP/ssh1032b/sshd.log" evidence/sshd.log
