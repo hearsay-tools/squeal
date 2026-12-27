@@ -337,6 +337,40 @@ fn keep_running(e: &mut WorktreeEngine, ms: u64) {
     }
 }
 
+/// The daemon is told of each result whether what follows from it can wait.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_result_of_an_edit_and_a_failure_hurry_and_the_others_do_not() {
+    let (t, mut e) = project("gather-hurries", Node, 2, 7);
+    (0..7).for_each(|n| hold(&t, n));
+    let end = Instant::now() + Duration::from_secs(20);
+    let (mut told, mut own) = (vec![], None);
+    while told.len() < 7 || e.control().running {
+        assert!(Instant::now() < end, "{told:?}");
+        e.step(now(), 1000).unwrap();
+        if let Some((token, write)) = e.pending() {
+            if let Write::Results(batch) = write {
+                told.push((batch.files[0].file.path.clone(), e.pending_hurries()));
+            }
+            e.ack(token).unwrap();
+        }
+        if own.is_none() && ran(&t).len() == 2 {
+            let fails = ran(&t)[0];
+            let edited = (0..7).find(|n| !ran(&t).contains(n)).unwrap();
+            fs::write(t.0.join(format!("fails-{fails}")), "").unwrap();
+            says(&t, Node, edited, 2);
+            (0..7).for_each(|n| release(&t, n));
+            own = Some([fails, edited].map(|n| path(Node, n)));
+        }
+        std::thread::sleep(Duration::from_millis(3));
+    }
+    let own = own.unwrap();
+    for (file, hurries) in &told {
+        assert_eq!(*hurries, own.contains(file), "{file} of {own:?}: {told:?}");
+    }
+    e.shutdown().unwrap();
+}
+
 /// The end of `run --all`: nothing is left to start, so nothing waits.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]

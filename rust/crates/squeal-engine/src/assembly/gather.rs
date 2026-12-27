@@ -90,6 +90,15 @@ impl WorktreeEngine {
     pub fn gather_for(&mut self, least: Duration, bytes: usize) {
         (self.gather.least, self.gather.bytes) = (least, bytes);
     }
+    /// The run that is being saved is none of those that wait for each other:
+    /// an edit's, a failed one, one that somebody waits for.
+    pub fn pending_hurries(&self) -> bool {
+        self.flights.first().is_some_and(|f| !self.waits(f))
+    }
+    /// Files run, or more are due for the slots.
+    pub fn goes_on(&self) -> bool {
+        !self.flights.is_empty() || self.scheduler.slots_go_on(self.now)
+    }
     /// Looks at all files that judged runs. Diagnostic only.
     pub fn judging_looks(&self) -> u64 {
         self.gather.looks

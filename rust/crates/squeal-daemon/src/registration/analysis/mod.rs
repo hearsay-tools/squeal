@@ -5,10 +5,11 @@ mod code;
 mod commit;
 mod lane;
 mod lint;
+mod pace;
 mod permits;
 mod sources;
 mod walks;
-use super::{Owner, epoch, turns};
+use super::{CoverageStats, Owner, epoch, turns};
 pub use crate::surfaces::Progress;
 use crate::{scratch::Scratch, writer};
 use lane::{Backend, Consumer, Lane};
@@ -75,6 +76,8 @@ pub(super) struct Analysis {
     rejudge: bool,
     refresh: bool,
     held: bool,
+    pace: pace::Pace,
+    passes: u64,
 }
 impl Drop for Analysis {
     fn drop(&mut self) {
@@ -118,6 +121,8 @@ impl Analysis {
             rejudge: false,
             refresh: false,
             held: false,
+            pace: Default::default(),
+            passes: 0,
         })
     }
     fn withdraw(&mut self) {
@@ -134,6 +139,7 @@ impl Analysis {
         self.token.is_none()
             && !self.held
             && !self.preparing()
+            && !self.pace.waits
             && (quiet || !(self.dirty || self.refresh || self.rejudge))
     }
     pub fn before_poll(&mut self, e: &WorktreeEngine) -> io::Result<()> {
@@ -179,7 +185,7 @@ impl Analysis {
                     self.rejudge = true;
                 }
             }
-            Write::Results(_) => (),
+            Write::Results(_) => self.pace.result(e.pending_hurries()),
         }
         Ok(())
     }
@@ -188,6 +194,10 @@ impl Analysis {
         self.token = None;
         self.walks.acknowledge();
         self.refresh = true;
+    }
+    /// How often the code lane was given an input.
+    pub fn passes(&self) -> u64 {
+        self.passes
     }
     pub fn nudge(&self) {
         self.lint.nudge();
@@ -240,19 +250,37 @@ impl Analysis {
         self.lint.replace(Some(input));
         Ok(())
     }
-    /// `mapping`: records of earlier runs are still being made.
-    pub fn publish(&mut self, e: &WorktreeEngine, mapping: bool) -> io::Result<[Progress; 2]> {
+    /// Only results or records are new to the code lane.
+    fn same_files(&self, e: &WorktreeEngine) -> bool {
+        !self.dirty
+            && !self.rejudge
+            && self.last.as_ref().is_some_and(|o| {
+                o.revision == e.ledger().number()
+                    && o.head == e.ledger().head().and_then(|h| h.head.clone())
+                    && Arc::ptr_eq(&o.policy, &e.status_view().policy())
+            })
+    }
+    pub fn publish(
+        &mut self,
+        e: &WorktreeEngine,
+        coverage: CoverageStats,
+    ) -> io::Result<[Progress; 2]> {
         let view = e.status_view();
         self.lint.busy(view.control().running);
-        self.code.busy(mapping);
+        // Records of earlier runs are still being made.
+        self.code.busy(coverage.pending);
+        self.pace.records(coverage.hurried);
+        let paused = self.same_files(e) && self.pace.pauses(e, self.code.past());
         self.code.quiet(view.control().quiet);
         if !self.held
             && view.control().ready
             && !view.control().quiet
             && self.token.is_none()
+            && !paused
             && (self.refresh || self.dirty || self.rejudge)
         {
             self.refresh = false;
+            self.pace.passes();
             let (env, format) = e.analysis_environment();
             let policy = view.policy();
             let revision = e.ledger().number();
@@ -270,15 +298,24 @@ impl Analysis {
                         let row = f.file;
                         let file = TestFileRef::new(row.project, row.path);
                         let imports = self.walks.of(&file, row.key);
+                        let runner = e.analysis_runner(row.project);
+                        // Without records, no result changes a score. So what
+                        // the runs say is left out, and none is judged again.
+                        let counts = runner.records_coverage();
+                        let known = row.known.filter(|_| counts);
                         Test {
                             project: row.project.into(),
                             path: row.path.into(),
-                            key: row.key.into(),
-                            runner: e.analysis_runner(row.project),
-                            current: row.current,
+                            key: if counts {
+                                row.key.into()
+                            } else {
+                                String::new()
+                            },
+                            runner,
+                            current: counts && row.current,
                             keyed: f.keyed,
-                            recorded_at: row.known.map(|k| k.recorded_at),
-                            skipped: row.known.is_some_and(|k| {
+                            recorded_at: known.map(|k| k.recorded_at),
+                            skipped: known.is_some_and(|k| {
                                 k.states.iter().any(|s| s.outcome == Outcome::Skip)
                             }),
                             imports,
@@ -335,6 +372,7 @@ impl Analysis {
                     named: HashMap::new(),
                 });
                 self.coverage.take();
+                self.passes += 1;
                 self.code.replace(Some(input.clone()));
                 if changed {
                     self.releases.lock().unwrap().revalidate(&input)?;
@@ -356,11 +394,16 @@ impl Analysis {
             && view.control().ready
             && let Some(input) = &self.last
             && !input.tests.is_empty()
+            && !paused
             && self.coverage.follow_up(code)
         {
+            self.pace.passes();
+            self.passes += 1;
             self.code.replace(Some(input.clone()));
             code = self.code.status()?;
         }
+        self.pace.waits = paused && (self.refresh || self.coverage.newer());
+        code.pending |= self.pace.waits;
         Ok([code, self.lint.status()?])
     }
 }

@@ -6,9 +6,12 @@ use crate::{
     journal::queue::Request,
     writer::{Job, Priority, Writer},
 };
-use std::sync::{
-    Condvar,
-    atomic::{AtomicBool, AtomicU64, Ordering},
+use std::{
+    sync::{
+        Condvar,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    time::Instant,
 };
 
 #[derive(Default)]
@@ -17,6 +20,8 @@ struct Slot {
     stopped: bool,
     status: Progress,
     finished: u64,
+    ended: Option<Instant>,
+    took: Duration,
     quiet: bool,
     /// It became quiet and the worker does not know yet.
     rest: bool,
@@ -127,6 +132,14 @@ impl Lane {
     }
     pub fn finished(&self) -> u64 {
         self.shared.slot.lock().unwrap().finished
+    }
+    pub fn past(&self) -> pace::Past {
+        let slot = self.shared.slot.lock().unwrap();
+        pace::Past {
+            answered: slot.status.revision.is_some() || slot.status.problem,
+            ended: slot.ended,
+            took: slot.took,
+        }
     }
     pub fn status(&self) -> io::Result<Progress> {
         let ended = self.join.as_ref().unwrap().is_finished();
@@ -254,6 +267,7 @@ impl Backend {
             if let Some(p) = &self.permits {
                 p.begin();
             }
+            let began = Instant::now();
             let result = worker.run(&self, input);
             if let Some(p) = &self.permits {
                 p.end(generation);
@@ -262,6 +276,7 @@ impl Backend {
                 return;
             }
             let mut slot = self.shared.slot.lock().unwrap();
+            (slot.ended, slot.took) = (Some(Instant::now()), began.elapsed());
             if slot.quiet {
                 slot.rest = false;
                 worker.rest();
