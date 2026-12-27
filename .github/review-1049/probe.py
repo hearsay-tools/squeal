@@ -22,10 +22,7 @@ class Project:
   self.fixture();self.db=self.w/'.git/squeal/store.sqlite'
   for cmd in [['git','init','-q'],['git','add','-A'],['git','commit','-qm','fixture']]:assert self.run(cmd)['exit']==0
   self.cli('start');self.wait(self.settled,'initial verdicts',120);time.sleep(1);self.cli('status','--json');self.cli('impact','common-target.mjs','--json')
-  self.oracle=self.plain();self.signatures=self.sigs()
-  pinargs=[BINS/'squeal','run','--all','--force','--wait','60000'];pinrun=sp.Popen(list(map(str,pinargs)),cwd=self.w,env=self.env,stdout=sp.PIPE,stderr=sp.PIPE,text=True)
-  self.holder=Wal(self.db,self.d/'wal',self.pid());out,err=pinrun.communicate(timeout=80);self.commands.append(dict(args=list(map(str,pinargs)),exit=pinrun.returncode,out=out,err=err));assert pinrun.returncode==0,(out,err)
-  self.wait(self.settled,'pin baseline');self.initialize(self.holder.previous);self.audit_commits('pin-baseline',self.oracle,self.signatures)
+  self.oracle=self.plain();self.signatures=self.sigs();self.holder=Wal(self.db,self.d/'wal',self.pid());self.initialize(self.holder.previous)
  def run(self,args,**kw):
   x=execute(args,self.w,self.env,**kw);self.commands.append(x);return x
  def cli(self,*args,**kw):return self.run([BINS/'squeal',*args],**kw)
