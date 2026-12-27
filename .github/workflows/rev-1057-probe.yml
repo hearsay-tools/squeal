@@ -32,10 +32,9 @@ jobs:
           import json, os
           full = os.environ['MODE'] == 'full'
           rows=[]
-          for version in ('base','head'):
-              for runner in ('node','vitest'):
-                  for shard in range(3 if full else 1):
-                      rows.append(dict(version=version,runner=runner,shard=shard))
+          for runner in ('node','vitest'):
+              for shard in range(3 if full else 1):
+                  rows.append(dict(version='paired',runner=runner,shard=shard))
           for shard in range(2 if full else 1):
               rows.append(dict(version='stable',runner='node',shard=shard))
           with open(os.environ['GITHUB_OUTPUT'],'a') as f:
@@ -51,6 +50,8 @@ jobs:
     name: ${{ inputs.mode }}-${{ matrix.version }}-${{ matrix.runner }}-${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
@@ -75,6 +76,8 @@ jobs:
           pnpm install --frozen-lockfile
           python3 -m venv .review-venv
           .review-venv/bin/pip install pytest==9.0.2
+          git worktree add --detach stable-source squeal--v0.1.812
+          test "$(node -p "require('./stable-source/package.json').version")" = 0.1.812
       - name: Download stable 0.1.812 control
         if: matrix.version == 'stable'
         shell: bash

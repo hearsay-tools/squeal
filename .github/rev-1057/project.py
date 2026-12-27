@@ -116,7 +116,7 @@ class Project:
     def select(self, version):
         self.version = version
         if version == 'stable':
-            self.bin = [NODE, W / 'published/stable/dist/cli/squeal.mjs']
+            self.bin = [NODE, W / 'stable-source/plugins/claude-code/dist/cli/squeal.mjs']
             self.env.pop('SQUEAL_RUNNER_HOST', None)
         elif version == 'beta236':
             self.bin = [W / 'published/beta236/bin/squeal']

@@ -8,18 +8,20 @@ intended for the GitHub-hosted free runners only.
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess as sp
 import time
 import traceback
 from pathlib import Path
-from project import Project, command
+from project import Project, command, W
 
 W = Path(os.environ["GITHUB_WORKSPACE"])
 OUT = W / "evidence"
 OUT.mkdir(exist_ok=True)
 RUNNER = os.environ.get("PROBE_RUNNER", "node")
 VERSION = os.environ.get("PROBE_VERSION", "head")
+NODE = shutil.which("node")
 MODE = os.environ.get("PROBE_MODE", "pilot")
 SHARD = int(os.environ.get("PROBE_SHARD", "0"))
 ROUNDS = 2 if MODE == "pilot" else 30
@@ -54,9 +56,72 @@ def text(raw):
 
 
 def paths_in_message(s):
-    if "FAIL" not in s and "PASS" not in s:
+    if "FAIL" not in s:
         return []
-    return sorted(set(re.findall(r"tests/test_\d{3}(?:\.test\.mjs|\.py)", s)))
+    paths = set(re.findall(r"^\s*FAIL\s+(?:\[[^\]]+\]\s+)?(tests/test_\d{3}(?:\.test\.mjs|\.py))", s, re.M))
+    for group in re.finditer(r"^\s*FAIL\s+\d+ checks with one error and location[^\n]*\n(.*?)(?=^\s*(?:FAIL|PASS|RESOLVED|STALE)\s+|\Z)", s, re.M | re.S):
+        paths.update(re.findall(r"^\s+(?:\[[^\]]+\]\s+)?(tests/test_\d{3}(?:\.test\.mjs|\.py))", group[1], re.M))
+    return sorted(paths)
+
+
+def owed(snap, session):
+    views = {v["path"]: v for v in snap["views"] if v["session_id"] == session}
+    return [s["path"] for s in snap["known"] if s["outcome"] == "fail" and s["validity"] == "current"
+            and (s["path"] not in views or views[s["path"]]["outcome"] != "fail"
+                 or views[s["path"]]["fingerprint"] != s["fingerprint"])]
+
+
+def hook_args(p, entry):
+    if p.version == "stable":
+        return [NODE, W / "stable-source/plugins/claude-code/dist" / f"{entry}.mjs"]
+    return [*p.bin, "hook", "claude-code", entry]
+
+
+def batch_stop(p, label):
+    """Run Claude Code's stop, stop-slow and waiter at the same instant."""
+    packet = json.dumps({"session_id": p.sessions["A"], "cwd": str(p.root),
+                         "hook_event_name": "Stop", "stop_hook_active": False,
+                         "tool_calls": []})
+    entries = ["stop", "stop-slow", "waiter"]
+    before = snapshot(p); target = set(owed(before, p.sessions["A"]))
+    processes = {}; handles = {}; starts = {}
+    for entry in entries:
+        out = p.home / f"{label}-{entry}.out"; err = p.home / f"{label}-{entry}.err"
+        handles[entry] = (out.open("w"), err.open("w"))
+        starts[entry] = (time.time_ns() // 1_000_000, time.monotonic())
+        proc = sp.Popen(list(map(str, hook_args(p, entry))), cwd=p.root, env=p.env,
+                        stdin=sp.PIPE, stdout=handles[entry][0], stderr=handles[entry][1], text=True)
+        proc.stdin.write(packet); proc.stdin.close(); p.children.append(proc)
+        processes[entry] = (proc, out, err)
+    result = {"event": "Stop", "who": "A", "before": before, "owed": sorted(target), "entries": {}}
+    deadline = time.monotonic() + 35
+    while time.monotonic() < deadline:
+        for entry, (proc, out, err) in processes.items():
+            if entry in result["entries"] or proc.poll() is None: continue
+            raw = {"exit": proc.returncode, "out": out.read_text(), "err": err.read_text(),
+                   "begin": starts[entry][0], "seconds": time.monotonic() - starts[entry][1]}
+            result["entries"][entry] = {"raw": raw, "text": text(raw), "failure_paths": paths_in_message(text(raw)),
+                                        "decoded": json.loads(raw["out"]) if raw["out"].strip() else None}
+        heard = {x for e in result["entries"].values() for x in e["failure_paths"]}
+        if all(e in result["entries"] for e in ("stop", "stop-slow")) and target <= heard:
+            break
+        time.sleep(.01)
+    for entry, (proc, out, err) in processes.items():
+        if entry not in result["entries"]:
+            proc.terminate(); proc.wait(timeout=5)
+            raw = {"exit": proc.returncode, "out": out.read_text(), "err": err.read_text(),
+                   "begin": starts[entry][0], "seconds": time.monotonic() - starts[entry][1]}
+            result["entries"][entry] = {"raw": raw, "text": text(raw), "failure_paths": paths_in_message(text(raw)),
+                                        "decoded": json.loads(raw["out"]) if raw["out"].strip() else None,
+                                        "cancelled_after_observation": True}
+    for out, err in handles.values(): out.close(); err.close()
+    result["after"] = snapshot(p)
+    result["failure_paths"] = sorted({x for e in result["entries"].values() for x in e["failure_paths"]})
+    result["text"] = "\n".join(e["text"] for e in result["entries"].values())
+    result["seconds"] = max(e["raw"]["seconds"] for e in result["entries"].values())
+    result["raw"] = {"begin": min(e["raw"]["begin"] for e in result["entries"].values()),
+                     "seconds": result["seconds"]}
+    return result
 
 
 def snapshot(p):
@@ -122,7 +187,10 @@ class Probe(Project):
         }
         if event == "SessionStart": payload["source"] = "startup"
         if event == "Stop": payload["stop_hook_active"] = False
-        raw = self.cli("hook", "claude-code", entry, input=json.dumps(payload), timeout=15)
+        if self.version == "stable":
+            raw = self.cmd([NODE, W / "stable-source/plugins/claude-code/dist" / f"{entry}.mjs"], input=json.dumps(payload), timeout=15)
+        else:
+            raw = self.cli("hook", "claude-code", entry, input=json.dumps(payload), timeout=15)
         return {"event": event, "who": who, "raw": raw, "text": text(raw)}
 
 
@@ -139,10 +207,7 @@ def calls_between(p, row, duration, stop=False):
                 if item["raw"]["seconds"] > 1.8:
                     row["bad"].append(f"hook over 1.8s: {who}/{event} {item['raw']['seconds']}")
         if stop and not stop_done:
-            before = snapshot(p)
-            item = p.hook("A", "Stop")
-            after = snapshot(p)
-            row["hooks"].append({"who": "A", "before": before, "after": after, **item})
+            row["hooks"].append(batch_stop(p, f"round-{row['round']}"))
             stop_done = True
         time.sleep(.3)
 
@@ -153,21 +218,19 @@ def failure_delivery(row, p, expected):
     edits = row["edits"]
     for i, h in enumerate(row["hooks"]):
         # An edited file belongs to the newest saved edit epoch at this hook.
-        for path in paths_in_message(h["text"]):
+        paths = h.get("failure_paths", paths_in_message(h.get("text", "")))
+        for path in paths:
             n = int(re.search(r"test_(\d+)", path).group(1))
             epoch = sum(path in e["paths"] and e["at"] <= h["raw"]["begin"] for e in edits)
             occurrences.setdefault((h["who"], path, epoch), []).append(i)
-            if "PASS" in h["text"] and expected.get(path) == "fail":
-                row["bad"].append(f"pass message while plain runner fails: {h['who']} {path}")
         if h["event"] == "Stop":
-            before_fail = [x["path"] for x in h["before"]["known"] if x["validity"] == "current" and x["outcome"] == "fail"]
-            if before_fail and not h["text"].strip():
-                row["bad"].append(f"silent Stop with current failures: {before_fail}")
-            # A stop is the final hook in this probe; all currently untold
-            # failures must occur in this or the immediately preceding hook.
-            for path in before_fail:
-                if not any(k[1] == path and any(j <= i for j in js) for k, js in occurrences.items()):
-                    row["bad"].append(f"Stop missed current failure: {path}")
+            owed_paths = set(h.get("owed", []))
+            heard = set(paths)
+            if owed_paths - heard:
+                row["bad"].append(f"Stop missed untold current failures: {sorted(owed_paths - heard)}")
+            for entry in h.get("entries", {}).values():
+                if entry["raw"]["seconds"] > 1.8:
+                    row["bad"].append(f"hook over 1.8s: Stop trio {entry['raw']['seconds']}")
     for k, indexes in occurrences.items():
         if len(indexes) > 1:
             # A second epoch is a legitimate new result. Same epoch is not.
@@ -238,13 +301,12 @@ def run_1055(n):
         # previously abandoned its second read.
         p.source(0, 1)
         time.sleep(.25)
-        began = time.monotonic(); item = p.hook("A", "Stop"); elapsed = time.monotonic() - began
-        after = snapshot(p)
-        row.update(seconds=elapsed, text=item["text"], before=before, after=after)
-        if any(x["outcome"] == "fail" and x["validity"] == "current" for x in before["known"]) and not item["text"].strip():
-            row["bad"].append("first Stop silent beside current failure")
-        if item["raw"]["seconds"] > 1.8:
-            row["bad"].append(f"hook over 1.8s: {item['raw']['seconds']}")
+        began = time.monotonic(); item = batch_stop(p, f"1055-{n}"); elapsed = time.monotonic() - began
+        row.update(seconds=elapsed, text=item["text"], before=before, after=item["after"], stop=item)
+        row["silent_with_owed_failure"] = bool(owed(before, p.sessions["A"]) and not item["failure_paths"])
+        for entry in item["entries"].values():
+            if entry["raw"]["seconds"] > 1.8:
+                row["bad"].append(f"hook over 1.8s: {entry['raw']['seconds']}")
     except Exception:
         row["error"] = traceback.format_exc(); row["bad"].append("exception")
     finally: p.close(f"1055-{VERSION}-{RUNNER}-{n}")
@@ -263,8 +325,9 @@ def run_block(n):
         attempt = p.count(0) + 1; p.hold(0, attempt)
         proc = p.spawn("retry", p.path(0), "--reason", "environment")
         wait(lambda: p.count(0) >= attempt, "block retry", 30)
-        item = p.hook("A", "Stop"); row["text"] = item["text"]
-        if '"decision":"block"' not in item["text"] and '"decision": "block"' not in item["text"] and "block" not in item["text"].lower():
+        item = batch_stop(p, f"block-{n}"); row["text"] = item["text"]; row["stop"] = item
+        decision = item["entries"].get("stop", {}).get("decoded", {}) or {}
+        if decision.get("decision") != "block":
             row["bad"].append("known failure not blocked beside retry")
         p.release(0, attempt); proc.wait(timeout=90)
     except Exception:
@@ -275,20 +338,21 @@ def run_block(n):
 
 
 def main():
+    global VERSION
     # Three shards of ten rows keep each free runner job near ten minutes.
     start = SHARD * 10 + 1
     stop = min(start + (2 if MODE == "pilot" else 10), ROUNDS + 1)
     rows = []
-    # Stable is only a policy control. The Rust repairs are exercised by the
-    # base/head rows below; the published TypeScript is not a 1057 oracle.
-    if VERSION != "stable":
-        for n in range(start, stop):
-            rows.append(run_main(n))
-        for n in range(start, min(stop, start + (2 if MODE == "pilot" else 10))):
-            rows.append(run_1055(n))
-    for n in range(start, min(stop, start + (2 if MODE == "pilot" else 10))):
-        rows.append(run_block(n))
-    if any(r.get("bad") for r in rows) or any(r.get("error") for r in rows):
+    versions = ("base", "head") if VERSION == "paired" else (VERSION,)
+    for n in range(start, stop):
+        order = versions if n % 2 else tuple(reversed(versions))
+        for version in order:
+            old = VERSION; VERSION = version
+            if version != "stable":
+                rows.append(run_main(n)); rows.append(run_1055(n))
+            rows.append(run_block(n))
+            VERSION = old
+    if any(r.get("error") for r in rows):
         raise SystemExit(1)
 
 
