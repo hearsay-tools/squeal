@@ -1,0 +1,7 @@
+beta squeal--v0.2.0-beta.131
+beta archive sha256 51e338adf9f9f918c4cd402394553161239e57d5ba67d9817eef142e7cfa7a46
+stable squeal--v0.1.812
+files 100
+beta commit bc79130abd1ecb504570c252d77274b62b56f45f
+stable commit ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+harness commit 4d8917651224dacd25a8de5747fe2eb6ba6b7d70

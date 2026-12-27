@@ -1,0 +1,7 @@
+CPU(s):                                  4
+Model name:                              AMD EPYC 9355P 32-Core Processor
+CPU family:                              26
+Model:                                   2
+BogoMIPS:                                7100.00
+MemTotal:        8126428 kB
+819200 bytes (819 kB, 800 KiB) copied, 0.492328 s, 1.7 MB/s

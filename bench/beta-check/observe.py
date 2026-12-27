@@ -1,6 +1,6 @@
 """Sessions, hook delivery, read-only store observation and the list of files without a saved result."""
 import collections, fcntl, shlex, sqlite3, uuid
-from provider import *
+from where import *
 
 files = {A: 'packages/web/src/lib/report-title.test.ts', B: 'packages/cezar/test/unit/planner.test.ts'}
 titles = {A: 'uses the title when present', B: 'proposeWorkflowName slugs a title to the file-name form'}
@@ -57,6 +57,9 @@ def lifetime():
     return False
 
 # ---- harness side
+# Since 032-949 the command first asks whether the native program is there. Claude Code runs it in a shell, so do we.
+NATIVE = re.escape(f"'{native_hook}'")
+GUARDED = re.compile(rf"if \[ ! -x {NATIVE} \]; then (?:printf '%s\\n' '[^']*'; )?exit 0; fi; {NATIVE} [a-z-]+")
 def event(w, kind, tool='Read', old='', new=''):
     """Run the installed synchronous hook command, as Claude Code does. No model, no asyncRewake waiter."""
     target = str(w / files[w])
@@ -73,7 +76,9 @@ def event(w, kind, tool='Read', old='', new=''):
     if entry.get('asyncRewake'):
         raise RuntimeError('first hook entry is the waiter')
     args = [a.replace('${CLAUDE_PLUGIN_ROOT}', str(plugin)) for a in shlex.split(entry['command']) + entry.get('args', [])]
-    if P(args[0]) not in (runner, native_hook):
+    if GUARDED.fullmatch(entry['command']) and not entry.get('args'):
+        args = ['/bin/sh', '-c', entry['command']]
+    elif P(args[0]) not in (runner, native_hook):
         raise RuntimeError('unexpected hook command')
     t = now()
     p = sp.run(args, cwd=w, env={**env, **extra, 'CLAUDE_PLUGIN_ROOT': str(plugin), 'CLAUDE_PROJECT_DIR': str(w)},
@@ -94,8 +99,13 @@ def heads(text, w):
 
 # ---- store side
 def flags(w):
+    if opt.local:
+        return ['this machine']
     s = meta('remote-summary:' + ids[w])
     return [x for x in ('waiting for lease', 'connecting', 'dormant', 'awake', 'unreachable', 'refused', 'degraded', 'timeout', 'error') if x in s]
+def there(remote):
+    """Whether tests can run: the guest is awake, or no guest is needed."""
+    return opt.local or 'awake' in remote
 def listing(w):
     return dict(store('select project,count(*) from test_file_keys where worktree_id=? group by project', ids[w]))
 def selected(w, since=0):
@@ -136,7 +146,42 @@ def sample(w, since):
     runs = store('select end_state from runs where worktree_id=? and started_at>=?', i, since)
     return dict(remote=flags(w), rev=store('select coalesce(max(number),0) from revisions where worktree_id=?', i)[0][0], files=sum(listing(w).values()),
                 pending=pending, ended=sum(r[0] is not None for r in runs), open=sum(r[0] is None for r in runs))
+def running(w):
+    """How many test files run now. Not from the run journal: the beta writes a run there only when it ends."""
+    return store("select count(*) from test_file_keys where worktree_id=? and pending='running'", ids[w])[0][0]
 def target(w, since):
-    """Results of w's own test recorded by its runs after the edit."""
+    """Results of w's own test since the edit: what w's runs recorded, or else what w took over."""
     return store("select r.outcome,r.key,r.run_id,r.recorded_at,f.errors from results r join checks c on c.id=r.check_id left join failure_texts f on f.id=r.failure_id "
-                 "where r.worktree_id=? and c.test_path=? and c.kind='test' and instr(c.full_name,?)>0 and r.recorded_at>=? order by r.recorded_at", ids[w], files[w], titles[w], since)
+                 "where r.worktree_id=? and c.test_path=? and c.kind='test' and instr(c.full_name,?)>0 and r.recorded_at>=? order by r.recorded_at", ids[w], files[w], titles[w], since) or taken(w, since)
+def taken(w, since):
+    """A stored result at w's present key that changed w's state since the edit, with the time of that change.
+
+    A fix gives the file the text it had before. If a run of any worktree passed exactly that, the beta takes the pass over
+    and runs nothing (032-649, 032-655, 032-657). The row stays that run's. It also becomes another worktree's when that one
+    runs the same text after w did: the store has one row for each test and key."""
+    return store("select k.outcome,r.key,r.run_id,max(t.at),f.errors from known_states k join checks c on c.id=k.check_id "
+                 "join test_file_keys n on n.worktree_id=k.worktree_id and n.project=c.project and n.path=c.test_path "
+                 "join results r on r.check_id=c.id and r.key=n.key and r.outcome=k.outcome "
+                 "join transitions t on t.worktree_id=k.worktree_id and t.check_id=c.id and t.to_outcome=k.outcome and t.at>=? "
+                 "left join failure_texts f on f.id=r.failure_id "
+                 "where k.worktree_id=? and k.validity='current' and n.pending is null and c.test_path=? and c.kind='test' and instr(c.full_name,?)>0 "
+                 "group by c.id order by 4", since, ids[w], files[w], titles[w])
+def source(w, since, row):
+    """(whether it is right, words): which run gave this result, and how old it was when w took it."""
+    outcome, key, rid, at, _ = row; me = (projects[w], files[w]); own = selected(w, since).get(me, [])
+    if any(rid[-8:] == q[0] for q in own):
+        return True, f"{w.name}'s own run"
+    if rid.startswith('import:'):
+        return outcome == 'pass', f'TAKEN OVER without a run, from results of CI ({rid})'
+    run = store('select worktree_id,ended_at,end_state,test_files from runs where id=?', rid)
+    if not run:
+        return False, f'run {rid[-8:]} is not in the run journal'
+    owner, ended, end, picked = run[0]; name = next((x.name for x, i in ids.items() if i == owner), 'another worktree')
+    right = end == 'completed' and any((f['project'], f['path']) == me for f in json.loads(picked))
+    if owner == ids[w] and ended >= since:
+        return False, f'run {rid[-8:]} started before the edit'
+    if own and ended >= since:
+        return right, f"{w.name}'s own run {own[-1][0]}; its row is now of {name}'s later run {rid[-8:]}"
+    age = f'{(at - ended) / 1000:.0f}s old' if ended <= at else 'which ran it again since'
+    # Another worktree's failure must run here before it counts (001-170).
+    return right and (outcome == 'pass' or owner == ids[w]), f'TAKEN OVER without a run, from run {rid[-8:]} of {name}, {age}'

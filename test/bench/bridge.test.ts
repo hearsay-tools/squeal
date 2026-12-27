@@ -137,3 +137,28 @@ it.each(["ts", "rust"])(
     });
   },
 );
+
+it("reads a failed daemon's counters for the report, though they prove nothing", async () => {
+  const failed = { server: "a".repeat(32), ownerFailures: 1, roots: [], writers: { main: {} } };
+  const bridge = driver(o, root, env, undefined, async () => failed);
+  await expect(bridge.stats()).rejects.toThrow("daemon owner/cleanup failure");
+  expect(await bridge.telemetry()).toBe(failed);
+  expect(await driver({ ...o, backend: "ts" }, root, env).telemetry()).toBeNull();
+});
+
+it("starts a probe session with one hook and never ends it, which would stop a TS daemon", async () => {
+  const calls: { argv: string[]; input: Record<string, string> }[] = [];
+  const invoke = async (cmd: string, argv: string[], options: { input: string }) => {
+    calls.push({ argv: [cmd, ...argv], input: JSON.parse(options.input) });
+    const hookSpecificOutput = { additionalContext: "SQUEAL · ready" };
+    return { code: 0, ms: 5, stderr: "", stdout: JSON.stringify({ hookSpecificOutput }) };
+  };
+  const start = await driver(o, root, env, invoke).sessionStart(root, "probe");
+  expect(start).toEqual({ ms: 5, code: 0, stderr: "", text: "SQUEAL · ready" });
+  expect(calls).toMatchObject([
+    {
+      argv: ["/cli", "hook", "claude-code", "session-start"],
+      input: { session_id: "probe", hook_event_name: "SessionStart", cwd: root },
+    },
+  ]);
+});

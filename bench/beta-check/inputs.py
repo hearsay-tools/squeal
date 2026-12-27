@@ -19,6 +19,7 @@ ap.add_argument('--package', help='run: check an unpublished package in this dir
 ap.add_argument('--commit', help='with --package: the commit it was built from')
 ap.add_argument('--archive-sha256', help='with --package: the archive digest from the reviewed package report')
 ap.add_argument('--store', help='run: directory with offline copies of a real store.sqlite, code.sqlite and lint.sqlite to start from')
+ap.add_argument('--local', action='store_true', help='run: no remote machine, the tests run on this one with the default settings')
 ap.add_argument('--stable', help='version to upgrade from and roll back to (default: the latest stable release)')
 ap.add_argument('--node-bin', default=str(P.home() / f'.nvm/versions/node/v{NODE}/bin'))
 ap.add_argument('--prep-cpu', default='0', help='CPU that the clone and install are pinned to')
@@ -49,6 +50,8 @@ def seal():
         (common,), = c.execute('select distinct common_dir from worktrees').fetchall()
         roots = [x for x, in c.execute('select root from worktrees')]
     live = {str(P(common).parent)} | {x for x in roots if P(x).is_dir()}
+    if opt.local and not any(P(x).exists() for x in live):
+        return                      # a machine without the real repository, such as a sandbox: nothing to protect
     if os.environ.get('BETA_CHECK_SEALED') != '1':
         os.environ['BETA_CHECK_SEALED'] = '1'
         binds = [y for x in sorted(live) for y in ('--ro-bind', x, x)]
@@ -132,4 +135,5 @@ try:
     release = resolve() if fresh else dict(stable='0') if lost else json.loads(STATE.read_text())['release']
 except RuntimeError as e:
     die(f'not started: {e}', NOT_STARTED)
+release['local'] = opt.local = opt.local or release.get('local', False)     # later commands follow the run
 STABLE = release['stable']

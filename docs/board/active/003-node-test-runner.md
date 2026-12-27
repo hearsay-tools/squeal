@@ -25,3 +25,8 @@ Spec: `specifications/003-node-test-runner/spec.md`, approved 2026-10-07, shippe
 | Task | Status | Scope | Done when |
 |---|---|---|---|
 | 003-50 research: a node:test run that outlives its tests, and superseded runs (gh-95, [#95](https://github.com/hearsay-tools/squeal/issues/95)) | planned (the human, 2026-10-25, triage round 10, digest group E; one researcher, opus high; below the load hold; no code) | `research/issue-95.md`. A bounded local experiment on Node 22 and 24: does `node --test` emit the file's final `test:summary` while a leaked child keeps it open. Then answer: (a) whether a run whose final summary arrived records its results after a short grace and stops its group and marked children; (b) a status line "all tests finished; the process has not exited; N child processes: <commands>" from the `SQUEAL_DAEMON_CHILD` marks; (c) whether a run whose key a newer result superseded is cancelled, amending C4's "cannot cancel" for that case. Probe under `research/probes/issue-95/`. Overlap 011-210. | Findings answer (a) to (c) with evidence; the code comes back as one proposed row. |
+
+### Wave 6: a Vite config without Vitest, and a runner that cannot start (2026-12-22)
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|

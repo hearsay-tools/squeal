@@ -132,7 +132,7 @@ Another package, version, entry point, `.pth` file or source has another key: `a
 
 ## Round 2: the path of the worktree in the container's digest
 
-`probe()` wrote every path of the worktree as `<worktree>` in the whole digest. Stable does so in some inputs only. The two, input by input. This table compares names and paths only. It missed bytes and the state of a file: see "Round 8", which corrects it.
+`probe()` wrote every path of the worktree as `<worktree>` in the whole digest. Stable does so in some inputs only. The two, input by input:
 
 | Input of the environment | Stable | Rust's container digest | A difference that stable refuses and Rust hid |
 |---|---|---|---|
@@ -158,7 +158,7 @@ Stable also replaces a path at the end of a word (`<root>"`, `<root> `), Rust on
 
 **Repair.** When `pyvenv.cfg` or one of the seven variables holds the path of the worktree as the container sees it, their raw text joins the digest. Otherwise the digest is byte for byte what it was.
 
-**Keys that change once** with this round alone (round 8 changes every key of pytest in a container): pytest in a container, where
+**Keys that change once**, with one run each after the update: pytest in a container, where
 
 - the environment lies in the mounted worktree and its `pyvenv.cfg` names it (`python -m venv` on Python 3.11 or later), or
 - one of the seven variables holds a path inside the worktree, for example `PYTHONPATH=/app/src` with `workdir: /app`.
@@ -178,267 +178,7 @@ Measured with real Docker and real release builds, Python 3.12, `keyMode: image-
 
 One worktree with six pytest files in a container and a mounted `python -m venv`: an undo and a branch switch there and back need no run, and after a restart `run --all` finds 6 current and runs 0, before and after the repair alike.
 
-After an update from the build before to the one of this round, `run --all` finds 6 current and runs 0 with an environment inside the image, and with a mounted one that does not name the worktree. With a mounted `python -m venv` it runs all 6 once.
-
-## Round 8: the bytes, and missing, empty and broken files
-
-A second review of `a08a743a1f` found two wrong passes that stable refuses. The digest held text with one kind of line end (B1), and took an empty `pyvenv.cfg` for a missing one (B2), so the packages of the mounted environment were in no key. The tables above compared which inputs each key names. This one compares what of each input reaches the key. "Rust" is the container's digest at `a08a743a1f`.
-
-| Input | Stable | Rust before | Hid a difference that stable refuses | Now |
-|---|---|---|---|---|
-| line ends in `pyvenv.cfg`, `.pth`, `direct_url.json` | as they are | CRLF and CR as LF | **yes (B1)** | as they are |
-| line ends in the pytest configuration | as they are, and a hashed file | as LF in the digest, as they are as a hashed file | no, the file told them apart | as they are in both |
-| line ends in entry points and in code that a `.pth` file imports | not held | as LF | no | as they are |
-| bytes that are not UTF-8 | all read as one replacement character | the listing failed, so no file ran | no | each its own text |
-| `pyvenv.cfg` missing or empty | two values | one value | **yes** | two values |
-| packages of the mounted environment, `pyvenv.cfg` empty | held | not held | **yes (B2)** | held |
-| the same, pytest only in that environment | runs | the listing failed | no | runs |
-| the same, `pyvenv.cfg` missing | held | not held. A test can still put that folder on its path | not in the probed pairs: the first worktree needed a second run, so its key had gained an input | held |
-| packages of the system, `pyvenv.cfg` without `include-system-site-packages` | not held | not held | no | held, since Python uses them |
-| packages of the system with that setting, Python 3.14 | not held | not held: under `-S` it names the environment only | no | held |
-| `.pth` that is a link to nothing, or empty | one value, **a wrong pass** | the listing failed | no | two values |
-| `direct_url.json` missing or empty | two values | two values | no | same |
-| code of a plugin of the worktree, by its entry point | each entry point | names in lower case, and the last of equal names | **yes**: the code of the other plugin was in no key | each entry point |
-| editable install outside the worktree, in the folder of the environment | nothing runs, except for an empty build stage | runs. Its code is in no key with `build-content` | **yes** | nothing runs, with the same exception. Which folders: "Round 9" |
-| the worktree's path in the pytest configuration | as it is | replaced in the digest, as it is as a hashed file | no | as it is in both |
-| a variable that is unset or empty | two values | two values | no | same |
-| names in site-packages | all but `__pycache__` | the same | no | same |
-| interpreter as a link | its target | its target | no | same |
-
-Each row with **yes** was a wrong pass on real Docker before the repair, and is none after it: B1, B2 and three more. Equal on both sides, and in no key: the content of an environment folder behind a link, the content of a package at the same version, `.egg-info`, a literal `<worktree>` in a text.
-
-**pytest outside a container** has neither fault. Its hash (`squeal-hosts/src/pytest/environment/hash.rs`) reads the same inputs as stable and holds the text as read, and a missing `pyvenv.cfg` as another value than an empty one. It finds the packages also with an empty one. The four cases of the review run there in the same tests, on unchanged code. As on stable, all bytes that are not UTF-8 read as one character.
-
-**Old results.** One under the old digest does not say which of two files it is of. The digest now has a fixed mark, so no container's pytest key is as before. Every pytest file in a container runs once after the update. pytest outside a container and the other runners keep their results.
-
-**A project that ran and now does not.** With an editable install outside the worktree in the image, for example `pip install -e .` in `/src` of the image while the worktree is mounted elsewhere, the betas before ran the tests of the image's copy of the code. Now nothing runs, as on stable, and the message names the package and its folder.
-
-Measured with real Docker and real release builds, Python 3.12, `keyMode: image-id` except where named. The test imports a module of the environment that has another value in the second worktree, at the same version except in B2. Each cell: the exit code of `run --all` in the second worktree, and whether it ran the file. A restart after it changed no cell.
-
-| The second worktree differs in | pytest itself | stable | before | repaired |
-|---|---|---|---|---|
-| nothing | pass | 0, taken over | 0, taken over | 0, taken over |
-| nothing, both with an empty `pyvenv.cfg` | pass | 0, taken over | 0, taken over | 0, taken over |
-| CRLF in `pyvenv.cfg` | fail | 1, ran | **0, taken over** | 1, ran |
-| CRLF in a `.pth` | fail | 1, ran | **0, taken over** | 1, ran |
-| CRLF in `direct_url.json` | fail | 1, ran | **0, taken over** | 1, ran |
-| a version, both `pyvenv.cfg` empty, pytest in the image | fail | 1, ran | **0, taken over** | 1, ran |
-| the same, pytest in the environment only | fail | 1, ran | 3, no listing | 1, ran |
-| `pyvenv.cfg` empty, in the first one missing | fail | 1, ran | **0, taken over** | 1, ran |
-| a version, both `pyvenv.cfg` missing | fail | 1, ran | 1, ran | 1, ran |
-| code of a plugin, `Demo` and `demo` as names | fail | 1, ran | **0, taken over** | 1, ran |
-| a `.pth` that links to nothing | fail | **0, taken over** | 3, no listing | 1, ran |
-| an image with other editable code outside, `build-content` | fail | 3, refused | **0, taken over** | 3, refused |
-| the same with an empty build stage | pass | 0, taken over | 0, taken over | 0, taken over |
-
-With a `.pth` that is not UTF-8, Python 3.12 itself does not start under a UTF-8 locale. Both sides then give no verdict (exit 3), and take nothing over.
-
-An update from the build before to the repaired one, three files: in a container `run --all` runs all 3 once, and the next one runs 0. Outside a container it runs 0.
-
-Each part of the repair was taken away once, and a test of `container/digest.rs` failed each time:
-
-| Removed | Red |
-|---|---|
-| line ends as they are | `the_digest_tells_line_ends_apart` |
-| configuration read as bytes | `the_digest_tells_line_ends_of_the_configuration_apart` |
-| an empty `pyvenv.cfg` counts as present; the folder that stable reads; the text of a link to nothing, and reading it; bytes that are not UTF-8 | `the_digest_tells_missing_empty_and_broken_apart` |
-| a missing `pyvenv.cfg` differs from an empty one | `a_missing_pyvenv_cfg_is_not_an_empty_one` |
-| the system's packages without the setting | `a_pyvenv_cfg_without_the_setting_leaves_the_system_in_reach` |
-| each entry point | `each_entry_point_is_a_plugin_of_the_graph` |
-| the configuration names its worktree | `a_variable_that_names_its_worktree_tells_two_apart` |
-| the mark | `every_digest_changed_once` |
-| the refusal of an outside editable; its exception; four of the exception's conditions, one at a time | `folders::an_editable_install_outside_the_worktree_is_refused` |
-
-`an_empty_pyvenv_cfg_is_one_of_a_venv` is red on the base too. The folder of the system on Python 3.14 has no test of its own: the repository's tests take the host's Python. It was read off a real 3.14.11 under `-I -S`.
-## Round 9: which folders count
-
-Round 8 read every `lib/*/site-packages` beside the interpreter. The third review found two projects that stable runs and Rust then could not list. In both, `pyvenv.cfg` names Python 3.12, pytest works there, and an older Python left `lib/python3.11/site-packages`: once with an editable install of a folder outside the worktree, once with a hook of a `.pth` file whose `MAPPING` is computed. The same hook also stopped the listing in a folder that is used. Stable takes the plain pairs of such a hook and leaves the rest.
-
-There is now one set of folders, for the digest, the paths, the hooks, the plugins, pytest itself and the refusal: those that Python uses, and the one that stable reads (`sitePackagesDir`: of the version that `pyvenv.cfg` names, else the only `lib/*/site-packages`, else none). Of every other one only the names of its entries count ("Round 10"; in `fa2da906f7` nothing of it counted, which was a wrong pass). Code outside the worktree is refused in those of the set that lie in the interpreter's own prefix.
-
-| Case | Python uses | Stable reads | Stable | Rust now |
-|---|---|---|---|---|
-| a folder of another Python is left over, the version is named | the named one | the named one | runs | runs. Of the left-over only the names are in the digest |
-| several folders, no version in `pyvenv.cfg` | its own | none | runs no test, since it finds no pytest | runs with Python's own. An outside editable in it is refused |
-| no `pyvenv.cfg`, one folder | those of the system | the one | holds and checks it | the same, and those of the system |
-| no `pyvenv.cfg`, several folders | those of the system | none | runs no test | runs with those of the system. Of the others only the names are held |
-| `pyvenv.cfg` is empty, one folder | it, and the system | the one | runs | runs, both held |
-| `pyvenv.cfg` names another version than the Python that runs, both folders there | its own | the named one | runs, and does not see what differs in Python's own: a wrong pass with `build-content` | both held, and refused in both. **Stricter than stable** |
-| the same, the named folder is missing | its own | the only one | runs | runs |
-| PyPy, conda: other names of the folder | its own | the only one | runs | runs. By unit test for the name `pypy3.10`, no real PyPy or conda |
-| outside editable in the system folders of the image, the environment is mounted and includes them | both | the mounted one | runs. **Wrong pass** with `build-content` when the image changes, none with `image-id` | the same, as before this row. In the release text |
-| outside editable in the image, the image's own Python runs | it | it | runs nothing | the same |
-| Debian's Python with `dist-packages` | them | none | runs no test | runs. An outside editable below the prefix is refused. By reading, not run |
-
-The refusal itself, compared with `states.ts`:
-
-| Part | Stable | Rust in round 8 | Now |
-|---|---|---|---|
-| `direct_url.json` that is empty, broken, not an object, without `dir_info`, or with `editable` other than `true` | not refused | the same | the same |
-| `file://` with the name of another machine | not refused | refused | not refused |
-| `file:/x`, `file://localhost/x` | refused | refused | refused |
-| `file:x`, which is `/x` | refused | read as a path in the worktree, so not refused | refused |
-| the folder is gone, or behind a link | refused; the link's target counts | the same | the same |
-| an empty build stage: `.git` above, `RECORD`, each `.pth`, code in the folder, at most 10,000 entries | | the same | the same |
-| a name in `RECORD` with a backslash | not read | read | not read |
-
-Hooks of a `.pth` file: the listing failed with a computed or broken `MAPPING`, a computed argument of `map_module`, and a line with only `import`. Now each pair of two plain strings counts, and nothing fails. The text of the hook is in the digest as before. A module that only a computed pair reaches is in no listing on either side. The run itself reports it, and both sides then run the test again after its source changes (real Docker, last row below).
-
-Real Docker, release builds, Python 3.12. "Before" is `13f5e4776a`. Each cell: the exit code of `run --all` in the first and in the second worktree, and whether the second one ran the file or took it over. Both key modes gave the same, except where named.
-
-| Case | pytest itself | stable | before | now |
-|---|---|---|---|---|
-| nothing special | pass, pass | 0, 0 taken over | 0, 0 taken over | 0, 0 taken over |
-| left-over 3.11 folder with an outside editable | pass, pass | 0, 0 | **3, 3** | 0, 0 |
-| left-over 3.11 folder with a computed hook | pass, pass | 0, 0 taken over | **3, 3** | 0, 0 taken over |
-| a computed hook in the folder that is used | pass, pass | 0, 0 taken over | **3, 3** | 0, 0 taken over |
-| outside editable in the environment | pass, fail | 3, 3 | 3, 3 | 3, 3 |
-| outside editable in the image, its own Python runs | pass, fail | 3, 3 | 3, 3 | 3, 3 |
-| empty build stage in the image | pass, pass | 0, 0 | 0, 0 | 0, 0 |
-| outside editable in the system, `image-id` | pass, fail | 0, 1 ran | 0, 1 ran | 0, 1 ran |
-| the same, `build-content` | pass, fail | **0, 0 taken over** | **0, 0 taken over** | **0, 0 taken over** |
-| `pyvenv.cfg` names 3.11, outside editable in the 3.12 that runs, `build-content` | pass, fail | **0, 0 taken over** | 3, 3 | 3, 3 |
-| the same, `image-id` | pass, fail | 0, 1 ran | 3, 3 | 3, 3 |
-| two folders and no version, outside editable in the one that runs | pass, fail | 3, 3 | 3, 3 | 3, 3 |
-| two folders and no `pyvenv.cfg` | pass, pass | 3, 3 | 0, 0 taken over | 0, 0 taken over |
-| the source of a module that only a computed hook reaches | pass, fail | 0, 1 ran | **3, 3** | 0, 1 ran |
-
-A build that refused only in stable's folder took the wrong pass in the row with 3.11 and `build-content`. So Rust keeps the refusal in Python's own folder. The price is the row below it: stable runs such a project with `image-id`, and Rust does not.
-
-Where the image was built again between the two worktrees, `image-id` runs the second one and `build-content` takes it over, on both sides. The table of round 8 was measured again with this build: the same codes, line for line, for the pairs that differ in line ends, in an empty or missing `pyvenv.cfg`, in a plugin and in a link to nothing.
-
-Each new part taken away once, and the test in `container/folders.rs` that failed:
-
-| Removed | Red |
-|---|---|
-| the folder that stable reads | `without_a_pyvenv_cfg_the_only_folder_counts`, `a_pyvenv_cfg_of_another_python_makes_both_folders_count` |
-| nothing but names of any other folder | `of_a_folder_that_neither_python_nor_stable_uses_only_the_names_count` |
-| the version that `pyvenv.cfg` names | `a_pyvenv_cfg_of_another_python_makes_both_folders_count` |
-| the refusal in Python's own folder | the same |
-| no refusal in the system folders | `an_editable_install_of_the_system_is_not_refused` |
-| the name of another machine; a URL without a slash | `only_a_whole_file_url_of_this_machine_is_refused` |
-| a broken hook; a computed mapping; plain strings only; an `import` line with more on it | `a_hook_that_cannot_be_read_keeps_no_test_from_its_run` |
-
-## Round 10: names beside the used folders, and URLs as Node reads them
-
-The next review found three faults in `fa2da906f7`.
-
-1. A line of a `.pth` file, such as `../../python3.11/site-packages`, puts a folder on the path that is outside the set of round 9. It was in no key. Now the names in every `lib/*/site-packages` outside the set are in the digest and in the mount's inputs, whether or not `pyvenv.cfg` names a version. Nothing in such a folder is opened: no `.pth`, no plugin, no search for pytest, no refusal. A changed file under an unchanged name does not show, as with a package in the used folder. The cost: two worktrees with different left-overs do not share, and the test runs again.
-2. The host of a `direct_url.json` was compared with lower-case `localhost` only.
-3. An encoded slash in the path was taken as a slash. Node's `fileURLToPath` rejects such a URL, and stable then ignores the entry.
-
-For 2 and 3 the probe has a small reader of its own, `file_path`. A path in the table is without a slash at its end. "none" is a URL that Node rejects, so stable does not refuse the package. The same list is in `container/folders.rs`, asked of the probe in one test and of a real Node in another (26.13.0 and 22.19.0).
-
-| URL | Node and the probe |
-|---|---|
-| `file:///opt/x`, `file:/opt/x`, `file:opt/x`, `file://localhost/opt/x`, `file://LOCALHOST/opt/x`, `file://l%6Fcalhost/opt/x`, one with a full-width `l` in the host | `/opt/x` |
-| `file:///opt\x`, `file:\\localhost\opt\x`, `file:///opt/x?q=%2F`, `file:///opt/x#f`, `file:///opt/a/%2e%2e/x`, one with a tab in it and a line end after it | `/opt/x` |
-| `file:`, `file://localhost` | `/` |
-| `file:///../x/` | `/x` |
-| `file:///opt/a//x` | `/opt/a/x` |
-| `file:///opt%5Cx` | `/opt\x` |
-| `file:///opt/a%20b`, `file:///opt/a b` | `/opt/a b` |
-| `file:///opt/%C3%A9`, `file:///opt/é` | `/opt/é` |
-| `file:///opt/x%3Fq` | `/opt/x?q` |
-| `file://C:/x`, `file:///C\|/x` | `/C:/x` |
-| `file:///opt%2Fx`, `file:///opt%2fx` | none |
-| `file:///opt/%zz`, `file:///opt/%`, `file:///opt/%ff` | none |
-| `file://localhost:80/opt/x`, `file://user@localhost/opt/x`, `file://localhost./opt/x`, `file://elsewhere/opt/x`, `file://127.0.0.1/opt/x` | none |
-
-About 80,000 random `file:` URLs were compared as well. Node reads none that the probe ignores. In the other direction the probe is stricter in one point: a host with a character outside ASCII counts as this machine, since Node folds some of them to `localhost`. A few paths with a drive letter behind several slashes differ in that part only. A URL that starts with a space or with `FILE:` is ignored by stable and by Rust.
-
-Real Docker, release builds, Python 3.12, "before" is `fa2da906f7`. The cells are as in round 9.
-
-| Case | pytest itself | stable | before | now |
-|---|---|---|---|---|
-| a `.pth` reaches the 3.11 folder, another version there, no version in `pyvenv.cfg` | pass, fail | 3, 3 | **0, 0 taken over** | 0, 1 ran |
-| the same, `pyvenv.cfg` names 3.12 | pass, fail | **0, 0 taken over** | **0, 0 taken over** | 0, 1 ran |
-| the same, both folders equal, `build-content` | pass, pass | 0, 0 taken over | 0, 0 taken over | 0, 0 taken over |
-| outside editable at `file://LOCALHOST/src`, `build-content` | pass, fail | 3, 3 | **0, 0 taken over** | 3, 3 |
-| the same, `image-id` | pass, fail | 3, 3 | 0, 1 ran | 3, 3 |
-| an entry with `file:///opt%2Fsrc`, no such code in use | pass, pass | 0, 0 taken over | **3, 3** | 0, 0 taken over |
-| an entry with `file:///%2Fsrc`, and a `.pth` that does reach `/src` in the image, `build-content` | pass, fail | **0, 0 taken over** | 3, 3 | **0, 0 taken over** |
-| outside editable in the environment, `build-content` | pass, fail | 3, 3 | 3, 3 | 3, 3 |
-| left-over folder with an outside editable, `build-content` | pass, pass | 0, 0 taken over | 0, 0 taken over | 0, 0 taken over |
-| the same, `image-id`, the image was built again | pass, pass | 0, 0 ran | 0, 0 ran | 0, 0 ran |
-| left-over folder with a computed hook | pass, pass | 0, 0 taken over | 0, 0 taken over | 0, 0 taken over |
-| a computed hook in the used folder, `build-content` | pass, pass | 0, 0 taken over | 0, 0 taken over | 0, 0 taken over |
-| empty build stage, `build-content` | pass, pass | 0, 0 taken over | 0, 0 taken over | 0, 0 taken over |
-| the same, `image-id`, the image was built again | pass, pass | 0, 0 ran | 0, 0 ran | 0, 0 ran |
-| nothing special | pass, pass | 0, 0 taken over | 0, 0 taken over | 0, 0 taken over |
-
-The row with `%2Fsrc` is a known wrong pass that stable has too, accepted for this row. It is the price of doing as stable does with an encoded slash: the entry is ignored, so outside code that a `.pth` reaches is not refused, and `build-content` does not show a change of it. `image-id` does. No install tool known here writes such a URL.
-
-With the version named, stable itself takes the sibling's pass over. Rust does not.
-
-Each part taken away once, and the test in `container/folders.rs` that failed:
-
-| Removed | Red |
-|---|---|
-| the names of other folders; the same in the mount's inputs only; the same where a version is named | `of_a_folder_that_neither_python_nor_stable_uses_only_the_names_count` |
-| the host without regard to case; the name of another machine; a URL without a slash; an encoded slash | `only_a_whole_file_url_of_this_machine_is_refused`, `a_file_url_is_read_as_node_reads_it` |
-| `%2f` beside `%2F`; a broken escape; bytes that are not UTF-8; encoded dots; the query; a backslash; white space at the end; a tab; a drive letter; a host outside ASCII | `a_file_url_is_read_as_node_reads_it` |
-
-The parts of round 9 that this change touches were taken away again, with the same tests red.
-
-## Round 11: a left-over folder that cannot be read
-
-A container that runs as root with umask 077 can leave `lib/python3.11/site-packages`, or its parent, closed to the user. pytest and stable go on without it. `a3ab9477c6` stopped the listing with a `PermissionError` (exit 3).
-
-Such a folder now has a value of its own in the digest, "cannot be read", which is neither missing nor empty. Only a refused permission counts, and only for a folder that neither Python nor stable uses. One in use still stops the listing. The probe runs as the user that runs pytest, and Python imports nothing from a folder that it cannot list. So a `.pth` line that names the folder adds no path to the listing either.
-
-**It is not in the mount's inputs.** The container runs with the user and group of the daemon, so the daemon cannot read the folder either. `mounted.rs` reads a directory of `null` as "there is none". A closed folder is there, so that would be a change at every look, and with a closed parent an error. The daemon therefore does not see by itself that the folder was opened. The next listing does, and `run --all` makes one, also under a live daemon (measured below). Each run also compares the digest before pytest starts.
-
-The cost: a worktree with such a folder does not share with one without it. The test runs once more.
-
-Real Docker, release builds, Python 3.12, `pyvenv.cfg` names 3.12, folders made by root, tests as uid 1000. "Before" is `a3ab9477c6`. The cells are as in round 9.
-
-| Case | pytest itself | stable | before | now |
-|---|---|---|---|---|
-| `site-packages` closed in the second worktree only | pass, pass | 0, 0 taken over | **0, 3** | 0, 0 ran |
-| its parent closed in the second worktree only | pass, pass | 0, 0 taken over | **0, 3** | 0, 0 ran |
-| closed in both, `build-content` | pass, pass | 0, 0 taken over | **3, 3** | 0, 0 taken over |
-| closed in both, and a `.pth` names it | pass, pass | 0, 0 taken over | **3, 3** | 0, 0 taken over |
-| the same with the parent closed, `build-content` | pass, pass | 0, 0 taken over | **3, 3** | 0, 0 taken over |
-| nothing special, `build-content` | pass, pass | 0, 0 taken over | 0, 0 taken over | 0, 0 taken over |
-| left-over folder with an outside editable (R1), `build-content` | pass, pass | 0, 0 taken over | 0, 0 taken over | 0, 0 taken over |
-| readable sibling through a `.pth`, another version there, `build-content` | pass, fail | 3, 3 | 0, 1 ran | 0, 1 ran |
-| the same, version named, `build-content` | pass, fail | **0, 0 taken over** | 0, 1 ran | 0, 1 ran |
-
-Rows without a key mode gave the same with both.
-
-One worktree, `image-id`, a `.pth` that names the folder, and a module in it that makes the test fail. The same for `site-packages` closed and for its parent closed. After each step `run --all`, then four seconds without a command, in which no further run came:
-
-| Step | pytest itself | before | now | runs so far, now |
-|---|---|---|---|---|
-| closed | pass | **3** | 0 | 1 |
-| asked again | pass | **3** | 0 | 1 |
-| opened, the daemon goes on | fail | 1 | 1 | 2 |
-| daemon restarted | fail | 1 | 1 | 2 |
-| closed again, the daemon goes on | pass | **3** | 0, the first pass again | 2 |
-| asked again | pass | **3** | 0 | 2 |
-| daemon restarted | pass | **3** | 0 | 2 |
-
-Each part taken away once (`container/closed.rs`). All but the last turn `a_left_over_folder_that_cannot_be_read_keeps_no_test_from_its_run` red, the last one turns `a_folder_in_use_that_cannot_be_read_stops_the_listing` red:
-
-- the value itself; its difference from missing; its difference from empty
-- that it is not in the inputs
-- that its path is dropped
-- the look at the folder before the listing (red on Python 3.14 only, where `is_dir` hides a closed parent)
-- the failure of a folder in use
-
-The tests do nothing as root, who reads every folder. A folder in use whose parent is closed reads as missing on Python 3.14, as before this round.
-
-## A test file without any test
-
-Not part of this row. One such file beside one that passes, `run --all` twice:
-
-| Runner | stable | Rust |
-|---|---|---|
-| pytest here, pytest in a container, node:test | 0 | **3**, each time, and the file runs again each time |
-| Jest, Vitest | 1, the runner itself reports it as a failure | 1, the same |
-
-It is decided in `squeal-engine/src/outcomes/report.rs`, `if row.results.is_empty() && row.errors.is_empty() && !row.skipped`: a file that completed without a test, an error or a skip is `Missing`. The rule is the same for every runner. Jest and Vitest report an error for such a file, so they do not reach it. With pytest or node:test `run --all` can never exit 0 while such a file is listed. In a container a batch with such files only fails one step earlier: pytest exits 5, and `container/pytest.rs` accepts 0 and 1.
+After an update from the build before to the repaired one, `run --all` finds 6 current and runs 0 with an environment inside the image, and with a mounted one that does not name the worktree. With a mounted `python -m venv` it runs all 6 once.
 
 ## What Rust now takes over wrongly, as stable does
 
@@ -454,9 +194,13 @@ For the release notes:
 > - an environment variable that is not in `env.allowlist`
 > - another build of Python at the same path and with the same version
 >
-> After the update every pytest file in a container runs once, also where nothing changed: the stored results of earlier betas do not show whether two environments differ in line ends or in an empty `pyvenv.cfg`. An environment with an editable install of a folder outside the worktree is now refused in a container, as in the stable version. One in the system packages of an image, under a mounted environment that includes them, is not refused: with `keyMode: build-content` a change of its code does not show, as in the stable version. The same goes for an install whose recorded URL has an encoded slash (`%2F`).
+> `squeal run --all` does not run such tests again, since they count as current. Name the data file in `inputs`, set the variable in `env.allowlist`, or change the test or the package's version. An environment made with `python -m venv` on Python 3.11 or later has its own path in it, so nothing is taken over between two worktrees that each have one, in a container too, unless the container mounts them at one `workdir`. One made with `uv venv` has not. After an install that the key does not show, for example a new version of the project's own editable package, the stored results at that key are not used again until the daemon restarts, which costs runs. After the restart an older pass at that key can count again, as in the stable version.
 >
-> `squeal run --all` does not run such tests again, since they count as current. Name the data file in `inputs`, set the variable in `env.allowlist`, or change the test or the package's version. An environment made with `python -m venv` on Python 3.11 or later has its own path in it, so nothing is taken over between two worktrees that each have one, in a container too, unless the container mounts them at one `workdir`. One made with `uv venv` has not. After an install that the key does not show, for example a new version of the project's own editable package, the stored results at that key are not used again until the daemon restarts: that costs runs, never a wrong result.
+> pytest in a container runs all its files once more after the update if the mounted environment names its worktree, as one made with `python -m venv` does, or if a variable that the key holds names it. `squeal import` also counts for pytest and for tests in a container, where the install is equal.
+
+With row 741, which comes in a later beta than 736, also this:
+
+> After a restart of the daemon, `squeal run --all` no longer runs the pytest files again whose results still hold, as in the stable version. Before, it ran all of them. This also means that it no longer repairs a result that an install changed without a trace in the key, for example other code behind an editable install at the same version. A restart is routine: the daemon also ends by itself after 30 to 60 minutes without use. If the daemon is killed after it noticed such a change and before the runs for it have started, the old result stays too. Use `squeal run --all --force` after such an install, or `squeal retry <file> --reason environment` for one file.
 
 ## Limits
 

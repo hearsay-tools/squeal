@@ -14,7 +14,7 @@ A full check takes 25 to 30 minutes, nearly all of it guest time. `--setup-only`
 
 ## Start from a real store
 
-A fresh clone has an empty store. Two bugs that broke every large repository passed this check because of that (rows 032-545 and 032-546). So a beta needs a full run with `--store <dir>` too. The directory holds offline copies of `store.sqlite`, `code.sqlite` and `lint.sqlite` from a real Cezar checkout, made with SQLite's backup from read-only connections. Worktree `a` takes over the history of the worktree with the most checks, and `b` is new to the store. `seed.py` rewrites the paths of the real repository, and removes its sessions and processes, before anything starts. It refuses a store that still names a real path. The driver starts itself again under `bwrap`, where the real repository is read-only and only the trial's own processes are visible. The copies hold private data: never publish or commit them.
+A fresh clone has an empty store. Two bugs that broke every large repository passed this check because of that (rows 032-545 and 032-546). So a beta needs a full run with `--store <dir>` too. The directory holds offline copies of `store.sqlite`, `code.sqlite` and `lint.sqlite` from a real Cezar checkout, made with SQLite's backup from read-only connections. Worktree `a` takes over the history of the worktree with the most checks, and `b` is new to the store. `seed.py` rewrites the paths of the real repository, and removes its sessions and processes, before anything starts. It refuses a store that still names a real path. The driver starts itself again under `bwrap`, where the real repository is read-only and only the trial's own processes are visible. The copies hold private data: never publish or commit them. The trial runs with umask 002, Ubuntu's default for a user: files that stable leaves behind are then group-writable, and a beta that refuses them stays silent (row 032-770). The check writes the copied stores to the disk before the first start; otherwise the first commits of the beta wait for gigabytes that a real store has had on the disk for long.
 
 ## Before a run
 
@@ -53,6 +53,41 @@ Before a beta is published, check the workflow's package instead. Take the diges
 python3 bench/beta-check/check.py run --package <dir> --commit <full SHA> --archive-sha256 <digest of squeal-linux-x64.tar.gz>
 ```
 
+## Without a remote machine, on boat.dev
+
+`check.py run --local` takes the same steps with the same rules, but the tests run on the machine itself with Squeal's default settings, as most users have it. It needs no Proxmox profile, `SQUEAL_PROXY` or `SSL_CERT_FILE`, and with `--package` and `--stable` no `gh` either. It prints the steps it leaves out. Before the first edit it waits for the daemon's first look at each worktree, where the form with a guest waits for the first word about the guest: an edit before that look belongs to the starting state and gets no run. Do not start it on this host while other work runs: the whole load is here.
+
+One command runs it on a boat.dev sandbox of its own (`large`, 8 processors, 16 GB):
+
+```sh
+bench/beta-check/boat-run.sh <package dir> <full commit> <sha256 of squeal-linux-x64.tar.gz> <new out dir> [stable version]
+```
+
+It uploads the Linux x64 package and the scripts of this folder, nothing else. The sandbox gets none of the account's stored secrets, clones both public repositories itself, and is always deleted at the end, also after a failure or a signal. `<out dir>` then has `result.json`, `evidence/`, `run.log`, `machine.txt` (processor, memory, speed of the disk) and `sandbox.txt` (seconds paid). The exit codes are those below; 2 is also a lost sandbox, 3 also a failed start or upload, and 4 a sandbox that may still exist. After `SIGKILL` nobody deletes the sandbox: it ends by itself an hour after its start.
+
+Many of these commands can run at the same time, also beside a check on this host. boat.dev allows 12 starts a minute, 60 an hour and 200 a day.
+
+A `FAIL` in a `no other failure` step can come from a test that also fails without Squeal. At the end the driver stops both daemons and runs each named Vitest file eight times by itself. The counts are under `recorded`, as `<file> without Squeal`. The verdict stays `FAIL`: compare the test names by hand.
+
+### With a used store
+
+`boat-store.sh` uploads the offline copies once and saves them as one private snapshot. Every check with `--snapshot` then starts from it, with its own copy:
+
+```sh
+bench/beta-check/boat-store.sh <dir with the copies> <snapshot name>
+bench/beta-check/boat-run.sh --snapshot <snapshot name> <package dir> <full commit> <sha256> <new out dir>
+boat snapshot rm <snapshot name>        # when no check needs it any more
+```
+
+The copies are private: they go only into these sandboxes and that snapshot. Write the snapshot's name down, because nothing removes it by itself. Never publish the out dir of such a run. A sandbox has no copy of the real repository, so the driver does not start itself under `bwrap` there. The recorded steps `a used store` and `b used store` say how many of the store's results still fit and how many test files ran since the start.
+
+### What it leaves out
+
+What this mode does not cover:
+
+- Everything about the remote machine: starting it, connecting, its lease, that the tests really ran there, a second worktree that waits for the only guest, and that the guest is removed. A bug in Squeal's remote runner passes here.
+- One speed. The processor differs from sandbox to sandbox, so compare a beta's times only with the stable's times of the same run.
+
 ## Read the result
 
 | Exit | Meaning | What to do |
@@ -65,7 +100,9 @@ python3 bench/beta-check/check.py run --package <dir> --commit <full SHA> --arch
 
 `<work>/result.json` is the short result: `verdict`, `exit`, `cleanup`, the exact version, commit and archive digest, `not_passed` with details, and `recorded`. Names, addresses and guest numbers are replaced in it, so it may be quoted. If the file is missing, there is no result.
 
-`recorded` never decides the verdict. It holds alert delays and hook times (`MEASURED`) and steps that are only compared, such as the stable's. `<work>/evidence/` has every step (`results.json`), each hook's output (`hooks.txt`), files without a saved result (`unsaved.txt`), unexpected exits (`commands.txt`) and the timing samples (`measured.jsonl`, `activity.jsonl`).
+A step `automatic run: pass` says where the result came from. A fix gives the file the text it had before, so if the other worktree already passed that text, the beta takes the pass over and runs nothing (032-649). The step then says `TAKEN OVER without a run`, with the run, its worktree and its age, and the next step still asks that the pass is told exactly once. A failure is never taken from another worktree, and the stable's fix has new bytes, so it always needs a run.
+
+`recorded` never decides the verdict. It holds alert delays and hook times (`MEASURED`) and steps that are only compared, such as the stable's. `<work>/evidence/` has every step (`results.json`), each hook's output (`hooks.txt`), files without a saved result (`unsaved.txt`), unexpected exits (`commands.txt`), the timing samples (`measured.jsonl`, `activity.jsonl`) and the daemons' logs: at the end (`logs/`), and the beta's of both worktrees from before the rollback (`logs/beta/`). They say why a hook was refused or held news back.
 
 ## Clean up
 
@@ -98,7 +135,9 @@ To stop a running check, use `hsq job stop beta-check`, then run `cleanup`.
 - The second worktree waits while the first holds the only guest, then gets it.
 - Every file a run selected has a saved result.
 - Rollback with a session running restores the launcher, hooks and stores. The stable then reports a failure and its fix.
-- Measured only: alert delays, and the same edits in the first worktree on the stable. `check.py measure-stable --work <work>` repeats that part on a finished run before `remove`; it creates a new guest and removes it.
+- The stable and the beta get their edits in the same situations. In A the fix comes as soon as the failure is told, so older tests may still run. In B each edit waits until no test runs, for 120 s at most. Every `edit accepted` step says how many test files ran at the edit.
+- A result has two times: when it could be read in the store, and its stamp. The beta stamps a result before it is saved. Older checks printed only the stamp, so compare with them by that.
+- Measured only: alert delays, counted from when the result could be read, `status --full` after the hook that told it, and the same edits in the first worktree on the stable. `check.py measure-stable --work <work>` repeats that part on a finished run before `remove`; it creates a new guest and removes it.
 
 `status` without a wait may exit 3 here, which means no answer yet.
 

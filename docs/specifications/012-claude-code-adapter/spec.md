@@ -46,6 +46,8 @@ Each event below maps Claude Code's hook onto the hook contract (011 C8). The ru
 
 Amended 2026-10-31 (row 011-288, 011 C8): a hook commits its report only after its stdout write (the waiter's stderr) succeeds; a hook Claude Code cancels at its timeout before that leaves the report owed for the next boundary.
 
+Amended 2026-12-26 (row 032-900, 011 C8): `SubagentStart` injects as before. Until the subagent's first change `PostToolBatch` and `UserPromptSubmit` inject nothing for it, `PreToolUse` on an edit tool is its first change and may already deny with a regression it missed, and `SubagentStop` unregisters it without a word. `PostToolBatch` of a call that may have changed files waits up to 300 ms for the daemon to have seen the files, `SubagentStop` right after such a call up to 1 s; no other hook waits longer than before.
+
 ### CC3. Idle waiter
 
 <!-- 001 spec.md@60965d3b lines 178 (D9) -->

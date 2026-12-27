@@ -1,5 +1,13 @@
 #!/usr/bin/env node
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { cpus, freemem, totalmem } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,7 +22,8 @@ import { parseArgs } from "node:util";
 import { buildPair, pairBudget } from "./build-pair.mjs";
 import { assertSupported, dependencies, timed } from "./lib.mjs";
 import { calibrate } from "./machine.mjs";
-import { prepareTemplates, recordMachine, runLeg, templateKey } from "./run-leg.mjs";
+import { makeStore, prepareTemplates, recordMachine, runLeg, templateKey } from "./run-leg.mjs";
+import { USED_CASES } from "./used-project.mjs";
 
 export { recordMachine, templateKey };
 export const CELLS = [
@@ -55,9 +64,25 @@ export const CELLS = [
   // (20,000 checks) and 30 helper functions per module (about 62,000 functions). Opt-in: not in
   // @all, only by name or @scale (OPT_IN below); its full run alone is about 300 CPU-seconds.
   { name: "scale-real", files: 2000, worktrees: 1, load: 0, cases: 10, functions: 30 },
+  // Row 032-560: a store with a real repository's history (used-store.mjs), for the TS and Rust
+  // pair; wt0 is known to the store, wt1 is new. Opt-in: only by name or @used. The small one
+  // proves the harness in minutes; its numbers are not a measurement.
+  { name: "used-store", files: 2550, worktrees: 2, load: 0, cases: USED_CASES, used: "full" },
+  { name: "used-store-small", files: 60, worktrees: 2, load: 0, cases: USED_CASES, used: "small" },
+  // The same store without the file names of another system: a backend that fails on those
+  // (beta.20, 032-546) stops early on used-store and never reaches its large writes.
+  {
+    name: "used-store-plain",
+    files: 2550,
+    worktrees: 2,
+    load: 0,
+    cases: USED_CASES,
+    used: "full",
+    oddNames: false,
+  },
 ];
 /** Cells a plain run and `@all` leave out; name them or their group. */
-export const OPT_IN = new Set(["scale-real"]);
+export const OPT_IN = new Set(["scale-real", "used-store", "used-store-small", "used-store-plain"]);
 
 /**
  * Named groups for `--cells`: `@<group>` stands for its cells, and groups and
@@ -80,6 +105,8 @@ export const GROUPS = {
   scheduler: ["ref", "wt-3", "load-50", "size-l"],
   // Real repository scale (opt-in): size-l's file count, 10 cases and 30 functions per file.
   scale: ["size-l", "scale-real"],
+  // A large used store (opt-in, paired runs only): 5 GB of history made before the cell starts.
+  used: ["used-store"],
   all: [],
 };
 GROUPS.all = CELLS.filter((c) => !OPT_IN.has(c.name)).map((c) => c.name);
@@ -103,6 +130,25 @@ export function profiledCells(spec) {
   const chosen = selectCells(spec || "ref,wt-3,wt-6");
   for (const c of chosen) assertSupported(c);
   return chosen;
+}
+/** The cells of a run, or an error for one that this kind of run cannot measure. */
+export function chosenCells(spec, { profiled, profile = "default" }) {
+  const chosen = profiled ? profiledCells(spec) : selectCells(spec);
+  const used = chosen.find((c) => c.used);
+  if (used && (!profiled || profile !== "default"))
+    throw Error(`${used.name} runs only in the default profile with --rust or --post-stop-idle`);
+  return chosen;
+}
+/**
+ * The backends a run measures. `--only` leaves one leg out of a used-store pair, for a question
+ * about that leg alone; the store is made all the same, and the pair check fails, as it must.
+ */
+export function measuredPlugins(plugins, only, chosen) {
+  if (!only) return plugins;
+  const one = plugins.filter((p) => p.backend === only);
+  if (plugins.length !== 2 || one.length !== 1 || !chosen.every((c) => c.used))
+    throw Error("--only ts|rust takes one leg of a --rust run of used-store cells");
+  return one;
 }
 /** Runs per cell and version when --repeat is not given: 3 for a paired run (row 025-27), else 1. */
 export function defaultRepeat(versions) {
@@ -142,18 +188,20 @@ async function main() {
   const profiled = !!(o.rust || o["post-stop-idle"] || o.profile === "oxlint");
   const out = resolve(o.out);
   mkdirSync(out, { recursive: true });
-  const chosen = profiled ? profiledCells(o.cells) : selectCells(o.cells);
+  const chosen = chosenCells(o.cells, { profiled, profile: o.profile });
   const plugins = descriptors(o, profiled);
   const binaryArgs = o.rust ? buildPair(o, plugins) : [];
   const pairedWork = profiled ? join(mkdtempSync(`${out}-pair-`), "leg") : null;
   const repeat = Number(o.repeat ?? defaultRepeat(plugins.length));
-  const cells = schedule(chosen, plugins, repeat, o.profile);
+  const measured = new Set(measuredPlugins(plugins, o.only, chosen).map((p) => p.label));
+  const cells = schedule(chosen, plugins, repeat, o.profile).filter((c) => measured.has(c.plugin));
   for (const c of cells) c.postStop = !!o["post-stop-idle"] || (profiled && c.base === "wt-3");
   const meta = metadata(o, plugins, repeat, cells, profiled);
   save(out, meta);
   const templates = await prepareTemplates(out, o, meta, log);
   save(out, meta);
   await run({ o, meta, out, plugins, pairedWork, binaryArgs, templates });
+  rmSync(`${out}-made`, { recursive: true, force: true });
   if (meta.partial) writeFileSync(join(out, "PARTIAL"), `${meta.partial}\n`);
   meta.endedAt = new Date().toISOString();
   save(out, meta);
@@ -161,7 +209,11 @@ async function main() {
   if (s.code !== 0) throw Error(s.stderr);
   writeFileSync(join(out, "scorecard.md"), s.stdout);
   console.log(s.stdout + s.stderr);
-  if (profiled && JSON.parse(readFileSync(join(out, "scores.json"))).correctness !== "pass")
+  // A pass can say what it excepts (lost-coverage.mjs).
+  if (
+    profiled &&
+    !JSON.parse(readFileSync(join(out, "scores.json"))).correctness.startsWith("pass")
+  )
     process.exitCode = 1;
 }
 function log(m) {
@@ -194,6 +246,7 @@ function options(args) {
       // Run each cell (and each version of it) this many times, to see run-to-run noise.
       // Default 3 for a paired run, so the comparison can tell a change from the spread; 1 otherwise.
       repeat: { type: "string" },
+      only: { type: "string" },
     },
   });
   dependencies(o.profile);
@@ -218,6 +271,7 @@ function metadata(o, plugins, repeat, cells, profiled) {
     startedAt: new Date().toISOString(),
     format: profiled ? "squeal-pair/1" : undefined,
     profile: o.profile,
+    only: o.only,
     steps: Number(o.steps),
     squealVersion: plugins.map((p) => (o.rust ? p.label : p.version)).join(" vs "),
     plugins: plugins.map(({ dir, ...info }) => info),
@@ -240,20 +294,31 @@ async function run(ctx) {
   const { o, meta, out } = ctx;
   const { cells } = meta;
   const elapsed = new Map();
+  const legs = o.only ? 1 : 2;
   let start;
   for (const [i, c] of cells.entries()) {
-    if (o.rust && i % 2 === 0) {
+    if (o.rust && i % legs === 0) {
       start = Date.now();
       if (start + pairBudget(c, elapsed.get(c.base)) >= Number(o.deadline) * 1000) {
         meta.partial = `Insufficient TTL for ${c.name}`;
         break;
       }
     }
+    if (c.used) {
+      try {
+        await makeStore(ctx, c, log);
+      } catch (error) {
+        meta.partial = error.message;
+        break;
+      }
+    }
     const code = await runLeg(ctx, c, log);
-    if (o.rust && i % 2 === 1)
+    if (o.rust && i % legs === legs - 1)
       elapsed.set(c.base, Math.max(Date.now() - start, elapsed.get(c.base) ?? 0));
     save(out, meta);
-    if (meta.format && code !== 0) {
+    // A used-store leg that failed is a result: the other leg still runs, unless the failed one
+    // left its work folder, which the next leg needs. The scorecard reports the failure.
+    if (meta.format && code !== 0 && !(c.used && !existsSync(ctx.pairedWork))) {
       meta.partial = `failed ${c.name} exit ${code}`;
       break;
     }

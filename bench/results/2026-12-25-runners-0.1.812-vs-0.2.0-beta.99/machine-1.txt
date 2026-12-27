@@ -1,0 +1,7 @@
+CPU(s):                                  4
+Model name:                              AMD EPYC 4585PX 16-Core Processor
+CPU family:                              26
+Model:                                   68
+BogoMIPS:                                8583.84
+MemTotal:        8127440 kB
+819200 bytes (819 kB, 800 KiB) copied, 0.271145 s, 3.0 MB/s

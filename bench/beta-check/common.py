@@ -27,6 +27,8 @@ def create():
         d.mkdir()
     for k in ('HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR', 'TMPDIR', 'npm_config_cache'):
         P(env[k]).mkdir()
+    # As on a user's Ubuntu: files that stable leaves may be written by their group (032-770). W stays private.
+    os.umask(0o002)
 
 now = time.monotonic; sleep = time.sleep
 sha = lambda x: hashlib.sha256(P(x).read_bytes()).hexdigest()

@@ -3,17 +3,23 @@ import shutil, signal, sys
 sys.dont_write_bytecode = True   # no __pycache__ in the checkout
 from scenario import *
 import prepare
+from alone import alone
 
 def sampler():
     stop_file = W / 'sampler.stop'; stop_file.unlink(missing_ok=True)
     sp.Popen(['nice', '-n', '10', sys.executable, '-IB', P(__file__).with_name('sampler.py'), G / 'store.sqlite', EV / 'activity.jsonl', stop_file],
              cwd='/', env={'PATH': '/usr/bin:/bin'}, stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
 
+def served(w, i):
+    """The daemon has a word about the guest. With --local: it has looked at the worktree once. An edit before that look
+    belongs to the starting state and gets no run. The beta writes this stamp with the first look; no stable store has it."""
+    return str(w) in state['ids'] or meta(f'dev.ledger.{i}.stamp') if opt.local else meta('remote-summary:' + i)
+
 def register(w):
     sessions[w] = str(uuid.uuid4()); t = now(); text = event(w, 'SessionStart'); heard_at = now() - t; later = 0
     for n in range(240):
         i = roots().get(str(w))
-        if text and i and locked(i) and meta('remote-summary:' + i):
+        if text and i and locked(i) and served(w, i):
             break
         if opt.store and not text and n % 8 == 7:   # a start out of time goes on with the session's next hook, as an agent's would
             text = event(w, 'PostToolBatch'); heard_at = now() - t; later += 1
@@ -42,15 +48,23 @@ def begin():
 
 def listed(tag, w):
     with step(f'{tag} Vitest and node:test files are listed') as note:
-        n = listing(w); note.append(str(n)); runners = {x['project']: x['runner'] for x in json.loads(meta('runners:' + ids[w]) or '[]')}
-        check(n.get('web', 0) and n.get('server', 0) and n.get('test:unit', 0) and n.get('root:test:unit', 0), 'a project has no files')
+        # Since beta.76 the edited test is listed and run first, the rest of the list follows.
+        want = ('web', 'server', 'test:unit', 'root:test:unit'); t = now(); n = listing(w)
+        while not all(n.get(x) for x in want) and now() < t + 120:
+            sleep(1); n = listing(w)
+        note.append(f'{n}, waited {now() - t:.0f}s'); runners = {x['project']: x['runner'] for x in json.loads(meta('runners:' + ids[w]) or '[]')}
+        check(all(n.get(x) for x in want), 'a project has no files after two minutes')
         check(runners.get('web') == 'vitest' and runners.get('test:unit') == 'node-test', f'runners {runners}')
 
 def stop(w):
     t = now(); sq(w, 'stop', '--until-start'); log('stop', w.name, 'rc 0', f'{now() - t:.2f}s')
 
 def handoff(t):
-    """B's edit waits while A holds the only guest. A's stop hands the guest over."""
+    """B's edit waits while A holds the only guest. A's stop hands the guest over. With --local only A's stop is left."""
+    if opt.local:
+        with step("A stops after B's edit"):
+            stop(A)
+        return
     with step('B waits for the only guest, then gets it') as note:
         for _ in range(240):
             if 'waiting for lease' in flags(B):
@@ -68,6 +82,7 @@ def handoff(t):
 def rollback():
     name = f'rollback to {STABLE} with a running session'
     with step(name) as note:
+        keep_logs('beta')     # the stable starts the same files anew
         serving = locked(ids[B]); t = now()
         p = run(R, 'sh', prepare.script, '--rollback', '--yes', extra=extra, expect=None)
         keep('commands.txt', f'rollback rc {p.returncode}\n{p.stdout}\n{p.stderr}')
@@ -92,9 +107,20 @@ def rollback():
                 break
             sleep(.5)
         check(v == [(STABLE,)], f'daemon version {v}')
+        sleep(5)     # stable looks up what its first scan finds and does not run it: an edit before that scan gets no run
     return passed('restored stable serves B')
 
+def reuse():
+    """Recorded only: how much of the used store still fits, and how much ran since the start."""
+    for w in (A, B):
+        with step(f'{w.name} used store', required=False) as note:
+            states = store("select k.validity,k.outcome,count(*) from known_states k join checks c on c.id=k.check_id where k.worktree_id=? and c.kind='test' group by 1,2", ids[w])
+            ran = selected(w, STARTED)
+            note.append(f'tests by state {states}; since the start {len(ran)} of {sum(listing(w).values())} test files ran, in {sum(map(len, ran.values()))} runs of a file')
+
 def trial():
+    if opt.local:
+        print('left out without a remote machine:', *LEFT_OUT, sep='\n  ', flush=True)
     with step('package verified') as note:
         note.append(prepare.package())
     if not passed('package verified'):
@@ -109,10 +135,13 @@ def trial():
         return
     if opt.setup_only:
         return
-    scenario('A failure', A, True); listed('A', A); cli_reference('A failure', A)
-    scenario('A fix', A, False, batches=15); cli_reference('A fix', A); no_unsaved('A', A)
+    # In A the fix comes as soon as the failure is told, in B when no test runs any more. The same for the stable and after the rollback.
+    scenario('A failure', A, True)
+    scenario('A fix', A, False, batches=15); listed('A', A); cli_reference('A fix', A); no_unsaved('A', A)
     scenario('B failure', B, True, handoff=handoff); listed('B', B)
     scenario('B fix', B, False); no_unsaved('B', B)
+    if opt.store:
+        reuse()
     with step('both worktrees are clean before the rollback'):
         dirty = [w.name for w in (A, B) if run(w, 'git', 'status', '--porcelain')]
         if dirty:
@@ -133,6 +162,8 @@ def again():
         for w in (A, B):
             if locked(ids[w]):
                 stop(w)
+        # The stable phase left an edit in B. A changed worktree claims the only guest at its start, so A would wait.
+        (B / files[B]).write_text(original[B])
         prepare.upgrade()
         for w in (B, A):
             sq(w, 'start'); note.append(register(w))   # both were stopped until a start
@@ -157,11 +188,13 @@ def cleanup():
     """Always runs, also alone. Prunes a guest only after identity() proves it is ours. Returns whether all of it passed."""
     first = len(results); (W / 'sampler.stop').touch()
     try:
-        if cfg.exists() and cli.exists():
+        if opt.local:
+            stop_sessions()
+        elif cfg.exists() and cli.exists():
             stop_sessions(); remove_guest()
         else:
             log('no pool was configured, so there is no guest')
-        nothing_left()
+        nothing_left(); keep_logs()
     except Exception as e:
         with step('cleanup: driver'):
             raise e
@@ -202,6 +235,13 @@ def remove_guest():
         if state['witness']:
             check(all(state['witness'][0] not in x for x in inv) and not P(state['witness'][3]).exists(), 'the guest or its known-hosts file is still there')
         note.append('absent from the pool and cluster inventories, registry empty')
+
+def keep_logs(part=''):
+    """The daemons' own logs, redacted like the rest of the evidence. A log that cannot be read says nothing about the beta."""
+    to = EV / 'logs' / part; to.mkdir(parents=True, exist_ok=True)
+    for f in sorted((G / 'logs').glob('*.log*')):
+        with contextlib.suppress(OSError):
+            (to / f.name).write_text(redact(f.read_text(errors='replace')))
 
 def nothing_left():
     with step('cleanup: no locks, sockets or processes left'):
@@ -249,7 +289,7 @@ def finish(clean):
         log(f"{r['result']:8}{'' if r['required'] else '(not required) '}{r['step']} {r['seconds']}s")
     brief = lambda rows: [{k: r[k] for k in ('step', 'result', 'detail')} for r in rows]
     x = dict(verdict=verdict, exit=code, cleanup='clean' if clean else 'NOT PROVEN', at=clock(), minutes=round((now() - began) / 60, 1),
-             **{k: release.get(k) for k in ('tag', 'version', 'commit', 'archive', 'stable')},
+             **{k: release.get(k) for k in ('tag', 'version', 'commit', 'archive', 'stable', 'local')},
              passed=sum(r['required'] and r['result'] == 'PASS' for r in results), not_passed=brief(bad),
              cleanup_not_passed=brief(r for r in results if r['step'].startswith('cleanup') and r['result'] != 'PASS'),
              recorded=brief(r for r in results if not r['required'] and r['result'] != 'PASS'))
@@ -276,7 +316,7 @@ def remove():
         die('the cleanup of this trial is not proven: run cleanup first', DIRTY)
     if (G.exists() and any(map(locked, state['ids'].values()))) or mine():
         die('the trial is still in use', DIRTY)
-    if cfg.exists() and cli.exists():
+    if not opt.local and cfg.exists() and cli.exists():
         empty()
         if ours(inventory()):
             die('a guest with this trial\'s name exists', DIRTY)
@@ -293,6 +333,8 @@ if __name__ == '__main__':
     try:
         if opt.command == 'run':
             create(); save(); lock.claim(); print('work directory:', W, flush=True); trial()
+            if opt.local and suspects:
+                stop_sessions(); alone()
         if opt.command == 'measure-stable':
             # On the tree of a finished run after its cleanup: a new private guest, the same proofs.
             if lock.owner() or not cli.exists() or mine() or run(A, cli, '--version').strip() != STABLE:
