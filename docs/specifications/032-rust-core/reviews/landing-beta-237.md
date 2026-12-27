@@ -1,10 +1,10 @@
-# Joint landing review: beta.237, A/C/E/F
+# Joint landing review: beta.237, A/B/C/E/F
 
 ## What was not tested
 
-This verdict covers only the assigned A, C, E and F cases. Rows 1055 and
-1057 are absent from this candidate. No macOS, SSH, container, Node 22.19,
-large-store benchmark or full-suite run was performed by this reviewer.
+This verdict covers the assigned A, B, C, E and F cases. Case D remains
+with reviewer 2. Rows 1055 and 1057 are absent from this candidate.
+No macOS, SSH, container, Node 22.19, large-store benchmark or full-suite run was performed by this reviewer.
 The coordinator owns the candidate's Rust, parity and CI runs
 52107368853, 52107371585 and 52107374050. Their results are not claimed here.
 F is a small Linux edit-to-message comparison, not the repository benchmark.
@@ -19,6 +19,8 @@ and no dependencies installed, so it supplies no affected-test pass here.
 
 **PASS e836c846a5efdfb67ac3b3b3e68398bb84b8a6a2**, scoped as above.
 Zero proven blockers. Zero head/plain differences in the completed cases.
+B has the shared first-Stop gap tracked as row 032-1059, described below.
+It is not a regression introduced by this candidate.
 Base: `7971740a7bd22e76df11867f5df99eeca3bbdf1f`.
 Git inspection used `GIT_NO_REPLACE_OBJECTS=1`; there were no replace refs.
 The findings branch starts at the exact candidate and contains no probes.
@@ -52,7 +54,7 @@ probe commit `9f0b9097a4`; four complete paired rows and successful count check.
 The aggregate verifies evidence completeness; product comparisons were read
 separately. A successful workflow alone is not the verdict.
 
-For this findings-only change, `git diff --cached --check` passed.
+For the initial findings-only change, `git diff --cached --check` passed.
 `squeal checks` listed zero test files. The required
 `squeal status --wait 60000 docs/specifications/032-rust-core/reviews/landing-beta-237.md`
 returned 3 after 60.1 seconds: `Selection: unknown, not empty: tests not
@@ -61,6 +63,14 @@ extra product run was started to validate prose. A separate raw-row recount
 recomputed every stored/plain comparison and the head retry/message checks
 successfully: A 7,200 file comparisons, C 240, E 64 and F four final states
 plus 160 message observations.
+
+For the B amendment, `squeal checks` again listed zero test files.
+The same path-specific `squeal status --wait 60000` returned 3 after
+60.0 seconds at revision 36: `Selection: unknown, not empty: tests not
+listed: remote dormant`. No dependencies are installed here. This remains
+an unverified local affected-test result; the remote experimental evidence
+above and below supplies the product comparisons. The amendment's
+`git diff --cached --check` passed. Only this findings file changed.
 
 ## A: interrupted first pass and resumed failure
 
@@ -94,6 +104,110 @@ ten still have all 60 plain comparisons and final queue snapshots; they
 do not prove that particular confirmation overlap. The base reproduces
 the queued-file window on both runners, so the central discrimination is
 present.
+
+## B: messages during a first pass
+
+Each round began with 120 files, each importing its own source module,
+30 to 200 ms file delays, no saved results, coverage off and
+`baseline.onStart: lookup-then-run-missing`. Two SessionStart hooks
+registered A and B. Eight edits broke, repaired and changed failures:
+m0 to 0, m0 to 1, m0 to 2, m1+m2 to 0, m1 to 1, m3 to 0,
+m0 to 1, m4+m5 to 0. A had a tool hook after each step; B after every
+second step. Read-only SQLite snapshots surrounded each hook. No status,
+run or retry command advanced the files during the experiment. After the
+first Stop, both sessions were polled until all files were current and
+none pending, followed by three extra rounds and private-counter plain runs.
+
+The pilot [52113226798](https://github.com/hearsay-tools/squeal/actions/runs/52113226798)
+had eight complete rows. Its delivery analysis was corrected before the
+full run: `known_states.observed_at` is a revision, not a timestamp.
+Delivery timing uses snapshot wall times and records the first subsequent
+hook separately. Named failures, grouped failures and unnamed recoveries
+are decoded from the actual JSON text; receipts attribute the unnamed
+recovery count rather than inventing a message.
+
+Full B [52114325964](https://github.com/hearsay-tools/squeal/actions/runs/52114325964),
+probe commit `5a396f7b7e29e667c95ca0acd0a274e792a4e03a`, has 240 rows,
+`missing: {}` and `probe_errors: []`. The same exact base/head release
+artifacts were used. All 240 rounds settled.
+
+| Runner | Version | Rounds | Hooks | Plain file comparisons | Delivery observations | Stored/plain, last-word, missing-final, duplicate, non-Stop overbudget differences |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| node:test | base | 60 | 9,360 | 7,200 | 602 | 0 / 0 / 0 / 0 / 0 |
+| node:test | head | 60 | 3,440 | 7,200 | 704 | 0 / 0 / 0 / 0 / 0 |
+| Vitest | base | 60 | 4,594 | 7,200 | 620 | 0 / 0 / 0 / 0 / 0 |
+| Vitest | head | 60 | 4,602 | 7,200 | 624 | 0 / 0 / 0 / 0 / 0 |
+
+The first subsequent hook is counted separately from a hook during which
+the observer first sees the stored result:
+
+| Runner | Version | Told in observing hook | Told in first subsequent hook | Needed a second subsequent hook | Longest non-Stop hook, seconds |
+| --- | --- | ---: | ---: | ---: | ---: |
+| node:test | base | 93 | 509 | 0 | 1.314647 |
+| node:test | head | 123 | 572 | 9 | 1.208859 |
+| Vitest | base | 74 | 546 | 0 | 1.006765 |
+| Vitest | head | 74 | 550 | 0 | 1.003744 |
+
+An independent raw-row recount reproduced all 28,800 stored/plain
+comparisons. No lasting failure was missing in either session; the final
+word matched plain, including aggregate recoveries. No unchanged failure
+was told twice. Stop timing is judged separately from the 1.8-second
+SessionStart/tool budget because Stop can wait for a pending result.
+
+### Known first-Stop gap: row 032-1059
+
+The original B fixture invoked fast Stop alone. Nine node/head first Stops
+were silent for about 1.50 s with an owed current failure. The base had no
+such stored-current opportunity at that exact point. Those nine rows alone
+did not establish a regression: shipping Claude Code starts `stop`,
+`stop-slow` and the async-rewake `waiter` together. A fast timeout can hand
+off to another entry. The initial blocker hypothesis was withdrawn pending
+an authentic comparison.
+
+The targeted comparison used the same node:test first-pass fixture. After
+both registrations, it broke modules 1 and 2, polled read-only SQLite every
+50 ms until a current failure was owed to A, edited module 3, waited
+300 ms and launched the three Stop processes with the same JSON packet.
+Each exit, message, duration and store snapshot is retained, followed by
+another Stop and a tool hook. Nested daemon logs were copied too.
+Versions rotated on the same runner. The next-238 comparison was built
+once at exact commit `98f66c6fd34f9a6386037633b0bb95342e4eee0f`, build
+[52116598389](https://github.com/hearsay-tools/squeal/actions/runs/52116598389).
+Stable used the published 0.1.812 runtime and its shipped Claude Code bundles
+from release commit `ace84ed8f3eb094a23aca0bf28fb20aa36366dfe`, without rebuilding.
+
+Pilot [52117484501](https://github.com/hearsay-tools/squeal/actions/runs/52117484501)
+had 16 rows. Full comparison
+[52118250719](https://github.com/hearsay-tools/squeal/actions/runs/52118250719),
+probe commit `b8f141226334dcf85866d2eeef34b90fc723e1b6`, has 160 rows,
+`missing: {}` and `probe_errors: []`.
+
+| Version | Trio rounds | Owed current failure immediately before Stop | Trio silent with that debt | Fast-only rounds | Fast-only silent with debt | Missed failure still untold after next Stop/tool | Duplicate failure rows |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| base | 30 | 22 | 19 | 10 | 6 | 0 | 0 |
+| head | 30 | 21 | 19 | 10 | 6 | 0 | 0 |
+| next-238 comparison | 30 | 20 | 18 | 10 | 5 | 0 | 0 |
+| stable 0.1.812 | 30 | 30 | 0 | 10 | 0 | 0 | 0 |
+
+The gate was reached in every round, but the module-3 edit temporarily
+made earlier results non-current in some rounds. The conditional trio
+silence rates are therefore 19/22 base and 19/21 head; across all rounds
+both are 19/30. Fast-only owed opportunities were 7, 7, 6 and 10 respectively.
+Every gate failure was told by the end on all versions and both arms.
+There was no duplicate named or grouped failure across either Stop and
+the final tool hook. The targeted experiment does not add a separate plain
+run; the stored/plain conclusion comes from the full B run above.
+
+The async waiter was observed for up to 35 seconds. If still running, it
+was explicitly terminated only after observation, recorded as cancellation
+with exit -15. That is not counted as a natural exit or proof it can never
+speak. Silent rows retain the fast hook's engine-wait timing and empty
+slow/waiter outputs. The pilot showed the same gap on base, head and the
+next-238 comparison, while stable spoke. The full rates and subsequent
+delivery agree with a shared Rust first-Stop gap, not a fault this candidate
+introduces. The coordinator tracks it as row 032-1059. No claim is made
+that the separate row-1055 repair in the next-238 comparison closes it.
+Case B is PASS with that known gap. No further probe is required for 237.
 
 ## C: a retry beside forced execution and an edit
 
@@ -207,11 +321,18 @@ budget assertion in addition to eventual recovery assertions.
 
 ## Preserved evidence
 
-Each compressed JSONL snapshot retains the measured commands, start text,
-stored states, retry/run identities, traces and private plain-run results.
-No raw rows or probe code are part of this findings commit.
+Raw rows, store snapshots, command texts and private plain-run results are
+in the GitHub workflow artifacts. Probe code remains only on
+`cez/60735288-rev-237-probes`; this findings commit contains no probes.
 
-- [A raw rows](/p/squeal/tasks/e3e45645-73b4-46d0-b173-21f2eed223bb/files?artifact=5079b61c-5d5c-4901-92c5-d35132e5d9d7)
-- [C raw rows](/p/squeal/tasks/e3e45645-73b4-46d0-b173-21f2eed223bb/files?artifact=81b47f02-3f70-479e-956f-2f4fc46fcc98)
-- [E raw rows](/p/squeal/tasks/e3e45645-73b4-46d0-b173-21f2eed223bb/files?artifact=f9fe516b-db09-4c22-b9db-75ee18f1a7ed)
-- [F raw rows](/p/squeal/tasks/e3e45645-73b4-46d0-b173-21f2eed223bb/files?artifact=05ee874d-d4b3-4006-a9c1-cea37fa08c09)
+- A/C/E: run 52110837531, case artifacts and its comparison artifact.
+- F: run 52110601763, paired latency artifacts and its comparison artifact.
+- B: run 52114325964, `rev-237-B-full-*` and its comparison artifact.
+- Targeted Stop: run 52118250719, `rev-237-Stop-full-trio-0` through `-14`,
+  `rev-237-Stop-full-alone-0` through `-4`, and
+  `rev-237-Stop-full-comparison`. Rows retain nested daemon log text,
+  process outputs and observation/cancellation flags.
+
+The run links above identify the preserved evidence without computer-local
+cockpit links. Aggregate success checks row completeness; the conclusions
+above also use independent raw-row comparisons.
