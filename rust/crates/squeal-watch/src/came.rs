@@ -16,9 +16,12 @@ pub(super) struct Came {
     names: HashMap<String, u64>,
 }
 
-/// A disk may ignore case: one spelling stands for all of them.
-fn fold(path: &Path) -> String {
-    path.to_string_lossy().to_lowercase()
+/// A disk may ignore case: one spelling stands for all of them. It may also take
+/// two for one that differ in more, as ext4 with `casefold` does, and ZFS with a
+/// normal form. But then one of them is not plain ASCII, and has no such spelling.
+fn fold(path: &Path) -> Option<String> {
+    let path = path.to_str().filter(|path| path.is_ascii())?;
+    Some(path.to_ascii_lowercase())
 }
 
 impl Came {
@@ -34,11 +37,15 @@ impl Came {
 
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn add(&mut self, path: &Path) {
+        // Nobody knows which names it stands for.
+        let Some(name) = fold(path) else {
+            return self.lose();
+        };
         if self.names.len() == NAMES {
             self.lose();
         }
         let at = self.tick();
-        self.names.insert(fold(path), at);
+        self.names.insert(name, at);
     }
 
     /// There may have been others.
@@ -51,8 +58,10 @@ impl Came {
         self.names.retain(|_, at| *at > until);
     }
 
+    /// It may have come.
     pub fn since(&self, path: &Path, mark: u64) -> bool {
-        self.lost > mark || self.names.get(&fold(path)).is_some_and(|at| *at > mark)
+        let came = |name| self.names.get(&name).is_some_and(|at| *at > mark);
+        self.lost > mark || fold(path).is_none_or(came)
     }
 }
 

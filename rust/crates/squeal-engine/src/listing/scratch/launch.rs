@@ -20,6 +20,7 @@ pub(super) struct Folder {
     pub names: Vec<u8>,
     pub stamp: Option<Stamp>,
     /// Of the watch, before the entries were read. What came later is after it.
+    /// None if not all the names are plain ASCII.
     pub mark: Option<u64>,
 }
 
@@ -109,6 +110,9 @@ impl Walk<'_> {
                 }
             }
         }
+        // A disk can find such a name by a plain one (`squeal_watch`'s came.rs), and
+        // no event tells that it stood here.
+        let mark = mark.filter(|_| names.is_ascii());
         self.read.push(Folder {
             rel,
             names,

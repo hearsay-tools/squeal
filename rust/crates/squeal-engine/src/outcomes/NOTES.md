@@ -187,6 +187,10 @@ The watch says nothing, and the folder is asked as before, when:
   than the 256 that are watched for this;
 - the disk is none that only this kernel writes to (`came.rs` has the list): on a
   network or shared one another machine makes files without an event;
+- the name, or a folder of it below the worktree, is not plain ASCII, or such a
+  name came anywhere in the worktree while the run lasted, or stood in the same
+  folder at launch. ext4 with `casefold` and ZFS with a normal form take two
+  spellings for one name, and an event has only one of them;
 - it is macOS, which tells of a name later. A guest has no launch.
 
 A run that finds the shared folder itself missing at launch, as the first one in a
