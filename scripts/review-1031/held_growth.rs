@@ -136,6 +136,12 @@ fn late_result_growth_refuses_a_stop_without_counting_or_spending_news() {
     t.release("testFiles");
     // The peer can inherit the first tree's identical passing result. Force
     // the scripted replacement so this checks subsequent delivery, not reuse.
+    wait(|| {
+        let v = t.status(&f);
+        v["observation"]["ready"].as_bool() == Some(true)
+            && v["observation"]["running"].as_bool() == Some(false)
+            && looked_again(&v)
+    });
     t.force(&f, A);
     t.settled(&f, A, "fail");
     told(t.batch(&f), FAILED, A);

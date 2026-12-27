@@ -56,3 +56,5 @@ jobs:
 # Reverse base test adapters too, retaining the identical forced-order test.
 
 # Force the scripted later failure: identical peer passes may be inherited.
+
+# Wait for the released inventory before requesting its replacement run.
