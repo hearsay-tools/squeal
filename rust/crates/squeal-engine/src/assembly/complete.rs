@@ -48,8 +48,9 @@ impl WorktreeEngine {
     /// its key and gives way at any other (032-649). The human ruled on
     /// 2026-10-09 (001-170) that another worktree's failure is run here before
     /// it counts. At a first listing such files come second in the answer, as
-    /// nothing else would run them (032-651). A run that somebody asked for is
-    /// not answered from the store.
+    /// nothing else would run them (032-651). A forced run (`--force`, a retry)
+    /// is not answered from the store. Any other request looks there first
+    /// (`stored.rs`).
     /// Dormant listings have their own runtime-input proof.
     pub(super) fn peer_results(&self, index: &Index) -> io::Result<(Peers, HashSet<TestFileRef>)> {
         let Some(read) = &self.remote.lookup.results else {
@@ -106,27 +107,28 @@ impl WorktreeEngine {
         };
         let (mut inherited, mut held) = (HashMap::new(), HashSet::new());
         for (f, key) in files {
-            let Some(k) = hits.remove(&f).filter(|k| {
-                // A dormant listing does not say where our own run was.
-                (k.run.worktree != self.worktree || !self.tentative_inventory())
-                    && !key.is_empty()
-                    && k.key.as_ref() == Some(&key)
-                    && k.states
-                        .iter()
-                        .any(|s| s.check == crate::outcomes::Check::File)
-                    && k.states.iter().all(|s| s.outcome != Outcome::Unknown)
-            }) else {
+            let Some(k) = hits.remove(&f).filter(|k| self.whole(&key, k)) else {
                 continue;
             };
-            if k.run.worktree == self.worktree
-                || k.states.iter().all(|s| s.outcome != Outcome::Fail)
-            {
+            if self.counts_here(&k) {
                 inherited.insert(f, k);
             } else if at_first.contains(&f) {
                 held.insert(f);
             }
         }
         Ok((inherited, held))
+    }
+    pub(super) fn whole(&self, key: &str, k: &Known) -> bool {
+        // A dormant listing does not say where our own run was.
+        (k.run.worktree != self.worktree || !self.tentative_inventory())
+            && !key.is_empty()
+            && k.key.as_deref() == Some(key)
+            && (k.states.iter()).any(|s| s.check == crate::outcomes::Check::File)
+            && k.states.iter().all(|s| s.outcome != Outcome::Unknown)
+    }
+    /// Not another worktree's failure (001-170).
+    pub(super) fn counts_here(&self, k: &Known) -> bool {
+        k.run.worktree == self.worktree || k.states.iter().all(|s| s.outcome != Outcome::Fail)
     }
     /// Whether a stored result at this key may stand for a run on this part.
     pub(super) fn stands_at(
@@ -140,7 +142,7 @@ impl WorktreeEngine {
             && index.is_current(&self.ledger, key)
             && (self.installs).one(&index.projects[project].environment.hash)
     }
-    fn forced(&self, file: &TestFileRef) -> bool {
+    pub(super) fn forced(&self, file: &TestFileRef) -> bool {
         let id = self.inventory.id(&self.ledger, file);
         let here = id.and_then(|id| self.scheduler.state(id));
         here.is_some_and(|(w, phase)| w.forced && phase == Phase::Queued)

@@ -88,9 +88,18 @@ them, and lives as long as any result names the run. No row has a new column or
 table: TypeScript and older betas read only the name there. What they write names
 a run without `sets`, and a copy to another key has another digest, so none of these counts and the test runs. A run that was
 refused or cut stores none. An own failure stands too, as in the TypeScript
-daemon, and each change is told once. A run or a retry that somebody asked for
-is not answered from the store. Local pytest and containers ask as well
+daemon, and each change is told once. A forced run (`--force`, a
+retry) is not answered from the store. Local pytest and containers ask as well
 (032-736).
+
+A request that forces nothing (`run --all`, `--fast`, `run <group>`, also with
+paths) looks here first (032-1024), as `Ledger.settle` does in TypeScript.
+Another worktree can have passed since this one listed last, and nothing would
+list it again. `Explicit::Stored` reads the store once for all files without a
+result at their key that do not run now. Only with a hit that counts here are
+those files listed once more, and that listing looks up and adopts as above:
+what is gone by then runs here. Without a hit nothing is listed. One look for
+each command, before it selects, so what it takes counts as already current.
 
 An import (032-719), by `squeal import` or a stable daemon that fetched it from
 CI, has no run: its rows name `import:<id>` as worktree and run. `imported.rs`

@@ -62,6 +62,7 @@ pub(super) fn encode(action: &Explicit) -> io::Result<Value> {
             force,
         } => array!["checkpoint", *revision, *withdrawals, *fast, *force],
         Explicit::Retries => array!["retries"],
+        Explicit::Stored => array!["stored"],
         Explicit::Force(files) | Explicit::Again(files) => {
             if !selection::valid(files, 1) {
                 return Err(invalid());
@@ -115,6 +116,7 @@ pub(super) fn decode(value: &Value) -> io::Result<Explicit> {
             force: super::flag(force)?,
         }),
         [op] if *op == "retries" => Ok(Explicit::Retries),
+        [op] if *op == "stored" => Ok(Explicit::Stored),
         [op, files] if *op == "force" => Ok(Explicit::Force(run_files(files, 1)?)),
         [op, files] if *op == "again" => Ok(Explicit::Again(run_files(files, 1)?)),
         [op, rev, release, files] if *op == "move-up" => {
