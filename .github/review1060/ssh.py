@@ -55,7 +55,12 @@ def run(side,round):
         by=time.monotonic()+30
         while time.monotonic()<by and len(log.read_text().splitlines())<2:time.sleep(.02)
         before=[json.loads(l) for l in log.read_text().splitlines()];assert any(l['phase']=='open' for l in before),calls
-        killed=children(listener);assert killed,'no active server-side connection'
+        process_table=subprocess.check_output(['ps','-eo','pid=,ppid=,comm=,args='],text=True)
+        owned=set(descendants(listener));transport=[]
+        for line in process_table.splitlines():
+            fields=line.split(None,3)
+            if len(fields)>=3 and int(fields[0])in owned and fields[2].startswith('sshd'):transport.append(int(fields[0]))
+        killed=transport;assert killed,'no active server-side SSH transport'
         killed_at=time.monotonic();kill=call(['sudo','-n','kill','-KILL',*map(str,killed)]);calls.append(kill);assert kill['code']==0,kill
         dbpath=root/'.git/squeal/store.sqlite';accepted=collections.defaultdict(set);snapshots=[];all_passed=False
         by=time.monotonic()+80;next_status=0
@@ -75,7 +80,7 @@ def run(side,round):
         status=cli('status','--json');wait=cli('status','--wait','5000','.',timeout=10)
         executed=[json.loads(l) for l in log.read_text().splitlines()];ended=collections.Counter(l['id'] for l in executed if l['phase']=='end')
         double=[dict(check=list(k),runs=sorted(v)) for k,v in accepted.items() if len(v)>1]
-        save(dict(case='shipping-ssh',side=side,round=round,source=(W/'releases'/side/'source-sha.txt').read_text().strip(),all_passed=all_passed,seconds_to_all_passed=seconds,files_without_result=20-len(set(k[0] for k in accepted)),duplicate_stored_results=double,execution_ends=dict(ended),executions=executed,before=before,killed=killed,killed_seconds_after_start=killed_at-started,status=status,wait=wait,calls=calls,snapshots=snapshots,sshd_log=(d/'sshd.log').read_text()))
+        save(dict(case='shipping-ssh',side=side,round=round,source=(W/'releases'/side/'source-sha.txt').read_text().strip(),all_passed=all_passed,seconds_to_all_passed=seconds,files_without_result=20-len(set(k[0] for k in accepted)),duplicate_stored_results=double,execution_ends=dict(ended),executions=executed,transport_process_table=process_table,before=before,killed=killed,killed_seconds_after_start=killed_at-started,status=status,wait=wait,calls=calls,snapshots=snapshots,sshd_log=(d/'sshd.log').read_text()))
     except Exception:
         save(dict(case='shipping-ssh',side=side,round=round,error=traceback.format_exc(),calls=calls,sshd_log=(d/'sshd.log').read_text() if (d/'sshd.log').exists() else ''))
     finally:

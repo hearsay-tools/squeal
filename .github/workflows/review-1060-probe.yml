@@ -8,7 +8,7 @@ permissions:
   actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
-  REVIEW_ROUNDS: '2'
+  REVIEW_ROUNDS: '10'
 jobs:
   probe:
     runs-on: ubuntu-24.04
@@ -90,7 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ matrix.group }}" = ssh ]; then
-            python3 .github/review1060/ssh.py > probe.log 2>&1
+            REVIEW_ROUNDS=5 python3 .github/review1060/ssh.py > probe.log 2>&1
           else
             python3 .github/review1060/run.py > probe.log 2>&1
           fi
@@ -100,7 +100,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: review-1060-pilot-${{ matrix.group }}-${{ matrix.node }}
+          name: review-1060-full-${{ matrix.group }}-${{ matrix.node }}
           path: |
             evidence
             probe.log
