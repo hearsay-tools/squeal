@@ -147,6 +147,7 @@ impl Case {
     }
 }
 
+#[track_caller]
 fn pending(reply: Reply) -> WaitId {
     let Reply::Pending { wait, .. } = reply else {
         panic!("expected pending")
