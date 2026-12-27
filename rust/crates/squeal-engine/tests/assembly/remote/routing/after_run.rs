@@ -270,20 +270,21 @@ fn an_edit_asks_every_connected_lane_at_once() {
     }
 }
 
+/// How many sessions the machine has opened.
+fn starts(t: &Scratch) -> usize {
+    let calls = calls(t).into_iter();
+    calls.filter(|(_, c)| c.starts_with("start ")).count()
+}
 /// A hook asks pytest's machine whether its install stands, and that takes a
-/// round trip. A result that is saved meanwhile, or a look of the watch, says
-/// nothing of the install: every runner keeps its session.
+/// round trip. A result that is saved meanwhile says nothing of the install:
+/// every runner keeps its session.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn a_hook_that_asks_a_machine_meanwhile_restarts_no_runner() {
-    for (looks, moves) in [(false, false), (false, true), (true, false)] {
+    for moves in [false, true] {
         let (t, mut w) = remote("hook-asks", PY);
         let old = key(&w, PY[1]);
         let gate = hold(&t, &mut w, PY[0]);
-        let starts = |t: &Scratch| {
-            let calls = calls(t).into_iter();
-            calls.filter(|(_, c)| c.starts_with("start ")).count()
-        };
         let before = starts(&t);
         let from = calls(&t).len();
         let answer = t.0.join("hold-recheck");
@@ -291,17 +292,8 @@ fn a_hook_that_asks_a_machine_meanwhile_restarts_no_runner() {
         let end = Instant::now() + Duration::from_secs(20);
         assert_eq!(w.e.poll_confirm_inputs(1_000, end).unwrap(), None);
         w.until("asked", |_| came(&t, from, &["held recheck"]));
-        if looks {
-            w.e.reconcile();
-            for _ in 0..20 {
-                w.batches.extend(pump(&mut w.e, now()));
-                assert_eq!(w.e.poll_confirm_inputs(1_000, end).unwrap(), None);
-            }
-        }
         fs::remove_file(&gate).unwrap();
-        if !looks {
-            w.until("saved", |w| w.said(PY[0]) == [PASS, PASS]);
-        }
+        w.until("saved", |w| w.said(PY[0]) == [PASS, PASS]);
         if moves {
             fs::write(t.0.join("py-hash"), "moved").unwrap();
         }
@@ -312,16 +304,45 @@ fn a_hook_that_asks_a_machine_meanwhile_restarts_no_runner() {
             }
             std::thread::sleep(Duration::from_millis(3));
         };
-        assert_eq!(stands, !moves, "{looks}");
+        assert_eq!(stands, !moves);
         if moves {
             w.until("again", |w| key(w, PY[1]) != old);
         }
-        w.until("saved", |w| w.said(PY[0]).len() > 1);
         w.settled();
         if !moves {
-            assert_eq!(starts(&t), before, "{looks}: {:?}", calls(&t));
+            assert_eq!(starts(&t), before, "{:?}", calls(&t));
             assert_eq!(w.said(PY[1]), [PASS]);
         }
         w.e.shutdown().unwrap();
     }
+}
+
+/// The same for the look that the watch takes every 30 s.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_look_of_the_watch_during_a_hooks_question_restarts_no_runner() {
+    let (t, mut w) = remote("look-asks", PY);
+    let before = starts(&t);
+    let from = calls(&t).len();
+    let answer = t.0.join("hold-recheck");
+    fs::write(&answer, "").unwrap();
+    let end = Instant::now() + Duration::from_secs(20);
+    assert_eq!(w.e.poll_confirm_inputs(1_000, end).unwrap(), None);
+    w.until("asked", |_| came(&t, from, &["held recheck"]));
+    // Unconfirmed while the look is due: the hook asks again.
+    let mut turn = || {
+        w.batches.extend(pump(&mut w.e, now() + 31_000));
+        std::thread::sleep(Duration::from_millis(3));
+        w.e.poll_confirm_inputs(1_000, end).unwrap()
+    };
+    for _ in 0..20 {
+        assert_ne!(turn(), Some(true));
+    }
+    fs::remove_file(&answer).unwrap();
+    while turn() != Some(true) {}
+    assert_eq!(starts(&t), before, "{:?}", calls(&t));
+    for path in PY {
+        assert_eq!(w.said(path), [PASS]);
+    }
+    w.e.shutdown().unwrap();
 }
