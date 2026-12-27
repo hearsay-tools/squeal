@@ -122,6 +122,8 @@ test('probe',async()=>{
         control=self.home/'plain'; control.mkdir(); (control/'runs').write_text(''); (control/'want').write_text((self.control/'want').read_text())
         env=dict(self.env); env['PROBE_DIR']=str(control)
         args=['node','--test','tests/probe.test.mjs'] if RUNNER=='node' else ['node',HERE/'node_modules/vitest/vitest.mjs','run','tests/probe.test.mjs']
+        if self.case=='checkpoint':
+            (control/'z-end').write_text(''); args.append('tests/z.test.mjs')
         result=self.command(args,env=env); result['testSha256']=hashlib.sha256((self.root/'tests/probe.test.mjs').read_bytes()).hexdigest()
         result['want']=(control/'want').read_text(); return result
     def evidence(self):
@@ -218,6 +220,7 @@ def main():
     rows=[]
     cases=[('one',REPS),('two',REPS),('forced',REPS),('edit',REPS),('stop',min(REPS,10)),('kill',min(REPS,10)),('checkpoint',min(REPS,20))]
     if RUNNER=='vitest': cases=[('one',REPS),('two',REPS),('forced',REPS),('edit',REPS),('stop',min(REPS,10)),('kill',min(REPS,10))]
+    if os.environ.get('PROBE_ONLY'): cases=[(case,n) for case,n in cases if case==os.environ['PROBE_ONLY']]
     for case,reps in cases:
         for n in range(1,reps+1):rows.append(scenario(case,n))
     summary=[]

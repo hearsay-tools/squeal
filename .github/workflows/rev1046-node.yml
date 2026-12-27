@@ -1,4 +1,4 @@
-name: Review 1046 node retries
+name: Review 1046 checkpoint plain suite
 on:
   push:
     branches: [cez/60735288-rev-retries]
@@ -30,13 +30,15 @@ jobs:
           repository: ${{ github.repository }}
           run-id: 52096757783
       - run: mkdir -p binaries && mv head base binaries/ && chmod +x binaries/*/squeal
-      - name: Run independent matrix
+      - name: Compare checkpoint to complete plain selection
+        env:
+          PROBE_ONLY: checkpoint
         shell: bash
         run: |
           set -o pipefail
-          python3 -u .github/rev-retries/probe1046.py '${{ matrix.version }}' node 30 | tee evidence1046.log
+          python3 -u .github/rev-retries/probe1046.py '${{ matrix.version }}' node 20 | tee evidence1046.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rev1046-node-${{ matrix.version }}
+          name: rev1046-checkpoint-${{ matrix.version }}
           path: evidence1046*
