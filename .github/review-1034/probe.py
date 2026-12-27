@@ -194,7 +194,7 @@ def daemon_pid(p):
     for proc in Path('/proc').glob('[0-9]*'):
         try:
             argv=(proc/'cmdline').read_bytes().split(b'\0');exe=os.readlink(proc/'exe')
-            if str(p.bin)==exe and any(b'daemon' in a for a in argv) and str(p.w).encode() in b' '.join(argv):return int(proc.name)
+            if str(p.bin)==exe and any(b'--serve-live' in a for a in argv) and str(p.w).encode() in b' '.join(argv):return int(proc.name)
         except OSError:pass
     # ps has the clone owner's PID even when the daemon has no root in argv.
     x=p.cli('ps','--json');v=json.loads(x['out'])
@@ -203,7 +203,7 @@ def daemon_pid(p):
     for proc in Path('/proc').glob('[0-9]*'):
         try:
             argv=(proc/'cmdline').read_bytes().split(b'\0');exe=os.readlink(proc/'exe')
-            if str(p.bin)==exe and any(b'daemon' in a for a in argv):candidates.append(int(proc.name))
+            if str(p.bin)==exe and any(b'--serve-live' in a for a in argv):candidates.append(int(proc.name))
         except OSError:pass
     assert len(candidates)==1,('daemon pid',candidates,v)
     return candidates[0]
@@ -237,7 +237,7 @@ def main():
     failures=range(SHARD*3,SHARD*3+(1 if MODE=='pilot' else (3 if SHARD<2 else 2)))
     for rep in edits:
         for v in ('head','base'):case(editing,v,rep)
-    if MODE!='pilot':
+    if True:
         for rep in failures:
             for v in ('head','base'):case(latency,v,rep)
         for rep in failures:
