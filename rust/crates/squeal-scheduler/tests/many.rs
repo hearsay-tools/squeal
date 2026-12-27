@@ -336,7 +336,7 @@ fn two_worktrees_with_broad_edits_share_few_permits() {
 }
 
 /// Lane 0 has the rest of a broad edit, and lane 1 one file of another runner.
-fn beside(slot: Option<usize>, origin: Origin, as_what: fn(&mut Work)) -> Scheduler {
+fn beside(slot: Option<usize>, origin: Origin, as_what: AsWhat) -> Scheduler {
     let mut s = scheduler();
     edit(&mut s, 0, 300, 1);
     let first = start(&mut s, 0, 8);
@@ -352,7 +352,8 @@ fn unanswered(_: Ask) -> Option<Grant> {
     grant.wait = true;
     Some(grant)
 }
-const BACKGROUND: [(Origin, fn(&mut Work)); 3] = [
+type AsWhat = fn(&mut Work);
+const BACKGROUND: [(Origin, AsWhat); 3] = [
     (Origin::Backlog, |_| {}),
     (Origin::Backlog, |w| (w.forced, w.second) = (true, true)),
     (Origin::CatchUp, |_| {}),
