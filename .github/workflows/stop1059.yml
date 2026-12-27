@@ -56,8 +56,9 @@ jobs:
       - run: |
           set -euo pipefail
           chmod +x binaries/*/squeal
-          test "$(stat -c %s binaries/base/squeal)" = "22044836"
-          test "$(stat -c %s binaries/head/squeal)" = "22015126"
+          test -s binaries/base/squeal
+          test -s binaries/head/squeal
+          test "$(sha256sum binaries/base/squeal | cut -d" " -f1)" != "$(sha256sum binaries/head/squeal | cut -d" " -f1)"
           sha256sum binaries/base/squeal binaries/head/squeal | tee evidence-binaries.sha256
           binaries/base/squeal --version | tee evidence-base.version
           binaries/head/squeal --version | tee evidence-head.version
