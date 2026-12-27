@@ -1,0 +1,135 @@
+name: Mac steady probe
+on:
+  push:
+    branches: ["cez/60735288-mac-steady-probe"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  BEFORE: a72e0f0771afba3aafb3c5afb9d6a58ba78fcad0
+  AFTER: 78ff513335b346913fceac1bd04aeca78b969058
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, ubuntu-24.04]
+        v: [before, after]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: here }
+      - uses: actions/checkout@v4
+        with: { path: "${{ matrix.v }}", ref: "${{ matrix.v == 'before' && env.BEFORE || env.AFTER }}" }
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('here/rust/rust-toolchain.toml', 'here/rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: ${{ matrix.v }}/rust
+        run: |
+          rustup toolchain install
+          cargo build --locked -p squeal-cli
+          cargo test --locked --no-run -p squeal-cli --test cli --message-format=json > /tmp/m1
+          cargo test --locked --no-run -p squeal-daemon --features dev-harness --lib --test store_and_engine --message-format=json > /tmp/m2
+          mkdir -p ../bin
+          pick() { jq -r --arg n "$2" 'select(.reason=="compiler-artifact" and .target.name==$n and .executable!=null and .profile.test).executable' "$1" | tail -1; }
+          cp "$(pick /tmp/m1 cli)" ../bin/cli
+          cp "$(pick /tmp/m2 squeal_daemon)" ../bin/daemon
+          cp "$(pick /tmp/m2 store_and_engine)" ../bin/store
+          ls -l ../bin
+          cd ../.. && tar czf bin.tgz ${{ matrix.v }}/bin ${{ matrix.v }}/rust/target/debug/squeal
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ runner.os }}-${{ matrix.v }}", path: bin.tgz }
+  rounds:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-26, set: small, rounds: 20, copy: 1 }
+          - { os: macos-26, set: small, rounds: 20, copy: 2 }
+          - { os: macos-26, set: provenance, rounds: 20, copy: 1 }
+          - { os: macos-26, set: provenance, rounds: 20, copy: 2 }
+          - { os: macos-26, set: second, rounds: 10, copy: 1 }
+          - { os: macos-26, set: second, rounds: 10, copy: 2 }
+          - { os: macos-26, set: second, rounds: 10, copy: 3 }
+          - { os: macos-26, set: second, rounds: 10, copy: 4 }
+          - { os: macos-26, set: small, rounds: 10, copy: 1, load: cpu }
+          - { os: macos-26, set: provenance, rounds: 10, copy: 1, load: cpu }
+          - { os: macos-26, set: second, rounds: 5, copy: 1, load: cpu }
+          - { os: ubuntu-24.04, set: refused, rounds: 20, copy: 1 }
+          - { os: ubuntu-24.04, set: refused, rounds: 20, copy: 2 }
+          - { os: ubuntu-24.04, set: refused, rounds: 10, copy: 1, load: cpu }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: here }
+      - uses: actions/checkout@v4
+        with: { path: before, ref: "${{ env.BEFORE }}" }
+      - uses: actions/checkout@v4
+        with: { path: after, ref: "${{ env.AFTER }}" }
+      - uses: actions/download-artifact@v4
+        with: { path: bins, pattern: "${{ runner.os }}-*" }
+      - if: runner.os == 'macOS'
+        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.19.0" }
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: here/.node-version }
+      - run: |
+          for f in bins/*/bin.tgz; do tar xzf $f; done
+          export SQUEAL_NODE=$(command -v node)
+          here/rust/diag/rounds.sh ${{ matrix.set }} ${{ matrix.rounds }} ${{ matrix.load }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "out-${{ matrix.set }}-${{ matrix.load }}-${{ matrix.copy }}", path: out }
+  # Every first git of an engine takes 6 s: what a stalled Mac does, made sure.
+  slow-git:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: here }
+      - uses: actions/checkout@v4
+        with: { path: before, ref: "${{ env.BEFORE }}" }
+      - uses: actions/checkout@v4
+        with: { path: after, ref: "${{ env.AFTER }}" }
+      - uses: actions/download-artifact@v4
+        with: { path: bins, pattern: "Linux-*" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.19.0" }
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: here/.node-version }
+      - name: The release build of the shipped binary, as rust-release.yml makes it
+        working-directory: after/rust
+        run: |
+          rustup toolchain install
+          cargo tree --locked -e normal,features -p squeal-cli --prefix none | grep -c dev-harness || true
+          cargo build --locked --release -p squeal-cli
+      - run: |
+          for f in bins/*/bin.tgz; do tar xzf $f; done
+          export SQUEAL_NODE=$(command -v node)
+          sudo mv /usr/bin/git /usr/bin/git.real
+          printf '#!/bin/sh\ncase "$*" in *--show-object-format*) sleep 6;; esac\nexec /usr/bin/git.real "$@"\n' | sudo tee /usr/bin/git
+          sudo chmod 755 /usr/bin/git
+          here/rust/diag/rounds.sh gitonly 2
+          echo "=== the release binary with that git"
+          r=$(mktemp -d) && cd "$r" && mkdir -m 700 run home && mkdir repo && cd repo
+          git init -q
+          echo '{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}]}' > squeal.config.json
+          echo "import test from 'node:test';test('works',()=>{})" > a.test.mjs
+          git add . && git -c user.name=t -c user.email=t@example.invalid commit -qm a
+          export HOME=$r/home XDG_RUNTIME_DIR=$r/run
+          for v in after/rust/target/release after/rust/target/debug; do
+            echo "--- $v"; "$GITHUB_WORKSPACE/$v/squeal" start; echo "exit $?"
+            "$GITHUB_WORKSPACE/$v/squeal" stop || true
+          done
+          true
