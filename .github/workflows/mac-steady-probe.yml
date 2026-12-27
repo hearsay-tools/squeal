@@ -8,13 +8,13 @@ env:
   GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_INCREMENTAL: "0"
   BEFORE: a72e0f0771afba3aafb3c5afb9d6a58ba78fcad0
-  AFTER: 78ff513335b346913fceac1bd04aeca78b969058
+  AFTER: c7e58a05b10df74643096c3d618dabad1d857ba5
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04]
+        os: [macos-26, ubuntu-24.04]
         v: [before, after]
     runs-on: ${{ matrix.os }}
     steps:
@@ -45,6 +45,40 @@ jobs:
           cd ../.. && tar czf bin.tgz ${{ matrix.v }}/bin ${{ matrix.v }}/rust/target/debug/squeal
       - uses: actions/upload-artifact@v4
         with: { name: "${{ runner.os }}-${{ matrix.v }}", path: bin.tgz }
+  rounds:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-26, set: small, rounds: 20, copy: 1 }
+          - { os: macos-26, set: small, rounds: 20, copy: 2 }
+          - { os: macos-26, set: small, rounds: 10, copy: 1, load: cpu }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: here }
+      - uses: actions/checkout@v4
+        with: { path: before, ref: "${{ env.BEFORE }}" }
+      - uses: actions/checkout@v4
+        with: { path: after, ref: "${{ env.AFTER }}" }
+      - uses: actions/download-artifact@v4
+        with: { path: bins, pattern: "${{ runner.os }}-*" }
+      - if: runner.os == 'macOS'
+        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.19.0" }
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: here/.node-version }
+      - run: |
+          for f in bins/*/bin.tgz; do tar xzf $f; done
+          export SQUEAL_NODE=$(command -v node)
+          here/rust/diag/rounds.sh ${{ matrix.set }} ${{ matrix.rounds }} ${{ matrix.load }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "out-${{ matrix.set }}-${{ matrix.load }}-${{ matrix.copy }}", path: out }
   # Every first git of an engine takes 6 s: what a stalled Mac does, made sure.
   slow-git:
     needs: build
