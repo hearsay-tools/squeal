@@ -1,4 +1,4 @@
-name: Repeat fast hook tests (temporary)
+name: Repeat first look tests (temporary)
 'on':
   push:
     branches:
@@ -18,26 +18,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name:
-        - with
-        - without
-        copy:
-        - 1
-        - 2
-        - 3
-        - 4
-        - 5
-        pair:
-        - floor-first
-        include:
-        - name: with
-          commit: c63ae7fa71d569409ede4efa0fde57c59592dc36
-        - name: without
-          commit: 9c9420acff5296a5327ab3f65009a4b7ca8085a2
+        name: [side-by-side, crowded]
+        copy: [1, 2, 3, 4]
+        pair: [floor-first]
     steps:
     - uses: actions/checkout@v4
       with:
-        ref: ${{ matrix.commit }}
+        ref: 73d2c1b5ee50114b666e80e23cffae813d214566
     - name: Toolchain from rust-toolchain.toml
       working-directory: rust
       run: rustup toolchain install && rustc --version
@@ -74,12 +61,17 @@ jobs:
         PAIR: ${{ matrix.pair }}
       run: "dev=$(command -v node)\ncase \"$PAIR\" in\n  floor-first) primary=$FLOOR_NODE; peer=$dev ;;\n  dev-first) primary=$dev; peer=$FLOOR_NODE ;;\n  *) exit 1 ;;\nesac\necho \"SQUEAL_NODE=$primary\"\
         \ >> \"$GITHUB_ENV\"\necho \"SQUEAL_PEER_NODE=$peer\" >> \"$GITHUB_ENV\"\n"
-    - name: Fast hook tests, eight times
+    - name: First look tests, twelve times
       working-directory: rust
       timeout-minutes: 60
-      env:
-        RUST_BACKTRACE: '1'
       shell: bash {0}
-      run: "cargo test --locked -j 2 -p squeal-daemon --features dev-harness --lib --no-run || exit 1\nfor i in 1 2 3 4 5 6 7 8; do\n  echo \"ROUND $i\"\n  cargo test --locked -j 2 -p squeal-daemon --features\
-        \ dev-harness --lib -- driver::fast --ignored 2>&1 | tee -a \"$RUNNER_TEMP/all.log\"\ndone\necho \"SUM rounds $(grep -c \"^test result\" \"$RUNNER_TEMP/all.log\") good $(grep -c \"^test result:\
-        \ ok\" \"$RUNNER_TEMP/all.log\")\"\ngrep -E \"\\.\\.\\. FAILED\" \"$RUNNER_TEMP/all.log\" | sed \"s/^/SUM /\"\nexit 0\n"
+      run: |
+        cargo test --locked -p squeal-cli --test cli --no-run || exit 1
+        threads=4; [ "${{ matrix.name }}" = crowded ] && threads=8
+        for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+          echo "ROUND $i"
+          cargo test --locked -p squeal-cli --test cli first_look -- --include-ignored --test-threads $threads 2>&1 | tee -a "$RUNNER_TEMP/all.log"
+        done
+        echo "SUM rounds $(grep -c '^test result' "$RUNNER_TEMP/all.log") good $(grep -c '^test result: ok' "$RUNNER_TEMP/all.log")"
+        grep -E '\.\.\. FAILED' "$RUNNER_TEMP/all.log" | sed 's/^/SUM /'
+        exit 0
