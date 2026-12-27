@@ -89,14 +89,25 @@ use squeal_json::Value;
 use std::{path::Path, process::Command};
 
 fn invoke(d: &Daemon, op: &str, root: &str, id: &str, args: &[&str], exit: i32) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_squeal-dev"))
-        .env_clear()
-        .arg(op)
-        .arg(&d.root)
-        .args([&d.server, root, id])
-        .args(args)
-        .output()
-        .unwrap();
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_squeal-dev"))
+            .env_clear()
+            .arg(op)
+            .arg(&d.root)
+            .args([&d.server, root, id])
+            .args(args)
+            .output()
+    };
+    // Without a wait a fresh status says "stale", 3, while the tree moves.
+    let once = op != "bench-status" || !args.contains(&"--fresh") || args.contains(&"--wait");
+    let out = crate::late::beside_edit(|| {
+        let out = run()?;
+        if once || exit == 3 || out.status.code() != Some(3) {
+            return Ok(out);
+        }
+        let moved = String::from_utf8_lossy(&out.stdout).into_owned();
+        Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, moved))
+    });
     let text = String::from_utf8(out.stdout).unwrap();
     assert_eq!(
         out.status.code(),
