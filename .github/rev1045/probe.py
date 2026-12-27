@@ -122,10 +122,55 @@ def churn(tag,runner,groups,rounds):
         assert not errors,errors
     finally:f.finish()
 
+def bounded(tag,runner,groups):
+    f=Fixture(tag,runner,groups,wait_ms=500,label='bound')
+    try:
+        f.setup();s=f.sessions[0]
+        f.hook('user-prompt-submit',s)
+        owned=[]
+        for entry in P.Path('/proc').iterdir():
+            if not entry.name.isdigit():continue
+            try:
+                env=(entry/'environ').read_bytes().split(b'\0');cmd=(entry/'cmdline').read_bytes().split(b'\0')
+                if ('PROBE_EXECUTIONS='+str(f.runlog)).encode() in env and cmd and 'node' in P.Path(cmd[0].decode()).name:owned.append(int(entry.name))
+            except (OSError,ValueError,UnicodeError):pass
+        assert owned,'no owned runner hosts found'
+        for pid in owned:os.kill(pid,signal.SIGSTOP)
+        f.edit(False,'held-host');began=time.monotonic()
+        def resume():
+            time.sleep(4)
+            for pid in owned:
+                try:os.kill(pid,signal.SIGCONT)
+                except ProcessLookupError:pass
+        release=threading.Thread(target=resume);release.start()
+        try:calls=f.pair([s]);elapsed=time.monotonic()-began
+        finally:
+            release.join()
+            for pid in owned:
+                try:os.kill(pid,signal.SIGCONT)
+                except ProcessLookupError:pass
+        emit(type='bound',fixture=f.label,pids=owned,held_s=4,elapsed_s=elapsed,calls=calls)
+        assert elapsed<4,'Stop exceeded the held-runner interval'
+        f.drain(calls,False,[s]);f.compare('held-host-failure',f.settle('fail',30))
+        assert failures(calls,s)==1, calls
+        f.hook('user-prompt-submit',s);f.gate.write_text('held')
+        f.edit(True,'held-repair');before=f.pair([s]);before.append(f.hook('post-tool-use',s))
+        emit(type='unconfirmed-repair',fixture=f.label,calls=before,recoveries=recoveries(before,s))
+        assert recoveries(before,s)==0,'unconfirmed pass was told'
+        f.gate.unlink();f.drain(before,True,[s]);f.compare('confirmed-repair',f.settle('pass',30));assert recoveries(before,s)==1,before
+        f.hook('user-prompt-submit',s);assert f.cli('stop','--until-start')['code']==0
+        began=time.monotonic();ended=f.pair([s]);elapsed=time.monotonic()-began
+        emit(type='ended',fixture=f.label,elapsed_s=elapsed,calls=ended)
+        assert elapsed<4,'ended engine Stop exceeded handoff limit'
+        emit(type='executed',fixture=f.label,comparisons=3,errors=[])
+    finally:f.finish()
+
 if __name__=='__main__':
     errors=[]
     for tag in ['base','head']:
-        try:churn(tag,sys.argv[1],sys.argv[2]=='yes',int(sys.argv[3]))
+        try:
+            if len(sys.argv)>4 and sys.argv[4]=='bound':bounded(tag,sys.argv[1],sys.argv[2]=='yes')
+            else:churn(tag,sys.argv[1],sys.argv[2]=='yes',int(sys.argv[3]))
         except Exception as e:
             import traceback
             errors.append(repr(e));emit(type='probe_error',tag=tag,error=repr(e),trace=traceback.format_exc())
