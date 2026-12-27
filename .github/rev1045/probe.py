@@ -30,7 +30,7 @@ class Fixture:
         self.dir=P.Path(tempfile.mkdtemp(prefix='r1045-'));self.root=self.dir/'repo';self.root.mkdir();self.home=self.dir/'home';self.home.mkdir()
         self.label=f'{tag}-{runner}-{int(groups)}-{label}';self.out=OUT/self.label;self.out.mkdir()
         self.calls=[];self.sessions=[str(uuid.uuid4()),str(uuid.uuid4())];self.edited_at=0;self.runlog=self.dir/'executions.jsonl';self.gate=self.dir/'gate'
-        self.env={**os.environ,'HOME':str(self.home),'XDG_CONFIG_HOME':str(self.home/'.config'),'XDG_STATE_HOME':str(self.home/'.state'),'XDG_CACHE_HOME':str(self.home/'.cache'),'XDG_DATA_HOME':str(self.home/'.data'),'TMPDIR':str(self.dir),'SQUEAL_RUNNER_HOST':str(W/'hosts'/tag/'cli/squeal.mjs'),'CI':'1','PROBE_EXECUTIONS':str(self.runlog),'PROBE_GATE':str(self.gate),'GIT_AUTHOR_NAME':'Review','GIT_AUTHOR_EMAIL':'review@example.invalid','GIT_COMMITTER_NAME':'Review','GIT_COMMITTER_EMAIL':'review@example.invalid'}
+        self.env={**os.environ,'HOME':str(self.home),'XDG_CONFIG_HOME':str(self.home/'.config'),'XDG_STATE_HOME':str(self.home/'.state'),'XDG_CACHE_HOME':str(self.home/'.cache'),'XDG_DATA_HOME':str(self.home/'.data'),'TMPDIR':str(self.dir),'SQUEAL_RUNNER_HOST':str(W/'hosts'/tag/'cli/squeal.mjs'),'CI':'1','SQUEAL_HOOK_DEBUG':'1','PROBE_EXECUTIONS':str(self.runlog),'PROBE_GATE':str(self.gate),'GIT_AUTHOR_NAME':'Review','GIT_AUTHOR_EMAIL':'review@example.invalid','GIT_COMMITTER_NAME':'Review','GIT_COMMITTER_EMAIL':'review@example.invalid'}
         for n in ['package.json','package-lock.json']:shutil.copy2(W/'tools'/n,self.root/n)
         (self.root/'node_modules').symlink_to(W/'tools/node_modules',target_is_directory=True)
         self.put('.gitignore','node_modules\n');self.edit(True,'baseline')
@@ -46,7 +46,7 @@ class Fixture:
         for args in [['git','init','-qb','main'],['git','add','-A'],['git','commit','-qm','fixture']]:assert run(args,self.root,self.env)['code']==0
     def put(self,n,s):(self.root/n).write_text(s)
     def edit(self,good,token,nonce=0):
-        self.edited_at=time.time_ns()//1000;self.put('source.mjs',f'export const value={int(good)};export const token={json.dumps(token)};//{nonce}\n')
+        tmp=self.dir/'source-next.mjs';tmp.write_text(f'export const value={int(good)};export const token={json.dumps(token)};//{nonce}\n');os.replace(tmp,self.root/'source.mjs');self.edited_at=time.time_ns()//1000
     def cli(self,*args,timeout=40):
         r=run([W/'bins'/self.tag,*args],self.root,self.env,timeout=timeout);self.calls.append(r);return r
     def hook(self,name,session):

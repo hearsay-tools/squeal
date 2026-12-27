@@ -1,4 +1,4 @@
-name: Independent 1045 withdrawal during an active Stop wait
+name: Independent 1045 active deadline with refusal diagnostics
 on:
   push:
     branches: [cez/60735288-rev-1045-ci]
@@ -44,7 +44,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: independent1045-during-${{ matrix.runner }}-${{ matrix.groups }}-${{ github.run_id }}
+          name: independent1045-during-debug-${{ matrix.runner }}-${{ matrix.groups }}-${{ github.run_id }}
           path: |
             evidence
             probe.jsonl

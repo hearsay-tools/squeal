@@ -1,4 +1,4 @@
-name: Independent 1045 repeated-edit Stop comparison
+name: Independent 1045 observable repeated-edit Stop comparison
 on:
   push:
     branches: [cez/60735288-rev-1045-ci]
@@ -44,7 +44,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: independent1045-full-${{ matrix.shard }}-${{ matrix.runner }}-${{ matrix.groups }}-${{ github.run_id }}
+          name: independent1045-full-atomic-${{ matrix.shard }}-${{ matrix.runner }}-${{ matrix.groups }}-${{ github.run_id }}
           path: |
             evidence
             probe.jsonl
