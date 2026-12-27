@@ -83,7 +83,7 @@ fn repo(of: Of) -> (Repo, &'static str, &'static str) {
         Of::Node => (
             "x.test.mjs",
             "y.test.mjs",
-            r#""nodeTest":[{"name":"app","include":["*.test.mjs"]}],"#,
+            r#""nodeTest":[{"name":"app","batchSize":1,"include":["*.test.mjs"]}],"#,
         ),
         Of::Vitest => ("x.test.mjs", "y.test.mjs", ""),
         Of::Jest => (
@@ -94,7 +94,7 @@ fn repo(of: Of) -> (Repo, &'static str, &'static str) {
         Of::Pytest => (
             "test_x.py",
             "test_y.py",
-            r#""pytest":[{"name":"app","include":["test_*.py"],"python":".venv/bin/python"}],"#,
+            r#""pytest":[{"name":"app","batchSize":1,"include":["test_*.py"],"python":".venv/bin/python"}],"#,
         ),
     };
     let repo = Repo::init(|root| {
@@ -131,7 +131,7 @@ fn repo(of: Of) -> (Repo, &'static str, &'static str) {
         write(
             "squeal.config.json",
             &format!(
-                r#"{{{project}"runner":{{"tierSize":1}},"baseline":{{"onStart":"lookup-then-run-missing"}},"coverage":{{"enabled":false}},"lint":{{"enabled":false}}}}"#
+                r#"{{{project}"runner":{{"tierSize":2}},"baseline":{{"onStart":"lookup-then-run-missing"}},"coverage":{{"enabled":false}},"lint":{{"enabled":false}}}}"#
             ),
         );
         write(x, &red(of, home.to_str().unwrap()));
@@ -168,7 +168,8 @@ fn looks(repo: &Repo) -> Option<bool> {
 /// What makes the engine publish during the second run.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Beside {
-    /// The run of another file ends, and nothing comes after it.
+    /// The run of another file ends, and nothing comes after it. The background
+    /// of Vitest and of Jest has one run at a time.
     Run,
     /// Another file goes. No run follows.
     Removal,
@@ -177,6 +178,9 @@ enum Beside {
 fn the_owed_run_is_paid_by_its_failure(of: Of) {
     let mut wrong = vec![];
     for beside in [Beside::Run, Beside::Removal] {
+        if beside == Beside::Run && matches!(of, Of::Vitest | Of::Jest) {
+            continue;
+        }
         let rows = owed_run(of, beside);
         if rows.iter().any(Option::is_some) {
             wrong.push((beside, rows));
@@ -210,7 +214,8 @@ fn owed_run(of: Of, beside: Beside) -> [Option<String>; 2] {
     // The owed run fails, and the run that confirms it stays open.
     fs::write(hold("3"), "").unwrap();
     let h = pool.start(settings(&repo.root)).unwrap();
-    wait(|| count("runs") == 3 && count("others") > before);
+    let slots = beside == Beside::Run;
+    wait(|| count("runs") == 3 && (!slots || count("others") > before));
     assert_eq!(looks(&repo), Some(true));
     if beside == Beside::Removal {
         fs::remove_file(repo.root.join(y)).unwrap();
