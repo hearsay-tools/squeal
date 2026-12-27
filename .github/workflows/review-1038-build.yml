@@ -1,0 +1,85 @@
+name: Independent empty-selection paired builds
+on:
+  push:
+    branches: [cez/60735288-rev-1038]
+    paths: [.github/workflows/review-1038-build.yml]
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 82183c2565730bbc0a4ac8d69ceaac296905b289
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: 0bb734a1148997368c40612c49c12d7b3b0de83d
+          path: base
+      - uses: actions/checkout@v4
+        with:
+          ref: ba391986aaa5e7aa9306082d7c2271e3e681919d
+          path: red
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.0
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: candidate/package.json
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            candidate/rust/target
+          key: empty-pick-review-${{ runner.os }}-${{ hashFiles('candidate/rust/Cargo.lock') }}
+          restore-keys: |
+            jest-setup-review-Linux-
+            retry-review-Linux-
+      - name: Exact source verification and JavaScript runner host
+        run: |
+          set +e
+          mkdir -p evidence bins
+          cd candidate
+          git rev-parse HEAD > ../evidence/head.sha
+          pnpm install --frozen-lockfile > ../evidence/install.txt 2>&1
+          echo "install=$?" >> ../evidence/checks.txt
+          pnpm run lint > ../evidence/lint.txt 2>&1
+          echo "lint=$?" >> ../evidence/checks.txt
+          pnpm run typecheck > ../evidence/typecheck.txt 2>&1
+          echo "typecheck=$?" >> ../evidence/checks.txt
+          pnpm run build > ../evidence/build-js.txt 2>&1
+          echo "build-js=$?" >> ../evidence/checks.txt
+          git status --porcelain > ../evidence/generated-status.txt
+      - name: Run 1 scheduler suites and red proof
+        run: |
+          set +e
+          for tree in candidate base red; do
+            (cd "$tree/rust" && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/candidate/rust/target" cargo test --locked -j2 -p squeal-scheduler) > "evidence/scheduler-$tree.txt" 2>&1
+            echo "scheduler-$tree=$?" >> evidence/checks.txt
+          done
+      - name: Build exact paired native releases
+        run: |
+          set +e
+          for pair in candidate:head base:base; do
+            tree="${pair%:*}"
+            tag="${pair#*:}"
+            (cd "$tree/rust" && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/candidate/rust/target" cargo build --locked --release -j2 -p squeal-cli) > "evidence/release-$tag.txt" 2>&1
+            result=$?
+            echo "release-$tag=$result" >> evidence/checks.txt
+            if [ "$result" = 0 ]; then cp candidate/rust/target/release/squeal "bins/$tag"; fi
+          done
+          sha256sum bins/* > evidence/binaries.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: empty-selection-build-${{ github.run_id }}
+          path: |
+            evidence
+            bins
+          retention-days: 7
