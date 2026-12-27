@@ -48,7 +48,10 @@ test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise
         started = cli('start')
         assert started['exit']==0, started
         initial=subprocess.Popen([exe,'run','tests','--wait','30000'],cwd=root,env=env,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-        wait_for(lambda: count()==1)
+        try:
+            wait_for(lambda: count()==1)
+        except RuntimeError:
+            raise RuntimeError({'started':started,'initial':initial.poll(),'runsText':(root/'runs').read_text(),'initialOut':initial.stdout.read() if initial.stdout else '','initialErr':initial.stderr.read() if initial.stderr else ''})
         # The second look is held; retry now must be answered only by its own later run.
         wait_for(lambda: count()==2)
         asked = cli('retry',f'tests/probe.test.{ext}','--reason','environment')
