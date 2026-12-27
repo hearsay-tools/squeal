@@ -31,9 +31,10 @@ fn without(row: &Value, scratch: &Scratch) -> Value {
     Value::Object(fields.collect())
 }
 
-/// The files that the run of this one read, and nothing else: no directory, and
-/// no module from outside the worktree, which can cost it its result (032-880).
-fn files_read(row: &Value) -> Option<Vec<&str>> {
+/// The files that the run of this one read, and if it loaded them. Nothing else:
+/// no directory, and no module from outside the worktree, which can cost it its
+/// result (032-880).
+fn files_read(row: &Value) -> Option<Vec<(&str, bool)>> {
     let list = |field: &str| match row.get(field) {
         None => Some(&[][..]),
         Some(v) => v.as_array().map(Vec::as_slice),
@@ -45,15 +46,17 @@ fn files_read(row: &Value) -> Option<Vec<&str>> {
     let mut paths = vec![];
     for field in ["paths", "modules", "direct", "rewritten"] {
         for path in list(field)? {
-            paths.push(path.as_str()?);
+            paths.push((path.as_str()?, matches!(field, "modules" | "direct")));
         }
     }
     Some(paths)
 }
 
 impl WorktreeEngine {
-    /// Everything that these runs read is in the walks behind the published
-    /// keys. A new listing would make the same keys (032-602).
+    /// The published keys have all that these runs read: their walks name it, or
+    /// it was recorded before. A new listing would make the same keys (032-602).
+    /// The record can still grow, by names that only the walk had: the stable
+    /// release leaves those out (032-1031). Ask before the merge.
     fn walked(&self, part: usize, learned: &Value) -> bool {
         let walked = |row: &Value| {
             let file = TestFileRef::from_json(&row["testFile"])?;
@@ -62,7 +65,10 @@ impl WorktreeEngine {
             walk.imports.as_ref()?;
             let read = files_read(row)?;
             (read.iter())
-                .all(|p| crate::keying::walks(walk, p))
+                .all(|&(p, loaded)| {
+                    crate::keying::walks(walk, p)
+                        || self.keying.recorded(&self.ledger, &file, p, loaded)
+                })
                 .then_some(())
         };
         self.settled_inventory()

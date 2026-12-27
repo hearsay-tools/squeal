@@ -123,6 +123,22 @@ impl Keying {
             .is_some_and(|reads| reads.paths.contains(&path))
     }
 
+    /// The runs of this file are known to read this, so its key has it. A file
+    /// that was only read, and is loaded now, brings more names (`instead.rs`).
+    pub(crate) fn recorded(
+        &self,
+        ledger: &Ledger,
+        file: &TestFileRef,
+        path: &str,
+        loaded: bool,
+    ) -> bool {
+        let id = |name: &str| ledger.paths().lookup(name.as_bytes());
+        id(path).zip(id(&file.path)).is_some_and(|(path, test)| {
+            let reads = self.observed.files.get(&(file.project.clone(), test));
+            reads.is_some_and(|r| r.paths.contains(&path) && (!loaded || r.modules.contains(&path)))
+        })
+    }
+
     /// The pass now due looks at some directories for the first time, and no
     /// runner named one of them itself. That look says nothing about a walk or
     /// a list of files made before it (032-525). A glob is a reason to ask for
@@ -266,6 +282,34 @@ mod tests {
                 code,
                 "{runner} {name}"
             );
+        }
+    }
+
+    /// A name that a run only read brings no others with it. Loaded as a module
+    /// it does, and the key of before does not have them (032-1031).
+    #[test]
+    fn a_file_that_was_only_read_is_not_recorded_as_loaded() {
+        use super::*;
+        use squeal_json::{array, object};
+        let mut ledger = Ledger::default();
+        let mut keying = Keying::default();
+        let row = object! {
+            "testFile" => object! {"project" => "app", "path" => "a.js"},
+            "paths" => array!["data.json", "mod.js"], "modules" => array!["mod.js"],
+            "directories" => array!["dir"]
+        };
+        let rows = object! {"observed" => array![row]};
+        keying.learn(&mut ledger, &rows).unwrap();
+        let mut asked = |test: &str, name: &str, loaded: bool| {
+            ledger.intern(test.as_bytes()).unwrap();
+            keying.recorded(&ledger, &TestFileRef::new("app", test), name, loaded)
+        };
+        assert!(asked("a.js", "data.json", false));
+        assert!(asked("a.js", "mod.js", true) && asked("a.js", "mod.js", false));
+        assert!(!asked("a.js", "data.json", true));
+        assert!(!asked("b.js", "mod.js", true), "another test's");
+        for name in ["other.js", "dir", "../mod.js", ""] {
+            assert!(!asked("a.js", name, false), "{name}");
         }
     }
 }

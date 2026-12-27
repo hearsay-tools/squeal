@@ -44,8 +44,11 @@ fn ran(t: &Scratch) -> Vec<String> {
 }
 /// How often the whole worktree was keyed from the first run to the last result.
 fn keyed(t: &Scratch) -> (Watched, u64) {
+    keyed_after(t, Seed::default())
+}
+fn keyed_after(t: &Scratch, seed: Seed) -> (Watched, u64) {
     FILES.iter().for_each(|name| hold(t, name));
-    let mut w = Watched::new(WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap());
+    let mut w = Watched::new(WorktreeEngine::start(t.reg(), seed, 0).unwrap());
     w.until("two run", |_| ran(t).len() == 2);
     let before = w.e.key_steps();
     FILES.iter().for_each(|name| release(t, name));
@@ -93,6 +96,51 @@ fn a_module_beyond_the_walk_becomes_an_input() {
     assert_eq!(w.said("a.test.mjs"), [PASS, FAIL]);
     assert_eq!(w.said("c.test.mjs"), [PASS, PASS]);
     w.e.shutdown().unwrap();
+}
+
+/// The store knows that `c` loaded `a.mjs`, but not what its walk names, as the
+/// stable release writes it. So the run of `c` grows the record of it, but by
+/// nothing that its key does not have (032-1031). `more`: it also loads what
+/// neither of the two names.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_read_that_is_recorded_already_asks_for_no_listing() {
+    for more in [false, true] {
+        let label = if more { "known-more" } else { "known-held" };
+        // No `import()` with a computed name: its walk would not be complete.
+        let load = "const load=process.getBuiltinModule('module').createRequire(import.meta.url);";
+        let t = project(label, |name| match (name, more) {
+            ("c", false) => format!("{load}load('./a.mjs');"),
+            ("c", true) => format!("{load}load('./a.mjs');load('./b.mjs');"),
+            _ => String::new(),
+        });
+        let seed = Seed {
+            observed: Some(squeal_json::object! {"observed" => squeal_json::array![
+                squeal_json::object! {
+                    "testFile" => squeal_json::object! {"project" => "node", "path" => "c.test.mjs"},
+                    "paths" => squeal_json::array!["a.mjs"],
+                    "modules" => squeal_json::array!["a.mjs"],
+                    "directories" => squeal_json::array![]
+                }
+            ]}),
+            ..Default::default()
+        };
+        let (mut w, steps) = keyed_after(&t, seed);
+        assert_eq!(steps > 0, more, "{steps} listings, more: {more}");
+        // What the store knew and what the run found both stay inputs.
+        for (n, name) in ["a", "b"].iter().enumerate() {
+            let reached = n == 0 || more;
+            let before = w.said("c.test.mjs").len();
+            t.write(&format!("{name}.mjs"), "export default 2;");
+            w.until("the edit", |w| {
+                w.said(&format!("{name}.test.mjs")).len() == 2
+                    && w.said("c.test.mjs").len() == before + usize::from(reached)
+            });
+            w.settled();
+            assert_eq!(w.said(&format!("{name}.test.mjs")), [PASS, FAIL]);
+        }
+        w.e.shutdown().unwrap();
+    }
 }
 
 /// The run of `b` began before an edit, so it needs a listing of its own.
