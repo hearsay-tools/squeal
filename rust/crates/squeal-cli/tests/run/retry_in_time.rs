@@ -2,7 +2,10 @@
 //! user asked, so it says nothing of what was repaired since, and the retry
 //! gets a run of its own. Mostly it is the second look at a new failure, which
 //! Squeal makes by itself (032-904).
-use super::{CONFIG, Repo, Value, repairs::until};
+use super::{
+    CONFIG, Repo, Value,
+    repairs::{gate, until},
+};
 use std::{fs, process::Stdio};
 
 const X: &str = "x.test.mjs";
@@ -139,6 +142,29 @@ fn a_retry_during_a_forced_run_gets_a_run_of_its_own() {
     assert!(matches!(out.status.code(), Some(0 | 1)), "{out:?}");
 }
 const ENDED: &str = "SELECT count(*) FROM runs WHERE ended_at IS NOT NULL";
+
+/// The forced run is still busy with another file when the retry ends. The
+/// retry's run is newer than the forced one, so the checkpoint counts it.
+#[test]
+fn a_retry_before_a_forced_checkpoint_ends_leaves_it_its_verdict() {
+    let r = repo(3);
+    r.cli(&["run", "tests", "--wait", "30000"], 1);
+    until(|| r.db().query_row(ENDED, [], |row| row.get(0)) == Ok(2));
+    gate(&r, "z");
+    let mut cmd = r.cmd(env!("CARGO_BIN_EXE_squeal"));
+    cmd.args(["run", "--all", "--force", "--wait", "30000"]);
+    let forced = cmd.stdout(Stdio::piped()).spawn().unwrap();
+    until(|| r.root.join("../started-z").exists());
+    until(|| r.db().query_row(ENDED, [], |row| row.get(0)) == Ok(3));
+    retry(&r, "one");
+    assert_eq!(end(&r, 0).0, "passed");
+    assert_eq!(began(&r), 4);
+    r.put("../done-z", "");
+    let out = forced.wait_with_output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(text.contains("no known failures"), "{text}");
+}
 
 /// It costs one run more, no matter how the look ends.
 #[test]
