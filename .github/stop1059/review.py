@@ -175,7 +175,9 @@ def target_case(version, n):
                          'decoded': td, 'raw': tool}}}, {'phase': 'prompt', 'entries': {'prompt': {'words': pw, 'text': pt, 'decoded': pd, 'raw': prompt}}}],
                'tool': tool, 'prompt': prompt}
         # Stored verdict is captured before plain, as required by the review brief.
-        row['stored_before_plain'] = settled_snapshot(p); row['plain'] = p.plain()
+        row['stored_before_plain'] = settled_snapshot(p)
+        try: row['plain'] = p.plain()
+        except Exception as exc: row['plain'] = {'expected': {}, 'error': repr(exc)}
         first_a = next(h for h in row['hooks'] if h['phase'] == 'first')
         row['first_a_by'] = {name: sorted({w['path'] for w in entry['words'] if w['word'] == 'fail'}) for name, entry in first_a['entries'].items()}
         words = all_words(row); row['words'] = words
