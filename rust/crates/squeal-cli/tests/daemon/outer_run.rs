@@ -99,6 +99,8 @@ fn a_daemon_that_a_test_started_outlives_the_recorders_of_its_run() {
         assert!(began.elapsed().as_secs() < 10, "{:?}", hosts(&repo));
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
+    // The client of a host waits 200 ms for its last output before it counts as gone (032-1027).
+    std::thread::sleep(std::time::Duration::from_secs(1));
     let fails = "import test from 'node:test'; test('fails', () => { throw new Error('later'); });";
     fs::write(repo.root.join("x.test.mjs"), fails).unwrap();
     let later = status(&repo);
