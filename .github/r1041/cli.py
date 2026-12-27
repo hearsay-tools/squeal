@@ -3,7 +3,7 @@ of a file that fails, and a publication during its second run."""
 import json, os, shutil, sqlite3, subprocess as sp, sys, time
 from pathlib import Path
 HERE = Path(os.environ["GITHUB_WORKSPACE"]); WORK = Path(os.environ["RUNNER_TEMP"]) / "c"
-V, RUNNER, COVER = sys.argv[1], sys.argv[2], sys.argv[3] == "cov"; KILL = "kill" in sys.argv[4:]
+V, RUNNER, COVER = sys.argv[1], sys.argv[2], sys.argv[3] == "cov"; KILL = "kill" in sys.argv[4:]; EDIT = "edit" in sys.argv[4:]
 D = WORK / f"{V}-{RUNNER}-{'-'.join(sys.argv[3:])}"; W = D / "w"; W.mkdir(parents=True); (D / "tmp").mkdir()
 BIN = HERE / "binaries" / V / "squeal"; NODE = shutil.which("node"); PY = str(HERE / "tools/venv/bin/python")
 GIT = {f"GIT_{a}_{b}": v for a in ("AUTHOR", "COMMITTER") for b, v in (("NAME", "r"), ("EMAIL", "r@example.test"))}
@@ -62,8 +62,13 @@ while(existsSync('{D}/holdy'))await new Promise(r=>setTimeout(r,10));if(readFile
 (W / ".gitignore").write_text("node_modules\n__pycache__/\n.pytest_cache/\n"); (W / "node_modules").symlink_to(HERE / "tools/node_modules")
 for a in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "f"]): sp.run(["git", *a], cwd=W, env=ENV, check=True)
 hold(1).touch(); hold("y").touch(); say("start", cli("start")); until("the first run", lambda: ran() == 1)
-say("stop", cli("stop")); say("rows after the stop", rows()); hold(1).unlink(); hold(3).touch(); before = len((D / "others").read_bytes()) if (D / "others").exists() else 0
-say("start", cli("start")); until("the second look", lambda: ran() == 3 and (D / "others").exists() and len((D / "others").read_bytes()) > before)
+say("stop", cli("stop")); say("rows after the stop", rows()); hold(1).unlink(); hold(3).touch(); EDIT and hold(2).touch(); before = len((D / "others").read_bytes()) if (D / "others").exists() else 0
+say("start", cli("start"))
+if EDIT:
+    # Both runs began before the edit. The other one ends in the second look.
+    until("both runs", lambda: ran() == 2 and (D / "others").exists() and len((D / "others").read_bytes()) > before)
+    (W / "z.txt").write_text("z"); until("the edit", lambda: q("select max(number) from revisions") == [(1,)]); time.sleep(1); hold(2).unlink()
+until("the second look", lambda: ran() == 3 and (D / "others").exists() and len((D / "others").read_bytes()) > before)
 
 if KILL:
     # Another run ends beside the second one, and then the daemon is gone.

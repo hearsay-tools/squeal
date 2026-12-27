@@ -49,7 +49,7 @@ jobs:
         run: git fetch -q --depth 1 origin ${{ fromJSON(needs.plan.outputs.m).base }} && git checkout -q ${{ fromJSON(needs.plan.outputs.m).base }} -- rust/crates/squeal-engine/src/assembly && git status --short
       - working-directory: rust
         run: |
-          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- --ignored --test-threads=2 other_runners::paid::an_interrupted_second_run_of_pytest
+          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- --ignored --test-threads=2 other_runners::paid::
       - if: '!cancelled()'
         working-directory: rust
         run: |
