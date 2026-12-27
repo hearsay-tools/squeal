@@ -16,7 +16,14 @@ def context(r):
     p=parsed(r);return p.get('reason','') or p.get('hookSpecificOutput',{}).get('additionalContext','')
 def failures(calls,s):return sum(len(re.findall(r'^FAIL\s+',context(c),re.M)) for c in calls if c.get('session')==s)
 def recoveries(calls,s):
-    return sum(sum(map(int,re.findall(r'^PASS\s+(\d+) checks recovered',context(c),re.M)))+len(re.findall(r'^PASS\s+[^\n].*FAIL -> PASS',re.sub(r'^PASS\s+\d+ checks recovered[^\n]*','',context(c),flags=re.M),re.M)) for c in calls if c.get('session')==s)
+    total=0
+    for c in calls:
+        if c.get('session')!=s:continue
+        text=context(c)
+        total+=sum(map(int,re.findall(r'^PASS\s+(\d+) checks recovered',text,re.M)))
+        text=re.sub(r'^PASS\s+\d+ checks recovered[^\n]*','',text,flags=re.M)
+        total+=len(re.findall(r'^PASS\s+\[',text,re.M))
+    return total
 class Fixture:
     def __init__(self,tag,runner,groups,wait_ms=3000,label='churn'):
         self.tag,self.runner,self.groups,self.wait_ms=tag,runner,groups,wait_ms
@@ -76,12 +83,19 @@ class Fixture:
         self.pair(self.sessions)
         for s in self.sessions:self.hook('user-prompt-submit',s)
     def drain(self,calls,good,sessions):
-        count=recoveries if good else failures;end=time.monotonic()+10;poll=0
-        while time.monotonic()<end and any(count(calls,s)<1 for s in sessions):
+        count=recoveries if good else failures;end=time.monotonic()+12;poll=0
+        while time.monotonic()<end:
+            d=self.snapshot();files=d.get('selection',{}).get('testFiles',[])
+            current=d.get('selection',{}).get('complete') and len(files)==1 and files[0]['state']=='current' and files[0]['verdict']==('pass' if good else 'fail')
+            if current and all(count(calls,s)>=1 for s in sessions):break
             for s in sessions:calls.append(self.hook('post-tool-use',s))
-            if self.groups and poll%4==0:calls.extend(self.pair(sessions))
-            poll+=1
-            time.sleep(.2)
+            if self.groups and poll%4==0:
+                # A required group has a one-turn hold budget. A later real
+                # turn must ask for the final key after churn invalidated it.
+                if poll>=4:
+                    for s in sessions:calls.append(self.hook('user-prompt-submit',s))
+                calls.extend(self.pair(sessions))
+            poll+=1;time.sleep(.2)
         for s in sessions:calls.extend([self.hook('post-tool-use',s),self.hook('post-tool-use',s)])
         calls.extend(self.pair(sessions))
     def save(self):

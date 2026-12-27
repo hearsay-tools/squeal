@@ -1,4 +1,4 @@
-name: Independent 1045 Stop churn pilot
+name: Independent 1045 Stop three-scenario pilot
 on:
   push:
     branches: [cez/60735288-rev-1045-ci]
@@ -40,7 +40,7 @@ jobs:
           echo '{"name":"review1045-fixture","private":true,"type":"module","dependencies":{"vitest":"5.0.3"}}' > package.json
           npm install --ignore-scripts --no-audit --no-fund
       - name: Compare live Stops with current plain tests
-        run: python3 .github/rev1045/probe.py '${{ matrix.runner }}' '${{ matrix.groups }}' 2 > probe.jsonl
+        run: python3 .github/rev1045/probe.py '${{ matrix.runner }}' '${{ matrix.groups }}' 3 > probe.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:
