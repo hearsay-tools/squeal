@@ -24,7 +24,7 @@ def checkpoint(f,target,changed,total):
     def read(q):
         if f.side=='stable' and q[0][0]=='hook':
             args=['node','--disable-warning=ExperimentalWarning',W/'stable/plugins/codex/seed/dist'/f'{q[0][-1]}.mjs']
-            result=call(args,f.root,f.env,stdin=q[1],timeout=12)
+            result=call(args,f.root,dict(f.env,PLUGIN_ROOT=str(W/'stable/plugins/codex/seed'),PLUGIN_DATA=str(f.dir/'plugin-data')),stdin=q[1],timeout=12)
             f.calls.append(result)
             return result
         return f.cli(*q[0],stdin=q[1],timeout=12)
