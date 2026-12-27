@@ -1,4 +1,4 @@
-name: Review 1044 real hook probes # repaired pilot
+name: Review 1044 real hook probes # collect all pilot rows
 on:
   push:
     branches: [cez/60735288-rev-1044]
