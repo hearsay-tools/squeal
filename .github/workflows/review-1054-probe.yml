@@ -8,7 +8,7 @@ permissions:
   actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
-  PROBE_PHASE: pilot
+  PROBE_PHASE: full
 jobs:
   probe:
     runs-on: ubuntu-24.04

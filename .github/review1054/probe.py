@@ -180,7 +180,8 @@ def performance():
             result[side]={}
             for i,name in [(1,'start'),(2,'status')]:
                 v=sorted(t[i]['seconds'] for t in times if t[0]==side);result[side][name]=dict(n=len(v),median=statistics.median(v),p95=v[min(len(v)-1,int(len(v)*.95))])
-        save(dict(type='performance',result=result));return True
+        ok=len(times)==2*(2 if PHASE=='pilot' else 30) and all(t[1]['code']==t[2]['code']==0 and t[1]['out'].strip() and t[2]['out'].strip() for t in times)
+        save(dict(type='performance',result=result,match=bool(ok)));return bool(ok)
     finally:f.close()
 def main():
     f=None;ok=False
@@ -189,7 +190,7 @@ def main():
         else:
             f=Fixture()
             for n in ([2,3] if PHASE=='pilot' else range(20)):f.pair(n)
-            pairs=[r for r in ROWS if r['type']=='pair'];ok=len(pairs)==(2 if PHASE=='pilot' else 20) and all(r['match'] for r in pairs)
+            pairs=[r for r in ROWS if r['type']=='pair'];ok=len(pairs)==(2 if PHASE=='pilot' else 20) and all(r['match'] and r['gate_exit_equal'] for r in pairs)
     except Exception as e:save(dict(type='error',error=str(e),trace=traceback.format_exc(),calls=f.calls if f else []))
     finally:
         if f:f.close()
