@@ -29,12 +29,14 @@ fi
 for round in $(seq 1 "$rounds"); do
   labels=("$@")
   [ $((round % 2)) -eq 0 ] && mapfile -t labels < <(printf '%s\n' "$@" | tac)
-  for trees in 1 2; do
+  for trees in ${TREES:-1 2}; do
     for label in "${labels[@]}"; do
       install=/home/user/$label
       [ "$label" = stable ] && install=/home/user/stable/plugins/claude-code
       out=results/edits-$leg-$trees-$label-r$round.json
+      : > results/trace.log
       timeout 600 node in/edits.mjs "$label" "$install" "$runner" 30 "$trees" 20 "$out" | cut -c1-900
+      if [ -s results/trace.log ]; then mv results/trace.log "${out%.json}.trace"; node in/trace.mjs "$out" "${out%.json}.trace"; fi
       node in/phases.mjs "$runner-$trees-$label${LOCAL:+-l}" "$out" || true
       pkill -f '/home/user/work/' || true
       docker ps -aq | xargs -r docker rm -f >/dev/null

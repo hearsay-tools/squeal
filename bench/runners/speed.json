@@ -1,18 +1,13 @@
 {
  "refs": {
-  "beta": "dfcc38b59186d874916b47745a6b07c2f946cfd8"
+  "beta": "f14e8b3245fdeedc4cd5e951217b531156404afb"
  },
  "limit": [],
  "edits": [
-  "vitest",
-  "node-test"
+  "pytest",
+  "docker-pytest"
  ],
- "rounds": 2,
- "variants": [
-  "mine-1500:PAUSE=1500,POLL=15",
-  "mine-0:PAUSE=0,POLL=15",
-  "plain-1500:PLAIN=1,PAUSE=1500,POLL=15",
-  "plain-0:PLAIN=1,PAUSE=0,POLL=15",
-  "plain-0-pre:PLAIN=1,PAUSE=0,POLL=100,HOOKS=all"
- ]
+ "rounds": 1,
+ "variants": [],
+ "trees": "1"
 }

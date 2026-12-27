@@ -3,7 +3,7 @@ name: Runner try (branch only)
 # Commands of bench/runners/try.json on another commit, while the code is written.
 on:
   push:
-    branches: ["cez/60735288-speed-bench"]
+    branches: ["cez/60735288-speed-pytest-bench"]
     paths: ["bench/runners/try.json"]
 
 permissions:

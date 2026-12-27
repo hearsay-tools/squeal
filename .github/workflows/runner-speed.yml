@@ -3,7 +3,7 @@ name: Runner speed (branch only)
 # Rows 032-981 and 032-982: bench/runners on GitHub's machines, the refs of speed.json beside stable.
 on:
   push:
-    branches: ["cez/60735288-speed-bench"]
+    branches: ["cez/60735288-speed-pytest-bench"]
     paths: ["bench/runners/speed.json"]
   workflow_dispatch:
 
@@ -29,6 +29,7 @@ jobs:
       edits: ${{ steps.read.outputs.edits }}
       rounds: ${{ steps.read.outputs.rounds }}
       variants: ${{ steps.read.outputs.variants }}
+      trees: ${{ steps.read.outputs.trees }}
     steps:
       - uses: actions/checkout@v4
       - id: read
@@ -40,6 +41,7 @@ jobs:
             echo "limit=$(jq -c .limit $f)"
             echo "edits=$(jq -c .edits $f)"
             echo "rounds=$(jq .rounds $f)"
+            echo "trees=$(jq -r '.trees // "1 2"' $f)"
             echo "variants=$(jq -r '.variants // [] | join(" ")' $f)"
           } >> "$GITHUB_OUTPUT"
   build:
@@ -154,6 +156,7 @@ jobs:
           lscpu | grep -E '^(Model name|CPU\(s\)):'
       - env:
           VARIANTS: ${{ needs.plan.outputs.variants }}
+          TREES: ${{ needs.plan.outputs.trees }}
         run: HOME=/home/user bash /home/user/in/edits.sh ${{ matrix.leg }} ${{ needs.plan.outputs.rounds }} stable ${{ needs.plan.outputs.labels }} | tee /home/user/results/edits.txt
       - uses: actions/upload-artifact@v4
         if: always()
