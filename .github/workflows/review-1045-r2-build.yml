@@ -1,0 +1,56 @@
+name: Independent 1045 re-review exact repair build
+on:
+  push:
+    branches: [cez/60735288-rev-1045-r2-ci]
+    paths: [.github/workflows/review-1045-r2-build.yml]
+permissions: {contents: read}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {ref: 616698c73b904026c865e95ae8a5c90dbb93616f, path: head}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: 26.13.0}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            head/rust/target
+          key: review1045-r2-fixed-${{ runner.os }}-${{ hashFiles('head/rust/Cargo.lock') }}
+          restore-keys: |
+            review1045-head-Linux-
+            review1045-base-Linux-
+      - name: Build exact repaired source
+        run: |
+          set +e
+          mkdir -p evidence/fixed bins hosts
+          git -C head rev-parse HEAD > evidence/fixed/source.sha
+          (cd head && pnpm install --frozen-lockfile) > evidence/fixed/install.txt 2>&1
+          echo "install=$?" >> evidence/fixed/checks.txt
+          (cd head && pnpm run build) > evidence/fixed/js-build.txt 2>&1
+          echo "js-build=$?" >> evidence/fixed/checks.txt
+          cp -r head/plugins/claude-code/dist hosts/fixed
+          (cd head/rust && cargo clean --release -p squeal-hooks -p squeal-daemon -p squeal-cli && cargo build --locked --release -j2 -p squeal-cli) > evidence/fixed/release.txt 2>&1
+          result=$?
+          echo "release=$result" >> evidence/fixed/checks.txt
+          if [ "$result" = 0 ]; then cp head/rust/target/release/squeal bins/fixed; fi
+          (cd head && pnpm run lint && pnpm run typecheck) > evidence/fixed/quality.txt 2>&1
+          echo "quality=$?" >> evidence/fixed/checks.txt
+          git -C head diff --stat > evidence/fixed/tree.txt
+          sha256sum bins/fixed > evidence/fixed/binary.sha256
+          python3 -c "from pathlib import Path; assert all(x.split('=')[1]=='0' for x in Path('evidence/fixed/checks.txt').read_text().splitlines()); assert not Path('evidence/fixed/tree.txt').read_text()"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: independent1045-r2-build-${{ github.run_id }}
+          path: |
+            bins
+            hosts
+            evidence
+          retention-days: 7
