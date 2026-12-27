@@ -23,7 +23,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-const LIMIT: usize = 16 << 20;
+/// The import graph of a large project is the longest answer.
+const LIMIT: usize = 64 << 20;
 
 pub(super) fn quoted(word: &str) -> String {
     format!("'{}'", word.replace('\'', r"'\''"))

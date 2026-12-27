@@ -127,17 +127,18 @@ There is no store connection, socket, shared capacity manager or runtime here.
   restart keeps the ID), the same image behind the target's name, and the same
   worktree on the host. Anything else is checked in full again (032-888).
   One `sh` stays open in it over `docker exec` for what is asked inside: the
-  packages, the file of Node, the probe of pytest (`container/shell.rs`). An
-  answer ends with the random name of its question. A shell that gives no
-  whole answer in time, or whose question was cancelled, is dropped with all
-  that it may still say, and a `docker exec` asks instead. After three such
-  shells in a row, containers of that image get no other. A shell counts only
-  after a look at the container that began after its first answer and found the
-  start that was checked. No process outlives its container's end, so each
-  later answer comes from that start. Directly before and after a run only the
-  shell is asked; the full look follows before the result counts
-  (`producer_ready`). The shell ends with its input: with the worker, the
-  daemon, or a kill of either.
+  packages, the file of Node, the probe and the import graph of pytest
+  (`container/shell.rs`). An answer ends with the random name of its question.
+  A shell that gives no whole answer in time, or whose question was cancelled,
+  is dropped with all that it may still say, and a `docker exec` asks instead.
+  After three such shells in a row, containers of that image get no other. A
+  shell counts only after a look at the container that began after its first
+  answer and found the start that was checked. No process outlives its
+  container's end, so each later answer comes from that start. Directly before
+  and after a run, and for the graph right after the look that began its
+  listing, only the shell is asked; the full look follows before the result
+  counts (`producer_ready`). The shell ends with its input: with the worker,
+  the daemon, or a kill of either.
   A question without a change since the last listing gets that listing again
   (`container/kept.rs`), if the image, the target and the packages are the
   same. For pytest the probe in the image says so each time, as the host cannot

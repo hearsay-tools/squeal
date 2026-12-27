@@ -190,8 +190,9 @@ fn a_cut_run_of_pytest_leaves_its_container_and_the_run_beside_it() {
 }
 
 /// One edit is listed once, and the end of its run asks once whether that
-/// listing stands. Each question takes one look at the container.
-fn an_edit_is_listed_once(t: &Scratch, mut w: Watched, path: &str, texts: [&str; 2]) {
+/// listing stands. Each question takes one look at the container, and pytest
+/// starts after a look of its own.
+fn an_edit_is_listed_once(t: &Scratch, mut w: Watched, path: &str, texts: [&str; 2], looks: usize) {
     w.settled();
     for text in texts {
         let runs = w.batches.len();
@@ -201,14 +202,14 @@ fn an_edit_is_listed_once(t: &Scratch, mut w: Watched, path: &str, texts: [&str;
         w.until("the edit", |w| w.batches.len() > runs);
         w.settled();
         assert_eq!(w.e.key_steps(), keyed + 1);
-        assert_eq!(count(t, "inspect"), 2, "{:?}", calls(t));
+        assert_eq!(count(t, "inspect"), looks, "{:?}", calls(t));
     }
     w.e.shutdown().unwrap();
 }
 #[test]
 fn an_edit_of_a_pytest_project_is_listed_once() {
     let t = Scratch::new("beside-once-pytest");
-    an_edit_is_listed_once(&t, pytest(&t, ""), "m.py", ["V = 2\n", "V = 3\n"]);
+    an_edit_is_listed_once(&t, pytest(&t, ""), "m.py", ["V = 2\n", "V = 3\n"], 3);
 }
 #[test]
 #[ignore = "requires SQUEAL_NODE inside the fake container only"]
@@ -219,7 +220,7 @@ fn an_edit_of_a_node_project_is_listed_once() {
     release(&t, "x");
     release(&t, "y");
     let texts = ["export default 1; //", "export default 1; // 2"];
-    an_edit_is_listed_once(&t, w, "x.mjs", texts);
+    an_edit_is_listed_once(&t, w, "x.mjs", texts, 2);
 }
 
 /// Git ignores the packages. The answer that a listing stands is of a time

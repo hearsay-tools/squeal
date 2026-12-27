@@ -58,7 +58,11 @@ exec)
     sh)
       if [ "$#" = 1 ];then
         echo shell >> "$HOME/calls"
-        { echo 'node() { :; }; stat() { if [ -f "$HOME/node-file" ];then /bin/cat "$HOME/node-file";else echo first;fi; }'; /bin/cat; } | /bin/sh
+        { echo 'node() { :; }; stat() { if [ -f "$HOME/node-file" ];then /bin/cat "$HOME/node-file";else echo first;fi; }'
+          while IFS= read -r line;do
+            case $line in *'not the graph'*) ;; *squeal-graph*) echo listed >> "$HOME/calls";; esac
+            printf '%s\n' "$line"
+          done; } | /bin/sh
         exit
       fi
       case $3 in

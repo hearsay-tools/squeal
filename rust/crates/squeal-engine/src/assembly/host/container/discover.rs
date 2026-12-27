@@ -122,6 +122,12 @@ impl Target {
         let graph = graph::build(&producer.env, &p, None, &scratch.path, |args, out, err| {
             let mut batch = Batch::new(&command, out.into(), err.into(), self.budget);
             batch.args = args;
+            // The open shell saves a `docker exec`. What went wrong there, the
+            // command of its own tells.
+            let said = runner.ask_next(&batch, Some(&self.stop));
+            if let Some(said) = said.map_err(refused)? {
+                return fs::write(&batch.stdout, said);
+            }
             let report = runner
                 .run_batch(&batch, Some(&self.stop))
                 .map_err(refused)?;
