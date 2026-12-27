@@ -1,0 +1,58 @@
+name: Stop proof
+on:
+  push:
+    branches: ["cez/60735288-rev-1059"]
+permissions: {contents: read, actions: read}
+env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0"}
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - {name: base, ref: 443bf3c4a9}
+          - {name: head, ref: 21188208b7c5821411fcf404d651163e0c9488fe}
+    name: build ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 40}
+      - run: git checkout -q ${{ matrix.ref }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: "26.13.0", cache: pnpm}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - run: cd rust && cargo build --release --locked -p squeal-cli
+      - run: mkdir out && cp rust/target/release/squeal out/ && cp -a plugins/claude-code/dist out/dist
+      - uses: actions/upload-artifact@v4
+        with: {name: "${{ matrix.name }}", path: out, retention-days: 7}
+  probe:
+    needs: build
+    name: ${{ matrix.harness }} ${{ matrix.runner }} ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: {harness: [claude-code, codex], runner: [node, vitest], shard: [0, 1, 2, 3, 4, 5]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: "26.13.0", cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with: {name: base, path: binaries/base}
+      - uses: actions/download-artifact@v4
+        with: {name: head, path: binaries/head}
+      - run: chmod +x binaries/*/squeal && python3 -u .github/stop1059/proof.py
+        env:
+          PROBE_RUNNER: ${{ matrix.runner }}
+          HARNESS: ${{ matrix.harness }}
+          STOP_ARM: trio
+          STOP_SHARD: ${{ matrix.shard }}
+          VERSIONS: "base head"
+          ROUNDS: "5"
+          PROMPT: "1"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "evidence-${{ matrix.harness }}-${{ matrix.runner }}-${{ matrix.shard }}", path: evidence, retention-days: 7}
