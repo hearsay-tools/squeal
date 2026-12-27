@@ -1,4 +1,4 @@
-name: Independent 1045 held-runner live bounds
+name: Independent 1045 held-runner bounds and confirmed recovery
 on:
   push:
     branches: [cez/60735288-rev-1045-ci]

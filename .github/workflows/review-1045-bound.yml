@@ -1,4 +1,4 @@
-name: Independent 1045 absolute deadline overlay
+name: Independent 1045 short absolute deadline and fences
 on:
   push:
     branches: [cez/60735288-rev-1045-ci]
