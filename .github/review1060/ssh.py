@@ -31,7 +31,7 @@ def run(side,round):
         for name in ['host','client']:assert call(['ssh-keygen','-q','-t','ed25519','-N','','-f',d/name])['code']==0
         sock=socket.socket();sock.bind(('127.0.0.1',0));port=sock.getsockname()[1];sock.close()
         user=pwd.getpwuid(os.getuid()).pw_name
-        config=d/'sshd_config';config.write_text(f'Port {port}\nListenAddress 127.0.0.1\nHostKey {d}/host\nPidFile {d}/sshd.pid\nAuthorizedKeysFile {d}/client.pub\nStrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nUsePAM no\nPermitRootLogin no\nAllowUsers {user}\nLogLevel VERBOSE\n')
+        config=d/'sshd_config';config.write_text(f'Port {port}\nListenAddress 127.0.0.1\nHostKey {d}/host\nPidFile {d}/sshd.pid\nAuthorizedKeysFile {d}/client.pub\nStrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nUsePAM yes\nPermitRootLogin no\nAllowUsers {user}\nLogLevel VERBOSE\n')
         serverlog=(d/'sshd.log').open('w');server=subprocess.Popen(['sudo','-n','/usr/sbin/sshd','-D','-e','-f',str(config)],stdout=serverlog,stderr=serverlog)
         args=['-p',str(port),'-i',str(d/'client'),'-o','IdentitiesOnly=yes','-o','StrictHostKeyChecking=no','-o','UserKnownHostsFile=/dev/null','-o','BatchMode=yes']
         target=user+'@127.0.0.1'

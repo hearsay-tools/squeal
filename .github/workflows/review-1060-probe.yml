@@ -16,7 +16,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [engine, machine, ssh]
+        include:
+          - {group: engine, node: '26.13.0'}
+          - {group: machine, node: '26.13.0'}
+          - {group: ssh, node: '26.13.0'}
+          - {group: engine, node: '22.19.0'}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,20 +35,20 @@ jobs:
           package_json_file: subject/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version-file: subject/.node-version
+          node-version: ${{ matrix.node }}
       - run: pnpm install --frozen-lockfile
         working-directory: subject
       - uses: actions/download-artifact@v4
         with:
           name: review-1060-head
           path: releases/head
-          run-id: 52134800016
+          run-id: 52136927255
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           name: review-1060-base
           path: releases/base
-          run-id: 52134800016
+          run-id: 52136927255
           github-token: ${{ github.token }}
       - name: Confirm exact sources and executables
         run: |
@@ -96,7 +100,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: review-1060-pilot-${{ matrix.group }}
+          name: review-1060-pilot-${{ matrix.group }}-${{ matrix.node }}
           path: |
             evidence
             probe.log
