@@ -14,7 +14,7 @@ import subprocess as sp
 import time
 import traceback
 from pathlib import Path
-from project import Project, command, W
+from project import Project, command, wait, W
 
 W = Path(os.environ["GITHUB_WORKSPACE"])
 OUT = W / "evidence"
@@ -212,6 +212,11 @@ def calls_between(p, row, duration, stop=False):
         time.sleep(.3)
 
 
+def stop_sources(item, paths):
+    return {path: [name for name, entry in item.get("entries", {}).items()
+                   if path in entry["failure_paths"]] for path in sorted(paths)}
+
+
 def failure_delivery(row, p, expected):
     """Check every new failure is heard, once, and Stop never silently passes it."""
     occurrences = {}
@@ -228,6 +233,7 @@ def failure_delivery(row, p, expected):
         if h["event"] == "Stop":
             owed_paths = set(h.get("owed", []))
             heard = set(paths)
+            row["stop_told_by"] = stop_sources(h, owed_paths)
             if owed_paths - heard:
                 row["untold_until_end"].extend(sorted(owed_paths - heard))
                 row["bad"].append(f"Stop missed untold current failures: {sorted(owed_paths - heard)}")
@@ -257,6 +263,8 @@ def run_main(n):
         for who in ("A", "B"):
             before = snapshot(p); item = p.hook(who, "SessionStart"); after = snapshot(p)
             row["hooks"].append({"who": who, "before": before, "after": after, **item})
+        before = snapshot(p); item = p.hook("A", "UserPromptSubmit"); after = snapshot(p)
+        row["hooks"].append({"who": "A", "before": before, "after": after, **item})
         wait_settled(p)
         attempt = p.count(0) + 1
         p.hold(0, attempt)
@@ -304,6 +312,7 @@ def run_1055(n):
     try:
         p.start()
         p.hook("A", "SessionStart")
+        p.hook("A", "UserPromptSubmit")
         wait_settled(p)
         before = snapshot(p)
         # Give the watcher a real edit and stop at 250 ms, the boundary that
@@ -312,6 +321,7 @@ def run_1055(n):
         time.sleep(.25)
         began = time.monotonic(); item = batch_stop(p, f"1055-{n}"); elapsed = time.monotonic() - began
         row.update(seconds=elapsed, text=item["text"], before=before, after=item["after"], stop=item)
+        row["stop_told_by"] = stop_sources(item, item["owed"])
         row["silent_with_owed_failure"] = bool(owed(before, p.sessions["A"]) and not item["failure_paths"])
         for name, entry in item["entries"].items():
             if name == "waiter":
@@ -332,7 +342,7 @@ def run_block(n):
         cfg = json.loads((p.root / "squeal.config.json").read_text())
         cfg["stop"] = {"blockOnKnownFailures": True}; p.put("squeal.config.json", json.dumps(cfg))
         p.cmd(["git", "add", "-A"]); p.cmd(["git", "commit", "-qm", "block policy"])
-        p.start(); p.hook("A", "SessionStart"); wait_settled(p)
+        p.start(); p.hook("A", "SessionStart"); p.hook("A", "UserPromptSubmit"); wait_settled(p)
         attempt = p.count(0) + 1; p.hold(0, attempt)
         proc = p.spawn("retry", p.path(0), "--reason", "environment")
         wait(lambda: p.count(0) >= attempt, "block retry", 30)

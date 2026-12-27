@@ -28,12 +28,16 @@ for key, got in sorted(per_job.items()):
     if len(got) != expected:
         failures.append(f"{job}: expected {expected} rows, got {len(got)}")
     for row in got:
-        bucket = summary.setdefault((row.get("version"), row.get("case")), {"rows": 0, "silent": 0, "untold": 0, "twice": 0, "stored_plain": 0})
+        bucket = summary.setdefault((row.get("version"), row.get("case")), {"rows": 0, "silent": 0, "untold": 0, "twice": 0, "stored_plain": 0, "stop": 0, "waiter": 0, "nobody": 0})
         bucket["rows"] += 1
         bucket["silent"] += int(row.get("silent_with_owed_failure", False))
         bucket["untold"] += len(row.get("untold_until_end", []))
         bucket["twice"] += len(row.get("told_twice", []))
         bucket["stored_plain"] += len(row.get("stored_plain_differences", []))
+        for sources in row.get("stop_told_by", {}).values():
+            if "stop" in sources: bucket["stop"] += 1
+            elif "waiter" in sources: bucket["waiter"] += 1
+            else: bucket["nobody"] += 1
         if row.get("bad") or row.get("error") or row.get("silent_with_owed_failure"):
             out_line = json.dumps({"job": job, "round": row.get("round"), "case": row.get("case"), "bad": row.get("bad"), "silent": row.get("silent_with_owed_failure"), "error": row.get("error")})
             # Base's known 1055 silence is an expected control observation.
