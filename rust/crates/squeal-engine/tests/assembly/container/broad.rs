@@ -1,5 +1,6 @@
-//! An edit that reaches every test of a container (032-982). Its first files
-//! run as any edit's do, and the others in several runs beside them.
+//! An edit that reaches every test of a runner that does not say what a file
+//! loads (032-982). Its first files run as any edit's do, and the others in
+//! several runs beside them.
 use super::kept::{calls, count};
 use super::*;
 use crate::lanes::{FAIL, PASS, Watched};
@@ -8,11 +9,12 @@ const FILES: usize = 30;
 
 /// Each file imports `m.py`, waits while `hold` stands if that said 2, and
 /// fails at 0.
-fn project(t: &Scratch) -> Watched {
-    let reg = fixture(t);
+fn project(t: &Scratch, reg: Registration, (place, more): (&str, &str)) -> Watched {
     t.write(
         "squeal.config.json",
-        r#"{"pytest":[{"name":"py","include":["test_n*.py"],"python":".venv/bin/python","container":"backend"}],"containers":{"backend":{"image":"demo","keyMode":"image-id"}},"baseline":{"onStart":"lookup-then-run-missing"},"env":{"allowlist":["PATH"]}}"#,
+        &format!(
+            r#"{{"pytest":[{{"name":"py","include":["test_n*.py"],"python":".venv/bin/python"{place}}}]{more},"baseline":{{"onStart":"lookup-then-run-missing"}},"env":{{"allowlist":["PATH"]}}}}"#
+        ),
     );
     t.write("m.py", "V = 1\n");
     let hold = t.0.join("hold");
@@ -27,14 +29,10 @@ fn project(t: &Scratch) -> Watched {
         t.write(&format!("test_n{n:02}.py"), &body);
     }
     fs::write(hold, "").unwrap();
-    allow(t, true);
     Watched::new(WorktreeEngine::start(reg, Seed::default(), 0).unwrap())
 }
 
-#[test]
-fn an_edit_that_reaches_every_file_opens_several_runs_and_the_next_one_counts() {
-    let t = Scratch::new("broad");
-    let mut w = project(&t);
+fn several_runs_and_the_next_edit_counts(t: &Scratch, mut w: Watched) {
     w.settled();
     t.write("m.py", "V = 2\n");
     // The first ones, and beside them as many runs as the background has.
@@ -51,6 +49,33 @@ fn an_edit_that_reaches_every_file_opens_several_runs_and_the_next_one_counts() 
         said.retain(|(decision, _)| *decision == Decision::Accepted);
         assert_eq!(said, [PASS, FAIL], "{n}: {:?}", w.batches);
     }
-    assert_eq!(count(&t, "run") + count(&t, "rm"), 1, "{:?}", calls(&t));
     w.e.shutdown().unwrap();
+}
+
+#[test]
+fn an_edit_that_reaches_every_file_opens_several_runs_in_one_container() {
+    let t = Scratch::new("broad");
+    let reg = fixture(&t);
+    allow(&t, true);
+    let place = (
+        r#","container":"backend""#,
+        r#","containers":{"backend":{"image":"demo","keyMode":"image-id"}}"#,
+    );
+    several_runs_and_the_next_edit_counts(&t, project(&t, reg, place));
+    // A run that was cut before it began costs no container either.
+    assert_eq!(
+        (count(&t, "run"), count(&t, "rm")),
+        (1, 1),
+        "{:?}",
+        calls(&t)
+    );
+}
+
+#[test]
+#[ignore = "requires Python"]
+fn an_edit_that_reaches_every_file_opens_several_runs_outside_a_container() {
+    let t = Scratch::new("broad-native");
+    python(&t);
+    let w = project(&t, registration(&t), ("", ""));
+    several_runs_and_the_next_edit_counts(&t, w);
 }
