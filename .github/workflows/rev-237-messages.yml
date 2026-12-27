@@ -1,0 +1,87 @@
+name: Review beta 237 messages B D
+on:
+  workflow_dispatch:
+    inputs:
+      build_run: {required: true, type: string}
+      mode: {required: true, type: choice, options: [pilot, full], default: pilot}
+      rounds: {required: true, type: string, default: '2'}
+permissions: {contents: read, actions: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1'}
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [B, D]
+        version: [base, head]
+        runner: [node, vitest]
+    name: ${{ inputs.mode }}-${{ matrix.case }}-${{ matrix.runner }}-${{ matrix.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: cez/60735288-rev-237-messages-probes}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0', cache: pnpm}
+      - uses: actions/download-artifact@v4
+        with:
+          name: rev-237-binaries
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
+          path: binaries
+      - name: Install fixture tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          chmod +x binaries/*/squeal
+      - name: Run exact probe
+        shell: bash
+        env:
+          PROBE_CASE: ${{ matrix.case }}
+          PROBE_VERSION: ${{ matrix.version }}
+          PROBE_RUNNER: ${{ matrix.runner }}
+          PROBE_MODE: ${{ inputs.mode }}
+          PROBE_ROUNDS: ${{ inputs.rounds }}
+        run: |
+          set -o pipefail
+          python3 -u .github/rev-237/messages_probe.py | tee evidence.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rev-237-messages-${{ inputs.mode }}-${{ matrix.case }}-${{ matrix.runner }}-${{ matrix.version }}-${{ github.run_id }}
+          path: evidence*
+          retention-days: 7
+  aggregate:
+    needs: probe
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: cez/60735288-rev-237-messages-probes}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rev-237-messages-${{ inputs.mode }}-*
+          path: collected
+      - name: Join every raw row
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 - <<'PY' | tee comparison.log
+          import json, pathlib
+          rows=[]
+          for p in pathlib.Path('collected').rglob('*.jsonl'):
+              rows += [json.loads(x) for x in p.read_text().splitlines() if x.strip()]
+          errors=[r for r in rows if 'error' in r]
+          print(json.dumps({'rows':len(rows),'errors':len(errors),'by_case_version_runner':{}}))
+          pathlib.Path('comparison.json').write_text(json.dumps({'rows':rows,'errors':errors},indent=2))
+          raise SystemExit(1 if errors or not rows else 0)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rev-237-messages-${{ inputs.mode }}-comparison-${{ github.run_id }}
+          path: comparison*
+          retention-days: 7
