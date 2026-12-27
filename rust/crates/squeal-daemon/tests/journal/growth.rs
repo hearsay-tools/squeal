@@ -93,7 +93,8 @@ impl Tree<'_> {
         let id = self.id();
         // A copy: the daemon would see the write of another connection.
         let tmp = tempfile::tempdir().unwrap();
-        let copy = tmp.path().join("copy.sqlite");
+        // The copy may not lie behind a link either, as macOS's `/var` is one.
+        let copy = tmp.path().canonicalize().unwrap().join("copy.sqlite");
         let into = "VACUUM INTO ?";
         let db = self.repo.fault_db();
         db.execute(into, [copy.to_str().unwrap()]).unwrap();
