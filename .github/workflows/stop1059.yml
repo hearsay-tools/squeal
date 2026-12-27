@@ -48,10 +48,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: ${{ fromJSON((inputs.phase == 'full' || github.event_name == 'push') && '["target","repair","change","delete","input","tool","prompt","block","timing","busy-fail","busy-pass"]' || '["target","repair","change","delete","input","tool","prompt","block","timing","busy-fail","busy-pass"]') }}
+        scenario: [target, repair, change, delete, input, tool, prompt, block, timing, busy-fail, busy-pass]
         harness: [claude-code, codex]
         runner: [node, vitest]
-        shard: ${{ fromJSON((inputs.phase == 'full' || github.event_name == 'push') && '[0,1,2,3,4,5]' || '[0]') }}
+        shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
@@ -89,7 +89,7 @@ jobs:
           STOP_ARM: trio
           PROBE_SHARD: ${{ matrix.shard }}
           VERSIONS: ${{ matrix.harness == 'claude-code' && 'base head stable' || 'base head' }}
-          ROUNDS: ${{ (inputs.phase == 'full' || github.event_name == 'push') && (matrix.harness == 'codex' && '4' || '5') || '2' }}
+          ROUNDS: ${{ matrix.harness == 'codex' && '4' || '5' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: "evidence-${{ matrix.scenario }}-${{ matrix.harness }}-${{ matrix.runner }}", path: |
