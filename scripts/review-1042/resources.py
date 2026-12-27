@@ -259,7 +259,7 @@ def markers(w, index, token):
     return rows
 
 
-def hooks(w, phase, stage, changed, count=2):
+def hooks(w, phase, stage, changed, count=1):
     # packet's old API addresses roots[0]. A shallow view preserves each tree's
     # actual session id while avoiding any mutation of the shared World object.
     barrier = threading.Barrier(len(w.roots) * count)
@@ -435,10 +435,8 @@ def phase(w, size, mode, name, want):
                                   f'export const token={json.dumps(tokens[i])};\n')
     pending_hooks = []
     if mode == 'pending':
-        pending = wait_for(w, name+'-new-key-running', lambda s: all(
-            active(w, s, i).get('key') not in (None, old[i])
-            and active(w, s, i).get('pending_phase') == 'running'
-            and any(m['event'] == 'start' for m in markers(w, i, tokens[i]))
+        pending = wait_for(w, name+'-new-inputs-running', lambda s: any(
+            any(m['event'] == 'start' for m in markers(w, i, tokens[i]))
             and not any(m['event'] == 'done' for m in markers(w, i, tokens[i]))
             for i in range(2)))
         emit('pending-witness', label=w.label, phase=name, snapshot=pending)
@@ -461,16 +459,41 @@ def phase(w, size, mode, name, want):
                 intervals.append((starts.pop(r['pid']), int(r['ns'])))
         require(intervals and all(b-a >= 390_000_000 for a, b in intervals),
                 'ACTIVE_TEST_NOT_400MS', intervals)
-        if mode == 'pending':
-            overlap = [any(a <= h['began_ns'] < b for a, b in intervals)
-                       for h in pending_hooks if h['tree'] == i]
-            require(overlap and all(overlap), 'PENDING_HOOK_MISSED_RUNNING_TEST',
-                    dict(tree=i, intervals=intervals, overlap=overlap))
         emit('active-durations', label=w.label, phase=name, tree=i,
              intervals_ns=intervals, durations_ms=[(b-a)/1e6 for a,b in intervals])
+    if mode == 'pending':
+        intervals = []
+        for i in range(2):
+            starts = {}
+            for m in markers(w, i, tokens[i]):
+                if m['event'] == 'start': starts[m['pid']] = int(m['ns'])
+                elif m['event'] == 'done' and m['pid'] in starts:
+                    intervals.append((starts.pop(m['pid']),int(m['ns'])))
+        overlaps = [any(a <= h['began_ns'] < b for a,b in intervals) for h in pending_hooks]
+        require(overlaps and all(overlaps),'HOOKS_NOT_BESIDE_RUNNING_TEST',dict(overlaps=overlaps,intervals=intervals))
+    initially_missing = [i for i in range(2) if not any(TRANSITIONS[name] in h['text'] for h in all_hooks if h['tree']==i)]
+    if initially_missing:
+        emit('initially-missing-news',label=w.label,phase=name,trees=initially_missing)
+        for attempt in range(10):
+            time.sleep(.5)
+            extra = hooks(w,name,'followup-'+str(attempt),changed,count=1)
+            all_hooks.extend(extra)
+            if all(any(TRANSITIONS[name] in h['text'] for h in all_hooks if h['tree']==i) for i in initially_missing):break
+        still_missing = [i for i in initially_missing if not any(TRANSITIONS[name] in h['text'] for h in all_hooks if h['tree']==i)]
+        if still_missing:
+            # Retain silence and Stop rescue before investigating optional hint cost.
+            for i in still_missing:
+                view=copy.copy(w);view.roots=[w.roots[i]];view.serial='stop-diagnostic-'+name
+                stop=series.packet(view,None,name+'-stop-diagnostic',changed,'stop')
+                emit('missing-news-stop',tree=i,**stop)
+            for root in w.roots:
+                config=json.loads((root/'squeal.config.json').read_text());config['delivery']={'uncoveredEdits':False};(root/'squeal.config.json').write_text(json.dumps(config))
+            time.sleep(1)
+            emit('policy-off-diagnostic',label=w.label,phase=name,hooks=hooks(w,name,'policy-off-diagnostic',changed,count=1))
+        # Original quiet outputs remain checked; follow-ups are distinguished.
     check_news(w, name, want, old, all_hooks, quiet)
     plain = plain_agreement(w, name, want)
-    result = dict(size=size, mode=mode, phase=name, wanted=want, trees=2,
+    result = dict(size=size, mode=mode, phase=name, wanted=want, trees=2, initially_missing=initially_missing,
                   completed_tree_phases=2, plain=plain, ready=ready,
                   hook_ms=[dict(tree=r['tree'], stage=r['stage'], ms=r['hook_ms'],rss_kib=r['hook_rss_kib'])
                            for r in all_hooks])

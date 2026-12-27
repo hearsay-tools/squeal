@@ -76,3 +76,5 @@ jobs:
             review-1042-bins/
 
 # Clone identity is the shared git directory; legacy worktree sockets can be null.
+
+# Two sessions issue one hook each; token markers prove overlap with any active test.
