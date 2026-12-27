@@ -179,11 +179,55 @@ def bounded(tag,runner,groups):
         emit(type='executed',fixture=f.label,comparisons=3,errors=[])
     finally:f.finish()
 
+def during_wait(tag,runner):
+    f=Fixture(tag,runner,True,wait_ms=1500,label='during-wait')
+    owned=[]
+    try:
+        f.setup();s=f.sessions[0];f.hook('user-prompt-submit',s)
+        f.gate.write_text('keep current run unfinished');f.edit(False,'active-wait')
+        began=time.monotonic()
+        with cf.ThreadPoolExecutor(max_workers=1) as pool:
+            task=pool.submit(f.pair,[s]);limit=began+5
+            while time.monotonic()<limit:
+                entries=[json.loads(x) for x in f.runlog.read_text().splitlines()] if f.runlog.exists() else []
+                active=[x for x in entries if x['token']=='active-wait']
+                if active:break
+                time.sleep(.02)
+            assert active,'required group never started'
+            time.sleep(max(0,began+1.3-time.monotonic()))
+            for entry in P.Path('/proc').iterdir():
+                if not entry.name.isdigit():continue
+                try:
+                    env=(entry/'environ').read_bytes().split(b'\0');cmd=(entry/'cmdline').read_bytes().split(b'\0')
+                    if ('PROBE_EXECUTIONS='+str(f.runlog)).encode() in env and cmd and 'node' in P.Path(cmd[0].decode()).name:owned.append(int(entry.name))
+                except (OSError,ValueError,UnicodeError):pass
+            assert owned
+            for pid in owned:os.kill(pid,signal.SIGSTOP)
+            f.edit(False,'withdrawn-during-wait');edit_s=time.monotonic()-began
+            calls=task.result(timeout=12);elapsed=time.monotonic()-began
+            emit(type='during-wait',fixture=f.label,wait_ms=1500,active=active,edit_s=edit_s,elapsed_s=elapsed,calls=calls,pids=owned)
+            assert elapsed<4.2,'original wait plus bounded retry was exceeded'
+            time.sleep(max(0,began+4-time.monotonic()))
+        for pid in owned:
+            try:os.kill(pid,signal.SIGCONT)
+            except ProcessLookupError:pass
+        owned=[];f.gate.unlink()
+        f.drain(calls,False,[s]);f.compare('after-held-active-wait',f.settle('fail',30))
+        emit(type='after-active-wait',fixture=f.label,failure_counts={s:failures(calls,s)},calls=calls)
+        assert failures(calls,s)==1,calls
+        emit(type='executed',fixture=f.label,comparisons=2,errors=[])
+    finally:
+        for pid in owned:
+            try:os.kill(pid,signal.SIGCONT)
+            except ProcessLookupError:pass
+        f.finish()
+
 if __name__=='__main__':
     errors=[]
     for tag in ['base','head']:
         try:
-            if len(sys.argv)>4 and sys.argv[4]=='bound':bounded(tag,sys.argv[1],sys.argv[2]=='yes')
+            if len(sys.argv)>4 and sys.argv[4]=='during':during_wait(tag,sys.argv[1])
+            elif len(sys.argv)>4 and sys.argv[4]=='bound':bounded(tag,sys.argv[1],sys.argv[2]=='yes')
             else:churn(tag,sys.argv[1],sys.argv[2]=='yes',int(sys.argv[3]))
         except Exception as e:
             import traceback
