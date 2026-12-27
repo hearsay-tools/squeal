@@ -304,6 +304,12 @@ fn timeline(main: &Repo) -> std::thread::JoinHandle<String> {
         let sql = "SELECT 'open '||(SELECT count(pending)+count(DISTINCT path||key)-count(DISTINCT path)
               +(SELECT count(*) FROM meta WHERE key LIKE 'reruns:%' AND value LIKE '%\"pending\":true%')
               FROM test_file_keys)
+            ||' own '||(SELECT count(*) FROM test_file_keys k WHERE NOT EXISTS (SELECT 1 FROM meta m
+              WHERE m.key='dev.results.'||json_array(k.worktree_id,k.project,k.path)
+              AND instr(m.value,'\"key\":\"'||k.key||'\"')
+              AND (NOT instr(m.value,'\"producer\":') OR NOT EXISTS (SELECT 1 FROM results r
+                JOIN checks c ON c.id=r.check_id WHERE r.key=k.key AND r.outcome='fail'
+                AND c.project=k.project AND c.test_path=k.path))))
             ||' null '||(SELECT count(*)-count(key) FROM test_file_keys)
             ||' started '||(SELECT count(*) FROM runs)
             ||' ended '||(SELECT count(ended_at) FROM runs)
@@ -320,7 +326,7 @@ fn timeline(main: &Repo) -> std::thread::JoinHandle<String> {
                 out += &format!("; {} {now}", Steps::now());
                 last = now;
             }
-            if last.starts_with("open 0 null 0 started 5 ended 5") {
+            if last.starts_with("open 0 own 0 null 0 started 5 ended 5") {
                 return format!("DONE {out}");
             }
             if Instant::now() > end {

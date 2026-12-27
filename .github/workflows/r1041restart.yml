@@ -15,11 +15,9 @@ jobs:
       - uses: actions/checkout@v4
         with: {path: probe}
       - uses: actions/checkout@v4
-        with: {path: old, ref: 7971740a7bd22e76df11867f5df99eeca3bbdf1f}
+        with: {path: mid, ref: fefc2caa5a6f81ff932873b890796e71b14004d1}
       - uses: actions/checkout@v4
-        with: {path: mid, ref: 761f5589d82401dc07f5353cb05b2f0557773feb}
-      - uses: actions/checkout@v4
-        with: {path: new, ref: 6c5bffd84edf3c49feac385d8f3b73b9a57ec048}
+        with: {path: new, ref: fefc2caa5a6f81ff932873b890796e71b14004d1}
       - uses: pnpm/action-setup@v6.1.0
         with: {package_json_file: new/package.json}
       - uses: actions/setup-node@v4
@@ -40,11 +38,13 @@ jobs:
         run: |
           if [ -d rust/target ]; then
             rm -rf rust/target/debug/incremental
-            cp -r rust/target old/rust/target; cp -r rust/target mid/rust/target; mv rust/target new/rust/target
+            cp -r rust/target mid/rust/target; mv rust/target new/rust/target
           fi
-          for t in old mid new; do
+          for t in mid new; do
             (cd $t && git rev-parse HEAD && pnpm install --frozen-lockfile > /dev/null
              cp ../probe/.github/r1041/restarted.rs rust/crates/squeal-cli/tests/status_wait/pruned/restarted.rs
+             [ $t = mid ] || cp ../probe/.github/r1041/pruned.rs rust/crates/squeal-cli/tests/status_wait/pruned.rs
+             [ $t = mid ] || git checkout rust/crates/squeal-cli/tests/status_wait/pruned/restarted.rs
              cd rust && cargo test -q --locked -p squeal-cli --test cli --no-run)
           done
           df -h . | tail -1
@@ -55,18 +55,18 @@ jobs:
           runtime=$(command -v node); [ ${{ matrix.node }} = floor ] && runtime=$FLOOR_NODE
           "$runtime" --version
           if [ ${{ matrix.mode }} = serial ]; then what="status_wait::pruned:: -- --ignored --test-threads=1"; else what="status_wait::pruned::restarted::a_restart -- --include-ignored --test-threads=4"; fi
-          end=$(($(date +%s) + 2700)); i=0
+          end=$(($(date +%s) + 2100)); i=0
           while [ $(date +%s) -lt $end ]; do
-            i=$((i + 1)); order="old mid new"; [ $((i % 2)) = 0 ] && order="new mid old"
+            i=$((i + 1)); order="mid new"; [ $((i % 2)) = 0 ] && order="new mid"
             for t in $order; do
-              (cd $t/rust && RESTART_LOG=/tmp/again/$t.$i PATH="${runtime%/*}:$PATH" timeout 400 cargo test --locked -p squeal-cli --test cli $what) > /tmp/o 2>&1
-              grep -aE "^test .*restarted.*(ok|FAILED)" /tmp/o | sed "s/.*restarted:://;s/^/SAW $t /" >> /tmp/again/saw
+              w=$what; [ $t$((i % 4)) = new1 ] && w="-- status_wait::p status_wait::taken_over --include-ignored --test-threads=${{ matrix.mode == 'serial' && 1 || 4 }}"
+              (cd $t/rust && RESTART_LOG=/tmp/again/$t.$i PATH="${runtime%/*}:$PATH" timeout 400 cargo test --locked -p squeal-cli --test cli $w) > /tmp/o 2>&1
+              grep -aE "^test .*(ok|FAILED)" /tmp/o | sed "s/^test status_wait::/SAW $t /" >> /tmp/again/saw
               if grep -aq FAILED /tmp/o; then cp /tmp/o /tmp/again/$t.$i.out; echo "RED $t $i"; grep -aA4 "panicked at" /tmp/o | cut -c1-600; fi
               if grep -aq '^MORE' /tmp/again/$t.$i; then cut -c1-1500 /tmp/again/$t.$i; fi
             done
           done
           sort /tmp/again/saw | uniq -c
-          cat /tmp/again/old.* | grep -a '^SAME\|^MORE' | sort | uniq -c | sed 's/^/old /'
           cat /tmp/again/mid.* | grep -a '^SAME\|^MORE' | sort | uniq -c | sed 's/^/mid /'
           cat /tmp/again/new.* | grep -a '^SAME\|^MORE' | sort | uniq -c | sed 's/^/new /'
       - uses: actions/upload-artifact@v4
