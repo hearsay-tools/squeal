@@ -372,7 +372,8 @@ fn cap_wait_keeps_active_tree_when_socket_unreachable_and_lifetime_held() {
     let pid = marker["daemon"]["pid"].as_i64().expect("lease pid");
     let stop_dir = entry.join(format!("run/native-{pid}/stop"));
     fs::create_dir_all(&stop_dir).unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    // No stop tells it that the registration has ended, so it waits 10 s.
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
     while squeal_presence::host::pid_runs(pid) && std::time::Instant::now() < deadline {
         thread::sleep(Duration::from_millis(20));
     }

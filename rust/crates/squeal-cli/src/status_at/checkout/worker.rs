@@ -6,6 +6,16 @@ fn stopping(dir: &Path) -> bool {
     dir.join(format!("run/native-{}/stop", process::id()))
         .exists()
 }
+/// `stop --at` ends the registration after it has asked this lease to stop. A run
+/// can end in between, and its result would have no proof (032-1058). A stop that
+/// failed or died gives no word. An engine needs up to 9 s to end its runners.
+fn last(c: &Call, id: &CommitIdentity, checked: &mut i64) -> Result<()> {
+    let end = deadline(10);
+    while !mailbox::inbox(id).join("retired").exists() && Instant::now() < end {
+        thread::sleep(Duration::from_millis(2));
+    }
+    proven::complete(c, id, checked)
+}
 // Drop of GroupProcess kills and joins the entire installer group on
 // timeout or stop. The caller's wait never owns that group.
 fn install(tree: &Path, dir: &Path) -> Result<()> {
@@ -107,11 +117,13 @@ pub(super) fn owner(c: &mut Call) -> Result<()> {
 
             thread::sleep(Duration::from_millis(75));
             if stopping(&dir) {
-                proven::complete(c, &id, &mut checked)?;
-                return Ok(());
+                return last(c, &id, &mut checked);
             }
             live.end = deadline(5);
             let Ok(snapshot) = queue::observe(&live, || live.snapshot(false, false)) else {
+                if stopping(&dir) {
+                    return last(c, &id, &mut checked);
+                }
                 proven::complete(c, &id, &mut checked)?;
                 break lock(c)?;
             };
