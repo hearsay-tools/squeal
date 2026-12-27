@@ -3,7 +3,7 @@ root=pathlib.Path.cwd();out=root/'review-sleep-comparison';out.mkdir(exist_ok=Tr
 os.environ['SQUEAL_PEER_NODE']=os.environ['SQUEAL_NODE']
 prod=['rust/crates/squeal-watch/src/fsevents.rs','rust/crates/squeal-hosts/src/process/pgrp.rs']
 tests=['rust/crates/squeal-engine/tests/assembly/quiet.rs','rust/crates/squeal-daemon/tests/hook_read/live.rs','rust/crates/squeal-daemon/tests/registration/publication.rs','rust/crates/squeal-daemon/tests/common/engine/mod.rs']
-commands=[('quiet',['-p','squeal-engine','--test','assembly','quiet::a_comparison_beside_closed_hosts_keeps_an_event_without_a_change']),('live',['-p','squeal-daemon','--features','dev-harness','--test','store_and_engine','hook_read::live_reads::uncovered_edit_is_probed_before_sql_and_checked_again_before_offer']),('publication',['-p','squeal-daemon','--features','dev-harness','--lib','registration::publication::a_joined_listing_is_still_compared_with_disk'])]
+commands=[('quiet',['-p','squeal-engine','--test','assembly','quiet::a_comparison_beside_closed_hosts_keeps_an_event_without_a_change']),('live',['-p','squeal-daemon','--features','dev-harness','--test','store_and_engine','hook_read::live_reads::uncovered_edit_is_probed_before_sql_and_checked_again_before_offer']),('publication',['-p','squeal-daemon','--features','dev-harness','--lib','registration::faults::publication::a_joined_listing_is_still_compared_with_disk'])]
 rows=[]
 for testleg,testsha in [('original','2132154161'),('repaired','75146cb132')]:
  for prodleg,prodsha in [('base','9c9420acff'),('head','2132154161')]:
