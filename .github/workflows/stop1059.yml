@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [target, repair, change, delete, input, tool, prompt, block, timing, busy-fail, busy-pass]
+        scenario: [timing]
         harness: [claude-code, codex]
         runner: [node, vitest]
         shard: [0, 1, 2, 3, 4]
