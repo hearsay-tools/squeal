@@ -26,18 +26,18 @@ def fixture(version, runner, round):
         cfg={'nodeTest':[{'name':'app','node':shutil.which('node'),'include':['tests/*.test.mjs']}]}
         test="""import test from 'node:test'; import fs from 'node:fs';
 const n=Number(fs.readFileSync('runs','utf8')||0)+1; fs.writeFileSync('runs',String(n));
-test('probe',async()=>{ while(fs.existsSync('hold')) await new Promise(r=>setTimeout(r,10)); const want=fs.readFileSync('want','utf8').trim(); await new Promise(r=>setTimeout(r,25)); if(want==='fail') throw Error('probe failure'); });
+test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise(r=>setTimeout(r,10)); const want=fs.readFileSync('want','utf8').trim(); await new Promise(r=>setTimeout(r,25)); if(want==='fail') throw Error('probe failure'); });
 """
         ext='mjs'
     else:
         cfg={'vitest':{'include':['tests/*.test.mjs'],'minWorkers':1,'maxWorkers':1}}
         test="""import {test} from 'vitest'; import fs from 'node:fs';
 const n=Number(fs.readFileSync('runs','utf8')||0)+1; fs.writeFileSync('runs',String(n));
-test('probe',async()=>{ while(fs.existsSync('hold')) await new Promise(r=>setTimeout(r,10)); const want=fs.readFileSync('want','utf8').trim(); await new Promise(r=>setTimeout(r,25)); if(want==='fail') throw Error('probe failure'); });
+test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise(r=>setTimeout(r,10)); const want=fs.readFileSync('want','utf8').trim(); await new Promise(r=>setTimeout(r,25)); if(want==='fail') throw Error('probe failure'); });
 """
         ext='mjs'; (root/'vitest.config.mjs').write_text('export default {test:{include:["tests/*.test.mjs"],minWorkers:1,maxWorkers:1}};')
     (root/'squeal.config.json').write_text(json.dumps({**cfg,'baseline':{'onStart':'lookup-only'},'coverage':{'enabled':False}}))
-    (root/'tests'/f'probe.test.{ext}').write_text(test); (root/'want').write_text('fail'); (root/'hold').write_text('')
+    (root/'tests'/f'probe.test.{ext}').write_text(test); (root/'want').write_text('fail'); (root/'hold2').write_text('')
     run(['git','init','-q','-b','main'],root,os.environ.copy()); run(['git','add','-A'],root,os.environ.copy()); run(['git','-c','user.name=p','-c','user.email=p@e','commit','-qm','init'],root,os.environ.copy())
     env={**os.environ,'SQUEAL_RUNNER_HOST':str(BIN/version/'dist/cli/squeal.mjs'),'CLAUDE_CODE_SESSION_ID':f'{version}-{runner}-{round}'}; exe=str(BIN/version/'squeal')
     def cli(*args, **kw): return run([exe,*args],root,env,kw.get('timeout',60))
@@ -58,7 +58,7 @@ test('probe',async()=>{ while(fs.existsSync('hold')) await new Promise(r=>setTim
                 raw=c.execute("select value from meta where key='retries'").fetchone(); return json.loads(raw[0]) if raw else []
             finally:c.close()
         wait_for(lambda: row() and row()[-1].get('claim') is not None)
-        (root/'want').write_text('pass'); (root/'hold').unlink()
+        (root/'want').write_text('pass'); (root/'hold2').unlink()
         wait_for(lambda: row() and row()[-1].get('end') is not None)
         initial.wait(timeout=60); stored=row()[-1]['end']; plain=run([shutil.which('node'),'--test',str(root/f'tests/probe.test.{ext}')],root,env,60) if runner=='node' else run([shutil.which('node'),str(ROOT/'node_modules/vitest/vitest.mjs'),'run'],root,env,60)
         daemon_runs = count()
