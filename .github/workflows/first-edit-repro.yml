@@ -4,52 +4,31 @@ on:
     branches: ["cez/60735288-first-edit*"]
 permissions:
   contents: read
+  actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_INCREMENTAL: "0"
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { v: v237, sha: e836c846a5efdfb67ac3b3b3e68398bb84b8a6a2 }
-          - { v: v238, sha: c08baf0cbe5225d09bea751159e832f449abc5c3 }
-    steps:
-      - uses: actions/checkout@v4
-        with: { path: here }
-      - uses: actions/checkout@v4
-        with: { path: "${{ matrix.v }}", ref: "${{ matrix.sha }}" }
-      - run: |
-          patch -p1 < ../here/rust/diag/diag.patch
-          cd rust && rustup toolchain install
-          cargo test --locked --no-run -p squeal-cli --test startup --message-format=json > /tmp/msgs
-          bin=$(jq -r 'select(.reason=="compiler-artifact" and .target.name=="startup" and .executable!=null).executable' /tmp/msgs)
-          cp "$bin" ../startup-test
-          cd ../.. && tar czf bin.tgz ${{ matrix.v }}/startup-test ${{ matrix.v }}/rust/target/debug/squeal ${{ matrix.v }}/rust/crates/squeal-cli/Cargo.toml
-        working-directory: ${{ matrix.v }}
-      - uses: actions/upload-artifact@v4
-        with: { name: "bin-${{ matrix.v }}", path: bin.tgz }
   rounds:
-    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        load: [plain, cpu, disk, both, both8]
+        load: [plain, cpu, disk, cold, colddisk]
         copy: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with: { path: here }
-      - uses: actions/setup-node@v4
-        with: { node-version-file: here/.node-version }
+      - uses: actions/checkout@v4
+        with: { path: v237, ref: e836c846a5efdfb67ac3b3b3e68398bb84b8a6a2 }
+      - uses: actions/checkout@v4
+        with: { path: v238, ref: c08baf0cbe5225d09bea751159e832f449abc5c3 }
       - uses: actions/download-artifact@v4
-        with: { path: bins }
+        with: { path: bins, pattern: "bin-*", run-id: 52146714353, github-token: "${{ github.token }}" }
       - run: |
           for v in v237 v238; do tar xzf bins/bin-$v/bin.tgz; done
-          here/rust/diag/rounds.sh 5 ${{ matrix.load }}
+          here/rust/diag/rounds.sh 4 ${{ matrix.load }}
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "out-${{ matrix.load }}-${{ matrix.copy }}", path: out }
