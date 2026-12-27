@@ -76,6 +76,11 @@ exec)
         if [ -f "$HOME/empty" ];then printf 0 > "$4"; exit 0;fi
         if [ -f "$HOME/block" ];then : > "$TMPDIR/started"; exec /bin/sleep 60;fi
         if [ -f "$HOME/js" ];then read -r PATH < "$HOME/js";export PATH;fi
+        if [ -f "$HOME/daemon" ];then
+          # A real daemon owns the payload: it goes on when its client is killed.
+          shift; /usr/bin/setsid /bin/sh -c 'echo $$ >> "$HOME/payloads"; exec /bin/sh "$@"' sh "$@" & wait $!
+          exit
+        fi
         echo $$ >> "$HOME/payloads"
         shift; exec /bin/sh "$@"
       fi
@@ -331,6 +336,8 @@ fn rebuild_equivalent_content() {
 mod beside;
 #[path = "container/bytecode.rs"]
 mod bytecode;
+#[path = "container/coverage.rs"]
+mod coverage;
 #[path = "container/digest.rs"]
 mod digest;
 #[path = "container/kept.rs"]
