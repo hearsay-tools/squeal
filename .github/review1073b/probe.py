@@ -205,9 +205,9 @@ def run_vitest(side: str, version: str, round_no: int) -> dict[str, Any]:
         source = (
             "import {test,expect,vi} from 'vitest';import {load} from './lib/load.mjs';"
             "import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';"
-            "import {join} from 'node:path';import {pathToFileURL} from 'node:url';"
-            f"{witness_js('A', witness)}test('temporary import',async()=>{{{reset}const d=mkdtempSync(join(tmpdir(),'review-1073b-'+crypto.randomUUID()+'-'));"
-            "const file=join(d,'m-'+crypto.randomUUID()+'.mjs');writeFileSync(file,'export default 1');"
+            "import {join} from 'node:path';import {randomUUID} from 'node:crypto';"
+            f"{witness_js('A', witness)}test('temporary import',async()=>{{{reset}const d=mkdtempSync(join(tmpdir(),'review-1073b-'+randomUUID()+'-'));"
+            "const file=join(d,'m-'+randomUUID()+'.mjs');writeFileSync(file,'export default 1');"
             "try{expect(await load(file)).toBe(1)}finally{rmSync(d,{recursive:true,force:true})}}});\n"
         )
         setup_vitest(repo, version, source)
