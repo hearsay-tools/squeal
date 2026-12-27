@@ -18,8 +18,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: base, ref: c08baf0cbe5225d09bea751159e832f449abc5c3}
-          - {name: head, ref: d035acbab2aa30f0b809a6fc9125cc07fc8ef32f}
+          - name: base
+            ref: c08baf0cbe5225d09bea751159e832f449abc5c3
+          - name: head
+            ref: 9f96659e87de88448f9104b5517135b0655bb0e3
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -44,8 +46,8 @@ jobs:
           mkdir -p out/host
           cp -a plugins/claude-code/dist out/host/dist
           cp rust/target/release/squeal out/squeal
-          sha256sum ../out/squeal
-          ../out/squeal --version
+          sha256sum out/squeal
+          out/squeal --version
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
@@ -58,26 +60,252 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {kind: honesty, runner: node, harness: claude-code, offset: 0, install: linked}
-          - {kind: honesty, runner: node, harness: claude-code, offset: 0, install: pnpm}
-          - {kind: honesty, runner: node, harness: claude-code, offset: 5}
-          - {kind: honesty, runner: node, harness: claude-code, offset: 20}
-          - {kind: honesty, runner: node, harness: claude-code, offset: 100}
-          - {kind: honesty, runner: node, harness: claude-code, offset: 300}
-          - {kind: honesty, runner: vitest, harness: claude-code, offset: 20}
-          - {kind: honesty, runner: node, harness: codex, offset: 20}
-          - {kind: honesty, runner: vitest, harness: codex, offset: 20}
-          - {kind: honesty, runner: node, harness: claude-code, offset: 0, scenario: repair, install: linked}
-          - {kind: honesty, runner: node, harness: claude-code, offset: 20, scenario: repair, install: linked}
-          - {kind: honesty, runner: node, harness: claude-code, offset: 0, scenario: change, install: linked}
-          - {kind: honesty, runner: node, harness: claude-code, offset: 20, scenario: change, install: linked}
-          - {kind: honesty, runner: node, harness: claude-code, offset: 0, scenario: delete, install: linked}
-          - {kind: honesty, runner: node, harness: claude-code, offset: 20, scenario: delete, install: linked}
-          - {kind: packages, runner: node, harness: claude-code, offset: 0, filter: EPERM}
-          - {kind: packages, runner: node, harness: claude-code, offset: 0, filter: ENOSYS}
-          - {kind: timing, runner: node, harness: claude-code, offset: 0}
-          - {kind: timing, runner: vitest, harness: claude-code, offset: 0}
-          - {kind: timing, runner: node, harness: claude-code, offset: 0, files: 2000, running_pass: true}
+          - kind: honesty
+            runner: node
+            harness: claude-code
+            offset: 0
+            install: linked
+            scenario: target
+          - kind: honesty
+            runner: node
+            harness: claude-code
+            offset: 0
+            install: pnpm
+            scenario: target
+          - kind: honesty
+            runner: node
+            harness: claude-code
+            offset: 5
+            install: linked
+            scenario: target
+          - kind: honesty
+            runner: node
+            harness: claude-code
+            offset: 20
+            install: linked
+            scenario: target
+          - kind: honesty
+            runner: node
+            harness: claude-code
+            offset: 100
+            install: linked
+            scenario: target
+          - kind: honesty
+            runner: node
+            harness: claude-code
+            offset: 300
+            install: linked
+            scenario: target
+          - kind: honesty
+            runner: vitest
+            harness: claude-code
+            offset: 20
+            install: linked
+            scenario: target
+          - kind: honesty
+            runner: node
+            harness: codex
+            offset: 20
+            install: linked
+            scenario: target
+          - kind: honesty
+            runner: vitest
+            harness: codex
+            offset: 20
+            install: linked
+            scenario: target
+          - kind: honesty
+            runner: node
+            harness: claude-code
+            offset: 0
+            install: linked
+            scenario: repair
+          - kind: honesty
+            runner: node
+            harness: claude-code
+            offset: 20
+            install: linked
+            scenario: repair
+          - kind: honesty
+            runner: node
+            harness: claude-code
+            offset: 0
+            install: linked
+            scenario: change
+          - kind: honesty
+            runner: node
+            harness: claude-code
+            offset: 20
+            install: linked
+            scenario: change
+          - kind: honesty
+            runner: node
+            harness: claude-code
+            offset: 0
+            install: linked
+            scenario: delete
+          - kind: honesty
+            runner: node
+            harness: claude-code
+            offset: 20
+            install: linked
+            scenario: delete
+          - kind: packages
+            runner: node
+            harness: claude-code
+            offset: 0
+            install: linked
+            scenario: package
+            filter: EPERM
+          - kind: packages
+            runner: node
+            harness: claude-code
+            offset: 0
+            install: linked
+            scenario: package
+            filter: ENOSYS
+          - kind: packages
+            runner: node
+            harness: claude-code
+            offset: 0
+            install: pnpm
+            scenario: package
+            filter: EPERM
+          - kind: packages
+            runner: node
+            harness: claude-code
+            offset: 0
+            install: pnpm
+            scenario: package
+            filter: ENOSYS
+          - kind: timing
+            runner: node
+            harness: claude-code
+            offset: 0
+            install: linked
+            scenario: timing
+            files: 120
+          - kind: timing
+            runner: vitest
+            harness: claude-code
+            offset: 0
+            install: linked
+            scenario: timing
+            files: 120
+          - kind: timing
+            runner: node
+            harness: claude-code
+            offset: 0
+            install: linked
+            scenario: timing
+            files: 2000
+            running_pass: true
+          - kind: running-stop
+            runner: node
+            harness: claude-code
+            offset: 0
+            install: linked
+            scenario: running-stop
+            files: 500
+            failure_delay: 0.2
+          - kind: running-stop
+            runner: node
+            harness: claude-code
+            offset: 0
+            install: linked
+            scenario: running-stop
+            files: 500
+            failure_delay: 0.5
+          - kind: running-stop
+            runner: node
+            harness: claude-code
+            offset: 0
+            install: linked
+            scenario: running-stop
+            files: 500
+            failure_delay: 1.0
+            rounds: 10
+          - kind: running-stop
+            runner: vitest
+            harness: claude-code
+            offset: 0
+            install: linked
+            scenario: running-stop
+            files: 500
+            failure_delay: 0.2
+            rounds: 10
+          - kind: running-stop
+            runner: vitest
+            harness: claude-code
+            offset: 0
+            install: linked
+            scenario: running-stop
+            files: 500
+            failure_delay: 0.5
+            rounds: 10
+          - kind: running-stop
+            runner: vitest
+            harness: claude-code
+            offset: 0
+            install: linked
+            scenario: running-stop
+            files: 500
+            failure_delay: 1.0
+            rounds: 10
+          - kind: running-stop
+            runner: node
+            harness: codex
+            offset: 0
+            install: linked
+            scenario: running-stop
+            files: 500
+            failure_delay: 0.2
+            rounds: 10
+          - kind: running-stop
+            runner: node
+            harness: codex
+            offset: 0
+            install: linked
+            scenario: running-stop
+            files: 500
+            failure_delay: 0.5
+            rounds: 10
+          - kind: running-stop
+            runner: node
+            harness: codex
+            offset: 0
+            install: linked
+            scenario: running-stop
+            files: 500
+            failure_delay: 1.0
+            rounds: 10
+          - kind: running-stop
+            runner: vitest
+            harness: codex
+            offset: 0
+            install: linked
+            scenario: running-stop
+            files: 500
+            failure_delay: 0.2
+            rounds: 10
+          - kind: running-stop
+            runner: vitest
+            harness: codex
+            offset: 0
+            install: linked
+            scenario: running-stop
+            files: 500
+            failure_delay: 0.5
+            rounds: 10
+          - kind: running-stop
+            runner: vitest
+            harness: codex
+            offset: 0
+            install: linked
+            scenario: running-stop
+            files: 500
+            failure_delay: 1.0
+            rounds: 10
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -104,8 +332,7 @@ jobs:
           HARNESS: ${{ matrix.harness }}
           EDIT_OFFSET_MS: ${{ matrix.offset }}
           VERSIONS: base head stable
-          ROUNDS: ${{ inputs.phase == 'full' && '30' || '2' }}
-          SQUEAL_RUNNER_HOST: ${{ github.workspace }}/plugins/claude-code/dist/cli/squeal.mjs
+          ROUNDS: ${{ matrix.rounds || (inputs.phase == 'full' && '30' || '2') }}
           SECCOMP_ERRNO: ${{ matrix.filter }}
           PROBE_INSTALL: ${{ matrix.install }}
           RUNNING_PASS: ${{ matrix.running_pass }}
@@ -124,12 +351,13 @@ jobs:
             honesty) python3 -u .github/stop1066/review.py >evidence.log 2>&1 ; status=$? ;;
             packages) cc -O2 -Wall .github/stop1066/seccomp_openat2.c -o seccomp-openat2 && SQUEAL_LAUNCHER="$PWD/seccomp-openat2" python3 -u .github/stop1066/packages.py >evidence.log 2>&1 ; status=$? ;;
             timing) python3 -u .github/stop1066/stop_cost.py '${{ matrix.runner }}' ${{ matrix.files || 120 }} 20 "$ROUNDS" stable="$PWD/published/stable/plugins/claude-code/dist" base="$PWD/binaries/base/squeal" head="$PWD/binaries/head/squeal" >evidence.log 2>&1 ; status=$? ;;
+            running-stop) FAILURE_DELAY='${{ matrix.failure_delay }}' HARNESS='${{ matrix.harness }}' python3 -u .github/stop1066/running_stop.py '${{ matrix.runner }}' ${{ matrix.files || 500 }} 0 "$ROUNDS" stable="$PWD/published/stable/plugins/claude-code/dist" base="$PWD/binaries/base/squeal" head="$PWD/binaries/head/squeal" >evidence.log 2>&1 ; status=$? ;;
           esac
           set -e
           test "$status" -eq 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: evidence-${{ matrix.kind }}-${{ matrix.runner }}-${{ matrix.harness }}-${{ matrix.offset }}
+          name: evidence-${{ matrix.kind }}-${{ matrix.runner }}-${{ matrix.harness }}-${{ matrix.offset }}-${{ matrix.install }}-${{ matrix.scenario }}-${{ matrix.filter }}-${{ matrix.files }}-${{ matrix.failure_delay }}
           path: evidence*
           retention-days: 7

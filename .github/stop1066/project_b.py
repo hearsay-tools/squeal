@@ -107,7 +107,7 @@ class Project:
         private_modules = self.home / 'linked-node_modules'
         shutil.copytree(W / 'node_modules', private_modules)
         (self.root / 'node_modules').symlink_to(private_modules)
-        self.install_mode = os.environ.get('PROBE_INSTALL', 'linked')
+        self.install_mode = os.environ.get('PROBE_INSTALL') or 'linked'
         for n in range(files):
             self.source(n, 1)
             self.put(self.path(n), self.test(n))
@@ -126,7 +126,7 @@ class Project:
             self.env.pop('SQUEAL_RUNNER_HOST', None)
         elif version == 'beta236':
             self.bin = [W / 'published/beta236/bin/squeal']
-            self.env['SQUEAL_RUNNER_HOST'] = str(W / 'published/beta236/dist/cli/runner-host.mjs')
+            self.env['SQUEAL_RUNNER_HOST'] = str(W / 'binaries/beta236/host/dist/cli/squeal.mjs')
         else:
             self.bin = [W / 'binaries' / version / 'squeal']
             self.env['SQUEAL_RUNNER_HOST'] = str(W / 'binaries' / version / 'host/dist/cli/squeal.mjs')

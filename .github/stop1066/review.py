@@ -16,6 +16,7 @@ VERSIONS = os.environ.get('VERSIONS', 'base head').split()
 ROUNDS = int(os.environ.get('ROUNDS', '2'))
 SCENARIO = os.environ.get('SCENARIO') or 'target'
 ARM = os.environ.get('STOP_ARM', 'trio')
+TOOL_EVENT = 'PostToolUse' if HARNESS == 'codex' else 'PostToolBatch'
 
 
 def packet(p, session='A', event='Stop', active=False):
@@ -76,7 +77,9 @@ def raw_words(raw):
     for i, match in enumerate(starts):
         block=text[match.start():starts[i+1].start() if i+1<len(starts) else len(text)]
         value=re.search(r'wrong value (-?\d+)', block)
-        names=sorted(set(re.findall(r'(?m)^\s*(?:\[[^]]+\]\s+)?(tests/test_\d{3}\.test\.mjs)\b', block)))
+        names=set(re.findall(r'^\s*(?:FAIL|PASS)\s+(?:\[[^]]+\]\s+)?(tests/test_\d{3}\.test\.mjs)\b', block, re.M))
+        names.update(re.findall(r'(?m)^\s{2,}(?:\[[^]]+\]\s+)?(tests/test_\d{3}\.test\.mjs)\b', block))
+        names=sorted(names)
         for path in names:
             words.append({'word':match.group(1).lower(),'path':path,
                           'value':int(value.group(1)) if value else None,
@@ -159,7 +162,7 @@ def target_case(version, n):
         first = short_batch(p, 'first', session='A') if SCENARIO not in ('tool','prompt') else {'entries': {}, 'before': p.snapshot(), 'session': 'A'}
         first_b = short_batch(p, 'first-b', session='B') if SCENARIO not in ('tool','prompt') else {'entries': {}, 'before': p.snapshot(), 'session': 'B'}
         second = short_batch(p, 'second', active=any(e['text'].strip() for e in first['entries'].values()), session='A') if SCENARIO not in ('tool','prompt') else {'entries': {}, 'before': p.snapshot(), 'session': 'A'}
-        tool_event = 'PostToolUse' if HARNESS == 'codex' else 'PostToolBatch'
+        tool_event = TOOL_EVENT
         tool = call(p, 'A', tool_event) if SCENARIO in ('tool','target','repair','change','delete','input','block') else {'out':'','err':''}
         prompt = call(p, 'A', 'UserPromptSubmit') if SCENARIO in ('prompt','target','repair','change','delete','input','block') else {'out':'','err':''}
         tw, tt, td = raw_words(tool)
@@ -238,14 +241,14 @@ def timing_case(version, n):
            'untold_not_confirmed': 0}
     try:
         setup(p); p.source(1, 0); p.source(2, 0); wait_owed(p)
-        call(p, 'A', 'PostToolBatch')  # make the failure confirmed/told
+        call(p, 'A', TOOL_EVENT)  # make the failure confirmed/told
         for _ in range(100):
             t = time.monotonic(); x = call(p, 'A', 'Stop'); row['confirmed'].append(time.monotonic() - t)
             row['confirmed_texts'].append(raw_words(x)[1])
         p.source(1, 1); p.source(2, 1); wait_green(p, ['tests/test_001.test.mjs', 'tests/test_002.test.mjs'])
         # Tell the recovery before starting another failure. Otherwise the
         # next FAIL is not owed to this session and the probe loses its loop.
-        call(p, 'A', 'PostToolBatch')
+        call(p, 'A', TOOL_EVENT)
         for _ in range(100):
             t = time.monotonic(); x = call(p, 'A', 'Stop'); row['clean'].append(time.monotonic() - t)
             row['clean_texts'].append(raw_words(x)[1])
@@ -254,7 +257,7 @@ def timing_case(version, n):
             x = call(p, 'A', 'Stop'); row['untold_texts'].append(raw_words(x)[1])
             row['untold_not_confirmed'] += 'not confirmed' in row['untold_texts'][-1].lower()
             p.source(1, 1); wait_green(p, ['tests/test_001.test.mjs'])
-            call(p, 'A', 'PostToolBatch')
+            call(p, 'A', TOOL_EVENT)
         return row
     except Exception:
         row['error'] = traceback.format_exc()

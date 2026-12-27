@@ -51,7 +51,9 @@ def failure_paths(raw):
     blocks=[]
     for i, match in enumerate(starts):
         block=text[match.start():starts[i+1].start() if i+1<len(starts) else len(text)]
-        names=sorted(set(re.findall(r'(?m)^\s*(?:\[[^]]+\]\s+)?(tests/test_\d{3}\.test\.mjs)\b', block)))
+        names=set(re.findall(r'^\s*(?:FAIL|PASS)\s+(?:\[[^]]+\]\s+)?(tests/test_\d{3}\.test\.mjs)\b', block, re.M))
+        names.update(re.findall(r'(?m)^\s{2,}(?:\[[^]]+\]\s+)?(tests/test_\d{3}\.test\.mjs)\b', block))
+        names=sorted(names)
         value=re.search(r'wrong value (-?\d+)', block)
         blocks.append({'word':match.group(1).lower(),'paths':names,
                        'value':int(value.group(1)) if value else None,

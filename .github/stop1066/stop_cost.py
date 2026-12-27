@@ -8,6 +8,8 @@ from pathlib import Path
 KIND, FILES, REST, ROUNDS = sys.argv[1], int(sys.argv[2]), float(sys.argv[3]), int(sys.argv[4])
 PROGRAMS = [a.split('=', 1) for a in sys.argv[5:]]
 MODULES, NODE = os.environ['MODULES'], shutil.which('node')
+HARNESS = os.environ.get('HARNESS', 'claude-code')
+TOOL_EVENT = 'PostToolUse' if HARNESS == 'codex' else 'PostToolBatch'
 
 
 class Project:
@@ -17,11 +19,15 @@ class Project:
         self.root = self.home / 'r'
         (self.root / 'tests').mkdir(parents=True)
         (self.root / 'src').mkdir()
+        self.control = self.home / 'control'
+        self.control.mkdir()
         self.env = {'PATH': os.environ['PATH'], 'HOME': str(self.home), 'TMPDIR': str(self.home),
                     'XDG_RUNTIME_DIR': str(self.home), 'CLAUDE_CODE_SESSION_ATTENDED': '1',
                     'CLAUDE_CODE_ENTRYPOINT': 'cli', 'SQUEAL_RUNNER_HOST': os.environ['SQUEAL_RUNNER_HOST'],
                     **{f'GIT_{w}_{k}': v for w in ('AUTHOR', 'COMMITTER')
                        for k, v in (('NAME', 'T'), ('EMAIL', 't@example.test'))}}
+        if not program.endswith('dist'):
+            self.env['SQUEAL_RUNNER_HOST'] = str(Path(program).parent / 'host/dist/cli/squeal.mjs')
         config = {'coverage': {'enabled': False}, 'lint': {'enabled': False}, 'complexity': {'enabled': False}}
         if KIND == 'node':
             config['vitest'] = {'exclude': ['**/*']}
@@ -40,10 +46,11 @@ class Project:
             shutil.copytree(MODULES, private)
             os.symlink(private, self.root / 'node_modules')
         load = "import test from'node:test';" if KIND == 'node' else "import{test}from'vitest';"
+        pause = "await new Promise(r=>setTimeout(r,2));" if os.environ.get('RUNNING_STOP') else ''
         for n in range(FILES):
             self.source(n, 1)
             self.put(f'tests/t{n:04}.test.mjs', f"{load}import{{value}}from'../src/v{n:04}.mjs';"
-                     f"test('t{n}',()=>{{if(value<1)throw Error('wrong '+value)}});\n")
+                     f"test('t{n}',async()=>{{{pause}if(value<1)throw Error('wrong '+value)}});\n")
         for args in (['init', '-qb', 'main'], ['add', '-A'], ['commit', '-qm', 'x']):
             sp.run(['git', *args], cwd=self.root, env=self.env, check=True)
 
@@ -53,10 +60,16 @@ class Project:
     def source(self, n, value):
         self.put(f'src/v{n:04}.mjs', f'export const value={value};\n')
 
+    def hold(self, n, attempt=1):
+        (self.control / f'hold-{n:04}-{attempt}').write_text('')
+
+    def release(self, n, attempt=1):
+        (self.control / f'hold-{n:04}-{attempt}').unlink(missing_ok=True)
+
     def args(self, entry):
         if self.program.endswith('dist'):
             return [NODE, f'{self.program}/{entry}.mjs']
-        return [self.program, 'hook', 'claude-code', entry]
+        return [self.program, 'hook', HARNESS, entry]
 
     def cli_args(self, *args):
         first = [NODE, f'{self.program}/cli/squeal.mjs'] if self.program.endswith('dist') else [self.program]
@@ -68,12 +81,13 @@ class Project:
     def packet(self, event):
         x = {'session_id': 'aaaaaaaa-0000-4000-8000-000000000001', 'cwd': str(self.root), 'hook_event_name': event}
         x |= {'SessionStart': {'source': 'startup'}, 'Stop': {'stop_hook_active': False},
-              'UserPromptSubmit': {'prompt': 'go'}, 'PostToolBatch': {'tool_calls': []}}[event]
+              'UserPromptSubmit': {'prompt': 'go'}, 'PostToolBatch': {'tool_calls': []},
+              'PostToolUse': {'tool_name': 'Edit', 'tool_input': {}}}[event]
         return json.dumps(x)
 
     def hook(self, event):
         entry = {'SessionStart': 'session-start', 'UserPromptSubmit': 'user-prompt-submit',
-                 'PostToolBatch': 'post-tool-batch', 'Stop': 'stop'}[event]
+                 'PostToolBatch': 'post-tool-batch', 'PostToolUse': 'post-tool-use', 'Stop': 'stop'}[event]
         t = time.monotonic()
         out = sp.run(self.args(entry), cwd=self.root, env=self.env, input=self.packet(event),
                      capture_output=True, text=True, timeout=30)
@@ -159,17 +173,18 @@ def main():
             p.source(0, 2)
         for p in projects:
             p.settled('tests/t0000.test.mjs', 'pass')
-            p.hook('PostToolBatch')
+            p.hook(TOOL_EVENT)
         # One cell keeps a full pass running beside the Stop programs. The
         # process is joined before the project is closed, so its result is part
         # of the raw evidence rather than an orphaned background run.
         if os.environ.get('RUNNING_PASS'):
             for p in projects:
-                full = sp.Popen(p.cli_args('run', '--all'), cwd=p.root, env=p.env,
-                                stdout=sp.PIPE, stderr=sp.PIPE, text=True)
+                full_log = p.home / 'full-pass.log'
+                full = sp.Popen(p.cli_args('run', '--all', '--force'), cwd=p.root, env=p.env,
+                                stdout=full_log.open('w'), stderr=sp.STDOUT, text=True)
                 ms = stops(p, 'beside running full pass', 2, None, trio=True)
                 print(f'RUNNING_PASS {p.name} {ms}')
-                full.communicate(timeout=900)
+                full.wait(timeout=900)
                 if full.returncode != 0:
                     raise RuntimeError(f'full pass failed for {p.name}: {full.returncode}')
         for n in range(1, ROUNDS + 1):
@@ -184,7 +199,7 @@ def main():
                 add(p, '1 right after an edit', stops(p, 'right after an edit', 1, told[p.name]))
             for p in turn:
                 p.settled('tests/t0001.test.mjs', 'pass')
-                p.hook('PostToolBatch')
+                p.hook(TOOL_EVENT)
             time.sleep(REST)
             for p in turn:
                 p.hook('UserPromptSubmit')
