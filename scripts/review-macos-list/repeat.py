@@ -1,10 +1,11 @@
 """Planned complete series, no green-until-success retries; one exact test per call."""
 import argparse,collections,json,os,pathlib,re,signal,subprocess,time
-p=argparse.ArgumentParser();p.add_argument('--part',required=True);p.add_argument('--rounds',type=int,required=True);a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--part',required=True);p.add_argument('--rounds',type=int,required=True);p.add_argument('--ids',nargs='+');a=p.parse_args()
 root=pathlib.Path.cwd();out=root/'review-repetitions';out.mkdir(exist_ok=True)
 manifest=json.loads((root/'review-probes/scripts/review-macos-list/test-manifest.json').read_text())
 groups={'cli':range(1,6),'store':range(6,14),'lib':range(14,21),'service':range(21,23),'engine-process':range(25,29),'engine-remote':[23,24,29,30,31],'extra':range(32,35)}
 tests=[t for t in manifest['tests'] if int(t['id'][1:]) in groups[a.part]]
+if a.ids: tests=[t for t in tests if t['id'] in a.ids]
 assert tests
 path=root/'rust/crates/squeal-watch/src/fsevents.rs';head=path.read_bytes()
 subprocess.run(['git','fetch','--depth=1','origin',manifest['base']],check=True)
