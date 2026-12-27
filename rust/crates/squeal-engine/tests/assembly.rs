@@ -372,6 +372,8 @@ mod policy;
 mod project_node;
 #[path = "assembly/pulled_edits.rs"]
 mod pulled_edits;
+#[path = "assembly/pytest_stands.rs"]
+mod pytest_stands;
 #[path = "assembly/quiet.rs"]
 mod quiet;
 #[path = "assembly/recovery.rs"]
