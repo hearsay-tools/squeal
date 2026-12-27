@@ -58,7 +58,7 @@ pub struct Journal {
     sweep: Option<Request<Option<Sweep>>>,
     linked: linked::Linked,
     logged_loss: Option<String>,
-    /// The first pass over the disk is not saved yet.
+    /// This start left a row that the first saved look at the disk takes away.
     unlooked: bool,
     pub(crate) coverage_generation: Arc<AtomicU64>,
     failed: bool,
@@ -114,10 +114,10 @@ impl Journal {
             ledger::serving(tx, &squeal_keys::files::worktree_id(&root))?;
             let id = ledger::register(tx, &root, &common, main, at)?;
             let owed = results::owe_legacy(tx, &id)?;
-            ledger::unlooked::owe(tx, &id, &owner, owed)?;
-            Ok((id, owed))
+            let unlooked = ledger::unlooked::owe(tx, &id, &owner, owed)?;
+            Ok((id, owed, unlooked))
         });
-        let (id, owed) = Request::new(register).wait(writer)?;
+        let (id, owed, unlooked) = Request::new(register).wait(writer)?;
         start.done("recording the worktree");
         if owed {
             results::copy_legacy(writer, &id)?;
@@ -207,7 +207,7 @@ impl Journal {
             sweep: None,
             linked,
             logged_loss: None,
-            unlooked: true,
+            unlooked,
             coverage_generation: Arc::default(),
             failed: false,
             trace: None,
