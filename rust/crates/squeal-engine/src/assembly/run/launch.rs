@@ -113,11 +113,13 @@ impl WorktreeEngine {
         } else {
             None
         };
-        let owned = if (lane.is_some() || (routed && tier.kind == Kind::Batch))
+        // On a machine too, a batch runs on the session that lists: another
+        // one costs a connection and a start for every edit (032-1032).
+        let owned = if let Some(lane) = &lane
             && self.config.hosts[part].at().separate_pass()
         {
             Some(match &self.hosts[part] {
-                Host::Routed(h) => h.instance(&self.remote, lane.as_deref().unwrap_or("batch"))?,
+                Host::Routed(h) => h.instance(&self.remote, lane)?,
                 Host::Js(_)
                     if beside
                         && paired_batch

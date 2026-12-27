@@ -590,6 +590,8 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   Vitest: a tier beside a batch or a hung tier runs on a session of its own,
   and a listing beside a batch or backlog tier gets a new one while the tier
   keeps its old one (`owned`, `detached`).
+  On a machine only the tier beside a batch, and the group and slow passes, open
+  a session of their own: each one is a new connection (032-1032).
 - **Containers.** Runs go on beside each other in the one container of a
   project, and beside its listings (`container/place.rs`, 032-982). One thread
   checks, starts and closes the container, and it alone asks the open JS host.
