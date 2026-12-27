@@ -11,6 +11,8 @@ use std::time::Instant;
 const LEAST: Duration = Duration::from_millis(25);
 const ROUNDS: u32 = 3;
 const LONGEST: Duration = Duration::from_secs(5);
+/// A wait asks each 200 ms, and after a second without an answer again.
+const AWAITED_MS: u64 = 3_000;
 /// What all of them may keep, in memory and in their log folders.
 const BYTES: usize = 32 << 20;
 
@@ -19,6 +21,8 @@ pub(super) struct Gather {
     bytes: usize,
     /// A hook or a command waits for an answer of this engine.
     asked: bool,
+    /// Files that a wait asks for again and again, each until then.
+    awaited: HashMap<TestFileRef, u64>,
     /// The first of the runs has waited since then.
     since: Option<Instant>,
     began: Option<Instant>,
@@ -35,6 +39,7 @@ impl Default for Gather {
             least: LEAST,
             bytes: BYTES,
             asked: false,
+            awaited: HashMap::new(),
             since: None,
             began: None,
             took: Duration::ZERO,
@@ -62,6 +67,20 @@ impl WorktreeEngine {
     /// Somebody waits for an answer, and the runs that ended go first.
     pub fn set_asked(&mut self, asked: bool) {
         self.gather.asked = asked;
+    }
+    /// A wait has asked for the end of these files.
+    pub fn await_files(&mut self, files: &[(TestFileRef, String)]) {
+        let (now, until) = (self.now, self.now.saturating_add(AWAITED_MS));
+        self.gather.awaited.retain(|_, end| *end > now);
+        let files = files.iter().map(|(file, _)| (file.clone(), until));
+        self.gather.awaited.extend(files);
+    }
+    /// A run that has ended is being judged, or has to be: not one that only
+    /// waits for others. Nobody has seen the end of that one, so it is like a
+    /// run that takes a little longer.
+    pub(super) fn judges(&self) -> bool {
+        let mut ended = self.flights.iter().filter(|f| !f.active());
+        ended.any(|f| self.gather.began.is_some() || !self.waits(f))
     }
     pub fn asked(&self) -> bool {
         self.gather.asked
@@ -114,9 +133,23 @@ impl WorktreeEngine {
         self.keeps_much() && !self.scheduler.edit_is_due(self.now)
     }
 
+    /// Somebody waits for an answer that needs all runs judged that ended. If
+    /// others went on to start and end, that moment would seldom come.
+    pub(super) fn saves_first(&self) -> bool {
+        let ended = self.flights.iter().filter(|f| !f.active()).count();
+        self.gather.asked
+            && ended >= self.scheduler.slots()
+            && !self.scheduler.edit_is_due(self.now)
+    }
+
     fn keeps_much(&self) -> bool {
         let ended = self.flights.iter().filter(|f| !f.active());
         ended.map(|f| f.keeps).sum::<usize>() >= self.gather.bytes
+    }
+
+    fn is_awaited(&self, file: &TestFileRef) -> bool {
+        let end = self.gather.awaited.get(file);
+        end.is_some_and(|end| *end > self.now)
     }
 
     fn waits(&self, f: &Flight) -> bool {
@@ -126,6 +159,7 @@ impl WorktreeEngine {
             && f.barred.is_empty()
             && self.scheduler.in_slot(f.tier.id)
             && !self.scheduler.is_named(f.tier.id)
+            && !f.files.iter().any(|file| self.is_awaited(file))
     }
 }
 

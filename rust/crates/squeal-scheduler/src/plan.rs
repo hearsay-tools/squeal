@@ -216,7 +216,12 @@ impl Scheduler {
     /// So many runs of slots may have ended and wait for their save: one look
     /// at the files can judge several of them (032-1034).
     pub fn unsaved_limit(&self) -> usize {
-        16 * self.policy.tier_size
+        16 * self.slots()
+    }
+
+    /// How many slots there are.
+    pub fn slots(&self) -> usize {
+        self.policy.tier_size
     }
 
     /// More files wait for a slot, so runs go on to end for a while, and no
