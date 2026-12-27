@@ -29,6 +29,7 @@ class World:
    if runner=='node':(root/'node_modules').mkdir()
    else:(root/'node_modules').symlink_to(REPO/'node_modules',target_is_directory=True)
    (root/'active.test.mjs').write_text(self.source(n,0));(root/'quiet.test.mjs').write_text(self.quiet_source(n));self.sessions[str(root)]='review-'+str(uuid.uuid4())
+  if leg=='stable':self.env['SQUEAL_RUNNER_HOST']=str(REPO/'stable/plugins/claude-code/dist/cli/squeal.mjs')
   self.dbPath=main/'.git/squeal/store.sqlite';self.start()
  def source(self,index,n):
   frm='vitest' if self.runner=='vitest' else 'node:test'
