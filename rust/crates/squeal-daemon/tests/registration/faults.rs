@@ -2,6 +2,8 @@
 use super::*;
 use crate as daemon;
 use crate::writer::{Job, Priority};
+#[path = "edit_writes.rs"]
+mod edit_writes;
 #[path = "first_part.rs"]
 mod first_part;
 #[path = "../common/engine/mod.rs"]
