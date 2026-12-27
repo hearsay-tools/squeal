@@ -84,7 +84,7 @@ fn beside_a_blocked_log<T>(hook: impl FnOnce() -> T) -> T {
 }
 
 /// What the hooks on this thread wrote to the daemon's log since the last call.
-fn logged() -> Vec<String> {
+pub(super) fn logged() -> Vec<String> {
     crate::service::hooks::drive::LINES.take()
 }
 
