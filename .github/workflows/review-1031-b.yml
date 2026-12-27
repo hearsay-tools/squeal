@@ -49,3 +49,5 @@ jobs:
         with:
           name: review-1031-B-evidence
           path: review-1031-evidence/
+
+# Fixture revision 2: runner-specific discovery and decoded hook envelope.

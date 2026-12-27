@@ -14,9 +14,11 @@ class World:
    p=subprocess.run(['git','-c','user.name=Review','-c','user.email=review@example.invalid',*args],cwd=root,env=self.env,capture_output=True,text=True);assert p.returncode==0,(args,p.stderr);return p.stdout
   self.git=git;git(main,'init','-q')
   policy={'coverage':{'enabled':False},'complexity':{'enabled':False},'lint':{'enabled':False},'baseline':{'onStart':'lookup-then-run-missing'}}
-  if runner=='node':policy['nodeTest']=[{'name':'app','include':['*.test.mjs']}]
+  if runner=='node':
+   policy['nodeTest']=[{'name':'app','include':['*.test.mjs']}]
+   policy['vitest']={'exclude':['**/*']}
   (main/'squeal.config.json').write_text(json.dumps(policy));(main/'.gitignore').write_text('node_modules/\n')
-  (main/'package.json').write_text(json.dumps({'type':'module','private':True,'devDependencies':{'vitest':'5.0.3'}}))
+  (main/'package.json').write_text(json.dumps({'type':'module','private':True,'devDependencies':({'vitest':'5.0.3'} if runner=='vitest' else {})}))
   if runner=='vitest':(main/'vitest.config.mjs').write_text("export default {test:{include:['*.test.mjs'],globals:false,maxWorkers:1}};")
   (main/'active.test.mjs').write_text(self.source(0,0));(main/'quiet.test.mjs').write_text(self.quiet_source(0))
   for n in range(256):(main/f'dep{n}.mjs').write_text("export default 'good';\n")
@@ -40,7 +42,11 @@ class World:
   session=session or self.sessions[str(root)];hook_event={'session-start':'SessionStart','post-tool-batch':'PostToolBatch','pre-tool-use':'PreToolUse','stop':'Stop'}[event]
   payload={'cwd':str(root),'session_id':session,'hook_event_name':hook_event,'source':'startup'};began=time.monotonic()
   p=subprocess.run([str(self.cli),'hook','claude-code',event],cwd=root,env=self.env,input=json.dumps(payload),text=True,capture_output=True,timeout=12)
-  row=dict(text=p.stdout,code=p.returncode,ms=(time.monotonic()-began)*1000,err=p.stderr,root=root.name,event=event)
+  rendered=p.stdout
+  try:
+   value=json.loads(p.stdout);rendered=value.get('hookSpecificOutput',{}).get('additionalContext',value.get('systemMessage',p.stdout))
+  except ValueError:pass
+  row=dict(text=rendered,raw_stdout=p.stdout,code=p.returncode,ms=(time.monotonic()-began)*1000,err=p.stderr,root=root.name,event=event)
   emit('hook',leg=self.leg,label=self.label,**row);return row
  def start(self,force_initial=True):
   log=open(self.out/f'daemon-{len(self.logs)}.log','w');self.logs.append(log)
