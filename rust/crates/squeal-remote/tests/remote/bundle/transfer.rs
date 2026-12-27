@@ -114,3 +114,39 @@ exec sh -c "$cmd""#,
         "{why}"
     );
 }
+
+/// Two starts can copy to a new machine at once. Here the other one ends its
+/// copy when this one has found the place empty and is about to take it.
+#[test]
+fn a_copy_that_another_start_ends_first_is_taken_as_it_is() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let env = env(root);
+    let bundle = dist(&root.join("dist"));
+    let there = r#"case "$from" in *.part.*) [ -e "$to" ] || cp -R "$from" "$to";; esac"#;
+    let mv = format!("from=$1; to=$2; {there}; exec /bin/mv \"$@\"");
+    script(root, "mv", &mv);
+    // node -e <script> <from> <to>
+    let node = format!("case \"$2\" in *renameSync*) from=$3; to=$4; {there};; esac");
+    let node = script(root, "late-node", &format!("{node}\nexec node \"$@\""));
+    let ssh = format!(
+        "for cmd; do :; done\nPATH={}:$PATH exec sh -c \"$cmd\"",
+        root.display()
+    );
+    let target = SshTarget {
+        destination: "box".into(),
+        ssh: Some(script(root, "ssh", &ssh)),
+        ..Default::default()
+    };
+    let places = RemotePlaces {
+        node: node.to_str().unwrap().into(),
+        cache: "cache".into(),
+        tree: None,
+    };
+    let run = || ensure_bundle(&env, &target, &places, "1", &bundle, RunOptions::new(30000));
+    assert!(run().unwrap().copied);
+    let left = fs::read_dir(root.join("cache/squeal")).unwrap();
+    let left: Vec<_> = left.map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(left, ["1"]);
+    assert_eq!(run().unwrap().check.bundle, "present");
+}

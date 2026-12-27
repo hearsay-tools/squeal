@@ -97,6 +97,10 @@ pub const CHECK_SCRIPT: &str = concat!(
     r#"process.stdout.write(JSON.stringify({node:process.version,platform:process.platform,arch:process.arch,bundle,git}));"#,
 );
 
+/// Another start can put its copy there after the look for one. Then `mv`
+/// fails, or moves this copy into that one. This only fails.
+const RENAME_SCRIPT: &str = r#"const [,from,to]=process.argv;try{require("fs").renameSync(from,to);}catch(e){console.error(e.message);process.exit(1);}"#;
+
 #[derive(Debug, Clone)]
 pub struct RemoteCheck {
     pub node: JsString,
@@ -155,6 +159,7 @@ pub fn ensure_bundle(
             copied: false,
         });
     }
+    let rename = shell_quote(RENAME_SCRIPT);
     let copy = format!(
         r#"set -e
 t={q}.part.$$
@@ -162,7 +167,12 @@ rm -rf "$t"
 mkdir -p "$t"
 tar -xf - -C "$t"
 {node} -e {script} verify "$t" {checksum}
-if {node} -e {script} verify {q} {checksum}; then rm -rf "$t"; else rm -rf {q}.old.$$; if [ -e {q} ]; then mv {q} {q}.old.$$; fi; mv "$t" {q}; rm -rf {q}.old.$$; fi"#
+{node} -e {script} verify {q} {checksum} || {{
+rm -rf {q}.old.$$
+if [ -e {q} ]; then mv {q} {q}.old.$$ || :; fi
+{node} -e {rename} "$t" {q} || {node} -e {script} verify {q} {checksum}
+}}
+rm -rf "$t" {q}.old.$$"#
     );
     let contents = bundle
         .files
