@@ -112,7 +112,13 @@ pub(crate) fn refused(why: Refusal) -> io::Error {
             io::ErrorKind::Other,
             format!("the daemon ended its work on this worktree before it answered ({why:?})"),
         ),
-        _ => io::Error::other(format!("daemon refused the request ({why:?})")),
+        _ => {
+            let kind = match why {
+                Refusal::Invalid => io::ErrorKind::InvalidInput,
+                _ => io::ErrorKind::Other,
+            };
+            io::Error::new(kind, format!("daemon refused the request ({why:?})"))
+        }
     }
 }
 /// No registration here, `ours` when this command just made one.
