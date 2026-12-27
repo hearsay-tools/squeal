@@ -220,8 +220,15 @@ fn changed(change: Change, moment: Moment) {
             on_answer(&mut w.e);
             hook = true;
         }
-        // What a hook does before it tells anything.
-        if !w.e.confirm_inputs(at as i64).unwrap() || !made.load(SeqCst) {
+        // What a hook does before it tells anything. An edit made while it asks
+        // is found by the look at the disk that follows. No look finds an
+        // install made after the environment was read, so that answer is the one
+        // from before it, and the next question must find it.
+        let before = made.load(SeqCst);
+        if !w.e.confirm_inputs(at as i64).unwrap() {
+            continue;
+        }
+        if !made.load(SeqCst) || change == Install && !before {
             continue;
         }
         let again = count(&t, "began") - began - 1;
