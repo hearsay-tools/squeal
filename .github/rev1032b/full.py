@@ -63,7 +63,7 @@ class Mixed(Fixture):
         n=notice_count(hooks,good);emit(type='delivery',tag=self.tag,fixture=self.runner,good=good,expected=self.count,actual=n,elapsed_s=time.monotonic()-began,hooks=hooks)
         assert n==self.count,(good,n,self.count)
     def finish(self):
-        self.save();self.hook('session-end');self.cli('stop','--until-start',timeout=60)
+        self.lab.ssh('rm -f '+shlex.quote(self.gate));self.save();self.hook('session-end');self.cli('stop','--until-start',timeout=60)
 
 def sequence(lab,tag,remote=True):
     f=Mixed(lab,tag,'mixed' if remote else 'local',remote)
