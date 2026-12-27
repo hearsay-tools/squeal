@@ -63,6 +63,9 @@ impl WorktreeEngine {
     pub fn set_asked(&mut self, asked: bool) {
         self.gather.asked = asked;
     }
+    pub fn asked(&self) -> bool {
+        self.gather.asked
+    }
     /// Other limits than the constants above. For tests.
     pub fn gather_for(&mut self, least: Duration, bytes: usize) {
         (self.gather.least, self.gather.bytes) = (least, bytes);

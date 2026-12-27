@@ -288,7 +288,7 @@ fn a_group_tier_does_not_hold_its_runners_fast_lane() {
 #[test]
 fn an_ended_slot_gives_its_place_to_the_next_file() {
     let mut s = scheduler();
-    for n in 0..6 {
+    for n in 0..40 {
         s.enqueue(0, slot(n, 1), Origin::Backlog);
     }
     let runs = [start(&mut s, 0), start(&mut s, 0)];
@@ -301,11 +301,41 @@ fn an_ended_slot_gives_its_place_to_the_next_file() {
     let third = start(&mut s, 1);
     assert_eq!(third.files, [work(2).id]);
     idle(&mut s, 1);
-    // Two results wait: whatever is free, the next file waits for a save.
+    // So many results wait that the next file waits for a save, whatever is
+    // free.
     assert!(s.answered(runs[1].id));
+    assert!(s.answered(third.id));
+    for _ in 3..s.unsaved_limit() {
+        let next = start(&mut s, 2);
+        assert!(s.answered(next.id));
+    }
     idle(&mut s, 2);
     s.finish(runs[0].id, End::Completed, [(work(0).id, Report::Accepted)]);
     assert_ne!(start(&mut s, 3).files, third.files);
+}
+
+/// 032-1034. Runs that have ended wait for others only while more are to come,
+/// and while no edit and no named wait is due.
+#[test]
+fn slots_go_on_while_only_background_files_wait() {
+    let mut s = scheduler();
+    assert!(!s.slots_go_on(0));
+    for n in 0..4 {
+        s.enqueue(0, slot(n, 1), Origin::Backlog);
+    }
+    let run = start(&mut s, 0);
+    assert!(s.slots_go_on(0));
+    s.hold_until(Some(5));
+    assert!(!s.slots_go_on(4) && s.slots_go_on(5));
+    s.hold_until(None);
+    s.enqueue(6, slot(9, 1), Origin::Edit);
+    assert!(!s.slots_go_on(6));
+    s.forget(work(9).id);
+    assert!(s.slots_go_on(7) && !s.is_named(run.id));
+    s.promote(7, &run.files, 100);
+    assert!(s.is_named(run.id) && s.slots_go_on(7));
+    s.promote(7, &[work(2).id], 100);
+    assert!(!s.slots_go_on(7));
 }
 
 /// Only a slot gives its place back at its end.

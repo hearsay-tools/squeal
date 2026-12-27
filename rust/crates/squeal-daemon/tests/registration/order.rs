@@ -152,3 +152,28 @@ fn a_planned_turn_without_an_ask_gives_the_place_up_at_once() {
     assert!(!b.running());
     assert_eq!(capacity.usage().local, 1);
 }
+
+/// 032-1034. While a hook or a command waits here, the engine lets no run that
+/// has ended wait for others.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn the_engine_knows_that_somebody_waits() {
+    let capacity = Capacity::new(1.try_into().unwrap(), 1.try_into().unwrap());
+    let mut a = Root::new(&capacity, "a");
+    a.turn(0);
+    assert!(!a.j.engine().asked());
+    let (reply, _answer) = std::sync::mpsc::sync_channel(1);
+    let now = std::time::Instant::now();
+    a.driver.askers.push_back(super::Call {
+        command: super::Command::Refresh(false),
+        asked: now,
+        deadline: now + std::time::Duration::from_secs(60),
+        project: false,
+        reply,
+    });
+    a.turn(1);
+    assert!(a.j.engine().asked());
+    a.driver.askers.clear();
+    a.turn(2);
+    assert!(!a.j.engine().asked());
+}
