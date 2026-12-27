@@ -73,14 +73,21 @@ unsafe extern "C-unwind" fn receive(
     // SAFETY: the retained context is live; without UseCFTypes the event arrays
     // contain `count` C strings and flag words valid until this callback returns.
     let inbox = unsafe { &*info.cast::<Inbox>() };
-    unsafe { collect(inbox, count, paths, flags) };
-    // After the last path, so that who wakes finds all of them. It fails only
-    // without the queue itself, and the owner still looks once a second.
-    let _ = inbox.bell(0, libc::NOTE_TRIGGER);
+    if unsafe { collect(inbox, count, paths, flags) } {
+        // After the last path, so that who wakes finds all of them. It fails only
+        // without the queue itself, and the owner still looks once a second.
+        let _ = inbox.bell(0, libc::NOTE_TRIGGER);
+    }
 }
 
+/// Whether there is something to look at.
 /// SAFETY: `paths` and `flags` hold `count` entries, as FSEvents gives them.
-unsafe fn collect(inbox: &Inbox, count: usize, paths: NonNull<c_void>, flags: NonNull<u32>) {
+unsafe fn collect(
+    inbox: &Inbox,
+    count: usize,
+    paths: NonNull<c_void>,
+    flags: NonNull<u32>,
+) -> bool {
     let mask = kFSEventStreamEventFlagMustScanSubDirs
         | kFSEventStreamEventFlagKernelDropped
         | kFSEventStreamEventFlagUserDropped
@@ -89,27 +96,35 @@ unsafe fn collect(inbox: &Inbox, count: usize, paths: NonNull<c_void>, flags: No
         | kFSEventStreamEventFlagUnmount;
     if count > MAX_HINTS {
         inbox.lost.store(true, Ordering::Release);
-        return;
+        return true;
     }
+    let mut news = false;
     for i in 0..count {
         if unsafe { *flags.as_ptr().add(i) } & mask != 0 {
             inbox.lost.store(true, Ordering::Release);
+            news = true;
             continue;
         }
         let raw = unsafe { CStr::from_ptr(*paths.cast::<*const c_char>().as_ptr().add(i)) };
         let full = Path::new(OsStr::from_bytes(raw.to_bytes()));
         let Ok(path) = full.strip_prefix(&inbox.root) else {
             inbox.lost.store(true, Ordering::Release);
+            news = true;
             continue;
         };
-        if path.as_os_str().is_empty() {
+        // Nothing in a Git folder is a file of the tree. Squeal's own store is
+        // there, and each write to it would wake every worktree.
+        let git = |p: &Path| p.iter().any(|name| name == ".git");
+        if path.as_os_str().is_empty() || path.parent().is_some_and(git) {
             continue;
         }
+        news = true;
         if path.as_os_str().len() > MAX_PATH || inbox.tx.try_send(path.to_owned()).is_err() {
             inbox.lost.store(true, Ordering::Release);
-            return;
+            return true;
         }
     }
+    news
 }
 
 struct Stream {
