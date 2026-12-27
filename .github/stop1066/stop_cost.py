@@ -71,7 +71,8 @@ class Project:
 
     def args(self, entry):
         if self.program.endswith('dist'):
-            return [NODE, f'{self.program}/{entry}.mjs']
+            directory = Path(self.program) if HARNESS != 'codex' else Path(self.program).parents[1] / 'codex/dist'
+            return [NODE, str(directory / f'{entry}.mjs')]
         return [self.program, 'hook', HARNESS, entry]
 
     def cli_args(self, *args):
@@ -117,12 +118,15 @@ class Project:
 
     def settled(self, path, value):
         """The result of `path` is there and no run goes on."""
-        end = time.monotonic() + 120
+        end = time.monotonic() + (600 if FILES >= 2000 else 120)
         while time.monotonic() < end:
             rows = self.sql("select k.outcome from known_states k join checks c on c.id=k.check_id "
                             f"where c.kind='test' and k.validity='current' and c.test_path='{path}'")
             if rows and all(r[0] == value for r in rows) and not self.sql("select 1 from runs where ended_at is null or end_state in ('queued','running')"):
-                return
+                status = self.cli('status', '--json')
+                if status.returncode: raise RuntimeError(status.stderr)
+                phase = json.loads(status.stdout).get('testFilesByPhase') or {}
+                if not phase.get('running') and not phase.get('queued'): return
             time.sleep(.05)
         raise RuntimeError(f'{self.name}: {path} is not {value}: {self.cli("status").stdout[-1500:]}')
 

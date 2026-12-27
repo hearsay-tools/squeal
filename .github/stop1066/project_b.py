@@ -105,7 +105,7 @@ class Project:
         self.put('package.json', '{"name":"joint-review","private":true,"type":"module"}')
         self.put('.gitignore', 'node_modules/\n__pycache__/\n.pytest_cache/\n')
         private_modules = self.home / 'linked-node_modules'
-        shutil.copytree(W / 'node_modules', private_modules)
+        sp.run(['cp', '-a', str(W / 'node_modules'), str(private_modules)], check=True)
         (self.root / 'node_modules').symlink_to(private_modules)
         self.install_mode = os.environ.get('PROBE_INSTALL') or 'linked'
         for n in range(files):

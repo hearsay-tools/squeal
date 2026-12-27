@@ -48,6 +48,8 @@ def setup(p):
     for s in 'AB':
         x = packet(p, s, 'UserPromptSubmit')
         p.cmd(hook_args(p, 'user-prompt-submit'), input=json.dumps(x), timeout=15)
+    baseline = p.cli('run', '--all', '--force', '--wait', '60000')
+    if baseline['exit']: raise RuntimeError(baseline)
 
 
 def wait_owed(p, session='A', timeout=90):
@@ -73,7 +75,7 @@ def wait_green(p, paths, timeout=90):
 def raw_words(raw):
     text, decoded = text_of(raw)
     words=[]
-    starts=list(re.finditer(r'^\s*(FAIL|PASS)\s+', text, re.M))
+    starts=list(re.finditer(r'^[ \t]*(FAIL|PASS)[ \t]+(?=\[|tests/|\d)', text, re.M))
     for i, match in enumerate(starts):
         block=text[match.start():starts[i+1].start() if i+1<len(starts) else len(text)]
         value=re.search(r'wrong value (-?\d+)', block)
@@ -150,8 +152,8 @@ def target_case(version, n):
         gate = wait_owed(p); old = {x['path'] for x in owed(gate, p.sessions['A'])}
         edit_at = now()
         if SCENARIO in ('target', 'tool', 'prompt', 'block'):
-            edit_at = now(); p.hold(3, 1); p.source(3, 0); expected = old
-            import threading; threading.Timer(.8, lambda: p.release(3, 1)).start()
+            edit_at = now(); attempt = p.count(3) + 1; p.hold(3, attempt); p.source(3, 0); expected = old
+            import threading; threading.Timer(.8, lambda: p.release(3, attempt)).start()
         elif SCENARIO == 'repair': edit_at = now(); p.source(1, 1); expected = old
         elif SCENARIO == 'change': edit_at = now(); p.source(1, 2); expected = old
         elif SCENARIO == 'delete': edit_at = now(); (p.root / p.path(1)).unlink(); expected = old

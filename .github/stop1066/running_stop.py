@@ -10,10 +10,17 @@ ROUNDS = int(os.environ.get('ROUNDS', '1'))
 OUT = Path(os.environ.get('GITHUB_WORKSPACE', '.')) / 'evidence'
 OUT.mkdir(exist_ok=True)
 
+def rendered(value):
+    if isinstance(value, str): return value
+    if isinstance(value, dict):
+        return '\n'.join(rendered(v) for k,v in value.items() if k in ('hookSpecificOutput','additionalContext','reason','systemMessage'))
+    if isinstance(value, list): return '\n'.join(rendered(v) for v in value)
+    return ''
+
 def words(text):
     try:
         payload = json.loads(text)
-        text = payload.get('hookSpecificOutput', {}).get('additionalContext', text)
+        text = rendered(payload)
     except (ValueError, TypeError):
         pass
     found = []

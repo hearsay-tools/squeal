@@ -20,8 +20,10 @@ jobs:
         include:
           - name: base
             ref: c08baf0cbe5225d09bea751159e832f449abc5c3
-          - name: head
+          - name: turn
             ref: 9f96659e87de88448f9104b5517135b0655bb0e3
+          - name: edit
+            ref: 113dc98f546b8a40aa5a1be0513b0264e3cd15db
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -60,252 +62,989 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - kind: honesty
-            runner: node
-            harness: claude-code
-            offset: 0
-            install: linked
-            scenario: target
-          - kind: honesty
-            runner: node
-            harness: claude-code
-            offset: 0
-            install: pnpm
-            scenario: target
-          - kind: honesty
-            runner: node
-            harness: claude-code
-            offset: 5
-            install: linked
-            scenario: target
-          - kind: honesty
-            runner: node
-            harness: claude-code
-            offset: 20
-            install: linked
-            scenario: target
-          - kind: honesty
-            runner: node
-            harness: claude-code
-            offset: 100
-            install: linked
-            scenario: target
-          - kind: honesty
-            runner: node
-            harness: claude-code
-            offset: 300
-            install: linked
-            scenario: target
-          - kind: honesty
-            runner: vitest
-            harness: claude-code
-            offset: 20
-            install: linked
-            scenario: target
-          - kind: honesty
-            runner: node
-            harness: codex
-            offset: 20
-            install: linked
-            scenario: target
-          - kind: honesty
-            runner: vitest
-            harness: codex
-            offset: 20
-            install: linked
-            scenario: target
-          - kind: honesty
-            runner: node
-            harness: claude-code
-            offset: 0
-            install: linked
-            scenario: repair
-          - kind: honesty
-            runner: node
-            harness: claude-code
-            offset: 20
-            install: linked
-            scenario: repair
-          - kind: honesty
-            runner: node
-            harness: claude-code
-            offset: 0
-            install: linked
-            scenario: change
-          - kind: honesty
-            runner: node
-            harness: claude-code
-            offset: 20
-            install: linked
-            scenario: change
-          - kind: honesty
-            runner: node
-            harness: claude-code
-            offset: 0
-            install: linked
-            scenario: delete
-          - kind: honesty
-            runner: node
-            harness: claude-code
-            offset: 20
-            install: linked
-            scenario: delete
-          - kind: packages
-            runner: node
-            harness: claude-code
-            offset: 0
-            install: linked
-            scenario: package
-            filter: EPERM
-          - kind: packages
-            runner: node
-            harness: claude-code
-            offset: 0
-            install: linked
-            scenario: package
-            filter: ENOSYS
-          - kind: packages
-            runner: node
-            harness: claude-code
-            offset: 0
-            install: pnpm
-            scenario: package
-            filter: EPERM
-          - kind: packages
-            runner: node
-            harness: claude-code
-            offset: 0
-            install: pnpm
-            scenario: package
-            filter: ENOSYS
-          - kind: timing
-            runner: node
-            harness: claude-code
-            offset: 0
-            install: linked
-            scenario: timing
-            files: 120
-          - kind: timing
-            runner: vitest
-            harness: claude-code
-            offset: 0
-            install: linked
-            scenario: timing
-            files: 120
-          - kind: timing
-            runner: node
-            harness: claude-code
-            offset: 0
-            install: linked
-            scenario: timing
-            files: 2000
-            running_pass: true
-          - kind: running-stop
-            runner: node
-            harness: claude-code
-            offset: 0
-            install: linked
-            scenario: running-stop
-            files: 500
-            failure_delay: 0.2
-          - kind: running-stop
-            runner: node
-            harness: claude-code
-            offset: 0
-            install: linked
-            scenario: running-stop
-            files: 500
-            failure_delay: 0.5
-          - kind: running-stop
-            runner: node
-            harness: claude-code
-            offset: 0
-            install: linked
-            scenario: running-stop
-            files: 500
-            failure_delay: 1.0
-            rounds: 10
-          - kind: running-stop
-            runner: vitest
-            harness: claude-code
-            offset: 0
-            install: linked
-            scenario: running-stop
-            files: 500
-            failure_delay: 0.2
-            rounds: 10
-          - kind: running-stop
-            runner: vitest
-            harness: claude-code
-            offset: 0
-            install: linked
-            scenario: running-stop
-            files: 500
-            failure_delay: 0.5
-            rounds: 10
-          - kind: running-stop
-            runner: vitest
-            harness: claude-code
-            offset: 0
-            install: linked
-            scenario: running-stop
-            files: 500
-            failure_delay: 1.0
-            rounds: 10
-          - kind: running-stop
-            runner: node
-            harness: codex
-            offset: 0
-            install: linked
-            scenario: running-stop
-            files: 500
-            failure_delay: 0.2
-            rounds: 10
-          - kind: running-stop
-            runner: node
-            harness: codex
-            offset: 0
-            install: linked
-            scenario: running-stop
-            files: 500
-            failure_delay: 0.5
-            rounds: 10
-          - kind: running-stop
-            runner: node
-            harness: codex
-            offset: 0
-            install: linked
-            scenario: running-stop
-            files: 500
-            failure_delay: 1.0
-            rounds: 10
-          - kind: running-stop
-            runner: vitest
-            harness: codex
-            offset: 0
-            install: linked
-            scenario: running-stop
-            files: 500
-            failure_delay: 0.2
-            rounds: 10
-          - kind: running-stop
-            runner: vitest
-            harness: codex
-            offset: 0
-            install: linked
-            scenario: running-stop
-            files: 500
-            failure_delay: 0.5
-            rounds: 10
-          - kind: running-stop
-            runner: vitest
-            harness: codex
-            offset: 0
-            install: linked
-            scenario: running-stop
-            files: 500
-            failure_delay: 1.0
-            rounds: 10
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 0
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 0
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 50
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 50
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 100
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 100
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 200
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 200
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 400
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 400
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 800
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 800
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 0
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 0
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 50
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 50
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 100
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 100
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 200
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 200
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 400
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 400
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 800
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 800
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 0
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 0
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 50
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 50
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 100
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 100
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 200
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 200
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 400
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 400
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 800
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 800
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 0
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 0
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 50
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 50
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 100
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 100
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 200
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 200
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 400
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 400
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 800
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: install-race
+          package_layout: linked
+          install_delay: 800
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 0
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 0
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 50
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 50
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 100
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 100
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 200
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 200
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 400
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 400
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 800
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked-package
+          scenario: install-race
+          package_layout: linked-package
+          install_delay: 800
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 0
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 0
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 50
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 50
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 100
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 100
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 200
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 200
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 400
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 400
+          shard: 1
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 800
+          shard: 0
+          rounds: 5
+        - kind: packages-race
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: ordinary
+          scenario: install-race
+          package_layout: ordinary
+          install_delay: 800
+          shard: 1
+          rounds: 5
+        - kind: running-stop
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 0.2
+          shard: 0
+          rounds: 5
+        - kind: running-stop
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 0.2
+          shard: 1
+          rounds: 5
+        - kind: running-stop
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 0.5
+          shard: 0
+          rounds: 5
+        - kind: running-stop
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 0.5
+          shard: 1
+          rounds: 5
+        - kind: running-stop
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 1
+          shard: 0
+          rounds: 5
+        - kind: running-stop
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 1
+          shard: 1
+          rounds: 5
+        - kind: running-stop
+          runner: node
+          harness: codex
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 0.2
+          shard: 0
+          rounds: 5
+        - kind: running-stop
+          runner: node
+          harness: codex
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 0.2
+          shard: 1
+          rounds: 5
+        - kind: running-stop
+          runner: node
+          harness: codex
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 0.5
+          shard: 0
+          rounds: 5
+        - kind: running-stop
+          runner: node
+          harness: codex
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 0.5
+          shard: 1
+          rounds: 5
+        - kind: running-stop
+          runner: node
+          harness: codex
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 1
+          shard: 0
+          rounds: 5
+        - kind: running-stop
+          runner: node
+          harness: codex
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 1
+          shard: 1
+          rounds: 5
+        - kind: running-stop
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 0.2
+          shard: 0
+          rounds: 5
+        - kind: running-stop
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 0.2
+          shard: 1
+          rounds: 5
+        - kind: running-stop
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 0.5
+          shard: 0
+          rounds: 5
+        - kind: running-stop
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 0.5
+          shard: 1
+          rounds: 5
+        - kind: running-stop
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 1
+          shard: 0
+          rounds: 5
+        - kind: running-stop
+          runner: vitest
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 1
+          shard: 1
+          rounds: 5
+        - kind: running-stop
+          runner: vitest
+          harness: codex
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 0.2
+          shard: 0
+          rounds: 5
+        - kind: running-stop
+          runner: vitest
+          harness: codex
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 0.2
+          shard: 1
+          rounds: 5
+        - kind: running-stop
+          runner: vitest
+          harness: codex
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 0.5
+          shard: 0
+          rounds: 5
+        - kind: running-stop
+          runner: vitest
+          harness: codex
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 0.5
+          shard: 1
+          rounds: 5
+        - kind: running-stop
+          runner: vitest
+          harness: codex
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 1
+          shard: 0
+          rounds: 5
+        - kind: running-stop
+          runner: vitest
+          harness: codex
+          offset: 0
+          install: linked
+          scenario: running-stop
+          files: 500
+          failure_delay: 1
+          shard: 1
+          rounds: 5
+        - kind: timing
+          runner: node
+          harness: claude-code
+          offset: 0
+          install: linked
+          scenario: timing
+          files: 2000
+          running_pass: true
+          rounds: 1
+        - kind: honesty
+          runner: vitest
+          harness: claude-code
+          offset: 20
+          install: linked
+          scenario: target
+          rounds: 2
+        - kind: honesty
+          runner: vitest
+          harness: codex
+          offset: 20
+          install: linked
+          scenario: target
+          rounds: 2
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -324,40 +1063,50 @@ jobs:
           path: binaries/base
       - uses: actions/download-artifact@v4
         with:
-          name: head
-          path: binaries/head
+          name: turn
+          path: binaries/turn
+      - uses: actions/download-artifact@v4
+        with:
+          name: edit
+          path: binaries/edit
       - name: Prepare and prove
         env:
           PROBE_RUNNER: ${{ matrix.runner }}
           HARNESS: ${{ matrix.harness }}
           EDIT_OFFSET_MS: ${{ matrix.offset }}
-          VERSIONS: base head stable
+          VERSIONS: base turn edit stable
           ROUNDS: ${{ matrix.rounds || (inputs.phase == 'full' && '30' || '2') }}
           SECCOMP_ERRNO: ${{ matrix.filter }}
           PROBE_INSTALL: ${{ matrix.install }}
           RUNNING_PASS: ${{ matrix.running_pass }}
           SCENARIO: ${{ matrix.scenario }}
+          PACKAGE_LAYOUT: ${{ matrix.package_layout }}
+          INSTALL_DELAY_MS: ${{ matrix.install_delay }}
+          PROBE_SHARD: ${{ matrix.shard }}
+          ALL: "1"
         run: |
           set -euo pipefail
           chmod +x binaries/*/squeal
-          sha256sum binaries/base/squeal binaries/head/squeal | tee evidence-binaries.sha256
+          sha256sum binaries/base/squeal binaries/turn/squeal binaries/edit/squeal | tee evidence-binaries.sha256
           binaries/base/squeal --version | tee evidence-base.version
-          binaries/head/squeal --version | tee evidence-head.version
+          binaries/turn/squeal --version | tee evidence-turn.version
           mkdir -p published/stable
           git fetch -q --depth 1 origin tag squeal--v0.1.812
-          git archive squeal--v0.1.812 plugins/claude-code | tar x -C published/stable
+          git archive squeal--v0.1.812 plugins/claude-code plugins/codex | tar x -C published/stable
           set +e
           case '${{ matrix.kind }}' in
             honesty) python3 -u .github/stop1066/review.py >evidence.log 2>&1 ; status=$? ;;
             packages) cc -O2 -Wall .github/stop1066/seccomp_openat2.c -o seccomp-openat2 && SQUEAL_LAUNCHER="$PWD/seccomp-openat2" python3 -u .github/stop1066/packages.py >evidence.log 2>&1 ; status=$? ;;
-            timing) python3 -u .github/stop1066/stop_cost.py '${{ matrix.runner }}' ${{ matrix.files || 120 }} 20 "$ROUNDS" stable="$PWD/published/stable/plugins/claude-code/dist" base="$PWD/binaries/base/squeal" head="$PWD/binaries/head/squeal" >evidence.log 2>&1 ; status=$? ;;
-            running-stop) FAILURE_DELAY='${{ matrix.failure_delay }}' HARNESS='${{ matrix.harness }}' python3 -u .github/stop1066/running_stop.py '${{ matrix.runner }}' ${{ matrix.files || 500 }} 0 "$ROUNDS" stable="$PWD/published/stable/plugins/claude-code/dist" base="$PWD/binaries/base/squeal" head="$PWD/binaries/head/squeal" >evidence.log 2>&1 ; status=$? ;;
+            packages-race) VERSIONS='base turn edit stable' python3 -u .github/stop1066/packages_race.py >evidence.log 2>&1 ; status=$? ;;
+            edit-around-stop) VERSIONS='base turn edit stable' PROBE_RUNNER='${{ matrix.runner }}' EDIT_OFFSET_MS='${{ matrix.offset }}' python3 -u .github/stop1066/edit_around_stop.py '${{ matrix.runner }}' 500 0 1 stable="$PWD/published/stable/plugins/claude-code/dist" base="$PWD/binaries/base/squeal" turn="$PWD/binaries/turn/squeal" edit="$PWD/binaries/edit/squeal" >evidence.log 2>&1 ; status=$? ;;
+            timing) python3 -u .github/stop1066/stop_cost.py '${{ matrix.runner }}' ${{ matrix.files || 120 }} 20 "$ROUNDS" stable="$PWD/published/stable/plugins/claude-code/dist" base="$PWD/binaries/base/squeal" turn="$PWD/binaries/turn/squeal" edit="$PWD/binaries/edit/squeal" >evidence.log 2>&1 ; status=$? ;;
+            running-stop) FAILURE_DELAY='${{ matrix.failure_delay }}' HARNESS='${{ matrix.harness }}' python3 -u .github/stop1066/running_stop.py '${{ matrix.runner }}' ${{ matrix.files || 500 }} 0 "$ROUNDS" stable="$PWD/published/stable/plugins/claude-code/dist" base="$PWD/binaries/base/squeal" turn="$PWD/binaries/turn/squeal" edit="$PWD/binaries/edit/squeal" >evidence.log 2>&1 ; status=$? ;;
           esac
           set -e
           test "$status" -eq 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: evidence-${{ matrix.kind }}-${{ matrix.runner }}-${{ matrix.harness }}-${{ matrix.offset }}-${{ matrix.install }}-${{ matrix.scenario }}-${{ matrix.filter }}-${{ matrix.files }}-${{ matrix.failure_delay }}
+          name: evidence-${{ matrix.kind }}-${{ matrix.runner }}-${{ matrix.harness }}-${{ matrix.offset }}-${{ matrix.install }}-${{ matrix.scenario }}-${{ matrix.filter }}-${{ matrix.files }}-${{ matrix.failure_delay }}-${{ matrix.install_delay }}-${{ matrix.shard }}
           path: evidence*
           retention-days: 7

@@ -22,7 +22,7 @@ STAY=4
 
 def hook_args(p,entry):
     if p.version=='stable':
-        return [NODE,W/'published/stable/plugins/claude-code/dist'/f'{entry}.mjs']
+        return [NODE,W / 'published/stable/plugins' / HARNESS / 'dist' / f'{entry}.mjs']
     return [*p.bin,'hook',HARNESS,entry]
 
 
@@ -47,7 +47,7 @@ def failure_paths(raw):
     text,decoded=text_of(raw)
     # Keep each rendered FAIL/PASS block independent. A diagnostic belongs only
     # to the paths printed in that block, never to every path in the response.
-    starts=list(re.finditer(r'^\s*(FAIL|PASS)\s+', text, re.M))
+    starts=list(re.finditer(r'^[ \t]*(FAIL|PASS)[ \t]+(?=\[|tests/|\d)', text, re.M))
     blocks=[]
     for i, match in enumerate(starts):
         block=text[match.start():starts[i+1].start() if i+1<len(starts) else len(text)]
