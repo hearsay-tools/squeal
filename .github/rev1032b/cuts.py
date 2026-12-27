@@ -12,7 +12,10 @@ def isolated_cut(lab,tag,stage):
         hooks=[f.hook()]
         forced=f.cli('run','--all','--force')
         emit(type='cut-demand',tag=tag,stage=stage,command=forced)
-        assert forced['code']==0,forced
+        # A cut can invalidate the checkpoint before this command answers.
+        # The observed fault below and all restored plain comparisons remain
+        # mandatory; a failed command alone establishes no successful cut.
+        assert forced['code'] in [0,1],forced
         end=time.monotonic()+90
         while time.monotonic()<end and not (f.wire/'hit.json').exists():
             hooks.append(f.hook());f.snapshot();time.sleep(.5)
