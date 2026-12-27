@@ -1,4 +1,4 @@
-name: Review 1044 real hook probes
+name: Review 1044 real hook probes # pilot and exact rounds
 on:
   push:
     branches: [cez/60735288-rev-1044]
