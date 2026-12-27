@@ -141,7 +141,9 @@ def A(tag,smoke=False):
   try:
    f.start();half=3 if smoke else 25
    for i in range(n):
-    r=f.cli(i,['run','tests']+[f't{k}.test.mjs' for k in range(half)]+['--force','--wait','30000']);emit(type='baseline',tag=tag,n=n,i=i,result=r)
+    r=f.cli(i,['run','tests']+[f't{k}.test.mjs' for k in range(half)]+['--wait','30000']);emit(type='baseline',tag=tag,n=n,i=i,result=r)
+    if r['code']!=1:raise Exception('baseline did not fail: '+str(r))
+   time.sleep(3)
    (f.d/'gate').touch()
    total=4 if smoke else 50
    for k in range(total):
@@ -156,7 +158,10 @@ def B():
  try:
   f.start()
   emit(type='versions',values={t:f.cli(0,['--version'],t) for t in ['head','base','beta','stable']})
-  for i in [0,1]:f.cli(i,['run','tests']+[f't{k}.test.mjs' for k in range(20)]+['--force','--wait','30000'])
+  for i in [0,1]:
+   r=f.cli(i,['run','tests']+[f't{k}.test.mjs' for k in range(20)]+['--wait','30000']);emit(type='B-baseline',i=i,result=r)
+   if r['code']!=1:raise Exception('B baseline did not fail: '+str(r))
+  time.sleep(3)
   (f.d/'gate').touch()
   for k in range(20):retry(f,k%2,k)
   for i in [0,1]:f.cli(i,['stop','--until-start'])
@@ -173,7 +178,7 @@ def B():
 def C(tag):
  f=Fixture(tag,2,2)
  try:
-  (f.d/'gate').touch();f.start();emit(type='C-prime',tag=tag,result=f.cli(0,['run','tests','t0.test.mjs','--force','--wait','30000']))
+  (f.d/'gate').touch();f.start();emit(type='C-prime',tag=tag,result=assertok(f.cli(0,['run','tests','t0.test.mjs','--wait','30000'])))
   def query(x):
    k,rep=x;r=f.cli(1,['status','--wait','30000',f't{k}.test.mjs'],timeout=40);emit(type='C',tag=tag,case='peer-pass' if k==0 else 'never-anywhere',rep=rep,**r)
   with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:list(pool.map(query,[(k,r) for k in [0,1] for r in range(20)]))
