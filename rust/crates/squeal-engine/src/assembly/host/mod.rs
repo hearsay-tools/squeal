@@ -211,6 +211,15 @@ impl Host {
             Spec::Js(..) => unreachable!(),
         }
     }
+    /// Whoever polls it is woken by its answers. Another machine's lane is
+    /// only looked at.
+    pub fn on_answer(&self, ring: &squeal_wire::Ring) {
+        match self {
+            Self::Js(h) => h.on_answer(ring.clone()),
+            Self::Pytest(w) | Self::Process(w) | Self::Container(w) => w.on_answer(ring.clone()),
+            Self::Routed(_) | Self::Failed => (),
+        }
+    }
     /// Whether a stored result at one of its keys may stand for a run on it. Not
     /// for another machine that has not shown its install yet, for its Python,
     /// or for a command (032-663). The key of pytest and of a container names

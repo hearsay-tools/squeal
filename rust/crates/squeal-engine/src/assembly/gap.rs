@@ -460,6 +460,7 @@ impl WorktreeEngine {
                 Polled::Listed(host) => {
                     gap.asked = false;
                     gap.recovering = true;
+                    host.on_answer(&self.reg.ring);
                     self.hosts[part] = host;
                     listed = true;
                 }

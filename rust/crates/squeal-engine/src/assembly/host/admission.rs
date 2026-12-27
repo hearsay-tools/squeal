@@ -228,6 +228,7 @@ impl WorktreeEngine {
         let quiet = self.state == State::Quiet;
         let watch = self.remote().filter(|_| caller.is_none()).cloned();
         let (tx, result) = mpsc::channel();
+        let ring = self.reg.ring.clone();
         let owner = self.kit.as_mut().and_then(|kit| kit.confirmation.take());
         let sender = owner.clone();
         let worker = Worker::start(move |_, stop| {
@@ -247,9 +248,9 @@ impl WorktreeEngine {
             if let Some(hook) = &sender {
                 hook(Confirmation::BeforeSend);
             }
-            if tx.send(current).is_ok()
-                && let Some(hook) = sender
-            {
+            let sent = tx.send(current).is_ok();
+            ring();
+            if sent && let Some(hook) = sender {
                 hook(Confirmation::Sent);
             }
             Ok(())

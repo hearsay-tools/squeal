@@ -15,7 +15,7 @@ pub use shared::{FileImports, Shared};
 
 use crate::{
     Client, ClientError, Event, HostRunner, HostStarted, HostValues, Launch, Member, Method,
-    Notice, WireError,
+    Notice, Ring, WireError,
 };
 use squeal_json::{Value, object};
 use squeal_store::repos::TestFileRef;
@@ -59,6 +59,10 @@ impl Session {
 
     pub fn lost(&self) -> Option<&ClientError> {
         self.client.lost()
+    }
+    /// See `Client::on_answer`.
+    pub fn on_answer(&self, ring: Ring) {
+        self.client.on_answer(ring);
     }
     /// Readable once `lost` answers.
     pub fn ended(&self) -> BorrowedFd<'_> {

@@ -4,10 +4,10 @@ use std::io::{self, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
 use std::process::Command;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
-use super::{Call, ClientError, End, Event, Message, Method, Value, encode_line, pump};
+use super::{Call, ClientError, End, Event, Message, Method, Ring, Value, encode_line, pump};
 use crate::leftovers::Mark;
 
 pub(super) const EVENT_CAPACITY: usize = 1024;
@@ -17,6 +17,8 @@ pub(super) struct Channel {
     queue: mpsc::Sender<pump::Outbound>,
     wake: UnixStream,
     pub end: End,
+    /// Called after each answer, and at the end.
+    pub ring: Arc<OnceLock<Ring>>,
     pub done: mpsc::Receiver<Result<(), String>>,
 }
 
@@ -30,7 +32,9 @@ impl Channel {
         reader.set_nonblocking(true)?;
         let end = End::default();
         let terminal = end.clone();
-        let host = pump::Host::spawn(command, reader, events)?;
+        let mut host = pump::Host::spawn(command, reader, events)?;
+        let ring = Arc::<OnceLock<Ring>>::default();
+        host.ring = ring.clone();
         std::thread::Builder::new()
             .name("runner-host".into())
             .spawn(move || {
@@ -42,6 +46,7 @@ impl Channel {
                 queue,
                 wake,
                 end,
+                ring,
                 done,
             },
             output,

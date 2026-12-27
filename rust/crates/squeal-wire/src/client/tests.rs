@@ -94,6 +94,23 @@ fn eof_drains_the_last_reply_and_stderr_without_waiting_for_inherited_pipes() {
     assert!(start.elapsed() < Duration::from_secs(2));
 }
 
+/// 032-981. Who is woken by the ring must find the answer, or looks in vain.
+#[test]
+fn each_answer_and_the_end_ring_once_they_can_be_taken() {
+    let mut client = peer(r#"read -r a; send '{"id":2,"r":"one"}'; read -r b; exit 3"#);
+    let (tell, rung) = mpsc::channel();
+    client.on_answer(Arc::new(move || {
+        let _ = tell.send(());
+    }));
+    let first = client.request(Method::TestFiles, vec![], WAIT).unwrap();
+    rung.recv_timeout(WAIT).unwrap();
+    assert_eq!(first.try_take().unwrap().unwrap(), "one");
+    let second = client.request(Method::TestFiles, vec![], WAIT).unwrap();
+    rung.recv_timeout(WAIT).unwrap();
+    assert!(second.try_take().unwrap().is_err());
+    assert!(client.lost().is_some());
+}
+
 #[test]
 fn terminal_error_or_malformed_frame_settles_all_calls() {
     for reply in [r#"{"id":2,"e":{"message":"gone","ends":true}}"#, "not JSON"] {

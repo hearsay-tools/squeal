@@ -1,7 +1,7 @@
 //! What the owner waits on between two steps.
 use super::*;
 use crate::bell::Sleeper;
-use std::{cell::Cell, os::fd::BorrowedFd, sync::mpsc::RecvTimeoutError};
+use std::{cell::Cell, os::fd::BorrowedFd};
 
 pub(super) enum Mail {
     Call(Call),
@@ -51,15 +51,30 @@ impl Mailbox {
             bell.knock();
         }
     }
-    /// The next request, None after `delay` or an answer of the pool.
+    /// The next request, None after `delay`, an answer of the pool or a ring:
+    /// a write that has ended, or an answer of a runner (032-981). One that
+    /// rang since the last call ends this one at once, as the step between
+    /// them may have looked before it.
     /// `stopped` tells the end: this mailbox keeps a sender of its own.
     pub fn next(&self, delay: Duration) -> Option<Call> {
+        let mut mail = None;
+        if !delay.is_zero() {
+            let slept = self.sleeper.sleep(&[], delay, || {
+                mail = self.rx.try_recv().ok();
+                mail.is_some()
+            });
+            #[cfg(test)]
+            self.shared
+                .rests
+                .paused(matches!(slept, Ok(true)) && mail.is_none());
+            if slept.is_err() {
+                mail = mail.or_else(|| self.rx.recv_timeout(delay).ok());
+            }
+        }
         // What rang before the step is seen by the step.
         self.sleeper.rang();
-        match self.rx.recv_timeout(delay) {
-            Ok(mail) => self.open(mail),
-            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => None,
-        }
+        let mail = mail.or_else(|| self.rx.try_recv().ok());
+        mail.and_then(|mail| self.open(mail))
     }
     /// Back to the end of the queue. A full one loses it, as an end would.
     pub fn again(&self, call: Call) {

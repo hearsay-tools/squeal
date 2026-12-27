@@ -18,6 +18,8 @@ pub(super) struct Rests {
     /// Sleeps that a change ended, and sleeps that ended by their time.
     woken: AtomicU64,
     timed: AtomicU64,
+    /// Pauses of a busy owner that a ring ended.
+    rung: AtomicU64,
     /// How the first sleep since `wakes` cleared it ended.
     first: Mutex<Option<bool>>,
     /// The watch, or all runners, are left out of what ends a sleep.
@@ -32,6 +34,9 @@ impl Rests {
         let count = if changed { &self.woken } else { &self.timed };
         count.fetch_add(1, Ordering::SeqCst);
         self.first.lock().unwrap().get_or_insert(changed);
+    }
+    pub fn paused(&self, rang: bool) {
+        self.rung.fetch_add(u64::from(rang), Ordering::SeqCst);
     }
     /// The watch is the first one.
     pub fn heard<'a>(&self, inputs: &[BorrowedFd<'a>]) -> Vec<BorrowedFd<'a>> {
@@ -106,6 +111,60 @@ impl Case {
         let woken = self.rests().first.lock().unwrap().unwrap();
         // Muted, the timer finds it: the source is what ended the sleep above.
         assert_eq!(woken, !muted, "{name}, muted: {muted}");
+    }
+}
+
+/// 032-981. A ring meets the owner before its pause, in it, or between its
+/// last look and it. One that is lost costs 20 s here.
+#[test]
+fn a_ring_ends_the_pause_of_a_busy_owner_wherever_it_comes() {
+    const LONG: Duration = Duration::from_secs(20);
+    const RINGS: u64 = 5_000;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let temp = Arc::new(Temp::create(&root).unwrap());
+    let (_handle, mail) = Handle::channel(&temp, &settings(&root), Instant::now()).unwrap();
+    let bell = mail.bell().clone();
+    let start = Instant::now();
+    bell.ring();
+    assert!(mail.next(LONG).is_none());
+    let (given, seen) = (AtomicU64::new(0), AtomicU64::new(0));
+    thread::scope(|all| {
+        all.spawn(|| {
+            for n in 1..=RINGS {
+                given.store(n, Ordering::SeqCst);
+                bell.ring();
+                while seen.load(Ordering::SeqCst) < n {
+                    thread::yield_now();
+                }
+            }
+        });
+        while seen.load(Ordering::SeqCst) < RINGS {
+            assert!(mail.next(LONG).is_none());
+            seen.store(given.load(Ordering::SeqCst), Ordering::SeqCst);
+        }
+    });
+    assert!(start.elapsed() < LONG, "a ring was lost");
+}
+
+/// 032-981. Each of these waits took up to 5 ms: three writes and the answers
+/// of the runner before the run of an edit, and its report and write after it.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn writes_and_answers_end_the_pauses_of_an_edit() {
+    for muted in [false, true] {
+        let case = Case::new(PASS);
+        case.run();
+        case.h.0.shared.bell.deaf.store(muted, Ordering::SeqCst);
+        let rung = || case.rests().rung.load(Ordering::SeqCst);
+        let before = rung();
+        let text = format!("{PASS} // edited");
+        fs::write(case.repo.root.join("x.test.mjs"), text).unwrap();
+        // The timer finds all of it as well.
+        wait(|| case.runs() == 2);
+        let rung = rung() - before;
+        assert_eq!(rung >= 6, !muted, "{rung} pauses, muted: {muted}");
+        case.h.retire(end()).unwrap();
     }
 }
 

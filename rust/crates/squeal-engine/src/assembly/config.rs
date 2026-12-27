@@ -159,12 +159,14 @@ impl Config {
             );
         }
         let Spec::Js(kind, options) = &self.hosts[id] else {
-            return Host::native(
+            let host = Host::native(
                 reg,
                 self.hosts[id].clone(),
                 &self.policy,
                 runner_nice(&self.loaded),
-            );
+            )?;
+            host.on_answer(&reg.ring);
+            return Ok(host);
         };
         let launch = self.launch(reg);
         if let Some(remote) =
@@ -180,15 +182,17 @@ impl Config {
                 retry,
             );
         }
-        Session::start(
+        let session = Session::start(
             launch,
             *kind,
             options.clone(),
             self.policy.clone(),
             reg.call_timeout,
         )
-        .map(|s| Host::Js(Box::new(s)))
-        .map_err(io::Error::other)
+        .map_err(io::Error::other)?;
+        let host = Host::Js(Box::new(session));
+        host.on_answer(&reg.ring);
+        Ok(host)
     }
 
     fn launch(&self, reg: &Registration) -> Launch {

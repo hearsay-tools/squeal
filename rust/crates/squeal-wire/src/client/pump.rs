@@ -4,16 +4,16 @@ use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError};
+use std::sync::{Arc, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 #[cfg(test)]
 mod deadlines;
 
-use super::{ClientError, End, Event, Message, Method, Reply, unix};
+use super::{ClientError, End, Event, Message, Method, Reply, Ring, unix};
 use crate::LineReader;
 use crate::leftovers::{self, Mark};
 
@@ -39,6 +39,19 @@ pub(super) struct Pending {
     pub mark: Option<Mark>,
 }
 
+impl Pending {
+    /// First the reply, then the ring: who wakes finds it.
+    fn reply(self, reply: Reply, ring: &OnceLock<Ring>) {
+        let _ = self.send.send(reply);
+        knock(ring);
+    }
+}
+fn knock(ring: &OnceLock<Ring>) {
+    if let Some(ring) = ring.get() {
+        ring();
+    }
+}
+
 pub(super) type Outbound = (String, Option<Pending>);
 
 pub(super) struct Host {
@@ -48,6 +61,7 @@ pub(super) struct Host {
     stderr: Option<ChildStderr>,
     wake: UnixStream,
     events: SyncSender<Event>,
+    pub ring: Arc<OnceLock<Ring>>,
     pending: HashMap<i64, Pending>,
     lines: LineReader,
     tail: Vec<u8>,
@@ -84,6 +98,7 @@ impl Host {
             child: Some(child),
             wake,
             events,
+            ring: Arc::default(),
             pending: HashMap::new(),
             lines: LineReader::default(),
             tail: vec![],
@@ -112,6 +127,7 @@ impl Host {
         let _ = end.set(reason);
         let cut: Vec<_> = self.pending.drain().filter_map(|(_, p)| p.mark).collect();
         drop(input);
+        knock(&self.ring);
         self.finish(&cut)
     }
 
@@ -306,21 +322,20 @@ impl Host {
 
     /// A look at every process takes a few milliseconds, and a process that
     /// does not mind TERM a second. Neither may hold up the other calls.
-    fn settle(&mut self, call: Pending, reply: Reply) {
+    fn settle(&mut self, mut call: Pending, reply: Reply) {
         call.answered.store(true, Ordering::Release);
         // Another run of a host with one mark for all of them still needs it.
         let alone = |mark: &Mark| !self.pending.values().any(|p| p.mark.as_ref() == Some(mark));
-        let Some(mark) = call.mark.filter(alone) else {
-            let _ = call.send.send(reply);
-            return;
+        let Some(mark) = call.mark.take().filter(alone) else {
+            return call.reply(reply, &self.ring);
         };
         self.sweeps.retain(|s| !s.is_finished());
-        let hurry = self.hurry.clone();
+        let (hurry, ring) = (self.hurry.clone(), self.ring.clone());
         let sweep = thread::Builder::new()
             .name("test leftovers".into())
             .spawn(move || {
                 mark.end(&hurry);
-                let _ = call.send.send(reply);
+                call.reply(reply, &ring);
             });
         match sweep {
             Ok(sweep) => self.sweeps.push(sweep),
