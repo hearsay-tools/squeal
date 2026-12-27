@@ -53,18 +53,20 @@ fn edit(t: &Scratch, more: &[(&str, Value)]) -> Vec<Vec<String>> {
         "import test from 'node:test';test('works',()=>{});//",
     );
     e.reconcile();
-    let mut tiers = vec![];
-    let mut kind = None;
+    let mut tiers: Vec<Vec<String>> = vec![];
     let mut caught = 0;
     until(|| {
-        kind = e.active_tier().map(|t| t.kind).or(kind);
-        if let Some(batch) = pump(&mut e, 0) {
-            let paths: Vec<_> = batch.files.into_iter().map(|r| r.file.path).collect();
-            if kind == Some(Kind::Edit) {
-                tiers.push(paths);
-            } else {
-                caught += paths.len();
+        e.step(0, 1_000).unwrap();
+        if let Some((token, write)) = e.pending() {
+            if let Write::Results(batch) = write {
+                let files = batch.files.iter().map(|r| r.file.path.clone());
+                // The first run is the one that this result is of.
+                match e.active_tiers().next().unwrap().kind {
+                    Kind::Edit => tiers.push(files.collect()),
+                    _ => caught += files.count(),
+                }
             }
+            e.ack(token).unwrap();
         }
         tiers.concat().len() + caught == files.len()
     });
