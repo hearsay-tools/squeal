@@ -1,0 +1,66 @@
+name: Review 1049 paired release builds
+on:
+  push:
+    branches: [cez/60735288-rev-1049-probes]
+    paths: [.github/workflows/review-1049-build.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [head, base]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.version == 'head' && 'e0b3d516dcef5676ae0853f2cfebb5d4aa064911' || 'ba6e08b64c410011df31a1a255e04c6f58d15dfe' }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+          cache: pnpm
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: review-1049-registry-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: Linux-X64-cargo-
+      - name: Pinned release build and checks
+        shell: bash
+        run: |
+          set +e
+          mkdir -p output/logs
+          git rev-parse HEAD | tee output/commit
+          node --version | tee output/node
+          pnpm install --frozen-lockfile > output/logs/install 2>&1
+          echo $? > output/install.exit
+          pnpm run build > output/logs/build 2>&1
+          echo $? > output/build.exit
+          pnpm run lint > output/logs/lint 2>&1
+          echo $? > output/lint.exit
+          pnpm run typecheck > output/logs/typecheck 2>&1
+          echo $? > output/typecheck.exit
+          (cd rust && cargo fmt --check) > output/logs/fmt 2>&1
+          echo $? > output/fmt.exit
+          (cd rust && cargo build --release --locked -p squeal-cli) > output/logs/cargo 2>&1
+          echo $? > output/cargo.exit
+          cp rust/target/release/squeal output/squeal
+          cp -a plugins/claude-code/dist output/dist
+          sha256sum output/squeal > output/binary.sha256
+          git status --short > output/tree-status
+          cat output/*.exit
+          python3 -c "from pathlib import Path; assert all(p.read_text().strip()=='0' for p in Path('output').glob('*.exit'))"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-${{ matrix.version }}
+          path: output
+          retention-days: 7
