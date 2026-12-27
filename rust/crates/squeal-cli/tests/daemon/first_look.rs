@@ -174,6 +174,23 @@ fn an_edit_of_a_file_that_git_ignores_leaves_no_pass_current() {
     });
 }
 
+/// The daemon notes a little after the result that the run which `--wait` asked
+/// for has ended. A stop before that leaves the request, and the next start runs
+/// the file once more.
+fn answered(repo: &Repo) {
+    let db = Connection::open(repo.root.join(".git/squeal/store.sqlite")).unwrap();
+    let asked = "SELECT value FROM meta WHERE key='retries'";
+    let by = end();
+    loop {
+        let asked: String = db.query_row(asked, [], |r| r.get(0)).unwrap();
+        if !asked.contains(r#""end":null"#) {
+            return;
+        }
+        assert!(Instant::now() < by, "{asked}");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// The number of runs, and the text of a new start.
 fn restarted(repo: &Repo) -> (i64, String) {
     let (code, text) = say(&mut repo.cli(), &["start"]);
@@ -189,6 +206,7 @@ fn a_start_with_nothing_changed_says_all_current_without_a_run() {
     let (code, _) = say(&mut repo.cli(), &["start"]);
     assert_eq!(code, Some(0));
     settle(&repo, 0);
+    answered(&repo);
     let mut runs = None;
     for end in [stop, kill, stop] {
         end(&repo);
@@ -226,6 +244,7 @@ fn a_linked_install_is_current_at_a_start_only_if_it_did_not_change() {
     fs::write(repo.root.join("a.test.mjs"), test).unwrap();
     assert_eq!(say(&mut repo.cli(), &["start"]).0, Some(0));
     settle(&repo, 0);
+    answered(&repo);
     let mut runs = None;
     for end in [stop, kill, stop] {
         end(&repo);
