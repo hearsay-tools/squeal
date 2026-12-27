@@ -54,7 +54,9 @@ impl WorktreeEngine {
         let read = self.owes_reads();
         // A container that runs tests is not asked for its list before they end.
         let listing = matches!(self.state, State::Discover | State::Fence | State::Key)
-            || executing && ended.is_empty() && self.state == State::Dirty;
+            || executing && ended.is_empty() && self.state == State::Dirty
+            // The machine is asked whether its listing stands (032-1032).
+            || self.state == State::Ready && self.proving.is_some();
         if listing
             && !read
             && !self.reconciling

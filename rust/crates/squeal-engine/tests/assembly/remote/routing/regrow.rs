@@ -160,7 +160,8 @@ fn an_edit_on_a_lane_asks_for_the_walks_it_reached() {
 fn a_lane_that_asks_for_a_new_listing_lists_everything() {
     let t = Scratch::new("relist");
     let walks = edit(&t, &[("relist", true.into())]);
-    assert!(walks >= FILES + 2, "{walks}");
+    // Each once, and one more to prove the run.
+    assert!(walks > FILES, "{walks}");
 }
 
 #[test]

@@ -102,7 +102,12 @@ pub(super) fn refuses(t: &Scratch, mut e: WorktreeEngine, dir: &str, edit: Edit)
     let numbered = matches!(edit, Edit::Added | Edit::Link);
     assert_eq!(status.revision != revision, numbered);
     // The retry read what the key holds now.
-    assert_eq!(result(&mut e, 0).files[0].decision, Decision::Accepted);
+    let retry = result(&mut e, 0);
+    assert_eq!(
+        retry.files[0].decision,
+        Decision::Accepted,
+        "{dir} {edit:?} {retry:?}"
+    );
     e.shutdown().unwrap();
 }
 
