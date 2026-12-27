@@ -2,7 +2,7 @@ name: Independent 1032b mutation windows and shared machine
 on:
   push:
     branches: [cez/60735288-rev-1032b-ci]
-    paths: [.github/rev1032b/races.py, .github/workflows/review-1032b-races.yml]
+    paths: [.github/workflows/review-1032b-races.yml]
 permissions: {contents: read, actions: read}
 jobs:
   compare:

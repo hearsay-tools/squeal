@@ -58,14 +58,14 @@ def shared(lab,tag):
     finally:
         a.finish();b.finish()
 
-def install_change(lab,tag):
+def install_change(lab,tag,stages=None):
     f=Mixed(lab,tag,'install',True,count=1)
     # A normal package-version read makes the plain result discriminate the two installations.
     source="import fs from 'node:fs';import{createRequire}from'node:module';import{setTimeout as sleep}from'node:timers/promises';const require=createRequire(import.meta.url);const version=JSON.parse(fs.readFileSync(require.resolve('vitest/package.json'),'utf8')).version;fs.writeFileSync('.started','started');for(let i=0;fs.existsSync('.hold')&&i<200;i++)await sleep(100);export const value=version==='5.0.3'?1:0;\n"
     f.put('source.mjs',source);f.put('.gitignore',(f.root/'.gitignore').read_text()+'.started\n');f.git('add','-A');f.git('commit','-qm','read actual runner package version')
     try:
         assert f.cli('start')['code']==0;f.hook('session-start');status,files=f.settle('pass',240);f.compare('baseline',status,files,[f.hook()]);root=f.remote_root()
-        for stage in ['during-run','save']:
+        for stage in (stages or ['during-run','save']):
             assert lab.ssh('cd '+shlex.quote(root)+' && rm -f .started && touch .hold')['code']==0
             if stage=='save':arm(f,'save','hold')
             forced=f.cli('run','--all','--force');assert forced['code']==0,forced
