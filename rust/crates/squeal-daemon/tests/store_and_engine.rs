@@ -11,6 +11,8 @@ mod hook_view;
 mod inventory;
 mod journal;
 mod kit;
+#[path = "common/late.rs"]
+mod late;
 mod ledger;
 mod mixed_flight;
 #[path = "common/poll.rs"]

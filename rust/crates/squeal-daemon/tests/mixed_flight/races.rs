@@ -61,7 +61,7 @@ fn ignored_listing_withdrawal_refuses_even_after_revert() {
     assert!(guard.recheck(&owner).is_err());
     fs::write(h.temp().join("go"), "").unwrap();
     wait(|| !h.last().unwrap().running);
-    let restored = owner.fresh(end()).unwrap();
+    let restored = crate::late::beside_edit(|| owner.fresh(end()));
     assert_eq!(restored.evidence().revision, cut.evidence().revision);
     assert_eq!(
         restored.evidence().files[0].key,

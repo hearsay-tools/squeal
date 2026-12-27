@@ -49,7 +49,17 @@ fn recorded(r: &Repo, act: impl FnOnce()) -> i64 {
     let before = revision(r);
     act();
     until(|| revision(r) > before);
-    revision(r)
+    let mut last = revision(r);
+    // macOS tells of a rename in two parts, and each can be a revision.
+    while cfg!(target_os = "macos") {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let now = revision(r);
+        if now == last {
+            break;
+        }
+        last = now;
+    }
+    last
 }
 fn starts(r: &Repo) -> usize {
     fs::read_to_string(r.root.join("../started-x"))

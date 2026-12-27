@@ -124,7 +124,7 @@ fn uncovered_edit_is_probed_before_sql_and_checked_again_before_offer() {
     fs::write(&path, "export default 2;").unwrap();
     let command = "sq".into();
     let req = request(&pin, &command);
-    compared(|| {
+    crate::late::beside_edit(|| {
         req.observe(
             &repo.scratch,
             Mode::Fresh(&owner),
@@ -144,8 +144,7 @@ fn uncovered_edit_is_probed_before_sql_and_checked_again_before_offer() {
                 Ok(())
             },
         )
-    })
-    .unwrap();
+    });
     h.retire(end()).unwrap();
 }
 
@@ -226,8 +225,8 @@ fn edited_post(ended_hold: bool) {
     });
     fs::write(repo.root.join("x.test.mjs"), BLOCK).unwrap();
     let command = "sq".into();
-    request(&pin, &command)
-        .observe(
+    crate::late::beside_edit(|| {
+        request(&pin, &command).observe(
             &repo.scratch,
             Mode::Fresh(&owner),
             live(),
@@ -273,7 +272,7 @@ fn edited_post(ended_hold: bool) {
                 Ok(())
             },
         )
-        .unwrap();
+    });
     request(&pin, &command)
         .observe(
             &repo.scratch,

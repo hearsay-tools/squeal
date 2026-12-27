@@ -54,6 +54,9 @@ extern crate self as squeal_daemon;
 #[path = "../tests/common/mod.rs"]
 mod common;
 #[cfg(test)]
+#[path = "../tests/common/late.rs"]
+mod late;
+#[cfg(test)]
 #[path = "../tests/common/poll.rs"]
 mod poll;
 #[cfg(test)]

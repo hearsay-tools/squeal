@@ -51,11 +51,13 @@ fn python_file(t: &Scratch, name: &str) -> String {
     )
 }
 /// The same for a command. It ignores TERM, so only KILL ends it early.
+/// The braces make the shell read all of it first. The one of macOS reads line
+/// by line, and a test writes the file anew as soon as `pid-` is there.
 fn shell_file(t: &Scratch, name: &str) -> String {
     let at = t.0.to_str().unwrap();
     format!(
-        "trap '' TERM\necho $$ > '{at}/new-{name}'\n/bin/mv '{at}/new-{name}' '{at}/pid-{name}'\n\
-         while [ -e '{at}/hold-{name}' ]; do /bin/sleep 0.01; done\n"
+        "{{ trap '' TERM\necho $$ > '{at}/new-{name}'\n/bin/mv '{at}/new-{name}' '{at}/pid-{name}'\n\
+         while [ -e '{at}/hold-{name}' ]; do /bin/sleep 0.01; done; exit 0; }}\n"
     )
 }
 fn command(project: &str, file: &str) -> ProcessProject {

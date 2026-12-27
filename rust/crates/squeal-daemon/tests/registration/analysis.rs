@@ -115,7 +115,8 @@ fn manual_lint_releases_only_the_requested_snapshot() {
     fs::write(&file, "export default 2;").unwrap();
     h.refresh(false, end()).unwrap();
     held(1);
-    assert_eq!(h.request_groups(&["style"], end()).unwrap(), 0);
+    let queued = crate::late::beside_edit(|| h.request_groups(&["style"], end()));
+    assert_eq!(queued, 0);
     wait(|| {
         let status = h.last().unwrap().analysis[1];
         status.revision == Some(1) && !status.pending && status.fail == 0

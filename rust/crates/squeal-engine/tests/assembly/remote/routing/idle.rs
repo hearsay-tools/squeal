@@ -46,8 +46,11 @@ fn pooled(
     let provider = t.0.join("provider");
     script(
         &provider,
-        r#"echo "$1" >> "$HOME/operations"
-if [ "$1" = wake ] && [ -f "$HOME/hold-wake" ]; then
+        // It looks for its orders before it says that it runs: a test may
+        // take them away as soon as it reads that.
+        r#"held=; if [ "$1" = wake ] && [ -f "$HOME/hold-wake" ]; then held=1; fi
+echo "$1" >> "$HOME/operations"
+if [ -n "$held" ]; then
   while [ -f "$HOME/hold-wake" ]; do /bin/sleep 0.02; done
   exit 1
 fi

@@ -357,7 +357,7 @@ fn first_paid_loss_is_quiet_twice_then_a_new_fingerprint_needs_a_vote() {
     .unwrap();
     h.evidence(end()).unwrap();
     let before = h.last().unwrap().notifications;
-    h.request_groups(&["suite"], end()).unwrap();
+    crate::late::beside_edit(|| h.request_groups(&["suite"], end()));
     wait(|| {
         h.last()
             .is_ok_and(|o| o.notifications > before && !o.running)

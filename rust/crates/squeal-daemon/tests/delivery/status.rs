@@ -94,47 +94,48 @@ fn edited_fresh_read_checks_current_states_once_including_alongside() {
         short: None,
         late: None,
     };
-    let live = Presence {
-        news: header.clone(),
-        header,
-        edit_down: None,
-        rest: Rest::None,
-        started: Some(50),
-        version: Some(daemon::VERSION.into()),
-        scanned: true,
-    };
     fs::write(root.join("peer.mjs"), "export default 2;").unwrap();
-    STATUS_QUERIES.set(0);
-    daemon::context::DELIVERY_PROJECTIONS.set(0);
-    req.observe(
-        &f.service.scratch,
-        Mode::Fresh(&owner),
-        live,
-        Plan::News(News {
-            event: Event::Tool,
-            edited: true,
-            at_revision: None,
-            handed: None,
-        }),
-        |step| {
-            assert_eq!(daemon::context::DELIVERY_PROJECTIONS.get(), 2);
-            assert_eq!(STATUS_QUERIES.get(), 1);
-            assert!(std::sync::Arc::ptr_eq(
-                &step.status,
-                &step.delta.as_ref().unwrap().status
-            ));
-            assert!(
-                step.delta
-                    .unwrap()
-                    .prepared
-                    .text
-                    .unwrap()
-                    .as_str()
-                    .unwrap()
-                    .starts_with("SQUEAL · No result for peer.mjs")
-            );
-            Ok(())
-        },
-    )
-    .unwrap();
+    crate::late::beside_edit(|| {
+        let live = Presence {
+            news: header.clone(),
+            header: header.clone(),
+            edit_down: None,
+            rest: Rest::None,
+            started: Some(50),
+            version: Some(daemon::VERSION.into()),
+            scanned: true,
+        };
+        STATUS_QUERIES.set(0);
+        daemon::context::DELIVERY_PROJECTIONS.set(0);
+        req.observe(
+            &f.service.scratch,
+            Mode::Fresh(&owner),
+            live,
+            Plan::News(News {
+                event: Event::Tool,
+                edited: true,
+                at_revision: None,
+                handed: None,
+            }),
+            |step| {
+                assert_eq!(daemon::context::DELIVERY_PROJECTIONS.get(), 2);
+                assert_eq!(STATUS_QUERIES.get(), 1);
+                assert!(std::sync::Arc::ptr_eq(
+                    &step.status,
+                    &step.delta.as_ref().unwrap().status
+                ));
+                assert!(
+                    step.delta
+                        .unwrap()
+                        .prepared
+                        .text
+                        .unwrap()
+                        .as_str()
+                        .unwrap()
+                        .starts_with("SQUEAL · No result for peer.mjs")
+                );
+                Ok(())
+            },
+        )
+    });
 }

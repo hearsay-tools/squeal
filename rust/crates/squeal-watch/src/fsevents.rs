@@ -3,7 +3,7 @@
 //! FSEvents reports the *other* path when a hard link outside this root is used.
 #![allow(unsafe_code)]
 
-use super::{Feed, Loss, MAX_HINTS, MAX_PATH, Rules, native::Root};
+use super::{Feed, Loss, MAX_PATH, Rules, native::Root};
 use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2_core_foundation::{CFArray, CFString};
 use objc2_core_services::*;
@@ -16,13 +16,20 @@ use std::path::{Path, PathBuf};
 use std::ptr::{self, NonNull};
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering},
-    mpsc::{self, Receiver, SyncSender},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+    mpsc::{self, Receiver, Sender},
 };
+
+/// As many paths wait here as events in the queue of Linux. They take memory
+/// only while they wait.
+const QUEUE: usize = 16_384;
+/// About what one read of that queue brings (`Feed::has_room`).
+const READ: usize = 512;
 
 struct Inbox {
     root: PathBuf,
-    tx: SyncSender<PathBuf>,
+    tx: Sender<PathBuf>,
+    waiting: AtomicUsize,
     lost: AtomicBool,
     kq: OwnedFd,
 }
@@ -40,6 +47,16 @@ impl Inbox {
             udata: ptr::null_mut(),
         };
         submit(&self.kq, &change)
+    }
+
+    /// False when too many wait already.
+    fn put(&self, path: &Path) -> bool {
+        let room = self.waiting.fetch_add(1, Ordering::AcqRel) < QUEUE;
+        if !room || self.tx.send(path.to_owned()).is_err() {
+            self.waiting.fetch_sub(1, Ordering::AcqRel);
+            return false;
+        }
+        true
     }
 }
 
@@ -94,7 +111,7 @@ unsafe fn collect(
         | kFSEventStreamEventFlagRootChanged
         | kFSEventStreamEventFlagEventIdsWrapped
         | kFSEventStreamEventFlagUnmount;
-    if count > MAX_HINTS {
+    if count > QUEUE {
         inbox.lost.store(true, Ordering::Release);
         return true;
     }
@@ -119,7 +136,7 @@ unsafe fn collect(
             continue;
         }
         news = true;
-        if path.as_os_str().len() > MAX_PATH || inbox.tx.try_send(path.to_owned()).is_err() {
+        if path.as_os_str().len() > MAX_PATH || !inbox.put(path) {
             inbox.lost.store(true, Ordering::Release);
             return true;
         }
@@ -225,10 +242,11 @@ impl Native {
         }
         let kq = unsafe { OwnedFd::from_raw_fd(fd) };
         rustix::io::fcntl_setfd(&kq, rustix::io::FdFlags::CLOEXEC)?;
-        let (tx, rx) = mpsc::sync_channel(MAX_HINTS);
+        let (tx, rx) = mpsc::channel();
         let inbox = Arc::new(Inbox {
             root: path.to_owned(),
             tx,
+            waiting: AtomicUsize::new(0),
             lost: AtomicBool::new(false),
             kq,
         });
@@ -271,6 +289,7 @@ impl Native {
         Ok(())
     }
 
+    /// One read. True: there may be more, and then the queue has rung again.
     /// It names no entry of the root (`Feed::entered`): the system tells of a
     /// change later, so nobody can say that these are all.
     pub fn pump(&mut self, feed: &mut Feed) -> io::Result<bool> {
@@ -309,7 +328,9 @@ impl Native {
         if self.inbox.lost.swap(false, Ordering::AcqRel) {
             feed.report_loss(Loss::Dropped);
         }
-        for path in self.rx.try_iter().take(MAX_HINTS) {
+        let mut read = 0;
+        for path in self.rx.try_iter().take(READ) {
+            read += 1;
             feed.hint(feed.now, &path);
             // A test lists this folder. What git does not describe there is
             // news by its name alone (inotify.rs).
@@ -319,6 +340,10 @@ impl Native {
                 feed.hint(feed.now, dir);
             }
         }
-        Ok(false)
+        self.inbox.waiting.fetch_sub(read, Ordering::AcqRel);
+        if read == READ {
+            self.inbox.bell(0, libc::NOTE_TRIGGER)?;
+        }
+        Ok(read == READ)
     }
 }

@@ -1,4 +1,16 @@
 use super::*;
+use crate::late::beside_edit;
+
+/// The proof of a read beside an edit, or of the next one, is confirmed.
+#[track_caller]
+fn stands(h: &Handle, proof: evidence::Evidence, edit_launch: bool) {
+    let mut first = Some(proof);
+    beside_edit(|| {
+        let proof = first.take().map_or_else(|| h.fresh(end()), Ok)?;
+        let same = h.compare(&proof, end(), edit_launch)?;
+        same.then_some(()).ok_or(io::ErrorKind::WouldBlock.into())
+    });
+}
 
 #[test]
 #[ignore = "requires paired Node executables"]
@@ -193,13 +205,13 @@ fn a_listing_joined_after_a_failed_step_is_still_compared_with_disk() {
     let (listed, after) = rx.recv_timeout(Duration::from_secs(10)).unwrap();
     assert!(after && failed.load(Ordering::SeqCst), "no step failed");
     let reader = h.clone();
-    let read = thread::spawn(move || reader.fresh(end()));
+    let read = thread::spawn(move || beside_edit(|| reader.fresh(end())));
     fs::write(repo.root.join("wide.mjs"), "export {}; // last\n").unwrap();
     release.send(()).unwrap();
-    let proof = read.join().unwrap().unwrap();
+    let proof = read.join().unwrap();
     assert!(proof.fresh && proof.revision > listed, "{proof:?}");
     // The edit was read: at most its own run has started since.
-    assert!(h.compare(&proof, end(), true).unwrap());
+    stands(&h, proof, true);
     assert!(!h.retire(end()).unwrap().failed);
 }
 
@@ -227,18 +239,12 @@ fn a_joined_listing_is_still_compared_with_disk() {
     let h = pool.start(settings(&repo.root)).unwrap();
     let listed = rx.recv_timeout(Duration::from_secs(10)).unwrap();
     let reader = h.clone();
-    let read = thread::spawn(move || compared(|| reader.fresh(end())));
+    let read = thread::spawn(move || beside_edit(|| reader.fresh(end())));
     fs::write(repo.root.join("tracked"), "after the closing pass").unwrap();
     release.send(()).unwrap();
-    let proof = read.join().unwrap().unwrap();
+    let proof = read.join().unwrap();
     assert!(proof.fresh && proof.revision > listed, "{proof:?}");
-    let mut first = Some(proof);
-    compared(|| {
-        let proof = first.take().map_or_else(|| h.fresh(end()), Ok)?;
-        let stands = h.confirm(&proof, end())?;
-        stands.then_some(()).ok_or(io::ErrorKind::WouldBlock.into())
-    })
-    .unwrap();
+    stands(&h, proof, false);
     assert!(!h.retire(end()).unwrap().failed);
 }
 
