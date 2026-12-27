@@ -1,0 +1,61 @@
+name: Review 1034 between-save fence
+on:
+  push:
+    branches: [cez/60735288-rev-1034-probes]
+    paths: [.github/workflows/review-1034-fence.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [head, base]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: probe
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.version == 'head' && 'd84bf9714df1a2139c9b0129a729da5639999f38' || '9c9420acff5296a5327ab3f65009a4b7ca8085a2' }}
+          path: product
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: product/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            product/rust/target
+          key: review1034-fence-${{ hashFiles('product/rust/Cargo.lock') }}
+          restore-keys: Linux-X64-cargo-
+      - name: Run exact boundary with frozen watcher clock
+        shell: bash
+        env:
+          REVIEW_VERSION: ${{ matrix.version }}
+        run: |
+          set +e
+          mkdir -p evidence
+          cp probe/.github/review-1034/between.rs product/rust/crates/squeal-engine/tests/assembly/review1034.rs
+          echo 'mod review1034;' >> product/rust/crates/squeal-engine/tests/assembly.rs
+          cd product
+          pnpm install --frozen-lockfile > ../evidence/install.log 2>&1
+          export SQUEAL_NODE=$(command -v node)
+          cd rust
+          cargo test --release --locked -p squeal-engine --test assembly review1034 -- --ignored --nocapture > ../../evidence/fence.log 2>&1
+          code=$?
+          cat ../../evidence/fence.log
+          echo "$code" > ../../evidence/fence.exit
+          exit "$code"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fence-${{ matrix.version }}
+          path: evidence
