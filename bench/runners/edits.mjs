@@ -49,7 +49,7 @@ try {
   for (const r of roots) { const a = await side.squeal(["run", "--all", "--wait", "300000"], { cwd: r, ms: 330000 }); rec.all = [...(rec.all ?? []), a.ms, a.code, a.text.slice(0, 160)]; }
   rec.ready = []; for (const r of roots) rec.ready.push(await until(r, 120000)); rec.first = now() - began; await sleep(3000);
   const before = process.env.WAKES && sample(work);
-  await Promise.all(roots.map(async (r) => { for (let n = 0; n < Number(edits); n++) { await edit(r, 5 + (n >> 1), n % 2 === 0); await sleep(pause); } }));
+  await Promise.all(roots.map(async (r) => { for (let n = 0; n < Number(process.env.EDITS ?? edits); n++) { await edit(r, 5 + (n >> 1), n % 2 === 0); await sleep(pause); } }));
   if (before) { rec.wakes = { edits: cost(before, sample(work)) }; await sleep(5000); const rest = sample(work); await sleep(60000); rec.wakes.idle = cost(rest, sample(work)); console.log(name, variant, "WAKES", JSON.stringify(rec.wakes)); }
   rec.ps = execFileSync("sh", ["-c", "ps -eo pid,ppid,rss,etimes,args | grep -E 'runner-host|docker exec|squeal' | grep -v 'grep\\|dock20'"]).toString().split("\n").map((l) => l.slice(0, 260));
 } catch (e) { rec.error = String(e.stack).slice(0, 900); }
