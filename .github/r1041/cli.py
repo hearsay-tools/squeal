@@ -28,15 +28,15 @@ def ran(): return len(RUNS.read_bytes()) if RUNS.exists() else 0
 def until(what, done, s=60):
     end = time.monotonic() + s
     while not done():
-        if time.monotonic() > end: say("GAVE UP", [what, ran(), rows(), looks(), states()]); sys.exit(1)
+        if time.monotonic() > end: say("GAVE UP", [what, ran(), rows(), looks(), states()]); [f.unlink(missing_ok=True) for f in D.glob("hold*")]; cli("stop"); sys.exit(1)
         time.sleep(.01)
 def brief():
     j = json.loads(sp.run([str(BIN), "status", "--json", "--full"], cwd=W, env=ENV, capture_output=True, text=True).stdout)
     return [j.get("testFilesByPhase"), j.get("testFileCounts")]
 (W / "data.txt").write_text("1")
-config = {"runner": {"tierSize": 1}, "baseline": {"onStart": "lookup-then-run-missing"}, "coverage": {"enabled": COVER}, "vitest": {"exclude": ["**/*"]}}
+config = {"runner": {"tierSize": 2}, "baseline": {"onStart": "lookup-then-run-missing"}, "coverage": {"enabled": COVER}, "vitest": {"exclude": ["**/*"]}}
 if RUNNER == "pytest":
-    config["pytest"] = [{"name": "app", "python": PY, "include": ["test_*.py"]}]
+    config["pytest"] = [{"name": "app", "batchSize": 1, "python": PY, "include": ["test_*.py"]}]
     (W / X).write_text(f"""import os, time
 def test_works():
     with open('{RUNS}', 'a') as f: f.write('x')
@@ -50,7 +50,7 @@ def test_works():
     assert open('data.txt').read() == '1'
 """)
 else:
-    config["nodeTest"] = [{"name": "app", "node": NODE, "include": ["*.test.mjs"]}]
+    config["nodeTest"] = [{"name": "app", "batchSize": 1, "node": NODE, "include": ["*.test.mjs"]}]
     (W / X).write_text(f"""import test from 'node:test';import {{appendFileSync,existsSync,statSync}} from 'node:fs';
 test('works',async()=>{{appendFileSync('{RUNS}','x');const n=statSync('{RUNS}').size;
 while(existsSync('{D}/hold'+n))await new Promise(r=>setTimeout(r,10));if(n<=90)throw Error('red');}});
