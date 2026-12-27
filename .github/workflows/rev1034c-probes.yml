@@ -1,0 +1,51 @@
+name: Review 1034c exact probes
+on:
+  workflow_dispatch:
+    inputs:
+      build_run: {required: true, type: string}
+      mode: {required: true, type: choice, options: [edits, latency, kill, stop]}
+      runners: {required: true, type: string}
+      shards: {required: true, type: string}
+      reps: {required: true, type: string}
+permissions: {contents: read, actions: read}
+jobs:
+  p:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+        shard: ${{ fromJSON(inputs.shards) }}
+    name: ${{ inputs.mode }}-${{ matrix.runner }}-${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - uses: actions/download-artifact@v4
+        with: {run-id: ${{ inputs.build_run }}, github-token: '${{ github.token }}', pattern: release-*, path: downloaded}
+      - name: Prepare tools and exact binaries
+        shell: bash
+        run: |
+          set +e
+          mkdir -p binaries/head binaries/base tools evidence
+          cp -a downloaded/release-head/. binaries/head/
+          cp -a downloaded/release-base/. binaries/base/
+          chmod +x binaries/*/squeal
+          echo '{"private":true,"dependencies":{"vitest":"5.0.3","jest":"29.7.0"}}' > tools/package.json
+          (cd tools && pnpm install) > evidence/tools.log 2>&1; echo $? > evidence/tools.exit
+          python3 -m venv tools/venv
+          tools/venv/bin/pip install pytest > evidence/python.log 2>&1; echo $? > evidence/python.exit
+          test "$(cat binaries/head/commit)" = 17f21eef3b1ea613874fac96072a70ee8cc283b8
+          test "$(cat binaries/base/commit)" = cb46469b580434b674ce5aebf679d27856d4ffa9
+      - name: Run probe
+        shell: bash
+        run: |
+          set +e
+          python3 .github/rev1034c/probe.py '${{ inputs.mode }}' '${{ matrix.runner }}' '${{ matrix.shard }}' '${{ inputs.reps }}' > evidence/probe.log 2>&1
+          code=$?; cat evidence/probe.log; echo "$code" > evidence/probe.exit
+          exit "$code"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: evidence-${{ inputs.mode }}-${{ matrix.runner }}-${{ matrix.shard }}, path: evidence, retention-days: 7}
