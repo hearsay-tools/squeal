@@ -1,0 +1,70 @@
+name: Independent three tree recovery comparison
+on:
+  push:
+    branches: [cez/60735288-rev-235-ci]
+    paths: [.github/workflows/review-236-recovery.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recovery:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 130
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.0
+      - uses: pnpm/action-setup@v6.1.0
+      - name: Await replacement build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52070480799 --interval 20 || true
+      - uses: actions/download-artifact@v4
+        with:
+          name: joint235-build-52066700474
+          run-id: 52066700474
+          github-token: ${{ github.token }}
+          path: old-build
+      - uses: actions/download-artifact@v4
+        with:
+          name: joint236-build-52070480799
+          run-id: 52070480799
+          github-token: ${{ github.token }}
+          path: alt-build
+      - name: Prepare exact binaries and dependencies
+        run: |
+          set +e
+          mkdir -p bins hosts
+          cp old-build/bins/* bins/
+          cp -r old-build/hosts/* hosts/
+          cp alt-build/bins/head bins/alt
+          cp -r alt-build/hosts/head hosts/alt
+          chmod +x bins/*
+          pnpm install --frozen-lockfile
+          python3 -m venv .review-venv
+          .review-venv/bin/pip install pytest==8.4.2
+      - name: Alternate trees on one runner, concurrent independent worktree pairs
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set +e
+          orders=("base head alt" "head alt base" "alt base head")
+          order=${orders[$((SHARD % 3))]}
+          for tag in $order; do
+            python3 -u .github/review-236-recovery.py "$tag" 2 2 | tee "recovery-$tag.jsonl"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recovery-comparison-${{ matrix.shard }}-${{ github.run_id }}
+          path: |
+            recovery-*.jsonl
+            evidence/probes
+            old-build/evidence
+            alt-build/evidence
+          retention-days: 7
