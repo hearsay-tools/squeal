@@ -70,7 +70,26 @@ one has to write it back. In the run above this came 52 times inside 15 of the
 36 single edits, up to 8 times in one edit. Reading the record alone took 44 s
 of their 278 s (0.6 to 1.1 s each time). It is a comparison of edits, not a
 proof with the cause removed: some of the 15 are slow for other reasons too.
-It ends for a test after its first run on the store.
+By the code it ends for a test after its first run on the store; the measurement
+follows. Row 032-1050, after stable (decision of 2026-12-27).
+
+Proposal, in two parts:
+
+1. Engine: a name that this worktree's own walk of the test has, or that was
+   recorded before, is not new, as `walked` in `learn.rs` says already for the
+   worktree's own runs. Anything else asks for a listing as before: a folder, a
+   module from outside, a startup read, a file that was only read and is loaded
+   now, a test without an import graph.
+2. Store: the save of a run also withdraws the key of the same test in the other
+   worktrees, and today the new listing there writes it back. Without a listing
+   the other worktree writes back the key it has, for these tests only, after
+   the check of part 1. The withdrawal and the format stay as they are. After a
+   stop between the two the key is missing and is made again.
+
+Part 2 touches what makes an old pass current in another worktree. Forced tests
+before the build: another branch in the second worktree, where the name is not
+in its walk; an edit there meanwhile; a stop between the withdrawal and the
+write-back; each compared with the plain runner.
 
 ## Repairs that are told late (window of 1031)
 
