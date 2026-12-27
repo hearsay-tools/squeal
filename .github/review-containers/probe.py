@@ -101,7 +101,7 @@ class Pair:
 ROOT=pathlib.Path(__file__).parent
 # probe nonce {time.time_ns()}
 def test_value():
-    c=ROOT/'.control'
+    c=pathlib.Path('/tmp/review-control')
     c.mkdir(exist_ok=True)
     (c/'started').write_text(str(os.getpid()))
     if {mode in ['block','ignore']!r}:
@@ -175,18 +175,22 @@ def test_value():
         ok=matched and listed and r['code']==judge['code']
         emit(stage='answer',version=self.version,runner=self.runner,side=i,round=round,kind=kind,ok=ok,run=r,status=status,judge=judge,expected=cases,actual=db)
         return ok
+    def control(self,cid,code):
+        if not cid: return dict(code=1,out='',err='no container',ms=0)
+        return command(['docker','exec',cid,'/opt/venv/bin/python','-c',"from pathlib import Path; c=Path('/tmp/review-control'); "+code])
+    def release(self,i,cid=None):
+        return self.control(cid or self.container(i),"c.mkdir(exist_ok=True); (c/'release').write_text('1')")
     def start_block(self,i,n,mode='block'):
-        c=self.roots[i]/'.control'
-        for name in ['release','started','child']:
-            (c/name).unlink(missing_ok=True)
+        self.control(self.container(i),"[(c/n).unlink(missing_ok=True) for n in ['release','started','child']]")
         self.source(i,n,mode)
         self.hook(i)
         future=POOL.submit(self.cli,i,'status','--wait','15000','test_main.py',timeout=25)
         deadline=time.monotonic()+15
         while time.monotonic()<deadline:
-            if (c/'started').exists():
-                cid=self.container(i)
-                try: pid=int((c/'started').read_text())
+            cid=self.container(i)
+            started=self.control(cid,"print((c/'started').read_text() if (c/'started').exists() else '')")
+            if started['code']==0 and started['out'].strip():
+                try: pid=int(started['out'].strip())
                 except ValueError: continue
                 if cid:
                     code="import pathlib,sys; print((pathlib.Path('/proc')/sys.argv[1]/'cmdline').read_bytes())"
@@ -196,7 +200,7 @@ def test_value():
         raise RuntimeError(('never started',future.result(),self.db(i)))
     def close(self):
         for i in [0,1]:
-            self.write(i,'.control/release','1')
+            self.release(i)
             emit(stage='stop',version=self.version,runner=self.runner,side=i,result=self.cli(i,'stop'))
 
 def histories(version):
@@ -236,7 +240,7 @@ def histories(version):
             if overlap:
                 for i in [0,1]:
                     p.source(i,n+1,extra=rng.choice([True,False]))
-                    p.write(i,'.control/release','1')
+                    p.release(i,containers[i])
                 for f in futures: emit(stage='overlap-ended',version=version,round=n,result=f.result())
             answers=list(POOL.map(lambda i:p.answer(i,n,kind+('-during-run' if overlap else ''),True),[0,1]))
             if PILOT and not all(answers): break
@@ -265,19 +269,21 @@ def hazards(version):
                         p.source(0,n+2)
                         p.hook(0)
                         time.sleep(1)
-                    p.write(0,'.control/release','1')
+                    if kind in ['shell','restart']:
+                        p.source(0,n+2)
+                        p.hook(0)
+                    p.release(0,cid)
                     interrupted=f.result()
                     emit(stage='interrupted',version=version,kind=kind,round=n,result=interrupted,db=p.db(0))
                 else: p.source(0,n+2,kind if kind in ['child','long'] else 'normal')
-                p.write(0,'.control/release','1')
-                if kind in ['shell','restart']: p.source(0,n+2)
+                p.release(0)
                 ok=p.answer(0,n,kind,True)
                 cid=p.container(0)
-                child=p.roots[0]/'.control/child'
+                child=p.control(cid,"print((c/'child').read_text() if (c/'child').exists() else '')")['out'].strip()
                 alive=False
-                if cid and child.exists():
+                if cid and child:
                     code="import pathlib,sys; p=pathlib.Path('/proc')/sys.argv[1]/'cmdline'; print(p.exists() and b'time.sleep(120)' in p.read_bytes())"
-                    alive=must(['docker','exec',cid,'/opt/venv/bin/python','-c',code,child.read_text()])=='True'
+                    alive=must(['docker','exec',cid,'/opt/venv/bin/python','-c',code,child])=='True'
                 scratches=[str(x.relative_to(p.home)) for x in p.home.rglob('docker-*') if x.is_dir()]
                 emit(stage='hazard',version=version,kind=kind,round=n,ok=ok and not alive,child_alive=alive,scratch=scratches,ms=round((time.monotonic()-start)*1000,3))
     finally: p.close()
