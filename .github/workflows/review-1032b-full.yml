@@ -1,0 +1,89 @@
+name: Independent 1032b four runners and SSH interruptions
+on:
+  push:
+    branches: [cez/60735288-rev-1032b-ci]
+    paths: [.github/rev1032b/full.py, .github/workflows/review-1032b-full.yml]
+permissions: {contents: read, actions: read}
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: {mode: [all, local, stable, cuts]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 26.13.0}
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52077723028
+          name: independent1032b-build-52077723028
+          path: .
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52070480799
+          name: joint236-build-52070480799
+          path: base-build
+      - name: Prepare disposable loopback SSH target and runners
+        run: |
+          set -e
+          cp base-build/bins/head bins/base
+          cp -r base-build/hosts/head hosts/base
+          git fetch --depth=1 origin tag squeal--v0.1.812
+          mkdir -p stable-build
+          git archive squeal--v0.1.812 plugins/claude-code | tar -xf - -C stable-build
+          cp -r stable-build/plugins/claude-code/dist hosts/stable
+          printf '#!/bin/sh\nexec node "%s/hosts/stable/cli/squeal.mjs" "$@"\n' "$PWD" > bins/stable
+          chmod +x bins/* .github/rev1032b/ssh-wire.py
+          mkdir -p .github/rev1032b/bin tools
+          ln -s "$PWD/.github/rev1032b/ssh-wire.py" .github/rev1032b/bin/ssh
+          cat > tools/package.json <<'JSON'
+          {"name":"independent-ssh-fixture","private":true,"type":"module","devDependencies":{"vitest":"5.0.3","jest":"30.2.0"}}
+          JSON
+          (cd tools && npm install --ignore-scripts --no-audit --no-fund)
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq openssh-server rsync python3-venv
+          sudo python3 -m venv /opt/review1032b-venv
+          sudo /opt/review1032b-venv/bin/pip install -q pytest==8.4.2
+          sudo useradd -m -s /bin/bash reviewremote
+          sudo usermod -p '' reviewremote
+          mkdir -p "$RUNNER_TEMP/ssh1032b"
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/ssh1032b/key"
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/ssh1032b/host"
+          sudo install -d -o reviewremote -m 700 /home/reviewremote/.ssh
+          sudo install -o reviewremote -m 600 "$RUNNER_TEMP/ssh1032b/key.pub" /home/reviewremote/.ssh/authorized_keys
+          sudo mkdir -p /run/sshd
+          cat > "$RUNNER_TEMP/ssh1032b/sshd_config" <<EOF
+          Port 2222
+          ListenAddress 127.0.0.1
+          HostKey $RUNNER_TEMP/ssh1032b/host
+          PidFile $RUNNER_TEMP/ssh1032b/sshd.pid
+          AuthorizedKeysFile .ssh/authorized_keys
+          PubkeyAuthentication yes
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PermitEmptyPasswords no
+          UsePAM no
+          AllowUsers reviewremote
+          Subsystem sftp internal-sftp
+          EOF
+          sudo ln -sf "$(command -v node)" /usr/local/bin/node
+          sudo ln -sf "$(command -v npm)" /usr/local/bin/npm
+      - name: Compare actual stored and plain results
+        env: {MODE: '${{ matrix.mode }}'}
+        run: |
+          set +e
+          python3 .github/rev1032b/full.py "$MODE" > "evidence/$MODE.jsonl" 2> "evidence/$MODE.stderr"
+          result=$?
+          echo "$result" > "evidence/$MODE.exit"
+          cp "$RUNNER_TEMP/ssh1032b/sshd.log" evidence/sshd.log
+          exit "$result"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: independent1032b-${{ matrix.mode }}-${{ github.run_id }}
+          path: evidence
+          retention-days: 7

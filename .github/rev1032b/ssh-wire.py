@@ -18,6 +18,7 @@ def observe(line,direction):
     method=x.get('m') or pending.get(x.get('id'))
     if direction=='to' and x.get('m'):pending[x.get('id')]=method
     if method=='start' and direction=='to':runner=x.get('a',[{}])[0].get('runner')
+    if method=='run' and direction=='to':after_run=False
     if direction=='from' and method=='run' and 'r' in x:after_run=True
     log(event='wire',direction=direction,method=method,message=x if len(line)<16000 else dict(id=x.get('id'),m=x.get('m'),bytes=len(line)))
     arm=directory/'arm.json'
