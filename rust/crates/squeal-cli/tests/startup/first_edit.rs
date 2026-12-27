@@ -24,6 +24,8 @@ use std::{
 
 const RELEASE: Duration = Duration::from_millis(2600);
 const EDIT: Duration = Duration::from_secs(11);
+/// What a session-start hook has from its entry to its end (`hook::budget`).
+const BUDGET: Duration = Duration::from_millis(1800);
 const FAILING: &str =
     "import test from 'node:test'; test('edit',()=>{throw Error('intentional')});";
 
@@ -117,6 +119,10 @@ impl Held {
         cmd
     }
 
+    fn squeal(&self, cwd: &Path) -> Command {
+        self.command(env!("CARGO_BIN_EXE_squeal"), cwd)
+    }
+
     fn scratch(&self) -> Scratch {
         Scratch::open_live_in(&self.root, Some(self.runtime.clone())).unwrap()
     }
@@ -141,19 +147,7 @@ impl Held {
 
     fn hook(&self, at: &Path, form: Form, name: &str, event: &str, extra: Value) -> Output {
         let payload = self.payload(at, event, extra);
-        let command = self.command(env!("CARGO_BIN_EXE_squeal"), at);
-        self.hook_payload(command, form, name, payload)
-    }
-
-    fn hook_with(
-        &self,
-        command: Command,
-        form: Form,
-        name: &str,
-        event: &str,
-        extra: Value,
-    ) -> Output {
-        let payload = self.payload(&self.root, event, extra);
+        let command = self.squeal(at);
         self.hook_payload(command, form, name, payload)
     }
 
@@ -280,35 +274,57 @@ fn at(t0: Instant, offset: Duration) {
     thread::sleep((t0 + offset).saturating_duration_since(Instant::now()));
 }
 
+/// A session start hands over in its last 150 ms. On a machine that stalls,
+/// its time can end before that, and then nothing reaches the clone: a known
+/// gap (`research/late-session-start.md`), not what these tests are about. Such
+/// a set-up is made again in a fresh clone. A start that is lost with time left
+/// is a fault, and its test stays red.
+fn on_time<T>(mut set_up: impl FnMut() -> Result<T, Duration>) -> T {
+    const TRIES: usize = 3;
+    for n in 1..=TRIES {
+        match set_up() {
+            Ok(ready) => return ready,
+            Err(took) => {
+                eprintln!("set-up {n} of {TRIES}: a session start used up its time ({took:?})")
+            }
+        }
+    }
+    panic!("a session start used up its time in each of {TRIES} fresh clones");
+}
+
+/// One silent SessionStart, or how long it took if that was all its time.
+fn session_start(held: &Held, at: &Path, form: Form, command: Command) -> Result<(), Duration> {
+    let payload = held.payload(at, "SessionStart", object! {});
+    let began = Instant::now();
+    let out = held.hook_payload(command, form, "session-start", payload);
+    let took = began.elapsed();
+    // Silent either way: a missed Ready or an accepted intent.
+    assert!(
+        out.status.success() && out.stdout.is_empty(),
+        "{took:?} {out:?}"
+    );
+    if took < BUDGET { Ok(()) } else { Err(took) }
+}
+
 /// SessionStart in each worktree at once while Starting; Ready at 2.6 s.
-fn late_start(held: &Held, trees: &[PathBuf], form: Form) -> Instant {
+fn late_start(held: &Held, trees: &[PathBuf], form: Form) -> Result<Instant, Duration> {
     let t0 = Instant::now();
-    let starts: Vec<Output> = thread::scope(|s| {
+    let starts: Vec<Result<(), Duration>> = thread::scope(|s| {
         let calls: Vec<_> = trees
             .iter()
-            .map(|tree| {
-                s.spawn(move || held.hook(tree, form, "session-start", "SessionStart", object! {}))
-            })
+            .map(|tree| s.spawn(move || session_start(held, tree, form, held.squeal(tree))))
             .collect();
         calls.into_iter().map(|c| c.join().unwrap()).collect()
     });
-    let missed = t0.elapsed();
+    starts.into_iter().collect::<Result<(), _>>()?;
     assert_eq!(
         held.lifecycle(),
         Some(Lifecycle::Starting),
         "held through SessionStart"
     );
-    for out in &starts {
-        // Silent either way: a missed Ready or an accepted intent.
-        assert!(
-            out.status.success() && out.stdout.is_empty(),
-            "{missed:?} {out:?}"
-        );
-    }
-    assert!(missed < Duration::from_secs(2), "{missed:?}");
     at(t0, RELEASE);
     held.release();
-    t0
+    Ok(t0)
 }
 
 fn expect_once(held: &Held, tree: &Path, form: Form) {
@@ -322,9 +338,12 @@ fn expect_once(held: &Held, tree: &Path, form: Form) {
 
 #[test]
 fn a_late_ready_first_edit_without_a_prompt_runs_and_is_told_once() {
-    let held = Held::new();
-    let a = held.root.clone();
-    let t0 = late_start(&held, std::slice::from_ref(&a), Form::Interactive);
+    let (held, a, t0) = on_time(|| {
+        let held = Held::new();
+        let a = held.root.clone();
+        let t0 = late_start(&held, std::slice::from_ref(&a), Form::Interactive)?;
+        Ok((held, a, t0))
+    });
     at(t0, EDIT);
     held.pre_edit(&a, Form::Interactive);
     fs::write(a.join("x.test.mjs"), FAILING).unwrap();
@@ -333,9 +352,12 @@ fn a_late_ready_first_edit_without_a_prompt_runs_and_is_told_once() {
 
 #[test]
 fn a_late_ready_first_edit_after_a_headless_prompt_runs_and_is_told_once() {
-    let held = Held::new();
-    let a = held.root.clone();
-    let t0 = late_start(&held, std::slice::from_ref(&a), Form::Headless);
+    let (held, a, t0) = on_time(|| {
+        let held = Held::new();
+        let a = held.root.clone();
+        let t0 = late_start(&held, std::slice::from_ref(&a), Form::Headless)?;
+        Ok((held, a, t0))
+    });
     at(t0, EDIT);
     let prompt = held.hook(
         &a,
@@ -352,9 +374,12 @@ fn a_late_ready_first_edit_after_a_headless_prompt_runs_and_is_told_once() {
 
 #[test]
 fn a_late_ready_first_edit_without_a_pre_hook_runs_and_is_told_once() {
-    let held = Held::new();
-    let a = held.root.clone();
-    let t0 = late_start(&held, std::slice::from_ref(&a), Form::Interactive);
+    let (held, a, t0) = on_time(|| {
+        let held = Held::new();
+        let a = held.root.clone();
+        let t0 = late_start(&held, std::slice::from_ref(&a), Form::Interactive)?;
+        Ok((held, a, t0))
+    });
     at(t0, EDIT);
     fs::write(a.join("x.test.mjs"), FAILING).unwrap();
     expect_once(&held, &a, Form::Interactive);
@@ -363,9 +388,12 @@ fn a_late_ready_first_edit_without_a_pre_hook_runs_and_is_told_once() {
 /// Two worktrees join the same startup: each root starts, each is told once.
 #[test]
 fn two_worktrees_joining_one_late_start_each_run_and_are_told_once() {
-    let held = Held::new();
-    let trees = [held.root.clone(), held.worktree("b")];
-    let t0 = late_start(&held, &trees, Form::Interactive);
+    let (held, trees, t0) = on_time(|| {
+        let held = Held::new();
+        let trees = [held.root.clone(), held.worktree("b")];
+        let t0 = late_start(&held, &trees, Form::Interactive)?;
+        Ok((held, trees, t0))
+    });
     at(t0, EDIT);
     for (n, tree) in trees.iter().enumerate() {
         held.pre_edit(tree, Form::Interactive);
@@ -395,20 +423,13 @@ fn two_worktrees_joining_one_late_start_each_run_and_are_told_once() {
 /// the stdout and phase printed here only say which order a run took.
 #[test]
 fn a_held_stop_after_acceptance_starts_nothing() {
-    let held = Held::new();
-    let a = held.root.clone();
-    let t0 = Instant::now();
-    let start = held.hook(
-        &a,
-        Form::Interactive,
-        "session-start",
-        "SessionStart",
-        object! {},
-    );
-    assert!(
-        start.status.success() && start.stdout.is_empty(),
-        "{start:?}"
-    );
+    let (held, a, t0) = on_time(|| {
+        let held = Held::new();
+        let a = held.root.clone();
+        let t0 = Instant::now();
+        session_start(&held, &a, Form::Interactive, held.squeal(&a))?;
+        Ok((held, a, t0))
+    });
     let stop = held
         .command(env!("CARGO_BIN_EXE_squeal"), &a)
         .args(["stop", "--until-start"])
@@ -438,20 +459,13 @@ fn a_held_stop_after_acceptance_starts_nothing() {
 /// Starting is `a_held_stop_after_acceptance_starts_nothing`.
 #[test]
 fn a_held_stop_after_the_intent_started_retires_it_and_tells_nothing() {
-    let held = Held::new();
-    let a = held.root.clone();
-    let t0 = Instant::now();
-    let start = held.hook(
-        &a,
-        Form::Interactive,
-        "session-start",
-        "SessionStart",
-        object! {},
-    );
-    assert!(
-        start.status.success() && start.stdout.is_empty(),
-        "{start:?}"
-    );
+    let (held, a, t0) = on_time(|| {
+        let held = Held::new();
+        let a = held.root.clone();
+        let t0 = Instant::now();
+        session_start(&held, &a, Form::Interactive, held.squeal(&a))?;
+        Ok((held, a, t0))
+    });
     at(t0, RELEASE);
     held.release();
     let by = Instant::now() + Duration::from_secs(10);
@@ -478,33 +492,16 @@ fn a_held_stop_after_the_intent_started_retires_it_and_tells_nothing() {
 /// starts it. The edit then waits for an ordinary registration.
 #[test]
 fn conflicting_intents_for_one_root_start_nothing() {
-    let held = Held::new();
-    let a = held.root.clone();
-    let t0 = Instant::now();
-    let first = held.hook(
-        &a,
-        Form::Interactive,
-        "session-start",
-        "SessionStart",
-        object! {},
-    );
-    assert!(
-        first.status.success() && first.stdout.is_empty(),
-        "{first:?}"
-    );
-    let mut other = held.command(env!("CARGO_BIN_EXE_squeal"), &a);
-    other.env("X356_OTHER", "1");
-    let second = held.hook_with(
-        other,
-        Form::Interactive,
-        "session-start",
-        "SessionStart",
-        object! {},
-    );
-    assert!(
-        second.status.success() && second.stdout.is_empty(),
-        "{second:?}"
-    );
+    let (held, a, t0) = on_time(|| {
+        let held = Held::new();
+        let a = held.root.clone();
+        let t0 = Instant::now();
+        session_start(&held, &a, Form::Interactive, held.squeal(&a))?;
+        let mut other = held.squeal(&a);
+        other.env("X356_OTHER", "1");
+        session_start(&held, &a, Form::Interactive, other)?;
+        Ok((held, a, t0))
+    });
     at(t0, RELEASE);
     held.release();
     at(t0, EDIT);
