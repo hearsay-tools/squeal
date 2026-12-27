@@ -1,80 +1,120 @@
-name: Review beta 237 A-F matrix
+name: Review beta 237 A C E F matrix
 on:
   workflow_dispatch:
     inputs:
       build_run: {required: true, type: string}
       mode: {required: true, type: choice, options: [pilot, full], default: pilot}
-      rounds: {required: true, type: string, default: '2'}
 permissions: {contents: read, actions: read}
 env: {GIT_NO_REPLACE_OBJECTS: '1'}
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        case: [A, B, C, D, E, F]
-        version: [base, head]
-        runner: [node, vitest, pytest]
+        include:
+          - {case: A, runner: node, version: base}
+          - {case: A, runner: node, version: head}
+          - {case: A, runner: pytest, version: base}
+          - {case: A, runner: pytest, version: head}
+          - {case: C, runner: node, version: base}
+          - {case: C, runner: node, version: head}
+          - {case: C, runner: vitest, version: base}
+          - {case: C, runner: vitest, version: head}
+          - {case: E, runner: node, version: base}
+          - {case: E, runner: node, version: head}
+          - {case: E, runner: vitest, version: base}
+          - {case: E, runner: vitest, version: head}
+          - {case: F, runner: node, version: paired}
+          - {case: F, runner: vitest, version: paired}
     name: ${{ inputs.mode }}-${{ matrix.case }}-${{ matrix.runner }}-${{ matrix.version }}
     steps:
       - uses: actions/checkout@v4
-        with: {ref: cez/60735288-rev-237-probes}
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with: {node-version: '26.13.0', cache: pnpm}
       - uses: actions/download-artifact@v4
         with:
-          name: rev-237-binaries
+          pattern: release-*
           run-id: ${{ inputs.build_run }}
           github-token: ${{ github.token }}
-          path: binaries
-      - name: Install fixture tools
+          path: downloaded
+      - name: Install fixture tools and verify inputs
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p binaries
+          cp -a downloaded/release-base binaries/base
+          cp -a downloaded/release-head binaries/head
+          test "$(cat binaries/base/commit)" = 7971740a7bd22e76df11867f5df99eeca3bbdf1f
+          test "$(cat binaries/head/commit)" = e836c846a5efdfb67ac3b3b3e68398bb84b8a6a2
+          chmod +x binaries/*/squeal
           pnpm install --frozen-lockfile
           python3 -m venv .review-venv
           .review-venv/bin/pip install pytest==8.4.2
-          chmod +x binaries/*/squeal
-      - name: Run exact probe
+      - name: Download published beta and stable packages
+        if: matrix.case == 'E'
+        env: {GH_TOKEN: '${{ github.token }}'}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p published/beta236 published/stable published/assets
+          gh release download squeal--v0.2.0-beta.236 --pattern 'squeal-linux-x64*' --dir published/assets
+          gh release download squeal--v0.1.812 --pattern 'squeal-codex-runtime.json*' --dir published/assets
+          python3 - <<'PY'
+          import base64,gzip,hashlib,json,pathlib,tarfile
+          root=pathlib.Path('published'); assets=root/'assets'
+          for manifest,artifact in [('squeal-linux-x64.sha256.json','squeal-linux-x64.tar.gz'),('squeal-codex-runtime.json','squeal-codex-runtime.json.gz')]:
+              expected=json.loads((assets/manifest).read_text())['sha256']
+              assert hashlib.sha256((assets/artifact).read_bytes()).hexdigest()==expected
+          with tarfile.open(assets/'squeal-linux-x64.tar.gz') as t:t.extractall(root/'beta236',filter='data')
+          j=json.load(gzip.open(assets/'squeal-codex-runtime.json.gz'))
+          assert j['version']=='0.1.812'
+          for record in j['files']:
+              p=root/'stable'/record['path']; assert p.resolve().is_relative_to((root/'stable').resolve())
+              p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(base64.b64decode(record['data']));p.chmod(record['mode'])
+          PY
+      - name: Run measured probes
         shell: bash
         env:
           PROBE_CASE: ${{ matrix.case }}
           PROBE_VERSION: ${{ matrix.version }}
           PROBE_RUNNER: ${{ matrix.runner }}
           PROBE_MODE: ${{ inputs.mode }}
-          PROBE_ROUNDS: ${{ inputs.rounds }}
-          PATH: ${{ github.workspace }}/.review-venv/bin:${{ env.PATH }}
         run: |
           set -o pipefail
           python3 -u .github/rev-237/probe.py | tee evidence.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rev-237-${{ inputs.mode }}-${{ matrix.case }}-${{ matrix.runner }}-${{ matrix.version }}-${{ github.run_id }}
-          path: evidence*
+          name: rev-237-${{ inputs.mode }}-${{ matrix.case }}-${{ matrix.runner }}-${{ matrix.version }}
+          path: |
+            evidence
+            evidence.log
+            binaries/*/commit
+            binaries/*/binary.sha256
+            published/assets/*.json
           retention-days: 7
   aggregate:
     needs: probe
     if: always()
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-        with: {ref: cez/60735288-rev-237-probes}
       - uses: actions/download-artifact@v4
         with:
           pattern: rev-237-${{ inputs.mode }}-*
           path: collected
-      - name: Join every raw row
+      - name: Require each raw row and compare measured values
+        env: {PROBE_MODE: '${{ inputs.mode }}'}
         run: |
-          set -euo pipefail
+          set -o pipefail
           python3 .github/rev-237/aggregate.py | tee comparison.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rev-237-${{ inputs.mode }}-comparison-${{ github.run_id }}
+          name: rev-237-${{ inputs.mode }}-comparison
           path: comparison*
           retention-days: 7

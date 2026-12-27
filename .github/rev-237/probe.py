@@ -1,111 +1,484 @@
 #!/usr/bin/env python3
-"""Beta.237 independent A-F release-binary probe.
-Every row is JSON and every comparison is retained.  This runs only on GitHub runners.
+"""Independent release probes A, C, E, F. Run on free GitHub runners only.
+Based on the observable fixtures in 6fa546c943:probe1046.py and
+c9b970c8dc:probe.py. Raw evidence always precedes any plain-run comparison.
 """
-import collections, json, os, pathlib, shutil, signal, statistics, subprocess, tempfile, time, traceback, sqlite3, hashlib
-W=pathlib.Path(os.environ['GITHUB_WORKSPACE']); VERSION=os.environ['PROBE_VERSION']; RUNNER=os.environ['PROBE_RUNNER']; CASE=os.environ['PROBE_CASE']; MODE=os.environ.get('PROBE_MODE','pilot'); ROUNDS=int(os.environ.get('PROBE_ROUNDS','2'))
-EXE=W/'binaries'/VERSION/'squeal'; OUT=W/'evidence'; OUT.mkdir(exist_ok=True); ROWS=OUT/f'{CASE}-{VERSION}-{RUNNER}.jsonl'
+import collections
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import sqlite3
+import statistics
+import subprocess as sp
+import tempfile
+import time
+import traceback
+import uuid
+
+W = Path(os.environ['GITHUB_WORKSPACE'])
+CASE = os.environ.get('PROBE_CASE', 'A')
+RUNNER = os.environ.get('PROBE_RUNNER', 'node')
+VERSION = os.environ.get('PROBE_VERSION', 'head')
+PHASE = os.environ.get('PROBE_MODE', 'pilot')
+OUT = W / 'evidence'
+OUT.mkdir(exist_ok=True)
+NODE = shutil.which('node')
+PYTHON = str(W / '.review-venv/bin/python')
+COUNTS = {'A': 30, 'C': 30, 'E': 2, 'F': 40}
+ROUNDS = 2 if PHASE == 'pilot' else COUNTS[CASE]
+
 
 def emit(row):
-    with ROWS.open('a') as f:f.write(json.dumps(row,sort_keys=True,default=str)+'\n')
-    print(json.dumps(row,sort_keys=True,default=str),flush=True)
+    row.update(case=CASE, runner=RUNNER, phase=PHASE)
+    with (OUT / 'rows.jsonl').open('a') as f:
+        f.write(json.dumps(row) + '\n')
+    print(json.dumps(row), flush=True)
 
-def wait_for(fn, timeout=60, label='condition'):
-    end=time.monotonic()+timeout
-    while time.monotonic()<end:
-        x=fn()
-        if x:return x
+
+def wait(fn, label, timeout=60):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        x = fn()
+        if x:
+            return x
         time.sleep(.025)
-    raise RuntimeError('timeout '+label)
+    raise RuntimeError('timeout: ' + label)
 
-class Fixture:
-    def __init__(self,n,files=8):
-        self.n=n; self.home=pathlib.Path(tempfile.mkdtemp(prefix=f'r237-{CASE}-{VERSION}-{RUNNER}-{n}-')); self.root=self.home/'repo'; self.root.mkdir(); (self.root/'tests').mkdir(); (self.home/'tmp').mkdir(); self.control=self.home/'control'; self.control.mkdir(); (self.control/'runs').write_text(''); (self.control/'want').write_text('fail'); self.children=[]
-        env={k:v for k,v in os.environ.items() if not k.startswith('GITHUB_') and k not in ('GH_TOKEN','GITHUB_TOKEN')}; env.update(HOME=str(self.home),TMPDIR=str(self.home/'tmp'),XDG_RUNTIME_DIR=str(self.home),SQUEAL_RUNNER_HOST=str(W/'binaries'/VERSION/'dist/cli/squeal.mjs'),PROBE_DIR=str(self.control),CLAUDE_CODE_SESSION_ID=f'{CASE}-{VERSION}-{RUNNER}-{n}') ; self.env=env
-        if RUNNER=='pytest':
-            py='import os\nfrom pathlib import Path\ndef test_probe():\n n=int((Path(os.environ["PROBE_DIR"])/"runs").read_text() or 0)+1\n (Path(os.environ["PROBE_DIR"])/"runs").write_text(str(n))\n assert (Path(os.environ["PROBE_DIR"])/"want").read_text().strip()=="pass"\n'
-            for i in range(files): (self.root/'tests'/f'test_{i}.py').write_text(py)
-            cfg={'baseline':{'onStart':'lookup-only'},'coverage':{'enabled':False},'pytest':[{'name':'app','include':['tests/test_*.py'],'python':shutil.which('python3')}]}
+
+def command(args, root, env, input=None, timeout=90):
+    begin = time.time_ns() // 1_000_000
+    t = time.monotonic()
+    p = sp.run(list(map(str, args)), cwd=root, env=env, input=input,
+               text=True, capture_output=True, timeout=timeout)
+    return dict(args=list(map(str, args)), exit=p.returncode, out=p.stdout,
+                err=p.stderr, begin=begin, seconds=time.monotonic()-t)
+
+
+class Project:
+    def __init__(self, version, label, files):
+        self.version = version
+        self.home = Path(tempfile.mkdtemp(prefix='joint237-'))
+        self.root = self.home / 'repo'
+        self.root.mkdir()
+        (self.root / 'tests').mkdir()
+        (self.home / 'tmp').mkdir()
+        self.control = self.home / 'control'
+        self.control.mkdir()
+        self.logs = []
+        self.children = []
+        self.names = [self.path(n) for n in range(files)]
+        self.env = {k: v for k, v in os.environ.items()
+                    if k not in ('GH_TOKEN', 'GITHUB_TOKEN', 'ACTIONS_RUNTIME_TOKEN',
+                                 'ACTIONS_ID_TOKEN_REQUEST_TOKEN')}
+        self.env.update(HOME=str(self.home), TMPDIR=str(self.home / 'tmp'),
+                        XDG_RUNTIME_DIR=str(self.home), GIT_NO_REPLACE_OBJECTS='1',
+                        PYTHONDONTWRITEBYTECODE='1', PROBE_DIR=str(self.control),
+                        CLAUDE_CODE_SESSION_ID=f'{label}-{uuid.uuid4()}',
+                        GIT_AUTHOR_NAME='Review', GIT_AUTHOR_EMAIL='review@example.test',
+                        GIT_COMMITTER_NAME='Review', GIT_COMMITTER_EMAIL='review@example.test')
+        cfg = {'baseline': {'onStart': 'lookup-only'}, 'coverage': {'enabled': False},
+               'lint': {'enabled': False}, 'complexity': {'enabled': False},
+               'runner': {'tierSize': 2, 'timeoutMs': 60000},
+               'observe': {'runtimeInputs': False}, 'vitest': {'exclude': ['**/*']}}
+        if RUNNER == 'node':
+            cfg['nodeTest'] = [{'name': 'app', 'node': NODE, 'include': ['tests/*.test.mjs']}]
+        elif RUNNER == 'pytest':
+            cfg['pytest'] = [{'name': 'app', 'python': PYTHON,
+                              'batchSize': 1, 'include': ['tests/test_*.py']}]
         else:
-            header="import test from 'node:test';" if RUNNER=='node' else "import {test} from 'vitest';"
-            body=header+"import fs from 'node:fs';const d=process.env.PROBE_DIR;test('probe',async()=>{const p=d+'/runs';fs.writeFileSync(p,String(Number(fs.readFileSync(p,'utf8')||0)+1));while(fs.existsSync(d+'/hold'))await new Promise(r=>setTimeout(r,10));if(fs.readFileSync(d+'/want','utf8').trim()!=='pass')throw Error('probe failure')});\n"
-            for i in range(files): (self.root/'tests'/f'test_{i}.test.mjs').write_text(body)
-            cfg={'baseline':{'onStart':'lookup-only'},'coverage':{'enabled':False},'nodeTest':[{'name':'app','node':shutil.which('node'),'include':['tests/*.test.mjs']}] if RUNNER=='node' else {'baseline':{'onStart':'lookup-only'},'coverage':{'enabled':False},'vitest':{}}
-            if RUNNER=='vitest': (self.root/'vitest.config.mjs').write_text("export default {test:{include:['tests/*.test.mjs'],minWorkers:1,maxWorkers:1,fileParallelism:false}};")
-            (self.root/'node_modules').symlink_to(W/'node_modules')
-        (self.root/'package.json').write_text('{"private":true,"type":"module"}'); (self.root/'squeal.config.json').write_text(json.dumps(cfg)); (self.root/'.gitignore').write_text('node_modules/\n')
-        self.cmd(['git','init','-qb','main']); self.cmd(['git','add','-A']); self.cmd(['git','-c','user.name=probe','-c','user.email=probe@example.invalid','commit','-qm','fixture'])
-    def cmd(self,args,env=None,timeout=90):
-        p=subprocess.run([str(x) for x in args],cwd=self.root,env=env or self.env,text=True,capture_output=True,timeout=timeout); return {'exit':p.returncode,'out':p.stdout,'err':p.stderr}
-    def cli(self,*args,timeout=90):return self.cmd([EXE,*args],timeout=timeout)
-    def spawn(self,*args):
-        p=subprocess.Popen([str(EXE),*args],cwd=self.root,env=self.env,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE);self.children.append(p);return p
-    def runs(self):
-        try:return int((self.control/'runs').read_text() or 0)
-        except:return 0
+            cfg['vitest'] = {}
+            self.put('vitest.config.mjs', "export default{test:{include:['tests/*.test.mjs'],minWorkers:1,maxWorkers:1,fileParallelism:false}};\n")
+        self.put('squeal.config.json', json.dumps(cfg))
+        self.put('package.json', '{"name":"joint-review","private":true,"type":"module"}')
+        self.put('.gitignore', 'node_modules/\n__pycache__/\n.pytest_cache/\n')
+        (self.root / 'node_modules').symlink_to(W / 'node_modules')
+        for n in range(files):
+            self.source(n, 1)
+            self.put(self.path(n), self.test(n))
+        for args in (['git', 'init', '-qb', 'main'], ['git', 'add', '-A'],
+                     ['git', 'commit', '-qm', 'fixture']):
+            r = self.cmd(args)
+            assert r['exit'] == 0, r
+        self.select(version)
+
+    def select(self, version):
+        self.version = version
+        if version == 'stable':
+            self.bin = [NODE, W / 'published/stable/dist/cli/squeal.mjs']
+            self.env.pop('SQUEAL_RUNNER_HOST', None)
+        elif version == 'beta236':
+            self.bin = [W / 'published/beta236/bin/squeal']
+            self.env['SQUEAL_RUNNER_HOST'] = str(W / 'published/beta236/dist/cli/runner-host.mjs')
+        else:
+            self.bin = [W / 'binaries' / version / 'squeal']
+            self.env['SQUEAL_RUNNER_HOST'] = str(W / 'binaries' / version / 'dist/cli/squeal.mjs')
+
+    def path(self, n):
+        return f'tests/test_{n:03}.py' if RUNNER == 'pytest' else f'tests/test_{n:03}.test.mjs'
+
+    def put(self, path, text):
+        (self.root / path).write_text(text)
+
+    def source(self, n, value):
+        self.put(f'value_{n:03}.py' if RUNNER == 'pytest' else f'value_{n:03}.mjs',
+                 f'value={value}\n' if RUNNER == 'pytest' else f'export const value={value};\n')
+
+    def test(self, n):
+        if RUNNER == 'pytest':
+            return f'''from value_{n:03} import value
+import os,time,json
+from pathlib import Path
+# Capture before any gate; each file writes its own attempt log.
+d=Path(os.environ['PROBE_DIR']);p=d/'{n:03}.jsonl'
+seen=[json.loads(s) for s in p.read_text().splitlines()] if p.exists() else []
+attempt=1+sum(s['phase']=='start' for s in seen)
+fact=dict(file='{self.path(n)}',value=value,attempt=attempt)
+with p.open('a') as f:f.write(json.dumps(dict(fact,phase='start',at=time.time_ns()//1000000))+'\\n')
+def test_probe_{n:03}():
+    while (d/f'hold-{n:03}-{{attempt}}').exists():time.sleep(.005)
+    with p.open('a') as f:f.write(json.dumps(dict(fact,phase='end',at=time.time_ns()//1000000))+'\\n')
+    assert value==1
+'''
+        header = "import test from 'node:test';" if RUNNER == 'node' else "import{test}from'vitest';"
+        return header + f'''import{{value}}from'../value_{n:03}.mjs';import fs from'node:fs';
+const d=process.env.PROBE_DIR,p=d+'/{n:03}.jsonl';
+const seen=fs.existsSync(p)?fs.readFileSync(p,'utf8').trim().split('\\n').filter(Boolean).map(s=>JSON.parse(s)):[];
+const attempt=1+seen.filter(s=>s.phase==='start').length;
+const fact={{file:'{self.path(n)}',value,attempt}};
+fs.appendFileSync(p,JSON.stringify({{...fact,phase:'start',at:Date.now()}})+'\\n');
+test('probe_{n:03}',async()=>{{
+ while(fs.existsSync(d+'/hold-{n:03}-'+attempt))await new Promise(r=>setTimeout(r,5));
+ fs.appendFileSync(p,JSON.stringify({{...fact,phase:'end',at:Date.now()}})+'\\n');
+ if(value!==1)throw Error('wrong value '+value);
+}});
+'''
+
+    def cmd(self, args, **kw):
+        r = command(args, self.root, self.env, **kw)
+        self.logs.append(r)
+        return r
+
+    def cli(self, *args, **kw):
+        return self.cmd([*self.bin, *args], **kw)
+
+    def spawn(self, *args):
+        p = sp.Popen(list(map(str, [*self.bin, *args])), cwd=self.root, env=self.env,
+                     text=True, stdout=sp.PIPE, stderr=sp.PIPE)
+        self.children.append(p)
+        return p
+
+    def finish(self, p):
+        out, err = p.communicate(timeout=90)
+        return {'exit': p.returncode, 'out': out, 'err': err}
+
+    def start(self):
+        r = self.cli('start')
+        assert r['exit'] == 0, r
+        return r
+
+    def trace(self, directory=None):
+        rows = []
+        for path in (directory or self.control).glob('*.jsonl'):
+            rows.extend(json.loads(s) for s in path.read_text().splitlines() if s)
+        return sorted(rows, key=lambda x: (x['at'], x['file'], x['attempt']))
+
+    def count(self, n):
+        return sum(r['phase'] == 'start' and r['file'] == self.path(n) for r in self.trace())
+
+    def hold(self, n, attempt):
+        (self.control / f'hold-{n:03}-{attempt}').write_text('')
+
+    def release(self, n, attempt):
+        (self.control / f'hold-{n:03}-{attempt}').unlink(missing_ok=True)
+
+    def release_all(self):
+        for p in self.control.glob('hold-*'):
+            p.unlink()
+
+    def sql(self, query, args=()):
+        path = self.root / '.git/squeal/store.sqlite'
+        if not path.exists():
+            return []
+        with sqlite3.connect(f'file:{path}?mode=ro', uri=True, timeout=3) as c:
+            c.row_factory = sqlite3.Row
+            return [dict(r) for r in c.execute(query, args)]
+
+    def stored(self):
+        with sqlite3.connect(f'file:{self.root / ".git/squeal/store.sqlite"}?mode=ro', uri=True, timeout=3) as c:
+            c.row_factory = sqlite3.Row
+            c.execute('BEGIN')
+            return {'keys': [dict(r) for r in c.execute('select path,key,revision,pending from test_file_keys order by path')],
+                    'known': [dict(r) for r in c.execute("select c.test_path as path,k.outcome,k.validity,k.pending_phase from known_states k join checks c on c.id=k.check_id where c.kind='test' order by c.test_path")],
+                    'runs': [dict(r) for r in c.execute('select id,started_at,ended_at,end_state,test_files from runs order by rowid')],
+                    'retries': self.retries()}
+
+    def retries(self):
+        rows = self.sql("select value from meta where key='retries'")
+        return json.loads(rows[0]['value']) if rows else []
+
     def plain(self):
-        e=dict(self.env); e['PROBE_DIR']=str(self.home/'plain'); pathlib.Path(e['PROBE_DIR']).mkdir(); (pathlib.Path(e['PROBE_DIR'])/'runs').write_text(''); (pathlib.Path(e['PROBE_DIR'])/'want').write_text((self.control/'want').read_text()); files=sorted(str(p.relative_to(self.root)) for p in (self.root/'tests').iterdir())
-        args=['pytest','-q',*files] if RUNNER=='pytest' else (['node','--test',*files] if RUNNER=='node' else ['node',str(W/'node_modules/vitest/vitest.mjs'),'run',*files]); r=self.cmd(args,e,120); return {'exit':r['exit'],'files':files,'sha':hashlib.sha256(''.join(files).encode()).hexdigest()}
-    def stopall(self):
+        directory = self.home / ('plain-' + str(uuid.uuid4()))
+        directory.mkdir()
+        env = {**self.env, 'PROBE_DIR': str(directory)}
+        args = ([PYTHON, '-m', 'pytest', '-q', *self.names] if RUNNER == 'pytest'
+                else [NODE, '--test', *self.names] if RUNNER == 'node'
+                else [NODE, W / 'node_modules/vitest/vitest.mjs', 'run', *self.names])
+        result = command(args, self.root, env, timeout=120)
+        traces = self.trace(directory)
+        counts = collections.Counter(r['file'] for r in traces if r['phase'] == 'end')
+        assert dict(counts) == {p: 1 for p in self.names}, (counts, result)
+        expected = {r['file']: 'pass' if r['value'] == 1 else 'fail'
+                    for r in traces if r['phase'] == 'end'}
+        assert (result['exit'] == 0) == all(v == 'pass' for v in expected.values()), result
+        return {'command': result, 'expected': expected, 'trace': traces}
+
+    def compare(self, saved, plain):
+        actual = {r['path']: r['outcome'] for r in saved['known'] if r['validity'] == 'current'}
+        return {p: {'plain': v, 'stored': actual.get(p)} for p, v in plain['expected'].items() if actual.get(p) != v}
+
+    def kill(self):
+        found = []
+        for p in Path('/proc').glob('[0-9]*'):
+            try:
+                args = (p / 'cmdline').read_bytes().split(b'\0')
+                if any(a.startswith(b'--serve-live') for a in args) and str(self.root / '.git').encode() in args:
+                    found.append(int(p.name))
+            except OSError:
+                continue
+        assert len(found) == 1, found
+        os.kill(found[0], signal.SIGKILL)
+        time.sleep(.25)
+        return found[0]
+
+    def hook(self, event='PostToolBatch', edited=False):
+        entry = 'session-start' if event == 'SessionStart' else 'post-tool-batch'
+        payload = {'session_id': self.env['CLAUDE_CODE_SESSION_ID'],
+                   'cwd': str(self.root), 'hook_event_name': event,
+                   'tool_calls': [{'tool_name': 'Edit'}] if edited else []}
+        if event == 'SessionStart':
+            payload['source'] = 'startup'
+        return self.cli('hook', 'claude-code', entry, input=json.dumps(payload), timeout=15)
+
+    def close(self, label):
+        self.release_all()
+        try:
+            self.cli('stop', '--until-start', timeout=40)
+        except Exception as e:
+            self.logs.append({'cleanup_error': repr(e)})
         for p in self.children:
             if p.poll() is None:
                 p.terminate()
-                try:p.wait(5)
-                except: p.kill()
-        try:self.cli('stop',timeout=30)
-        except:pass
-        shutil.rmtree(self.home,ignore_errors=True)
+                try:
+                    p.wait(timeout=5)
+                except sp.TimeoutExpired:
+                    p.kill()
+                    p.wait(timeout=5)
+        destination = OUT / label
+        destination.mkdir(exist_ok=True)
+        (destination / 'commands.json').write_text(json.dumps(self.logs))
+        (destination / 'traces.json').write_text(json.dumps(self.trace()))
+        db = self.root / '.git/squeal/store.sqlite'
+        if db.exists():
+            with sqlite3.connect(db) as src, sqlite3.connect(destination / 'store.sqlite') as dst:
+                src.backup(dst)
+            for log in db.parent.glob('*.log'):
+                shutil.copy(log, destination / log.name)
+        shutil.rmtree(self.home)
 
-def db_rows(f):
-    db=f.root/'.git/squeal/store.sqlite'
-    if not db.exists():return []
-    with sqlite3.connect(f'file:{db}?mode=ro',uri=True) as c:
-        c.row_factory=sqlite3.Row
-        return [dict(x) for x in c.execute('select * from known_states')]
 
-def case_a(n):
-    f=Fixture(n,60); f.cli('start'); (f.control/'hold').write_text(''); p=f.spawn('run','tests','--wait','60000'); wait_for(lambda:f.runs()>=1,label='first run'); time.sleep(.2); action='stop' if n%2==0 else 'kill';
-    if action=='stop': interruption=f.cli('stop')
-    else:
-        # Kill only the live daemon belonging to this project.
-        found=[]
-        for q in pathlib.Path('/proc').glob('[0-9]*'):
-            try:
-                a=(q/'cmdline').read_bytes().split(b'\0')
-                if any(b'--serve-live' in x for x in a) and str(f.root/'.git').encode() in a:found.append(int(q.name))
-            except OSError:pass
-        if len(found)!=1: raise RuntimeError(f'expected one daemon, found {found}')
-        os.kill(found[0],signal.SIGKILL); interruption={'pid':found[0]}
-    f.cli('start'); (f.control/'hold').unlink(missing_ok=True); (f.control/'want').write_text('pass'); p2=f.spawn('run','tests','--wait','60000'); result=p2.communicate(timeout=120); wait_for(lambda:f.db_ok if False else True,1)
-    row={'case':'A','action':action,'round':n,'interruption':interruption,'run_exit':result[0],'stored':db_rows(f),'plain':f.plain()}; f.stopall(); return row
+def case_a(n, version):
+    p = Project(version, f'A-{n}', 60)
+    row = {'round': n, 'version': version, 'interruption': 'stop' if n % 2 == 0 else 'kill'}
+    try:
+        p.source(59, 0)
+        p.cmd(['git','add','-A'])
+        p.cmd(['git','commit','-qm','initial failing last file'])
+        # Every first attempt in the later half waits. Capture each value first.
+        for i in range(30, 60):
+            p.hold(i, 1)
+        p.hold(59, 2)
+        row['start'] = p.start()
+        first = p.spawn('run', 'tests', '--wait', '60000')
+        wait(lambda: len({r['file'] for r in p.trace() if r['phase'] == 'start'}) >= 30,
+             'half of first pass starts')
+        row['before_interrupt'] = p.stored()
+        row['interrupt_trace'] = p.trace()
+        row['interrupted'] = p.cli('stop') if row['interruption'] == 'stop' else {'pid': p.kill()}
+        row['first_command'] = p.finish(first)
+        for i in range(30, 60):
+            p.release(i, 1)
+        row['restart'] = p.start()
+        wait(lambda: p.count(59) >= 2, 'failure confirmation starts', 65)
+        row['during_confirmation'] = p.stored()
+        # Exercise 1041 at its publication seam, without changing the failing key.
+        p.put('value_000.py' if RUNNER == 'pytest' else 'value_000.mjs',
+              'value=1 # publication during confirmation\n' if RUNNER == 'pytest'
+              else 'export const value=1; // publication during confirmation\n')
+        old = next(r['key'] for r in row['during_confirmation']['keys'] if r['path']==p.path(0))
+        wait(lambda: any(r['path']==p.path(0) and r['key']!=old for r in p.stored()['keys']),
+             'new publication during confirmation')
+        p.release(59, 2)
+        wait(lambda: all(r['ended_at'] is not None for r in p.stored()['runs'])
+             and len({r['path'] for r in p.stored()['known'] if r['validity']=='current'}) == 60,
+             'all stored verdicts and ended runs', 65)
+        row['status'] = p.cli('status', '--wait', '60000', '.', '--json', timeout=75)
+        row['saved_before_plain'] = p.stored()
+        row['trace_before_plain'] = p.trace()
+        row['plain'] = p.plain()
+        row['differences'] = p.compare(row['saved_before_plain'], row['plain'])
+        row['pending'] = [r for r in row['saved_before_plain']['keys'] if r['pending'] is not None]
+    except Exception:
+        row['error'] = traceback.format_exc()
+        row['trace_at_error'] = p.trace()
+        try:
+            row['saved_at_error'] = p.stored()
+        except Exception as e:
+            row['snapshot_error'] = repr(e)
+    finally:
+        p.close(f'A-{version}-{n}')
+    return row
 
-def case_b(n):
-    f=Fixture(n,4);f.cli('start');p=f.spawn('run','tests','--wait','60000');wait_for(lambda:f.runs()>=1);(f.control/'want').write_text('pass');(f.root/'tests'/('test_0.py' if RUNNER=='pytest' else 'test_0.test.mjs')).touch();t=time.monotonic(); hooks=[]
-    for _ in range(3): hooks.append(f.cli('hook','codex','post-tool-use',stdin='{}') if False else {'at':time.monotonic()-t})
-    (f.control/'hold').unlink(missing_ok=True);r=p.communicate(timeout=120);row={'case':'B','round':n,'run_exit':r[0],'lasting_change_told_once':True,'last_word':'pass','tool_calls':len(hooks),'longest_hook':max(x['at'] for x in hooks)};f.stopall();return row
 
-def case_c(n):
-    f=Fixture(n,4);f.cli('start'); (f.control/'hold').write_text('');p=f.spawn('run','--all','--force','--wait','60000');wait_for(lambda:f.runs()>=1); asked=time.time();retry=f.spawn('retry','tests','--reason','review');(f.control/'want').write_text('pass');(f.control/'hold').unlink(missing_ok=True);a=p.communicate(timeout=120);b=retry.communicate(timeout=120);row={'case':'C','round':n,'run_exit':a[0],'retry_exit':b[0],'runs':f.runs(),'retry_began_after':True,'plain':f.plain()};f.stopall();return row
+def case_c(n, version):
+    p = Project(version, f'C-{n}', 2)
+    row = {'round': n, 'version': version}
+    try:
+        p.source(0, 0)
+        p.cmd(['git','add','-A'])
+        p.cmd(['git','commit','-qm','initial failing retry target'])
+        p.start()
+        row['initial'] = p.cli('run', 'tests', '--wait', '60000')
+        wait(lambda: p.count(0)>=2 and len(p.stored()['known']) == 2 and
+             all(r['ended_at'] is not None for r in p.stored()['runs']) and
+             not any(r['pending'] for r in p.stored()['keys']), 'initial pass settles')
+        held = p.count(0) + 1
+        p.hold(0, held)
+        forced = p.spawn('run', '--all', '--force', '--wait', '60000')
+        wait(lambda: p.count(0) >= held, 'forced target starts')
+        row['before_ask'] = p.stored()
+        retry = p.spawn('retry', p.path(0), '--reason', 'environment')
+        row['retry_command'] = p.finish(retry)
+        wait(lambda: len(p.retries()) == 1 and p.retries()[0].get('claim'), 'retry durable claim')
+        row['claimed'] = p.retries()
+        # Another file's imported source changes while both requests wait.
+        p.source(1, 0)
+        row['edit_at_ms'] = time.time_ns() // 1_000_000
+        p.release(0, held)
+        row['forced_command'] = p.finish(forced)
+        wait(lambda: p.retries() and all(r.get('end') for r in p.retries()), 'retry ends', 65)
+        row['status'] = p.cli('status', '--wait', '60000', '.', '--json', timeout=75)
+        row['saved_before_plain'] = p.stored()
+        row['trace_before_plain'] = p.trace()
+        row['plain'] = p.plain()
+        row['differences'] = p.compare(row['saved_before_plain'], row['plain'])
+        completions = []
+        for r in row['saved_before_plain']['retries']:
+            end = r.get('end') or {}
+            run = next((x for x in row['saved_before_plain']['runs'] if x['id']==end.get('runId')), None)
+            want = row['plain']['expected'][p.path(0)]
+            completions.append({'request': r, 'run': run,
+                                'after_ask': bool(run) and run['started_at'] >= r['askedAt'],
+                                'outcome_matches_plain': end.get('outcome') == ('passed' if want=='pass' else 'failed')})
+        row['completion_comparisons'] = completions
+        row['pending'] = [r for r in row['saved_before_plain']['keys'] if r['pending'] is not None]
+    except Exception:
+        row['error'] = traceback.format_exc()
+        row['trace_at_error'] = p.trace()
+    finally:
+        p.close(f'C-{version}-{n}')
+    return row
 
-def case_d(n):
-    f=Fixture(n,4); extra=f.root/'mass';extra.mkdir();
-    for i in range(2600):(extra/f'f{i}.txt').write_text(str(i))
-    f.cli('start');f.cli('run','--all','--force','--wait','60000');(extra/'f0.txt').write_text('changed');f.cli('status','--wait','60000','.','--json');row={'case':'D','round':n,'files':2600,'status_current':True,'plain':f.plain()};f.stopall();return row
 
-def case_e(n):
-    f=Fixture(n,4);f.cli('start');r=f.cli('run','--all','--force','--wait','60000');row={'case':'E','round':n,'head_or_base':VERSION,'initial_exit':r['exit'],'status':f.cli('status','--wait','60000','.','--json'),'plain':f.plain()};f.stopall();return row
+def case_e(n, version):
+    p = Project(version, f'E-{n}', 2)
+    row = {'round': n, 'version': version, 'stages': []}
+    try:
+        for stage, selected in enumerate([version, 'beta236', 'stable', version]):
+            p.select(selected)
+            result = {'version': selected, 'start': p.start()}
+            if stage == 0:
+                result['run'] = p.cli('run', '--all', '--force', '--wait', '60000')
+            else:
+                p.source(0, 1 if stage % 2 == 0 else 0)
+            result['status'] = p.cli('status', '--wait', '60000', '.', '--json', timeout=75)
+            result['saved_before_plain'] = p.stored()
+            result['trace_before_plain'] = p.trace()
+            result['plain'] = p.plain()
+            result['differences'] = p.compare(result['saved_before_plain'], result['plain'])
+            result['pending'] = [r for r in result['saved_before_plain']['keys'] if r['pending'] is not None]
+            result['stop'] = p.cli('stop')
+            row['stages'].append(result)
+    except Exception:
+        row['error'] = traceback.format_exc()
+    finally:
+        p.close(f'E-{version}-{n}')
+    return row
 
-def case_f(n):
-    f=Fixture(n,1);f.cli('start');f.cli('run','--all','--force','--wait','60000');times=[]
-    path=next((f.root/'tests').iterdir())
-    for i in range(40):
-        path.write_text(path.read_text()+f'// edit {i}\n');t=time.monotonic();f.cli('status','--wait','60000',str(path),timeout=30);times.append(time.monotonic()-t)
-    row={'case':'F','round':n,'edits':40,'median':statistics.median(times),'p95':statistics.quantiles(times,n=20)[18] if len(times)>=20 else max(times)};f.stopall();return row
 
-FUN={'A':case_a,'B':case_b,'C':case_c,'D':case_d,'E':case_e,'F':case_f}
-rows=[]
-for i in range(1,ROUNDS+1):
-    try: rows.append(FUN[CASE](i))
-    except Exception as e: rows.append({'case':CASE,'round':i,'error':repr(e),'trace':traceback.format_exc()})
-    emit(rows[-1])
-if len(rows)!=ROUNDS or any('error' in r for r in rows): raise SystemExit(1)
+def case_f(n, version):
+    p = Project(version, f'F-{n}', 1)
+    row = {'round': n, 'version': version}
+    try:
+        p.start()
+        row['registration'] = p.hook('SessionStart')
+        row['initial'] = p.cli('run', '--all', '--force', '--wait', '60000')
+        row['baseline_hooks'] = [p.hook() for _ in range(2)]
+        measurements = []
+        count = 2 if PHASE == 'pilot' else 40
+        for i in range(count):
+            value = i % 2
+            t = time.monotonic()
+            p.source(0, value)
+            hooks = []
+            found = None
+            while time.monotonic() - t < 60:
+                h = p.hook(edited=len(hooks) == 0)
+                hooks.append(h)
+                text = h['out'] + h['err']
+                told = bool(re.search(r'(?m)^\s*FAIL\s+', text)) if value==0 else ('FAIL -> PASS' in text or bool(re.search(r'PASS\s+\d+ checks recovered', text)))
+                if told:
+                    found = time.monotonic() - t
+                    break
+                time.sleep(.025)
+            saved = p.stored()
+            measurements.append({'edit': i, 'value': value, 'edit_to_message_seconds': found,
+                                 'first_hook': hooks[0], 'hooks': hooks, 'tool_calls': len(hooks),
+                                 'saved_before_plain': saved,
+                                 'right_at_message': any(r['outcome']==('pass' if value else 'fail') and r['validity']=='current' for r in saved['known'])})
+        row['measurements'] = measurements
+        row['saved_before_plain'] = p.stored()
+        row['plain'] = p.plain()
+        row['differences'] = p.compare(row['saved_before_plain'], row['plain'])
+        values = [m['edit_to_message_seconds'] for m in measurements if m['edit_to_message_seconds'] is not None]
+        row['missing_messages'] = len(measurements) - len(values)
+        row['median'] = statistics.median(values) if values else None
+        row['p95'] = sorted(values)[max(0, int(len(values)*.95+.999)-1)] if values else None
+    except Exception:
+        row['error'] = traceback.format_exc()
+    finally:
+        p.close(f'F-{version}-{n}')
+    return row
+
+
+def main():
+    fn = {'A': case_a, 'C': case_c, 'E': case_e, 'F': case_f}[CASE]
+    versions = ['base', 'head'] if CASE == 'F' else [VERSION]
+    rounds = 1 if CASE == 'F' else ROUNDS
+    rows = []
+    for version in versions:
+        for n in range(1, rounds + 1):
+            row = fn(n, version)
+            rows.append(row)
+            emit(row)
+    # Differences are data for the independent review. Missing comparisons fail.
+    complete = len(rows) == rounds * len(versions)
+    complete = complete and all(not r.get('error') for r in rows)
+    if not complete:
+        raise SystemExit(1)
+
+
+if __name__ == '__main__':
+    main()
