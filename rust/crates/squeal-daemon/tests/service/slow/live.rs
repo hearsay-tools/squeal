@@ -147,13 +147,9 @@ fn group_run_rejected_then_accepted_failure_and_recovery() {
     let changed = held(finished(&c, next));
     change("import test from 'node:test'; test('owed',()=>{});");
     c.event(|ctx| {
-        assert_eq!(
-            ctx.engine()
-                .unwrap()
-                .request_groups(&["suite"], end())
-                .unwrap(),
-            1
-        );
+        let h = ctx.engine().unwrap();
+        let queued = crate::late::beside_edit(|| h.request_groups(&["suite"], end()));
+        assert_eq!(queued, 1);
         wait(|| {
             ctx.engine()
                 .unwrap()

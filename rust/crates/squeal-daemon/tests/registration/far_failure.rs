@@ -71,7 +71,7 @@ fn broken(repo: &Repo, h: &Handle) {
     let quick = (0..QUICK).map(|n| format!("q{n}.test.mjs"));
     let all = quick.chain([FAR.to_owned()]);
     let all: Vec<_> = all.map(|path| TestFileRef::new("", path)).collect();
-    compared(|| h.request(all.clone(), 60_000, end())).unwrap();
+    crate::late::beside_edit(|| h.request(all.clone(), 60_000, end()));
     wait(|| state(h) == (true, vec![FAR.into()]));
 }
 

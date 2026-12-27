@@ -221,7 +221,7 @@ fn historical_failure_and_the_told_check_retired_by_a_delisting() {
         None => shown.view.commit(tx, &shown.updates, &[]),
     }));
     std::fs::remove_file(repo.root.join("x.test.mjs")).unwrap();
-    let next = owner.fresh(end()).unwrap();
+    let next = crate::late::beside_edit(|| owner.fresh(end()));
     next.project(&pin, 201, None, live(), |_, i| {
         assert!(i.evidence.files.is_empty() && i.closures.is_empty());
         assert!(i.status.known.is_empty());

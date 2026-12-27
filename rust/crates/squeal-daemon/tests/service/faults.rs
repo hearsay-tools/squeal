@@ -58,6 +58,7 @@ impl Fixture {
         }
     }
     pub fn register(&self) -> String {
+        crate::late::told(&self.settings.root);
         self.service
             .register(self.settings.clone(), None, end())
             .unwrap()["registration"]

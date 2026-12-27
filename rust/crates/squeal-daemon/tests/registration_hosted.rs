@@ -15,6 +15,8 @@ mod hosted;
 #[path = "host_pool/common.rs"]
 #[allow(dead_code)]
 mod hp;
+#[path = "common/late.rs"]
+mod late;
 #[path = "common/poll.rs"]
 #[allow(dead_code)]
 mod poll;

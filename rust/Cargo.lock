@@ -1444,6 +1444,7 @@ dependencies = [
  "squeal-status",
  "squeal-store",
  "squeal-text",
+ "squeal-watch",
  "squeal-worktree",
  "squeal-zone",
  "tempfile",
