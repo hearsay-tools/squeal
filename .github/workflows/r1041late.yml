@@ -1,0 +1,70 @@
+name: Late failure (temporary)
+on:
+  push:
+    branches: [cez/60735288-late-and-restart]
+    paths: ['.github/r1041/late.json']
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  late:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    strategy: {fail-fast: false, matrix: {pair: [floor-first, dev-first], n: [1, 2, 3]}}
+    name: Late ${{ matrix.pair }} ${{ matrix.n }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: none
+          restore-keys: Linux-X64-cargo-
+      - run: |
+          pnpm install --frozen-lockfile > /dev/null
+          dev=$(command -v node)
+          if [ ${{ matrix.pair }} = floor-first ]; then a=$FLOOR_NODE b=$dev; else a=$dev b=$FLOOR_NODE; fi
+          echo "SQUEAL_NODE=$a" >> "$GITHUB_ENV"; echo "SQUEAL_PEER_NODE=$b" >> "$GITHUB_ENV"; "$a" --version
+      - name: Build
+        working-directory: rust
+        run: |
+          cargo build -q --locked -p squeal-cli
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > /tmp/build.json || { jq -r 'select(.reason=="compiler-message")|.message.rendered' /tmp/build.json | head -150; exit 1; }
+          jq -r 'select(.reason=="compiler-artifact" and .profile.test and .target.name=="squeal_daemon")|.executable' /tmp/build.json | tail -1 > /tmp/bin
+          cat /tmp/bin
+      - name: Forced, alone
+        working-directory: rust/crates/squeal-daemon
+        run: |
+          mkdir -p /tmp/late
+          LATE_N=5 LATE_LOG=/tmp/late/forced timeout 900 "$(cat /tmp/bin)" reread::quiet::late::forced --ignored --test-threads=1 > /tmp/late/forced.out 2>&1; echo "exit $?"
+          tail -25 /tmp/late/forced.out | cut -c1-400
+          grep -aE '^(LATE|ONCE|PANIC)' /tmp/late/forced | cut -c1-500
+      - name: Natural, beside the whole part
+        working-directory: rust
+        run: |
+          set +e
+          for i in 1 2; do
+            (cd crates/squeal-daemon; LATE_N=100000 LATE_LOG=/tmp/late/natural$i timeout 2400 "$(cat /tmp/bin)" reread::quiet::late::natural --ignored --test-threads=1 > /tmp/late/natural$i.out 2>&1) &
+          done
+          end=$(($(date +%s) + 2300))
+          while [ $(date +%s) -lt $end ]; do
+            LATE_LOG=/tmp/late/part timeout $((end - $(date +%s) + 60)) node ../scripts/check-rust-shards.mjs clone-daemon --run boundary > /tmp/o 2>&1; echo "PART exit $?"
+            grep -aE "^test .*FAILED|^test result: .* [1-9][0-9]+ passed" /tmp/o
+            grep -aA4 "panicked at" /tmp/o | cut -c1-300
+          done
+          wait
+          cat /tmp/late/natural* | grep -aE '^(LATE|ONCE|PANIC)' | cut -d' ' -f1 | sort | uniq -c
+          grep -ahE '^(LATE|PANIC)|all [02-9],' /tmp/late/natural? /tmp/late/part | cut -c1-500
+          grep -ahA45 '^LATE' /tmp/late/natural? /tmp/late/part | cut -c1-900 | head -400
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'late-${{ matrix.pair }}-${{ matrix.n }}', path: /tmp/late}

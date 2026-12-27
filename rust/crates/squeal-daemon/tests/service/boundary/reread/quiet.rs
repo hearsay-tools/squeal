@@ -4,6 +4,9 @@ use super::*;
 use crate::test_news::cache::{DECODING, FETCHED};
 use std::sync::{Arc, Mutex};
 
+#[path = "late.rs"]
+mod late;
+
 impl Pair {
     fn asked(&self, edited: bool) -> (Option<String>, usize) {
         let hook = event(
@@ -117,10 +120,18 @@ impl Pair {
         assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
         let held = p.file(".run");
         fs::write(&held, "").unwrap();
-        let held = format!(
-            "import {{existsSync}} from 'node:fs';\
-             while(existsSync({held:?}))await new Promise(r=>setTimeout(r,5));"
-        );
+        let held = if late::SECOND.get() {
+            format!(
+                "import {{existsSync,appendFileSync,readFileSync}} from 'node:fs';\
+                 appendFileSync({held:?}+'.n','x');const n=readFileSync({held:?}+'.n').length;\
+                 while(existsSync({held:?}+(n>1?'.2':'')))await new Promise(r=>setTimeout(r,5));"
+            )
+        } else {
+            format!(
+                "import {{existsSync}} from 'node:fs';\
+                 while(existsSync({held:?}))await new Promise(r=>setTimeout(r,5));"
+            )
+        };
         p.edit("x.test.mjs", &(held + FAIL));
         // Its run follows all writes of this edit.
         wait(|| {

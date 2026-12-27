@@ -29,6 +29,17 @@ pub(super) fn claim(ctx: &mut Live<'_>, mut step: Step<'_>, owner: &Owner<'_>) -
     // With nothing else to run, the end of a second look (032-904) alone is in
     // the way of a whole proof, and only for a moment. The failure stands.
     let looks = status.looks_again && !runs(&status);
+    #[cfg(test)]
+    {
+        let line = format!(
+            "claim ready {} refining {} runs {} looks_again {}",
+            status.ready,
+            status.refining,
+            runs(&status),
+            status.looks_again
+        );
+        crate::hook_read::DEFERRED.with_borrow_mut(|v| v.push(line));
+    }
     if looks && unproven {
         lease.abandon();
         return step.defer(ctx, LOOK_MS);

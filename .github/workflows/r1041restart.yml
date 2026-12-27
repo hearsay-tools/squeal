@@ -1,0 +1,69 @@
+name: Restart keeps results (temporary)
+on:
+  push:
+    branches: [cez/60735288-late-and-restart]
+    paths: ['.github/r1041/restart.json']
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  restart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy: {fail-fast: false, matrix: {node: [floor, dev], mode: [serial, side], n: [1, 2]}}
+    name: Restart ${{ matrix.node }} ${{ matrix.mode }} ${{ matrix.n }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: probe}
+      - uses: actions/checkout@v4
+        with: {path: old, ref: 7971740a7bd22e76df11867f5df99eeca3bbdf1f}
+      - uses: actions/checkout@v4
+        with: {path: new, ref: 6c5bffd84edf3c49feac385d8f3b73b9a57ec048}
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: new/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: new/.node-version}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            new/rust/target
+          key: none
+          restore-keys: Linux-X64-cargo-
+      - name: Build both
+        run: |
+          rm -rf new/rust/target/debug/incremental
+          cp -r new/rust/target old/rust/target
+          for t in old new; do
+            (cd $t && git rev-parse HEAD && pnpm install --frozen-lockfile > /dev/null
+             cp ../probe/.github/r1041/restarted.rs rust/crates/squeal-cli/tests/status_wait/pruned/restarted.rs
+             cd rust && cargo test -q --locked -p squeal-cli --test cli --no-run)
+          done
+          df -h . | tail -1
+      - name: Repeat
+        run: |
+          set +e
+          mkdir -p /tmp/again
+          runtime=$(command -v node); [ ${{ matrix.node }} = floor ] && runtime=$FLOOR_NODE
+          "$runtime" --version
+          if [ ${{ matrix.mode }} = serial ]; then what="status_wait::pruned:: -- --ignored --test-threads=1"; else what="status_wait::pruned::restarted::a_restart -- --include-ignored --test-threads=4"; fi
+          end=$(($(date +%s) + 3000)); i=0
+          while [ $(date +%s) -lt $end ]; do
+            i=$((i + 1)); order="old new"; [ $((i % 2)) = 0 ] && order="new old"
+            for t in $order; do
+              (cd $t/rust && RESTART_LOG=/tmp/again/$t.$i PATH="${runtime%/*}:$PATH" timeout 400 cargo test --locked -p squeal-cli --test cli $what) > /tmp/o 2>&1
+              grep -aE "^test .*restarted.*(ok|FAILED)" /tmp/o | sed "s/.*restarted:://;s/^/SAW $t /" >> /tmp/again/saw
+              if grep -aq FAILED /tmp/o; then cp /tmp/o /tmp/again/$t.$i.out; echo "RED $t $i"; grep -aA4 "panicked at" /tmp/o | cut -c1-600; fi
+              if grep -aq '^MORE' /tmp/again/$t.$i; then cut -c1-1500 /tmp/again/$t.$i; fi
+            done
+          done
+          sort /tmp/again/saw | uniq -c
+          cat /tmp/again/old.* | grep -a '^SAME\|^MORE' | sort | uniq -c | sed 's/^/old /'
+          cat /tmp/again/new.* | grep -a '^SAME\|^MORE' | sort | uniq -c | sed 's/^/new /'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'again-${{ matrix.node }}-${{ matrix.mode }}-${{ matrix.n }}', path: /tmp/again}

@@ -160,6 +160,7 @@ struct Setup {
 thread_local! {
     /// How often a tool or prompt hook asked the engine.
     pub(crate) static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(crate) static DEFERRED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
     pub(crate) static BEFORE_FRESH: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     /// Between the engine's answer and the read of the store beside it.
     pub(crate) static BEFORE_STORE: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };

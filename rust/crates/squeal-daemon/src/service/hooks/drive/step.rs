@@ -255,7 +255,19 @@ impl<'a> Step<'a> {
         self.defer(ctx, retry_ms)
     }
 
+    #[cfg_attr(test, track_caller)]
     pub(in crate::service) fn defer(self, ctx: &Live<'_>, retry_ms: u32) -> Result<Reply> {
+        #[cfg(test)]
+        {
+            let at = std::panic::Location::caller();
+            let line = format!(
+                "defer {}:{} retry {retry_ms} reserved {}",
+                at.file().rsplit("drive/").next().unwrap(),
+                at.line(),
+                ctx.book.owed()
+            );
+            crate::hook_read::DEFERRED.with_borrow_mut(|v| v.push(line));
+        }
         if !(1..=MAX_POLL_MS).contains(&retry_ms) {
             return Err(Refusal::Invalid);
         }

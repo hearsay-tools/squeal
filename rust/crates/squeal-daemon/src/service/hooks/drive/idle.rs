@@ -95,6 +95,11 @@ fn end_turn(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
             }
         };
         step.win(ctx)?;
+        #[cfg(test)]
+        {
+            let line = format!("end owes {} files", idle.owed.len());
+            hook_read::DEFERRED.with_borrow_mut(|v| v.push(line));
+        }
         let action = Write::End {
             at_revision: idle.revision,
             idle,
