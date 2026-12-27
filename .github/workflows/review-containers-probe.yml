@@ -1,5 +1,11 @@
 name: Container review Docker probes
 on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [pilot, full]
+        default: pilot
   push:
     branches: [cez/60735288-rev-containers-three-ci]
     paths: [.github/workflows/review-containers-probe.yml, .github/review-containers/**]
@@ -12,7 +18,7 @@ jobs:
     timeout-minutes: 55
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
-      MODE: pilot
+      MODE: ${{ inputs.mode || 'pilot' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -25,6 +31,10 @@ jobs:
       - uses: pnpm/action-setup@v6.1.0
         with:
           package_json_file: candidate/package.json
+      - name: Wait for pinned release builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52045424276 --exit-status --interval 20
       - uses: actions/download-artifact@v4
         with:
           name: container-review-binaries
