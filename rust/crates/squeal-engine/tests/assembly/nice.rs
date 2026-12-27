@@ -32,7 +32,8 @@ fn told(t: &Scratch, runner: &str) -> String {
 }
 
 fn check(settings: &str, want: i32) {
-    let want = want.max(own());
+    // 0 leaves a runner at what this process has, which can be below 0 (macOS CI).
+    let want = if want == 0 { own() } else { want.max(own()) };
     let want = format!("{want} {want}");
     let t = Scratch::new("vitest");
     scratch::project(&t, "", &[], &[], TELL);
