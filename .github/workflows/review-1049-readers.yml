@@ -1,0 +1,56 @@
+name: Review 1049 startup public readers
+on:
+  push:
+    branches: [cez/60735288-rev-1049-probes]
+    paths: [.github/review-1049/readers.py, .github/review-1049/reader-proxy.mjs, .github/workflows/review-1049-readers.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  readers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [node, vitest]
+        version: [base, head]
+        style: [plain, lazy]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+          cache: pnpm
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52088113538
+          github-token: ${{ github.token }}
+          pattern: release-*
+          path: downloaded
+      - name: Prepare exact runtimes
+        run: |
+          set +e
+          mkdir -p binaries/head binaries/base evidence
+          for version in base head; do cp -a downloaded/release-$version/. binaries/$version/; done
+          chmod +x binaries/*/squeal
+          pnpm install --frozen-lockfile > evidence/install.log 2>&1
+          echo $? > evidence/install.exit
+      - name: Stop edit start and query the held first look
+        run: |
+          set +e
+          python3 .github/review-1049/readers.py '${{ matrix.runner }}' '${{ matrix.version }}' readers '${{ matrix.style }}' > evidence/readers.log 2>&1
+          code=$?
+          cat evidence/readers.log
+          echo "$code" > evidence/readers.exit
+          exit "$code"
+      - name: Retain publications and every public output
+        if: always()
+        run: tar --exclude='*-wal' --exclude='*-shm' --exclude=node_modules -czf readers-${{ matrix.runner }}-${{ matrix.version }}-${{ matrix.style }}.tgz evidence .github/review-1049
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: readers-${{ matrix.runner }}-${{ matrix.version }}-${{ matrix.style }}
+          path: readers-*.tgz
+          retention-days: 7
