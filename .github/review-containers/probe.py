@@ -48,7 +48,7 @@ class Pair:
         self.env = dict(os.environ, HOME=str(self.home), TMPDIR=str(self.home), XDG_RUNTIME_DIR=str(self.home), XDG_CONFIG_HOME=str(self.home/'.config'), XDG_DATA_HOME=str(self.home/'.local/share'), XDG_CACHE_HOME=str(self.home/'.cache'), SQUEAL_RUNNER_HOST=str(TOP/'candidate/plugins/claude-code/dist/cli/squeal.mjs'), GIT_NO_REPLACE_OBJECTS='1')
         self.tag = f'review-{version}-{runner}-{suffix.lower()}:current'
         must(['docker','tag','review-full:one',self.tag])
-        self.cfg = dict(baseline=dict(onStart='lookup-only'), coverage=dict(enabled=False), complexity=dict(enabled=False), containers=dict(api=dict(image=self.tag,keyMode='image-id')))
+        self.cfg = dict(baseline=dict(onStart='lookup-only'), coverage=dict(enabled=False), complexity=dict(enabled=False), containers=dict(api=dict(image=self.tag,keyMode='image-id',workdir='/workspace')))
         key = {'pytest':'pytest','jest':'jest','node':'nodeTest'}[runner]
         self.cfg[key] = [dict(name='app',container='api',include=['test_*.py'] if runner=='pytest' else ['*.test.cjs'])]
         if runner=='pytest': self.cfg[key][0].update(python='/opt/venv/bin/python',batchSize=1)
