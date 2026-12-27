@@ -44,7 +44,7 @@ jobs:
           set +e
           mkdir -p evidence
           cp probe/.github/review-1034/between.rs product/rust/crates/squeal-engine/tests/assembly/review1034.rs
-          echo 'mod review1034;' >> product/rust/crates/squeal-engine/tests/assembly.rs
+          echo '#[path = "assembly/review1034.rs"] mod review1034;' >> product/rust/crates/squeal-engine/tests/assembly.rs
           cd product
           pnpm install --frozen-lockfile > ../evidence/install.log 2>&1
           export SQUEAL_NODE=$(command -v node)
@@ -53,6 +53,12 @@ jobs:
           code=$?
           cat ../../evidence/fence.log
           echo "$code" > ../../evidence/fence.exit
+          if [ "$REVIEW_VERSION" = head ]; then
+            cargo test --release --locked -p squeal-scheduler --test lanes > ../../evidence/scheduler.log 2>&1
+            echo $? > ../../evidence/scheduler.exit
+            cargo test --release --locked -p squeal-engine --test assembly gathered:: -- --include-ignored --nocapture > ../../evidence/gathered.log 2>&1
+            echo $? > ../../evidence/gathered.exit
+          fi
           exit "$code"
       - uses: actions/upload-artifact@v4
         if: always()
