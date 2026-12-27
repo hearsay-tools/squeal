@@ -60,6 +60,7 @@ fn an_edit_is_listed_once() {
             assert_eq!(w.e.key_steps(), keyed + 1);
         }
         let keyed = w.e.key_steps();
+        assert!(w.e.can_ask_producers());
         assert!(w.e.confirm_inputs(now() as i64).unwrap());
         assert_eq!(w.e.key_steps(), keyed);
     }

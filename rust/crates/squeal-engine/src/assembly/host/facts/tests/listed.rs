@@ -40,6 +40,8 @@ fn confirms_refresh_and_compares_routed() {
             facts.confirms_refresh,
             "{at:?}"
         );
+        let asks = facts.confirms_refresh || at.place == Place::PytestHere;
+        assert_eq!(bed.e.can_ask_producers(), asks, "{at:?}");
         let routed = bed.e.can_compare_routed_status();
         assert_eq!(routed, facts.compares_routed, "{at:?}");
         bed.end();

@@ -553,6 +553,14 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   Every change that a look finds raises that number. An ignored Python file
   that is new and would win an import is seen with the next change, as with
   the walks of the JS runners.
+- **A pytest listing that stands is not made again** (`can_ask_producers`,
+  032-981). After a run, and for a hook that reads, the published admission reads
+  the environment again on a thread of its own, and one pass of the disk follows.
+  No withdrawal since the listing, the same environment and no edit: its import
+  graph is what the worker would answer from its kept one. Anything else, also no
+  answer in time, is a new listing. An install after the answer does not refuse
+  the run, which had the packages from before. The next hook finds it, as before.
+  A container is still listed again.
 - **Listing beside a run.** A JS session answers planning calls while it runs
   tests, as the stable's gate does; only exclusive calls wait. A planning call
   then gets the longer `call_budget`. It waits when the session must be

@@ -131,7 +131,7 @@ impl WorktreeEngine {
         };
         let same = probe.token == self.token;
         let reply = reply.or_else(|| probe.result.try_recv().ok());
-        self.stop_probe();
+        self.end_probe();
         if same && reply.is_some_and(|r| self.producer_changed(r)) {
             self.withdraw_producers();
         }
@@ -149,6 +149,10 @@ impl WorktreeEngine {
     }
 
     pub(in crate::assembly) fn stop_probe(&mut self) {
+        self.end_probe();
+        self.stop_proving();
+    }
+    fn end_probe(&mut self) {
         if let Some(mut probe) = self.probe.take() {
             probe.worker.stop();
             self.retiring.push(probe.worker);
@@ -172,50 +176,7 @@ impl WorktreeEngine {
             return Ok(Some(false));
         }
         if self.probe.is_none() {
-            let limit = Instant::now() + self.reg.call_timeout;
-            let deadline = caller.map_or(limit, |end| end.min(limit));
-            let saved = self.inventory.admissions.clone();
-            let quiet = self.state == State::Quiet;
-            let watch = self.remote().filter(|_| caller.is_none()).cloned();
-            let (tx, result) = mpsc::channel();
-            let owner = self.kit.as_mut().and_then(|kit| kit.confirmation.take());
-            let sender = owner.clone();
-            let worker = Worker::start(move |_, stop| {
-                let current = saved
-                    .values()
-                    .filter_map(|proof| {
-                        // The watch can defer a sleeping peer, not a local
-                        // producer. An explicit comparison never skips either.
-                        let retry = match (&watch, proof.as_ref()) {
-                            (Some(machine), Admission::PeerPython(_)) => {
-                                Some(machine.listing_retry()?)
-                            }
-                            _ => None,
-                        };
-                        Some(proof.current(&stop, deadline, quiet, retry.as_ref()))
-                    })
-                    .find(|reply| !matches!(reply, Comparison::Current))
-                    .unwrap_or(Comparison::Current);
-                if let Some(hook) = &sender {
-                    hook(Confirmation::BeforeSend);
-                }
-                if tx.send(current).is_ok()
-                    && let Some(hook) = sender
-                {
-                    hook(Confirmation::Sent);
-                }
-                Ok(())
-            })?;
-            self.probe = Some(Probe {
-                worker,
-                result,
-                deadline,
-                caller,
-                token: self.token,
-            });
-            if let Some(hook) = owner {
-                hook(Confirmation::BeforeReceive);
-            }
+            self.probe = Some(self.ask_producers(caller)?);
         }
         let probe = self.probe.as_ref().unwrap();
         let result = probe.result.try_recv();
@@ -229,7 +190,79 @@ impl WorktreeEngine {
             Ok(Comparison::Expired) | Err(_) => false,
             Ok(reply) => !self.producer_changed(reply) && !expired,
         };
-        self.stop_probe();
+        self.end_probe();
         Ok(Some(current))
+    }
+
+    /// Whether the producers are as the listing found them, for the run
+    /// `sequence` that has ended. It has a probe of its own, so it takes none
+    /// from a hook that asks meanwhile. Anything but a plain yes is a no.
+    pub(in crate::assembly) fn producers_stand(
+        &mut self,
+        sequence: u64,
+    ) -> io::Result<Option<bool>> {
+        let own = |(run, p): &(u64, Probe)| *run == sequence && p.token == self.token;
+        if !self.proving.as_ref().is_some_and(own) {
+            self.stop_proving();
+            self.proving = Some((sequence, self.ask_producers(None)?));
+        }
+        let (_, probe) = self.proving.as_ref().unwrap();
+        let reply = probe.result.try_recv();
+        if matches!(reply, Err(TryRecvError::Empty)) && Instant::now() < probe.deadline {
+            return Ok(None);
+        }
+        self.stop_proving();
+        Ok(Some(matches!(reply, Ok(Comparison::Current))))
+    }
+    fn stop_proving(&mut self) {
+        if let Some((_, mut probe)) = self.proving.take() {
+            probe.worker.stop();
+            self.retiring.push(probe.worker);
+        }
+    }
+
+    fn ask_producers(&mut self, caller: Option<Instant>) -> io::Result<Probe> {
+        let limit = Instant::now() + self.reg.call_timeout;
+        let deadline = caller.map_or(limit, |end| end.min(limit));
+        let saved = self.inventory.admissions.clone();
+        let quiet = self.state == State::Quiet;
+        let watch = self.remote().filter(|_| caller.is_none()).cloned();
+        let (tx, result) = mpsc::channel();
+        let owner = self.kit.as_mut().and_then(|kit| kit.confirmation.take());
+        let sender = owner.clone();
+        let worker = Worker::start(move |_, stop| {
+            let current = saved
+                .values()
+                .filter_map(|proof| {
+                    // The watch can defer a sleeping peer, not a local
+                    // producer. An explicit comparison never skips either.
+                    let retry = match (&watch, proof.as_ref()) {
+                        (Some(machine), Admission::PeerPython(_)) => Some(machine.listing_retry()?),
+                        _ => None,
+                    };
+                    Some(proof.current(&stop, deadline, quiet, retry.as_ref()))
+                })
+                .find(|reply| !matches!(reply, Comparison::Current))
+                .unwrap_or(Comparison::Current);
+            if let Some(hook) = &sender {
+                hook(Confirmation::BeforeSend);
+            }
+            if tx.send(current).is_ok()
+                && let Some(hook) = sender
+            {
+                hook(Confirmation::Sent);
+            }
+            Ok(())
+        })?;
+        if let Some(hook) = owner {
+            hook(Confirmation::BeforeReceive);
+        }
+        Ok(Probe {
+            worker,
+            result,
+            deadline,
+            caller,
+            token: self.token,
+        })
     }
 }

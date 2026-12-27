@@ -305,11 +305,18 @@ impl WorktreeEngine {
     }
 
     pub(super) fn can_verify_tier(&self) -> bool {
-        self.current_inventory()
+        self.settled_inventory()
+            && self.can_ask_producers()
             && self
                 .flights
                 .first()
-                .is_some_and(|f| !f.active() && self.stood(f))
+                .is_some_and(|f| !f.active() && self.stood(f) && self.selected(f))
+    }
+
+    /// A pytest run had the environment that is published.
+    fn selected(&self, f: &Flight) -> bool {
+        !matches!(self.hosts[f.part], Host::Pytest(_))
+            || f.selection.as_ref() == self.inventory.selection(&f.files[0].project)
     }
 
     /// The scan that proved another run also proves this one, and nothing
@@ -323,16 +330,30 @@ impl WorktreeEngine {
                 .is_some_and(|f| !f.active() && f.proven == now)
     }
 
-    pub(super) fn verify_tier(&mut self, at: i64) -> io::Result<()> {
+    /// False: the producers have not answered yet.
+    pub(super) fn verify_tier(&mut self, at: i64) -> io::Result<bool> {
         if !self.can_verify_tier() {
             self.reconcile();
             self.relist_run();
-            return Ok(());
+            return Ok(true);
         }
         let folders = self.only_folders_moved().is_some();
         self.learn()?;
-        if self.state != State::Ready || !self.producer_ready()? {
-            return Ok(());
+        if self.state != State::Ready {
+            return Ok(true);
+        }
+        if !self.can_confirm_refresh() {
+            let sequence = self.flights[0].sequence;
+            match self.producers_stand(sequence)? {
+                None => return Ok(false),
+                Some(true) => (),
+                // Only a new listing can say what moved.
+                Some(false) => {
+                    self.reconcile();
+                    self.relist_run();
+                    return Ok(true);
+                }
+            }
         }
         // One look after the environment and executable probes closes the disk
         // window for both. An edit that it finds goes first: it can be what
@@ -344,23 +365,23 @@ impl WorktreeEngine {
         };
         let stands = moved.map(|moved| !moved && self.check_project_nodes());
         let check = match self.full_pass(at) {
-            Err(e) if self.looks_again(&e) => return Ok(()),
+            Err(e) if self.looks_again(&e) => return Ok(true),
             check => check?,
         };
         let edited = self.pass_moved(&check);
         if !edited && !stands? {
             self.withdraw_producers();
-            return Ok(());
+            return Ok(true);
         }
         if edited || check.withdraws(&self.ledger) {
             self.pass = Some(check);
-            return self.submit();
+            return self.submit().map(|()| true);
         }
         self.finish_after(at, true)?;
         if folders {
             self.relist_for_folders();
         }
-        Ok(())
+        Ok(true)
     }
 
     /// A writer ack may have taken arbitrarily long. Do not spend the discovery

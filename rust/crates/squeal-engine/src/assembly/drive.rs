@@ -461,8 +461,8 @@ impl WorktreeEngine {
                 if self.scan.parts.is_empty() {
                     if !self.can_verify_tier() && self.refills_first() {
                         self.relist_ended();
-                    } else {
-                        self.verify_tier(at)?;
+                    } else if !self.verify_tier(at)? {
+                        return Ok(wake.min(soon));
                     }
                     return Ok(now);
                 }

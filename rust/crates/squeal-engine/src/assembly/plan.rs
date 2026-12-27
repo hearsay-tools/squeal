@@ -12,6 +12,8 @@ pub(super) struct Inventory {
     pub lanes: Option<std::sync::Arc<first::Lanes>>,
     pub cuts: HashMap<usize, edit::Cut>,
     pub admissions: HashMap<String, std::sync::Arc<host::Admission>>,
+    /// The count of withdrawals that its listing answered for.
+    pub withdrawals: Option<u64>,
     pub quiet_omitted: Option<usize>,
     pub install_roots: Vec<(String, Option<PathId>)>,
     projects: HashMap<String, u32>,
@@ -53,6 +55,7 @@ impl Inventory {
             lanes: None,
             cuts: HashMap::new(),
             admissions: scan.admissions.clone(),
+            withdrawals: Some(scan.withdrawals),
             quiet_omitted: None,
             install_roots: vec![],
             projects: self.projects.clone(),
