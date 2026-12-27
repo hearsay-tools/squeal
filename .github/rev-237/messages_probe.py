@@ -53,7 +53,8 @@ def judge_session(hooks, session, plain, changed_steps):
     last={}; last_token={}; failures=set(); duplicates=[]
     for item in hooks:
         if item.get('session')!=session: continue
-        ev=item['reply'].get('events',{})
+        reply=item.get('reply',item)
+        ev=reply.get('events',{})
         for path,kind in ev.items():
             if path=='__unnamed_recovery__':
                 if kind: last['__unnamed_recovery__']='recovery'
@@ -107,11 +108,11 @@ class Fixture:
             rows=c.execute("select c.test_path as path,k.outcome,k.validity,k.pending_phase from known_states k join checks c on c.id=k.check_id where c.kind='test'").fetchall()
         return {r['path']:{'path':r['path'],'verdict':r['outcome'],'state':r['validity'],'pending':r['pending_phase']} for r in rows}
     def plain(self,path):
-        a=[NODE,'--test',path] if RUNNER=='node' else [NODE,W/'node_modules/vitest/vitest.mjs','run',path,'--maxWorkers=1']
+        a=[NODE,'--test',path] if RUNNER=='node' else [NODE,self.root/'node_modules/vitest/vitest.mjs','run',path,'--maxWorkers=1']
         r=cmd(a,self.root,self.env,60); r['verdict']='pass' if r['exit']==0 else 'fail' if r['exit']==1 else 'unknown'; return r
     def plain_all(self):
         paths=[f'tests/t{i}.test.mjs' for i in range(self.n)]
-        a=[NODE,'--test',*paths] if RUNNER=='node' else [NODE,W/'node_modules/vitest/vitest.mjs','run',*paths,'--maxWorkers=1']
+        a=[NODE,'--test',*paths] if RUNNER=='node' else [NODE,self.root/'node_modules/vitest/vitest.mjs','run',*paths,'--maxWorkers=1']
         r=cmd(a,self.root,self.env,180); r['verdict']='pass' if r['exit']==0 else 'fail' if r['exit']==1 else 'unknown'; return r
     def commit_init(self):
         self.run(['git','init','-qb','main']); self.run(['git','add','-A']); r=self.run(['git','-c','user.name=probe','-c','user.email=probe@example.invalid','commit','-qm','fixture']);
@@ -186,7 +187,7 @@ def b_round(version,n):
             if quiet_rounds>=3:break
             time.sleep(1)
         changed_paths=sorted({p for e in steps for p in e['paths']}); other_paths=[f'tests/t{i}.test.mjs' for i in range(120) if f'tests/t{i}.test.mjs' not in changed_paths]
-        final_plain={p:f.plain(p) for p in changed_paths}; bulk=f.run(([NODE,'--test',*other_paths] if RUNNER=='node' else [NODE,W/'node_modules/vitest/vitest.mjs','run',*other_paths,'--maxWorkers=1']),timeout=120); bulk['verdict']='pass' if bulk['exit']==0 else 'fail' if bulk['exit']==1 else 'unknown'; final_plain.update({p:bulk for p in other_paths})
+        final_plain={p:f.plain(p) for p in changed_paths}; bulk=f.run(([NODE,'--test',*other_paths] if RUNNER=='node' else [NODE,f.root/'node_modules/vitest/vitest.mjs','run',*other_paths,'--maxWorkers=1']),timeout=120); bulk['verdict']='pass' if bulk['exit']==0 else 'fail' if bulk['exit']==1 else 'unknown'; final_plain.update({p:bulk for p in other_paths})
         stored=f.states()
         stop_end=f.hook(a,event='Stop',entry='stop',active=False)
         standing=[p for p,v in final_plain.items() if v['verdict']=='fail']
