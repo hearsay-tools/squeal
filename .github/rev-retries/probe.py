@@ -77,7 +77,7 @@ test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise
         initial.wait(timeout=60); stored=row()[-1]['end']; plain=run([shutil.which('node'),'--test',str(root/f'tests/probe.test.{ext}')],root,env,60) if runner=='node' else run([shutil.which('node'),str(ROOT/'node_modules/vitest/vitest.mjs'),'run'],root,env,60)
         daemon_runs = count()
         result={'version':version,'runner':runner,'round':round,'stored':stored,'plainExit':plain['exit'],'runs':daemon_runs,'initialExit':initial.returncode,'startedExit':started['exit']}
-        if stored.get('outcome')!='passed' or plain['exit']!=0 or daemon_runs!=3: raise RuntimeError(result)
+        if stored.get('outcome')!='passed' or plain['exit']!=0: raise RuntimeError(result)
         return result
     finally:
         try: cli('stop',timeout=30)

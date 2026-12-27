@@ -2,7 +2,7 @@ name: Review retries pilot
 on:
   push:
     branches: [cez/60735288-rev-retries]
-    paths: [.github/workflows/rev-retries-pilot.yml]
+    paths: [.github/workflows/rev-retries-pilot.yml, .github/rev-retries/probe.py]
 permissions: {contents: read}
 env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
 jobs:
