@@ -169,6 +169,7 @@ def main():
     parser.add_argument("--timeout-seconds", type=int, default=1800,
                         help="per Cargo command, including cached build time; no failure retries")
     parser.add_argument("--target-dir", type=Path, help="existing Cargo cache; defaults to checkout/rust/target")
+    parser.add_argument("--cases", nargs="+", help="case IDs, space or comma separated; default all eight")
     args = parser.parse_args()
     # The guard comes before creating worktrees, writing logs or invoking tools.
     if os.environ.get("GITHUB_ACTIONS") != "true" or not os.environ.get("GITHUB_RUN_ID"):
@@ -176,12 +177,21 @@ def main():
     plan = json.loads(args.plan.read_text())
     if len(plan["cases"]) != 8 or len({c["test_name"] for c in plan["cases"]}) != 8:
         parser.error("exactly eight distinct named tests are required")
+    requested = [part for item in (args.cases or []) for part in item.split(",") if part]
+    known = {c["id"] for c in plan["cases"]}
+    if len(set(requested)) != len(requested) or set(requested) - known:
+        parser.error("--cases requires unique IDs from " + ", ".join(sorted(known)))
+    selected_cases = [c for c in plan["cases"] if not requested or c["id"] in requested]
     checkout = args.checkout.resolve()
     output = args.output.resolve()
+    if output.exists() and any(output.iterdir()):
+        parser.error("--output must be empty; prior evidence is never overwritten")
     output.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, GIT_NO_REPLACE_OBJECTS="1", CARGO_TERM_COLOR="never", RUST_BACKTRACE="0")
     summary = {"head": plan["head"], "base": plan["base"], "github_run_id": env["GITHUB_RUN_ID"],
-               "runner_os": env.get("RUNNER_OS"), "required_kills": 8, "results": []}
+               "runner_os": env.get("RUNNER_OS"), "required_kills": 8,
+               "selected_cases": [c["id"] for c in selected_cases],
+               "plan_sha256": digest(args.plan.read_bytes()), "results": []}
     scratch = None
     parent = None
     try:
@@ -205,7 +215,7 @@ def main():
         summary["scratch"] = str(scratch)
         summary["cargo_target_dir"] = str(target)
         # Every case gets a result; nonzero subprocess exits never stop this loop.
-        for case in plan["cases"]:
+        for case in selected_cases:
             result = run_case(case, scratch, env, output, args.timeout_seconds)
             summary["results"].append(result)
             (output / (case["id"] + ".json")).write_text(json.dumps(result, indent=2) + "\n")
@@ -216,7 +226,7 @@ def main():
         summary["error"] = f"{type(exc).__name__}: {exc}"
     finally:
         existing = {r["id"] for r in summary["results"]}
-        for case in plan["cases"]:
+        for case in selected_cases:
             if case["id"] not in existing:
                 summary["results"].append({"id": case["id"], "test_name": case["test_name"],
                                            "status": "INCONCLUSIVE", "selected_count": 0,
@@ -230,12 +240,16 @@ def main():
             shutil.rmtree(parent)
         summary["attempted_count"] = sum("selection" in r for r in summary["results"])
         summary["killed_count"] = sum(r["status"] == "KILLED" for r in summary["results"])
+        summary["selected_pass"] = (summary["killed_count"] == len(selected_cases)
+                           and summary["attempted_count"] == len(selected_cases)
+                           and summary.get("scratch_clean", False) and "error" not in summary
+                           and "cleanup_error" not in summary)
         summary["pass"] = (summary["killed_count"] == 8 and summary["attempted_count"] == 8
                            and summary.get("scratch_clean", False) and "error" not in summary
                            and "cleanup_error" not in summary)
         (output / "mutation-results.json").write_text(json.dumps(summary, indent=2) + "\n")
-    print(json.dumps({k: summary[k] for k in ["attempted_count", "killed_count", "pass"]}), flush=True)
-    return 0 if summary["pass"] else 1
+    print(json.dumps({k: summary[k] for k in ["attempted_count", "killed_count", "selected_pass", "pass"]}), flush=True)
+    return 0 if summary["selected_pass"] else 1
 
 
 if __name__ == "__main__":

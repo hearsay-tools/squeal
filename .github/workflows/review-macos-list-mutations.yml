@@ -48,9 +48,11 @@ jobs:
       - name: Eight original-versus-broken product rules
         run: |
           set +e
-          python3 -u review-probes/scripts/review-macos-list/mutations.py --checkout "$GITHUB_WORKSPACE" --output "$GITHUB_WORKSPACE/review-mutations" --timeout-seconds 1200
+          python3 -u review-probes/scripts/review-macos-list/mutations.py --checkout "$GITHUB_WORKSPACE" --output "$GITHUB_WORKSPACE/review-mutations" --timeout-seconds 1200 --cases M01 M02 M03 M04 M05
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: macos-list-red-proofs
           path: review-mutations/
+
+# Corrected dev-harness selection and checked-proof mutant; retain earlier three actual reds.

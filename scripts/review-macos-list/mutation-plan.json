@@ -46,7 +46,9 @@
         "--test",
         "store_and_engine"
       ],
-      "features": [],
+      "features": [
+        "dev-harness"
+      ],
       "expected_assertion": {
         "file_suffix": "hook_read/live.rs",
         "line_start": 140,
@@ -70,7 +72,9 @@
         "--test",
         "store_and_engine"
       ],
-      "features": [],
+      "features": [
+        "dev-harness"
+      ],
       "expected_assertion": {
         "file_suffix": "hook_read/live.rs",
         "line_start": 265,
@@ -94,7 +98,9 @@
         "--test",
         "store_and_engine"
       ],
-      "features": [],
+      "features": [
+        "dev-harness"
+      ],
       "expected_assertion": {
         "file_suffix": "hook_read/live.rs",
         "line_start": 248,
@@ -118,7 +124,9 @@
         "--test",
         "store_and_engine"
       ],
-      "features": [],
+      "features": [
+        "dev-harness"
+      ],
       "expected_assertion": {
         "file_suffix": "registration/analysis.rs",
         "line_start": 112,
@@ -148,7 +156,7 @@
         "file_suffix": "registration/publication.rs",
         "line_start": 246,
         "line_end": 246,
-        "panic_regex": "assertion"
+        "panic_regex": "^Evidence \\{ revision: 0, [^\\n]*fresh: true, files: 1,"
       },
       "status": "planned; not executed"
     },
@@ -172,7 +180,7 @@
         "file_suffix": "assembly/moving_folder.rs",
         "line_start": 158,
         "line_end": 158,
-        "panic_regex": "assertion"
+        "panic_regex": "^\\[30, 0\\](?:\\n|$)"
       },
       "status": "planned; not executed"
     },
