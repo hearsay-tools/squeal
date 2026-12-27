@@ -1,5 +1,9 @@
 use super::*;
 
+/// A comparison with the disk counts for the silent end that follows at once.
+/// Behind a slow writer the end compares again.
+const PROVED: Duration = Duration::from_millis(100);
+
 pub(super) enum Source<'a> {
     Live(&'a hook_read::Owner<'a>),
     Recorded(&'a squeal_policy::LoadedPolicy),
@@ -18,6 +22,8 @@ impl<'a> Driver<'a> {
             turn,
             step,
             owes: recorded::Owes::Nothing,
+            first: true,
+            proved: None,
             pi: None,
             debt: None,
             #[cfg(test)]
@@ -41,6 +47,7 @@ impl<'a> Driver<'a> {
         } else {
             Some(self.step.claim(ctx)?)
         };
+        let proved = self.proved.take();
         let c = consumer(ctx)?.clone();
         let command = self.step.prepare().command.clone();
         let process = self.step.prepare().process.clone();
@@ -61,6 +68,14 @@ impl<'a> Driver<'a> {
         } else {
             mode
         };
+        // The news after this look is compared with the disk, and so are all
+        // other ways from here (032-1066).
+        if let Mode::Fresh(owner) = mode
+            && std::mem::take(&mut self.first)
+            && self.phase == Phase::Precheck
+        {
+            owner.pin_uncompared(by).map_err(miss)?;
+        }
         let req = hook_read::Request {
             pin: &c,
             turn: pin(ctx)?.turn(),
@@ -127,7 +142,12 @@ impl<'a> Driver<'a> {
                         return Ok(Ok(Next::Again(Phase::News)));
                     }
                 }
-                cut.recheck()?;
+                if proved.is_some_and(|at| at.elapsed() < PROVED) && self.ends_silently(&cut) {
+                    cut.before_silent_end()?;
+                } else {
+                    cut.recheck()?;
+                    self.proved = (self.phase == Phase::News).then(Instant::now);
+                }
                 if !ctx.presence().is_ok_and(|p| p.started == started) {
                     return Ok(Err(Refusal::Conflict));
                 }
@@ -135,6 +155,21 @@ impl<'a> Driver<'a> {
             },
         )?
         .map_err(Miss::from)
+    }
+}
+
+impl Driver<'_> {
+    /// Whether `decide` will end the turn without a word, on this cut.
+    fn ends_silently(&self, cut: &hook_read::Step<'_>) -> bool {
+        let Some(facts) = cut.facts.as_ref().filter(|_| cut.delta.is_none()) else {
+            return false;
+        };
+        let mut view = facts.view(self.step.clean_head().flatten());
+        view.turn = self.turn;
+        let mut next = self.state.machine.clone();
+        let now = self.step.entry().clock.now();
+        let action = next.poll(now, &view, &facts.required(), &facts.fast);
+        self.phase == Phase::Decide && matches!(action, FastAction::End(_))
     }
 }
 

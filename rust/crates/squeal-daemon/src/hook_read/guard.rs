@@ -131,6 +131,17 @@ impl Guard {
     }
 }
 
+/// What a fresh cut is compared with once more. The store is in each.
+#[derive(Clone, Copy, PartialEq)]
+enum Against {
+    #[cfg(feature = "daemon-allocator")]
+    Store,
+    /// Its publication, without another look at the disk.
+    #[cfg(feature = "daemon-allocator")]
+    Engine,
+    Disk,
+}
+
 pub(crate) enum Movement {
     Inspection,
     Main,
@@ -240,14 +251,25 @@ impl Step<'_> {
     /// Only a successful comparison can report movement. A driver may discard
     /// an uncommitted observation, never replay a submission or reuse its guard.
     pub(crate) fn movement(&self) -> io::Result<Option<Movement>> {
-        self.compare(true)
+        self.compare(Against::Disk)
     }
 
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn before_news(&self) -> io::Result<()> {
-        match self.compare(false)? {
+        match self.compare(Against::Store)? {
             None => Ok(()),
             Some(_) => Err(io::Error::other(Moved("Stop precheck changed"))),
+        }
+    }
+
+    /// `recheck` of a cut whose evidence this very hook compared with the disk
+    /// some ms ago. Only to end a turn without a word (032-1066): a message or
+    /// a hold needs its own comparison.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn before_silent_end(&self) -> io::Result<()> {
+        match self.compare(Against::Engine)? {
+            None => Ok(()),
+            Some(_) => Err(io::Error::other(Moved("main evidence changed"))),
         }
     }
 
@@ -285,18 +307,21 @@ impl Step<'_> {
         Ok(())
     }
 
-    fn compare(&self, confirm: bool) -> io::Result<Option<Movement>> {
+    fn compare(&self, against: Against) -> io::Result<Option<Movement>> {
         let g = &self.guard;
         self.compare_outside()?;
         let root = self.mode.environment().root();
         let mut moved = None;
         match self.mode {
-            Mode::Fresh(_) if !confirm => check_policy(root, g.external.policy())?,
-            Mode::Fresh(owner) => g
-                .fresh
-                .as_ref()
-                .ok_or(io::ErrorKind::InvalidData)?
-                .confirm(owner)?,
+            Mode::Fresh(_) if against == Against::Store => check_policy(root, g.external.policy())?,
+            Mode::Fresh(owner) => {
+                let fresh = g.fresh.as_ref().ok_or(io::ErrorKind::InvalidData)?;
+                match against {
+                    #[cfg(feature = "daemon-allocator")]
+                    Against::Engine => fresh.stands(owner)?,
+                    _ => fresh.confirm(owner)?,
+                }
+            }
             Mode::Pending(owner) => {
                 check_policy(root, g.external.policy())?;
                 let before = self.pending.as_ref().ok_or(io::ErrorKind::InvalidData)?;

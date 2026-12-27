@@ -8,6 +8,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+#[path = "beside_busy/one_look.rs"]
+mod one_look;
 #[path = "beside_busy/withdrawn.rs"]
 mod withdrawn;
 

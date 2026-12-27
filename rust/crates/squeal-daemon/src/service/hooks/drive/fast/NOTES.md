@@ -34,6 +34,12 @@ with a report id **still requires a verdict**. There is no new wire field.
   `tests/service/fast/moved.rs` starts a run just before the comparison.
   Without an engine another session's vote or start moves the store in the same
   way, so `history::run` reads again too (032-995).
+- One comparison with the disk (032-1066): it reads every installed package,
+  0.2 s where `node_modules` is linked. The first look takes the publication as
+  it is, since all ways from there compare: the news before its write, any other
+  action right before it. A silent end within 0.1 s of the news' comparison asks
+  the engine only whether that evidence still stands, and the store as always.
+  Text and a hold have their own comparison. Another read starts with one.
 - `recorded.rs` (032-1059): while a recorded failure may be untold, the live
   reads end 0.5 s before the Stop does. When the last look saw none they end
   0.3 s before it. Then, or at a refusal without another read, it tells the

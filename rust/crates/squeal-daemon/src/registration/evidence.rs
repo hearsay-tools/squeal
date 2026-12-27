@@ -337,6 +337,15 @@ impl Handle {
         self.read_evidence(Command::Confirm { pin_idle, compare }, deadline)
             .map(Some)
     }
+    /// Has the engine still the publication that `compare` has just proved? It
+    /// is not compared with the disk again (032-1066).
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn stands(&self, proved: &Evidence, deadline: Instant) -> io::Result<bool> {
+        let pin_idle = proved.ledger.as_ref().is_some_and(|l| !l.running);
+        let compare = false;
+        let now = self.read_evidence(Command::Confirm { pin_idle, compare }, deadline)?;
+        Ok(proved.same(now, false))
+    }
     /// Use the original handle and deadline. Also recheck the outer service/consumer pins.
     pub fn recheck(&self, before: &Evidence, deadline: Instant) -> io::Result<bool> {
         Ok(before.fresh

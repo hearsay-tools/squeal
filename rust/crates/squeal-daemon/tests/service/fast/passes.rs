@@ -43,12 +43,13 @@ fn unchanged_hook_passes() {
             0,
         ),
         (Event::PostToolBatch { edited: false }, 0),
+        // Once, before its news. Its end is of the same evidence (032-1066).
         (
             Event::Stop {
                 active: false,
                 guarded: false,
             },
-            3,
+            1,
         ),
     ] {
         fs::write(&log, "").unwrap();

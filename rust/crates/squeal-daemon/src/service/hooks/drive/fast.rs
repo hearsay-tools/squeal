@@ -139,6 +139,10 @@ struct Driver<'a> {
     turn: u64,
     step: Step<'a>,
     owes: recorded::Owes,
+    /// The first look of this Stop is still to come.
+    first: bool,
+    /// When the evidence of this attempt was compared with the disk last.
+    proved: Option<Instant>,
     pi: Option<PiRegistration>,
     debt: Option<settlement::Bundle>,
     #[cfg(test)]

@@ -286,8 +286,9 @@ impl Owner<'_> {
         last_look(once, Instant::now(), self.handle.comparison(), end)
     }
 
+    /// For a caller whose next cut ends with `confirm`, or starts again.
     #[cfg(feature = "daemon-allocator")]
-    fn pin_uncompared(&self, end: Instant) -> io::Result<()> {
+    pub(crate) fn pin_uncompared(&self, end: Instant) -> io::Result<()> {
         self.scratch.validate_root(self.env.root())?;
         let cut = self.cut(self.handle.uncompared(end)?, end)?;
         let pin = self.stop.as_ref().ok_or(io::ErrorKind::InvalidData)?;
@@ -463,6 +464,18 @@ impl Guard {
             self.end,
             self.allow_edit_launch,
         )
+    }
+
+    /// Instead of another `confirm` of the same evidence some ms after it.
+    #[cfg(feature = "daemon-allocator")]
+    pub(super) fn stands(&self, owner: &Owner<'_>) -> io::Result<()> {
+        let stands = projection::look(owner, &self.handle, &self.evidence, self.end, |h, end| {
+            h.stands(&self.evidence, end)
+        })?;
+        match stands {
+            true => Ok(()),
+            false => Err(io::Error::other(Moved("engine changed"))),
+        }
     }
 
     /// The same look, for a message that names files (032-584).
