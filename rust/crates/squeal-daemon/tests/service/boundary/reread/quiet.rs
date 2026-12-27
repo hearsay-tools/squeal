@@ -206,11 +206,17 @@ fn a_result_that_lands_before_or_in_a_stop_is_told_once() {
             _ => before_look(look, p.lands()),
         }
         let told = p.ends().unwrap();
-        assert!(BEFORE_FRESH.take().is_none(), "no look {look}");
-        // Each of the two results can come between two reads of a slow Stop.
         let read = FETCHED.take();
-        let most = if look == 0 { 1 } else { 2 };
-        assert!((1..=most).contains(&read), "{look}: {read}, {told:?}");
+        if let Some(lands) = BEFORE_FRESH.take() {
+            // Beside a run, a Stop that is refused once ends on what is recorded
+            // (`arriving.rs`). Then the result lands after it.
+            assert_eq!((look, read, &told), (2, 0, &None), "no look {look}");
+            lands();
+        } else {
+            // Each of the two results can come between two reads of a slow Stop.
+            let most = if look == 0 { 1 } else { 2 };
+            assert!((1..=most).contains(&read), "{look}: {read}, {told:?}");
+        }
         let waits = Event::Wait { timeout_ms: 60_000 };
         let waits = event(Harness::ClaudeCode, "main", None, waits);
         let by = end();
