@@ -16,9 +16,9 @@ jobs:
   tests:
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy: {fail-fast: false, matrix: {commit: [red, fix], pair: [floor-first, dev-first], n: [1, 2]}}
-    name: Repeats ${{ matrix.commit }} ${{ matrix.pair }} ${{ matrix.n }}
+    timeout-minutes: 75
+    strategy: {fail-fast: false, matrix: {commit: [red, fix], pair: [floor-first, dev-first], n: [1, 2, 3, 4]}}
+    name: Boundary ${{ matrix.commit }} ${{ matrix.pair }} ${{ matrix.n }}
     steps:
       - uses: actions/checkout@v4
         with: {ref: '${{ fromJSON(needs.plan.outputs.m).tests }}'}
@@ -49,10 +49,8 @@ jobs:
         run: |
           set +e
           cargo build -q --locked -p squeal-cli
-          cargo test --locked -p squeal-daemon --features dev-harness --lib --test store_and_engine --no-run --message-format=json > /tmp/b.json
-          LIB=$(jq -r 'select(.executable!=null and .target.name=="squeal_daemon")|.executable' /tmp/b.json | tail -1)
-          SE=$(jq -r 'select(.executable!=null and .target.name=="store_and_engine")|.executable' /tmp/b.json | tail -1)
-          echo "$LIB $SE"; cd crates/squeal-daemon; mkdir -p /tmp/out
-          one() { "$2" --ignored --exact "$3" > /tmp/out/$1-$4 2>&1; r=$?; n=$(grep -c "^test .* ok$" /tmp/out/$1-$4); echo "REP $1 $4 exit $r ok $n $(grep -aA3 "panicked at" /tmp/out/$1-$4 | tr '\n' ' ' | cut -c1-400)"; }
-          export -f one
-          for i in $(seq 1 25); do echo "quiet $LIB service::faults::hooks_test::driver::boundary::live::reread::quiet::a_result_that_lands_before_or_in_a_stop_is_told_once $i"; echo "record $SE registration::coverage::every_runner::a_test_that_changed_while_it_ran_gives_no_record $i"; done | xargs -P3 -L1 bash -c 'one "$@"' _
+          for i in 1 2 3; do
+            node ../scripts/check-rust-shards.mjs clone-daemon --run boundary > /tmp/o 2>&1; echo "PART $i exit $?"
+            grep -aE "^test .*(a_result_that_lands_before_or_in_a_stop_is_told_once|FAILED)|^test result: .* [1-9][0-9]+ passed" /tmp/o | sed "s/^/SAW $i /"
+            grep -aA4 "panicked at" /tmp/o | cut -c1-300
+          done
