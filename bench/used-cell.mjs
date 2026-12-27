@@ -421,6 +421,8 @@ async function probeStart(ctx, step) {
     const left = await ended();
     console.log(`SWITCHED ${JSON.stringify({ backend: cell.backend, left, errors: cell.errors })}`);
     const rounds = ["cold", "hot", "cold", "hot", "cold", "hot"].map((cache) => ({ by: "start", cache }));
+    if (process.env.PROBE_START === "hook")
+      rounds.splice(0, 9, ...["traced cold", "traced hot", "traced hot", "hot", "hot"].map((cache) => ({ by: "hook", cache })));
     const named = (await sh(`git -C ${roots[0]} ls-files '*.test.*' | head -1`)).stdout.trim();
     const command = async (...args) => {
       const [cmd, ...argv] = statusCommand(o, args);
@@ -456,7 +458,7 @@ async function probeStart(ctx, step) {
       round.readKiBLater = diskKiB() - before;
       round.left = await ended();
       if (cache.startsWith("traced")) {
-        const to = join(o.out, `trace-${by}-${cache.slice(7)}.log`);
+        const to = join(o.out, `trace-${by}-${cache.slice(7)}-${n}.log`);
         await sh(`rm -f /tmp/sqltrace.on; mv /tmp/sqltrace.log ${to}`);
       }
       cell.probe.push(round);

@@ -1,0 +1,55 @@
+name: The hook on a large store (temporary)
+
+# Row 032-1054, a measurement, with the repair: what the session-start hook reads.
+on:
+  push:
+    branches: ["cez/60735288-large-store-bench"]
+    paths: [".github/workflows/hook-1054.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  cell:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        cell: [used-one]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Room on the disk
+        run: |
+          df -h / /mnt; free -m; lscpu | head -20
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -af >/dev/null
+          df -h /
+          which sqlite3 || (sudo apt-get update -q && sudo apt-get install -qy sqlite3)
+      - run: rustup toolchain install
+        working-directory: rust
+      - name: Measure
+        run: |
+          mkdir -p "$HOME/b"
+          cp rust/shims/client/socket.mjs bench/clone-socket.mjs
+          rc=0
+          PROBE_START=hook env -u CI node bench/run-all.mjs --plugin plugins/claude-code --rust "$GITHUB_SHA" --ts-sha "$GITHUB_SHA" \
+            --cells ${{ matrix.cell }} --repeat 1 --deadline $(($(date +%s) + 19000)) --out "$HOME/b/results" || rc=$?
+          echo "${rc:-0}" > "$HOME/b/exit"
+          grep -rh TRACE "$HOME"/b/results/cells/*/logs/ | grep "TRACE part" | cut -c1-300 || true
+          [ "$(grep -l '"readKiBLater"' "$HOME"/b/results/cells/*/cell.json | wc -l)" = 2 ]
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.cell }}
+          path: ~/b/results
+          retention-days: 14

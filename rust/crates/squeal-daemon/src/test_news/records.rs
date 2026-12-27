@@ -141,6 +141,7 @@ pub(super) fn load(
                 .cloned(),
         );
     }
+    squeal_store::sqltrace::mark("reg: rows decoded");
     result.sort_by(|x, y| x.1.order().cmp(&y.1.order()));
     Ok(result)
 }

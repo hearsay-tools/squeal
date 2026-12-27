@@ -364,9 +364,12 @@ impl Registering {
         };
         let worktree = key.identity().worktree_id.clone();
         // First: it waits for a decode beside it, which also counts.
+        squeal_store::sqltrace::mark("reg: read begins");
         let base = budget::within(by, || epoch.base(tx, key))?;
+        squeal_store::sqltrace::mark("reg: base read");
         let store = squeal_store::Snapshot::borrowed(tx, squeal_store::StoreKind::Main);
         let facts = epoch.facts(&store, &worktree)?;
+        squeal_store::sqltrace::mark("reg: facts read");
         Ok(Some(Self {
             worktree,
             facts,
@@ -665,6 +668,7 @@ impl Base {
     fn load(tx: &Transaction<'_>, key: &Key, seed: Option<&Seed>) -> Result<Self> {
         let wt = &key.identity().worktree_id;
         let records = records::load(tx, key, seed)?;
+        squeal_store::sqltrace::mark("reg: records loaded");
         let mut witnesses = vec![];
         let mut limit = crate::sql_budget::SqlBudget::guard(FILES);
         let revision = seed.and_then(|s| s.revision);
