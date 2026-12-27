@@ -8,8 +8,8 @@ permissions:
   actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
-  REVIEW_PHASE: pilot
-  REVIEW_PROBE_REV: hold-until-cut-terminal
+  REVIEW_PHASE: full
+  REVIEW_PROBE_REV: full-safety-paired
 jobs:
   probe:
     runs-on: ubuntu-24.04
@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [nodeTest, vitest]
-        group: [edit]
+        group: [edit, own-source, stop, daemon-kill, payload]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -71,7 +71,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: review-1061-pilot-${{ matrix.runner }}-${{ matrix.group }}
+          name: review-1061-full-${{ matrix.runner }}-${{ matrix.group }}
           path: |
             evidence
             probe.log
