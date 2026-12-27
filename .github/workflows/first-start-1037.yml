@@ -1,6 +1,6 @@
 name: First start on a large store (temporary)
 
-# Row 032-1037, a measurement: the first start after the switch, from the disk and from memory.
+# Row 032-1051, a measurement: an ordinary start after a reboot, Rust beside the stable code.
 on:
   push:
     branches: ["cez/60735288-large-store-bench"]
@@ -17,11 +17,11 @@ env:
 jobs:
   cell:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        cell: [used-store]
+        cell: [used-one]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
@@ -34,6 +34,7 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           sudo docker image prune -af >/dev/null
           df -h /
+          which sqlite3 || (sudo apt-get update -q && sudo apt-get install -qy sqlite3)
       - run: rustup toolchain install
         working-directory: rust
       - name: Measure
@@ -41,11 +42,11 @@ jobs:
           mkdir -p "$HOME/b"
           cp rust/shims/client/socket.mjs bench/clone-socket.mjs
           rc=0
-          PROBE_1037=1 env -u CI node bench/run-all.mjs --plugin plugins/claude-code --rust "$GITHUB_SHA" --ts-sha "$GITHUB_SHA" \
-            --cells ${{ matrix.cell }} --only rust --repeat 1 --deadline $(($(date +%s) + 19000)) --out "$HOME/b/results" || rc=$?
+          PROBE_START=1 env -u CI node bench/run-all.mjs --plugin plugins/claude-code --rust "$GITHUB_SHA" --ts-sha "$GITHUB_SHA" \
+            --cells ${{ matrix.cell }} --repeat 1 --deadline $(($(date +%s) + 19000)) --out "$HOME/b/results" || rc=$?
           echo "${rc:-0}" > "$HOME/b/exit"
-          grep -rh TRACE "$HOME"/b/results/cells/*/logs-*/ | cut -c1-600
-          [ "$(ls -d "$HOME"/b/results/cells/*/logs-* | wc -l)" = 4 ]
+          grep -rh TRACE "$HOME"/b/results/cells/*/logs/ | grep "TRACE part" | cut -c1-300 || true
+          [ "$(grep -l '"readKiB15s"' "$HOME"/b/results/cells/*/cell.json | wc -l)" = 2 ]
       - if: always()
         uses: actions/upload-artifact@v4
         with:

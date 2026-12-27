@@ -297,6 +297,7 @@ export async function measureUsed(ctx) {
   const step = stepper(cell.errors, ctx.now);
   cell.used.steps = step.steps;
   if (process.env.PROBE_1037) return probe(ctx);
+  if (process.env.PROBE_START) return probeStart(ctx, step);
   await restore(ctx);
   const locks = watchLocks(dir);
   const sampler = setInterval(meter.sample, SAMPLE_MS);
@@ -376,6 +377,73 @@ async function probe(ctx) {
     }
   } finally {
     clearInterval(sampler);
+  }
+}
+
+/** KiB that all disks have read since the boot. */
+function diskKiB() {
+  const rows = readFileSync("/proc/diskstats", "utf8").trim().split("\n");
+  const cols = rows.map((r) => r.trim().split(/\s+/)).filter((r) => /^(sd[a-z]+|nvme\d+n\d+)$/.test(r[2]));
+  return cols.reduce((sum, r) => sum + Number(r[5]) / 2, 0);
+}
+
+/**
+ * TEMPORARY (032-1051): an ordinary start. The store is switched and settled, the daemon has
+ * ended. "cold": nothing in memory, as after a reboot. "store": the store's pages are in memory
+ * and the rest is not. "hot": nothing was dropped.
+ */
+async function probeStart(ctx, step) {
+  const { cell, meter, roots, dir, o, now } = ctx;
+  const sampler = setInterval(meter.sample, SAMPLE_MS);
+  const sh = (command) => timed("sh", ["-c", command], { timeoutMs: 600_000 });
+  cell.probe = [];
+  const ended = async () => {
+    await ctx.bridge.stop([roots[0]]);
+    for (let i = 0; i < 300 && meter.alive().some((p) => p.type !== "foreground"); i++) {
+      await sleep(100);
+      meter.sample();
+    }
+    const left = meter.alive().filter((p) => p.type !== "foreground").length;
+    await killOwned(ctx);
+    return left;
+  };
+  try {
+    await restore(ctx);
+    await startAll(ctx, step);
+    const left = await ended();
+    console.log(`SWITCHED ${JSON.stringify({ backend: cell.backend, left, errors: cell.errors })}`);
+    for (const [n, cache] of ["cold", "store", "hot", "cold", "store", "hot"].entries()) {
+      if (cache !== "hot") await sh("sync; echo 3 | sudo tee /proc/sys/vm/drop_caches");
+      if (cache === "store") await sh(`cat ${dir}/*.sqlite* > /dev/null`);
+      cell.startup = [];
+      const before = diskKiB();
+      const started = await startRoot(ctx, 0);
+      const s = cell.startup[0];
+      const round = { backend: cell.backend, n, cache, startMs: s.returned - s.spawn };
+      round.startReadKiB = diskKiB() - before;
+      round.says = started.stdout.split("\n").slice(2, 5);
+      const at = now();
+      await ctx.bridge.sessionStart(roots[0], `probe-${n}`);
+      round.hookMs = now() - at;
+      await sleep(15_000);
+      round.readKiB15s = diskKiB() - before;
+      round.left = await ended();
+      cell.probe.push(round);
+      console.log(`PROBE ${JSON.stringify(round)}`);
+    }
+    const sql = `SELECT 'size',s.name,count(*),sum(pgsize)/1024 FROM dbstat s GROUP BY s.name ORDER BY 4 DESC LIMIT 40;
+      SELECT 'meta',CASE WHEN instr(key,'.')>0 THEN substr(key,1,instr(key,'.')-1) ELSE substr(key,1,24) END k,
+        count(*),sum(length(CAST(value AS BLOB)))/1024 FROM meta GROUP BY k ORDER BY 4 DESC LIMIT 30;
+      SELECT 'dev',substr(key,1,14) k,count(*),sum(length(CAST(value AS BLOB)))/1024 FROM meta
+        WHERE key GLOB 'dev.*' GROUP BY k ORDER BY 4 DESC LIMIT 30;
+      SELECT 'files',count(*) FROM file_hashes; SELECT 'keys',count(*) FROM test_file_keys;
+      SELECT 'states',count(*) FROM known_states; SELECT 'checks',count(*) FROM checks;`;
+    const sized = await timed("sqlite3", [join(dir, "store.sqlite"), sql], { timeoutMs: 600_000 });
+    cell.sizes = sized.stdout;
+    console.log(`SIZES ${cell.backend}\n${sized.stdout}${sized.stderr}`);
+  } finally {
+    clearInterval(sampler);
+    cpSync(join(dir, "logs"), join(o.out, "logs"), { recursive: true });
   }
 }
 
