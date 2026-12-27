@@ -14,15 +14,21 @@ pub(super) fn print(reply: &Value) -> io::Result<u64> {
     Ok(hash.finish())
 }
 
+impl Plan {
+    /// The settings that the request was read with still choose its files.
+    pub(in crate::run) fn chooses(&self) -> bool {
+        self.args.mode == Mode::All
+            || Value::Object(load_policy(&self.root).policy) == self.settings
+    }
+}
+
 impl Selection {
     /// A request follows the worktree (032-735, 032-697), a checkpoint here as in
     /// the daemon: its files are those of this inventory, each at its present
     /// key. What the request knew of a file stays. False when other settings
     /// chose the files.
     pub(super) fn follow(&mut self, plan: &Plan, live: &Live, reply: &Value) -> io::Result<bool> {
-        if plan.args.mode != Mode::All
-            && Value::Object(load_policy(&plan.root).policy) != plan.settings
-        {
+        if !plan.chooses() {
             return Ok(false);
         }
         let later = Self::new(plan, live, reply)?;
