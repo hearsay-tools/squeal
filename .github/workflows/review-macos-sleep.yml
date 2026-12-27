@@ -3,6 +3,9 @@ on:
   push:
     branches: [cez/60735288-rev-macos-sleep-ci]
   workflow_dispatch:
+concurrency:
+  group: independent-macos-sleep-review
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -27,6 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p review-sleep-evidence
+          git fetch --depth=1 origin 9c9420acff5296a5327ab3f65009a4b7ca8085a2
           python3 - <<'PY'
           import pathlib,subprocess
           paths=['rust/crates/squeal-watch/src/fsevents.rs','rust/crates/squeal-hosts/src/process/pgrp.rs']
