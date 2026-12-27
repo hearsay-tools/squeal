@@ -143,7 +143,7 @@ impl Repo {
             vars,
         )
         .unwrap();
-        Registration::new(
+        let mut reg = Registration::new(
             env,
             concat!(
                 env!("CARGO_MANIFEST_DIR"),
@@ -151,7 +151,10 @@ impl Repo {
             )
             .into(),
             incarnation.into(),
-        )
+        );
+        // A Mac of the CI can keep every new process waiting for 5 s.
+        reg.git_timeout = Duration::from_secs(20);
+        reg
     }
     pub fn read<T>(&self, f: impl FnOnce(&rusqlite::Transaction) -> rusqlite::Result<T>) -> T {
         let deadline = Instant::now() + Duration::from_secs(5);

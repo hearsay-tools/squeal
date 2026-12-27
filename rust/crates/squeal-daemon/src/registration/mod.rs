@@ -216,6 +216,11 @@ impl Owner {
         let env = s.worktree_env(&self.temp.path)?;
         let mut reg = Registration::new(env, s.bundle, self.temp.incarnation.clone());
         reg.commit_tree = commit;
+        // A Mac of the CI can keep every new process waiting for 5 s.
+        #[cfg(any(test, feature = "dev-harness"))]
+        {
+            reg.git_timeout = Duration::from_secs(20);
+        }
         reg.coverage_provider = coverage::provider(&reg.cli);
         let bell = self.mail.bell().clone();
         reg.ring = Arc::new(move || bell.ring());
