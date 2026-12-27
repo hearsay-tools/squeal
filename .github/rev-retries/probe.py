@@ -89,7 +89,7 @@ def main():
     runners = ('node',) if os.environ.get('PROBE_RUNNERS') == 'node' else ('node','vitest')
     for version in ('base','head'):
         for runner in runners:
-            for round in (1,2):
+            for round in range(1,31):
                 rows.append(fixture(version,runner,round)); print(json.dumps(rows[-1]),flush=True)
     (OUT/'pilot.json').write_text(json.dumps(rows,indent=2))
 main()
