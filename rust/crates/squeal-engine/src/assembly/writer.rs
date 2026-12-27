@@ -62,26 +62,32 @@ impl WorktreeEngine {
     /// After a start git does not list an ignored input, and the first pass
     /// leaves what the ledger knows of it unverified (032-1051). Whether each
     /// such file is as it was recorded, by its stat alone. An error is no yes.
-    /// Nor is a linked install: only the next keys tell whether it changed.
+    /// The listing never finds the lockfile of a linked install, so there the
+    /// packages are compared with those that the keys were made with.
     pub fn unlisted_stand(&self) -> bool {
         let Some(batch) = &self.pass else {
             return false;
         };
-        if batch.pass.unseen().iter().any(|&id| self.is_lockfile(id)) {
-            return false;
-        }
+        let mut linked = batch.pass.unseen().iter().any(|&id| self.is_lockfile(id));
         let seen: HashSet<_> = (batch.pass.revision().updates().iter())
             .map(|u| u.path)
             .collect();
         let root = self.reg.env.root();
         let mut rest = self.ledger.unverified().filter(|id| !seen.contains(id));
-        rest.all(|id| {
+        let stand = rest.all(|id| {
             let Ok(name) = self.ledger.paths().require(id) else {
                 return false;
             };
-            let now = FileStat::on_disk(&root.join(OsStr::from_bytes(name)));
-            now.is_ok_and(|now| now == self.ledger.record(id).map(|r| r.stat))
-        })
+            let Ok(now) = FileStat::on_disk(&root.join(OsStr::from_bytes(name))) else {
+                return false;
+            };
+            let last = self.ledger.record(id).map(|r| r.stat);
+            // There, but known as absent, since the listing does not find it.
+            let hidden = last.is_none() && now.is_some() && self.is_lockfile(id);
+            linked |= hidden;
+            hidden || now == last
+        });
+        stand && (!linked || self.installs_stand())
     }
 
     fn is_lockfile(&self, id: PathId) -> bool {
@@ -226,6 +232,7 @@ impl WorktreeEngine {
             }
             next.index.as_mut().unwrap().release_closures();
             self.publish(next)?;
+            self.before = None;
             self.listed.publish();
             self.stands = Some(self.withdrawals);
             self.bare = false;

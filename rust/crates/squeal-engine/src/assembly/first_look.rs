@@ -10,6 +10,7 @@ use crate::{
 };
 use squeal_keys::packages::Fingerprints;
 use std::{
+    collections::BTreeMap,
     fs,
     os::unix::fs::MetadataExt,
     time::{SystemTime, UNIX_EPOCH},
@@ -36,7 +37,52 @@ fn installs(root: &Path, projects: &[&str]) -> io::Result<Vec<String>> {
     Ok(found)
 }
 
+/// The fingerprint of the packages of each folder that a project has them from.
+pub type Installs = BTreeMap<String, String>;
+
 impl WorktreeEngine {
+    /// What all keys of the pending inventory were made with. None if some were
+    /// made with packages that a look at this worktree does not find.
+    pub fn inventory_installs(&self) -> io::Result<Option<Installs>> {
+        let Some(next) = &self.publishing else {
+            return Err(io::Error::other("no pending inventory"));
+        };
+        let projects = &next.index.as_ref().unwrap().projects;
+        if next.partial || self.tentative_inventory() || next.install_roots.len() != projects.len()
+        {
+            return Ok(None);
+        }
+        let mut found = Installs::new();
+        for (project, root) in &next.install_roots {
+            let root = match root {
+                Some(id) => str::from_utf8(self.ledger.paths().require(*id)?),
+                None => Ok(""),
+            };
+            let installed = &projects[project].installed;
+            let root = root.map_err(io::Error::other)?.to_owned();
+            if found.entry(root).or_insert_with(|| installed.clone()) != installed {
+                return Ok(None);
+            }
+        }
+        Ok(Some(found))
+    }
+
+    /// Before the first step: what the stored keys were made with.
+    pub fn made_with(&mut self, installs: Option<Installs>) {
+        self.before = installs;
+    }
+
+    /// A linked install is as the stored keys have it (032-1051). A change
+    /// after this read moves the keys of the first inventory, which reads it
+    /// again. An error is no yes.
+    pub(super) fn installs_stand(&self) -> bool {
+        self.before.as_ref().is_some_and(|before| {
+            let roots: Vec<_> = before.keys().map(String::as_str).collect();
+            let now = installs(self.reg.env.root(), &roots);
+            now.is_ok_and(|now| now.iter().eq(before.values()))
+        })
+    }
+
     /// Call it before the first of a set of runners can start.
     pub(super) fn note_began(&mut self) {
         let root = self.reg.env.root();
