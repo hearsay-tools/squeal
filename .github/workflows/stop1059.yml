@@ -1,5 +1,8 @@
 name: Stop proof
 on:
+  push:
+    branches: [cez/60735288-rev-1059]
+    paths: [.github/workflows/stop1059.yml]
   workflow_dispatch:
     inputs:
       phase:
