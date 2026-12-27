@@ -118,3 +118,51 @@ fn a_killed_daemons_running_claim_runs_once_at_the_next_start() {
     assert_eq!(row(&repo, "x.test.mjs"), Some((Some(key), None)), "{later}");
     assert!(runs(&repo, "y.test.mjs").is_empty(), "{later}");
 }
+
+/// 032-1041: the run that the stop left fails, and the daemon is killed while
+/// the file runs once more to confirm that. The next start runs it again, and
+/// the file is not queued after it.
+#[test]
+fn a_kill_during_the_confirming_run_of_owed_work_leaves_nothing_queued() {
+    let repo = repo(None, ORIGINAL);
+    register(&repo);
+    saved(&repo);
+    let key = running(&repo);
+    super::super::stop(&repo, &[]);
+    let queued = Some((Some(key.clone()), Some("queued".into())));
+    assert_eq!(row(&repo, "x.test.mjs"), queued, "{}", evidence(&repo));
+    let ran = runs(&repo, "x.test.mjs").len();
+
+    start(&repo);
+    wait_failed(&repo, 1);
+    let looks = || -> i64 {
+        let sql = "SELECT count(*) FROM meta,json_each(meta.value) WHERE meta.key LIKE 'reruns:%'
+            AND json_extract(json_each.value,'$.pending')";
+        super::db(&repo).query_row(sql, [], |r| r.get(0)).unwrap()
+    };
+    assert_eq!(looks(), 1, "{}", evidence(&repo));
+    // It takes 6 s from here.
+    thread::sleep(Duration::from_secs(2));
+    kill(&repo);
+    let at_kill = evidence(&repo);
+    assert_eq!(
+        (looks(), runs(&repo, "x.test.mjs").len()),
+        (1, ran + 1),
+        "{at_kill}"
+    );
+
+    start(&repo);
+    let by = Instant::now() + Duration::from_secs(45);
+    while looks() > 0 && Instant::now() < by {
+        thread::sleep(Duration::from_millis(50));
+    }
+    thread::sleep(Duration::from_secs(1));
+    let after = evidence(&repo);
+    assert_eq!(
+        (looks(), runs(&repo, "x.test.mjs").len()),
+        (0, ran + 2),
+        "{after}"
+    );
+    assert_eq!(failed(&repo), 1, "{after}");
+    assert_eq!(row(&repo, "x.test.mjs"), Some((Some(key), None)), "{after}");
+}

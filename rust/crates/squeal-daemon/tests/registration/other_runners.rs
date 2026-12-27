@@ -17,6 +17,7 @@ use std::{
 };
 
 mod asked;
+mod paid;
 mod pruned;
 #[path = "../../../squeal-engine/tests/assembly/python.rs"]
 mod python;
