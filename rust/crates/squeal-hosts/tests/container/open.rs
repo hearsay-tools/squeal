@@ -28,7 +28,7 @@ fn fixture() -> Fixture {
     );
     f.executable(
         "bin/tool",
-        "#!/bin/sh\n: >met\necho \"slot:${SQUEAL_SLOT-}\"\nexec /bin/sh payload.sh tool \"$@\"\n",
+        "#!/bin/sh\n[ ! -f later ] || /bin/mv later started\n: >met\necho \"slot:${SQUEAL_SLOT-}\"\nexec /bin/sh payload.sh tool \"$@\"\n",
     );
     f
 }
@@ -192,12 +192,21 @@ fn a_question_is_answered_beside_its_look() {
 
 #[test]
 fn a_container_that_moved_during_a_question_has_no_answer() {
-    for change in ["rebuilt", "started", "namesake"] {
+    // "later" is a start that comes when the command has begun.
+    for change in ["rebuilt", "started", "namesake", "later", "exited", "gone"] {
         let f = fixture();
         let mut r = asked(&f);
-        f.write(change, "two\n");
+        match change {
+            "exited" => f.write("live", &f.read("live").replace("running", change)),
+            "gone" => fs::remove_file(f.root().join("live")).unwrap(),
+            _ => f.write(change, "two\n"),
+        }
+        if change == "later" {
+            f.write("meet", "");
+        }
         assert!(r.ask(&run(&f, "x"), None).unwrap().is_none(), "{change}");
         assert!(r.selected("tool").is_none(), "{change}");
+        assert!(!f.read("calls").contains("alone"), "{change}");
         since(&f);
         // Everything is checked then.
         let _ = r.preflight("tool");
