@@ -63,6 +63,10 @@ jobs:
             cp rust/crates/squeal-daemon/tests/service/slow/movement/{edits,groups}.rs head/rust/crates/squeal-daemon/tests/service/slow/movement/
           fi
           git -C head diff --stat > "evidence/$TAG/test-overlay.txt"
+          (cd head/rust && cargo test --locked -j2 -p squeal-daemon --features dev-harness --lib --no-run) > "evidence/$TAG/test-build.txt" 2>&1
+          built=$?
+          echo "$built" > "evidence/$TAG/test-build.exit"
+          if [ "$built" != 0 ]; then exit "$built"; fi
           python3 .github/rev1045/forced.py "$TAG" > "evidence/$TAG/forced.jsonl" 2> "evidence/$TAG/forced.stderr"
           result=$?
           echo "$result" > "evidence/$TAG/forced.exit"
