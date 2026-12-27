@@ -1,0 +1,67 @@
+name: Review 1041 focused invariant tests
+on:
+  push:
+    branches: [cez/60735288-rev-1041-probes]
+    paths: [.github/workflows/review-1041-focused.yml]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [head, combined]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.version == 'head' && '2a275d95ac9db4497a357de05eb1cf2ae5f254af' || 'b562893413c7272209ab33fed46e81736b726cdc' }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: pnpm
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: review-1041-registry-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: Linux-X64-cargo-
+      - name: Focused tests with all outcomes retained
+        run: |
+          set +e
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/commit
+          pnpm install --frozen-lockfile > evidence/install.log 2>&1
+          echo $? > evidence/install.exit
+          cd rust
+          cargo test --locked -p squeal-engine --test assembly owed:: -- --test-threads=2 > ../evidence/owed.log 2>&1
+          echo $? > ../evidence/owed.exit
+          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine other_runners::paid:: -- --ignored --test-threads=2 > ../evidence/paid.log 2>&1
+          echo $? > ../evidence/paid.exit
+          cargo test --locked -p squeal-cli --test cli handover::killed:: -- --test-threads=2 > ../evidence/killed.log 2>&1
+          echo $? > ../evidence/killed.exit
+          if [ '${{ matrix.version }}' = combined ]; then
+            cargo test --locked -p squeal-engine --test assembly gathered:: -- --test-threads=2 > ../evidence/gathered.log 2>&1
+            echo $? > ../evidence/gathered.exit
+            cargo test --locked -p squeal-scheduler --test lanes > ../evidence/lanes.log 2>&1
+            echo $? > ../evidence/lanes.exit
+            cargo test --locked -p squeal-cli --test cli status_wait::crowd:: -- --test-threads=2 > ../evidence/crowd.log 2>&1
+            echo $? > ../evidence/crowd.exit
+          fi
+          cd ..
+          cat evidence/*.exit
+          python3 -c "from pathlib import Path; assert all(p.read_text().strip()=='0' for p in Path('evidence').glob('*.exit'))"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: focused-${{ matrix.version }}
+          path: evidence
+          retention-days: 7
