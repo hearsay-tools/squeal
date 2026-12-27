@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.1.812";
+  if (true) return "0.2.0-beta.235";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -38068,6 +38068,9 @@ var init_tools = __esm({
 });
 
 // src/core/runner-host/remote/providers/bootstrap/node.ts
+function enableOnlyYarn() {
+  NODE_SCRIPT = NODE_SCRIPT.replace('--install-directory "$HOME/.local/bin"', "$& yarn");
+}
 function scriptCommand(script2, args2) {
   return ["sh", "-c", script2, "sh", ...args2].map(shellQuote).join(" ");
 }
@@ -38125,6 +38128,7 @@ for f in .bashrc .profile; do
 done
 if [ -x "$D/bin/corepack" ]; then "$D/bin/corepack" enable --install-directory "$HOME/.local/bin" >&2 || true; fi
 printf '%s\\n' "$D/bin/node"`;
+    enableOnlyYarn();
   }
 });
 

@@ -12,8 +12,8 @@
 // appended at teardown to that file as a line `{"testPath":...,"loaded":[...]}`: a reporter in
 // another process, or a test, reads it there.
 //
-// From construction to teardown, `globalThis[Symbol.for("squeal.currentTestFile")]` names the
-// test file, so Squeal's recorder (`recorder.cjs`) attributes `fs` reads, listings and spawned
+// From construction to teardown, or to the setup file that fails (row 032-1035: Jest then tears
+// nothing down), `globalThis[Symbol.for("squeal.currentTestFile")]` names the test file, so Squeal's recorder (`recorder.cjs`) attributes `fs` reads, listings and spawned
 // processes to it, though `--runInBand` runs several files in one process. Paths under
 // `node_modules` are not kept: the installed-package fingerprint keys them.
 //
@@ -69,6 +69,7 @@ const RESOLVES = [
   "getModuleIDAsync",
 ];
 /** `Runtime`'s constructor arguments, the same on Jest 29 and 30. */
+const CONFIG_ARG = 0;
 const RESOLVER_ARG = 2;
 const TRANSFORMER_ARG = 3;
 const TEST_PATH_ARG = 6;
@@ -448,6 +449,37 @@ function flush(testPath) {
   }
 }
 
+/**
+ * Calls `failed` when the run's setup files end in a failure (row 032-1035). Jest runs them in a
+ * `for...of` of its own before the `try` that tears the runtime down, and a loop asks its iterator
+ * to `return` only when its body throws or what it awaits rejects. No frame of ours is in the
+ * failure's stack, as one around `requireModule` would be. The iterator is handed out once: any
+ * later walk of the list is an ordinary one.
+ */
+function onSetupFailure(config, failed) {
+  const files = config?.setupFiles;
+  if (!Array.isArray(files) || files.length === 0) return;
+  try {
+    Object.defineProperty(files, Symbol.iterator, {
+      configurable: true,
+      enumerable: false,
+      value() {
+        delete files[Symbol.iterator];
+        const walk = files[Symbol.iterator]();
+        return {
+          next: () => walk.next(),
+          return(value) {
+            failed();
+            return { done: true, value };
+          },
+        };
+      },
+    });
+  } catch {
+    // a frozen list: the mark stays until the next file's runtime, as before
+  }
+}
+
 // Wrapped as Jest loads the runtime: a descriptor opened from here on names its file.
 wrapReads();
 
@@ -467,7 +499,18 @@ class SquealObservingRuntime extends Runtime {
     if (observing) retarget(this._resolution, testPath, ["shouldLoadAsEsm"], resolveHook);
     this.__squealTestPath = observing ? testPath : null;
     this.__squealPrevious = currentMark();
-    if (observing) setMark(testPath);
+    if (observing) {
+      setMark(testPath);
+      onSetupFailure(args[CONFIG_ARG], () => this.__squealEnded());
+    }
+  }
+
+  /** The run of the file is over: what is read from here on is no input of it. */
+  __squealEnded() {
+    if (this.__squealTestPath === null) return;
+    flush(this.__squealTestPath);
+    if (currentMark() === this.__squealTestPath) setMark(this.__squealPrevious);
+    this.__squealTestPath = null;
   }
 
   /**
@@ -484,11 +527,7 @@ class SquealObservingRuntime extends Runtime {
     try {
       return super.teardown(...args);
     } finally {
-      if (this.__squealTestPath !== null) {
-        flush(this.__squealTestPath);
-        if (currentMark() === this.__squealTestPath) setMark(this.__squealPrevious);
-        this.__squealTestPath = null;
-      }
+      this.__squealEnded();
     }
   }
 }
