@@ -24,7 +24,7 @@ class Project:
    'resolver.cjs':"const path=require('node:path');module.exports=(name,o)=>name==='review-target'?path.join(__dirname,'src','v1.cjs'):o.defaultResolver(name,o);",
    'src/v1.cjs':'exports.value=1;', 'src/v0.cjs':'exports.value=0;',
    'src/value.cjs':'exports.value=1;',
-   'jest.config.cjs':"module.exports={testEnvironment:'<rootDir>/env.cjs',testMatch:['<rootDir>/tests/*.test.cjs'],preset:'<rootDir>/preset',setupFilesAfterEnv:['<rootDir>/setup.cjs'],resolver:'<rootDir>/resolver.cjs',transform:{'\\\\.cjs$':'<rootDir>/transform.cjs'},globals:{CONFIG:1},cache:false,maxWorkers:1};",
+   'jest.config.cjs':"module.exports={testEnvironment:'<rootDir>/env.cjs',testMatch:['<rootDir>/tests/*.test.cjs'],preset:'<rootDir>/preset/jest-preset.js',setupFilesAfterEnv:['<rootDir>/setup.cjs'],resolver:'<rootDir>/resolver.cjs',transform:{'\\\\.cjs$':'<rootDir>/transform.cjs'},globals:{CONFIG:1},cache:false,maxWorkers:1};",
    'tests/a.test.cjs':"const fs=require('node:fs');const a=require('../src/value.cjs');const b=require('review-target');test('all markers',()=>{const values=[a.value,b.value,PRESET,SETUP,ENVIRONMENT,CONFIG,TRANSFORM];fs.appendFileSync(process.env.REVIEW_TRACE,JSON.stringify({values,pid:process.pid,at:Date.now()})+'\\n');expect(values).toEqual([1,1,1,1,1,1,1]);});"
   }
   for p,s in self.base.items():put(self.w/p,s)
@@ -38,6 +38,7 @@ class Project:
  def cli(self,*a,timeout=120):return self.run([*self.cliargs,*a],timeout)
  def start(self):
   diagnostic=self.plain();put(self.d/'plain-before-start.json',json.dumps(diagnostic,indent=2));assert diagnostic['exit'] in [0,1],diagnostic
+  assert 'Validation Error' not in diagnostic['err'],diagnostic
   x=self.cli('setup','--check','--json');put(self.d/'setup.json',json.dumps(x,indent=2))
   x=self.cli('start');assert x['exit']==0,x
  def stop(self):return self.cli('stop',timeout=40)
