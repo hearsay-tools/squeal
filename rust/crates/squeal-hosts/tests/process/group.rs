@@ -1,6 +1,6 @@
 use super::shell;
 use rustix::process::{Pid, Signal, test_kill_process};
-use squeal_hosts::process::group::{spawn_stdio, start_group};
+use squeal_hosts::process::group::start_group;
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -155,7 +155,10 @@ fn the_kernel_ends_a_child_and_what_it_starts_first() {
             start_group(&shell(dir.path(), script))
         } else {
             let mut sh = std::process::Command::new("/bin/sh");
-            spawn_stdio(sh.args(["-c", script]).current_dir(dir.path())).unwrap()
+            squeal_hosts::process::group::spawn_stdio(
+                sh.args(["-c", script]).current_dir(dir.path()),
+            )
+            .unwrap()
         };
         fs::write(dir.path().join("go"), "").unwrap();
         let child = read_pid(dir.path()).to_string();
