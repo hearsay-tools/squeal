@@ -1,6 +1,7 @@
 //! An edit that reaches every test of a runner that does not say what a file
 //! loads (032-982). Its first files run as any edit's do, and the others in
 //! several runs beside them.
+#[cfg(target_os = "linux")]
 use super::kept::{calls, count};
 use super::*;
 use crate::lanes::{FAIL, PASS, Watched};
@@ -52,9 +53,12 @@ fn several_runs_and_the_next_edit_counts(t: &Scratch, mut w: Watched) {
     w.e.shutdown().unwrap();
 }
 
+// The stand-in for a daemon that goes on when its client ends needs Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn an_edit_that_reaches_every_file_opens_several_runs_in_one_container() {
     let t = Scratch::new("broad");
+    fs::write(t.0.join("daemon"), "").unwrap();
     let reg = fixture(&t);
     allow(&t, true);
     let place = (
