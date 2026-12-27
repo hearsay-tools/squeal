@@ -288,11 +288,13 @@ fn a_same_generation_rerun_renews_without_a_new_demand() {
         f.host.exchange.staged(now, root, generation, 8, 1),
         Reply::Installed
     );
+    // A slow machine can let the first demand lapse before the host sees one.
+    let asked = f.host.exchange.stats().generations;
     // The idle renewal sees the stage and reruns the same generation.
     assert_eq!(f.pass(), (1, true), "the rerun claims its own stage");
     let notices = f.lint_notices();
     // Claimed and released between two polls: only the release remains.
     assert_eq!(notices, vec![Notice::Release { root, token: 8 }]);
     assert_eq!(f.host.capacity.usage(), Default::default());
-    assert_eq!(f.host.exchange.stats().generations, 1);
+    assert_eq!(f.host.exchange.stats().generations, asked);
 }

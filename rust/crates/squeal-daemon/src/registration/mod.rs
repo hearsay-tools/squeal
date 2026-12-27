@@ -318,8 +318,8 @@ impl Owner {
             Ok(Ok(failed)) => failed,
             // No producer, no retry and no engine remain, even on failed start.
             ended => {
-                // A test hears of it as `Unavailable`, without the reason.
-                #[cfg(test)]
+                // A test hears `Unavailable` or a broken pipe, without the reason.
+                #[cfg(any(test, feature = "dev-harness"))]
                 eprintln!("the engine ended: {ended:?}");
                 // Not for a root that another owner holds.
                 if let Ok(Err(e)) = &ended

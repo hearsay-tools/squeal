@@ -33,8 +33,8 @@ fn an_edit_during_a_poll_keeps_the_wait_and_the_hold() {
     let token = pending(c.start());
     c.handoff(hooks::now().unwrap());
     edited_during_the_check(&c, Duration::from_millis(100));
-    let next = pending(c.send(Action::Poll(token)).unwrap());
-    c.vote(held(finished(&c, next)), true);
+    let reply = answered(&c, || c.send(Action::Poll(token)).unwrap());
+    c.vote(held(reply), true);
     assert_eq!(Step::slow_calls().0, 1);
     assert_eq!(c.state().0.holds, 1);
 }
@@ -47,7 +47,7 @@ fn refused_with_the_end_of_the_wait(left: Duration, past: Duration) {
     let c = groups::mixed_with(WAIT.as_millis() as u32, RED);
     let token = pending(c.start());
     c.handoff(hooks::now().unwrap());
-    let next = pending(c.send(Action::Poll(token)).unwrap());
+    let next = asked(&c, || c.send(Action::Poll(token)).unwrap());
     let ends = Instant::now() + WAIT;
     c.event(|ctx| {
         // One group has its result, the other one runs.

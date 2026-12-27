@@ -93,6 +93,36 @@ fn another_stop(c: &Case) -> Reply {
     c.start()
 }
 
+/// Goes on until the Stop has asked for its groups. When the engine moves
+/// during a read, the Stop wants to be polled again at once, as clients do. On
+/// macOS that also comes some moments after an edit.
+#[track_caller]
+fn asked(c: &Case, begin: impl FnOnce() -> Reply) -> WaitId {
+    let requests = || crate::service::hooks::drive::Step::slow_calls().1;
+    let (before, by) = (requests(), Instant::now() + Duration::from_secs(5));
+    let mut token = pending(begin());
+    while requests() == before {
+        assert!(Instant::now() < by, "the Stop did not ask for its groups");
+        thread::sleep(Duration::from_millis(1));
+        token = pending(c.send(Action::Poll(token)).unwrap());
+    }
+    token
+}
+
+/// Polls as clients do until the Stop has its answer. An edited file also runs
+/// without the Stop, so the answer can come before it asks for a group.
+#[track_caller]
+fn answered(c: &Case, begin: impl FnOnce() -> Reply) -> Reply {
+    let by = Instant::now() + Duration::from_secs(8);
+    let mut reply = begin();
+    while let Reply::Pending { wait, retry_ms, .. } = reply {
+        assert!(Instant::now() < by, "the Stop has no answer");
+        thread::sleep(Duration::from_millis(retry_ms.min(25).into()));
+        reply = c.send(Action::Poll(wait)).unwrap();
+    }
+    reply
+}
+
 fn finished(c: &Case, wait_id: WaitId) -> Reply {
     c.event(|ctx| {
         wait(|| {
@@ -111,8 +141,7 @@ fn group_run_rejected_then_accepted_failure_and_recovery() {
     let c = live(Harness::ClaudeCode, 10000, RED);
     let before = pending(c.start());
     c.handoff(hooks::now().unwrap());
-    let asked = pending(c.send(Action::Poll(before)).unwrap());
-    let lost = held(finished(&c, asked));
+    let lost = held(answered(&c, || c.send(Action::Poll(before)).unwrap()));
     let (turn, _, epoch) = c.state();
     assert!(turn.idle.is_none());
     assert_eq!(turn.holds, 1);
@@ -135,16 +164,8 @@ fn group_run_rejected_then_accepted_failure_and_recovery() {
         });
     };
     change(&RED.replace("wrong", "changed"));
-    let next = pending(another_stop(&c));
-    c.event(|ctx| {
-        wait(|| {
-            ctx.engine()
-                .unwrap()
-                .last()
-                .is_ok_and(|o| o.notifications >= 2)
-        })
-    });
-    let changed = held(finished(&c, next));
+    let changed = held(answered(&c, || another_stop(&c)));
+    c.event(|ctx| assert!(ctx.engine().unwrap().last().unwrap().notifications >= 2));
     change("import test from 'node:test'; test('owed',()=>{});");
     c.event(|ctx| {
         let h = ctx.engine().unwrap();
@@ -180,9 +201,9 @@ fn running_required_file_uses_one_budget_and_one_request() {
     let c = std::rc::Rc::new(live(Harness::Codex, 1500, GATE));
     let stamp = hooks::now().unwrap();
     movement::with_owed_file(&c, stamp);
-    let asked = pending(c.start());
+    let running = asked(&c, || c.start());
     c.event(|ctx| wait(|| ctx.engine().unwrap().temp().join("starts").exists()));
-    let next = pending(c.send(Action::Poll(asked)).unwrap());
+    let next = pending(c.send(Action::Poll(running)).unwrap());
     thread::sleep(Duration::from_millis(1500));
     // At timeout the first fallback loses its read. The next poll must
     // still time out, not start another budget or submit the group again.
