@@ -1,0 +1,67 @@
+name: Review 1054 build
+on:
+  push:
+    branches: [cez/60735288-rev-1054-probes]
+    paths: [.github/workflows/review-1054-build.yml]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - side: base
+            sha: 8c0c4a106636db2b72e045b2fbaf3b244ef95896
+          - side: head
+            sha: e0a38d198ed15281daa4b58cb7389fbb8759345c
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - name: Toolchain
+        working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - name: Release binary and exact committed runner host
+        run: |
+          set -euo pipefail
+          cd rust
+          cargo build --locked --release -j 2 -p squeal-cli
+          cd ..
+          mkdir -p release/host
+          cp rust/target/release/squeal release/squeal
+          cp -a plugins/claude-code/dist/. release/host/
+          git rev-parse HEAD > release/source-sha.txt
+          release/squeal --version > release/version.txt
+          sha256sum release/squeal > release/binary.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: review-1054-${{ matrix.side }}
+          path: release
+          retention-days: 7
+      - name: Targeted reader regressions
+        working-directory: rust
+        env:
+          SQUEAL_NODE: /opt/hostedtoolcache/node/26.13.0/x64/bin/node
+        run: |
+          if [ '${{ matrix.side }}' = head ]; then cargo test --locked -j 2 -p squeal-sections --test code_states; fi
+          cargo test --locked -j 2 -p squeal-cli --test cli -- status_wait::imported:: --include-ignored --test-threads=1
