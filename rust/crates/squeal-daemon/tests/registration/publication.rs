@@ -1,27 +1,60 @@
 use super::*;
 use crate::late::beside_edit;
 
+/// The looks at the disk that found nothing new. macOS can tell of an edit after
+/// a read that has it already: the engine looks once more, and says "ask again"
+/// until the store has that look.
+#[derive(Default)]
+struct Looks {
+    made: std::sync::atomic::AtomicUsize,
+    /// How many before the last answer.
+    answered: std::sync::atomic::AtomicUsize,
+}
+impl Looks {
+    fn cut(&self, cut: &Cut, j: &Journal) {
+        use squeal_engine::assembly::Write;
+        let e = j.engine();
+        match cut {
+            Cut::BeforePoll
+                if matches!(e.pending(), Some((_, Write::Revision(_))))
+                    && !e.pending_pass_changed() =>
+            {
+                self.made.fetch_add(1, Ordering::SeqCst);
+            }
+            Cut::Fresh => {
+                let made = self.made.load(Ordering::SeqCst);
+                self.answered.store(made, Ordering::SeqCst);
+            }
+            _ => (),
+        }
+    }
+}
+
 /// Confirms the proof of a read beside an edit, the last one of its test. macOS
 /// can tell of that edit only after the read. The engine has then withdrawn the
-/// proof, and the next one is confirmed. Both saw the same disk: a first one
-/// with a wrong key or wrong inputs fails, and so does a refusal of a proof
-/// that nothing withdrew.
+/// proof, or was busy with a look, and the next proof is confirmed. Both saw the
+/// same disk: a first one with a wrong key or wrong inputs fails, and so does a
+/// refusal without a withdrawal or such a look.
 #[track_caller]
-fn stands(h: &Handle, mut proof: evidence::Evidence, edit_launch: bool) {
+fn stands(h: &Handle, looks: &Looks, mut proof: evidence::Evidence, edit_launch: bool) {
     let by = end();
     loop {
-        match h.compare(&proof, end(), edit_launch) {
+        let answered = looks.answered.load(Ordering::SeqCst);
+        let refused = h.compare(&proof, end(), edit_launch);
+        match &refused {
             Ok(true) => return,
             Err(e) if e.kind() != io::ErrorKind::WouldBlock => panic!("{e:?}"),
-            refused => assert!(
+            _ => assert!(
                 cfg!(target_os = "macos") && Instant::now() < by,
                 "not confirmed: {refused:?}, {proof:?}"
             ),
         }
         let next = beside_edit(|| h.fresh(end()));
         assert_eq!(inputs(&proof), inputs(&next), "the first proof was wrong");
-        assert!(next.withdrawals > proof.withdrawals, "nothing moved");
-        eprintln!("withdrawn after the read: the next proof");
+        let looked = refused.is_err() && looks.made.load(Ordering::SeqCst) > answered;
+        let withdrawn = next.withdrawals > proof.withdrawals;
+        assert!(withdrawn || looked, "nothing moved: {refused:?}");
+        eprintln!("told after the read, withdrawn {withdrawn}: the next proof");
         proof = next;
     }
 }
@@ -207,7 +240,10 @@ fn a_listing_joined_after_a_failed_step_is_still_compared_with_disk() {
     let (pause, release) = gate();
     let (signal, rx) = mpsc::channel();
     let first = std::sync::atomic::AtomicBool::new(true);
+    let looks = Arc::new(Looks::default());
+    let seen = looks.clone();
     install(&mut pool, move |cut, j| {
+        seen.cut(&cut, j);
         // The closing pass is over and its inventory is on the way to the store.
         let e = j.engine();
         let publishing = matches!(
@@ -231,7 +267,7 @@ fn a_listing_joined_after_a_failed_step_is_still_compared_with_disk() {
     let proof = read.join().unwrap();
     assert!(proof.fresh && proof.revision > listed, "{proof:?}");
     // The edit was read: at most its own run has started since.
-    stands(&h, proof, true);
+    stands(&h, &looks, proof, true);
     assert!(!h.retire(end()).unwrap().failed);
 }
 
@@ -245,7 +281,10 @@ fn a_joined_listing_is_still_compared_with_disk() {
     let (pause, release) = gate();
     let (signal, rx) = mpsc::channel();
     let first = std::sync::atomic::AtomicBool::new(true);
+    let looks = Arc::new(Looks::default());
+    let seen = looks.clone();
     install(&mut pool, move |cut, j| {
+        seen.cut(&cut, j);
         // The closing pass is over and its inventory is on the way to the store.
         let publishing = matches!(
             j.engine().pending(),
@@ -264,7 +303,7 @@ fn a_joined_listing_is_still_compared_with_disk() {
     release.send(()).unwrap();
     let proof = read.join().unwrap();
     assert!(proof.fresh && proof.revision > listed, "{proof:?}");
-    stands(&h, proof, false);
+    stands(&h, &looks, proof, false);
     assert!(!h.retire(end()).unwrap().failed);
 }
 
