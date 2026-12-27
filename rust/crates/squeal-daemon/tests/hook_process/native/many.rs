@@ -13,11 +13,15 @@ const PASSES: &str = "FAIL -> PASS";
 
 /// A shell command may have edited, so the hook reads the changed files.
 fn bash(pair: &Pair<'_>) -> (Duration, String) {
+    after(pair, "Bash")
+}
+
+fn after(pair: &Pair<'_>, tool: &str) -> (Duration, String) {
     let input = object! {
         "session_id" => C.session,
         "hook_event_name" => "PostToolBatch",
         "cwd" => pair.roots[0].name(),
-        "tool_calls" => array![object! {"tool_name" => "Bash"}]
+        "tool_calls" => array![object! {"tool_name" => tool}]
     };
     let began = Instant::now();
     let out = pair
@@ -91,6 +95,24 @@ fn news_beside_many_changed_code_files() {
         C.start(pair, "startup", &header(0, true));
         write(pair, 2500, "mjs");
         told(pair, &d, 2500);
+        pair.shutdown(d);
+    });
+}
+
+/// The hook of a write comes before the engine has seen it. The edit then stays
+/// open, and the next hook reads the changed files whatever its tool did.
+#[test]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
+fn news_at_a_read_after_a_write_without_an_answer() {
+    fixture::with_clone(|pair| {
+        let d = empty_start(pair);
+        C.start(pair, "startup", &header(0, true));
+        assert_eq!(after(pair, "Write").1, "");
+        write(pair, 2500, "txt");
+        pair.roots[0].edit("broken", "many");
+        seen(pair, &d, 2500, 1);
+        let (_, text) = after(pair, "Read");
+        assert!(text.contains(FAILS), "{text:?}");
         pair.shutdown(d);
     });
 }
