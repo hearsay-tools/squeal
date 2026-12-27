@@ -169,8 +169,9 @@ fn looks(repo: &Repo) -> Option<bool> {
 /// What makes the engine publish during the second run.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Beside {
-    /// The run of another file ends, and nothing comes after it. The background
-    /// of Vitest and of Jest has one run at a time.
+    /// The run of another file ends. It began before an edit, so its result
+    /// needs a new list. Nothing publishes after it. The background of Vitest
+    /// and of Jest has one run at a time.
     Run,
     /// Another file goes. No run follows.
     Removal,
@@ -210,9 +211,17 @@ impl Bed {
 
         // The owed run fails, and the run that confirms it stays open.
         bed.hold("3");
+        if beside == Beside::Run {
+            bed.hold("2");
+        }
         let h = bed.start();
+        if beside == Beside::Run {
+            wait(|| bed.count("runs") == 2 && bed.count("others") > before);
+            fs::write(bed.repo.root.join("z.txt"), "z").unwrap();
+            wait(|| h.last().is_ok_and(|o| o.revision == 1));
+            bed.release("2");
+        }
         wait(|| bed.count("runs") == 3);
-        wait(|| beside == Beside::Removal || bed.count("others") > before);
         assert_eq!(looks(&bed.repo), Some(true));
         (bed, h)
     }
