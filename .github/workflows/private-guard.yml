@@ -5,6 +5,7 @@ name: Private material
 # absolute home path, a recorded agent session log and the private denylist, a repository secret
 # that is never committed. On main and cand/* an empty denylist fails the run.
 on:
+  workflow_dispatch:
   push:
     branches: ["**"]
   pull_request:
