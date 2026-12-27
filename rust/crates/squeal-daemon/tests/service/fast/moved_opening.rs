@@ -21,6 +21,19 @@ fn openings(f: impl Fn(usize) + 'static) -> Rc<Cell<usize>> {
     seen
 }
 
+/// A run stores its start beside the engine's own step, and is over by the next
+/// read.
+fn short_run(c: &Rc<Case>) {
+    c.sql(
+        StoreKind::Main,
+        "UPDATE test_file_keys SET pending='running'",
+    );
+    let c = c.clone();
+    BEFORE_FRESH.set(Some(Box::new(move || {
+        c.sql(StoreKind::Main, "UPDATE test_file_keys SET pending=NULL");
+    })));
+}
+
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_run_that_starts_just_before_the_registration_costs_a_second_read_not_the_answer() {
@@ -28,15 +41,7 @@ fn a_run_that_starts_just_before_the_registration_costs_a_second_read_not_the_an
     let (run, before) = (c.clone(), failures(&c));
     let seen = openings(move |n| {
         if n == 1 {
-            // A run stores its start beside the engine's own step.
-            run.sql(
-                StoreKind::Main,
-                "UPDATE test_file_keys SET pending='running'",
-            );
-            let run = run.clone();
-            BEFORE_FRESH.set(Some(Box::new(move || {
-                run.sql(StoreKind::Main, "UPDATE test_file_keys SET pending=NULL");
-            })));
+            short_run(&run);
         }
     });
     let (text, id) = block(c.main(false));
@@ -88,4 +93,29 @@ fn a_first_stop_whose_every_opening_moves_ends_in_time_and_opens_nothing() {
     let (_, id) = block(c.request(delayed(false)));
     assert!(id.is_none());
     assert_eq!(c.turn("main").unwrap().0.holds, 1);
+}
+
+/// A later opening starts at least 300 ms before the end of the Stop's 1450. It
+/// may use them, and does not end as a failed job of the writer (032-1055).
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_second_opening_may_use_the_last_300_ms() {
+    let c = Rc::new(Case::new(Harness::Codex, REQUIRED, RED));
+    let (run, before) = (c.clone(), failures(&c));
+    let began = Instant::now();
+    let seen = openings(move |n| match n {
+        1 => short_run(&run),
+        _ => std::thread::sleep(Duration::from_millis(1200).saturating_sub(began.elapsed())),
+    });
+    let (text, id) = block(c.request(delayed(false)));
+    let took = began.elapsed();
+    BEFORE_OPENING.take();
+    assert!(
+        id.is_none() && text.contains("sq run suite --wait"),
+        "{text}"
+    );
+    assert!(took < Duration::from_millis(1500), "{took:?}");
+    assert_eq!(seen.get(), 2);
+    assert_eq!(c.turn("main").unwrap().0.holds, 1);
+    assert_eq!(failures(&c), before);
 }

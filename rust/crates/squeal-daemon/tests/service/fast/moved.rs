@@ -89,19 +89,20 @@ fn a_run_that_starts_during_a_registered_stop_does_not_cost_the_answer() {
     fs::write(c.handle().temp().join("go"), "").unwrap();
 }
 
-/// A read waits for an engine that just started, and then finds that it moved.
-/// The Stop gave up with almost a second left, because it took the time of that
-/// wait for the time of the next read (032-996).
-#[test]
-#[ignore = "requires paired Node executables"]
-fn a_long_read_that_moves_does_not_cost_a_registered_stop_its_answer() {
-    let c = Case::new(Harness::Codex, REQUIRED, GATE);
-    c.open("main");
+/// The first read takes long and then finds that the engine moved, as beside one
+/// that just started. The answer and the number of reads. A `delayed` Stop has
+/// 1450 ms, and 300 of them are for the vote: after `LONG` another read as long
+/// does not fit, but one that takes 400 ms does.
+fn after_a_long_read(c: &Case) -> (Result<Reply, Refusal>, usize) {
+    const LONG: Duration = Duration::from_millis(600);
+    const LIMIT: Duration = Duration::from_millis(1450);
     let h = c.handle();
+    let began = Instant::now();
     let seen = comparisons(move |n| {
         if n == 1 {
-            std::thread::sleep(Duration::from_millis(900));
             running(&h);
+            // A slow machine has used a part of it by now.
+            std::thread::sleep(LONG.saturating_sub(began.elapsed()));
         }
     });
     let mut hook = delayed(false);
@@ -111,13 +112,37 @@ fn a_long_read_that_moves_does_not_cost_a_registered_stop_its_answer() {
         root: c.f.settings.root.clone(),
         hook,
     };
-    let by = Instant::now() + Duration::from_millis(1800);
-    let reply = c.f.service.dispatch(request, by);
+    let reply = c.f.service.dispatch(request, end());
+    let took = began.elapsed();
     BEFORE_CONFIRM.take();
     fs::write(c.handle().temp().join("go"), "").unwrap();
-    let reply = Reply::decode(&reply.expect("a second read")).unwrap();
-    assert!(!matches!(reply, Reply::Miss));
-    assert!(seen.get() >= 2, "{}", seen.get());
+    assert!(took < LIMIT + Duration::from_millis(50), "{took:?}");
+    let reply = reply.map(|bytes| Reply::decode(&bytes).unwrap());
+    (reply, seen.get())
+}
+
+/// The Stop gave up with most of a second left, because it took the time of that
+/// read for the time of the next one (032-996).
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_long_read_that_moves_does_not_cost_a_registered_stop_its_answer() {
+    let c = Case::new(Harness::Codex, REQUIRED, GATE);
+    c.open("main");
+    let (reply, reads) = after_a_long_read(&c);
+    assert!(!matches!(reply.expect("a second read"), Reply::Miss));
+    assert!(reads >= 2, "{reads}");
+}
+
+/// The same for the first Stop of a session, which opens its registration.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_long_read_that_moves_does_not_cost_a_first_stop_its_answer() {
+    let c = Case::new(Harness::Codex, REQUIRED, GATE);
+    let (reply, reads) = after_a_long_read(&c);
+    let (text, id) = block(reply.expect("a second read"));
+    assert!(id.is_none() && text.contains("1 pending."), "{text}");
+    assert!(reads >= 2, "{reads}");
+    assert_eq!(c.turn("main").unwrap().0.holds, 1);
 }
 
 #[test]

@@ -21,27 +21,29 @@ pub(super) fn register(
     let (mut reads, mut head) = (0, None);
     loop {
         reads += 1;
-        let began = Instant::now();
-        match read(ctx, owner, &step, &state, &mut head) {
+        let by = reread::until(ctx, reads);
+        match read(ctx, owner, &step, &state, &mut head, by) {
             Ok(reply) => return Ok(reply),
             Err(miss) => {
                 if miss.moved {
                     ctx.fence.unopened()?;
                 }
-                reread::again(ctx, miss, reads, began)?;
+                reread::again_until(ctx, miss, reads)?;
             }
         }
     }
 }
 
-/// One read, from a new comparison with the disk to the opening. `head` keeps
-/// the one Git probe, as a registered Stop's step does.
+/// One read, from a new comparison with the disk to the opening, which starts by
+/// `by` and may use the room after it: a job that its end stops is a failed one.
+/// `head` keeps the one Git probe, as a registered Stop's step does.
 fn read(
     ctx: &mut Live<'_>,
     owner: &hook_read::Owner<'_>,
     step: &Step<'_>,
     state: &FastState,
     head: &mut Option<Option<String>>,
+    by: Instant,
 ) -> std::result::Result<Reply, Miss> {
     let at = now()?;
     let request = FirstRequest {
@@ -62,6 +64,9 @@ fn read(
     if head.is_none() {
         *head = probe_by(clock, &request, &plan)?
             .map(|by| stop_facts::clean_head(ctx.scratch, ctx.env, by));
+    }
+    if Instant::now() >= by {
+        return Err(Refusal::Unavailable.into());
     }
     ctx.recheck()?;
     let engine = ctx.engine_source()?;
