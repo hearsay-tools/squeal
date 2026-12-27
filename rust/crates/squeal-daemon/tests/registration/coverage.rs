@@ -5,6 +5,7 @@ use squeal_store::{StoreKind, layout::worktree_id_for};
 use std::{fs, os::unix::fs::symlink, path::Path};
 
 pub(super) mod every_runner;
+mod joined;
 
 const PASS: &str = "import {it} from 'vitest'; it('works',()=>{});";
 fn project() -> Repo {

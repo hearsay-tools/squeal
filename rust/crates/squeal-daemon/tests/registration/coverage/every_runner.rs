@@ -18,7 +18,7 @@ fn runners(projects: &str) -> Repo {
     fs::write(root.join("squeal.config.json"), config).unwrap();
     repo
 }
-fn node_test(calls: &str) -> Repo {
+pub(super) fn node_test(calls: &str) -> Repo {
     let repo = runners(NODE_TEST);
     let test = format!("{NODE} test('works',()=>{{{calls}}});");
     fs::write(repo.root.join("a.check.mjs"), test).unwrap();
