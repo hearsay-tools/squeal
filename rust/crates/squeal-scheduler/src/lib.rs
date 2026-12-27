@@ -281,6 +281,17 @@ pub enum Phase {
     Unknown,
 }
 
+impl Phase {
+    /// It is queued or runs. `ended` have ended, and wait for their save.
+    pub fn goes_on(self, ended: &[RunId]) -> bool {
+        match self {
+            Self::Queued => true,
+            Self::Running(id) => !ended.contains(&id),
+            _ => false,
+        }
+    }
+}
+
 struct Entry {
     work: Work,
     seq: u64,

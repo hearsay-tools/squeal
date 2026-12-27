@@ -40,12 +40,19 @@ pub(super) struct Still {
 impl Still {
     /// `None` when something could change without the daemon's queue: a file
     /// that is neither current nor in it can still be queued, and then the
-    /// wait may have to ask for it.
-    pub fn of(selected: &Selection) -> Option<Self> {
+    /// wait may have to ask for it. A look that proved nothing, as beside the
+    /// save of another run, asks about such files too: they can have their
+    /// results, and the daemon says when a look can prove them (032-1034).
+    pub fn of(selected: &Selection, proved: bool) -> Option<Self> {
         let revision = selected.files.first()?.row.revision;
         let (mut queued, mut running) = (vec![], vec![]);
         for f in &selected.files {
             match (f.state, f.live) {
+                (state, live) if !proved && state != Validity::Pending => {
+                    if live != Some(phases::Phase::Awaits) {
+                        running.push((f.row.test_file.clone(), f.row.key.clone()?));
+                    }
+                }
                 (Validity::Current, _) | (_, Some(phases::Phase::Awaits)) => (),
                 (Validity::Pending, live) => {
                     let file = (f.row.test_file.clone(), f.row.key.clone()?);
