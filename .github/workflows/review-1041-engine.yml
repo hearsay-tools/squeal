@@ -1,0 +1,62 @@
+name: Review 1041 engine invariant tests
+on:
+  push:
+    branches: [cez/60735288-rev-1041-probes]
+    paths: [.github/workflows/review-1041-engine.yml]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [head, combined]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.version == 'head' && '2a275d95ac9db4497a357de05eb1cf2ae5f254af' || 'b562893413c7272209ab33fed46e81736b726cdc' }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: pnpm
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: review-1041-registry-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: Linux-X64-cargo-
+      - name: Focused tests with all outcomes retained
+        run: |
+          set +e
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/commit
+          pnpm install --frozen-lockfile > evidence/install.log 2>&1
+          echo $? > evidence/install.exit
+          cd rust
+          for group in 'owed::' 'look_again::'; do
+            name=${group%::}
+            cargo test --locked -p squeal-engine --test assembly "$group" -- --include-ignored --test-threads=2 > ../evidence/$name.log 2>&1
+            echo $? > ../evidence/$name.exit
+          done
+          if [ '${{ matrix.version }}' = combined ]; then
+            cargo test --locked -p squeal-engine --test assembly 'gathered::' -- --include-ignored --test-threads=2 > ../evidence/gathered.log 2>&1
+            echo $? > ../evidence/gathered.exit
+          fi
+          cd ..
+          cat evidence/*.exit
+          python3 -c "from pathlib import Path; assert all(p.read_text().strip()=='0' for p in Path('evidence').glob('*.exit'))"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engine-${{ matrix.version }}
+          path: evidence
+          retention-days: 7
