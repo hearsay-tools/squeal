@@ -8,6 +8,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+#[path = "beside_busy/withdrawn.rs"]
+mod withdrawn;
+
 const GIT: &str = r#"#!/bin/sh
 while [ -e "$0.busy" ]; do /bin/sleep 0.01; done
 exec /usr/bin/git "$@"

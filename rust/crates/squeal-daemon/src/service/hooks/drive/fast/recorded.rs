@@ -11,7 +11,7 @@ const AFTER_CUT: Duration = Duration::from_millis(500);
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Owes {
     Nothing,
-    /// None at the last look. One can be recorded after it.
+    /// None that counts at the last look. One can come after it.
     Unseen,
     Untold,
 }
@@ -48,10 +48,19 @@ impl Driver<'_> {
     /// as it would. It is news, not a decision: no reason to keep going, no
     /// hold, no end of the turn.
     pub(super) fn recorded(&mut self, ctx: &Live<'_>) -> Option<Reply> {
-        if std::mem::replace(&mut self.owes, Owes::Nothing) == Owes::Nothing {
-            return None;
+        // An engine that takes an edit in withdraws all keys first, and a
+        // failure without one is not told. They can be back at the second cut.
+        self.owes = match self.owes {
+            Owes::Nothing => return None,
+            Owes::Unseen => Owes::Nothing,
+            Owes::Untold => Owes::Unseen,
+        };
+        let told = self.tell(ctx).ok().flatten();
+        // A slow store can take this look past the second cut.
+        if told.is_none() && self.owes == Owes::Unseen && self.cut(ctx).is_none() {
+            return self.recorded(ctx);
         }
-        self.tell(ctx).ok().flatten()
+        told
     }
 
     fn tell(&mut self, ctx: &Live<'_>) -> Result<Option<Reply>> {

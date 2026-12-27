@@ -39,8 +39,9 @@ with a report id **still requires a verdict**. There is no new wire field.
   0.3 s before it. Then, or at a refusal without another read, it tells the
   failures that count at the key of now and whose files the hook has compared
   with the disk, as not confirmed. News only: no block, no hold, no end, no
-  pass, nothing of code or lint. Without one the live reads go on to the same
-  end as before. Not for a child, a quiet Stop, a first Stop that opens its
+  pass, nothing of code or lint. Without one it looks once more 0.3 s before
+  the end: an engine that takes an edit in withdraws all keys first (032-1066).
+  After that the live reads go on to the same end as before. Not for a child, a quiet Stop, a first Stop that opens its
   registration, or a poll that starts later than that.
 - The job that writes the registration compares once more. When it meets the
   store of a run that started since, it rolls back to its savepoint and sets
