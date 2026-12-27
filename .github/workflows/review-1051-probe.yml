@@ -1,0 +1,78 @@
+name: Review 1051 probes
+on:
+  push:
+    branches: [cez/60735288-rev-1051-probes]
+    paths: [.github/review1051/**, .github/workflows/review-1051-probe.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  PROBE_PHASE: pilot
+  PROBE_FILLER: '12000'
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [nodeTest, vitest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/checkout@v4
+        with:
+          ref: squeal--v0.1.812
+          path: stable
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-1051-head
+          path: releases/head
+          run-id: 52104036123
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-1051-base
+          path: releases/base
+          run-id: 52104258383
+          github-token: ${{ github.token }}
+      - name: Confirm binary inputs
+        run: |
+          set -euo pipefail
+          chmod +x releases/{base,head}/squeal
+          test "$(cat releases/base/source-sha.txt)" = e0b3d516dcef5676ae0853f2cfebb5d4aa064911
+          test "$(cat releases/head/source-sha.txt)" = 73d2c1b5ee50114b666e80e23cffae813d214566
+          sha256sum releases/{base,head}/squeal
+          node --version
+          lscpu
+      - name: Alternating real starts and independent plain runs
+        env:
+          PROBE_RUNNER: ${{ matrix.runner }}
+        run: |
+          set -euo pipefail
+          python .github/review1051/probe.py > probe.log 2>&1
+      - name: Bounded readers and killed-start compatibility
+        if: always()
+        env:
+          PROBE_RUNNER: ${{ matrix.runner }}
+          PROBE_PHASE: seams
+        run: |
+          set -euo pipefail
+          python .github/review1051/seams.py > seams.log 2>&1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1051-${{ env.PROBE_PHASE }}-${{ matrix.runner }}
+          path: |
+            evidence
+            probe.log
+            seams.log
+          retention-days: 7
