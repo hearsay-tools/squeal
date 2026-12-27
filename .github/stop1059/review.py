@@ -191,6 +191,28 @@ def target_case(version, n):
         p.close(f'1059-{SCENARIO}-{version}-{n}')
 
 
+def busy_case(version, n, failing):
+    p = Target(version, f'1059-busy-{failing}-{n}')
+    try:
+        setup(p)
+        path = 'tests/test_001.test.mjs'
+        p.hold(1, 1)
+        p.source(1, 0 if failing else 1)
+        time.sleep(.25)
+        started = time.monotonic()
+        import threading
+        threading.Timer(.7, lambda: p.release(1, 1)).start()
+        x = call(p, 'A', 'Stop')
+        elapsed = time.monotonic() - started
+        words, text, decoded = raw_words(x)
+        return {'scenario': 'busy-fail' if failing else 'busy-pass', 'version': version, 'round': n,
+                'runner': RUNNER, 'harness': HARNESS, 'elapsed': elapsed, 'text': text,
+                'words': words, 'timed_out': elapsed > 1.8}
+    except Exception:
+        return {'scenario': 'busy-fail' if failing else 'busy-pass', 'version': version, 'round': n, 'error': traceback.format_exc()}
+    finally: p.close(f'1059-busy-{failing}-{version}-{n}')
+
+
 def timing_case(version, n):
     p = Target(version, f'1059-timing-{n}')
     try:
@@ -242,12 +264,12 @@ def main():
     for n in range(start, start + ROUNDS):
         order = VERSIONS[(n - start) % len(VERSIONS):] + VERSIONS[:(n - start) % len(VERSIONS)]
         for version in order:
-            row = timing_case(version, n) if SCENARIO == 'timing' else target_case(version, n)
+            row = timing_case(version, n) if SCENARIO == 'timing' else busy_case(version, n, SCENARIO == 'busy-fail') if SCENARIO.startswith('busy-') else target_case(version, n)
             rows.append(row)
             with (OUT / 'rows.jsonl').open('a') as f: f.write(json.dumps(row) + '\n')
             print(json.dumps({'scenario': SCENARIO, 'version': version, 'round': n,
                               'error': row.get('error'), 'silent': bool(row.get('expected') and set(row['expected']) - set(row.get('spoken_expected', []))),
-                              'duplicates': row.get('duplicates'), 'old_counting': row.get('old_counting_after_edit'),
+                              'duplicates': row.get('duplicates'), 'old_counting': row.get('old_counting_after_edit'), 'busy_elapsed': row.get('elapsed'),
                               'timing': {k: (statistics.median(row[k]), max(row[k])) for k in ('confirmed','clean') if k in row}}), flush=True)
     (OUT / 'judgement.json').write_text(json.dumps({'scenario': SCENARIO, 'rows': len(rows), 'failures': judge(rows)}, indent=2))
     if any(r.get('error') for r in rows): raise SystemExit(1)

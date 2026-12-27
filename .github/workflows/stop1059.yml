@@ -15,7 +15,7 @@ jobs:
       matrix:
         include:
           - {name: base, ref: 443bf3c4a9}
-          - {name: head, ref: 21188208b7c5821411fcf404d651163e0c9488fe}
+          - {name: head, ref: 1566681e50a5aa7315df35b537b56b80fa5e6c97}
     name: build ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: ${{ fromJSON(inputs.phase == 'full' && '["target","repair","change","delete","input","tool","prompt","block","timing"]' || '["target","repair","change","delete","input","tool","prompt","block","timing"]') }}
+        scenario: ${{ fromJSON(inputs.phase == 'full' && '["target","repair","change","delete","input","tool","prompt","block","timing","busy-fail","busy-pass"]' || '["target","repair","change","delete","input","tool","prompt","block","timing","busy-fail","busy-pass"]') }}
         harness: [claude-code, codex]
         runner: [node, vitest]
         shard: ${{ fromJSON(inputs.phase == 'full' && '[0,1,2,3,4,5]' || '[0]') }}
