@@ -25,15 +25,15 @@ def fixture(version, runner, round):
     if runner=='node':
         cfg={'nodeTest':[{'name':'app','node':shutil.which('node'),'include':['tests/*.test.mjs']}]}
         test="""import test from 'node:test'; import fs from 'node:fs';
-const n=Number(fs.readFileSync(process.env.PROBE_RUNS,'utf8')||0)+1; fs.writeFileSync(process.env.PROBE_RUNS,String(n));
-test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise(r=>setTimeout(r,10)); const want=fs.readFileSync('want','utf8').trim(); await new Promise(r=>setTimeout(r,25)); if(want==='fail') throw Error('probe failure'); });
+const n=Number(fs.readFileSync(process.env.PROBE_RUNS,'utf8')||0)+1; fs.writeFileSync(process.env.PROBE_RUNS,String(n)); const want=fs.readFileSync('want','utf8').trim();
+test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise(r=>setTimeout(r,10)); await new Promise(r=>setTimeout(r,25)); if(want==='fail') throw Error('probe failure'); });
 """
         ext='mjs'
     else:
         cfg={'vitest':{}}
         test="""import {test} from 'vitest'; import fs from 'node:fs';
-const n=Number(fs.readFileSync(process.env.PROBE_RUNS,'utf8')||0)+1; fs.writeFileSync(process.env.PROBE_RUNS,String(n));
-test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise(r=>setTimeout(r,10)); const want=fs.readFileSync('want','utf8').trim(); await new Promise(r=>setTimeout(r,25)); if(want==='fail') throw Error('probe failure'); });
+const n=Number(fs.readFileSync(process.env.PROBE_RUNS,'utf8')||0)+1; fs.writeFileSync(process.env.PROBE_RUNS,String(n)); const want=fs.readFileSync('want','utf8').trim();
+test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise(r=>setTimeout(r,10)); await new Promise(r=>setTimeout(r,25)); if(want==='fail') throw Error('probe failure'); });
 """
         ext='mjs'; (root/'vitest.config.mjs').write_text('export default {test:{include:["tests/*.test.mjs"],minWorkers:1,maxWorkers:1}};')
     (root/'squeal.config.json').write_text(json.dumps({**cfg,'baseline':{'onStart':'lookup-then-run-missing'},'coverage':{'enabled':False}}))
@@ -74,10 +74,10 @@ test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise
             wait_for(lambda: row() and row()[-1].get('end') is not None, 60)
         except RuntimeError:
             raise RuntimeError({'asked':asked,'retryRows':row(),'initial':initial.poll()})
-        initial.wait(timeout=60); stored=row()[-1]['end']; plain=run([shutil.which('node'),'--test',str(root/f'tests/probe.test.{ext}')],root,env,60) if runner=='node' else run([shutil.which('node'),str(ROOT/'node_modules/vitest/vitest.mjs'),'run'],root,env,60)
-        daemon_runs = count()
+        initial.wait(timeout=60); stored=row()[-1]['end']; daemon_runs = count(); plain=run([shutil.which('node'),'--test',str(root/f'tests/probe.test.{ext}')],root,env,60) if runner=='node' else run([shutil.which('node'),str(ROOT/'node_modules/vitest/vitest.mjs'),'run'],root,env,60)
         result={'version':version,'runner':runner,'round':round,'stored':stored,'plainExit':plain['exit'],'runs':daemon_runs,'initialExit':initial.returncode,'startedExit':started['exit']}
-        if stored.get('outcome')!='passed' or plain['exit']!=0: raise RuntimeError(result)
+        expected = 'failed' if version == 'base' else 'passed'
+        if stored.get('outcome')!=expected or plain['exit']!=0: raise RuntimeError(result)
         return result
     finally:
         try: cli('stop',timeout=30)
