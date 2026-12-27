@@ -1,0 +1,15 @@
+PASS 17f21eef3b1ea613874fac96072a70ee8cc283b8 effc0ea09439a331b938ed1755eb34a966b8e5b1
+
+Scope: review of 17f21eef3b against cb46469b580434b674ce5aebf679d27856d4ffa9, then effc0ea094 on top. The review checks that scores and findings remain tied to their analysis input, that the bounded pause cannot lose work across restart or branch changes, and that runners without coverage records do not trigger needless score passes while recorded runners still do.
+
+The exact release build for 17f21eef3b and its parent passed on GitHub run 52062240544. The Rust parity run for 17f21eef3b passed on 52060688622. The effc0ea094 and 17f21eef3b release pair built successfully on 52063053882. The effc parity run had one existing named-source-wait test fail on the development Node; its floor run passed and rerunning that job passed. No failure was attributable to either reviewed commit.
+
+Coverage-enabled paired probes used 240-file projects and release binaries. Across node:test, Jest, pytest and Vitest, 64 first-pass cells per version completed. Each cell applied edits during the pass, including edits within 50 ms of a result, and compared the settled Squeal result with a plain runner, a fresh daemon, and a later run-all/branch state. There were no result or finding differences. One head Vitest cell timed out with one queued file under runner load; rerunning that shard completed without a difference.
+
+The timing matrix supplied 120 failure rows per version, with a hook, a named `status --wait`, and a store observer beside each sequence. No alert was lost or repeated. Delivery medians were 534.8 ms (head) and 561.3 ms (parent); the slowest tenth was 9,472.7 ms and 9,639.2 ms respectively. The timing differences were inherited from the parent and did not increase at the candidate.
+
+The interruption matrix supplied 40 kill-9 moments and 40 stop/branch moments per version. After restart or branch return, every settled result matched the plain runner and no stale finding remained. The branch rows were clean. A small number of pytest stop rows remained queued until the probe deadline on both versions; this is inherited runner behavior, while the corresponding kill and branch rows recovered and matched. No process or scratch residue remained in the clean cases.
+
+For effc0ea094, focused pytest probes on top of 17f21eef3b completed 16 first-pass cells, 30 timing rows, 10 kill moments and 10 stop/branch cells per version. Pytest result changes did not start a complexity pass. A mixed-runner code pass still includes recorded Vitest, Jest and node:test tests; the Rust parity registration scores test passed. Coverage records from another worktree remain keyed to their recorded runner and generation.
+
+The implementation keeps the immutable revision, policy and file snapshot in the analysis input, marks a pass pending while newer coverage waits, and wakes immediately for edits, failures, questions, named waits and pass completion. The pause is three times the measured pass duration, capped at five seconds. `records_coverage` excludes only pytest results from the score input; import-list changes still invalidate the input. No blocker was found.
