@@ -171,13 +171,21 @@ fn a_withdrawn_key_cannot_spend_and_the_new_failure_can() {
     assert_ne!(old.files[0].key, pending.files[0].key);
     assert!(!pending.files[0].current);
     let run = || {
-        send(
-            s,
-            &f.settings,
-            &id,
-            command(&f.settings, Harness::ClaudeCode),
-        )
-        .unwrap()
+        let by = end();
+        loop {
+            let hook = command(&f.settings, Harness::ClaudeCode);
+            match send(s, &f.settings, &id, hook) {
+                // macOS can tell of the edit above during this read, or before
+                // its check. The hook then has no answer and spends nothing.
+                Err(e @ (Refusal::Busy | Refusal::Unavailable))
+                    if cfg!(target_os = "macos") && Instant::now() < by =>
+                {
+                    eprintln!("{e:?}: asked again");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                reply => return reply.unwrap(),
+            }
+        }
     };
     assert!(matches!(
         run(),

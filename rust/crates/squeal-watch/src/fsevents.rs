@@ -10,7 +10,7 @@ use objc2_core_services::*;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, OsStr, c_char, c_void};
 use std::io;
-use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::{self, NonNull};
@@ -24,6 +24,32 @@ struct Inbox {
     root: PathBuf,
     tx: SyncSender<PathBuf>,
     lost: AtomicBool,
+    kq: OwnedFd,
+}
+
+impl Inbox {
+    /// One event of its own beside those of the hard links: `NOTE_TRIGGER` sets
+    /// it, and whoever reads it clears it.
+    fn bell(&self, flags: u16, fflags: u32) -> io::Result<()> {
+        let change = libc::kevent {
+            ident: 0,
+            filter: libc::EVFILT_USER,
+            flags,
+            fflags,
+            data: 0,
+            udata: ptr::null_mut(),
+        };
+        submit(&self.kq, &change)
+    }
+}
+
+fn submit(kq: &OwnedFd, change: &libc::kevent) -> io::Result<()> {
+    // SAFETY: one initialized change, no output list and no wait.
+    let done = unsafe { libc::kevent(kq.as_raw_fd(), change, 1, ptr::null_mut(), 0, ptr::null()) };
+    if done < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 // SAFETY: FSEventStreamCreate receives the pointer of a live Arc<Inbox>. The
@@ -47,6 +73,21 @@ unsafe extern "C-unwind" fn receive(
     // SAFETY: the retained context is live; without UseCFTypes the event arrays
     // contain `count` C strings and flag words valid until this callback returns.
     let inbox = unsafe { &*info.cast::<Inbox>() };
+    if unsafe { collect(inbox, count, paths, flags) } {
+        // After the last path, so that who wakes finds all of them. It fails only
+        // without the queue itself, and the owner still looks once a second.
+        let _ = inbox.bell(0, libc::NOTE_TRIGGER);
+    }
+}
+
+/// Whether there is something to look at.
+/// SAFETY: `paths` and `flags` hold `count` entries, as FSEvents gives them.
+unsafe fn collect(
+    inbox: &Inbox,
+    count: usize,
+    paths: NonNull<c_void>,
+    flags: NonNull<u32>,
+) -> bool {
     let mask = kFSEventStreamEventFlagMustScanSubDirs
         | kFSEventStreamEventFlagKernelDropped
         | kFSEventStreamEventFlagUserDropped
@@ -55,27 +96,35 @@ unsafe extern "C-unwind" fn receive(
         | kFSEventStreamEventFlagUnmount;
     if count > MAX_HINTS {
         inbox.lost.store(true, Ordering::Release);
-        return;
+        return true;
     }
+    let mut news = false;
     for i in 0..count {
         if unsafe { *flags.as_ptr().add(i) } & mask != 0 {
             inbox.lost.store(true, Ordering::Release);
+            news = true;
             continue;
         }
         let raw = unsafe { CStr::from_ptr(*paths.cast::<*const c_char>().as_ptr().add(i)) };
         let full = Path::new(OsStr::from_bytes(raw.to_bytes()));
         let Ok(path) = full.strip_prefix(&inbox.root) else {
             inbox.lost.store(true, Ordering::Release);
+            news = true;
             continue;
         };
-        if path.as_os_str().is_empty() {
+        // Nothing in a Git folder is a file of the tree. Squeal's own store is
+        // there, and each write to it would wake every worktree.
+        let git = |p: &Path| p.iter().any(|name| name == ".git");
+        if path.as_os_str().is_empty() || path.parent().is_some_and(git) {
             continue;
         }
+        news = true;
         if path.as_os_str().len() > MAX_PATH || inbox.tx.try_send(path.to_owned()).is_err() {
             inbox.lost.store(true, Ordering::Release);
-            return;
+            return true;
         }
     }
+    news
 }
 
 struct Stream {
@@ -153,14 +202,13 @@ pub(super) struct Native {
     _stream: Stream,
     inbox: Arc<Inbox>,
     rx: Receiver<PathBuf>,
-    kq: OwnedFd,
     links: BTreeMap<u32, (OwnedFd, PathBuf)>,
 }
 
 impl Native {
-    /// Its events come on a thread of the system, so only a look finds them.
+    /// Its events come on a thread of the system, which rings here for them.
     pub fn input(&self) -> Option<BorrowedFd<'_>> {
-        None
+        Some(self.inbox.kq.as_fd())
     }
 
     /// A stream is for the whole tree.
@@ -170,12 +218,6 @@ impl Native {
 
     pub fn new(path: &Path, _: &Rules) -> io::Result<Self> {
         let root = Root::open(path)?;
-        let (tx, rx) = mpsc::sync_channel(MAX_HINTS);
-        let inbox = Arc::new(Inbox {
-            root: path.to_owned(),
-            tx,
-            lost: AtomicBool::new(false),
-        });
         // SAFETY: kqueue takes no arguments and returns a fresh descriptor on success.
         let fd = unsafe { libc::kqueue() };
         if fd < 0 {
@@ -183,12 +225,19 @@ impl Native {
         }
         let kq = unsafe { OwnedFd::from_raw_fd(fd) };
         rustix::io::fcntl_setfd(&kq, rustix::io::FdFlags::CLOEXEC)?;
+        let (tx, rx) = mpsc::sync_channel(MAX_HINTS);
+        let inbox = Arc::new(Inbox {
+            root: path.to_owned(),
+            tx,
+            lost: AtomicBool::new(false),
+            kq,
+        });
+        inbox.bell(libc::EV_ADD | libc::EV_CLEAR, 0)?;
         Ok(Self {
             root,
             _stream: Stream::start(&inbox)?,
             inbox,
             rx,
-            kq,
             links: BTreeMap::new(),
         })
     }
@@ -207,20 +256,7 @@ impl Native {
             data: 0,
             udata: ptr::null_mut(),
         };
-        // SAFETY: one initialized change, no output list and no wait.
-        if unsafe {
-            libc::kevent(
-                self.kq.as_raw_fd(),
-                &change,
-                1,
-                ptr::null_mut(),
-                0,
-                ptr::null(),
-            )
-        } < 0
-        {
-            return Err(io::Error::last_os_error());
-        }
+        submit(&self.inbox.kq, &change)?;
         self.links.insert(id, (file, path.to_owned()));
         Ok(())
     }
@@ -228,6 +264,38 @@ impl Native {
     /// It names no entry of the root (`Feed::entered`): the system tells of a
     /// change later, so nobody can say that these are all.
     pub fn pump(&mut self, feed: &mut Feed) -> io::Result<bool> {
+        let zero = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: zero is a valid kevent; the kernel fills up to 64 entries.
+        let mut events: [libc::kevent; 64] = unsafe { std::mem::zeroed() };
+        let n = unsafe {
+            libc::kevent(
+                self.inbox.kq.as_raw_fd(),
+                ptr::null(),
+                0,
+                events.as_mut_ptr(),
+                64,
+                &zero,
+            )
+        };
+        if n < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        for event in &events[..n as usize] {
+            if event.flags & libc::EV_ERROR != 0 {
+                feed.report_loss(Loss::Dropped);
+            }
+            if event.filter != libc::EVFILT_VNODE {
+                continue;
+            }
+            let id = u32::try_from(event.ident).map_err(io::Error::other)?;
+            if let Some((_, path)) = self.links.get(&id) {
+                feed.hint(feed.now, path);
+            }
+        }
+        // After the queue was cleared: what comes from here on rings again.
         if self.inbox.lost.swap(false, Ordering::AcqRel) {
             feed.report_loss(Loss::Dropped);
         }
@@ -239,36 +307,6 @@ impl Native {
                 && feed.spec.extra(dir)
             {
                 feed.hint(feed.now, dir);
-            }
-        }
-        if !self.links.is_empty() {
-            let zero = libc::timespec {
-                tv_sec: 0,
-                tv_nsec: 0,
-            };
-            // SAFETY: zero is a valid kevent; the kernel fills up to 64 entries.
-            let mut events: [libc::kevent; 64] = unsafe { std::mem::zeroed() };
-            let n = unsafe {
-                libc::kevent(
-                    self.kq.as_raw_fd(),
-                    ptr::null(),
-                    0,
-                    events.as_mut_ptr(),
-                    64,
-                    &zero,
-                )
-            };
-            if n < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            for event in &events[..n as usize] {
-                let id = u32::try_from(event.ident).map_err(io::Error::other)?;
-                if event.flags & libc::EV_ERROR != 0 {
-                    feed.report_loss(Loss::Dropped);
-                }
-                if let Some((_, path)) = self.links.get(&id) {
-                    feed.hint(feed.now, path);
-                }
             }
         }
         Ok(false)

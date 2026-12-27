@@ -123,9 +123,11 @@ fn a_long_read_that_moves_does_not_cost_a_registered_stop_its_answer() {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_first_stop_whose_every_read_moves_ends_in_time_and_opens_nothing() {
-    let c = Case::new(Harness::Codex, REQUIRED, RED);
+    // The run never ends here. One that ends before the next Stop answers, as on a
+    // slow Mac, leaves nothing to hold for.
+    let c = Case::new(Harness::Codex, REQUIRED, GATE);
     let file = c.f.settings.root.join("x.test.mjs");
-    let seen = comparisons(move |n| fs::write(&file, format!("{RED}//{n}")).unwrap());
+    let seen = comparisons(move |n| fs::write(&file, format!("{GATE}//{n}")).unwrap());
     let began = Instant::now();
     let mut hook = delayed(false);
     hook.harness = c.who;
@@ -146,6 +148,7 @@ fn a_first_stop_whose_every_read_moves_ends_in_time_and_opens_nothing() {
     let (_, id) = block(c.request(delayed(false)));
     assert!(id.is_none());
     assert_eq!(c.turn("main").unwrap().0.holds, 1);
+    fs::write(c.handle().temp().join("go"), "").unwrap();
 }
 
 /// Each run starts with the pool's answer. The owner looked for it every 25 ms.

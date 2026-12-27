@@ -93,12 +93,17 @@ pub(super) fn caller(
     result: Result<(), Errno>,
     probe: impl FnOnce(Pid) -> GroupMembership,
 ) -> Result<(), Errno> {
-    signal(
-        pid,
-        result,
-        || exited(pid, WaitIdOptions::NOHANG) == Ok(true),
-        probe,
-    )
+    signal(pid, result, || ending(pid), probe)
+}
+
+/// macOS refuses the signal some moments before it tells of the exit (032-1029).
+fn ending(pid: Pid) -> bool {
+    (0..100).any(|n| {
+        if n > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        exited(pid, WaitIdOptions::NOHANG) == Ok(true)
+    })
 }
 
 pub(super) fn cleanup(

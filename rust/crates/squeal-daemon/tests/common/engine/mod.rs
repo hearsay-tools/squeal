@@ -55,6 +55,26 @@ pub fn temp(repo: &Repo) -> PathBuf {
 pub fn wait(done: impl FnMut() -> bool) {
     crate::poll::until(end(), 5, done);
 }
+/// A read, and what confirms it, beside an edit of the test. macOS can tell of
+/// that edit after the read began. The engine then answers `WouldBlock`: read
+/// again, as the hooks do. Linux tells of it before, so one read is enough.
+#[allow(dead_code)]
+pub fn compared<T>(mut ask: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let by = end();
+    loop {
+        match ask() {
+            Err(e)
+                if cfg!(target_os = "macos")
+                    && e.kind() == std::io::ErrorKind::WouldBlock
+                    && Instant::now() < by =>
+            {
+                eprintln!("the engine was told of an edit meanwhile: asked again");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            result => return result,
+        }
+    }
+}
 /// The first failure is told, and the file has run once more. Not for the
 /// library fault probes.
 #[allow(dead_code)]

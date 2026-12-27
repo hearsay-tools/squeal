@@ -203,6 +203,20 @@ fn caller_permission_denied_needs_positive_membership_evidence() {
 }
 
 #[test]
+fn a_signal_refused_just_before_the_exit_is_told_is_harmless() {
+    use std::os::unix::process::CommandExt;
+    let mut child = std::process::Command::new("/bin/sleep")
+        .arg("0.05")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let refused = Err(rustix::io::Errno::PERM);
+    let only = |_| pgrp::GroupMembership::EmptyOrOnlyLeader;
+    assert_eq!(pgrp::caller(Pid::from_child(&child), refused, only), Ok(()));
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
 fn waiter_permission_denied_needs_positive_membership_evidence() {
     use pgrp::GroupMembership::*;
     use rustix::io::Errno;
