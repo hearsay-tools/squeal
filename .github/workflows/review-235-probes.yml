@@ -40,7 +40,7 @@ jobs:
           TAG: ${{ matrix.tag }}
         run: |
           set +e
-          python3 -u .github/review-235/probe.py mixed "$TAG" 2 | tee mixed.jsonl
+          python3 -u .github/review-235/probe.py mixed "$TAG" 30 | tee mixed.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:

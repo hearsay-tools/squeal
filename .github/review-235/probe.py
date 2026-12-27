@@ -7,6 +7,7 @@ def command(args,cwd=None,env=None,timeout=90,stdin=None):
  try:
   r=sp.run(list(map(str,args)),cwd=cwd,env=env,text=True,input=stdin,stdout=sp.PIPE,stderr=sp.PIPE,timeout=timeout)
   return dict(code=r.returncode,out=r.stdout,err=r.stderr,ms=round(1000*(time.monotonic()-t)))
+ except OSError as e:return dict(code=127,out='',err=str(e),ms=round(1000*(time.monotonic()-t)))
  except sp.TimeoutExpired:return dict(code=124,out='',err='harness deadline',ms=round(1000*(time.monotonic()-t)))
 def data(r):
  try:return json.loads(r['out'])
@@ -148,7 +149,7 @@ def container(tag):
  f=Pair(tag,'container',False);count=0
  def cid():return command(['docker','ps','-q','--filter','ancestor=joint235-python:local'])['out'].strip().splitlines()[0] if command(['docker','ps','-q','--filter','ancestor=joint235-python:local'])['out'].strip() else None
  try:
-  allow=f.cli(0,'setup','--allow-container','api','--json',timeout=45);emit(type='allow',tag=tag,result=allow);f.boot();c=cid();emit(type='first_pass',tag=tag,cid=c,judge=f.judge(0,'first',c));count+=1
+  allow=f.cli(0,'setup','--allow-container','api',timeout=45);emit(type='allow',tag=tag,result=allow);f.boot();c=cid();emit(type='first_pass',tag=tag,cid=c,judge=f.judge(0,'first',c));count+=1
   for step in [0,1]:f.phase(0,step,step%2==1,cid());count+=1
   f.write(0,'conftest.py',"raise RuntimeError('review conftest failure')\n");hooks=[f.hook(0)];time.sleep(2);last,files,raw=f.snapshot(0);plain=f.judge(0,'conftest-bad',cid());emit(type='conftest_broken',tag=tag,files=files,status=raw,plain=plain,hooks=hooks);count+=1
   f.write(0,'conftest.py','VALUE=1 # repaired\n');f.hook(0);ok,last,files,ms=f.wait(0,True,12);emit(type='conftest_repaired',tag=tag,right=ok,files=files,ms=ms,plain=f.judge(0,'conftest-fixed',cid()));count+=1
