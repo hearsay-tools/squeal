@@ -371,6 +371,55 @@ fn a_result_of_an_edit_and_a_failure_hurry_and_the_others_do_not() {
     e.shutdown().unwrap();
 }
 
+/// 032-1034. Of a wait for many files, only the last one's result hurries: the
+/// scores for all of them are judged then. So does the one file that another
+/// wait asks for.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn of_many_named_files_the_last_result_hurries() {
+    let (t, mut e) = project("gather-named", Node, 1, 9);
+    e.gather_for(NONE, ROOM);
+    (0..9).for_each(|n| hold(&t, n));
+    let end = Instant::now() + Duration::from_secs(20);
+    let step = |e: &mut WorktreeEngine, told: &mut Vec<(String, bool)>| {
+        assert!(Instant::now() < end, "{told:?}");
+        e.step(now(), 1000).unwrap();
+        if let Some((token, write)) = e.pending() {
+            if let Write::Results(batch) = write {
+                told.push((batch.files[0].file.path.clone(), e.pending_hurries()));
+            }
+            e.ack(token).unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(3));
+    };
+    let mut told = vec![];
+    while ran(&t).is_empty() {
+        step(&mut e, &mut told);
+    }
+    let first = ran(&t)[0];
+    let file = |n: usize| TestFileRef {
+        project: "p".into(),
+        path: path(Node, n),
+    };
+    // Six of the eight that wait for the slot. The other two run after them.
+    let queued: Vec<_> = (0..9).filter(|n| *n != first).collect();
+    let named: Vec<_> = queued[2..].iter().map(|n| file(*n)).collect();
+    e.request(&named, now() + 60_000).unwrap();
+    let one = file(queued[4]);
+    (0..9).for_each(|n| release(&t, n));
+    while told.len() < 9 {
+        e.await_files(&[(one.clone(), String::new())]);
+        step(&mut e, &mut told);
+    }
+    let of_wait = |path: &String| named.iter().any(|f| f.path == *path);
+    let last = told.iter().rposition(|(path, _)| of_wait(path)).unwrap();
+    assert_eq!(last, 6, "the named files go first: {told:?}");
+    for (i, (path, hurries)) in told.iter().enumerate() {
+        assert_eq!(*hurries, i == last || *path == one.path, "{path}: {told:?}");
+    }
+    e.shutdown().unwrap();
+}
+
 /// The end of `run --all`: nothing is left to start, so nothing waits.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
