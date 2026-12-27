@@ -77,6 +77,15 @@ def words(call, prior, session_id):
         # The receipt attributes an actual raw word; it never creates that word.
         receipt=next((v for v in call['after']['views'] if v['session_id']==session_id and v['path']==path),None)
         named.append({'path':path,'word':word.lower(),'fingerprint':receipt and receipt['fingerprint'],'source':'named'})
+    # A grouped failure still names its files on the indented lines below.
+    for group in re.finditer(r'^\s*FAIL\s+(\d+) checks with one error and location[^\n]*\n(.*?)(?=^\s*(?:FAIL|PASS|RESOLVED|STALE)\s+|\Z)',text,re.M|re.S):
+        count,body=group.groups()
+        paths=set(re.findall(r'^\s+(?:\[[^\]]+\]\s+)?(tests/test_\d{3}\.test\.mjs)\b',body,re.M))
+        if len(paths)!=int(count):
+            call['failure_group_ambiguity']={'count':int(count),'paths':sorted(paths)}
+        for path in sorted(paths):
+            receipt=next((v for v in call['after']['views'] if v['session_id']==session_id and v['path']==path),None)
+            named.append({'path':path,'word':'fail','fingerprint':receipt and receipt['fingerprint'],'source':'failure-group-files'})
     named=list({(x['path'],x['word']):x for x in named}.values())
     groups=[int(n) for n in re.findall(r'^\s*PASS\s+(\d+) checks? recovered',text,re.M)]
     attributed=[]
@@ -106,8 +115,9 @@ def compare(row,p):
     last={'A':{},'B':{}}; seen={}; calls=row['calls']
     for call in calls:
         session=call['session'];events=words(call,last[session],p.sessions[session])
-        if call['raw']['seconds']>1.8:result['over_budget'].append({'call':call['index'],'session':session,'event':call['event'],'seconds':call['raw']['seconds']})
+        if call['event']!='Stop' and call['raw']['seconds']>1.8:result['over_budget'].append({'call':call['index'],'session':session,'event':call['event'],'seconds':call['raw']['seconds']})
         if call.get('aggregate_ambiguity'):result['parse_ambiguities'].append({'call':call['index'],**call['aggregate_ambiguity']})
+        if call.get('failure_group_ambiguity'):result['parse_ambiguities'].append({'call':call['index'],**call['failure_group_ambiguity']})
         for event in events:
             path=event['path']
             epoch=sum(path in edit['paths'] and edit['at']<=call['raw']['begin'] for edit in row['edits'])

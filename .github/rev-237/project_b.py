@@ -302,4 +302,3 @@ test('probe_{n:03}',async()=>{{
             for log in db.parent.glob('*.log'):
                 shutil.copy(log, destination / log.name)
         shutil.rmtree(self.home)
-
