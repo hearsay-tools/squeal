@@ -483,3 +483,20 @@ fn few_named_files_run_like_an_edit() {
     let run = start(&mut s, 2);
     assert_eq!((run.kind, run.files), (Kind::Edit, vec![work(15).id]));
 }
+
+/// An edit does not wait for the hundreds of files that somebody waits for by
+/// name. Without a place for many files it came after the last one of them.
+#[test]
+fn an_edit_goes_before_many_named_files() {
+    let mut s = scheduler();
+    for n in 0..20 {
+        s.enqueue(0, slot(n, 1), Origin::Backlog);
+    }
+    let named: Vec<_> = (0..20).map(|n| work(n).id).collect();
+    s.promote(1, &named, 1_000);
+    let first = start(&mut s, 1);
+    s.enqueue(2, slot(30, 1), Origin::Edit);
+    let results = first.files.iter().map(|id| (*id, Report::Accepted));
+    s.finish(first.id, End::Completed, results);
+    assert_eq!(start(&mut s, 2).files, [work(30).id]);
+}
