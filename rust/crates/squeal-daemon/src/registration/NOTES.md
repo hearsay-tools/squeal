@@ -320,6 +320,10 @@ run (`Stats::hurried`). They take the place of the pass that runs, as before.
 A record of another worktree waits like one of this one. `Analysis::still` is
 false while something waits, so the owner does not rest before it is judged.
 
+A runner without records (`records_coverage`: pytest) changes no score with a
+result. `publish` leaves its results, times and keys out of the lane's input,
+so its runs start no pass. A changed import list still does.
+
 ### The legacy lock of a live root (032-436)
 
 Stable (TS) probes a worktree's daemon by `locks/<id>.sqlite` (001 D10)

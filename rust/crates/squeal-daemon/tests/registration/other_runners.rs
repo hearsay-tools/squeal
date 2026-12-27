@@ -22,6 +22,7 @@ mod pruned;
 mod python;
 mod reasons;
 mod refused;
+mod scores;
 
 /// `python.rs` writes to the `repo` of this folder.
 struct Scratch(PathBuf);

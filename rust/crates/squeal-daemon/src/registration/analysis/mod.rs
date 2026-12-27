@@ -298,15 +298,24 @@ impl Analysis {
                         let row = f.file;
                         let file = TestFileRef::new(row.project, row.path);
                         let imports = self.walks.of(&file, row.key);
+                        let runner = e.analysis_runner(row.project);
+                        // Without records, no result changes a score. So what
+                        // the runs say is left out, and none is judged again.
+                        let counts = runner.records_coverage();
+                        let known = row.known.filter(|_| counts);
                         Test {
                             project: row.project.into(),
                             path: row.path.into(),
-                            key: row.key.into(),
-                            runner: e.analysis_runner(row.project),
-                            current: row.current,
+                            key: if counts {
+                                row.key.into()
+                            } else {
+                                String::new()
+                            },
+                            runner,
+                            current: counts && row.current,
                             keyed: f.keyed,
-                            recorded_at: row.known.map(|k| k.recorded_at),
-                            skipped: row.known.is_some_and(|k| {
+                            recorded_at: known.map(|k| k.recorded_at),
+                            skipped: known.is_some_and(|k| {
                                 k.states.iter().any(|s| s.outcome == Outcome::Skip)
                             }),
                             imports,
