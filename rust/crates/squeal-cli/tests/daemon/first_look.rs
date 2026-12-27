@@ -267,55 +267,76 @@ fn a_linked_install_is_current_at_a_start_only_if_it_did_not_change() {
     }
 }
 
+/// Two projects with a linked install each, and a runner host that waits as long
+/// as `hold` is there, or ends as long as `fail` is.
+struct Linked {
+    repo: Repo,
+    shared: [PathBuf; 2],
+}
+impl Linked {
+    fn new() -> Self {
+        let repo = project();
+        let config = r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]},
+            {"name":"sub","cwd":"sub","include":["*.test.mjs"]}],"coverage":{"enabled":false}}"#;
+        fs::write(repo.root.join("squeal.config.json"), config).unwrap();
+        fs::write(repo.root.join(".gitignore"), "node_modules\n").unwrap();
+        fs::create_dir(repo.root.join("sub")).unwrap();
+        let shared = ["one", "two"].map(|name| repo.runtime.join(name));
+        for (at, dir) in shared.iter().zip(["", "sub"]) {
+            install(at, 1);
+            let dir = repo.root.join(dir);
+            std::os::unix::fs::symlink(at, dir.join("node_modules")).unwrap();
+            let test = "import test from 'node:test'; import n from 'dep'; \
+                        test('a',()=>{if(n!==1)throw Error('wrong')});";
+            fs::write(dir.join("a.test.mjs"), test).unwrap();
+        }
+        let real = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../plugins/claude-code/dist/cli/squeal.mjs")
+            .canonicalize()
+            .unwrap();
+        let (hold, mute) = (repo.runtime.join("hold"), repo.runtime.join("mute"));
+        let text = format!(
+            "import fs from 'node:fs'; \
+             const gone = async (word) => {{ while (fs.existsSync(word)) \
+             await new Promise((r) => setTimeout(r, 10)); }}; await gone({hold:?}); \
+             const say = process.stdout.write.bind(process.stdout); let last; \
+             process.stdout.write = (line) => {{ \
+             last = last ? last.then(() => gone({mute:?})) : Promise.resolve(); \
+             last = last.then(() => say(line)); return true; }}; \
+             process.argv[1] = {real:?}; await import({real:?});"
+        );
+        fs::write(repo.runtime.join("host.mjs"), text).unwrap();
+        let linked = Self { repo, shared };
+        linked.start();
+        linked.settle(0);
+        linked
+    }
+    fn start(&self) -> String {
+        let mut cmd = self.repo.cli();
+        cmd.env("SQUEAL_RUNNER_HOST", self.repo.runtime.join("host.mjs"));
+        let (code, text) = say(&mut cmd, &["start"]);
+        assert_eq!(code, Some(0), "{text}");
+        text
+    }
+    fn settle(&self, exit: i32) {
+        let asked = ["status", "--wait", "20000", "a.test.mjs", "sub/a.test.mjs"];
+        let (code, text) = say(&mut self.repo.cli(), &asked);
+        assert_eq!(code, Some(exit), "{text}");
+    }
+}
+
 /// No runner answers here before the start does, so the packages are compared
 /// without one. Each folder that has its own must be as the keys have it, and
 /// a daemon that does not write that row leaves it without a value.
 #[test]
 fn a_start_compares_linked_installs_before_a_runner_answers() {
-    let repo = project();
-    let config = r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]},
-        {"name":"sub","cwd":"sub","include":["*.test.mjs"]}],"coverage":{"enabled":false}}"#;
-    fs::write(repo.root.join("squeal.config.json"), config).unwrap();
-    fs::write(repo.root.join(".gitignore"), "node_modules\n").unwrap();
-    fs::create_dir(repo.root.join("sub")).unwrap();
-    let shared = ["one", "two"].map(|name| repo.runtime.join(name));
-    for (at, dir) in shared.iter().zip(["", "sub"]) {
-        install(at, 1);
-        let dir = repo.root.join(dir);
-        std::os::unix::fs::symlink(at, dir.join("node_modules")).unwrap();
-        let test = "import test from 'node:test'; import n from 'dep'; \
-                    test('a',()=>{if(n!==1)throw Error('wrong')});";
-        fs::write(dir.join("a.test.mjs"), test).unwrap();
-    }
-    let (host, hold) = (repo.runtime.join("host.mjs"), repo.runtime.join("hold"));
-    let real = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../plugins/claude-code/dist/cli/squeal.mjs")
-        .canonicalize()
-        .unwrap();
-    let text = format!(
-        "import fs from 'node:fs'; while (fs.existsSync({hold:?})) \
-         await new Promise((r) => setTimeout(r, 10)); \
-         process.argv[1] = {real:?}; await import({real:?});"
-    );
-    fs::write(&host, text).unwrap();
-    let start = || {
-        let mut cmd = repo.cli();
-        cmd.env("SQUEAL_RUNNER_HOST", &host);
-        let (code, text) = say(&mut cmd, &["start"]);
-        assert_eq!(code, Some(0), "{text}");
-        text
-    };
-    let settle = |exit| {
-        let asked = ["status", "--wait", "20000", "a.test.mjs", "sub/a.test.mjs"];
-        let (code, text) = say(&mut repo.cli(), &asked);
-        assert_eq!(code, Some(exit), "{text}");
-    };
+    let linked = Linked::new();
+    let (repo, shared) = (&linked.repo, &linked.shared);
+    let hold = repo.runtime.join("hold");
     let sql = |text: &str| {
         let db = Connection::open(repo.root.join(".git/squeal/store.sqlite")).unwrap();
         assert_eq!(db.execute(text, []).unwrap(), 1, "{text}");
     };
-    start();
-    settle(0);
     let other = "UPDATE worktrees SET registered_at=registered_at-1";
     let none = "DELETE FROM meta WHERE key LIKE 'dev.ledger.%.installs'";
     let same: &dyn Fn() = &|| {};
@@ -330,16 +351,42 @@ fn a_start_compares_linked_installs_before_a_runner_answers() {
         ("a failure is current too", true, 1, same),
     ];
     for (name, current, exit, change) in cases {
-        stop(&repo);
+        stop(repo);
         change();
         fs::write(&hold, "").unwrap();
-        let text = start();
+        let text = linked.start();
         let all = text.contains("all 2 test files current");
         assert_eq!(all, current, "{name}: {text}");
         assert_eq!(!text.contains("No verdict"), current, "{name}: {text}");
         fs::remove_file(&hold).unwrap();
-        settle(exit);
+        linked.settle(exit);
     }
+}
+
+/// The runners start and then list nothing, so no inventory reads the install
+/// that changes now. The start keeps its word until then, and no longer.
+#[test]
+fn a_linked_install_that_changes_after_a_start_needs_no_listing_to_be_seen() {
+    let linked = Linked::new();
+    let repo = &linked.repo;
+    let mute = repo.runtime.join("mute");
+    stop(repo);
+    fs::write(&mute, "").unwrap();
+    let all = "all 2 test files current";
+    let text = linked.start();
+    assert!(text.contains(all), "{text}");
+    thread::sleep(Duration::from_millis(1500));
+    let status = || say(&mut repo.cli(), &["status"]).1;
+    let text = status();
+    assert!(text.contains(all), "{text}");
+    install(&linked.shared[1], 2);
+    let changed = Instant::now();
+    while status().contains(all) {
+        assert!(changed.elapsed() < BOUND, "{}", status());
+        thread::sleep(Duration::from_millis(50));
+    }
+    fs::remove_file(&mute).unwrap();
+    linked.settle(1);
 }
 
 #[test]

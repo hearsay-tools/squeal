@@ -297,6 +297,8 @@ pub struct WorktreeEngine {
     began: Option<first_look::Began>,
     /// What the keys were made with that a start found, until it has its own.
     before: Option<Installs>,
+    /// When to compare that again, and after what pause (`installs_stand`).
+    compared: std::cell::Cell<Option<(u64, u64)>>,
     /// Ends what a killed daemon left in this worktree. The first run waits.
     remains: Option<std::thread::JoinHandle<()>>,
 }
@@ -434,6 +436,7 @@ impl WorktreeEngine {
             restart: false,
             began: None,
             before: None,
+            compared: Default::default(),
             remains: Some(remains),
         })
     }

@@ -19,6 +19,8 @@ use std::{
 /// Coarse file times and small clock steps. A change this long before the
 /// runners started counts as one after it.
 const MARGIN_MS: i64 = 2_000;
+/// Between two looks at a linked install. The first pause is 1 s.
+const LONGEST_PAUSE_MS: u64 = 30_000;
 
 /// What the worktree was like before its present runners read anything of it.
 pub(super) struct Began {
@@ -72,15 +74,34 @@ impl WorktreeEngine {
         self.before = installs;
     }
 
-    /// A linked install is as the stored keys have it (032-1051). A change
-    /// after this read moves the keys of the first inventory, which reads it
-    /// again. An error is no yes.
+    /// A linked install is as the stored keys have it (032-1051). An error is
+    /// no yes. No watch tells of a later change, so `compare_installs` looks
+    /// again until the first inventory has read them.
     pub(super) fn installs_stand(&self) -> bool {
-        self.before.as_ref().is_some_and(|before| {
+        let stand = self.before.as_ref().is_some_and(|before| {
             let roots: Vec<_> = before.keys().map(String::as_str).collect();
             let now = installs(self.reg.env.root(), &roots);
             now.is_ok_and(|now| now.iter().eq(before.values()))
-        })
+        });
+        let (_, pause) = self.compared.get().unwrap_or((0, 500));
+        let pause = (2 * pause).min(LONGEST_PAUSE_MS);
+        let next = (self.now.saturating_add(pause), pause);
+        self.compared.set(stand.then_some(next));
+        stand
+    }
+
+    /// The first inventory can need minutes, or runners that hang. After a
+    /// change no stored result is current until then. When to look again.
+    pub(super) fn compare_installs(&mut self) -> u64 {
+        let due = |e: &Self| e.compared.get().map_or(u64::MAX, |(at, _)| at);
+        if self.now >= due(self) && self.pending().is_none() && !self.installs_stand() {
+            self.before = None;
+            self.withdraw_next = true;
+            self.reconcile();
+            // As after an edit: it can also have repaired the runners.
+            self.retry_at = self.retry_at.min(self.retry_from);
+        }
+        due(self).max(self.now.saturating_add(5))
     }
 
     /// Call it before the first of a set of runners can start.
