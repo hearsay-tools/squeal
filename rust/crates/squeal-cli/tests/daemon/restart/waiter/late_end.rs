@@ -153,6 +153,16 @@ fn a_lost_reply_still_wakes_once() {
     s.wakes();
 }
 
+/// 032-1059: a failure that was recorded before the Stop, which had no time for
+/// it. An agent that hears it from nobody leaves its work broken.
+#[test]
+fn a_failure_from_before_a_stop_cut_off_still_wakes_once() {
+    let mut s = open();
+    s.fails();
+    drop(s.cut_off());
+    s.wakes();
+}
+
 #[test]
 fn a_new_prompt_or_tool_call_before_the_late_end_keeps_the_session_working() {
     for (name, event) in [

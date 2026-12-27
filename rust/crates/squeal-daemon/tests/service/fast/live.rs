@@ -257,6 +257,8 @@ impl Case {
         self.request(stop("child", Event::SubagentStop { active, fork }))
     }
 }
+#[path = "beside_busy.rs"]
+mod beside_busy;
 #[path = "child.rs"]
 mod child;
 #[path = "envelope.rs"]
