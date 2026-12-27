@@ -32,6 +32,7 @@ impl WorktreeEngine {
         if now < self.now {
             return Err(io::Error::other("engine monotonic clock went backwards"));
         }
+        let trace = (self.trace_state(), std::time::Instant::now());
         self.now = now;
         self.look_at_folders();
         self.planned = false;
@@ -62,11 +63,36 @@ impl WorktreeEngine {
                 self.retry_discovery()
             }
         };
+        let after = self.trace_state();
+        let took = trace.1.elapsed().as_millis();
+        if after != trace.0 || took > 50 {
+            (self.reg.log_host)(&format!("TRACE step {} -> {after} {took} ms", trace.0));
+        }
         Ok(self
             .idle_deadline()
             .filter(|d| *d > now)
             .map_or(wake, |d| wake.min(d))
             .min(self.gap_wake()))
+    }
+    fn trace_state(&self) -> String {
+        let state = match self.state {
+            State::Dirty => "dirty",
+            State::Discover => "discover",
+            State::Fence => "fence",
+            State::Key => "key",
+            State::Publish => "publish",
+            State::Ready => "ready",
+            State::Quiet => "quiet",
+        };
+        let runs: Vec<_> = (self.flights.iter())
+            .map(|f| format!("{}{}", f.tier.files.len(), if f.active() { "" } else { "ended" }))
+            .collect();
+        format!(
+            "{state} runs[{}] rev {:?} regrown {}",
+            runs.join(","),
+            self.ledger.number(),
+            self.regrown
+        )
     }
     /// The worktree's temporary folder was deleted (032-713). A test can fail
     /// for that alone, so no reply counts from here and nothing starts. The

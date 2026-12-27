@@ -69,6 +69,10 @@ export const CELLS = [
   // proves the harness in minutes; its numbers are not a measurement.
   { name: "used-store", files: 2550, worktrees: 2, load: 0, cases: USED_CASES, used: "full" },
   { name: "used-store-small", files: 60, worktrees: 2, load: 0, cases: USED_CASES, used: "small" },
+  // Row 032-1031, temporary: one factor at a time.
+  { name: "used-one", files: 2550, worktrees: 1, load: 0, cases: USED_CASES, used: "full" },
+  { name: "used-young", files: 2550, worktrees: 2, load: 0, cases: USED_CASES, used: "small" },
+  { name: "used-young-one", files: 2550, worktrees: 1, load: 0, cases: USED_CASES, used: "small" },
   // The same store without the file names of another system: a backend that fails on those
   // (beta.20, 032-546) stops early on used-store and never reaches its large writes.
   {
@@ -82,7 +86,7 @@ export const CELLS = [
   },
 ];
 /** Cells a plain run and `@all` leave out; name them or their group. */
-export const OPT_IN = new Set(["scale-real", "used-store", "used-store-small", "used-store-plain"]);
+export const OPT_IN = new Set(["scale-real", "used-store", "used-store-small", "used-store-plain", "used-one", "used-young", "used-young-one"]);
 
 /**
  * Named groups for `--cells`: `@<group>` stands for its cells, and groups and

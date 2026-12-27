@@ -60,6 +60,7 @@ pub struct Journal {
     logged_loss: Option<String>,
     pub(crate) coverage_generation: Arc<AtomicU64>,
     failed: bool,
+    trace: Option<(&'static str, Instant)>,
 }
 
 fn main_snapshot<T>(
@@ -197,6 +198,7 @@ impl Journal {
             logged_loss: None,
             coverage_generation: Arc::default(),
             failed: false,
+            trace: None,
         };
         journal.sync_shared()?;
         start.done("the engine");
@@ -264,7 +266,19 @@ impl Journal {
         }
         let pending = match (self.pending.take(), self.engine.pending()) {
             (None, None) => return Ok(Progress::Idle),
-            (None, Some((token, write))) => self.capture(token, write, at, checkpoint)?,
+            (None, Some((token, write))) => {
+                let kind = match &write {
+                    squeal_engine::assembly::Write::Revision(_) => "revision",
+                    squeal_engine::assembly::Write::Inventory(_) => "inventory",
+                    squeal_engine::assembly::Write::Results(_) => "results",
+                };
+                let began = Instant::now();
+                let pending = self.capture(token, write, at, checkpoint)?;
+                self.trace = Some((kind, Instant::now()));
+                let text = format!("TRACE capture {kind} {} ms", began.elapsed().as_millis());
+                self.scratch.log(self.engine.worktree(), &text);
+                pending
+            }
             (Some(p), Some((token, _)))
                 if p.incarnation == self.incarnation && p.token == token =>
             {
@@ -286,6 +300,16 @@ impl Journal {
             let request = Request::new(parts(from));
             self.pending = Some(Pending { request, ..pending });
             return Ok(Progress::Pending);
+        }
+        if let Some((kind, began)) = self.trace.take() {
+            let text = format!(
+                "TRACE saved {kind} {} ms growth {:?} own stamp {} retained {}",
+                began.elapsed().as_millis(),
+                commit.growth,
+                self.stamp,
+                commit.retained.len()
+            );
+            self.scratch.log(self.engine.worktree(), &text);
         }
         self.mapper.enqueue(&mut self.engine);
         if let Some(job) = self.coverage_job()
@@ -381,6 +405,7 @@ impl Journal {
             self.checked = watermark;
             return Ok(false);
         }
+        let trace = (Instant::now(), self.stamp);
         let runs = self.runs.take().unwrap_or_else(|| {
             let runs = self.engine.result_runs().into_iter();
             squeal_json::to_string(&Value::Array(runs.map(Value::from).collect()))
@@ -420,6 +445,14 @@ impl Journal {
         if let Some(files) = &restore {
             self.engine.restore_keys(files, changed)?;
         }
+        let text = format!(
+            "TRACE shared growth {} -> {} {} ms changed {changed:?} restore {:?}",
+            trace.1,
+            shared.stamp,
+            trace.0.elapsed().as_millis(),
+            restore.as_ref().map(Vec::len)
+        );
+        self.scratch.log(self.engine.worktree(), &text);
         self.stamp = shared.stamp;
         let look = imported && self.engine.look_again(changed)?;
         Ok(lost || changed || restore.is_some() || look)
