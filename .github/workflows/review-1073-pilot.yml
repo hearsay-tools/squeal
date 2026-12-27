@@ -1,0 +1,71 @@
+name: Review 1073 pilot
+on:
+  push:
+    branches: [cez/60735288-rev-1073*]
+    paths: [.github/workflows/review-1073-pilot.yml, .github/review1073/**]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  REVIEW_ROUNDS: '2'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - side: base
+            sha: a72e0f0771
+          - side: head
+            sha: 5b2c63ae8340fe2d37c639b9f649d5fdd98fb6b1
+          - side: stable
+            sha: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          path: subject
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: subject/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: subject/.node-version}
+      - run: pnpm install --frozen-lockfile
+        working-directory: subject
+      - name: Build exact side
+        working-directory: subject
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.side }}" = stable ]; then pnpm run build; else cd rust && cargo build --locked --release -j 2 -p squeal-cli; fi
+      - name: Package exact side
+        run: |
+          set -euo pipefail
+          mkdir -p artifact/host
+          if [ "${{ matrix.side }}" = stable ]; then cp -a subject/dist artifact/; else cp subject/rust/target/release/squeal artifact/; fi
+          cp -a subject/plugins/claude-code/dist/. artifact/host/
+          git -C subject rev-parse HEAD > artifact/source-sha.txt
+      - uses: actions/upload-artifact@v4
+        with: {name: review-1073-${{ matrix.side }}, path: artifact, retention-days: 7}
+  pilot:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {pattern: review-1073-*, path: artifacts, merge-multiple: false}
+      - uses: pnpm/action-setup@v6.1.0
+        with: {version: 10.12.1}
+      - uses: actions/setup-node@v4
+        with: {node-version: 26.13.0}
+      - name: Run two-round A/B/C pilot
+        run: python3 .github/review1073/probe.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: review-1073-raw, path: evidence, retention-days: 7}
