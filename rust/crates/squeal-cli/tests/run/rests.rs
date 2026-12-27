@@ -5,9 +5,11 @@ use std::{fs, os::unix::fs::symlink, path::Path};
 
 /// It changes what it reads with every run.
 const CHANGES: &str = "fs.writeFileSync('left',s);if(fs.readFileSync('left','utf8')!==s)throw 1";
-/// It puts its input back, so the key stays as it was asked for.
-const RESTORES: &str = "const p='package.json',was=fs.readFileSync(p);fs.writeFileSync(p,s);\
-if(fs.readFileSync(p,'utf8')!==s)throw 1;fs.writeFileSync(p,was)";
+/// It puts its input back, so the key stays as it was asked for. `b` loads
+/// beside it, so the file is never empty.
+const RESTORES: &str = "const p='package.json',was=fs.readFileSync(p);\
+const put=t=>{fs.writeFileSync('left',t);fs.renameSync('left',p)};put(s);\
+if(fs.readFileSync(p,'utf8')!==s)throw 1;put(was)";
 
 const ID: [&str; 4] = ["-c", "user.name=T", "-c", "user.email=t@example.org"];
 
