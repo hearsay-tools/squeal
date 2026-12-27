@@ -374,7 +374,10 @@ impl Scheduler {
                     return next;
                 }
                 wake.at(now.saturating_add(2_000));
-                eligible.retain(|e| e.work.lane != head.work.lane);
+                // Beside an edit's file its run takes others along. Alone they
+                // are the background's, and wait for a turn of theirs.
+                let goes_on = |e: &Entry| kind != Kind::Edit || e.first();
+                eligible.retain(|e| e.work.lane != head.work.lane && goes_on(e));
             }
             None
         };
