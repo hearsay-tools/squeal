@@ -106,6 +106,32 @@ test('it', async () => {{
     );
     ends_beside_another(&t, reg, ["a.test.mjs", "b.test.mjs"]);
 }
+/// Two warm workers of one host, with a run each.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_child_of_jest_beside_another_run() {
+    let t = Scratch::new("left-beside-jest");
+    jest_project(&t, "");
+    for name in ["a", "b"] {
+        t.write(
+            &format!("{name}.test.js"),
+            &format!(
+                r#"const fs = require('node:fs'), {{spawn}} = require('node:child_process');
+test('it', async () => {{
+  const child = spawn('/bin/sleep', ['300'], {{stdio: 'ignore', detached: true}});
+  child.unref();
+  fs.writeFileSync('../left-{name}', String(child.pid));
+  while (fs.existsSync('../hold-{name}')) await new Promise((r) => setTimeout(r, 5));
+  process.kill(child.pid, 0);
+}}, 60000);
+"#
+            ),
+        );
+    }
+    hold(&t, &["a", "b"]);
+    let reg = javascript(&t, JEST);
+    ends_beside_another(&t, reg, ["a.test.js", "b.test.js"]);
+}
 /// The runner host stays in the container as well, and Jest's worker with it.
 fn javascript(t: &Scratch, project: &str) -> Registration {
     t.write("squeal.config.json", &config(project));
