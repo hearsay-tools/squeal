@@ -70,6 +70,11 @@ jobs:
       - run: |
           set -euo pipefail
           chmod +x binaries/*/squeal
+          test "$(stat -c %s binaries/base/squeal)" = "22044836"
+          test "$(stat -c %s binaries/head/squeal)" = "22015126"
+          sha256sum binaries/base/squeal binaries/head/squeal | tee evidence-binaries.sha256
+          binaries/base/squeal --version | tee evidence-base.version
+          binaries/head/squeal --version | tee evidence-head.version
           mkdir -p published/stable
           git fetch -q --depth 1 origin tag squeal--v0.1.812
           git archive squeal--v0.1.812 plugins/claude-code | tar x -C published/stable
@@ -84,4 +89,8 @@ jobs:
           ROUNDS: ${{ inputs.phase == 'full' && (matrix.harness == 'codex' && '4' || '5') || '2' }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: "evidence-${{ matrix.scenario }}-${{ matrix.harness }}-${{ matrix.runner }}", path: evidence, retention-days: 7}
+        with: {name: "evidence-${{ matrix.scenario }}-${{ matrix.harness }}-${{ matrix.runner }}", path: |
+            evidence
+            evidence-binaries.sha256
+            evidence-*.version
+          retention-days: 7}
