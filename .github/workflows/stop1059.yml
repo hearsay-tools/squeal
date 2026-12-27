@@ -1,13 +1,12 @@
 name: Stop proof
 on:
-  push:
-    branches: ["cez/60735288-rev-1059"]
   workflow_dispatch:
     inputs:
       phase:
         type: choice
         options: [pilot, full]
         default: pilot
+        required: true
 permissions: {contents: read, actions: read}
 env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0"}
 jobs:
@@ -34,12 +33,15 @@ jobs:
         with: {name: "${{ matrix.name }}", path: out, retention-days: 7}
   probe:
     needs: build
-    name: ${{ matrix.harness }} ${{ matrix.runner }} ${{ matrix.shard }}
+    name: ${{ matrix.scenario }} ${{ matrix.harness }} ${{ matrix.runner }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: {harness: [claude-code, codex], runner: [node, vitest], shard: [0, 1, 2, 3, 4, 5]}
+      matrix:
+        scenario: ${{ fromJSON(inputs.phase == 'full' && '["target","repair","change","timing"]' || '["target"]') }}
+        harness: [claude-code, codex]
+        runner: [node, vitest]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
@@ -50,15 +52,17 @@ jobs:
         with: {name: base, path: binaries/base}
       - uses: actions/download-artifact@v4
         with: {name: head, path: binaries/head}
-      - run: chmod +x binaries/*/squeal && python3 -u .github/stop1059/proof.py
+      - run: |
+          set -euo pipefail
+          chmod +x binaries/*/squeal
+          python3 -u .github/stop1059/review.py | tee evidence.log
         env:
           PROBE_RUNNER: ${{ matrix.runner }}
           HARNESS: ${{ matrix.harness }}
+          SCENARIO: ${{ matrix.scenario }}
           STOP_ARM: trio
-          STOP_SHARD: ${{ matrix.shard }}
           VERSIONS: "base head"
-          ROUNDS: ${{ inputs.phase == 'full' && '30' || '2' }}
-          PROMPT: "1"
+          ROUNDS: ${{ inputs.phase == 'full' && (matrix.harness == 'codex' && '20' || '30') || '2' }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: "evidence-${{ matrix.harness }}-${{ matrix.runner }}-${{ matrix.shard }}", path: evidence, retention-days: 7}
+        with: {name: "evidence-${{ matrix.scenario }}-${{ matrix.harness }}-${{ matrix.runner }}", path: evidence, retention-days: 7}
