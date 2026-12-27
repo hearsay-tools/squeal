@@ -524,7 +524,7 @@ def phase(w, size, mode, name, want):
         view=copy.copy(w);view.roots=[w.roots[i]];view.serial='stop-diagnostic-'+name
         stop=series.packet(view,None,name+'-stop-diagnostic',changed,'stop')
         stops.append(stop)
-        emit('comparison-stop',label=w.label,tree=i,**stop)
+        emit('comparison-stop',tree=i,**stop)
         stop_tells=TRANSITIONS[name] in stop['text']
         require(not(news and stop_tells),'DUPLICATED_AT_STOP',dict(tree=i,news=news,stop=stop))
         for row in rows+[stop]:

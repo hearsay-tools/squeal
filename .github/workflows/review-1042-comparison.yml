@@ -18,7 +18,7 @@ jobs:
             size: 100000
             saved: base-saved
           - version: stable-100k
-            sha: adaecd755282757f6aac62e8e95f5255b1f1063e
+            sha: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
             size: 100000
             saved: stable
           - version: repair-40k
@@ -87,3 +87,6 @@ jobs:
             review-1042-evidence/
             source-sha.txt
             binary-sha256.txt
+
+# Stable 0.1.812 tag adaecd755282757f6aac62e8e95f5255b1f1063e peels to ace84ed8.
+# Correct duplicate label emission; retain every phase through Stop and recovery.
