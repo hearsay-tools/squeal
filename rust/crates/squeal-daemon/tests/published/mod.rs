@@ -184,7 +184,7 @@ exec /usr/bin/git "$@"
 
 #[test]
 #[ignore = "requires paired Node executables"]
-fn prepublication_and_quiet_are_absent_but_retirement_is_an_error() {
+fn prepublication_is_absent_closed_hosts_stay_closed_and_retirement_is_an_error() {
     let repo = Repo::live(RED, false);
     let pool = owners(&repo);
     let s = gated(&repo);
@@ -196,9 +196,12 @@ fn prepublication_and_quiet_are_absent_but_retirement_is_an_error() {
     assert!(owner.published(budget()).unwrap().is_none());
     fs::remove_file(gate).unwrap();
     wait(|| h.last().is_ok_and(|o| o.quiet));
+    // Compared with the disk, the listing holds without its hosts (032-1018).
     let submitted = repo.writer.stats().submitted;
-    assert!(owner.published(budget()).unwrap().is_none());
-    assert!(h.last().unwrap().quiet);
+    let cut = owner.published(budget()).unwrap().unwrap();
+    assert!(cut.evidence().fresh);
+    let last = h.last().unwrap();
+    assert!(last.quiet && last.hosts == 0, "{last:?}");
     assert_eq!(repo.writer.stats().submitted, submitted);
     assert!(matches!(owner.published(Instant::now()),Err(e) if e.kind()==ErrorKind::TimedOut));
     h.retire(end()).unwrap();
