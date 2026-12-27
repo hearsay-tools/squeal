@@ -2,9 +2,9 @@
 
 Usable: beta.232 ran a whole user scenario twice on Apple silicon, with Vitest and with node:test, and told no wrong result.
 Not installable: no published beta checked holds the Mac files, so the installer ends with a 404 and changes nothing.
-Broken: three small faults in the product (a deleted temporary folder is not noticed, a hook that gave up keeps its place in the queue, an old daemon does not see that its version was deselected) and one missing part (an idle daemon never sleeps, about 1.4% of one CPU).
+Broken: at least five faults in the product, three of them (a deleted temporary folder is not noticed, a hook that gave up keeps its place in the queue, an old daemon does not see that its version was deselected) in this list, two more in the correction below, and one missing part (an idle daemon never sleeps, about 1.4% of one CPU).
 It takes: uploading four files that CI already builds (list below), then about three small repairs, none of which blocks a beta.
-The Rust tests: 5,185 pass, 49 fail and 4 hang on macOS; 38 of the 49 stay after a second run with fresh bundles. Most failures are faults of the tests or slow timers of the runner.
+The Rust tests: of those that ran, 5,185 pass, 49 fail and 4 hang on macOS; 38 of the 49 stay after a second run with fresh bundles. About 130 engine tests did not run in that count (see below). Most failures are faults of the tests or slow timers of the runner.
 
 All runs were on GitHub's `macos-26` runners (macOS 26.7.3, Apple silicon). Not tested: an Intel Mac, a real desktop Mac, Codex, pytest and Jest in real use, a large repository.
 
@@ -89,10 +89,16 @@ Runs 52018620013 (all parts), 52024432577 (the failures again, macOS and Linux) 
 | CLI | 688 | 8 | 0 |
 | All other crates | 3,422 | 10 | 0 |
 | Daemon with Node: boundary, state, rest | 686 | 20 | 0 |
-| Engine with Node, without the remote part | 212 | 10 | 0 |
+| Engine with Node, without the remote part (not complete) | 212 | 10 | 0 |
 | Engine, remote part | 160 | 1 | 4 |
 | CLI waits and kit | 17 | 0 | 0 |
 | All | 5,185 | 49 | 4 |
+
+Correction, 27 December: the part "Engine with Node, without the remote part" was not complete. Its program ended itself (SIGABRT) in `missed_names::a_link_that_cannot_be_followed_hides_no_name` after about 206 of 336 tests, and the script did not say so. Run 52027796007, at 0481f01799 with the first repairs, ran that program to its end: 379 pass, 9 fail. It found more:
+
+- Product: a new file in a nested Git repository that a test lists is not told on macOS (`nested_repository::vitest_has_the_same_answer`). The old result stays current until the next full pass, up to 30 s.
+- Product: a test that lists the root of the worktree is refused if an ignored entry comes or goes there meanwhile (3 `root_names` tests). It runs up to three times and can stay without a result. No wrong pass.
+- Tests: `nice` (3), `scratch::what_git_does_not_name...`, `keying odd_reads::a_module_behind_a_link...`, `connect::transport::loss::stdout_eof...`.
 
 Of the four that hang, three read `/proc` (below). `...ends::a_backlog_cut_reaches_routed_vitest_as_a_stop` hung once in the whole part and passed three times alone. A hang ended that part again, so some of the `remote::routing` tests after it have not run. The one failure there, `walks_again::an_edit_beside_an_open_run...`, passed three times alone.
 
