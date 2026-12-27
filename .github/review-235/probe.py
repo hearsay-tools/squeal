@@ -19,6 +19,13 @@ def strings(x):
 def messages(hooks):
  text='\n'.join('\n'.join(strings(data(h))) if data(h) else h['out'] for h in hooks)
  return dict(failures=[l for l in text.splitlines() if re.match(r'^FAIL\s+',l)],recoveries=[int(n) for n in re.findall(r'PASS\s+(\d+) checks recovered',text)],individual_passes=[l for l in text.splitlines() if re.match(r'^PASS\s+[^\d]',l)],text=text)
+def py_results(out):
+ expected={}
+ if out.exists():
+  for t in ET.parse(out).iter('testcase'):
+   m=re.match(r'test_value_(\d+)',t.get('name',''))
+   if m:expected[f'p/test_t{m[1]}.py']='fail' if t.find('failure') is not None or t.find('error') is not None else 'pass'
+ return expected
 class Pair:
  def __init__(self,tag,runner='node',pair=True):
   self.tag=tag;self.runner=runner;self.d=P.Path(tempfile.mkdtemp(prefix='joint235-'));self.home=self.d/'home';self.home.mkdir(mode=0o700);self.roots=[self.d/'a'];self.roots[0].mkdir();self.sessions=[str(uuid.uuid4()),str(uuid.uuid4())];self.calls=[];self.env=dict(PATH=os.environ['PATH'],HOME=str(self.home),TMPDIR=str(self.home),XDG_CONFIG_HOME=str(self.home/'.config'),XDG_CACHE_HOME=str(self.home/'.cache'),XDG_DATA_HOME=str(self.home/'.local/share'),XDG_RUNTIME_DIR=str(self.home),PYTHONDONTWRITEBYTECODE='1',CI='1',GIT_NO_REPLACE_OBJECTS='1');self.switch(tag)
@@ -93,10 +100,7 @@ class Pair:
     live=command(['docker','ps','-q','--filter','ancestor=joint235-python:local'])['out'].splitlines();cid=live[0] if live else None
    if cid:args=['docker','exec','--workdir',str(root),'--env','PYTHONDONTWRITEBYTECODE=1',cid,'/usr/local/bin/python3','-m','pytest','-q','p',f'--junitxml={out}']
    r=command(args,root,self.env,45);runs.append(r)
-   if out.exists():
-    for t in ET.parse(out).iter('testcase'):
-     m=re.match(r'test_value_(\d+)',t.get('name',''))
-     if m:expected[f'p/test_t{m[1]}.py']='fail' if t.find('failure') is not None or t.find('error') is not None else 'pass'
+   expected.update(py_results(out))
   if self.runner=='jest':
    out=root/'.control'/f'j{step}.json';r=command(['node',W/'jest-deps/node_modules/jest/bin/jest.js','--runInBand','--config','jest.config.cjs','--json','--outputFile',out],root,self.env,45);runs.append(r)
    if out.exists():expected.update({f"j/{P.Path(x['name']).name}":'pass' if x['status']=='passed' else 'fail' for x in json.loads(out.read_text()).get('testResults',[])})

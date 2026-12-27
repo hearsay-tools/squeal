@@ -20,7 +20,7 @@ jobs:
           path: head
       - uses: actions/checkout@v4
         with:
-          ref: 6286548b2d
+          ref: 6286548b2da92f412b9b34d479044480b18fab19
           path: base
       - uses: actions/setup-node@v4
         with:
