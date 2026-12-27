@@ -24,6 +24,9 @@ for leg in ('base','head'):
     time.sleep(.025)
    else:raise AssertionError(('NO_CURRENT',a))
    assert w.plain(r)['ROOT_0_active']==want
+   w.settle_all()
+   time.sleep(.5) # also allow the inventory owner to finish its publication
+
    h=w.hook(r,marked=True);q=w.hook(r,marked=False)
    assert h['text'].count(transition)==1 and transition not in q['text'],('NEWS',h,q)
    assert 'No result for dep0.mjs' not in h['text'],h

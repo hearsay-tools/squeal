@@ -43,44 +43,20 @@ jobs:
           echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
           echo "SQUEAL_REVIEW_DIST=$GITHUB_WORKSPACE/plugins/claude-code/dist" >> "$GITHUB_ENV"
           test "$installed" = 0 && test "$built" = 0
-      - uses: actions/cache@v4
-        if: matrix.version != 'stable-812'
+      - uses: actions/download-artifact@v4
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            rust/target
-          key: linux-review-1042-${{ matrix.version }}-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: mac-list-release-Linux-
-      - name: Exact release executable
+          name: row1042-below-repair-1042
+          path: reuse
+          run-id: 52077273012
+          github-token: ${{ github.token }}
+      - name: Reuse recorded exact base and candidate release builds
         run: |
           set +e
-          mkdir -p review-1042-bins scripts/review-1042
+          mkdir -p scripts/review-1042
           cp review-probes/scripts/review-1042/*.py scripts/review-1042/
-          if [ "$REVIEW_VERSION" = stable-812 ]; then
-            python3 -c 'from pathlib import Path; Path("review-1042-bins/base-squeal").write_text("#!/bin/sh\nif [ \"$1\" = hook ]; then shift 2; exec \"$SQUEAL_NODE\" \"$SQUEAL_REVIEW_DIST/$1.mjs\"; fi\nexec \"$SQUEAL_NODE\" \"$SQUEAL_REVIEW_DIST/cli/squeal.mjs\" \"$@\"\n")'
-          else
-            cd rust
-            cargo build --release --locked -j 3 -p squeal-cli --bin squeal > ../release-build.log 2>&1
-            built=$?
-            cd ..
-            if [ "$built" != 0 ]; then tail -80 release-build.log; exit "$built"; fi
-            cp rust/target/release/squeal review-1042-bins/base-squeal
-          fi
-          chmod +x review-1042-bins/base-squeal
-          git rev-parse HEAD > source-sha.txt
-      - uses: actions/checkout@v4
-        with:
-          ref: f701cababdbee3788db317af7a03610e6e19b6ed
-          path: base-product
-      - name: Exact base release executable
-        run: |
-          set +e
-          cp review-1042-bins/base-squeal review-1042-bins/head-saved
-          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/rust/target" cargo build --manifest-path base-product/rust/Cargo.toml --release --locked -j 3 -p squeal-cli --bin squeal > base-release-build.log 2>&1
-          built=$?
-          if [ "$built" != 0 ]; then tail -80 base-release-build.log; exit "$built"; fi
-          cp rust/target/release/squeal review-1042-bins/base-saved
+          mv reuse/review-1042-bins review-1042-bins
+          chmod +x review-1042-bins/*
+          cp reuse/source-sha.txt source-sha.txt
       - name: Real packets all intervals and Stop
         run: |
           set +e
