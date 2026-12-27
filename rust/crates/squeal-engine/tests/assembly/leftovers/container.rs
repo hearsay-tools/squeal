@@ -129,7 +129,8 @@ test('it', async () => {{
         );
     }
     hold(&t, &["a", "b"]);
-    let reg = javascript(&t, JEST);
+    let project = JEST.replace("\"config\"", "\"batchSize\":1,\"config\"");
+    let reg = javascript(&t, &project);
     ends_beside_another(&t, reg, ["a.test.js", "b.test.js"]);
 }
 /// The runner host stays in the container as well, and Jest's worker with it.
