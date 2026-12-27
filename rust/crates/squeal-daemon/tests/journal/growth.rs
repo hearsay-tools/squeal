@@ -1,0 +1,268 @@
+//! 032-1031: a run that reads something new grows the list that all worktrees
+//! share. The saves after it classify the files that moved, not all of them.
+use super::fixture::*;
+use crate::random::Random;
+use squeal_daemon::{
+    journal::Journal,
+    results::{self, classified},
+};
+use squeal_engine::assembly::Write;
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::Path,
+    thread,
+    time::{Duration, Instant},
+};
+
+const FILES: usize = 12;
+const EDITS: usize = 40;
+
+/// It loads `m<n>.mjs`, which only its run tells.
+fn reads(n: usize) -> String {
+    format!(
+        "import test from 'node:test';
+const load = 'imp' + 'ort(\"./m' + {n} + '.cjs\")';
+test('loads', async () => {{ await eval(load); }});"
+    )
+}
+
+struct Tree<'a> {
+    repo: &'a Repo,
+    root: &'a Path,
+    j: Journal,
+}
+
+/// Each check of a test file: whether its file has a key, what the store says.
+type States = BTreeMap<i64, (bool, String, Option<String>)>;
+
+impl Tree<'_> {
+    fn id(&self) -> String {
+        self.j.engine().worktree().to_owned()
+    }
+
+    fn current(&mut self) {
+        drive(&mut self.j, |j| {
+            let files = j.engine().status().files;
+            j.engine().control().ready && files.len() == FILES && files.iter().all(|f| f.current)
+        });
+    }
+
+    /// Writes a file that is an input here. The files that lost their key.
+    fn edit(&mut self, name: &str, text: &str) -> Vec<String> {
+        fs::write(self.root.join(name), text).unwrap();
+        self.j.sync_shared().unwrap();
+        assert!(!self.j.engine_mut().confirm_inputs(1000).unwrap());
+        assert!(commit(&mut self.j).is_empty());
+        self.without_key()
+    }
+
+    fn without_key(&self) -> Vec<String> {
+        self.repo.read(|tx| {
+            let sql = "SELECT path FROM test_file_keys
+                WHERE worktree_id=? AND key IS NULL ORDER BY path";
+            let mut rows = tx.prepare(sql)?;
+            rows.query_map([self.id()], |r| r.get(0))?.collect()
+        })
+    }
+
+    /// The files that all saves up to a current worktree classified.
+    fn turn(&mut self, n: usize) -> usize {
+        let before = classified(&self.id());
+        assert_eq!(self.edit("x.test.mjs", &reads(n)), ["x.test.mjs"]);
+        self.current();
+        let files = classified(&self.id()) - before;
+        self.proven();
+        files
+    }
+
+    fn states(tx: &rusqlite::Transaction<'_>, id: &str) -> rusqlite::Result<States> {
+        let sql = "SELECT s.check_id,k.key IS NOT NULL,s.validity,s.pending_phase
+            FROM known_states s JOIN checks c ON c.id=s.check_id
+            JOIN test_file_keys k ON k.worktree_id=s.worktree_id
+                AND k.project=c.project AND k.path=c.test_path
+            WHERE s.worktree_id=?";
+        let mut rows = tx.prepare(sql)?;
+        rows.query_map([id], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?
+            .collect()
+    }
+
+    /// The states are what a look at every file makes of them. A file without
+    /// a key can say less of its demand, but never that a result is current.
+    fn proven(&self) {
+        let id = self.id();
+        // A copy: the daemon would see the write of another connection.
+        let tmp = tempfile::tempdir().unwrap();
+        // The copy may not lie behind a link either, as macOS's `/var` is one.
+        let copy = tmp.path().canonicalize().unwrap().join("copy.sqlite");
+        let into = "VACUUM INTO ?";
+        let db = self.repo.fault_db();
+        db.execute(into, [copy.to_str().unwrap()]).unwrap();
+        let mut db = rusqlite::Connection::open(copy).unwrap();
+        let tx = db.transaction().unwrap();
+        let kept = Self::states(&tx, &id).unwrap();
+        results::reclassify(&tx, &id, &[]).unwrap();
+        let whole = Self::states(&tx, &id).unwrap();
+        tx.rollback().unwrap();
+        assert_eq!(kept.len(), whole.len());
+        for (check, kept) in kept {
+            if kept.0 {
+                assert_eq!(kept, whole[&check], "{check}");
+            } else {
+                assert_ne!(kept.1, "current", "{check}");
+            }
+        }
+    }
+}
+
+fn repo() -> Repo {
+    Repo::init(|root| {
+        let node = std::env::var("SQUEAL_PEER_NODE").unwrap();
+        let policy = format!(
+            r#"{{"baseline":{{"onStart":"lookup-then-run-missing"}},
+              "nodeTest":[{{"name":"app","node":"{node}","include":["**/*.test.mjs"]}}],
+              "coverage":{{"enabled":false}}}}"#
+        );
+        fs::write(root.join("squeal.config.json"), policy).unwrap();
+        fs::create_dir(root.join("node_modules")).unwrap();
+        fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
+        fs::write(root.join("x.test.mjs"), reads(0)).unwrap();
+        for i in 1..FILES {
+            fs::write(root.join(format!("{i}.test.mjs")), PASS).unwrap();
+        }
+        for i in 0..9 {
+            fs::write(root.join(format!("m{i}.cjs")), "module.exports = 1;").unwrap();
+        }
+    })
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn a_run_with_new_reads_has_only_its_own_file_classified() {
+    let repo = repo();
+    let mut own = Tree {
+        repo: &repo,
+        root: &repo.root,
+        j: repo.start("own"),
+    };
+    own.current();
+    for n in 1..5 {
+        // One when its key goes, one when it names the new input.
+        assert_eq!(own.turn(n), 2, "{n}");
+    }
+    own.j.retire().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn worktrees_that_take_turns_with_new_reads_do_not_check_every_file() {
+    let repo = repo();
+    let peer = repo.linked();
+    let worktrees = [(&repo.root, "own"), (&peer, "other")];
+    let mut trees = worktrees.map(|(root, name)| {
+        let j = repo.at(root, name);
+        let mut tree = Tree {
+            repo: &repo,
+            root,
+            j,
+        };
+        tree.current();
+        tree
+    });
+    for n in 1..7 {
+        let (turn, other) = (n % 2, 1 - n % 2);
+        // The file of the other one has new inputs, so it has no key now.
+        assert_eq!(trees[turn].turn(n), 2, "{n}");
+        trees[other].proven();
+        assert_eq!(trees[other].without_key(), ["x.test.mjs"], "{n}");
+        // Its old pass comes back with a key that names the new input.
+        trees[other].current();
+        trees[other].proven();
+    }
+    // What one worktree read is an input in the other one as well.
+    assert_eq!(
+        trees[0].edit("m5.cjs", "module.exports = 2;"),
+        ["x.test.mjs"]
+    );
+    trees[0].proven();
+    for tree in trees {
+        tree.j.retire().unwrap();
+    }
+}
+
+/// Any order of saves, also one that a growth of the other worktree overtakes.
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn no_order_of_two_worktrees_saves_leaves_a_state_that_a_whole_look_changes() {
+    let repo = repo();
+    let peer = repo.linked();
+    let worktrees = [(&repo.root, "own"), (&peer, "other")];
+    let mut trees = worktrees.map(|(root, name)| Tree {
+        repo: &repo,
+        root,
+        j: repo.at(root, name),
+    });
+    for tree in &mut trees {
+        tree.current();
+    }
+    let mut r = Random::seeded(1031);
+    let (mut edits, mut saves, mut narrow) = (0, 0, 0);
+    let (mut ran, mut undo) = (None, None);
+    let start = Instant::now();
+    while edits < EDITS {
+        assert!(start.elapsed() < Duration::from_secs(60));
+        // Also just after a run: the list then grows with the save of the edit.
+        let at = ran.take().unwrap_or_else(|| (r.below(2), r.below(8) == 0));
+        let tree = &mut trees[at.0];
+        if at.1 && tree.j.engine().pending().is_none() {
+            let (name, text) = match r.below(4) {
+                0 => (
+                    format!("m{}.cjs", r.below(4)),
+                    format!("module.exports = {edits};"),
+                ),
+                _ => {
+                    let name = r.of(&["x.test.mjs", "1.test.mjs", "2.test.mjs"]);
+                    (name.into(), reads(r.below(4)))
+                }
+            };
+            let path = tree.root.join(name);
+            let old = fs::read_to_string(&path).unwrap();
+            fs::write(&path, text).unwrap();
+            tree.j.engine_mut().reconcile();
+            edits += 1;
+            // Taken back before it ran, its last result is current again.
+            undo = (r.below(2) == 0).then_some((at.0, path, old));
+        } else if tree.j.engine().pending().is_none()
+            && let Some((_, path, old)) = undo.take_if(|(of, ..)| *of == at.0 && r.below(2) == 0)
+        {
+            fs::write(path, old).unwrap();
+            tree.j.engine_mut().reconcile();
+        }
+        // A save can wait here while the other one commits.
+        for _ in 0..r.below(8) {
+            if tree.j.engine().pending().is_none() {
+                tree.j.sync_shared().unwrap();
+                tree.j.engine_mut().step(1, 1000).unwrap();
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        let before = classified(&tree.id());
+        if tree.j.engine().pending().is_some() && r.below(2) == 0 {
+            if matches!(tree.j.engine().pending(), Some((_, Write::Results(_)))) {
+                ran = Some((at.0, r.below(2) == 0));
+            }
+            commit(&mut tree.j);
+            saves += 1;
+            narrow += usize::from(classified(&tree.id()) - before < FILES);
+            trees.iter().for_each(Tree::proven);
+        }
+    }
+    eprintln!("{saves} saves, {narrow} narrow");
+    for tree in &mut trees {
+        tree.current();
+        tree.proven();
+    }
+    for tree in trees {
+        tree.j.retire().unwrap();
+    }
+}

@@ -57,9 +57,29 @@ fn reads(project: &str, path: &str, read: &str) -> Value {
 fn publish(db: &mut Connection, by: &str, report: Value, inventory_at: Option<u64>) -> Growth {
     let delta = Delta::new(Some(&report), vec![]).unwrap();
     let tx = db.transaction().unwrap();
-    let growth = super::publish(&tx, by, &delta, inventory_at).unwrap();
+    let (growth, _) = super::publish(&tx, by, &delta, inventory_at).unwrap();
     tx.commit().unwrap();
     growth
+}
+
+/// The writer keeps its trust in the other worktrees, and what hooks read of
+/// them, except for what a growth says that it took (032-1031).
+#[test]
+fn a_growth_tells_each_worktree_and_file_that_it_took() {
+    let mut db = database();
+    let tx = db.transaction().unwrap();
+    let rows = array![reads("app", "a.js", "x"), reads("lib", "a.js", "x")];
+    let delta = Delta::new(Some(&object! {"observed" => rows}), vec![]).unwrap();
+    let (_, mut taken) = super::publish(&tx, "w", &delta, None).unwrap();
+    taken.sort_by_key(|(_, files)| files.as_ref().map(|f| f[0].project.clone()));
+    let file = |project| Some(vec![TestFileRef::new(project, "a.js")]);
+    assert_eq!(
+        taken,
+        [("peer".into(), file("app")), ("peer".into(), file("lib"))]
+    );
+    // The same again adds nothing.
+    let (_, taken) = super::publish(&tx, "w", &delta, None).unwrap();
+    assert_eq!(taken, []);
 }
 
 /// The rows of `wt` without a key. No other row may have lost its pass.
@@ -137,7 +157,8 @@ fn a_shared_input_takes_the_whole_project_whatever_came_with_it() {
             let mut db = database();
             let delta = Delta::new(Some(report), globs).unwrap();
             let tx = db.transaction().unwrap();
-            super::publish(&tx, "peer", &delta, None).unwrap();
+            let (_, taken) = super::publish(&tx, "peer", &delta, None).unwrap();
+            assert_eq!(taken, [("w".into(), None)]);
             tx.commit().unwrap();
             assert_eq!(withheld(&db, "w"), ["app:a.js", "app:b.js", "app:c.js"]);
         }

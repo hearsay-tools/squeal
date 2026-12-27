@@ -37,7 +37,7 @@ fn trusted(meanwhile: impl Fn(Step, &Path) + 'static) -> bool {
         let job = Job::journal("w", Priority::Ledger, |tx, trusted| {
             // The clean-up has a log to move into the store's file.
             tx.execute("INSERT OR REPLACE INTO meta VALUES ('own','1')", [])?;
-            Ok((trusted, Effect::Verified { alone: true }))
+            Ok((trusted, Effect::Verified))
         });
         writer.submit(job).unwrap()
     };
