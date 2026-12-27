@@ -54,10 +54,10 @@ fn review_dropped_lanes() {
         let all_calls = fs::read_to_string(t.0.join("calls")).unwrap_or_default();
         let status = format!("{:?}", w.e.status());
         println!("REVIEW_ROW={}", object!{
-            "case"=>case.clone(), "round"=>round, "seeded"=>seeded,
+            "case"=>case.clone(), "round"=>round as i64, "seeded"=>seeded,
             "reconnecting_before_second_drop"=>reconnecting, "recovered"=>recovered,
             "seconds"=>seconds, "accepted"=>format!("{results:?}"),
-            "duplicate_batches"=>duplicate_batches, "duplicate_files"=>duplicate_files,
+            "duplicate_batches"=>duplicate_batches as i64, "duplicate_files"=>duplicate_files as i64,
             "calls"=>all_calls, "status"=>status, "batches"=>format!("{:?}",w.batches)
         });
         broken += usize::from(!recovered || duplicate_batches > 0 || duplicate_files > 0);

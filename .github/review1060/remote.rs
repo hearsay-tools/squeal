@@ -1,5 +1,6 @@
 mod review_proof {
 use super::*;
+use squeal_json::{array,object};
 use squeal_remote::{disk_check::probe_disk,disk_recheck::DiskDecision};
 
 fn managed(env: &WorktreeEnv) {
@@ -55,7 +56,7 @@ fn review_real_replacement_during_connect() {
         let raw=format!("{report:?}");let ids=fs::read_to_string(env.home().join("replacement")).unwrap_or_default();
         let allocated=fs::read_to_string(env.home().join("allocated")).unwrap();let removed=fs::read_to_string(env.home().join("removed")).unwrap_or_default();
         let right=report.as_ref().is_ok_and(|r|r["remote"]=="cmd:2"&&r["completedFiles"]==array![file()]);
-        println!("REVIEW_ROW={}",object!{"case"=>"replacement","round"=>round,"report"=>raw,"identities"=>ids,"allocated"=>allocated.clone(),"removed"=>removed,"starts"=>starts.load(SeqCst),"right"=>right});
+        println!("REVIEW_ROW={}",object!{"case"=>"replacement","round"=>round as i64,"report"=>raw,"identities"=>ids,"allocated"=>allocated.clone(),"removed"=>removed,"starts"=>starts.load(SeqCst) as i64,"right"=>right});
         broken+=usize::from(!right||allocated!="2"||starts.load(SeqCst)!=3);
         remote.close_with(||one.close().and(two.close())).unwrap();remote.release().unwrap();
     }
@@ -77,7 +78,7 @@ fn review_actual_enospc_probe() {
     let remote=create_daemon_remote(o).unwrap().unwrap();let runner=remote.wrap(spec());remote.wake();
     let report=runner.run(&[file()],&request(&env,"full-disk"));let raw=format!("{report:?}");
     let errors=errors.lock().unwrap().clone();let measured=errors.iter().any(|e|e.contains("ENOSPC"));
-    println!("REVIEW_ROW={}",object!{"case"=>"enospc","report"=>raw,"probe"=>errors,"enospc"=>measured,"starts"=>count.load(SeqCst)});
+    println!("REVIEW_ROW={}",object!{"case"=>"enospc","report"=>raw,"probe"=>errors,"enospc"=>measured,"starts"=>count.load(SeqCst) as i64});
     remote.close_with(||runner.close()).unwrap();remote.release().unwrap();
     assert!(measured);assert_eq!(count.load(SeqCst),1);
 }
