@@ -92,7 +92,7 @@ class P:
         f.write_text("x") if on else f.unlink(missing_ok=True)
     def config(self, v):
         """`v` other than 1 fails every test that looks at it (a tenth of them)."""
-        c = {"vitest": {"exclude": ["**/*"]}, "runner": {"tierSize": 4}, "baseline": {"onStart": "lookup-then-run-missing"}, "coverage": {"enabled": False}}
+        c = {"vitest": {"exclude": ["**/*"]}, "runner": {"tierSize": 4}, "baseline": {"onStart": "lookup-then-run-missing"}, "coverage": {"enabled": True}}
         if RUNNER == "vitest":
             c["vitest"] = {}
             (self.w / "vitest.config.mjs").write_text(f"export default {{define:{{CFG:'{v}'}},test:{{cache:false,include:['tests/*.test.mjs'],minWorkers:1,maxWorkers:4}}}};\n")
