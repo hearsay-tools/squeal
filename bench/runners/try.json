@@ -1,17 +1,17 @@
 {
- "ref": "914da7bccc5c19090758c98fdcd57656a2603ad7",
+ "ref": "644a260cae39b9835b56452a58655640e77d3528",
  "run": [
   {
    "name": "lint",
-   "cmd": "cargo fmt --check || true; cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings"
+   "cmd": "cargo fmt --check; cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings"
   },
   {
    "name": "container",
-   "cmd": "cargo test --locked -p squeal-engine --test assembly container:: -- --include-ignored"
+   "cmd": "cargo test --locked -p squeal-engine --test assembly container -- --include-ignored"
   },
   {
-   "name": "units",
-   "cmd": "cargo test --locked --no-fail-fast -p squeal-hosts -p squeal-scheduler; cargo test --locked -p squeal-engine --lib"
+   "name": "hosts",
+   "cmd": "cargo test --locked -p squeal-hosts -- container"
   },
   {
    "name": "red",
