@@ -2,7 +2,7 @@ PASS 09bb8c145f7f954e8593ac466cc33fc90ffa0c92
 
 Independent review of faster session registration and its message. Zero proven
 blockers. Scope: provenance, delivery and normal-use correctness in the review
-brief, with a focused 2-CPU, 2,000-file timing probe. Timing remains pending.
+brief, with a focused 2-CPU, 2,000-file timing probe. The final timing matrix meets the hook budget and improves on base.
 
 | Commit | Verdict | Change |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ Verification on the original first-two candidate:
   the initial unconfirmed workspace is marked recorded, later confirmation
   does not repeat that known failure, and both harnesses receive the later fix.
 - Squeal declares zero test files for this worktree and does not cover Rust.
-  The explicit targeted checks above supply that evidence. No full local suite
+  The explicit targeted checks above supply that evidence. No full repository suite
   was run. Exact-head CI for the third candidate is recorded below.
 
 Nonblocking verification notes:
@@ -96,8 +96,53 @@ refreshing the Git index, all five calls on each side said current: base median
 first-two calls were below the 1,800 ms hook budget. The resting result is
 honestly marked, not a current-result speed claim.
 
-The expanded matrix remains pending: 20 measured current-result starts per
-version with coverage off and on, using matched rebased base `57765c695f`,
-first-two `a829c07c1a`, all-three `09bb8c145f`, and stable 0.1.812. Alternating
-five-call blocks reverse the version order, with untimed priming after each
-restart. No product repair is requested by this correctness review.
+The final matrix uses matched rebased base `57765c695f`, first-two
+`a829c07c1a`, all-three `09bb8c145f`, and stable 0.1.812. Native binaries are
+release builds. All native legs use the same runner-host bundle from the rebased
+candidate. The same generated project has 2,000 files and 12,000 cases, with
+both the driver and its children restricted to CPUs 0 and 1. Coverage is
+explicitly off, then on; complexity remains at its default. Native and stable
+were warmed separately. After a clean daemon stop their clone stores were
+snapshotted, then restored before each measurement block. This prevents a
+version switch's input-key reconciliation from entering the timings.
+
+Each cell contains exactly 20 measured starts. Four blocks contain five calls
+each. Version order is base, first-two, all-three, stable in blocks 0 and 2;
+blocks 1 and 3 reverse that order. After startup settles, untimed priming must
+produce a current-result message. Every version then waits 500 ms before the
+first measured call and 400 ms between later calls. The Git index is refreshed
+before each block. All 160 measured messages say `all 2000 test files are
+current (run on the files as they are now).` None says `Recorded at revision`.
+
+| Coverage | Base median / max ms | First-two median / max ms | All-three median / max ms | Stable median / max ms |
+| --- | --- | --- | --- | --- |
+| Off | 595.20 / 674.59 | 431.53 / 536.54 | 266.80 / 291.99 | 328.98 / 422.30 |
+| On | 601.87 / 716.16 | 427.89 / 551.98 | 256.09 / 424.29 | 384.65 / 543.18 |
+
+All-three improves on base by 55% with coverage off and 57% with it on, and
+also improves on stable. Every measured call in all eight cells is under
+1,800 ms. The brief's conditional slowdown investigation is not triggered.
+This is a focused hook probe, not the full benchmark scorecard.
+
+Recorded-only calls are separate and excluded from that table. They occurred
+in untimed priming after restarting from a store snapshot, not with the
+measured pause schedule. The native seed itself was also primed. Counts and
+medians include those seed calls:
+
+| Coverage | Version | Recorded-only priming calls | Median ms |
+| --- | --- | --- | --- |
+| Off | Base | 12 | 292.83 |
+| Off | First-two | 12 | 319.38 |
+| Off | All-three | 12 | 152.91 |
+| On | Base | 12 | 289.82 |
+| On | First-two | 10 | 316.65 |
+| On | All-three | 10 | 162.46 |
+
+Stable has no `Recorded at revision` priming calls. These counts do not claim
+that all other priming calls confirmed results; only measured calls have that
+requirement. The earlier preliminary base-eight and after-rest-one observations
+remain separate above. Complete messages, driver scripts, failed setup attempts
+and successful test logs are preserved with the task's evidence.
+
+No product repair is requested. The single measurement machine is retained
+only for the next explicitly assigned review's run A, then will be deleted.
