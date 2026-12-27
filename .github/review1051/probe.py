@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import signal
 import shlex
+import shutil
 import sqlite3
 import statistics
 import subprocess
@@ -23,10 +24,12 @@ import traceback
 W = Path.cwd()
 RUNNER = os.environ['PROBE_RUNNER']
 PHASE = os.environ.get('PROBE_PHASE', 'pilot')
-OUT = W / 'evidence' / (PHASE + '-' + RUNNER)
+GROUP = os.environ.get('PROBE_GROUP', 'all')
+OUT = W / 'evidence' / (PHASE + '-' + GROUP + '-' + RUNNER)
 OUT.mkdir(parents=True, exist_ok=True)
 ROWS = []
 SIDES = ['base', 'head']
+VARIANT = 'symlink'
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 
 
@@ -43,7 +46,7 @@ def call(args, cwd, env, stdin=None, timeout=90):
 
 
 def save(row):
-    row.update(runner=RUNNER, phase=PHASE)
+    row.update(runner=RUNNER, phase=PHASE, module_layout=VARIANT)
     ROWS.append(row)
     (OUT / f'{len(ROWS):05d}.json').write_text(json.dumps(row, indent=2))
     print(json.dumps({k: v for k, v in row.items() if k not in
@@ -64,7 +67,7 @@ def stale_pass(r):
     if r['args'][1:2] == ['status'] and r['code'] == 0 and ('--wait' in r['args'] or any(a.startswith('tests/') for a in r['args'][2:])):
         return True
     d = parsed(r)
-    if d.get('testFileCounts', {}).get('current', 0) > 25 and d.get('breakdown', {}).get('fileLevelByOutcome', {}).get('pass', 0) > 25:
+    if d.get('testFileCounts', {}).get('current', 0) == 30 and d.get('knownFailureCounts', {}).get('current', 0) == 0:
         return True
     files = d.get('selection', {}).get('testFiles', [])
     return any(f.get('path') in [f'tests/t{i:02d}.test.mjs' for i in range(5)]
@@ -72,7 +75,7 @@ def stale_pass(r):
 
 
 class Fixture:
-    def __init__(self, side):
+    def __init__(self, side, regular=False):
         self.side = side
         self.dir = Path(tempfile.mkdtemp(prefix='r1051-' + side + '-'))
         self.root = self.dir / 'repo'
@@ -81,6 +84,11 @@ class Fixture:
         self.home.mkdir(mode=0o700)
         self.bin = W / 'releases' / side / 'squeal'
         self.host = W / 'releases' / side / 'host/cli/squeal.mjs'
+        if side == 'stable':
+            self.bin = self.dir / 'stable-squeal'
+            self.host = W / 'stable/plugins/claude-code/dist/cli/squeal.mjs'
+            self.bin.write_text('#!/bin/sh\nexec node ' + shlex.quote(str(self.host)) + ' "$@"\n')
+            self.bin.chmod(0o755)
         self.log = self.dir / 'executions.jsonl'
         self.log.write_text('')
         self.env = dict(os.environ, HOME=str(self.home), XDG_RUNTIME_DIR=str(self.home),
@@ -95,7 +103,10 @@ class Fixture:
             self.env.pop(key, None)
         for n in ['package.json', 'pnpm-lock.yaml']:
             (self.root / n).write_bytes((W / n).read_bytes())
-        (self.root / 'node_modules').symlink_to(W / 'node_modules', target_is_directory=True)
+        if regular:
+            shutil.copytree(W / 'node_modules', self.root / 'node_modules', symlinks=True)
+        else:
+            (self.root / 'node_modules').symlink_to(W / 'node_modules', target_is_directory=True)
         (self.root / 'tests').mkdir()
         (self.root / 'src').mkdir()
         self.put('.gitignore', 'node_modules\n')
@@ -103,7 +114,7 @@ class Fixture:
                       lint={'enabled': False}, complexity={'enabled': False},
                       interrupt={'onRegression': False},
                       daemon={'unusedExitMinutes': 60, 'idleExitMinutes': 60},
-                      runner={'timeoutMs': 30000, 'hostIdleMinutes': 0})
+                      runner={'timeoutMs': 30000})
         if RUNNER == 'nodeTest':
             config['nodeTest'] = [{'name': 'app', 'include': ['tests/*.test.mjs']}]
             config['vitest'] = {'exclude': ['**/*']}
@@ -135,7 +146,7 @@ class Fixture:
         self.peer = None
         self.active = self.root
         self.calls = []
-        save(dict(type='fixture', side=side, source_sha=(W / 'releases' / side / 'source-sha.txt').read_text().strip(),
+        save(dict(type='fixture', side=side, source_sha=(W / 'releases' / side / 'source-sha.txt').read_text().strip() if side != 'stable' else 'squeal--v0.1.812',
                   binary_sha256=hashlib.sha256(self.bin.read_bytes()).hexdigest(),
                   filler=int(os.environ.get('PROBE_FILLER', '0')), calls=[self.cli('--version')]))
 
@@ -166,7 +177,7 @@ class Fixture:
         db = sqlite3.connect('file:' + str(self.root / '.git/squeal/store.sqlite') + '?mode=ro', uri=True, timeout=3)
         db.row_factory = sqlite3.Row
         with db:
-            return dict(runs=db.execute('SELECT count(*) FROM runs WHERE worktree_id=?', [wid]).fetchone()[0],
+            return dict(registered_at=db.execute('SELECT registered_at FROM worktrees WHERE id=?', [wid]).fetchone()[0], runs=db.execute('SELECT count(*) FROM runs WHERE worktree_id=?', [wid]).fetchone()[0],
                         marker=[dict(r) for r in db.execute('SELECT key,value FROM meta WHERE key=?', [f'dev.ledger.{wid}.unlooked'])],
                         states=[dict(r) for r in db.execute("SELECT outcome,validity,count(*) n FROM known_states WHERE worktree_id=? GROUP BY outcome,validity", [wid])])
 
@@ -177,6 +188,7 @@ class Fixture:
         began = len(self.calls)
         start = self.cli('start')
         full = self.cli('run', '--all', '--force', '--wait', '120000', timeout=150)
+        self.last_full_returned = time.monotonic()
         status = self.cli('status', '--wait', '60000', '.', timeout=75)
         if start['code'] or full['code'] or status['code']:
             raise RuntimeError(dict(start=start, full=full, status=status))
@@ -234,14 +246,28 @@ class Fixture:
         once.write_text(str(delay))
         log = folder / 'calls'
         script = folder / 'git'
-        script.write_text('#!/bin/sh\ncase " $* " in *" ls-files "*)\n' +
-                          "parent=$(tr '\\000' ' ' </proc/$PPID/cmdline)\n" +
-                          'case "$parent" in *--serve-live*)\n' +
-                          f'if [ -e {shlex.quote(str(once))} ]; then\n' +
-                          f'delay=$(cat {shlex.quote(str(once))})\n' +
-                          f'rm {shlex.quote(str(once))}\n' +
-                          f'echo "$delay $*" >>{shlex.quote(str(log))}\n' +
-                          '/bin/sleep "$delay"\nfi ;;\nesac\n;;\nesac\nexec /usr/bin/git "$@"\n')
+        wid = hashlib.sha256(str(self.active.resolve()).encode()).hexdigest()[:16]
+        settings = dict(once=str(once), log=str(log), db=str(self.root / '.git/squeal/store.sqlite'),
+                        wid=wid, registered_at=self.snapshot()['registered_at'])
+        body = """#!/usr/bin/python3
+import json, os, pathlib, sqlite3, sys, time
+settings = SETTINGS
+parent = pathlib.Path('/proc/' + str(os.getppid()) + '/cmdline').read_bytes()
+if 'ls-files' in sys.argv and b'--serve-live' in parent:
+    db = sqlite3.connect('file:' + settings['db'] + '?mode=ro', uri=True, timeout=.1)
+    at = db.execute('SELECT registered_at FROM worktrees WHERE id=?', [settings['wid']]).fetchone()
+    marker = db.execute('SELECT value FROM meta WHERE key=?', ['dev.ledger.'+settings['wid']+'.unlooked']).fetchone()
+    db.close()
+    once = pathlib.Path(settings['once'])
+    if at and at[0] != settings['registered_at'] and once.exists():
+        delay = float(once.read_text())
+        once.unlink()
+        with open(settings['log'], 'a') as log:
+            log.write(json.dumps(dict(delay=delay, registered_at=at[0], old_at=settings['registered_at'], marker=marker, args=sys.argv[1:]))+'\\n')
+        time.sleep(delay)
+os.execv('/usr/bin/git', ['git'] + sys.argv[1:])
+"""
+        script.write_text(body.replace('SETTINGS', repr(settings)))
         script.chmod(0o755)
         return dict(self.env, PATH=str(folder) + ':' + self.env['PATH'])
 
@@ -271,7 +297,10 @@ class Fixture:
                 self.edit(True, token + '-bad', self.active)
             delay = 0 if mode == 'ordinary' else [.5, 1, 3][n % 3]
             startup_env = self.slow_env(delay) if delay else self.env
-            start = self.cli('start', env=startup_env)
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                opening = pool.submit(self.cli, 'start', env=startup_env)
+                beside = self.cli('status')
+                start = opening.result()
             statuses = [self.cli('status') for _ in range(3)]
             # Capture before the plain runner can write anything.
             snapshot = self.snapshot()
@@ -279,9 +308,9 @@ class Fixture:
             plain = self.plain()
             time.sleep(max(0, delay + .3 - start['seconds'] - sum(r['seconds'] for r in statuses) - plain['command']['seconds']))
             settled = self.cli('status', '--json')
-            wrong = stale_pass(start) or any(stale_pass(r) for r in statuses)
+            wrong = stale_pass(start) or stale_pass(beside) or any(stale_pass(r) for r in statuses)
             save(dict(type='edit', side=self.side, mode=mode, round=n, killed=killed,
-                      calls=self.calls[began:], start=start, statuses=statuses, snapshot=snapshot, delay=delay, slow_git_calls=(self.dir / 'slow-git/calls').read_text() if delay and (self.dir / 'slow-git/calls').exists() else '', settled=settled, settled_wrong=stale_pass(settled),
+                      calls=self.calls[began:], start=start, beside=beside, statuses=statuses, snapshot=snapshot, delay=delay, slow_git_calls=(self.dir / 'slow-git/calls').read_text() if delay and (self.dir / 'slow-git/calls').exists() else '', settled=settled, settled_wrong=stale_pass(settled),
                       executions_before_plain=executed, plain=plain,
                       oracle_ok=plain['valid'] and plain['failed'] == [f'tests/t{i:02d}.test.mjs' for i in range(5)],
                       wrong_current_pass=wrong))
@@ -309,16 +338,31 @@ class Fixture:
     def clean_round(self, n):
         began = len(self.calls)
         try:
+            since_last_full = time.monotonic() - self.last_full_returned
             self.stop()
-            start = self.cli('start')
+            restart_began = time.monotonic()
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                opening = pool.submit(self.cli, 'start')
+                beside = self.cli('status')
+                start = opening.result()
             status = self.cli('status')
             snap = self.snapshot()
             count = self.counts()
+            immediate_json = self.cli('status', '--json')
             time.sleep(1)
             later = self.cli('status', '--json')
+            recovery = [later]
+            until = time.monotonic() + 10
+            while parsed(recovery[-1]).get('testFileCounts', {}).get('current') != 30 and time.monotonic() < until:
+                time.sleep(.1)
+                recovery.append(self.cli('status', '--json'))
+            recovered = parsed(recovery[-1]).get('testFileCounts', {}).get('current') == 30
+            recovery_seconds = time.monotonic() - restart_began
+            end_snapshot = self.snapshot()
+            end_count = self.counts()
             ok = start['code'] == status['code'] == 0 and all('all 30 test files current' in r['out'] for r in [start, status]) and snap['runs'] == self.before_clean and count == self.before_count
-            save(dict(type='unchanged', side=self.side, round=n, start=start, status=status,
-                      calls=self.calls[began:], snapshot=snap, executions=count, later=later,
+            save(dict(type='unchanged', side=self.side, round=n, start=start, beside=beside, status=status,
+                      calls=self.calls[began:], snapshot=snap, executions=count, immediate_json=immediate_json, later=later, recovery=recovery, recovered=recovered, recovery_seconds=recovery_seconds, since_last_full=since_last_full, end_snapshot=end_snapshot, end_executions=end_count,
                       expected_executions=self.before_count, expected_runs=self.before_clean, match=ok))
         except Exception as e:
             save(dict(type='error', side=self.side, mode='unchanged', round=n,
@@ -334,51 +378,65 @@ def summary(fixtures, sizes):
     edits = [r for r in ROWS if r['type'] == 'edit']
     clean = [r for r in ROWS if r['type'] == 'unchanged']
     errors = [r for r in ROWS if r['type'] == 'error']
-    expected = 2 * sum(sizes.values())
+    expected = 2 * sum(sizes.values()) + sizes['unchanged']
     observations = edits + clean
     counts = collections.Counter((r['side'], r.get('mode', 'unchanged')) for r in observations)
-    complete = len(observations) == expected and all(counts[(side, mode)] == n for mode, n in sizes.items() for side in SIDES)
+    complete = len(observations) == expected and all(counts[(side, mode)] == n for mode, n in sizes.items() for side in SIDES) and counts[('stable', 'unchanged')] == sizes['unchanged']
     head_wrong = [r for r in edits if r['side'] == 'head' and r['wrong_current_pass']]
     base_wrong = [r for r in edits if r['side'] == 'base' and r['wrong_current_pass']]
     bad_oracles = [r for r in edits if not r['oracle_ok']]
     bad_settled = [r for r in edits if r.get('settled_wrong')]
     bad_clean = [r for r in clean if not r['match']]
+    bad_recovery = [r for r in clean if not r['recovered'] or r['end_executions'] != r['expected_executions'] or r['end_snapshot']['runs'] != r['expected_runs']]
     times = {}
-    for side in SIDES:
+    for side in SIDES + ['stable']:
         times[side] = {}
         for command in ['start', 'status']:
             data = sorted(r[command]['seconds'] for r in clean if r['side'] == side)
             times[side][command] = dict(n=len(data), median=statistics.median(data) if data else None,
                                        p95=data[min(len(data) - 1, int(len(data) * .95))] if data else None)
-    ok = complete and not errors and not head_wrong and not bad_oracles and not bad_clean and not bad_settled and bool(base_wrong)
+    ok = complete and not errors and not head_wrong and not bad_oracles and not bad_recovery and not bad_settled and (bool(base_wrong) or not edits)
+    layouts = {}
+    for side in SIDES + ['stable']:
+        for layout in ['symlink', 'real']:
+            group = [r for r in clean if r['side'] == side and r['module_layout'] == layout]
+            layouts[side + '-' + layout] = dict(n=len(group), immediate_unknown=sum(not r['match'] for r in group), recovery_failures=sum(not r['recovered'] for r in group), recovery_seconds=[r['recovery_seconds'] for r in group], reasons=[parsed(r['immediate_json']).get('outstanding') for r in group])
     data = dict(type='comparison', complete=complete, expected=expected, observed=len(observations),
                 counts={str(k): v for k, v in counts.items()}, errors=len(errors),
                 head_wrong_current=len(head_wrong), base_wrong_current=len(base_wrong),
-                bad_oracles=len(bad_oracles), settled_wrong=len(bad_settled), unchanged_mismatches=len(bad_clean),
-                unchanged_times=times, match=ok)
+                bad_oracles=len(bad_oracles), settled_wrong=len(bad_settled), unchanged_mismatches=len(bad_clean), unchanged_recovery_failures=len(bad_recovery),
+                unchanged_times=times, layouts=layouts, match=ok)
     save(data)
     (OUT / 'summary.json').write_text(json.dumps(data, indent=2))
     return ok
 
 
 def main():
+    global VARIANT
     fixtures = []
     ok = False
     sizes = dict(stop=3, ordinary=2, kill=2, switch=2, linked=2, unchanged=2) if PHASE == 'pilot' else dict(stop=100, ordinary=30, kill=30, switch=30, linked=30, unchanged=200)
+    if PHASE != 'pilot' and GROUP != 'all':
+        keep = dict(stopped=['stop'], other=['ordinary', 'kill', 'switch', 'linked'], unchanged=['unchanged'])[GROUP]
+        sizes = {k: v if k in keep else 0 for k, v in sizes.items()}
     try:
-        fixtures = [Fixture(side) for side in SIDES]
+        fixtures = [Fixture(side) for side in SIDES] if any(sizes[m] for m in ['stop', 'ordinary', 'kill', 'switch', 'linked']) else []
         for mode in ['stop', 'ordinary', 'kill', 'switch', 'linked']:
             for n in range(sizes[mode]):
                 for f in fixtures:
                     f.round(mode, n)
         for f in fixtures:
             f.close()
-        fixtures = [Fixture(side) for side in SIDES]
-        for f in fixtures:
-            f.clean_setup()
-        for n in range(sizes['unchanged']):
+        for variant in ['symlink', 'real'] if sizes['unchanged'] else []:
+            VARIANT = variant
+            fixtures = [Fixture(side, regular=variant == 'real') for side in SIDES + ['stable']]
             for f in fixtures:
-                f.clean_round(n)
+                f.clean_setup()
+            for n in range(sizes['unchanged'] // 2):
+                for f in fixtures:
+                    f.clean_round(n)
+            for f in fixtures:
+                f.close()
         ok = summary(fixtures, sizes)
     except Exception as e:
         save(dict(type='error', error=str(e), error_trace=traceback.format_exc()))

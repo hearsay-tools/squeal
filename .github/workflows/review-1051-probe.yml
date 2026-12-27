@@ -34,9 +34,9 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: review-1051-head
+          name: review-1051-linked-head
           path: releases/head
-          run-id: 52104036123
+          run-id: 52110067439
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
@@ -49,7 +49,7 @@ jobs:
           set -euo pipefail
           chmod +x releases/{base,head}/squeal
           test "$(cat releases/base/source-sha.txt)" = e0b3d516dcef5676ae0853f2cfebb5d4aa064911
-          test "$(cat releases/head/source-sha.txt)" = 73d2c1b5ee50114b666e80e23cffae813d214566
+          test "$(cat releases/head/source-sha.txt)" = 288774d7e51f3f23abba1d909e5feca63d42aa6e
           sha256sum releases/{base,head}/squeal
           node --version
           lscpu
@@ -58,7 +58,15 @@ jobs:
           PROBE_RUNNER: ${{ matrix.runner }}
         run: |
           set -euo pipefail
-          python .github/review1051/probe.py > probe.log 2>&1
+          python .github/review1051/natural.py > probe.log 2>&1
+      - name: Forced first look released after the first status
+        if: always()
+        env:
+          PROBE_RUNNER: ${{ matrix.runner }}
+          PROBE_PHASE: forced-pilot
+        run: |
+          set -euo pipefail
+          python .github/review1051/forced.py > forced.log 2>&1
       - name: Bounded readers and killed-start compatibility
         if: always()
         env:
@@ -67,6 +75,14 @@ jobs:
         run: |
           set -euo pipefail
           python .github/review1051/seams.py > seams.log 2>&1
+      - name: Linked package changes while stopped and live
+        if: always()
+        env:
+          PROBE_RUNNER: ${{ matrix.runner }}
+          PROBE_PHASE: packages-pilot
+        run: |
+          set -euo pipefail
+          python .github/review1051/packages.py > packages.log 2>&1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -75,4 +91,6 @@ jobs:
             evidence
             probe.log
             seams.log
+            packages.log
+            forced.log
           retention-days: 7
