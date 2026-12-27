@@ -19,7 +19,7 @@ jobs:
           path: candidate
       - uses: actions/checkout@v4
         with:
-          ref: 9c9420acff
+          ref: 9c9420acff5296a5327ab3f65009a4b7ca8085a2
           path: base
       - uses: actions/setup-node@v4
         with:
