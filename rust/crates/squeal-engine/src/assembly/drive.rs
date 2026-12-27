@@ -38,6 +38,7 @@ impl WorktreeEngine {
         if self.lost_temp() {
             return Ok(now.saturating_add(1_000));
         }
+        let compare = self.compare_installs();
         let wake = match self.drive(at, grant, &mut event, sample) {
             Ok(next) => next,
             Err(e) => {
@@ -66,7 +67,8 @@ impl WorktreeEngine {
             .idle_deadline()
             .filter(|d| *d > now)
             .map_or(wake, |d| wake.min(d))
-            .min(self.gap_wake()))
+            .min(self.gap_wake())
+            .min(compare))
     }
     /// The worktree's temporary folder was deleted (032-713). A test can fail
     /// for that alone, so no reply counts from here and nothing starts. The

@@ -232,7 +232,10 @@ impl WorktreeEngine {
             }
             next.index.as_mut().unwrap().release_closures();
             self.publish(next)?;
-            self.before = None;
+            if !self.inventory.partial {
+                self.before = None;
+                self.compared.set(None);
+            }
             self.listed.publish();
             self.stands = Some(self.withdrawals);
             self.bare = false;
