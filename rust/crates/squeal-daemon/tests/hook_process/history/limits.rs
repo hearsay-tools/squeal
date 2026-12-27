@@ -63,6 +63,8 @@ fn result_with_phase(r: &producer::Root, d: &Live, rev: i64, failures: i64, phas
                 f["path"] == "x.test.mjs"
                     && f["current"].as_bool() == Some(true)
                     && f["known"]["revision"] == rev
+                    // A failure is run once more, and that run stores its own load.
+                    && f["looksAgain"].as_bool().is_none()
             })
     });
     let files = v["files"].as_array().unwrap();
