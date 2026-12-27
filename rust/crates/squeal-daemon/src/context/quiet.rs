@@ -159,25 +159,22 @@ impl External {
     }
 
     /// `header::warning`: each once, and only where every walk is this
-    /// worktree's. A walk names its paths as JSON strings, so a search for a
-    /// whole one needs no parse, and one that is not found is a doubt.
+    /// worktree's. A walk names its paths as JSON strings, so a whole one needs
+    /// no parse to be found, and one that is not found is a doubt. Each walk is
+    /// passed once, however many files changed (032-1042).
     fn uncovered(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<Vec<String>> {
         let policy = self.loaded.policy.get("delivery");
         if policy.is_none_or(|p| p["uncoveredEdits"].as_bool() != Some(true)) {
             return Ok(vec![]);
         }
         let told = slot(tx, pin, Slot::Uncovered)?;
-        let told = |path: &J| {
-            let mut told = told.as_array().into_iter().flatten();
-            told.any(|t| t.as_js_str() == Some(path))
+        let paths = warning::untold(&told, &paths::changed(tx, pin)?.seen);
+        let named = |path: &str| {
+            let quoted = squeal_json::to_string(&Value::from(path));
+            quoted[1..quoted.len() - 1].to_owned()
         };
-        let paths = paths::changed(tx, pin)?.seen.into_iter().filter(|p| {
-            let path = J::from(p);
-            header::code(&path) && !told(&path)
-        });
-        let mut left: Vec<_> = paths
-            .map(|p| (squeal_json::to_string(&Value::from(p.as_str())), p))
-            .collect();
+        let paths: Vec<_> = paths.into_iter().map(|p| (named(&p), p)).collect();
+        let mut left: HashSet<_> = paths.iter().map(|(name, _)| name.as_str()).collect();
         if left.is_empty() {
             return Ok(vec![]);
         }
@@ -191,7 +188,7 @@ impl External {
         let (mut listed, mut bytes, mut count) = (false, 4usize << 20, 65536usize);
         while let Some(row) = rows.next()? {
             listed = true;
-            let own = row.get_ref(0)?.as_str()?;
+            left.remove(named(row.get_ref(0)?.as_str()?).as_str());
             let walk = row.get_ref(1)?.as_str_or_null()?;
             let Some(walk) = walk.filter(|_| matches!(row.get(2), Ok(Some(true)))) else {
                 return Ok(vec![]);
@@ -202,17 +199,23 @@ impl External {
                 return Ok(vec![]);
             }
             (bytes, count) = (bytes - walk.len(), count - n);
-            left.retain(|(name, path)| {
-                let mut found = walk.match_indices(name.as_str());
-                path != own
-                    && !found.any(|(at, _)| matches!(walk.as_bytes()[..at], [.., b'[' | b',']))
-            });
+            // A quote inside a name has a backslash before it, so this never
+            // cuts a name.
+            let names = walk.strip_prefix("[\"").and_then(|w| w.strip_suffix("\"]"));
+            for name in names.into_iter().flat_map(|names| names.split("\",\"")) {
+                left.remove(name);
+            }
             if left.is_empty() {
                 return Ok(vec![]);
             }
         }
-        left.retain(|_| listed);
-        Ok(left.into_iter().map(|(_, path)| path).collect())
+        if !listed {
+            return Ok(vec![]);
+        }
+        let unread = paths
+            .iter()
+            .filter(|(name, _)| left.contains(name.as_str()));
+        Ok(unread.map(|(_, path)| path.clone()).collect())
     }
 }
 

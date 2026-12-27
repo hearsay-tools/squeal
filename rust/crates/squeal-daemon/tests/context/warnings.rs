@@ -78,6 +78,33 @@ fn edit_warning_needs_existence_and_every_closure_but_down_needs_neither() {
     w.close().unwrap();
 }
 
+/// 032-1042: a long session, and a checkout that changes every file.
+#[test]
+fn no_number_of_changes_ends_a_read() {
+    let (tmp, s, _guard) = fixture();
+    let e = env(tmp.path());
+    let w = Writers::open(&s).unwrap();
+    let pin = startup(&s, &w, &e);
+    let id = pin.key().identity().worktree_id.clone();
+    write(&w, move |tx| {
+        let sql = r#"WITH n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<5000)
+            INSERT INTO revisions SELECT ?,i,4,NULL,0,'watch','[{"path":"x.ts"}]' FROM n"#;
+        tx.execute(sql, [&id])?;
+        let sql = r#"WITH n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<25000)
+            INSERT INTO revisions SELECT ?,5001,4,NULL,0,'watch',json_group_array(json_object(
+                'path','a/folder/file-'||i||'.ts','oldHash',NULL,'newHash',printf('%0128d',i))) FROM n"#;
+        tx.execute(sql, [&id])?;
+        Ok(())
+    });
+    fs::write(tmp.path().join("x.ts"), "test").unwrap();
+    let ext = live(&s, &e, 6);
+    let by = Instant::now() + Duration::from_secs(60);
+    assert!(ext.existing(&s, &pin, by).is_ok());
+    let status = snapshot(&s, StoreKind::Main, |tx| ext.status(tx, &pin, None)).unwrap();
+    assert_eq!(status.revision, 5001);
+    w.close().unwrap();
+}
+
 #[test]
 fn a_configured_commit_update_and_merge_start_at_stop_are_held_once() {
     let (tmp, s, _guard) = fixture();

@@ -21,6 +21,8 @@ fn installed(path: &str) -> bool {
     })
 }
 
+/// Every change after a revision. No limit: a session can last for thousands of
+/// revisions, and one checkout can change every file (032-1042).
 pub(super) fn range(
     tx: &Transaction<'_>,
     id: &str,
@@ -28,19 +30,11 @@ pub(super) fn range(
     mut visit: impl FnMut(i64, bool, &Value) -> Result<()>,
 ) -> Result<()> {
     let mut q = tx.prepare(
-        "SELECT number,trigger,changes FROM revisions WHERE worktree_id=? AND number>? ORDER BY number LIMIT 4097",
+        "SELECT number,trigger,changes FROM revisions WHERE worktree_id=? AND number>? ORDER BY number",
     )?;
     let mut rows = q.query((id, after))?;
-    let mut bytes = 0;
-    let mut count = 0;
     while let Some(r) = rows.next()? {
-        let text = r.get_ref(2)?.as_str()?;
-        bytes += text.len();
-        count += 1;
-        if bytes > 4 << 20 || count > 4096 {
-            return Err(Error::InvalidQuery);
-        }
-        let changes = parse(text).map_err(invalid)?;
+        let changes = parse(r.get_ref(2)?.as_str()?).map_err(invalid)?;
         for c in changes.as_array().ok_or(Error::InvalidQuery)? {
             visit(r.get(0)?, r.get_ref(1)?.as_str()? == "start", c)?;
         }

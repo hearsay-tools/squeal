@@ -168,3 +168,42 @@ fn post_edit_hook_beside_a_flight_speaks_a_recorded_failure_once() {
     wait(|| status(&f, &id)["observation"]["running"].as_bool() == Some(false));
     assert!(silent(call(&f, &id, tool(false))));
 }
+
+/// 032-1042: a file that no test reads comes or goes between the read and the
+/// last look. Only the hint depends on it, so the news is told all the same.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_file_that_no_test_reads_never_costs_the_news() {
+    for comes in [true, false] {
+        let (f, id) = owed_recovery();
+        let file = f.settings.root.join("alone.mjs");
+        let write = {
+            let file = file.clone();
+            move || fs::write(&file, "export default 1;").unwrap()
+        };
+        write();
+        refresh(&f, &id);
+        if comes {
+            fs::remove_file(&file).unwrap();
+            refresh(&f, &id);
+        }
+        crate::hook_read::AFTER_LOOK.set(Some(Box::new(move || {
+            if comes {
+                write();
+            } else {
+                fs::remove_file(&file).unwrap();
+            }
+        })));
+        let Reply::Answer {
+            answer: Answer::Context(text),
+            ..
+        } = call(&f, &id, tool(true)).unwrap()
+        else {
+            panic!("no news")
+        };
+        let text = text.as_str().unwrap();
+        assert!(crate::hook_read::AFTER_LOOK.take().is_none(), "{text}");
+        assert!(text.contains("FAIL -> PASS"), "{text}");
+        assert!(!text.contains("No result for"), "{text}");
+    }
+}

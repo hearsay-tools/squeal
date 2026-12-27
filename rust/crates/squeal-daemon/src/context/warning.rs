@@ -1,14 +1,39 @@
 use super::*;
 use crate::{consumers::Change, scratch::Scratch, writer::snapshot};
 use squeal_text::daemon;
-use std::{io, path::Path, time::Instant};
+use std::{
+    collections::HashMap,
+    io,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+/// The most of a hook's time that the first look at the edited files may take.
+/// The look before the message goes out takes about as long again.
+const LOOK: Duration = Duration::from_millis(150);
+
+/// The edited files that the hint about files without tests can name. It never
+/// costs the hook its news: a path that cannot be read is left out, and without
+/// the time to look at all of them there is no hint (032-1042).
+/// The default gives no hint.
+#[derive(Default, PartialEq)]
+pub struct Existing(Option<Found>);
 
 #[derive(PartialEq)]
-pub struct Existing {
+struct Found {
     pin: Pin,
     revision: i64,
     changed: paths::Changed,
+    /// Code files that this agent was not told of, then those on the disk.
+    asked: Vec<String>,
     paths: Vec<J>,
+}
+
+impl Existing {
+    /// False: this hook gives no hint.
+    pub(crate) fn known(&self) -> bool {
+        self.0.is_some()
+    }
 }
 
 impl External {
@@ -17,37 +42,49 @@ impl External {
         external::deadline(end)?;
         let root = Path::new(&self.root);
         scratch.validate_root(root)?;
-        let (revision, changed) = snapshot(scratch, StoreKind::Main, |tx| {
-            if pin.key().identity().worktree_id != self.id || !pin.current(tx)? {
-                return Err(Error::InvalidQuery);
-            }
-            let s = &Snapshot::borrowed(tx, StoreKind::Main);
-            let latest = repos::latest_revision(s, &self.id).map_err(store)?;
-            Ok((latest.map_or(0, |r| r.number), paths::changed(tx, pin)?))
+        let began = Instant::now();
+        let by = began + LOOK.min((end - began) / 4);
+        let (revision, changed, asked) = snapshot(scratch, StoreKind::Main, |tx| {
+            let (revision, changed) = self.edited(tx, pin)?;
+            let asked = untold(&slot(tx, pin, Slot::Uncovered)?, &changed.seen);
+            Ok((revision, changed, asked))
         })?;
-        if changed.seen.len() > 2048 {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        let mut paths = Vec::new();
-        for p in &changed.seen {
-            external::deadline(end)?;
-            if p.contains('\0') || p.split('/').any(|part| matches!(part, "" | "." | "..")) {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            match root.join(p).canonicalize() {
-                Ok(path) if path.starts_with(root) => paths.push(J::from(p)),
-                Ok(_) => return Err(io::ErrorKind::InvalidData.into()),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-                Err(e) => return Err(e),
-            }
-        }
-        external::deadline(end)?;
-        Ok(Existing {
+        Ok(Existing(on_disk(root, &asked, by).map(|paths| Found {
             pin: pin.clone(),
             revision,
             changed,
+            asked,
             paths,
-        })
+        })))
+    }
+
+    /// Whether all that a hint relies on is still as it was. The message already
+    /// has the hint, so this look may take all the time that the hook has left.
+    pub(crate) fn still(
+        &self,
+        scratch: &Scratch,
+        old: &Existing,
+        end: Instant,
+    ) -> io::Result<bool> {
+        let Some(old) = &old.0 else {
+            return Ok(true);
+        };
+        let (revision, changed) =
+            snapshot(scratch, StoreKind::Main, |tx| self.edited(tx, &old.pin))?;
+        if (revision, &changed) != (old.revision, &old.changed) {
+            return Ok(false);
+        }
+        let paths = on_disk(Path::new(&self.root), &old.asked, end);
+        Ok(paths.ok_or(io::ErrorKind::TimedOut)? == old.paths)
+    }
+
+    fn edited(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<(i64, paths::Changed)> {
+        if pin.key().identity().worktree_id != self.id || !pin.current(tx)? {
+            return Err(Error::InvalidQuery);
+        }
+        let s = &Snapshot::borrowed(tx, StoreKind::Main);
+        let latest = repos::latest_revision(s, &self.id).map_err(store)?;
+        Ok((latest.map_or(0, |r| r.number), paths::changed(tx, pin)?))
     }
 
     /// Only call for an edit. `showing` means a header actually accompanies this line.
@@ -72,16 +109,15 @@ impl External {
         let prior = told.len();
         let mut paths = &[][..];
         let mut closures = Vec::new();
-        if let (None, Some((e, paths_by_file))) = (&unavailable, edit)
+        if let (None, Some((Existing(Some(e)), paths_by_file))) = (&unavailable, edit)
             && status.header.listed
             && !status.header.pending
             && self.live.scanned
+            // What changed since the look belongs to the next hook's hint.
+            && e.revision == status.revision
+            && paths::changed(tx, pin)? == e.changed
         {
-            if paths_by_file.len() != status.keys.len()
-                || &e.pin != pin
-                || e.revision != status.revision
-                || paths::changed(tx, pin)? != e.changed
-            {
+            if paths_by_file.len() != status.keys.len() || &e.pin != pin {
                 return Err(Error::InvalidQuery);
             }
             paths = &e.paths;
@@ -119,6 +155,47 @@ impl External {
         };
         Ok((warning, patch))
     }
+}
+
+/// The code files of `paths` that this agent was not told of.
+pub(super) fn untold(told: &Value, paths: &[String]) -> Vec<String> {
+    let told = told.as_array().into_iter().flatten();
+    let told: HashSet<_> = told.filter_map(Value::as_js_str).collect();
+    let code = paths.iter().filter(|p| {
+        let path = J::from(*p);
+        header::code(&path) && !told.contains(&path)
+    });
+    code.cloned().collect()
+}
+
+/// Those of `paths` that exist, as they are named. A path out of the root, or one
+/// that cannot be read, is not among them. None: not all were looked at in time.
+fn on_disk(root: &Path, paths: &[String], by: Instant) -> Option<Vec<J>> {
+    let inside = |path: &Path| path.canonicalize().is_ok_and(|p| p.starts_with(root));
+    let mut folders = HashMap::new();
+    let mut found = Vec::new();
+    for path in paths {
+        if Instant::now() >= by {
+            return None;
+        }
+        if path.contains('\0') || path.split('/').any(|part| matches!(part, "" | "." | "..")) {
+            continue;
+        }
+        let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
+        let within = *folders
+            .entry(folder)
+            .or_insert_with(|| inside(&root.join(folder)));
+        let file = root.join(path);
+        // Only a link can lead out of its folder.
+        let exists = within
+            && file
+                .symlink_metadata()
+                .is_ok_and(|m| !m.is_symlink() || inside(&file));
+        if exists {
+            found.push(J::from(path));
+        }
+    }
+    Some(found)
 }
 
 // The paid edit can observe a different down daemon from the header.
@@ -159,4 +236,59 @@ fn down(d: &squeal_presence::Down) -> Result<daemon::Down> {
         died: d.died.as_ref().map(|_| daemon::Death { runs }),
         heartbeat_late: d.heartbeat_late,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, os::unix::fs::symlink};
+
+    /// Each odd path is left out alone, and no time left is no answer.
+    #[test]
+    fn only_files_of_the_project_are_on_the_disk() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().canonicalize().unwrap();
+        let root = base.join("root");
+        for dir in [root.join("a/b"), base.join("out")] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        for file in ["root/a/b/x.ts", "root/y.ts", "out/z.ts"] {
+            fs::write(base.join(file), "").unwrap();
+        }
+        for (to, link) in [
+            ("../out", "out"),
+            ("../out/z.ts", "away.ts"),
+            ("round.ts", "round.ts"),
+            ("nothing.ts", "broken.ts"),
+            ("y.ts", "inside.ts"),
+            ("a", "folder"),
+        ] {
+            symlink(to, root.join(link)).unwrap();
+        }
+        let paths = [
+            "a/b/x.ts",
+            "out/z.ts",
+            "away.ts",
+            "round.ts",
+            "broken.ts",
+            "gone/x.ts",
+            "y.ts/x.ts",
+            "../root/y.ts",
+            "a//b/x.ts",
+            "nul\0.ts",
+            "long".repeat(100).as_str(),
+            "inside.ts",
+            "folder/b/x.ts",
+            "y.ts",
+        ]
+        .map(String::from);
+        let soon = Instant::now() + Duration::from_secs(60);
+        let found = on_disk(&root, &paths, soon).unwrap();
+        assert_eq!(
+            found,
+            ["a/b/x.ts", "inside.ts", "folder/b/x.ts", "y.ts"].map(J::from)
+        );
+        assert!(on_disk(&root, &paths, Instant::now()).is_none());
+        assert!(on_disk(&root, &[], Instant::now()).is_some());
+    }
 }
