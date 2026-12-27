@@ -34,7 +34,7 @@ class Project:
   self.write('package-lock.json','{"name":"lazy-review-fixture","lockfileVersion":3,"packages":{}}')
   self.write('common.mjs',"export const unused=()=>import('./common-target.mjs');")
   self.write('common-target.mjs','export const value=1;')
-  self.write('setup.mjs',"globalThis.reviewSetup=()=>import('./setup-target.mjs');")
+  self.write('setup.mjs',"globalThis.reviewSetup=()=>import('./setup-target.mjs');" if MODE=='setup' else "globalThis.reviewSetup=()=>Promise.resolve({value:1});");self.write('setup-loader.mjs',"export const get=async()=>(await import('./setup-target.mjs')).value;")
   self.write('setup-target.mjs','export const value=1;')
   self.write('leaf-static.mjs','export const value=1;');self.write('entry-static.mjs',"export {value} from './leaf-static.mjs';")
   self.write('leaf-lazy.mjs','export const value=1;');self.write('entry-lazy.mjs',"export const get=async()=>(await import('./leaf-lazy.mjs')).value;")
@@ -43,8 +43,8 @@ class Project:
   self.write('data.json','{"value":1}');self.write('shared.mjs','export const value=1;');self.write('conditional.mjs','export const value=1;');self.write('flag.mjs','export const flag=false;')
   self.write('missing.mjs','export const value=1;');self.write('new.mjs','export const value=1;');self.write('rename-a.txt','rename fixture')
   self.write('resolver.cjs',"module.exports=require('./choices/value');");self.write('choices/package.json','{"type":"commonjs"}');self.write('choices/value.json','{"value":1}')
-  self.expressions=["(await import('./entry-static.mjs')).value","await (await import('./entry-lazy.mjs')).get()","await (await import('./entry-nested.mjs')).get()","(await import('./barrel.mjs')).value","(await import('./data.json',{with:{type:'json'}})).default.value","(await import('./shared.mjs')).value","(await import('./shared.mjs')).value","(await globalThis.reviewSetup()).value","(await import('./flag.mjs')).flag?(await import('./conditional.mjs')).value:1","(await import('./missing.mjs').catch(()=>({value:1}))).value","(await import('./resolver.cjs')).default.value","1"]+['1']*12
-  self.deps=[['entry-static.mjs','leaf-static.mjs'],['entry-lazy.mjs','leaf-lazy.mjs'],['entry-nested.mjs','middle.mjs','leaf-nested.mjs'],['barrel.mjs','leaf-barrel.mjs'],['data.json'],['shared.mjs'],['shared.mjs'],[],['flag.mjs','conditional.mjs'],['missing.mjs'],['resolver.cjs','choices/package.json','choices/value.json','choices/value.js'],[]]+[[] for _ in range(12)]
+  self.expressions=["(await import('./entry-static.mjs')).value","await (await import('./entry-lazy.mjs')).get()","await (await import('./entry-nested.mjs')).get()","(await import('./barrel.mjs')).value","(await import('./data.json',{with:{type:'json'}})).default.value","(await import('./shared.mjs')).value","(await import('./shared.mjs')).value",("(await globalThis.reviewSetup()).value" if MODE=='setup' else "await (await import('./setup-loader.mjs')).get()"),"(await import('./flag.mjs')).flag?(await import('./conditional.mjs')).value:1","(await import('./missing.mjs').catch(()=>({value:1}))).value","(await import('./resolver.cjs')).default.value","1"]+['1']*12
+  self.deps=[['entry-static.mjs','leaf-static.mjs'],['entry-lazy.mjs','leaf-lazy.mjs'],['entry-nested.mjs','middle.mjs','leaf-nested.mjs'],['barrel.mjs','leaf-barrel.mjs'],['data.json'],['shared.mjs'],['shared.mjs'],['setup-loader.mjs','setup-target.mjs'],['flag.mjs','conditional.mjs'],['missing.mjs'],['resolver.cjs','choices/package.json','choices/value.json','choices/value.js'],[]]+[[] for _ in range(12)]
   cfg={'coverage':{'enabled':False},'lint':{'enabled':False},'runner':{'tierSize':3},'observe':{'runtimeInputs':False},'baseline':{'onStart':'lookup-then-run-missing'}}
   if RUNNER=='node':cfg.update(vitest={'exclude':['**/*']},nodeTest=[{'name':'app','node':NODE,'argv':['--import','./setup.mjs'],'include':['*.test.mjs']}])
   self.write('squeal.config.json',json.dumps(cfg));self.config=cfg
@@ -95,7 +95,7 @@ registerHooks({resolve(s,c,next){if(s==='redirected')return {url:new URL('./hidd
    except OSError:pass
   assert len(found)==1,found;return found[0]
  def sigs(self):
-  common=['package.json','common.mjs','common-target.mjs','setup.mjs','setup-target.mjs']+(['vitest.config.mjs'] if RUNNER=='vitest' else [])+(['loader.mjs'] if self.fallback and RUNNER=='node' else [])
+  common=['package.json','common.mjs','common-target.mjs','setup.mjs']+(['setup-target.mjs'] if MODE=='setup' else [])+(['vitest.config.mjs'] if RUNNER=='vitest' else [])+(['loader.mjs'] if self.fallback and RUNNER=='node' else [])
   result={}
   for n in range(24):
    deps=common+[self.path(n)]+self.deps[n]+(['new.mjs'] if n==11 and self.new_import else [])
@@ -159,7 +159,7 @@ registerHooks({resolve(s,c,next){if(s==='redirected')return {url:new URL('./hidd
  def trial(self,kind,i):
   self.epoch=i;put(self.control/'epoch',str(i));before=self.live();self.edit(kind,i);truth=self.plain();signatures=self.sigs();self.wait(lambda:self.live()['revision']>before['revision'] or (kind=='head' and self.live()['head_move']!=before['head_move']),'edit observed '+kind,60);self.wait(self.settled,'settle '+kind,100);snapshots=self.audit_commits(kind,truth,signatures);after=self.live();actual={r[0]:r[1]=='pass' for r in after['states']};different={f:[actual.get(f),v] for f,v in truth.items() if actual.get(f)!=v};assert snapshots,('no saved publication',kind,i)
   first=snapshots[0];withdrawn=[k['path'] for k in first['keys'] if k['worktree_id']==self.wid() and k['key'] is None]
-  result={'epoch':i,'kind':kind,'plain':truth,'final':after,'differences':different,'publications':len(snapshots),'changed_state_rows':sum(s['changed_rows']['states'] for s in snapshots),'changed_key_rows':sum(s['changed_rows']['keys'] for s in snapshots),'withdrawn_first':withdrawn,'violations':sum(len(s['violations']) for s in self.audit if s['epoch']==i)}
+  result={'epoch':i,'kind':kind,'input_hashes':signatures,'plain':truth,'final':after,'differences':different,'publications':len(snapshots),'changed_state_rows':sum(s['changed_rows']['states'] for s in snapshots),'changed_key_rows':sum(s['changed_rows']['keys'] for s in snapshots),'withdrawn_first':withdrawn,'violations':sum(len(s['violations']) for s in self.audit if s['epoch']==i)}
   self.signatures=signatures;self.oracle=truth;print(json.dumps({k:v for k,v in result.items() if k not in ['plain','final']}),flush=True);return result
  def save(self,result):
   put(self.d/'result.json',json.dumps(result,indent=2));put(self.d/'commands.json',json.dumps(self.commands,indent=2));put(self.d/'publications.json',json.dumps(self.audit,indent=2));put(self.d/'violations.json',json.dumps(self.violations,indent=2))
@@ -182,9 +182,10 @@ def main():
   Project.fixture=fixture
   p=object.__new__(Project);Project.__init__(p,MODE,fallback=MODE=='fallback',proxy=MODE in ['kill','peers'])
   kinds=['leaf-static.mjs','leaf-lazy.mjs','leaf-nested.mjs','leaf-barrel.mjs','data.json','shared.mjs','setup-target.mjs','conditional.mjs','conditional-flag','missing','shadow','new-import','new.mjs','test-three','add-delete','rename','head','settings','install']
-  if MODE in ['random','pilot','fallback']:
+  if MODE in ['random','pilot','fallback','setup']:
+   if MODE=='setup':kinds=['setup-target.mjs','test-three']
    if MODE=='fallback':kinds=['hidden.mjs','hidden.cjs','hidden.txt','test-three','shared.mjs']
-   count=320 if MODE=='random' else (20 if MODE=='fallback' else 8)
+   count=320 if MODE=='random' else (20 if MODE in ['fallback','setup'] else 8)
    rng=random.Random(10497419);sequence=(kinds*30)[:count];rng.shuffle(sequence)
    # Keep comparison and fallback assertion inputs represented in every seed.
    if MODE=='pilot':sequence=['test-three','leaf-static.mjs','leaf-lazy.mjs','leaf-nested.mjs','data.json','missing','shadow','new-import']
