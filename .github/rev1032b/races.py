@@ -4,8 +4,8 @@ from full import *
 def quiet(f,min_revision=0,limit=240):
     end=time.monotonic()+limit
     while time.monotonic()<end:
-        status,files,raw=f.snapshot()
-        if status.get('revision',-1)>=min_revision and len(files)==f.count and all(x['state']=='current' for x in files.values()):return status,files
+        status,files,raw=f.snapshot(wait=True)
+        if status.get('selection',{}).get('complete') and status.get('revision',-1)>=min_revision and len(files)==f.count and all(x['state']=='current' for x in files.values()):return status,files
         time.sleep(.2)
     raise RuntimeError(json.dumps(dict(reason='not quiet',status=status,files=files))[:5000])
 def boundary(f,phase,mutate):
@@ -31,9 +31,13 @@ def shared(lab,tag):
     a=Mixed(lab,tag,'shared-a',True,count=2);b=Mixed(lab,tag,'shared-b',True,count=2)
     shutil.rmtree(b.root);a.git('worktree','add','-qb','peer',str(b.root));b.put('identity.txt',str(uuid.uuid4()));b.git('add','identity.txt');b.git('commit','-qm','peer identity')
     b.cache=a.cache;poolfile=b.home/'.config/squeal/pools.json';pool=json.loads(poolfile.read_text());pool['pools']['sshfixture']['providerConfig']['cache']=b.cache;poolfile.write_text(json.dumps(pool))
+    # One shared daemon reads one user's global pool file; both roots belong there.
+    pool['repositories'][str(a.root)]={'stack':['sshfixture'],'start':'eager','whenFull':'not-run'}
+    (a.home/'.config/squeal/pools.json').write_text(json.dumps(pool))
+    for key in ['HOME','XDG_CONFIG_HOME','XDG_STATE_HOME','XDG_CACHE_HOME','XDG_DATA_HOME']:b.env[key]=a.env[key]
     try:
         def one(f):
-            assert f.cli('start')['code']==0;f.hook('session-start');status,files=f.settle('pass',240);f.compare('shared-baseline',status,files,[f.hook()])
+            assert f.cli('start')['code']==0;f.hook('session-start');f.cli('run','--all','--force');status,files=f.settle('pass',240);assert status.get('remote'),status;f.compare('shared-baseline',status,files,[f.hook()])
             for step in range(4):
                 good=bool(step%2);f.edit(good,'shared'+str(step));hooks=[f.hook()];status,files=f.settle('pass' if good else 'fail',240);f.drain(hooks,good);f.compare('shared-edit'+str(step),status,files,hooks)
             emit(type='executed-shared',tag=tag,side=f.runner,cells=5,file_comparisons=40,expected=40)
@@ -80,7 +84,7 @@ if __name__=='__main__':
     lab=Lab();errors=[]
     try:
         mode=sys.argv[1]
-        for tag in ['base','merge']:
+        for tag in (['base','merge','stable'] if mode=='install' else ['base','merge']):
             try:dict(mutations=mutations,shared=shared,install=install_change)[mode](lab,tag)
             except Exception as e:errors.append(repr(e));emit(type='cell_error',tag=tag,error=repr(e),trace=traceback.format_exc())
         assert not errors,errors

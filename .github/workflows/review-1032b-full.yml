@@ -2,7 +2,7 @@ name: Independent 1032b four runners and SSH interruptions
 on:
   push:
     branches: [cez/60735288-rev-1032b-ci]
-    paths: [.github/rev1032b/full.py, .github/workflows/review-1032b-full.yml]
+    paths: [.github/rev1032b/full.py, .github/rev1032b/probe.py, .github/workflows/review-1032b-full.yml]
 permissions: {contents: read, actions: read}
 jobs:
   compare:

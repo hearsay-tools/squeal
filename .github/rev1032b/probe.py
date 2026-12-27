@@ -59,14 +59,21 @@ class Fixture:
         r=run([W/'bins'/self.tag,*args],self.root,self.env,timeout,stdin);self.calls.append(r);return r
     def hook(self,event='post-tool-use'):
         payload={'cwd':str(self.root),'session_id':self.session,'hook_event_name':{'session-start':'SessionStart','post-tool-use':'PostToolUse','stop':'Stop','session-end':'SessionEnd'}[event],'tool_name':'Edit','tool_input':{'file_path':str(self.root/'source.mjs')},'tool_response':{'ok':True}}
-        return self.cli('hook','codex',event,stdin=json.dumps(payload),timeout=15)
-    def snapshot(self):
-        r=self.cli('status','.','--json',timeout=15);status=parsed(r);self.worktree_id=status.get('worktreeId');return status,{f['path']:f for f in status.get('selection',{}).get('testFiles',[])},r
+        if self.tag=='stable':
+            name='post-tool-batch' if event=='post-tool-use' else event
+            if event=='post-tool-use':payload.update(hook_event_name='PostToolBatch',tool_names=['Edit'])
+            r=run(['node',W/'hosts/stable'/f'{name}.mjs'],self.root,self.env,15,json.dumps(payload));self.calls.append(r)
+        else:r=self.cli('hook','codex',event,stdin=json.dumps(payload),timeout=15)
+        assert r['code']==0,r
+        return r
+    def snapshot(self,wait=False):
+        args=['status','.','--json']+(['--wait','10000'] if wait else [])
+        r=self.cli(*args,timeout=15);status=parsed(r);self.worktree_id=status.get('worktreeId');return status,{f['path']:f for f in status.get('selection',{}).get('testFiles',[])},r
     def settle(self,expected,limit=180):
         end=time.monotonic()+limit;last={};files={}
         while time.monotonic()<end:
-            last,files,raw=self.snapshot()
-            if len(files)==self.count and all(f.get('state')=='current' and f.get('verdict')==expected for f in files.values()):return last,files
+            last,files,raw=self.snapshot(wait=True)
+            if last.get('selection',{}).get('complete') and len(files)==self.count and all(f.get('state')=='current' and f.get('verdict')==expected for f in files.values()):return last,files
             time.sleep(.2)
         raise RuntimeError(json.dumps(dict(reason='missing current counts',expected=self.count,files=files,last=last))[:5000])
     def common_dir(self):
