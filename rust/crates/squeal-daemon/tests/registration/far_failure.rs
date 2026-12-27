@@ -70,8 +70,8 @@ fn broken(repo: &Repo, h: &Handle) {
     wait(|| !state(h).0);
     let quick = (0..QUICK).map(|n| format!("q{n}.test.mjs"));
     let all = quick.chain([FAR.to_owned()]);
-    let all = all.map(|path| TestFileRef::new("", path)).collect();
-    h.request(all, 60_000, end()).unwrap();
+    let all: Vec<_> = all.map(|path| TestFileRef::new("", path)).collect();
+    compared(|| h.request(all.clone(), 60_000, end())).unwrap();
     wait(|| state(h) == (true, vec![FAR.into()]));
 }
 
