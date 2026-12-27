@@ -15,8 +15,8 @@
   },
   {
    "name": "red",
-   "ref": "d9f699cf739a4048f24d1569c4ea56a07d937565",
-   "cmd": "cargo test --locked -p squeal-engine --test assembly container::beside -- --include-ignored"
+   "ref": "7855f9d29c7c9a2a4298d072cef5c6ee4cb35273",
+   "cmd": "cargo test --locked -p squeal-engine --test assembly beside -- --include-ignored"
   }
  ]
 }
