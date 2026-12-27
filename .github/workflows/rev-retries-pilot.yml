@@ -6,6 +6,11 @@ on:
         description: 'Successful rev-retries-build run id'
         required: true
         type: string
+      runners:
+        description: 'node or all'
+        required: false
+        default: all
+        type: string
 permissions: {contents: read}
 env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
 jobs:
@@ -30,6 +35,7 @@ jobs:
       - name: Restore binary directory
         run: mkdir -p binaries && mv head base binaries/ && chmod +x binaries/*/squeal
       - name: Run pilot
+        env: {PROBE_RUNNERS: ${{ inputs.runners }}}
         run: set -o pipefail; python3 -u .github/rev-retries/probe.py | tee evidence.log
       - uses: actions/upload-artifact@v4
         if: always()

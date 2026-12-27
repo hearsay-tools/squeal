@@ -86,8 +86,9 @@ test('probe',async()=>{ while(n===2 && fs.existsSync('hold2')) await new Promise
 
 def main():
     rows=[]
+    runners = ('node',) if os.environ.get('PROBE_RUNNERS') == 'node' else ('node','vitest')
     for version in ('base','head'):
-        for runner in ('node','vitest'):
+        for runner in runners:
             for round in (1,2):
                 rows.append(fixture(version,runner,round)); print(json.dumps(rows[-1]),flush=True)
     (OUT/'pilot.json').write_text(json.dumps(rows,indent=2))
