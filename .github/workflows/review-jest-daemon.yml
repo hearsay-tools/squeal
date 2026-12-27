@@ -35,7 +35,7 @@ jobs:
           cp -a downloaded/release-base/. binaries/base/
           chmod +x binaries/*/squeal
           echo '{"private":true,"dependencies":{"jest":"30.5.2","jest-environment-node":"30.5.2"}}' > tools/package.json
-          (cd tools && pnpm install --ignore-workspace) > evidence/tools.log 2>&1
+          (cd tools && pnpm install --ignore-workspace --ignore-scripts) > evidence/tools.log 2>&1
           echo $? > evidence/tools.exit
       - name: Pilot paired daemon edits
         run: |
@@ -85,7 +85,7 @@ jobs:
           git archive squeal--v0.1.812 plugins/claude-code | tar -xf - -C binaries/stable --strip-components=2
           git rev-parse squeal--v0.1.812^{commit} > evidence/stable-commit
           echo '{"private":true,"dependencies":{"jest":"30.5.2","jest-environment-node":"30.5.2"}}' > tools/package.json
-          (cd tools && pnpm install --ignore-workspace) > evidence/tools.log 2>&1
+          (cd tools && pnpm install --ignore-workspace --ignore-scripts) > evidence/tools.log 2>&1
           echo $? > evidence/tools.exit
           node --version > evidence/node
           lscpu > evidence/cpu

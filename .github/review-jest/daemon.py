@@ -37,6 +37,8 @@ class Project:
   x=cmd(a,self.w,self.env,timeout);self.log.append(x);return x
  def cli(self,*a,timeout=120):return self.run([*self.cliargs,*a],timeout)
  def start(self):
+  diagnostic=self.plain();put(self.d/'plain-before-start.json',json.dumps(diagnostic,indent=2));assert diagnostic['exit'] in [0,1],diagnostic
+  x=self.cli('setup','--check','--json');put(self.d/'setup.json',json.dumps(x,indent=2))
   x=self.cli('start');assert x['exit']==0,x
  def stop(self):return self.cli('stop',timeout=40)
  def settle(self,before=-1,timeout=100):
@@ -51,12 +53,15 @@ class Project:
      with sqlite3.connect(f'file:{self.db}?mode=ro',uri=True) as db:
       rows=db.execute("select c.test_path,k.outcome,k.validity from known_states k join checks c on c.id=k.check_id where c.kind='test'").fetchall()
      return dict(status=s,rows=rows,trace=lines(self.trace)[-1],seconds=x['seconds'])
+   if s.get('failedRunners'):raise RuntimeError('runner failed; see saved plain/setup/logs: '+json.dumps(s['failedRunners']))
    time.sleep(.1)
   raise TimeoutError(str(self.cli('status','--json')))
  def plain(self):
   env=self.env.copy();env['REVIEW_TRACE']=str(self.w/'.scratch/plain');x=cmd([NODE,TOOLS/'node_modules/jest/bin/jest.js','--runInBand','--no-cache'],self.w,env);self.log.append(x);return x
  def save(self,data):
   put(self.d/'result.json',json.dumps(data,indent=2));put(self.d/'commands.json',json.dumps(self.log,indent=2))
+  for p in (self.w/'.git/squeal').rglob('*.log'):
+   shutil.copyfile(p,self.d/('daemon-'+p.name))
   if self.db.exists():
    with sqlite3.connect(self.db) as src,sqlite3.connect(self.d/'store.sqlite') as dst:src.backup(dst)
  def edit(self,kind,value,stamp=False):
