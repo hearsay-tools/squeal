@@ -69,7 +69,8 @@ fn git(dir: &Path, args: &[&str]) {
         .args(args)
         .spawn()
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    // A Mac of the CI can keep every new process waiting for 5 s.
+    let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         if let Some(exit) = child.try_wait().unwrap() {
             assert!(exit.success(), "git {args:?}: {exit}");

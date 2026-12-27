@@ -27,7 +27,8 @@ pub fn git(root: &Path, args: &[&str]) {
         .stdout(Stdio::null())
         .spawn()
         .unwrap();
-    let by = Instant::now() + Duration::from_secs(5);
+    // A Mac of the CI can keep every new process waiting for 5 s.
+    let by = Instant::now() + Duration::from_secs(20);
     loop {
         if let Some(status) = child.try_wait().unwrap() {
             assert!(status.success(), "git {args:?} in {root:?}: {status}");
