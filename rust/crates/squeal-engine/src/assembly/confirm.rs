@@ -18,6 +18,10 @@ impl WorktreeEngine {
                 .values()
                 .any(|a| matches!(&**a, host::Admission::PeerPython(p) if p.asleep()))
     }
+    pub(super) fn remote_pytest(&self) -> bool {
+        let mut producers = self.inventory.admissions.values();
+        producers.any(|a| matches!(**a, host::Admission::PeerPython(_)))
+    }
     /// Only live, complete local JS sessions can refresh by comparison alone.
     /// A native graph probe runs between reading the producer and confirming
     /// it for a denial. Skipping that probe can miss a late install or image change.
@@ -242,6 +246,10 @@ impl WorktreeEngine {
             batch.paths.dedup();
             batch.lost = deferred.lost.or(batch.lost);
         }
+        // As in `stage`: closed hosts open for an event even if git sees no
+        // change, since the next runner may find one.
+        let closed = self.state == State::Quiet;
+        let hinted = closed && !batch.paths.is_empty();
         self.listing.set_deadline(Some(end));
         let pass = self.observe(&batch, at);
         if pass.is_err() {
@@ -270,6 +278,9 @@ impl WorktreeEngine {
         if moved {
             self.invalidate_installs();
             check.force_withdrawal = true;
+        } else if closed && (hinted || check.withdraws(&self.ledger)) {
+            check.force_withdrawal = true;
+            self.state = State::Dirty;
         } else if !check.withdraws(&self.ledger) {
             if Instant::now() >= end {
                 return Err(io::ErrorKind::TimedOut.into());

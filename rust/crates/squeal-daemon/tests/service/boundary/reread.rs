@@ -8,6 +8,8 @@ use std::{os::unix::fs::PermissionsExt, path::PathBuf, sync::mpsc};
 
 #[path = "reread/ahead.rs"]
 mod ahead;
+#[path = "reread/asleep.rs"]
+mod asleep;
 #[path = "reread/before.rs"]
 mod before;
 #[path = "reread/lost.rs"]

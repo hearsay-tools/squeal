@@ -269,7 +269,8 @@ impl Handle {
         let last = self.last()?;
         // The live listing excludes a failed runner's stored files. Only
         // the recorded registration can account for them and say why.
-        if !last.ready || last.quiet || last.failed_runners > 0 {
+        // Closed hosts are no reason: the owner refuses what it cannot compare.
+        if !last.ready || last.failed_runners > 0 {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         let pin_idle = true;

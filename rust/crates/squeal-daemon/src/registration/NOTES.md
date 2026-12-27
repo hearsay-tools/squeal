@@ -424,7 +424,7 @@ inventory `replace_exact` even without changes. The first hook projection
 therefore failed its own 102 SQL revalidation (`durable evidence changed`).
 106 checks that stamp too. Keep both guards intact. After such a read use
 `handle.confirm(&proof, end)?` instead. This requires a prior fresh proof,
-the same registration, a driver step, ready nonquiet state, forced journal
+the same registration, a driver step, ready state, forced journal
 peer check and whole evidence equality (including the original result
 fingerprints). It cannot acquire freshness from inspection. A competing
 refresh or dirty engine can refuse.
@@ -439,7 +439,7 @@ and the action-specific guards in the writer. False **or** error refuses the
 claim. Reacquire after waits, never switch to stale history on failure.
 
 For `Command::Confirm` only, after the ordinary owner step and poll,
-`WorktreeEngine::confirm_inputs(at)` compares a ready nonquiet publication
+`WorktreeEngine::confirm_inputs(at)` compares a ready publication
 with a full pass, independent of watch delivery. The same withdrawal test
 as at ack includes unnumbered stat, HEAD and listing changes. On movement
 keep that exact pass for journal submission, not a rescan after a possible
@@ -460,7 +460,10 @@ Node starts with no version pin. Config resolution can still probe Node
 for an eligible pin (uncached executable or PATH shim). An ordinary step
 can independently run scheduled work.
 
-A busy refresh, unready, pending or quiet owner can refuse. A synchronous
+A busy refresh, unready or pending owner can refuse. A quiet one, whose test
+hosts are closed, compares a listing that still stood when they closed, opens
+no host and stays quiet (032-1018). It refuses with a remote pytest whose
+machine is awake, which would have to be asked. A synchronous
 scan delays this root's mailbox and runner polls. The original deadline
 covers queue and reply, not cancellation of started work (git up to 5 s per
 child, pin search up to 5 s, no hard filesystem bound). A gated git test

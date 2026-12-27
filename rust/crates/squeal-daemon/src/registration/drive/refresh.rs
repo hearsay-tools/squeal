@@ -114,7 +114,7 @@ impl Driver {
             call.command,
             Command::Fresh { compare: false } | Command::Confirm { compare: false, .. }
         ) && (c.ready || c.standing == Standing::Yes)
-            && !c.quiet;
+            && (!c.quiet || asleep(j.engine()));
         if (refresh.compares() || refresh.try_confirm) && !as_published {
             let began = Instant::now();
             let (e, at) = (j.engine_mut(), epoch()?);
