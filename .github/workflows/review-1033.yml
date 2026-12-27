@@ -69,7 +69,8 @@ jobs:
       - name: Targeted author regression tests
         if: always()
         working-directory: candidate/rust
-        run: cargo test --locked -j2 -p squeal-cli --test cli run::second_worktree:: -- --nocapture > ../../evidence/targeted.txt 2>&1
+        run: |
+          cargo test --locked -j2 -p squeal-cli --test cli run::second_worktree:: -- --nocapture > ../../evidence/targeted.txt 2>&1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
