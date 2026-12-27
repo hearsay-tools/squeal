@@ -2,34 +2,43 @@ name: Review beta 237 exact binaries
 on:
   push:
     branches: [cez/60735288-rev-237-probes]
-    paths: [.github/workflows/rev-237-build.yml, .github/rev-237/probe.py]
+    paths: [.github/workflows/rev-237-build.yml]
   workflow_dispatch:
 permissions: {contents: read}
 env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [base, head]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.version == 'head' && 'e836c846a5efdfb67ac3b3b3e68398bb84b8a6a2' || '7971740a7bd22e76df11867f5df99eeca3bbdf1f' }}
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with: {node-version: '26.13.0', cache: pnpm}
-      - name: Build exact release binaries
+      - name: Build exact release
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p binaries/head binaries/base
-          pnpm install --frozen-lockfile
-          pnpm run build >/tmp/head-build.log 2>&1
-          (cd rust && cargo build --release --locked -p squeal-cli)
-          cp rust/target/release/squeal binaries/head/squeal
-          cp -a plugins/claude-code/dist binaries/head/dist
-          git fetch --no-tags origin 7971740a7b
-          git worktree add --detach /tmp/squeal-base 7971740a7b
-          (cd /tmp/squeal-base && pnpm install --frozen-lockfile && pnpm run build >/tmp/base-build.log 2>&1 && cd rust && cargo build --release --locked -p squeal-cli)
-          cp /tmp/squeal-base/rust/target/release/squeal binaries/base/squeal
-          cp -a /tmp/squeal-base/plugins/claude-code/dist binaries/base/dist
-          chmod +x binaries/*/squeal
+          mkdir -p output/logs
+          git rev-parse HEAD | tee output/commit
+          pnpm install --frozen-lockfile > output/logs/install 2>&1
+          pnpm run build > output/logs/build 2>&1
+          git diff --stat > output/build-drift
+          pnpm run lint > output/logs/lint 2>&1
+          pnpm run typecheck > output/logs/typecheck 2>&1
+          (cd rust && cargo build --release --locked -p squeal-cli) > output/logs/cargo 2>&1
+          cp rust/target/release/squeal output/squeal
+          cp -a plugins/claude-code/dist output/dist
+          sha256sum output/squeal > output/binary.sha256
       - uses: actions/upload-artifact@v4
-        with: {name: rev-237-binaries, path: binaries, retention-days: 7}
+        if: always()
+        with:
+          name: release-${{ matrix.version }}
+          path: output
+          retention-days: 7
