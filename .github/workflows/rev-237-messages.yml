@@ -26,15 +26,20 @@ jobs:
         with: {node-version: '26.13.0', cache: pnpm}
       - uses: actions/download-artifact@v4
         with:
-          name: rev-237-binaries
+          pattern: release-*
           run-id: ${{ inputs.build_run }}
           github-token: ${{ github.token }}
-          path: binaries
+          path: downloaded
       - name: Install fixture tools
         shell: bash
         run: |
           set -euo pipefail
           pnpm install --frozen-lockfile
+          mkdir -p binaries
+          cp -a downloaded/release-base binaries/base
+          cp -a downloaded/release-head binaries/head
+          test "$(cat binaries/base/commit)" = 7971740a7bd22e76df11867f5df99eeca3bbdf1f
+          test "$(cat binaries/head/commit)" = e836c846a5efdfb67ac3b3b3e68398bb84b8a6a2
           chmod +x binaries/*/squeal
       - name: Run exact probe
         shell: bash
@@ -69,16 +74,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          python3 - <<'PY' | tee comparison.log
-          import json, pathlib
-          rows=[]
-          for p in pathlib.Path('collected').rglob('*.jsonl'):
-              rows += [json.loads(x) for x in p.read_text().splitlines() if x.strip()]
-          errors=[r for r in rows if 'error' in r]
-          print(json.dumps({'rows':len(rows),'errors':len(errors),'by_case_version_runner':{}}))
-          pathlib.Path('comparison.json').write_text(json.dumps({'rows':rows,'errors':errors},indent=2))
-          raise SystemExit(1 if errors or not rows else 0)
-          PY
+          python3 .github/rev-237/messages_aggregate.py | tee comparison.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

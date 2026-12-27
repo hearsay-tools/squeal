@@ -1,432 +1,196 @@
 #!/usr/bin/env python3
-"""Measured beta.237 probes for review cases B and D.
-
-Every row records the raw hook replies, independent plain-run exits, and stored
-status observed before/after delivery.  The script never writes a verdict
-without computing it from those observations.
-"""
+"""Measured B/D probes. Base and head run in turn in one job."""
 from __future__ import annotations
-
 import json, os, pathlib, re, shutil, subprocess, tempfile, time, traceback
-from dataclasses import dataclass
 from typing import Any
+W=pathlib.Path(os.environ['GITHUB_WORKSPACE']); RUNNER=os.environ['PROBE_RUNNER']; CASE=os.environ['PROBE_CASE']; ROUNDS=int(os.environ.get('PROBE_ROUNDS','1')); MODE=os.environ.get('PROBE_MODE','pilot'); NODE=shutil.which('node') or 'node'
+OUT=W/'evidence'; OUT.mkdir(exist_ok=True)
 
-W = pathlib.Path(os.environ["GITHUB_WORKSPACE"])
-VERSION = os.environ["PROBE_VERSION"]
-RUNNER = os.environ["PROBE_RUNNER"]
-CASE = os.environ["PROBE_CASE"]
-ROUNDS = int(os.environ.get("PROBE_ROUNDS", "2"))
-MODE = os.environ.get("PROBE_MODE", "pilot")
-BIN = W / "binaries" / VERSION / "squeal"
-DIST = W / "binaries" / VERSION / "dist" / "cli" / "squeal.mjs"
-NODE = shutil.which("node") or "node"
-OUT = W / "evidence"
-OUT.mkdir(exist_ok=True)
-ROWS = OUT / f"messages-{CASE}-{VERSION}-{RUNNER}-{MODE}.jsonl"
+def emit(row):
+    p=OUT/f"messages-{CASE}-{RUNNER}-{MODE}.jsonl"
+    with p.open('a') as f:f.write(json.dumps(row,sort_keys=True,default=str)+'\n')
+    print(json.dumps(row,sort_keys=True,default=str),flush=True)
 
-
-def emit(row: dict[str, Any]) -> None:
-    with ROWS.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(row, sort_keys=True, default=str) + "\n")
-    print(json.dumps(row, sort_keys=True, default=str), flush=True)
-
-
-def run(args: list[Any], cwd: pathlib.Path, env: dict[str, str], timeout: float = 120,
-        stdin: str | None = None) -> dict[str, Any]:
-    began = time.monotonic()
+def cmd(args,cwd,env,timeout=120,stdin=None):
+    t=time.monotonic()
     try:
-        p = subprocess.run([str(x) for x in args], cwd=cwd, env=env, input=stdin,
-                           text=True, capture_output=True, timeout=timeout)
-        return {"args": [str(x) for x in args], "exit": p.returncode,
-                "stdout": p.stdout, "stderr": p.stderr,
-                "seconds": time.monotonic() - began}
-    except subprocess.TimeoutExpired as e:
-        return {"args": [str(x) for x in args], "exit": None,
-                "stdout": e.stdout or "", "stderr": e.stderr or "",
-                "seconds": time.monotonic() - began, "timeout": True}
+        p=subprocess.run([str(x) for x in args],cwd=cwd,env=env,input=stdin,text=True,capture_output=True,timeout=timeout)
+        return {'args':[str(x) for x in args],'exit':p.returncode,'stdout':p.stdout,'stderr':p.stderr,'seconds':time.monotonic()-t}
+    except subprocess.TimeoutExpired as e:return {'args':[str(x) for x in args],'exit':None,'stdout':e.stdout or '','stderr':e.stderr or '','seconds':time.monotonic()-t,'timeout':True}
 
+def text_of(reply):
+    try:v=json.loads(reply.get('stdout',''))
+    except Exception:return str(reply.get('stdout',''))
+    out=[]
+    def walk(x,k=''):
+        if isinstance(x,dict):
+            for a,b in x.items():
+                if a in ('additionalContext','reason','news') and isinstance(b,str):out.append(b)
+                else:walk(b,a)
+        elif isinstance(x,list):
+            for a in x:walk(a,k)
+    walk(v); return '\n'.join(out)
 
-def poll(fn, timeout: float, label: str) -> Any:
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        value = fn()
-        if value:
-            return value
-        time.sleep(0.05)
-    raise RuntimeError(f"timeout: {label}")
-
-
-def transition_text(text: str) -> str | None:
-    if "FAIL -> PASS" in text:
-        return "recovery"
-    if re.search(r"\bPASS -> FAIL\b", text) or re.search(r"\bFAIL\b", text):
-        return "failure"
-    return None
-
-
-@dataclass
-class Fixture:
-    label: str
-    files: int = 120
-
-    def __post_init__(self) -> None:
-        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix=f"r237-{CASE}-{VERSION}-{RUNNER}-{self.label}-"))
-        self.root = self.tmp / "repo"
-        self.control = self.tmp / "control"
-        self.runtime = self.tmp / "runtime"
-        self.root.mkdir(); (self.root / "tests").mkdir(); (self.root / "src").mkdir()
-        self.control.mkdir(); self.runtime.mkdir(mode=0o700)
-        self.gate = self.control / "gate"
-        self.started = self.control / "started.jsonl"
-        self.runs = self.control / "runs.jsonl"
-        self.env = dict(os.environ)
-        self.env.update(HOME=str(self.tmp / "home"), XDG_RUNTIME_DIR=str(self.runtime),
-                        SQUEAL_RUNNER_HOST=str(DIST), GIT_NO_REPLACE_OBJECTS="1",
-                        PROBE_CONTROL=str(self.control), PROBE_BRANCH="main")
-        for key in ("GH_TOKEN", "GITHUB_TOKEN", "ACTIONS_RUNTIME_TOKEN"):
-            self.env.pop(key, None)
-        self.children: list[subprocess.Popen[str]] = []
-
-    def write(self, path: str, text: str) -> None:
-        p = self.root / path; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text)
-
-    def cmd(self, args: list[Any], timeout: float = 120, stdin: str | None = None,
-            env: dict[str, str] | None = None) -> dict[str, Any]:
-        return run(args, self.root, env or self.env, timeout, stdin)
-
-    def cli(self, *args: Any, timeout: float = 120, stdin: str | None = None) -> dict[str, Any]:
-        return self.cmd([BIN, *args], timeout, stdin)
-
-    def spawn(self, *args: Any) -> subprocess.Popen[str]:
-        p = subprocess.Popen([str(BIN), *args], cwd=self.root, env=self.env,
-                             text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        self.children.append(p); return p
-
-    def hook(self, session: str, edited: bool, path: str | None = None,
-             event: str = "PostToolBatch", entry: str = "post-tool-batch",
-             active: bool = False) -> dict[str, Any]:
-        calls: list[dict[str, Any]] = []
-        if edited:
-            calls = [{"tool_name": "Edit", "path": path or "src/m0.mjs"}]
-        else:
-            calls = [{"tool_name": "Read", "path": "README.md"}]
-        packet: dict[str, Any] = {"session_id": session, "hook_event_name": event,
-                                  "cwd": str(self.root), "tool_calls": calls}
-        if event == "Stop": packet["stop_hook_active"] = active
-        return self.cli("hook", "claude-code", entry, stdin=json.dumps(packet), timeout=20)
-
-    def session_start(self, session: str) -> dict[str, Any]:
-        packet = {"session_id": session, "hook_event_name": "SessionStart",
-                  "cwd": str(self.root), "source": "startup"}
-        return self.cli("hook", "claude-code", "session-start", stdin=json.dumps(packet), timeout=20)
-
-    def init_git(self) -> None:
-        self.cmd(["git", "init", "-qb", "main"])
-        self.cmd(["git", "add", "-A"])
-        result = self.cmd(["git", "-c", "user.name=probe", "-c", "user.email=probe@example.invalid",
-                           "commit", "-qm", "fixture"])
-        if result["exit"] != 0: raise RuntimeError(result)
-
-    def status(self, paths: list[str] | None = None, wait: int | None = None) -> dict[str, Any]:
-        args: list[Any] = ["status", "--json"]
-        if wait is not None: args += ["--wait", str(wait)]
-        if paths: args += paths
-        result = self.cli(*args, timeout=(wait / 1000 + 30 if wait else 30))
-        try: result["json"] = json.loads(result["stdout"])
-        except (json.JSONDecodeError, TypeError): result["json"] = None
-        return result
-
-    @staticmethod
-    def listed(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
-        value = snapshot.get("json")
-        if not isinstance(value, dict): return []
-        selection = value.get("selection")
-        if not isinstance(selection, dict): return []
-        files = selection.get("testFiles")
-        return files if isinstance(files, list) else []
-
-    def file_state(self, path: str) -> dict[str, Any] | None:
-        for row in self.listed(self.status([path])):
-            if row.get("path") == path or row.get("testFile") == path or row.get("file") == path:
-                return row
-        return None
-
-    def all_states(self) -> list[dict[str, Any]]:
-        return self.listed(self.status())
-
-    def plain(self, path: str, env_extra: dict[str, str] | None = None) -> dict[str, Any]:
-        env = dict(self.env); env.update(env_extra or {}); env["PROBE_PLAIN"] = "1"
-        if RUNNER == "node": args = [NODE, "--test", path]
-        else: args = [NODE, W / "node_modules/vitest/vitest.mjs", "run", path, "--maxWorkers=1"]
-        result = run(args, self.root, env, timeout=60)
-        result["verdict"] = "pass" if result["exit"] == 0 else "fail" if result["exit"] == 1 else "unknown"
-        return result
-
-    def wait_state(self, paths: list[str], verdict: str, timeout: float = 60) -> list[dict[str, Any]]:
-        def ready() -> list[dict[str, Any]] | None:
-            rows = [self.file_state(path) for path in paths]
-            if all(row and row.get("state") == "current" and row.get("verdict") == verdict for row in rows):
-                return [row for row in rows if row]
-            return None
-        return poll(ready, timeout, f"{verdict} saved for {paths}")
-
-    def close(self) -> None:
-        for child in self.children:
-            if child.poll() is None:
-                child.terminate()
-                try: child.wait(5)
-                except subprocess.TimeoutExpired: child.kill()
-        try: self.cli("stop", "--until-start", timeout=30)
-        except Exception: pass
-        shutil.rmtree(self.tmp, ignore_errors=True)
-
-
-def node_test(path: str, module: str, lazy: bool, gate: str | None) -> str:
-    import_line = (f"const mod = await import('../src/{module}.mjs');" if lazy
-                   else f"import * as mod from '../src/{module}.mjs';")
-    gate_line = (f"while (fs.existsSync('{gate}')) await new Promise(r=>setTimeout(r,10));" if gate else "")
-    return ("import test from 'node:test'; import assert from 'node:assert/strict'; "
-            "import fs from 'node:fs'; " + import_line +
-            f" test('probe', async()=>{{fs.appendFileSync(process.env.PROBE_CONTROL+'/started.jsonl',"
-            f"JSON.stringify({{path:'{path}',branch:process.env.PROBE_BRANCH}})+'\\n');"
-            f"{gate_line} await new Promise(r=>setTimeout(r,{30 + (hash(path)%171)}));"
-            "assert.equal(mod.value,1);});\n")
-
-
-def hash(value: str) -> int:
-    return sum(ord(c) for c in value)
-
-
-def b_fixture(label: str) -> Fixture:
-    f = Fixture(label, 120)
-    f.write("package.json", '{"private":true,"type":"module"}\n')
-    if RUNNER == "node":
-        cfg = {"baseline": {"onStart": "lookup-then-run-missing"}, "coverage": {"enabled": False},
-               "nodeTest": [{"name": "app", "node": NODE, "include": ["tests/*.test.mjs"]}]}
-    else:
-        cfg = {"baseline": {"onStart": "lookup-then-run-missing"}, "coverage": {"enabled": False}, "vitest": {}}
-        f.write("vitest.config.mjs", "export default {test:{include:['tests/*.test.mjs'],minWorkers:1,maxWorkers:1,fileParallelism:false}};\n")
-    f.write("squeal.config.json", json.dumps(cfg).replace('NODE', json.dumps(NODE)))
-    for i in range(f.files):
-        f.write(f"src/m{i}.mjs", "export const value = 1;\n")
-        f.write(f"tests/t{i}.test.mjs", node_test(f"tests/t{i}.test.mjs", f"m{i}", False, str(f.gate)))
-    (f.root / "node_modules").symlink_to(W / "node_modules")
-    f.init_git()
-    return f
-
-
-def wait_markers(f: Fixture, count: int, timeout: float = 60) -> None:
-    def seen() -> int:
-        try: return len(f.started.read_text().splitlines())
-        except FileNotFoundError: return 0
-    poll(lambda: seen() >= count, timeout, f"{count} test files started")
-
-
-def b_round(n: int) -> dict[str, Any]:
-    f = b_fixture(str(n)); sessions = [f"B-{VERSION}-{RUNNER}-{n}-A", f"B-{VERSION}-{RUNNER}-{n}-B"]
-    edits: list[dict[str, Any]] = []; hooks: list[dict[str, Any]] = []
-    try:
-        started = f.cli("start", timeout=60)
-        starts = [f.session_start(s) for s in sessions]
-        f.gate.write_text("hold")
-        initial = f.spawn("run", "--all", "--wait", "120000")
-        wait_markers(f, f.files)
-        # The first edit is made while the first pass is held, as in Claude Code.
-        first = [0]
-        for step in range(8):
-            targets = [step % f.files]
-            if step == 3: targets = [3, 4]
-            action = "break" if step in (0, 2, 3, 5, 6, 7) else "repair"
-            expected_paths: list[str] = []
-            before = {path: f.file_state(path) for path in [f"tests/t{i}.test.mjs" for i in targets]}
-            for i in targets:
-                module = f.root / f"src/m{i}.mjs"
-                module.write_text("export const value = 0;\n" if action == "break" else "export const value = 1;\n")
-                expected_paths.append(f"tests/t{i}.test.mjs")
-            plain = {path: f.plain(path) for path in expected_paths}
-            expected = "fail" if any(item["verdict"] == "fail" for item in plain.values()) else "pass"
-            # Release the held first pass just after the first edit. Its result is
-            # the baseline; the changed source is then re-run by the daemon.
-            if step == 0: f.gate.unlink(missing_ok=True)
-            calls: list[dict[str, Any]] = []
-            saved = False; first_after_saved: dict[str, str] = {}; told: dict[str, int] = {s: 0 for s in sessions}
-            deadline = time.monotonic() + 60
-            while time.monotonic() < deadline and (not saved or any(v == 0 for v in told.values())):
-                states = {path: f.file_state(path) for path in expected_paths}
-                saved_now = all(row and row.get("state") == "current" and row.get("verdict") == expected for row in states.values())
-                if saved_now: saved = True
-                for idx, session in enumerate(sessions):
-                    # Session B checks every second step and has no edit packet.
-                    if session.endswith("-B") and step % 2 == 0 and not saved and calls:
-                        continue
-                    if told[session] and saved: continue
-                    call = f.hook(session, edited=session.endswith("-A"), path=f"src/m{targets[0]}.mjs")
-                    text = str(call.get("stdout", "")); kind = transition_text(text)
-                    calls.append({"session": session, "saved_before": saved, "reply": call, "transition": kind})
-                    if saved and session not in first_after_saved: first_after_saved[session] = kind or "silent"
-                    if kind == ("failure" if expected == "fail" else "recovery"): told[session] += 1
-                if saved and all(v > 0 for v in told.values()): break
-                time.sleep(0.35)
-            # Ensure a waiting hook is not mistaken for the first post-save hook.
-            if saved:
-                for session in sessions:
-                    if session not in first_after_saved:
-                        call = f.hook(session, edited=session.endswith("-A"), path=f"src/m{targets[0]}.mjs")
-                        text = str(call.get("stdout", "")); kind = transition_text(text)
-                        calls.append({"session": session, "saved_before": True, "reply": call, "transition": kind})
-                        first_after_saved[session] = kind or "silent"
-                        if kind == ("failure" if expected == "fail" else "recovery"): told[session] += 1
-            edits.append({"step": step, "action": action, "targets": expected_paths, "before": before,
-                          "plain": plain, "expected": expected, "saved": saved,
-                          "calls": calls, "first_hook_after_saved": first_after_saved,
-                          "told_counts": told,
-                          "stored_matches_plain": all((f.file_state(path) or {}).get("verdict") == plain[path]["verdict"] for path in expected_paths)})
-        final_paths = ["tests/t6.test.mjs", "tests/t7.test.mjs"]
-        final_plain = {path: f.plain(path) for path in final_paths}
-        stop1 = f.hook(sessions[0], edited=False, event="Stop", entry="stop")
-        stop2 = f.hook(sessions[0], edited=False, event="Stop", entry="stop", active=True)
-        final_states = {path: f.file_state(path) for path in final_paths}
-        stop_text = str(stop1.get("stdout", ""))
-        held = '"decision":"block"' in stop_text or '"decision": "block"' in stop_text
-        plain_end = {path: f.plain(path) for path in final_paths}
-        row = {"case": "B", "round": n, "version": VERSION, "runner": RUNNER,
-               "start": started, "session_starts": starts, "initial_exit_pending": initial.poll() is None,
-               "edits": edits, "stop": {"first": stop1, "polled": stop2, "held": held,
-                                         "stored": final_states, "plain": plain_end},
-               "last_word_matches_plain": all((final_states[p] or {}).get("verdict") == plain_end[p]["verdict"] for p in final_paths)}
-        row["computed"] = {"all_saved": all(e["saved"] for e in edits),
-                           "all_plain_match": all(e["stored_matches_plain"] for e in edits),
-                           "each_change_told_once": all(all(v == 1 for v in e["told_counts"].values()) for e in edits),
-                           "stop_matches_failure": held == any(v["verdict"] == "fail" for v in final_plain.values()),
-                           "hooks_under_1_8s": all(c["reply"].get("seconds", 99) <= 1.8 for e in edits for c in e["calls"])}
-        return row
-    finally:
-        if initial.poll() is None:
-            initial.terminate()
-            try: initial.wait(5)
-            except subprocess.TimeoutExpired: initial.kill()
-        f.close()
-
-
-def d_fixture(label: str) -> Fixture:
-    f = Fixture(label, 40)
-    f.write("package.json", '{"private":true,"type":"module"}\n')
-    if RUNNER == "node":
-        cfg = {"baseline": {"onStart": "lookup-then-run-missing"}, "coverage": {"enabled": False},
-               "nodeTest": [{"name": "app", "node": NODE, "include": ["tests/*.test.mjs"]}]}
-    else:
-        cfg = {"baseline": {"onStart": "lookup-then-run-missing"}, "coverage": {"enabled": False}, "vitest": {}}
-        f.write("vitest.config.mjs", "export default {test:{include:['tests/*.test.mjs'],minWorkers:1,maxWorkers:1,fileParallelism:false}};\n")
-    f.write("squeal.config.json", json.dumps(cfg).replace('NODE', json.dumps(NODE)))
-    for i in range(6): f.write(f"src/m{i}.mjs", "export const value = 1; export const unchanged = 0;\n")
-    for i in range(40):
-        module = f"m{i % 6}"; lazy = i < 20
-        if lazy:
-            import_line = f"const mod = await import('../src/{module}.mjs');"
-        else:
-            import_line = f"import * as mod from '../src/{module}.mjs';"
-        path = f"tests/t{i}.test.mjs"
-        f.write(path, "import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; "
-                + import_line + f" test('probe',()=>{{fs.appendFileSync(process.env.PROBE_CONTROL+'/runs.jsonl',"
-                + f"JSON.stringify({{path:'{path}',branch:process.env.PROBE_BRANCH}})+'\\n'); assert.equal(mod.value,1);}});\n")
-    for i in range(2600): f.write(f"tracked/f{i}.txt", f"{i}\n")
-    (f.root / "node_modules").symlink_to(W / "node_modules")
-    f.init_git()
-    return f
-
-
-def branch_commit(f: Fixture) -> None:
-    f.cmd(["git", "switch", "-c", "other"])
-    for i in range(2600): (f.root / "tracked" / f"f{i}.txt").write_text(f"other-{i}\n")
-    for i in range(3): (f.root / "src" / f"m{i}.mjs").write_text("export const value = 0; export const unchanged = 0;\n")
-    for i in range(3, 6): (f.root / "src" / f"m{i}.mjs").write_text("export const value = 1; export const unchanged = 1;\n")
-    f.cmd(["git", "add", "-A"])
-    r = f.cmd(["git", "-c", "user.name=probe", "-c", "user.email=probe@example.invalid", "commit", "-qm", "other"])
-    if r["exit"] != 0: raise RuntimeError(r)
-
-
-def branch_plain(f: Fixture, branch: str) -> dict[str, str]:
-    f.env["PROBE_BRANCH"] = branch
-    out: dict[str, str] = {}
-    for i in range(40):
-        path = f"tests/t{i}.test.mjs"; plain = f.plain(path, {"PROBE_BRANCH": branch})
-        out[path] = plain["verdict"]
+def events(text,paths):
+    out={}
+    for path in paths:
+        if path not in text:continue
+        if 'FAIL -> PASS' in text: out[path]='recovery'
+        elif 'PASS -> FAIL' in text or re.search(r'\bFAIL\b',text): out[path]='failure'
     return out
 
+def poll(fn,seconds,label):
+    end=time.monotonic()+seconds
+    while time.monotonic()<end:
+        x=fn()
+        if x:return x
+        time.sleep(.05)
+    raise RuntimeError('timeout '+label)
 
-def d_round(n: int) -> dict[str, Any]:
-    f = d_fixture(str(n)); session = f"D-{VERSION}-{RUNNER}-{n}-A"
+class Fixture:
+    def __init__(self,version,label,n):
+        self.version=version; self.tmp=pathlib.Path(tempfile.mkdtemp(prefix=f'r237-{CASE}-{version}-{RUNNER}-{label}-')); self.root=self.tmp/'repo'; self.root.mkdir(); (self.root/'tests').mkdir(); (self.root/'src').mkdir(); self.control=self.tmp/'control'; self.control.mkdir(); self.runs=self.control/'runs.jsonl'; self.env=dict(os.environ); self.env.update(HOME=str(self.tmp/'home'),XDG_RUNTIME_DIR=str(self.tmp/'runtime'),SQUEAL_RUNNER_HOST=str(W/'binaries'/version/'dist/cli/squeal.mjs'),GIT_NO_REPLACE_OBJECTS='1',PROBE_CONTROL=str(self.control)); pathlib.Path(self.env['XDG_RUNTIME_DIR']).mkdir(mode=0o700); self.bin=W/'binaries'/version/'squeal'; self.children=[]; self.n=n
+        for k in ('GH_TOKEN','GITHUB_TOKEN','ACTIONS_RUNTIME_TOKEN'):self.env.pop(k,None)
+    def write(self,path,text):p=self.root/path; p.parent.mkdir(parents=True,exist_ok=True); p.write_text(text)
+    def run(self,args,timeout=120,stdin=None):return cmd(args,self.root,self.env,timeout,stdin)
+    def cli(self,*args,timeout=120,stdin=None):return self.run([self.bin,*args],timeout,stdin)
+    def hook(self,session,edited=False,path=None,event='PostToolBatch',entry='post-tool-batch',active=False):
+        packet={'session_id':session,'hook_event_name':event,'cwd':str(self.root),'tool_calls':[{'tool_name':'Edit','path':path or 'src/m0.mjs'}] if edited else [{'tool_name':'Bash','command':'git status'}]}
+        if event=='Stop':packet['stop_hook_active']=active
+        r=self.cli('hook','claude-code',entry,stdin=json.dumps(packet),timeout=20); r['text']=text_of(r); r['events']=events(r['text'],[]); return r
+    def start_hook(self,session):
+        return self.cli('hook','claude-code','session-start',stdin=json.dumps({'session_id':session,'hook_event_name':'SessionStart','cwd':str(self.root),'source':'startup'}),timeout=20)
+    def status(self,wait=None):
+        a=[self.bin,'status','--json'];
+        if wait is not None:a += ['--wait',str(wait)]
+        r=self.run(a,timeout=(wait/1000+45 if wait else 30))
+        try:r['json']=json.loads(r['stdout'])
+        except Exception:r['json']=None
+        return r
+    def states(self):
+        j=self.status().get('json'); s=j.get('selection',{}) if isinstance(j,dict) else {}; rows=s.get('testFiles',[]) if isinstance(s,dict) else []
+        return {r.get('path'):r for r in rows if isinstance(r,dict) and r.get('path')}
+    def plain(self,path):
+        a=[NODE,'--test',path] if RUNNER=='node' else [NODE,W/'node_modules/vitest/vitest.mjs','run',path,'--maxWorkers=1']
+        r=cmd(a,self.root,self.env,60); r['verdict']='pass' if r['exit']==0 else 'fail' if r['exit']==1 else 'unknown'; return r
+    def commit_init(self):
+        self.run(['git','init','-qb','main']); self.run(['git','add','-A']); r=self.run(['git','-c','user.name=probe','-c','user.email=probe@example.invalid','commit','-qm','fixture']);
+        if r['exit']!=0:raise RuntimeError(r)
+    def close(self):
+        for p in self.children:
+            if p.poll() is None:p.terminate()
+        try:self.cli('stop','--until-start',timeout=30)
+        except Exception:pass
+        shutil.rmtree(self.tmp,ignore_errors=True)
+
+def test_source(module,lazy,gate=None,path='x'):
+    if RUNNER=='vitest': imp='' if lazy else f"import * as mod from '../src/{module}.mjs';"; head="import {test,expect} from 'vitest';"
+    else: imp='' if lazy else f"import * as mod from '../src/{module}.mjs';"; head="import test from 'node:test'; import assert from 'node:assert/strict';"
+    assertion='expect(mod.value).toBe(1)' if RUNNER=='vitest' else 'assert.equal(mod.value,1)'
+    wait=f"while(fs.existsSync('{gate}'))await new Promise(r=>setTimeout(r,10));" if gate else ''
+    load=f"const mod=await import('../src/{module}.mjs');" if lazy else ''
+    return f"{head} import fs from 'node:fs'; {imp} test('probe',async()=>{{fs.appendFileSync(process.env.PROBE_CONTROL+'/runs.jsonl',JSON.stringify({{path:'{path}'}})+'\\n');{wait}{load}await new Promise(r=>setTimeout(r,{30+sum(map(ord,path))%171}));{assertion};}});\n"
+
+def install_deps(f):
+    (f.root/'.gitignore').write_text('node_modules/\n'); shutil.copytree(W/'node_modules',f.root/'node_modules',copy_function=os.link,dirs_exist_ok=True)
+
+def b_fixture(version,label):
+    f=Fixture(version,label,120); f.write('package.json','{"private":true,"type":"module"}\n'); cfg={'baseline':{'onStart':'lookup-then-run-missing'},'coverage':{'enabled':False}}
+    if RUNNER=='node':cfg['nodeTest']=[{'name':'app','node':NODE,'include':['tests/*.test.mjs']}]
+    else:cfg['vitest']={}; f.write('vitest.config.mjs',"export default {test:{include:['tests/*.test.mjs'],minWorkers:1,maxWorkers:1,fileParallelism:false}};\n")
+    f.write('squeal.config.json',json.dumps(cfg))
+    for i in range(120):f.write(f'src/m{i}.mjs','export const value=1;\n'); f.write(f'tests/t{i}.test.mjs',test_source(f'm{i}',False,path=f'tests/t{i}.test.mjs'))
+    install_deps(f); f.commit_init(); return f
+
+def marker_count(f):
+    try:return len(f.runs.read_text().splitlines())
+    except FileNotFoundError:return 0
+
+def b_round(version,n):
+    f=b_fixture(version,str(n)); a=f'B-{version}-{RUNNER}-{n}-A'; b=f'B-{version}-{RUNNER}-{n}-B'; hooks=[]; steps=[]
+    plan=[('break',[0],0),('repair',[0],0),('break',[0],2),('break',[1,2],3),('repair',[1],4),('break',[3],5),('repair',[0],6),('break',[4,5],7)]
     try:
-        f.cli("start", timeout=60); start_hook = f.session_start(session)
-        # Main is a complete green baseline before switching branches.
-        f.env["PROBE_BRANCH"] = "main"
-        main_run = f.cli("run", "--all", "--force", "--wait", "120000", timeout=150)
-        main_plain = branch_plain(f, "main")
-        branch_commit(f)
-        f.env["PROBE_BRANCH"] = "other"
-        switched = f.cmd(["git", "switch", "other"])
-        terminal_hook = f.hook(session, edited=False)
-        switch_hooks: list[dict[str, Any]] = []
-        for _ in range(2):
-            time.sleep(1.0); switch_hooks.append(f.hook(session, edited=False))
-        before_wait_runs = len(f.runs.read_text().splitlines()) if f.runs.exists() else 0
-        waited = f.status(wait=60000)
-        stored_other = {row.get("path"): row.get("verdict") for row in f.all_states() if row.get("path")}
-        after_wait_runs = len(f.runs.read_text().splitlines()) if f.runs.exists() else 0
-        other_plain = branch_plain(f, "other")
-        # Repair one failing module as an edit and observe its recovery.
-        (f.root / "src/m0.mjs").write_text("export const value = 1; export const unchanged = 0;\n")
-        repaired_hook = f.hook(session, edited=True, path="src/m0.mjs")
-        repair_hooks = [repaired_hook]
-        deadline = time.monotonic() + 45
-        while time.monotonic() < deadline and not any(transition_text(str(h.get("stdout", ""))) == "recovery" for h in repair_hooks):
-            time.sleep(.5); repair_hooks.append(f.hook(session, edited=False))
-        f.cmd(["git", "switch", "main"]); f.env["PROBE_BRANCH"] = "main"
-        back_hook = f.hook(session, edited=False)
-        back_hooks = [back_hook]
-        for _ in range(2):
-            time.sleep(1.0); back_hooks.append(f.hook(session, edited=False))
-        waited_back = f.status(wait=60000)
-        stored_main = {row.get("path"): row.get("verdict") for row in f.all_states() if row.get("path")}
-        main_after_plain = branch_plain(f, "main")
-        switch_text = "\n".join(str(h.get("stdout", "")) for h in switch_hooks + [terminal_hook])
-        back_text = "\n".join(str(h.get("stdout", "")) for h in back_hooks)
-        failures = [p for p, verdict in other_plain.items() if verdict == "fail"]
-        recoveries = [p for p, verdict in main_after_plain.items() if verdict == "pass" and other_plain.get(p) == "fail"]
-        row = {"case": "D", "round": n, "version": VERSION, "runner": RUNNER,
-               "start_hook": start_hook, "main_run": main_run, "main_plain": main_plain,
-               "switched": switched, "terminal_hook": terminal_hook, "switch_hooks": switch_hooks,
-               "status_wait": waited, "stored_other": stored_other,
-               "runs_before_wait": before_wait_runs, "runs_after_wait": after_wait_runs,
-               "other_plain": other_plain, "repair_hooks": repair_hooks,
-               "back_hooks": back_hooks, "status_wait_back": waited_back,
-               "stored_main": stored_main, "main_after_plain": main_after_plain,
-               "computed": {
-                   "base_switch_silent_or_head_news": (not bool(switch_text.strip())) if VERSION == "base" else bool(switch_text.strip()),
-                   "other_failures_told": all(path in switch_text for path in failures),
-                   "repair_told": bool(re.search(r"FAIL -> PASS", "\n".join(str(h.get("stdout", "")) for h in repair_hooks))),
-                   "back_repairs_told": all(path in back_text for path in recoveries),
-                   "stored_other_matches_plain": all(stored_other.get(path) == verdict for path, verdict in other_plain.items()),
-                   "stored_main_matches_plain": all(stored_main.get(path) == verdict for path, verdict in main_after_plain.items()),
-                   "all_40_listed_other": len(stored_other) == 40,
-                   "all_40_listed_main": len(stored_main) == 40,
-                   "hook_limit_1_8s": all(h.get("seconds", 99) <= 1.8 for h in switch_hooks + repair_hooks + back_hooks + [terminal_hook]),
-               }}
-        return row
+        start=f.cli('start',timeout=60); starts=[f.start_hook(a),f.start_hook(b)]; began=time.monotonic();
+        for idx,(action,targets,_) in enumerate(plan):
+            changed=[]
+            for i in targets:
+                val='0' if action=='break' else '1'; f.write(f'src/m{i}.mjs',f'export const value={val};\n'); changed.append(f'tests/t{i}.test.mjs')
+            before=f.states(); count_before=marker_count(f); t0=time.monotonic()
+            ha=f.hook(a,True,f'src/m{targets[0]}.mjs'); ha['events']=events(ha['text'],changed); hooks.append({'step':idx,'session':a,'reply':ha})
+            if idx%2==1:
+                hb=f.hook(b,False); hb['events']=events(hb['text'],changed); hooks.append({'step':idx,'session':b,'reply':hb})
+            steps.append({'step':idx,'action':action,'paths':changed,'before':before,'after_hook':f.states(),'runs_before':count_before,'runs_after':marker_count(f),'elapsed':time.monotonic()-t0})
+            time.sleep(max(0,0.75-(time.monotonic()-t0)))
+        # Continue hooks until the first pass has settled, and three extra rounds.
+        quiet_rounds=0
+        for j in range(40):
+            ha=f.hook(a); ha['events']=events(ha['text'],[f'tests/t{i}.test.mjs' for i in range(120)]); hooks.append({'step':'drain','session':a,'reply':ha})
+            if j%2==0:
+                hb=f.hook(b); hb['events']=events(hb['text'],[f'tests/t{i}.test.mjs' for i in range(120)]); hooks.append({'step':'drain','session':b,'reply':hb})
+            states=f.states(); settled=len(states)==120 and all(x.get('state')=='current' for x in states.values())
+            quiet_rounds=quiet_rounds+1 if settled else 0
+            if quiet_rounds>=3:break
+            time.sleep(1)
+        final_plain={f'tests/t{i}.test.mjs':f.plain(f'tests/t{i}.test.mjs') for i in range(120)}
+        stored=f.states()
+        standing=[p for p,v in final_plain.items() if v['verdict']=='fail']
+        told_a={p:sum(1 for h in hooks if h['session']==a and h['reply'].get('events',{}).get(p)=='failure') for p in standing}
+        untold=[p for p in standing if told_a[p]==0]
+        stops=[]
+        for active in (False,True,True,True,True):
+            s=f.hook(a,event='Stop',entry='stop',active=active); s['decision_block']=('"decision":"block"' in s.get('stdout','') or '"decision": "block"' in s.get('stdout','')); stops.append(s)
+            if not s['decision_block']:break
+        return {'case':'B','version':version,'runner':RUNNER,'round':n,'start':start,'session_starts':starts,'steps':steps,'hooks':hooks,'stored':stored,'plain':final_plain,'stop':stops,
+          'computed':{'all_step_progress':all(x['runs_after']>=x['runs_before'] for x in steps),'stored_matches_plain':all(stored.get(p,{}).get('verdict')==v['verdict'] for p,v in final_plain.items()),'standing_failures':standing,'untold_at_stop':untold,'stop_held_iff_untold':bool(stops and stops[0]['decision_block'])==bool(untold),'duplicates':{p:c for p,c in told_a.items() if c>1},'hooks_under_1_8s':all(h['reply'].get('seconds',99)<=1.8 for h in hooks+[{'reply':x} for x in stops])}}
     finally:
         f.close()
 
+def d_fixture(version,label):
+    f=Fixture(version,label,40); f.write('package.json','{"private":true,"type":"module"}\n'); cfg={'baseline':{'onStart':'lookup-then-run-missing'},'coverage':{'enabled':False}}
+    if RUNNER=='node':cfg['nodeTest']=[{'name':'app','node':NODE,'include':['tests/*.test.mjs']}]
+    else:cfg['vitest']={}; f.write('vitest.config.mjs',"export default {test:{include:['tests/*.test.mjs'],minWorkers:1,maxWorkers:1,fileParallelism:false}};\n")
+    f.write('squeal.config.json',json.dumps(cfg))
+    for i in range(6):f.write(f'src/m{i}.mjs','export const value=1; export const unchanged=0;\n')
+    for i in range(40):f.write(f'tests/t{i}.test.mjs',test_source(f'm{i%6}',i<20,path=f'tests/t{i}.test.mjs'))
+    for i in range(2600):f.write(f'tracked/f{i}.txt',f'{i}\n')
+    install_deps(f); f.commit_init(); f.run(['git','switch','-c','other'])
+    for i in range(2600):f.write(f'tracked/f{i}.txt',f'other-{i}\n')
+    for i in range(3):f.write(f'src/m{i}.mjs','export const value=0; export const unchanged=0;\n')
+    for i in range(3,6):f.write(f'src/m{i}.mjs','export const value=1; export const unchanged=1;\n')
+    f.run(['git','add','-A']); f.run(['git','-c','user.name=probe','-c','user.email=probe@example.invalid','commit','-qm','other']); f.run(['git','switch','main']); return f
 
-def main() -> None:
-    rows: list[dict[str, Any]] = []
-    for n in range(1, ROUNDS + 1):
-        try:
-            row = b_round(n) if CASE == "B" else d_round(n)
-        except Exception as exc:
-            row = {"case": CASE, "round": n, "version": VERSION, "runner": RUNNER,
-                   "error": repr(exc), "trace": traceback.format_exc()}
-        rows.append(row); emit(row)
-    if len(rows) != ROUNDS or any("error" in row for row in rows): raise SystemExit(1)
+def d_round(version,n):
+    f=d_fixture(version,str(n)); session=f'D-{version}-{RUNNER}-{n}-A'
+    try:
+        start=f.cli('start',timeout=60); start_hook=f.start_hook(session); main_run=f.cli('run','--all','--force','--wait','120000',timeout=150); before_runs=marker_count(f)
+        f.run(['git','switch','other']); switch=[]
+        for j in range(5):
+            time.sleep(1); h=f.hook(session); h['events']=events(h['text'],[f'tests/t{i}.test.mjs' for i in range(40)]); switch.append(h)
+        wait_other=f.status(wait=60000); stored_other=f.states(); after_runs=marker_count(f)
+        plain_other={f'tests/t{i}.test.mjs':f.plain(f'tests/t{i}.test.mjs') for i in range(40)}
+        (f.root/'src/m0.mjs').write_text('export const value=1; export const unchanged=0;\n'); repairs=[]; repair_seen={}; m0paths=[f'tests/t{i}.test.mjs' for i in range(40) if i%6==0]
+        for j in range(45):
+            h=f.hook(session,edited=(j==0),path='src/m0.mjs'); h['events']=events(h['text'],m0paths); repairs.append(h)
+            repair_seen.update(h['events'])
+            if all(x in repair_seen for x in m0paths):break
+            time.sleep(.5)
+        f.run(['git','switch','main']); back=[]; back_seen={}; failed=[p for p,v in plain_other.items() if v['verdict']=='fail']
+        for j in range(45):
+            h=f.hook(session); h['events']=events(h['text'],failed); back.append(h)
+            back_seen.update(h['events'])
+            if all(p in back_seen for p in failed if p not in m0paths):break
+            time.sleep(1)
+        wait_main=f.status(wait=60000); stored_main=f.states(); plain_main={f'tests/t{i}.test.mjs':f.plain(f'tests/t{i}.test.mjs') for i in range(40)}
+        return {'case':'D','version':version,'runner':RUNNER,'round':n,'start':start,'start_hook':start_hook,'main_run':main_run,'switch_hooks':switch,'status_other':wait_other,'stored_other':stored_other,'runs_before_wait':before_runs,'runs_after_wait':after_runs,'plain_other':plain_other,'repair_hooks':repairs,'back_hooks':back,'status_main':wait_main,'stored_main':stored_main,'plain_main':plain_main,
+          'computed':{'switch_events':[{"hook":i,"events":h.get('events',{}),'seconds':h.get('seconds')} for i,h in enumerate(switch)],'stored_other_matches_plain':all(stored_other.get(p,{}).get('verdict')==v['verdict'] for p,v in plain_other.items()),'stored_main_matches_plain':all(stored_main.get(p,{}).get('verdict')==v['verdict'] for p,v in plain_main.items()),'all_40_other':len(stored_other)==40,'all_40_main':len(stored_main)==40,'runs_after_status':after_runs-before_runs,'repair_events':repair_seen,'back_events':back_seen,'hook_limit_1_8s':all(h.get('seconds',99)<=1.8 for h in switch+repairs+back)}}
+    finally:f.close()
 
-
-if __name__ == "__main__": main()
+def main():
+    rows=[]
+    for version in ('base','head'):
+        for n in range(1,ROUNDS+1):
+            try: row=b_round(version,n) if CASE=='B' else d_round(version,n)
+            except Exception as e:row={'case':CASE,'version':version,'runner':RUNNER,'round':n,'error':repr(e),'trace':traceback.format_exc()}
+            rows.append(row);emit(row)
+    if len(rows)!=2*ROUNDS or any('error' in r for r in rows):raise SystemExit(1)
+if __name__=='__main__':main()
