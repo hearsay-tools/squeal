@@ -1,0 +1,115 @@
+name: Review 1041 independent commands
+on:
+  push:
+    branches: [cez/60735288-rev-1041-probes]
+    paths: [.github/review-1041/probe.py, .github/workflows/review-1041-probes.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [node, pytest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - name: Await exact builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52085320038 --exit-status
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52085320038
+          github-token: ${{ github.token }}
+          pattern: release-*
+          path: downloaded
+      - name: Prepare paired runtimes
+        run: |
+          set +e
+          mkdir -p binaries/head binaries/base binaries/combined tools evidence
+          for version in base head combined; do cp -a downloaded/release-$version/. binaries/$version/; done
+          chmod +x binaries/*/squeal
+          python3 -m venv tools/venv
+          tools/venv/bin/pip install pytest > evidence/pytest-install.log 2>&1
+          echo $? > evidence/pytest-install.exit
+          node --version > evidence/node
+          tools/venv/bin/python --version > evidence/python
+      - name: Independent small paired pilot
+        run: |
+          set +e
+          for version in base head; do
+            python3 .github/review-1041/probe.py '${{ matrix.runner }}' "$version" pilot > evidence/pilot-$version.log 2>&1
+            echo $? > evidence/pilot-$version.exit
+            mv evidence/summary.json evidence/summary-$version.json
+            cat evidence/pilot-$version.log
+          done
+          python3 -c "from pathlib import Path; assert all(p.read_text().strip()=='0' for p in Path('evidence').glob('*.exit'))"
+      - name: Collect pilot evidence
+        if: always()
+        run: tar -czf pilot-${{ matrix.runner }}.tgz evidence .github/review-1041
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pilot-${{ matrix.runner }}
+          path: pilot-*.tgz
+          retention-days: 7
+  repetitions:
+    needs: pilot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [node, pytest]
+        version: [base, head, combined]
+        mode: [main, opposite]
+        exclude:
+          - version: combined
+            mode: opposite
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52085320038
+          github-token: ${{ github.token }}
+          pattern: release-*
+          path: downloaded
+      - name: Prepare version runtimes and Python
+        run: |
+          set +e
+          mkdir -p binaries/head binaries/base binaries/combined tools evidence
+          for version in base head combined; do cp -a downloaded/release-$version/. binaries/$version/; done
+          chmod +x binaries/*/squeal
+          python3 -m venv tools/venv
+          tools/venv/bin/pip install pytest > evidence/pytest-install.log 2>&1
+          echo $? > evidence/pytest-install.exit
+          node --version > evidence/node
+          tools/venv/bin/python --version > evidence/python
+          lscpu > evidence/cpu
+      - name: Compare every trial
+        run: |
+          set +e
+          python3 .github/review-1041/probe.py '${{ matrix.runner }}' '${{ matrix.version }}' '${{ matrix.mode }}' > evidence/probe.log 2>&1
+          code=$?
+          cat evidence/probe.log
+          echo "$code" > evidence/probe.exit
+          exit "$code"
+      - name: Collect raw evidence
+        if: always()
+        run: tar -czf probes-${{ matrix.runner }}-${{ matrix.version }}-${{ matrix.mode }}.tgz evidence .github/review-1041
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probes-${{ matrix.runner }}-${{ matrix.version }}-${{ matrix.mode }}
+          path: probes-*.tgz
+          retention-days: 7
