@@ -141,12 +141,8 @@ fn news_beside_a_changed_link_out_of_the_project() {
 #[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn hooks_stay_in_time_beside_changed_files() {
     let rounds = std::env::var("SQUEAL_MANY_ROUNDS").map_or(1, |n| n.parse().unwrap());
-    for (files, ending) in [
-        (2500, "txt"),
-        (2500, "mjs"),
-        (20_000, "txt"),
-        (20_000, "mjs"),
-    ] {
+    let many = if cfg!(debug_assertions) { 5000 } else { 20_000 };
+    for (files, ending) in [(2500, "txt"), (2500, "mjs"), (many, "txt"), (many, "mjs")] {
         fixture::with_clone(|pair| {
             let d = empty_start(pair);
             C.start(pair, "startup", &header(0, true));
