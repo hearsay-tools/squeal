@@ -20,7 +20,7 @@ jobs:
         with:
           run-id: 52189011825
           github-token: ${{ github.token }}
-          pattern: review-1073-*
+          pattern: review-1073b-*
           path: artifacts
           merge-multiple: false
       - uses: pnpm/action-setup@v6.1.0

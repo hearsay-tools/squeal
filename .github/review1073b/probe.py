@@ -83,6 +83,8 @@ def artifact(side: str, name: str) -> pathlib.Path:
     matches = [path for root in roots if root.exists() for path in root.rglob(name)]
     if len(matches) != 1:
         raise RuntimeError({"side": side, "name": name, "matches": [str(p) for p in matches]})
+    if name == "squeal":
+        matches[0].chmod(0o755)
     return matches[0]
 
 
@@ -166,7 +168,10 @@ def start_daemon(root: pathlib.Path, side: str, env: dict[str, str], target: str
         }
     }
     (cfg / "pools.json").write_text(json.dumps(settings))
-    env["SQUEAL_RUNNER_HOST"] = str(ARTIFACTS / side / "host/cli/squeal.mjs")
+    host = artifact(side, "squeal.mjs")
+    if not host.is_file():
+        raise RuntimeError({"missingRunnerHost": str(host)})
+    env["SQUEAL_RUNNER_HOST"] = str(host)
     launch = side_command(side, env)
     return [run([*launch, "start"], root, env, 120)]
 
