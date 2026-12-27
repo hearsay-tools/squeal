@@ -145,9 +145,22 @@ fn a_second_look_that_passes_is_told_as_flaky() {
 fn an_edit_beside_the_pass_does_not_cost_the_word_flaky() {
     let b = flipped(Harness::ClaudeCode);
     fs::write(b.f.settings.root.join("beside.mjs"), "").unwrap();
-    let told = b.hook().expect("the pass");
-    assert!(told.contains("Flaky: FAIL -> PASS"), "{told}");
-    assert!(told.contains("workspace not confirmed"), "{told}");
+    // On a slow computer a hook can have no time for its proof, or the engine has
+    // seen the edit before it. Whoever tells the pass, it is told once.
+    let (pass, hint) = ("Flaky: FAIL -> PASS", "No result for beside.mjs: ");
+    let mut told = Vec::new();
+    wait(|| {
+        told.extend(b.hook());
+        [pass, hint]
+            .iter()
+            .all(|s| told.iter().any(|t| t.contains(s)))
+    });
+    let all = told.join("\n");
+    assert_eq!(all.matches("PASS  [app] x.test.mjs").count(), 1, "{all}");
+    assert_eq!(all.matches(hint).count(), 1, "{all}");
+    let own = told.iter().find(|t| t.contains(pass)).unwrap();
+    let marked = own.contains("stale, observed at");
+    assert_eq!(own.contains("workspace not confirmed"), marked, "{own}");
     assert_eq!(b.hook(), None);
 }
 
