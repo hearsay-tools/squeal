@@ -1,0 +1,36 @@
+name: Review beta 237 Stop fixed binary
+on:
+  push:
+    branches: [cez/60735288-rev-237-probes]
+    paths: [.github/workflows/rev-237-stop-build.yml]
+  workflow_dispatch:
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '98f66c6fd34f9a6386037633b0bb95342e4eee0f'}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0', cache: pnpm}
+      - name: Build exact release
+        run: |
+          set -euo pipefail
+          mkdir -p output/logs
+          git rev-parse HEAD | tee output/commit
+          pnpm install --frozen-lockfile > output/logs/install 2>&1
+          pnpm run build > output/logs/build 2>&1
+          git diff --stat > output/build-drift
+          (cd rust && cargo build --release --locked -p squeal-cli) > output/logs/cargo 2>&1
+          cp rust/target/release/squeal output/squeal
+          cp -a plugins/claude-code/dist output/dist
+          sha256sum output/squeal > output/binary.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-fixed
+          path: output
+          retention-days: 7
