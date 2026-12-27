@@ -27,7 +27,6 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p review-sleep-evidence
-          git fetch --depth=1 origin 9c9420acff
           python3 - <<'PY'
           import pathlib,subprocess
           paths=['rust/crates/squeal-watch/src/fsevents.rs','rust/crates/squeal-hosts/src/process/pgrp.rs']
