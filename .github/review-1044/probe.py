@@ -61,6 +61,8 @@ class Fixture:
         self.env.update(HOME=str(self.tmp / "home"), XDG_RUNTIME_DIR=str(self.runtime),
                         SQUEAL_RUNNER_HOST=str(DIST), GIT_NO_REPLACE_OBJECTS="1",
                         PROBE_CONTROL=str(self.control))
+        self.hold = self.control / "hold"
+        self.env["PROBE_HOLD"] = str(self.hold)
         self.env.pop("GH_TOKEN", None)
         self.env.pop("GITHUB_TOKEN", None)
         self.session = f"row1044-{label}"
@@ -77,8 +79,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 test('recorded value', async () => {
   const c = process.env.PROBE_CONTROL;
-  const marker = path.join(c, `started-${process.env.PROBE_ROUND || 'init'}`);
-  fs.writeFileSync(marker, String(value));
+  const marker = path.join(c, 'started.log');
+  fs.appendFileSync(marker, `${value}\\n`);
   const hold = process.env.PROBE_HOLD;
   while (hold && fs.existsSync(hold)) await new Promise(r => setTimeout(r, 5));
   assert.equal(value, 1);
@@ -102,6 +104,7 @@ test('recorded value', async () => {
             r = command(args, self.root, self.env)
             if r["exit"] != 0:
                 raise RuntimeError(r)
+        (self.root / "node_modules").symlink_to(WORKSPACE / "node_modules")
 
     def sq(self, *args: object, timeout: float = 180, input_text: str | None = None) -> dict[str, object]:
         return command([BIN, *args], self.root, self.env, timeout=timeout, input_text=input_text)
@@ -139,15 +142,16 @@ test('recorded value', async () => {
                 "stdout": r["stdout"], "stderr": r["stderr"]}
 
     def held_run(self, round_no: int) -> tuple[subprocess.Popen[str], Path]:
-        hold = self.control / f"hold-{round_no}"
+        hold = self.hold
+        before = hold.parent.joinpath("started.log").stat().st_size if hold.parent.joinpath("started.log").exists() else 0
         hold.write_text("hold")
-        env = dict(self.env, PROBE_HOLD=str(hold), PROBE_ROUND=str(round_no))
+        env = dict(self.env, PROBE_ROUND=str(round_no))
         p = subprocess.Popen([str(BIN), "run", "--all", "--wait", "120000"], cwd=self.root,
                              env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        marker = self.control / f"started-{round_no}"
         until = time.monotonic() + 45
         while time.monotonic() < until:
-            if marker.exists():
+            marker = self.control / "started.log"
+            if marker.exists() and marker.stat().st_size > before:
                 return p, hold
             if p.poll() is not None:
                 out, err = p.communicate()
