@@ -15,6 +15,8 @@ jobs:
       REVIEW_ROUNDS: '30'
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/cache@v4
         with:
           path: |
@@ -29,21 +31,35 @@ jobs:
           node-version-file: .node-version
       - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile && pnpm run build
-      - name: Random rounds on the runner filesystem
+      - name: Corrected required random rounds
         run: |
           mkdir -p review-evidence
           set -o pipefail
           cd rust
           cargo test --release --locked -j 4 -p squeal-engine --test assembly reviewer_mac::required_ -- --include-ignored --test-threads=1 --nocapture 2>&1 | tee ../review-evidence/mac-default.log
-      - name: Random rounds on case-sensitive APFS
+      - name: Corrected required case-sensitive rounds
         if: always()
         run: |
-          hdiutil create -size 512m -type SPARSE -fs APFSX -volname squeal-review "$RUNNER_TEMP/review.sparseimage"
+          mkdir -p review-evidence
+          hdiutil create -size 512m -type SPARSE -fs HFSX -volname squeal-review "$RUNNER_TEMP/review.sparseimage"
           hdiutil attach "$RUNNER_TEMP/review.sparseimage" -mountpoint "$RUNNER_TEMP/case-sensitive"
           export REVIEW_FIXTURE_ROOT="$RUNNER_TEMP/case-sensitive"
           set -o pipefail
           cd rust
           cargo test --release --locked -j 4 -p squeal-engine --test assembly reviewer_mac::required_ -- --include-ignored --test-threads=1 --nocapture 2>&1 | tee ../review-evidence/mac-sensitive.log
+      - name: Additional worktree and link boundaries
+        run: |
+          mkdir -p review-evidence
+          set -o pipefail
+          cd rust
+          cargo test --release --locked -j 4 -p squeal-engine --test assembly reviewer_mac::additional_ -- --include-ignored --test-threads=1 --nocapture 2>&1 | tee ../review-evidence/mac-additional.log
+      - name: Half-closed queued hook
+        if: always()
+        run: |
+          mkdir -p review-evidence
+          set -o pipefail
+          cd rust
+          cargo test --locked -j 4 -p squeal-daemon --features dev-harness --test daemon_service independent_half_closed -- --nocapture 2>&1 | tee ../review-evidence/mac-half-close.log
       - name: Each repair's test fails without that repair
         if: always()
         run: python3 scripts/review-macos/red.py
@@ -60,6 +76,8 @@ jobs:
       CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/cache@v4
         with:
           path: |
@@ -88,8 +106,8 @@ jobs:
             cd rust
             cargo test --locked -j 4 -p squeal-engine --lib folder:: -- --nocapture
             cargo test --locked -j 4 -p squeal-engine --test assembly lost_temp:: -- --include-ignored --test-threads=1 --nocapture
-            cargo test --locked -j 4 -p squeal-daemon --features dev-harness --lib socket::tests:: -- --test-threads=1 --nocapture
-            cargo test --locked -j 4 -p squeal-daemon --features dev-harness --lib invocation::tests::deadlines:: -- --test-threads=1 --nocapture
+            cargo test --locked -j 4 -p squeal-daemon --features dev-harness --test daemon_service socket:: -- --test-threads=1 --nocapture
+            cargo test --locked -j 4 -p squeal-daemon --features dev-harness --test daemon_service invocation::deadlines:: -- --test-threads=1 --nocapture
             cargo test --locked -j 4 -p squeal-cli --test cli ps::native::a_daemon_started_by_the_link -- --nocapture
             cd ..
           done 2>&1 | tee review-evidence/linux-touched.log

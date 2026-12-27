@@ -165,3 +165,34 @@ fn a_hook_that_gave_up_takes_no_place() {
     assert_eq!(slow.hooks.load(SeqCst), 33);
     server.close().unwrap();
 }
+
+#[test]
+fn independent_half_closed_queued_hook_keeps_its_reply_once() {
+    let (tmp, scratch, lock) = fixture();
+    let root = tmp.path().canonicalize().unwrap();
+    let hook = cancel(&root);
+    let slow = Slow::new(Duration::from_millis(400));
+    let server = Server::bind(&scratch, &lock, slow.clone()).unwrap();
+    server.ready();
+    let owner = ping(&scratch, soon()).unwrap();
+    thread::scope(|scope| {
+        let first = scope.spawn(|| answered(&scratch, &owner, &hook, 32));
+        until("all slots used", || slow.hooks.load(SeqCst) == 32);
+        let action = array![1, "pi", "s", "main", array!["cancel", format!("w{}", "12".repeat(16))]];
+        let params = array![root.to_str().unwrap(), "ef".repeat(16), action];
+        let packet = request(9, VERSION, scratch.clone_id(), server.incarnation(), 1800, params);
+        let mut queued = raw(&scratch);
+        let began = Instant::now();
+        queued.write_all(&packet).unwrap();
+        queued.shutdown(std::net::Shutdown::Write).unwrap();
+        let ordinary = scope.spawn(|| call(&scratch, &owner, &hook, by(1800)).unwrap());
+        assert_eq!(super::protocol::read(&mut queued)[2], true);
+        super::protocol::closed(&mut queued);
+        assert!(ordinary.join().unwrap().is_ok());
+        assert!(began.elapsed() < Duration::from_millis(1800));
+        assert_eq!(first.join().unwrap(), 32);
+        eprintln!("REVIEW half-closed and normal queue answers in {:?}", began.elapsed());
+    });
+    assert_eq!(slow.hooks.load(SeqCst), 34);
+    server.close().unwrap();
+}

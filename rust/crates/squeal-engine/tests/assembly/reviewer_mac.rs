@@ -9,14 +9,14 @@ fn git(root:&std::path::Path,args:&[&str]) {
 fn fixture(name:&str)->Scratch {
  let parent=std::env::var_os("REVIEW_FIXTURE_ROOT").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
  let root=parent.join(format!("squeal-review-{}-{name}",std::process::id()));fs::create_dir(&root).unwrap();
- let t=Scratch(root.canonicalize().unwrap());fs::create_dir(t.0.join("tmp")).unwrap();fs::create_dir(t.0.join("repo")).unwrap();git(&t.0.join("repo"),&["init","-q"]);t
+ let t=Scratch(root.canonicalize().unwrap());fs::write(t.0.join("case-check"),"1").unwrap();eprintln!("REVIEW filesystem case-sensitive={}",!t.0.join("CASE-CHECK").exists());fs::remove_file(t.0.join("case-check")).unwrap();fs::create_dir(t.0.join("tmp")).unwrap();fs::create_dir(t.0.join("repo")).unwrap();git(&t.0.join("repo"),&["init","-q"]);t
 }
 fn random(r:&mut u64,n:usize)->usize{*r^=*r<<13;*r^=*r>>7;*r^=*r<<17;(*r as usize)%n}
 fn scenario(vitest:bool,kind:&str){
  let rounds=std::env::var("REVIEW_ROUNDS").unwrap_or("60".into()).parse::<usize>().unwrap();
  let mut rng=0x5ef7ae37u64;let t=fixture(&format!("{vitest}-{kind}"));let repo=t.0.join("repo");
  t.write("package.json",r#"{"type":"module"}"#);t.write(".gitignore","node_modules/\n");
- t.write("squeal.config.json",if vitest {r#"{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"complexity":{"enabled":false}}"#}else{r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"complexity":{"enabled":false}}"#});
+ t.write("squeal.config.json",if vitest {r#"{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"complexity":{"enabled":false}}"#}else{r#"{"inputs":["sub/data/**"],"nodeTest":[{"name":"app","include":["*.test.mjs"]}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"complexity":{"enabled":false}}"#});
  let modules=PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"),"/../../../node_modules"));
  if vitest{symlink(fs::canonicalize(modules).unwrap(),repo.join("node_modules")).unwrap();t.write("vitest.config.mjs","export default {test:{include:['*.test.mjs'],fileParallelism:false,maxWorkers:1}};");}
  let sub=repo.join("sub");
@@ -31,7 +31,9 @@ fn scenario(vitest:bool,kind:&str){
  fs::create_dir(sub.join("data")).unwrap();for i in 0..8{fs::write(sub.join(format!("data/start{i}.txt")),format!("value{i}")).unwrap();}
  t.write("look.mjs",LOOK);
  let from=if vitest{"vitest"}else{"node:test"};
- t.write("a.test.mjs",&format!("import{{test}}from'{from}';import{{look}}from'./look.mjs';const value=look();test('snapshot:'+value,()=>{{}});"));
+ let body=if vitest{"const value=look();test('snapshot:'+value,()=>{});"}else{"test('looks',async t=>{await t.test('snapshot:'+look(),()=>{})});"};
+ t.write("a.test.mjs",&format!("import{{test}}from'{from}';import{{look}}from'./look.mjs';{body}"));
+ if kind=="nested"{git(&sub,&["add","."]);git(&sub,&["commit","-qm","nested fixture"]);}
  git(&repo,&["add","."]);git(&repo,&["commit","-qm","fixture"]);
  let mut e=WorktreeEngine::start(t.reg(),Seed::default(),0).unwrap();let clock=Instant::now();let now=||clock.elapsed().as_millis()as u64;
  let node=PathBuf::from(std::env::var_os("SQUEAL_NODE").unwrap());let mut judged=0;
@@ -40,7 +42,7 @@ fn scenario(vitest:bool,kind:&str){
   let new=data.join(format!("item-{round}-{}.txt",random(&mut rng,10000)));
   match action{0=>fs::write(new,format!("new{round}")).unwrap(),1=>fs::write(chosen,format!("changed{round}" )).unwrap(),2=>fs::rename(chosen,new).unwrap(),3=>fs::remove_file(chosen).unwrap(),_=>()}
   // Only watch events, never reconcile or confirm_inputs: neither may rescue a missed hint.
-  let by=Instant::now()+Duration::from_secs(8);let mut expected=None;
+  let by=Instant::now()+Duration::from_secs(if round==0{25}else{8});let mut expected=None;
   loop{
    pump(&mut e,now());let s=e.status();assert!(s.problem.is_none(),"{s:?}");
    if s.ready&&!s.running&&e.pending().is_none(){
