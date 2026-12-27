@@ -1,9 +1,17 @@
 name: Review 1057 exact release binaries # pilot rerun after prompt/trio probe repair
 on:
-  push:
-    branches: [cez/60735288-rev-1057]
-    paths: [.github/workflows/rev-1057-build.yml]
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Pilot or full paired matrix
+        required: true
+        type: choice
+        options: [pilot, full]
+        default: pilot
+      build_run:
+        description: Existing exact-binary build run ID (required for full)
+        required: false
+        type: string
 permissions:
   contents: read
 env:
@@ -11,6 +19,7 @@ env:
   CARGO_INCREMENTAL: '0'
 jobs:
   build:
+    if: inputs.mode != 'full' || inputs.build_run == ''
     strategy:
       fail-fast: false
       matrix:
@@ -54,6 +63,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   pilot:
+    if: inputs.mode != 'full'
     needs: build
     strategy:
       fail-fast: false
@@ -115,8 +125,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   pilot-aggregate:
+    if: always() && inputs.mode != 'full'
     needs: pilot
-    if: always()
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -134,5 +144,106 @@ jobs:
         if: always()
         with:
           name: review-1057-pilot-comparison
+          path: comparison.log
+          retention-days: 7
+  full:
+    if: inputs.mode == 'full'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: paired
+            runner: node
+            shard: 0
+          - version: paired
+            runner: node
+            shard: 1
+          - version: paired
+            runner: node
+            shard: 2
+          - version: paired
+            runner: vitest
+            shard: 0
+          - version: paired
+            runner: vitest
+            shard: 1
+          - version: paired
+            runner: vitest
+            shard: 2
+          - version: stable
+            runner: node
+            shard: 0
+          - version: stable
+            runner: node
+            shard: 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    name: full-${{ matrix.version }}-${{ matrix.runner }}-${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+          cache: pnpm
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
+          pattern: review-1057-release-*
+          path: downloaded
+      - name: Install probe dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p binaries
+          cp -a downloaded/review-1057-release-base binaries/base
+          cp -a downloaded/review-1057-release-head binaries/head
+          chmod +x binaries/*/squeal
+          pnpm install --frozen-lockfile
+          python3 -m venv .review-venv
+          .review-venv/bin/pip install pytest==9.0.2
+          git worktree add --detach stable-source squeal--v0.1.812
+          test "$(node -p "require('./stable-source/package.json').version")" = 0.1.812
+      - name: Run full paired probe shard
+        env:
+          PROBE_VERSION: ${{ matrix.version }}
+          PROBE_RUNNER: ${{ matrix.runner }}
+          PROBE_MODE: full
+          PROBE_SHARD: ${{ matrix.shard }}
+        run: |
+          set -o pipefail
+          python3 -u .github/rev-1057/probe.py | tee evidence.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1057-full-${{ matrix.version }}-${{ matrix.runner }}-${{ matrix.shard }}
+          path: |
+            evidence
+            evidence.log
+          if-no-files-found: error
+          retention-days: 7
+  full-aggregate:
+    needs: full
+    if: always() && inputs.mode == 'full'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: review-1057-full-*
+          path: collected
+      - name: Compare full rows
+        env:
+          PROBE_MODE: full
+        run: |
+          set -o pipefail
+          python3 .github/rev-1057/aggregate.py | tee comparison.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1057-full-comparison
           path: comparison.log
           retention-days: 7
