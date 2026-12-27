@@ -10,7 +10,7 @@ permissions:
 
 env:
   COMMIT: c829e59066f3d5030699c9296b9ddd3a09ccf025
-  PILOT: ${{ endsWith(github.ref_name, '-full') && '' || '1' }}
+  PILOT: ${{ !endsWith(github.ref_name, '-full') && '1' || '' }}
 
 jobs:
   pair:
