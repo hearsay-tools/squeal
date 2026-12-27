@@ -1,0 +1,108 @@
+name: Review Jest real daemon comparisons
+on:
+  push:
+    branches: [cez/60735288-rev-jest-compiled-probes]
+    paths: [.github/workflows/review-jest-daemon.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - name: Await pinned builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52078976557 --exit-status
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52078976557
+          github-token: ${{ github.token }}
+          pattern: release-*
+          path: downloaded
+      - name: Prepare tools
+        run: |
+          set +e
+          mkdir -p binaries/head binaries/base tools evidence
+          cp -a downloaded/release-head/. binaries/head/
+          cp -a downloaded/release-base/. binaries/base/
+          chmod +x binaries/*/squeal
+          echo '{"private":true,"dependencies":{"jest":"30.5.2","jest-environment-node":"30.5.2"}}' > tools/package.json
+          (cd tools && pnpm install --ignore-workspace) > evidence/tools.log 2>&1
+          echo $? > evidence/tools.exit
+      - name: Pilot paired daemon edits
+        run: |
+          set +e
+          python3 .github/review-jest/daemon.py pilot > evidence/pilot-daemon.log 2>&1
+          code=$?
+          cat evidence/pilot-daemon.log
+          echo "$code" > evidence/pilot-daemon.exit
+          exit "$code"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: daemon-pilot
+          path: evidence
+          retention-days: 7
+  full:
+    needs: pilot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [full, timing]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52078976557
+          github-token: ${{ github.token }}
+          pattern: release-*
+          path: downloaded
+      - name: Prepare paired runtimes and stable release
+        run: |
+          set +e
+          mkdir -p binaries/head binaries/base binaries/stable tools evidence
+          cp -a downloaded/release-head/. binaries/head/
+          cp -a downloaded/release-base/. binaries/base/
+          chmod +x binaries/*/squeal
+          git fetch origin tag squeal--v0.1.812
+          git archive squeal--v0.1.812 plugins/claude-code/dist | tar -xf - -C binaries/stable --strip-components=2
+          git rev-parse squeal--v0.1.812^{commit} > evidence/stable-commit
+          echo '{"private":true,"dependencies":{"jest":"30.5.2","jest-environment-node":"30.5.2"}}' > tools/package.json
+          (cd tools && pnpm install --ignore-workspace) > evidence/tools.log 2>&1
+          echo $? > evidence/tools.exit
+          node --version > evidence/node
+          lscpu > evidence/cpu
+      - name: Equal paired probes
+        run: |
+          set +e
+          python3 .github/review-jest/daemon.py '${{ matrix.mode }}' > evidence/daemon-${{ matrix.mode }}.log 2>&1
+          code=$?
+          cat evidence/daemon-${{ matrix.mode }}.log
+          echo "$code" > evidence/daemon-${{ matrix.mode }}.exit
+          exit "$code"
+      - name: Archive evidence without live dependencies
+        if: always()
+        run: |
+          set +e
+          find evidence -name node_modules -type l -delete
+          tar -czf daemon-${{ matrix.mode }}.tgz evidence .github/review-jest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: daemon-${{ matrix.mode }}
+          path: daemon-*.tgz
+          retention-days: 7
