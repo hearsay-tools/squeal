@@ -4,10 +4,10 @@
 //! others too: they are listed and run again, and nothing that they said counts.
 use super::*;
 use std::{
-    sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError},
+    sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError},
     thread::{self, Scope},
 };
-use worker::Asked;
+use worker::{Answer, Asked};
 
 /// How often an open run is looked at.
 const POLL: Duration = Duration::from_millis(1);
@@ -27,7 +27,7 @@ struct Open {
     selected: Arc<Selection>,
     logs: RunLogs,
     how: How,
-    tx: Sender<io::Result<Value>>,
+    tx: Answer<Value>,
 }
 enum How {
     /// With commands of its own, on another thread.
@@ -70,13 +70,15 @@ impl<'a> Placed<'a> {
             };
             match request {
                 Ok(Request::Discover(asked, tx)) => {
-                    let _ = tx.send(self.discover(&asked));
+                    tx.send(self.discover(&asked));
                 }
                 Ok(Request::Run(job, tx)) => {
                     let idle = open.is_empty();
                     match self.begin(threads, job, idle, tx) {
                         Ok(run) => open.push(run),
-                        Err((tx, ended)) => drop(tx.send(ended)),
+                        Err((tx, ended)) => {
+                            tx.send(ended);
+                        }
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => (),
@@ -89,7 +91,7 @@ impl<'a> Placed<'a> {
                     ended => {
                         let cleaned = run.logs.cleanup_with_bytecode();
                         let ended = cleaned.and(ended).map(Option::unwrap);
-                        let _ = run.tx.send(ended.and_then(|v| self.target.here(v)));
+                        run.tx.send(ended.and_then(|v| self.target.here(v)));
                     }
                 }
             }
@@ -125,8 +127,8 @@ impl<'a> Placed<'a> {
         threads: &'s Scope<'s, 'a>,
         job: Job,
         idle: bool,
-        tx: Sender<io::Result<Value>>,
-    ) -> Result<Open, (Sender<io::Result<Value>>, io::Result<Value>)> {
+        tx: Answer<Value>,
+    ) -> Result<Open, (Answer<Value>, io::Result<Value>)> {
         let logs = match RunLogs::create(&self.dir.join("logs")) {
             Ok(logs) => logs,
             Err(e) => return Err((tx, Err(e))),
