@@ -168,8 +168,11 @@ fn a_run_whose_shell_dies_has_no_outcome_and_an_idle_one_is_replaced() {
                 thread::sleep(Duration::from_millis(5));
             }
             kill(&f.read("shell-pid"));
-            // Its command goes with it here, as nothing owns it.
-            kill(&f.read("active"));
+            // Its command goes with it here, as nothing owns it. Without
+            // `setsid` it can have ended with its shell.
+            let _ = std::process::Command::new("kill")
+                .args(["-KILL", f.read("active").trim()])
+                .status();
         });
         beside.run_open(&run(&f, "block"), None).err().unwrap()
     });
