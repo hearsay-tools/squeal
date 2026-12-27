@@ -152,3 +152,21 @@ fn a_start_without_time_for_the_proof_opens_and_leaves_the_read() {
     assert_eq!(bed.writer_read().1, FILES);
     assert_eq!(bed.message_read(&pin), (FILES, 0));
 }
+
+/// `squeal stop` and an update end the daemon. What came into the store until
+/// the next one is read by its first start.
+#[test]
+fn a_start_after_another_daemon_reads_the_store_again() {
+    let mut bed = Bed::new();
+    bed.open("first", None);
+    bed.open("second", None);
+    bed.writer_read();
+    let next = Writers::open(&bed.s).unwrap();
+    drop(std::mem::replace(&mut bed.writers, next));
+    let path = writer::snapshot(&bed.s, Main, |tx| Ok(tx.path().unwrap().to_owned())).unwrap();
+    let sql = "UPDATE known_states SET outcome='fail',validity='current' WHERE check_id=2";
+    let db = Connection::open(path).unwrap();
+    assert_eq!(db.execute(sql, []).unwrap(), 1);
+    bed.open("third", None);
+    assert_eq!(bed.writer_read(), (FILES, FILES));
+}
