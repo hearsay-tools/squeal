@@ -11,13 +11,12 @@ on:
 permissions: {contents: read, actions: read}
 jobs:
   probe:
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix: {runner: [node, vitest], version: [base, head]}
-    name: ${{ inputs.mode }}-${{ matrix.runner }}-${{ matrix.version }}
+    name: ${{ inputs.mode || 'pilot' }}-${{ matrix.runner }}-${{ matrix.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
@@ -25,7 +24,7 @@ jobs:
         with: {node-version: '26.13.0'}
       - uses: actions/download-artifact@v4
         with:
-          run-id: '${{ inputs.build_run }}'
+          run-id: '${{ inputs.build_run || '52098200296' }}'
           github-token: '${{ github.token }}'
           pattern: release-*
           path: downloaded
@@ -45,8 +44,8 @@ jobs:
         env:
           RUNNER: ${{ matrix.runner }}
           VERSION: ${{ matrix.version }}
-          MODE: ${{ inputs.mode }}
-          ROUNDS: ${{ inputs.rounds }}
+          MODE: ${{ inputs.mode || 'pilot' }}
+          ROUNDS: ${{ inputs.rounds || '2' }}
         run: |
           set -euo pipefail
           python3 .github/review-1044/probe.py | tee evidence/probe.log
