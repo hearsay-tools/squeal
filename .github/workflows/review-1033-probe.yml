@@ -28,15 +28,11 @@ jobs:
           run-id: 52047997999
           path: .
           github-token: ${{ github.token }}
-      - name: Smoke judged retry probes
+      - name: Supplemental verified kills mixed-version retries and independent C inputs
         run: |
           set -euo pipefail
           mkdir -p evidence
-          MODE=smoke python3 -u .github/review-1033/probe.py | tee evidence/smoke.jsonl
-      - name: Full required A B C probes
-        run: |
-          set -euo pipefail
-          MODE=full python3 -u .github/review-1033/probe.py | tee evidence/full.jsonl
+          MODE=supplement python3 -u .github/review-1033/probe.py | tee evidence/supplement.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:
