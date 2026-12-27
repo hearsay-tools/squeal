@@ -85,7 +85,9 @@ fn superseded_scan_stops_before_walking_the_remaining_files() {
     });
     // A refresh without a file delta replaces the scan but reuses the host.
     e.reconcile();
-    // Beside the asked ones: those answered before, none on a quick machine.
+    pump(&mut e, 0);
+    // The scan is dropped now. Each walk answered before made room for one more,
+    // none on a quick machine. The lane answers one by one: the last is not.
     let answered = walks(&t) - 1;
     ready(&mut e);
     let count = walks(&t);
