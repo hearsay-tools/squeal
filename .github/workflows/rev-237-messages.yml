@@ -56,7 +56,7 @@ jobs:
           PROBE_RUNNER: ${{ matrix.runner }}
           PROBE_MODE: ${{ inputs.mode || 'pilot' }}
           PROBE_ROUNDS: ${{ inputs.mode == 'full' && '4' || inputs.rounds || '2' }}
-          PROBE_OFFSET: ${{ inputs.mode == 'full' && matrix.shard * 4 || '0' }}
+          PROBE_OFFSET: ${{ matrix.shard }}
           PROBE_TEMPLATE: ${{ github.workspace }}/fixture-template
         run: |
           set -o pipefail

@@ -3,7 +3,7 @@
 from __future__ import annotations
 import json, os, pathlib, re, shutil, sqlite3, subprocess, tempfile, time, traceback
 from typing import Any
-W=pathlib.Path(os.environ['GITHUB_WORKSPACE']); RUNNER=os.environ['PROBE_RUNNER']; CASE=os.environ['PROBE_CASE']; ROUNDS=int(os.environ.get('PROBE_ROUNDS','1')); OFFSET=int(os.environ.get('PROBE_OFFSET','0')); MODE=os.environ.get('PROBE_MODE','pilot'); NODE=shutil.which('node') or 'node'
+W=pathlib.Path(os.environ['GITHUB_WORKSPACE']); RUNNER=os.environ['PROBE_RUNNER']; CASE=os.environ['PROBE_CASE']; ROUNDS=int(os.environ.get('PROBE_ROUNDS','1')); OFFSET=4*int(os.environ.get('PROBE_OFFSET','0')); MODE=os.environ.get('PROBE_MODE','pilot'); NODE=shutil.which('node') or 'node'
 OUT=W/'evidence'; OUT.mkdir(exist_ok=True)
 
 def emit(row):
