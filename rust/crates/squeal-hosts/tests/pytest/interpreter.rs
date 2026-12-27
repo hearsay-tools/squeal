@@ -112,7 +112,9 @@ fn a_shim_is_asked_each_time() {
 }
 
 /// It keeps the name it was called by, so Python stays in the environment and
-/// calls the shim its own program. A file elsewhere says what it starts.
+/// calls the shim its own program. A file elsewhere says what it starts. Python
+/// on macOS asks the system for its program and is not deceived.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_shim_that_python_takes_for_itself_is_asked_each_time() {
     let (_dir, w) = tree();

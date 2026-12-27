@@ -222,7 +222,9 @@ fn a_module_behind_a_link_that_leads_outside_keeps_no_result() {
     std::os::unix::fs::symlink(place.join("linked"), modules.join("linked")).unwrap();
     t.pass();
     load(&mut t, &place.join("linked/x.js"));
-    load(&mut t, &std::env::temp_dir().join("made-by-the-test.js"));
+    // Runners name the real path, and /var is a link on macOS.
+    let tmp = std::env::temp_dir().canonicalize().unwrap();
+    load(&mut t, &tmp.join("made-by-the-test.js"));
     let index = t.index();
     assert_eq!(row(&t, &index).outside, None);
     load(&mut t, &place.join("else/x.js"));

@@ -4,7 +4,11 @@ use super::*;
 
 /// What this test process runs at. A runner is never raised above it.
 fn own() -> i32 {
-    let out = Command::new("nice").output().unwrap();
+    let pid = std::process::id().to_string();
+    let out = Command::new("ps")
+        .args(["-o", "nice=", "-p", &pid])
+        .output()
+        .unwrap();
     String::from_utf8(out.stdout)
         .unwrap()
         .trim()
@@ -28,7 +32,8 @@ fn told(t: &Scratch, runner: &str) -> String {
 }
 
 fn check(settings: &str, want: i32) {
-    let want = want.max(own());
+    // 0 leaves a runner at what this process has, which can be below 0 (macOS CI).
+    let want = if want == 0 { own() } else { want.max(own()) };
     let want = format!("{want} {want}");
     let t = Scratch::new("vitest");
     scratch::project(&t, "", &[], &[], TELL);

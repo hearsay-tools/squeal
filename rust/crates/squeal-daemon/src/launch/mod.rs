@@ -396,7 +396,7 @@ fn live(
     if !scratch.is_live() {
         return Err(ErrorKind::InvalidInput.into());
     }
-    let mut launch = Launch::new(&std::env::current_exe()?);
+    let mut launch = Launch::new(&squeal_presence::host::program()?);
     launch.args = vec!["--serve-live-inherited".into(), scratch.common_dir().into()];
     launch.runtime_dir = std::env::var_os("XDG_RUNTIME_DIR");
     launch.bus_address = std::env::var_os("DBUS_SESSION_BUS_ADDRESS");

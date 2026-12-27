@@ -95,7 +95,10 @@ fn earlier_child_exit_still_requires_pump_completion() {
 
 #[test]
 fn eof_without_exit_is_not_enough() {
-    let e = after_loss("fs.closeSync(1); setInterval(()=>{},1000)", false, false).unwrap_err();
+    // Node on macOS crashes at the end of its input if something of its own got
+    // the number 1, so take it.
+    let eof = "fs.closeSync(1); fs.openSync('/dev/null'); setInterval(()=>{},1000)";
+    let e = after_loss(eof, false, false).unwrap_err();
     assert!(e.to_string().contains("closed its pipes"), "{e}");
 }
 

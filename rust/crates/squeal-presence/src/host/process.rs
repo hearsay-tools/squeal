@@ -17,6 +17,17 @@ pub fn pid_namespace() -> Option<String> {
     ProcRoot::host().pid_namespace()
 }
 
+/// The file of this program. Linux names it without links. macOS names it as it
+/// was started, so by `current/bin/squeal` a daemon would never see that another
+/// version was chosen (`launch::selected`).
+pub fn program() -> io::Result<std::path::PathBuf> {
+    let exe = std::env::current_exe()?;
+    if cfg!(target_os = "macos") {
+        return Ok(exe.canonicalize().unwrap_or(exe));
+    }
+    Ok(exe)
+}
+
 /// The fields of `/proc/<pid>/stat` `harnessGone` reads (`ProcStat`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProcStat {

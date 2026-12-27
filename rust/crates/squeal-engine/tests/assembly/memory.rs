@@ -2,6 +2,7 @@
 use super::*;
 
 /// The test process and its host tell their value.
+#[cfg(target_os = "linux")]
 const TELL: &str = "const of=p=>fs.readFileSync(`/proc/${p}/oom_score_adj`,'utf8').trim();fs.writeFileSync('../told',of(process.pid)+' '+of(process.ppid))";
 
 /// The kernel ends a run before the daemon, whose loss costs every worktree.

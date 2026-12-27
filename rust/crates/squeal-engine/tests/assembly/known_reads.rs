@@ -1,5 +1,6 @@
 //! 032-602: a run that read nothing beyond the walk behind its key is proven
 //! by a look at the disk. The worktree is not listed again for it.
+use super::contract::children;
 use super::lanes::{FAIL, PASS, Watched};
 use super::*;
 
@@ -141,12 +142,8 @@ fn an_edit_at_the_end_of_a_run_refuses_its_result() {
     let name = ran(&t)[0].clone();
     let file = format!("{name}.test.mjs");
     let hosts = w.e.status().hosts;
-    let children = || -> usize {
-        let of = |h: &i64| fs::read_to_string(format!("/proc/{h}/task/{h}/children")).unwrap();
-        hosts.iter().map(|h| of(h).split_whitespace().count()).sum()
-    };
     release(&t, &name);
-    until(|| children() == 1);
+    until(|| children(&hosts) == 1);
     t.write(&format!("{name}.mjs"), "export default 2;");
     w.until("its next run", |w| w.said(&file).contains(&FAIL));
     assert!(!w.said(&file).contains(&PASS), "{:?}", w.said(&file));
@@ -231,13 +228,9 @@ fn meanwhile(what: Meanwhile, ended: bool) {
     // Whatever runs beside `a` ends last.
     assert!(ran(&t).contains(&"a".to_string()), "{:?}", ran(&t));
     let hosts = w.e.status().hosts;
-    let children = || -> usize {
-        let of = |h: &i64| fs::read_to_string(format!("/proc/{h}/task/{h}/children")).unwrap();
-        hosts.iter().map(|h| of(h).split_whitespace().count()).sum()
-    };
     if ended {
         release(&t, "a");
-        until(|| children() == 1);
+        until(|| children(&hosts) == 1);
         hold(&t, "a");
     }
     let old = t.0.join("repo/a.test.mjs");

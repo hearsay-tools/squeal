@@ -1,8 +1,10 @@
 //! What a stop says after it had to kill the host (032-993).
 use super::*;
+#[cfg(target_os = "linux")]
 use std::os::unix::process::CommandExt;
 
 /// This test binary again, for one test only.
+#[cfg(target_os = "linux")]
 fn again(test: &str) -> String {
     let exe = std::env::current_exe().unwrap();
     format!(
@@ -10,11 +12,13 @@ fn again(test: &str) -> String {
         exe.display()
     )
 }
+#[cfg(target_os = "linux")]
 fn is_again() -> bool {
     std::env::var_os("AGAIN").is_some()
 }
 
 /// A peer that starts `body`, says so, and then answers nothing.
+#[cfg(target_os = "linux")]
 fn silent(body: &str) -> Client {
     let mut client = peer(&format!("read -r a; {body}"));
     let ready = client.request(Method::Run, vec![], WAIT * 4).unwrap();

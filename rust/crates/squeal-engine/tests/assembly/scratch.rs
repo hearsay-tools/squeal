@@ -279,13 +279,15 @@ fn what_git_does_not_name_is_no_scratch_when_it_stood_before_the_run() {
         let dir = fs::File::open(p.parent().unwrap()).unwrap();
         let fd = std::os::fd::AsRawFd::as_raw_fd(&dir);
         let near = Path::new("/proc/self/fd").join(fd.to_string());
-        let near = if near.exists() {
-            near
-        } else {
-            p.parent().unwrap().into()
-        };
         let name = p.file_name().unwrap();
-        drop(std::os::unix::net::UnixListener::bind(near.join(name)).unwrap());
+        if near.exists() {
+            drop(std::os::unix::net::UnixListener::bind(near.join(name)).unwrap());
+        } else {
+            // No such way on macOS: make it at a short path and move it.
+            let short = PathBuf::from(format!("/tmp/squeal-{}.sock", std::process::id()));
+            drop(std::os::unix::net::UnixListener::bind(&short).unwrap());
+            fs::rename(short, p).unwrap();
+        }
     };
     let nested: Make = |p| fs::create_dir_all(p.join("a/b")).unwrap();
     let mut saved = vec![];

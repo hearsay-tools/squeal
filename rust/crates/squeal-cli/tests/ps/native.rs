@@ -169,6 +169,34 @@ fn native_clone_servers() {
     );
 }
 
+/// Hooks start Squeal by the `current` link, which an update moves. The daemon
+/// of the old version then ends.
+#[test]
+fn a_daemon_started_by_the_link_ends_when_another_version_is_chosen() {
+    let tmp = tempfile::tempdir_in(fs::canonicalize("/tmp").unwrap()).unwrap();
+    let home = tmp.path();
+    fs::create_dir(home.join("run")).unwrap();
+    for version in ["1", "2"] {
+        let bin = home.join("versions").join(version).join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let real = Path::new(env!("CARGO_BIN_EXE_squeal"));
+        let bin = bin.join("squeal");
+        if fs::hard_link(real, &bin).is_err() {
+            fs::copy(real, &bin).unwrap();
+        }
+    }
+    let current = home.join("current");
+    symlink("versions/1", &current).unwrap();
+    let (mut daemon, _) = native(home, &current.join("bin/squeal"), "--serve-live");
+    symlink("versions/2", home.join("next")).unwrap();
+    fs::rename(home.join("next"), &current).unwrap();
+    let end = Instant::now() + Duration::from_secs(30);
+    while daemon.0.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < end, "it still runs");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn native_test_tree_alongside_a_legacy_daemon() {

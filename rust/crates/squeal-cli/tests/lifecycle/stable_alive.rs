@@ -101,6 +101,7 @@ fn serve(
             .unwrap();
             // Its `stop` comes on a connection of its own.
             while let Ok((stream, _)) = listener.accept() {
+                stream.set_nonblocking(false).unwrap();
                 asked.push(answer(stream, ping).0);
             }
             drop(listener);

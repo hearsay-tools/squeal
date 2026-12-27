@@ -80,8 +80,7 @@ impl WorktreeEngine {
         lost
     }
     pub(super) fn temp_deleted(&self) -> bool {
-        use std::os::unix::fs::MetadataExt;
-        self.temp.metadata().is_ok_and(|own| own.nlink() == 0)
+        crate::folder::deleted(&self.temp)
     }
     fn retry_discovery(&mut self) -> u64 {
         self.close_first();

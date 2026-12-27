@@ -494,10 +494,32 @@ fn confirmation_consumes_only_pre_pass_hints() {
     e.step(0, 1000).unwrap();
     e.ack(token).unwrap();
     e.step(501, 1501).unwrap();
-    assert!(e.pending().is_none(), "queued duplicate observation");
+    // macOS tells of the edit only after the pass that read it. Then one more
+    // look finds nothing new.
+    let late = match e.pending() {
+        Some((token, Write::Revision(look))) if cfg!(target_os = "macos") => {
+            assert_eq!(look.number(), None);
+            Some(token)
+        }
+        other => {
+            assert!(other.is_none(), "queued duplicate observation");
+            None
+        }
+    };
+    if let Some(token) = late {
+        e.ack(token).unwrap();
+    }
     t.write("n.mjs", "export default 3;");
     e.step(502, 1502).unwrap();
-    e.step(1003, 2003).unwrap();
+    let mut now = 1003;
+    e.step(now, 2003).unwrap();
+    // There the event of this edit takes a moment of real time as well. Stay
+    // before the next full pass, which would find the edit without it.
+    while cfg!(target_os = "macos") && e.pending().is_none() && now < 20_000 {
+        std::thread::sleep(Duration::from_millis(10));
+        now += 101;
+        e.step(now, 2003).unwrap();
+    }
     assert!(matches!(e.pending(),Some((_,Write::Revision(stage))) if stage.number().is_some()));
     e.shutdown().unwrap();
 }

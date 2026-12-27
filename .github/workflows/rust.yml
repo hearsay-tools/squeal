@@ -63,16 +63,72 @@ jobs:
             exit 1
           fi
       - run: cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
-      # The restored checkout CLI needs the native Darwin watcher. Keep the
-      # root toolchain absent: node_modules/.bin/tsx enables packer tests.
+      # On macOS the job below runs them.
+      - name: Test the Rust workspace
+        if: runner.os == 'Linux'
+        # Every test program runs, also after one failed: a timing test must not hide the rest.
+        run: cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness
+
+  # All tests on macOS, also those that rust-parity.yml runs on Linux only. A
+  # job of their own, so that a lint does not hide them, in parts side by side.
+  macos:
+    name: Tests on macOS (${{ matrix.part }})
+    runs-on: macos-26
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - plain-cli
+          - plain-rest
+          - daemon-boundary
+          - daemon-state
+          - daemon-rest
+          - engine-remote
+          - engine-rest
+          - waits-and-kit
+    env:
+      GIT_NO_REPLACE_OBJECTS: "1"
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain from rust-toolchain.toml
+        working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - name: Restore the cargo registry and rust/target
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      # The runner starts its jobs as background work: macOS ends their sleeps
+      # late to save power, one of 25 ms after 60 to 100 ms.
+      - name: Let timers end in time
+        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
-        if: runner.os == 'macOS'
+        with:
+          node-version: "22.19.0"
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      - uses: pnpm/action-setup@v6.1.0
-        if: runner.os == 'macOS'
+      # The committed bundles of a branch can be older than its source.
+      - name: Build the bundles
+        run: pnpm install --frozen-lockfile && pnpm run build
+      # The restored checkout CLI needs the native Darwin watcher. Keep the
+      # root toolchain absent: node_modules/.bin/tsx enables packer tests.
+      - name: Remove the root toolchain
+        if: startsWith(matrix.part, 'plain')
+        run: rm -rf node_modules plugins/*/node_modules
       - name: Supply and exercise the rollback watcher's native binding
-        if: runner.os == 'macOS'
+        if: startsWith(matrix.part, 'plain')
         working-directory: .
         shell: bash
         run: |
@@ -99,14 +155,35 @@ jobs:
           const sub = await watcher.subscribe(realpathSync(`${deps}/probe`), err => { if (err) throw err; });
           await sub.unsubscribe();
           JS
-      - name: Test the Rust workspace
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: "0.12.2"
+      - name: Pythons for the pytest fixtures
+        run: uv python install 3.10 3.13
+      - name: Test
+        working-directory: rust
         shell: bash
         run: |
-          # Keep unrelated tests out of the short deadline cases on macOS.
-          # Concurrency inside each test and both Linux runs stays unchanged.
-          args=()
-          if [ "$RUNNER_OS" = macOS ]; then
-            args=(-- --test-threads=1)
-          fi
-          # Every test program runs, also after one failed: a timing test must not hide the rest.
-          cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness "${args[@]}"
+          # Keep unrelated tests out of the short deadline cases.
+          # Concurrency inside each test stays unchanged.
+          plain() { cargo test --locked --no-fail-fast "$@" -- --test-threads=1; }
+          case $PART in
+            plain-cli) plain -p squeal-cli; exit ;;
+            plain-rest) plain --workspace --exclude squeal-cli --features squeal-daemon/dev-harness; exit ;;
+          esac
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
+          export SQUEAL_BIN=$PWD/target/debug/squeal
+          cargo build --locked -p squeal-cli
+          case $PART in
+            daemon-*) node ../scripts/check-rust-shards.mjs clone-daemon --run "${PART#*-}" ;;
+            engine-*) node ../scripts/check-rust-shards.mjs engine --run "${PART#*-}" ;;
+            waits-and-kit)
+              failed=0
+              cargo test --locked -p squeal-cli --test cli -- \
+                status_wait::readers:: status_wait::pruned:: status_wait::imported:: \
+                run::rests:: run::never_saved:: run::nested_repository:: \
+                --ignored --test-threads=1 || failed=1
+              cargo test --locked -p squeal-daemon --features dev-harness \
+                --test store_and_engine -- kit:: --ignored --test-threads=1 || failed=1
+              exit $failed ;;
+          esac

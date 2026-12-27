@@ -46,7 +46,7 @@ const [, , name, mode, part] = process.argv;
 assert(Object.hasOwn(jobs, name), `expected one of ${Object.keys(jobs).join("|")}`);
 const prefixes = Object.values(jobs[name].parts).flat();
 const parts = { ...jobs[name].parts, rest: prefixes.flatMap((prefix) => ["--skip", prefix]) };
-const args = ["test", "--locked", "-j", "2", ...jobs[name].args];
+const args = ["test", "--locked", "--no-fail-fast", "-j", "2", ...jobs[name].args];
 
 function list(filters) {
   const output = execFileSync("cargo", [...args, ...filters, "--list"], {

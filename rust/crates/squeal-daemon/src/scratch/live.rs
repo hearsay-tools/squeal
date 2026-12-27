@@ -333,8 +333,9 @@ fn consecutive_detached_journals_are_bounded_and_replacements_are_checked() {
 fn a_runtime_folder_that_comes_or_goes_moves_the_socket() {
     use std::os::unix::fs::PermissionsExt;
 
-    let tmp = tempfile::tempdir().unwrap();
-    let tmp = tmp.path().canonicalize().unwrap();
+    // The name of a socket is short. The temporary folder of macOS is not.
+    let tmp = tempfile::tempdir_in(fs::canonicalize("/tmp").unwrap()).unwrap();
+    let tmp = tmp.path();
     let root = tmp.join("clone");
     for dir in ["", ".git", ".git/objects", ".git/refs"] {
         fs::create_dir(root.join(dir)).unwrap();
