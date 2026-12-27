@@ -16,12 +16,12 @@ def execute(args,cwd,env,timeout=120):
 
 class Project:
  def __init__(self,name,fallback=False,proxy=False):
-  self.d=OUT/f'{RUNNER}-{VERSION}-{name}';self.w=self.d/'w';self.w.mkdir(parents=True);self.control=self.d/'control';self.control.mkdir();self.env=os.environ.copy();self.env.update(PROBE_CONTROL=str(self.control),SQUEAL_RUNNER_HOST=str(BINS/'dist/cli/squeal.mjs'),XDG_RUNTIME_DIR=str(self.d/'runtime'));(self.d/'runtime').mkdir(mode=0o700)
+  self.d=OUT/f'{RUNNER}-{VERSION}-{name}';self.w=Path(os.environ['RUNNER_TEMP'])/f'fixture-{RUNNER}-{VERSION}-{name}'/'w';self.w.mkdir(parents=True);self.control=self.d/'control';self.control.mkdir();self.env=os.environ.copy();self.env.update(PROBE_CONTROL=str(self.control),SQUEAL_RUNNER_HOST=str(BINS/'dist/cli/squeal.mjs'),XDG_RUNTIME_DIR=str(self.d/'runtime'));(self.d/'runtime').mkdir(mode=0o700)
   if proxy:self.env.update(SQUEAL_RUNNER_HOST=str(R/'.github/review-1049/proxy.mjs'),REAL_RUNNER_HOST=str(BINS/'dist/cli/squeal.mjs'))
   self.fallback=fallback;self.epoch=0;self.commands=[];self.audit=[];self.violations=[];self.key_signatures={};self.new_import=False;self.shadow=False;self.holder=None
   self.fixture();self.db=self.w/'.git/squeal/store.sqlite'
   for cmd in [['git','init','-q'],['git','add','-A'],['git','commit','-qm','fixture']]:assert self.run(cmd)['exit']==0
-  self.cli('start');self.wait(self.settled,'initial verdicts',120);self.cli('status','--json');self.cli('impact','common-target.mjs','--json')
+  self.cli('start');self.wait(self.settled,'initial verdicts',120);time.sleep(1);self.cli('status','--json');self.cli('impact','common-target.mjs','--json')
   self.oracle=self.plain();self.signatures=self.sigs();self.holder=Wal(self.db,self.d/'wal',self.pid());self.initialize(self.holder.previous)
  def run(self,args,**kw):
   x=execute(args,self.w,self.env,**kw);self.commands.append(x);return x
@@ -29,7 +29,7 @@ class Project:
  def path(self,n):return f't{n:02}.test.mjs'
  def write(self,name,data):put(self.w/name,data)
  def fixture(self):
-  self.write('.gitignore','node_modules\n');(self.w/'node_modules').symlink_to(R/'node_modules',target_is_directory=True)
+  self.write('.gitignore','node_modules\n');(self.w/'node_modules').mkdir() if RUNNER=='node' else sp.run(['cp','-a',str(R/'node_modules'),str(self.w/'node_modules')],check=True)
   self.write('package.json',json.dumps({'name':'lazy-review-fixture','private':True,'type':'module'}))
   self.write('package-lock.json','{"name":"lazy-review-fixture","lockfileVersion":3,"packages":{}}')
   self.write('common.mjs',"export const unused=()=>import('./common-target.mjs');")
@@ -199,7 +199,7 @@ def main():
     p.wait(lambda:(p.control/'list-blocked').exists(),'listing gate');cut=p.live();assert any(k[1] is None for k in cut['keys']),('gate before withdrawal',cut)
     truth=p.plain();p.audit_commits('before-kill',truth,p.sigs());pid=p.pid();os.kill(pid,signal.SIGKILL);time.sleep(.1);p.edit(second,i*10+1);(p.control/'arm-list').unlink(missing_ok=True);p.cli('start');truth=p.plain();sigs=p.sigs();p.wait(p.settled,'recovery');p.audit_commits('after-kill',truth,sigs);final=p.live();actual={r[0]:r[1]=='pass' for r in final['states']};assert actual==truth,('recovery differs',actual,truth);result['trials'].append({'first':first,'second':second,'cut':cut,'final':final,'plain':truth});p.signatures=sigs;p.oracle=truth
   elif MODE=='peers':
-   peer=p.d/'peer';assert p.run(['git','worktree','add','--detach',peer,'HEAD'])['exit']==0;(peer/'node_modules').symlink_to(R/'node_modules',target_is_directory=True)
+   peer=p.w.parent/'peer';assert p.run(['git','worktree','add','--detach',peer,'HEAD'])['exit']==0;sp.run(['cp','-a',str(p.w/'node_modules'),str(peer/'node_modules')],check=True)
    q=object.__new__(Project);q.__dict__={**p.__dict__,'w':peer,'commands':[],'audit':[],'violations':[],'holder':None};q.cli('start');q.wait(q.settled,'same-key peer');own=p.live();other=q.live();assert {k[0]:k[1] for k in own['keys']}=={k[0]:k[1] for k in other['keys']},('same-key peers',own,other)
    result['same_key']={'own':own,'peer':other,'plain':q.plain()}
    p.trial('leaf-static.mjs',1);q.wait(q.settled,'peer after own edit');peer_plain=q.plain();peer_actual={r[0]:r[1]=='pass' for r in q.live()['states']};assert peer_actual==peer_plain
@@ -208,7 +208,9 @@ def main():
   result['violations']=p.violations;result['publications']=len(p.audit);result['bad_trials']=sum(bool(x.get('differences') or x.get('violations')) for x in result['trials'])
  except Exception as e:result.update(error=repr(e),traceback=traceback.format_exc());print(result['traceback'],flush=True)
  finally:
-  if p:p.save(result);p.close()
+  if p:
+   p.save(result);p.close()
+   shutil.copytree(p.w,p.d/'fixture',ignore=shutil.ignore_patterns('node_modules','*-wal','*-shm'),dirs_exist_ok=True)
  put(OUT/'summary.json',json.dumps(result,indent=2));print(json.dumps({k:v for k,v in result.items() if k not in ['trials','violations','traceback','same_key','different_keys']}),flush=True)
  sys.exit(bool(result.get('error') or result.get('violations') or result.get('bad_trials')))
 if __name__=='__main__':main()
