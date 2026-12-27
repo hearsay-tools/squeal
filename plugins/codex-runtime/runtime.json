@@ -144,7 +144,7 @@
       "mode": 420
     },
     "dist/jest/observe-runtime.cjs": {
-      "sha256": "a95524c10a189f447a169c532f00478163a95d26aa27d316f0e8ac4ba10e0331",
+      "sha256": "c503a74ad7b576edf9533e85170aa0f59f72af664520a12f6812402dd2156a6f",
       "mode": 420
     },
     "dist/jest/squeal-reporter.cjs": {
