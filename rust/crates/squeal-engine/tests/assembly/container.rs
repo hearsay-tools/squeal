@@ -64,6 +64,7 @@ exec)
       case $3 in
         *'%Z'*) if [ -f "$HOME/node-file" ];then /bin/cat "$HOME/node-file";else echo first;fi;exit 0;;
         *dpkg-query*) echo none;exit 0;;
+        own=*) shift; exec /bin/sh "$@";;
       esac
       if [ "${4##*/}" = exit ]; then
         if [ -f "$HOME/rebuilt" ] && [ -f "$HOME/change-env" ];then export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1;fi
