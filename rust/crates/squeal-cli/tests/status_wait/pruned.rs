@@ -36,11 +36,19 @@ impl Repo {
     }
 
     /// The second look at a new failure (032-904) has its result, nothing else
-    /// is open, and worktrees with the same content have the same keys. No wait
-    /// waits for all that, so a count of runs has to.
+    /// is open, and worktrees with the same content have the same keys. Each
+    /// worktree has a result at its key, and its own where the file fails: a
+    /// failure of another worktree runs here as well, and no row says so before
+    /// that run is queued. No wait waits for all that, so a count of runs has to.
     pub(super) fn looked_again(&self) {
         let open = "SELECT count(pending)+count(DISTINCT path||key)-count(DISTINCT path)
             +(SELECT count(*) FROM meta WHERE key LIKE 'reruns:%' AND value LIKE '%\"pending\":true%')
+            +(SELECT count(*) FROM test_file_keys k WHERE NOT EXISTS (SELECT 1 FROM meta m
+              WHERE m.key='dev.results.'||json_array(k.worktree_id,k.project,k.path)
+              AND instr(m.value,'\"key\":\"'||k.key||'\"')
+              AND (NOT instr(m.value,'\"producer\":') OR NOT EXISTS (SELECT 1 FROM results r
+                JOIN checks c ON c.id=r.check_id WHERE r.key=k.key AND r.outcome='fail'
+                AND c.project=k.project AND c.test_path=k.path))))
             FROM test_file_keys";
         let end = Instant::now() + Duration::from_secs(20);
         while self.count(open) > 0 {
