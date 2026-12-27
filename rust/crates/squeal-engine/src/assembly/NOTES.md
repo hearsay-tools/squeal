@@ -539,6 +539,15 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   (`set_asked`) or the last runs of the queue (`slots_go_on`); sixteen runs for
   each slot, or 32 MB of reports and logs, end the wait too, and with so much no
   background file starts before it is saved (`is_full`).
+  To everybody else a run that waits is one that goes on: its file is `Running`,
+  and what is published stands beside it. `Control.judging` leaves such runs out,
+  `Control.settling` does not. The count that proves a named wait's verdict
+  (`checkpoint` of the daemon) needs a moment without `judging`; without `settling`
+  such a moment came only when the whole pass was over. A wait names its files
+  each 200 ms (`holding`), and the last of them to end waits for no other
+  (`await_files`, `all_wait`), as with the files that a named wait moved up. A wait
+  has no answer before that, so one for many files does not end each hold. While somebody asks, no more ended runs are kept than there are
+  slots (`saves_first`): a hook still needs a moment without any.
 - **Jest's second look is not cut at once** (`looks_and_ends_soon`, 032-981). A
   cut ends the warm worker, and the edit's run then starts a cold one, about
   600 ms more. So a second look that should end within a second may end. Its

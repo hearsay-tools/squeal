@@ -182,7 +182,7 @@ impl WorktreeEngine {
     ) -> io::Result<bool> {
         let slot = self.flights.first().map(|f| f.tier.id);
         let in_slot = slot.is_some_and(|id| self.scheduler.in_slot(id));
-        if self.stopping || !in_slot || self.is_full() {
+        if self.stopping || !in_slot || self.is_full() || self.saves_first() {
             return Ok(false);
         }
         match self.plan_beside(grant) {

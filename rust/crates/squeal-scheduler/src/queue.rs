@@ -36,6 +36,9 @@ impl Quiet {
     }
 
     pub fn holds(&self, now: u64, e: &Entry, kind: Kind, wake: &mut Wake) -> bool {
+        if e.is_broad() {
+            return false;
+        }
         let lane = &e.work.lane;
         let backlog = (kind == Kind::Backlog)
             .then(|| self.backlog.get(lane))
@@ -125,10 +128,11 @@ impl Scheduler {
             return;
         }
         let rank = self.sequence();
+        let broad = self.are_many(files.iter().copied());
         for &id in files {
             match self.files.get_mut(&id) {
                 Some(e) if matches!(e.phase, Phase::Queued | Phase::Running(_)) => {
-                    e.batch.get_or_insert(rank);
+                    e.join(rank, broad);
                 }
                 Some(e) if e.phase == Phase::Settled => (),
                 _ => {
@@ -145,6 +149,7 @@ impl Scheduler {
     /// unseen file and never touches a group's entry, so it only reorders.
     pub fn move_up(&mut self, files: &[(FileId, &str)]) -> usize {
         let rank = self.sequence();
+        let broad = self.are_many(files.iter().map(|f| f.0));
         let mut moved = 0;
         for &(id, key) in files {
             if let Some(e) = self.files.get_mut(&id)
@@ -152,7 +157,7 @@ impl Scheduler {
                 && e.work.group.is_none()
                 && e.work.key == key
             {
-                e.batch.get_or_insert(rank);
+                e.join(rank, broad);
                 moved += 1;
             }
         }
@@ -268,7 +273,7 @@ impl Scheduler {
                 old.work.revision = entry.work.revision;
                 return;
             }
-            entry.batch = old.batch;
+            (entry.batch, entry.broad) = (old.batch, old.broad);
         } else if let Some(left) = self.unlisted.remove(&entry.work.id) {
             origin = origin.min(left);
         }
@@ -309,6 +314,7 @@ impl Entry {
             tried: vec![],
             rest: None,
             batch: None,
+            broad: false,
             cut: false,
             left: false,
             by_edit: false,

@@ -390,7 +390,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let rest = match next {
             pace::Next::Pass(pause) => {
                 // A hold ends the wait as soon as a look proves it.
-                let mut still = still::Still::of(&selected).filter(|_| {
+                let mut still = still::Still::of(&selected, synced).filter(|_| {
                     named_wait
                         && refreshed
                         && !yes(&obs["held"])
