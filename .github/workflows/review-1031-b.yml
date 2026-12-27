@@ -1,5 +1,8 @@
 name: Temporary independent 1031 run B
 on:
+  push:
+    branches: [cez/60735288-rev-1031-ci]
+    paths: ['.github/workflows/review-1031-b.yml']
   workflow_dispatch:
 permissions:
   contents: read
