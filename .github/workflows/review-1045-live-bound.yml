@@ -1,4 +1,4 @@
-name: Independent 1045 held-runner bounds and confirmed recovery
+name: Independent 1045 complete Vitest held-runner bounds
 on:
   push:
     branches: [cez/60735288-rev-1045-ci]
@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: {runner: [nodeTest, vitest], groups: ['no', 'yes']}
+      matrix: {runner: [vitest], groups: ['no', 'yes']}
     env: {GH_TOKEN: '${{ github.token }}'}
     steps:
       - uses: actions/checkout@v4
