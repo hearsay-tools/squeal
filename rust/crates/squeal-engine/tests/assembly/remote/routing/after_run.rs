@@ -1,5 +1,6 @@
-//! 032-1032: a run on a machine has ended. Its own lane is asked whether its
-//! listing still stands, in one round trip, and no other lane is.
+//! 032-1032: over a slow connection each round trip counts. Questions before a
+//! run and after an edit go together. When a run has ended, its own lane is
+//! asked whether its listing still stands, and no other lane is.
 use super::*;
 use crate::lanes::{FAIL, PASS, Watched, both};
 
@@ -13,7 +14,7 @@ fn remote(name: &str, files: [&str; 2]) -> (Scratch, Watched) {
     if python {
         t.write("squeal.config.json", r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],"pytest":[{"name":"py","python":"./none","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
     }
-    for path in files {
+    for path in files.iter().chain(&["setup.mjs"]) {
         t.write(path, "1\n");
     }
     let split = if python { "mixedPython" } else { "split" };
@@ -22,6 +23,7 @@ fn remote(name: &str, files: [&str; 2]) -> (Scratch, Watched) {
     peer.insert("trace", true);
     peer.insert("imports", true);
     peer.insert(split, true);
+    peer.insert("configFiles", array!["setup.mjs"]);
     let e = setup(&t, lane("box", "not-run"), peer.into());
     e.wake_remote(true).unwrap();
     let mut w = Watched::new(e);
@@ -161,4 +163,108 @@ fn an_edit_between_the_questions_or_of_another_runner_is_seen() {
     w.settled();
     assert_eq!(w.said("v.spec.mjs"), [PASS, FAIL]);
     w.e.shutdown().unwrap();
+}
+
+/// Whether each of these calls came after the first `from`.
+fn came(t: &Scratch, from: usize, wanted: &[&str]) -> bool {
+    let calls = calls(t).split_off(from);
+    wanted.iter().all(|w| match w.strip_prefix("held ") {
+        Some(held) => calls.iter().any(|(pid, c)| pid == "held" && c == held),
+        None => calls.iter().any(|(_, c)| c == w),
+    })
+}
+
+/// The walks and the environment, then the machine, the environment and its
+/// files. Nothing of a group waits for the answer to another of it.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn the_questions_before_a_run_go_together() {
+    for (files, path) in [(JS, "a.test.mjs"), (PY, "test_sample.py")] {
+        let (t, mut w) = remote("before-run", files);
+        let gates = ["closure", "coreEnvironment"].map(|m| t.0.join(format!("hold-{m}")));
+        gates.iter().for_each(|gate| fs::write(gate, "").unwrap());
+        let from = calls(&t).len();
+        let known = w.e.status().files;
+        let file = known.iter().find(|f| f.file.path == path).unwrap();
+        w.e.request_live_forced(std::slice::from_ref(&file.file))
+            .unwrap();
+        w.until("walks", |_| {
+            came(&t, from, &["held closure", "there environment"])
+        });
+        let from = calls(&t).len();
+        fs::remove_file(&gates[0]).unwrap();
+        let machine = ["held coreEnvironment", "there environment", "there blobs"];
+        w.until("machine", |_| came(&t, from, &machine));
+        fs::remove_file(&gates[1]).unwrap();
+        w.until("ended", |w| w.said(path) == [PASS, PASS]);
+        w.settled();
+        w.e.shutdown().unwrap();
+    }
+}
+
+/// The lane has named the bytes of its setup file, and not its machine yet.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_setup_file_that_changes_between_the_questions_before_a_run_is_seen() {
+    let (t, mut w) = remote("before-edit", JS);
+    let gate = t.0.join("hold-coreEnvironment");
+    fs::write(&gate, "").unwrap();
+    let from = calls(&t).len();
+    let file = w.e.status().files[0].file.clone();
+    w.e.request_live_forced(&[file]).unwrap();
+    let machine = ["held coreEnvironment", "there blobs"];
+    w.until("machine", |_| came(&t, from, &machine));
+    fs::write(t.0.join("fails"), JS.join("\n")).unwrap();
+    t.write("setup.mjs", "2\n");
+    fs::remove_file(&gate).unwrap();
+    w.until("both fail", |w| {
+        JS.iter().all(|path| w.said(path).last() == Some(&FAIL))
+    });
+    w.settled();
+    for path in JS {
+        let passes = w.said(path).iter().filter(|s| **s == PASS).count();
+        assert_eq!(passes, 1, "{:?}", w.said(path));
+    }
+    w.e.shutdown().unwrap();
+}
+
+/// Each lane has its own connection. A second edit takes back what the lanes
+/// were asked, and keeps the walks that it does not reach.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_asks_every_connected_lane_at_once() {
+    for (files, twice) in [(JS, false), (JS, true), (PY, false), (PY, true)] {
+        let [path, other] = files;
+        let (t, mut w) = remote("lanes-at-once", files);
+        let ran = format!(" {other}");
+        let all = calls(&t);
+        let there = |c: &str| c.starts_with("ran there") && c.ends_with(&ran);
+        let lane = &all.iter().find(|(_, c)| there(c)).unwrap().0;
+        let gate = t.0.join("hold-testFiles");
+        fs::write(&gate, "").unwrap();
+        let held = |n: usize| {
+            let calls = calls(&t).split_off(all.len());
+            let held = calls.iter().filter(|c| c.0 == "held");
+            held.filter(|(_, c)| c == "testFiles").count() >= n
+        };
+        fs::write(t.0.join("fails"), path).unwrap();
+        t.write(path, "2\n");
+        w.until("both lanes", |_| held(2));
+        if twice {
+            let revision = w.e.status().revision;
+            t.write(path, "3\n");
+            w.until("the second edit", |w| w.e.status().revision > revision);
+        }
+        fs::remove_file(&gate).unwrap();
+        w.until("told", |w| w.said(path).last() == Some(&FAIL));
+        w.settled();
+        assert_eq!(w.said(path), [PASS, FAIL]);
+        assert_eq!(w.said(other), [PASS]);
+        if files == JS {
+            let calls = calls(&t).split_off(all.len());
+            let walks = |c: &&(String, String)| c.0 == *lane && c.1 == "there closure";
+            assert_eq!(calls.iter().filter(walks).count(), 0, "{twice}: {calls:?}");
+        }
+        w.e.shutdown().unwrap();
+    }
 }

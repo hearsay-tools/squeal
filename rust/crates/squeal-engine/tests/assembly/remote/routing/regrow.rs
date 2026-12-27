@@ -170,8 +170,8 @@ fn a_finished_routed_run_asks_only_for_its_own_walks() {
     let (e, batch, walks) = rerun(&t, || {});
     assert_eq!(batch.files.len(), 1, "{batch:?}");
     assert_eq!(batch.files[0].decision, Decision::Accepted, "{batch:?}");
-    // One proves the run, one is for the file's next key.
-    assert_eq!(walks, 2);
+    // It proves the run. The file's key stands (032-1032).
+    assert_eq!(walks, 1);
     e.shutdown().unwrap();
 }
 
@@ -291,6 +291,6 @@ fn a_finished_run_keeps_the_other_walks_with_a_glob() {
     let peer = globbing(&t);
     let (e, batch, walks) = rerun_with(&t, &peer, || {});
     assert_eq!(batch.files[0].decision, Decision::Accepted, "{batch:?}");
-    assert_eq!(walks, 2);
+    assert_eq!(walks, 1);
     e.shutdown().unwrap();
 }
