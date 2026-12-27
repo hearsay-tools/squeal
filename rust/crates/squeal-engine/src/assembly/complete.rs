@@ -185,6 +185,7 @@ impl WorktreeEngine {
                 .then(|| std::sync::Arc::new(first::Lanes::of(&self.scan)));
             self.keep_restored(&mut next);
             self.publishing = Some(next);
+            self.stop_proving();
             // It proves the runs that ended before it, and only those.
             if !self.flights.iter().any(|f| f.covered) {
                 self.release_scan();
@@ -306,7 +307,7 @@ impl WorktreeEngine {
 
     pub(super) fn can_verify_tier(&self) -> bool {
         self.settled_inventory()
-            && self.can_ask_producers()
+            && self.can_ask(true)
             && self
                 .flights
                 .first()

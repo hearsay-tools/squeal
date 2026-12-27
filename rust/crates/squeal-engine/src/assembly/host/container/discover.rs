@@ -2,17 +2,26 @@ use super::{
     kept::{Collected, Kept, Listing, installed},
     *,
 };
+use std::sync::atomic::AtomicU64;
 use worker::Asked;
+
+/// Of all listings in all containers.
+static LISTINGS: AtomicU64 = AtomicU64::new(0);
 
 /// What this worker has listed.
 #[derive(Default)]
 pub(super) struct Listed {
     kept: Option<Kept>,
+    /// Of the last listing that was made, and not only given again.
+    number: u64,
     /// Where the last JS listing found the project.
     root: String,
     warm: js::Warm,
 }
 impl Listed {
+    pub fn number(&self) -> u64 {
+        self.number
+    }
     pub fn remark(&mut self, target: &Target) -> Option<String> {
         self.warm.remark(target)
     }
@@ -48,6 +57,7 @@ impl Target {
             listed.kept = Some(kept);
             return Ok(answer);
         }
+        listed.number = LISTINGS.fetch_add(1, Ordering::Relaxed);
         if self.kind == HostRunner::Pytest {
             let (answer, listing) = self.graph(tree, runner, dir)?;
             listed.kept = asked.changes.map(|changes| Kept {

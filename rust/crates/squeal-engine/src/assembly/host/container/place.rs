@@ -112,6 +112,7 @@ impl<'a> Placed<'a> {
             self.tree.clone(),
             admission,
             ready.pytest.clone(),
+            self.listed.number(),
         )));
         discovery.remark = self.listed.remark(self.target);
         self.selected = Some(Arc::new(ready));

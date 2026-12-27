@@ -14,6 +14,7 @@ use std::{
     sync::mpsc::{self, TryRecvError},
     time::Instant,
 };
+use worker::Asked;
 
 pub(in crate::assembly) enum Admission {
     Python {
@@ -30,6 +31,8 @@ pub(in crate::assembly) enum Admission {
         Arc<WorktreeEnv>,
         container::Admission,
         Option<Arc<super::container::Proof>>,
+        /// Of the listing that it is from. An answer from the same one has it.
+        u64,
     ),
 }
 
@@ -46,6 +49,11 @@ impl Admission {
             Self::Python { fingerprint, .. } => Some(fingerprint),
             Self::Container(..) | Self::PeerPython(_) => None,
         }
+    }
+
+    /// Whether a container's worker answered from the listing of this one.
+    fn is_of(&self, answer: &Self) -> bool {
+        matches!((self, answer), (Self::Container(.., a), Self::Container(.., b)) if a == b)
     }
 
     fn current(
@@ -92,7 +100,7 @@ impl Admission {
                     && env.is_current()?)
             }
             Self::PeerPython(proof) => proof.current(quiet, retry),
-            Self::Container(tree, proof, mounted) => {
+            Self::Container(tree, proof, mounted, _) => {
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 // Rounding down can turn caller expiry into an early refusal.
                 let timeout_ms = remaining.as_nanos().div_ceil(1_000_000) as u64;
@@ -116,6 +124,17 @@ pub(in crate::assembly) struct Probe {
     deadline: Instant,
     caller: Option<Instant>,
     token: u64,
+}
+
+/// Whether the producers are as the published listing found them, for the runs
+/// that have ended.
+pub(in crate::assembly) struct Proving {
+    /// Those that had ended when it was asked. The answer is for each of them.
+    ended: Vec<u64>,
+    withdrawals: u64,
+    probe: Option<Probe>,
+    /// Only the worker knows its container, so it answers itself.
+    containers: Vec<Reply<Discovery>>,
 }
 impl WorktreeEngine {
     pub fn abandon_confirmation(&mut self) {
@@ -176,7 +195,7 @@ impl WorktreeEngine {
             return Ok(Some(false));
         }
         if self.probe.is_none() {
-            self.probe = Some(self.ask_producers(caller)?);
+            self.probe = Some(self.ask_producers(caller, true)?);
         }
         let probe = self.probe.as_ref().unwrap();
         let result = probe.result.try_recv();
@@ -201,30 +220,79 @@ impl WorktreeEngine {
         &mut self,
         sequence: u64,
     ) -> io::Result<Option<bool>> {
-        let own = |(run, p): &(u64, Probe)| *run == sequence && p.token == self.token;
+        let own = |p: &Proving| p.withdrawals == self.withdrawals && p.ended.contains(&sequence);
         if !self.proving.as_ref().is_some_and(own) {
             self.stop_proving();
-            self.proving = Some((sequence, self.ask_producers(None)?));
+            self.proving = Some(self.ask_for_the_ended()?);
         }
-        let (_, probe) = self.proving.as_ref().unwrap();
-        let reply = probe.result.try_recv();
-        if matches!(reply, Err(TryRecvError::Empty)) && Instant::now() < probe.deadline {
-            return Ok(None);
+        let asked = self.proving.as_mut().unwrap();
+        if let Some(probe) = &asked.probe {
+            let reply = probe.result.try_recv();
+            if matches!(reply, Err(TryRecvError::Empty)) && Instant::now() < probe.deadline {
+                return Ok(None);
+            }
+            let mut probe = asked.probe.take().unwrap();
+            probe.worker.stop();
+            self.retiring.push(probe.worker);
+            if !matches!(reply, Ok(Comparison::Current)) {
+                self.stop_proving();
+                return Ok(Some(false));
+            }
         }
-        self.stop_proving();
-        Ok(Some(matches!(reply, Ok(Comparison::Current))))
+        while let Some(reply) = asked.containers.last() {
+            let Some(reply) = reply.try_take() else {
+                return Ok(None);
+            };
+            asked.containers.pop();
+            let same = reply.is_ok_and(|now| {
+                self.remarks.extend(now.remark);
+                let project = &now.environment.runner.project;
+                let published = self.inventory.admissions.get(project);
+                (now.admission.zip(published)).is_some_and(|(now, a)| a.is_of(&now))
+            });
+            if !same {
+                self.stop_proving();
+                return Ok(Some(false));
+            }
+        }
+        Ok(Some(true))
     }
-    fn stop_proving(&mut self) {
-        if let Some((_, mut probe)) = self.proving.take() {
+    fn ask_for_the_ended(&mut self) -> io::Result<Proving> {
+        let here = |a: &Arc<Admission>| !matches!(**a, Admission::Container(..));
+        let probe = (self.inventory.admissions.values().any(here))
+            .then(|| self.ask_producers(None, false))
+            .transpose()?;
+        let mut containers = vec![];
+        for host in &self.hosts {
+            if let Host::Container(worker) = host {
+                let asked = Asked {
+                    changes: Some(self.withdrawals),
+                    edits: vec![],
+                };
+                let reply = worker.discover(self.reg.call_timeout, asked);
+                containers.push(reply.map_err(io::Error::other)?);
+            }
+        }
+        let ended = self.flights.iter().filter(|f| !f.active());
+        Ok(Proving {
+            ended: ended.map(|f| f.sequence).collect(),
+            withdrawals: self.withdrawals,
+            probe,
+            containers,
+        })
+    }
+    pub(in crate::assembly) fn stop_proving(&mut self) {
+        if let Some(mut probe) = self.proving.take().and_then(|p| p.probe) {
             probe.worker.stop();
             self.retiring.push(probe.worker);
         }
     }
 
-    fn ask_producers(&mut self, caller: Option<Instant>) -> io::Result<Probe> {
+    fn ask_producers(&mut self, caller: Option<Instant>, containers: bool) -> io::Result<Probe> {
         let limit = Instant::now() + self.reg.call_timeout;
         let deadline = caller.map_or(limit, |end| end.min(limit));
-        let saved = self.inventory.admissions.clone();
+        let mut saved = self.inventory.admissions.clone();
+        saved.retain(|_, a| containers || !matches!(**a, Admission::Container(..)));
         let quiet = self.state == State::Quiet;
         let watch = self.remote().filter(|_| caller.is_none()).cloned();
         let (tx, result) = mpsc::channel();

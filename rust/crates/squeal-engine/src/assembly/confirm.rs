@@ -38,8 +38,14 @@ impl WorktreeEngine {
     /// comes from files that the disk pass compares and from the environment
     /// that its admission reads again, so a listing that nothing was withdrawn
     /// from since stands if both do (032-981). Whoever asks this reads the
-    /// producers first and the disk after them. A container is listed again.
+    /// producers first and the disk after them. For a hook a container is listed
+    /// again.
     pub fn can_ask_producers(&self) -> bool {
+        self.can_ask(false)
+    }
+    /// `workers`: a container's worker is asked too. It alone can tell whether
+    /// its last listing stands (`container/kept.rs`, 032-982).
+    pub(super) fn can_ask(&self, workers: bool) -> bool {
         let live = |h: &&Host| !matches!(h, Host::Failed);
         let js = |h: &&Host| matches!(h, Host::Js(_));
         let admitted = |spec: &Spec| {
@@ -61,6 +67,7 @@ impl WorktreeEngine {
                     .all(|(h, spec)| match h {
                         Host::Js(_) => h.omitted().is_some(),
                         Host::Pytest(_) => admitted(spec),
+                        Host::Container(_) => workers,
                         Host::Failed => true,
                         _ => false,
                     })

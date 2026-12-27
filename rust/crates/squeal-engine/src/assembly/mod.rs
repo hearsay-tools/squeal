@@ -199,8 +199,8 @@ pub struct WorktreeEngine {
     hosts: Vec<Host>,
     retiring: Vec<host::Worker>,
     probe: Option<host::Probe>,
-    /// For the run of this sequence, which has ended.
-    proving: Option<(u64, host::Probe)>,
+    /// For the runs that have ended.
+    proving: Option<host::Proving>,
     withdraw_next: bool,
     /// A forced pass took every key since the last publication.
     bare: bool,

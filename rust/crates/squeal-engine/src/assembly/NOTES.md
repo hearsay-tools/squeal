@@ -561,7 +561,10 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   graph is what the worker would answer from its kept one. Anything else, also no
   answer in time, is a new listing. An install after the answer does not refuse
   the run, which had the packages from before. The next hook finds it, as before.
-  A container is still listed again.
+  For a run in a container its worker is asked whether its last listing stands:
+  one look at the container, its image and its packages, where there were two
+  listings (032-982). One answer is for every run that had ended when it was
+  asked. A hook has a container listed again.
 - **Listing beside a run.** A JS session answers planning calls while it runs
   tests, as the stable's gate does; only exclusive calls wait. A planning call
   then gets the longer `call_budget`. It waits when the session must be
