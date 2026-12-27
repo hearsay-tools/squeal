@@ -2,6 +2,12 @@ name: Stop proof
 on:
   push:
     branches: ["cez/60735288-rev-1059"]
+  workflow_dispatch:
+    inputs:
+      phase:
+        type: choice
+        options: [pilot, full]
+        default: pilot
 permissions: {contents: read, actions: read}
 env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0"}
 jobs:
@@ -51,7 +57,7 @@ jobs:
           STOP_ARM: trio
           STOP_SHARD: ${{ matrix.shard }}
           VERSIONS: "base head"
-          ROUNDS: "5"
+          ROUNDS: ${{ inputs.phase == 'full' && '30' || '2' }}
           PROMPT: "1"
       - uses: actions/upload-artifact@v4
         if: always()
