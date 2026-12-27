@@ -4,7 +4,7 @@ Usable: beta.232 ran a whole user scenario twice on Apple silicon, with Vitest a
 Not installable: no published beta checked holds the Mac files, so the installer ends with a 404 and changes nothing.
 Broken: three small faults in the product (a deleted temporary folder is not noticed, a hook that gave up keeps its place in the queue, an old daemon does not see that its version was deselected) and one missing part (an idle daemon never sleeps, about 1.4% of one CPU).
 It takes: uploading four files that CI already builds (list below), then about three small repairs, none of which blocks a beta.
-The Rust tests: @TOTAL@. Most failures are faults of the tests or slow timers of the runner.
+The Rust tests: 5,185 pass, 49 fail and 4 hang on macOS; 38 of the 49 stay after a second run with fresh bundles. Most failures are faults of the tests or slow timers of the runner.
 
 All runs were on GitHub's `macos-26` runners (macOS 26.7.3, Apple silicon). Not tested: an Intel Mac, a real desktop Mac, Codex, pytest and Jest in real use, a large repository.
 
@@ -82,7 +82,19 @@ Its log says it: the daemon ends with "@parcel/watcher, the macOS watcher backen
 
 ## The Rust tests
 
-@RUNS@
+Runs 52018620013 (all parts), 52024432577 (the failures again, macOS and Linux) and 52025238187 (the remote part of the engine, whose first run stopped at a hang).
+
+| Part | Pass | Fail | Hang |
+|---|---|---|---|
+| CLI | 688 | 8 | 0 |
+| All other crates | 3,422 | 10 | 0 |
+| Daemon with Node: boundary, state, rest | 686 | 20 | 0 |
+| Engine with Node, without the remote part | 212 | 10 | 0 |
+| Engine, remote part | 160 | 1 | 4 |
+| CLI waits and kit | 17 | 0 | 0 |
+| All | 5,185 | 49 | 4 |
+
+Of the four that hang, three read `/proc` (below). `...ends::a_backlog_cut_reaches_routed_vitest_as_a_stop` hung once in the whole part and passed three times alone. A hang ended that part again, so some of the `remote::routing` tests after it have not run. The one failure there, `walks_again::an_edit_beside_an_open_run...`, passed three times alone.
 
 The first run used the bundles committed at 238a33921c, which are older than its source. Six failures came from that alone and pass on macOS after `pnpm run build`: both `missed_imports` tests, `memory::a_node_test_file_that_is_ended...` and three of `ci::record`. The other failures were run again on macOS and on Linux with fresh bundles: every one of them passes on Linux.
 
@@ -93,7 +105,7 @@ The first run used the bundles committed at 238a33921c, which are older than its
 | `lost_temp::a_node_run...`, `lost_temp::a_vitest_run...` | A deleted folder is found by its link count, which must be 0. Measured: macOS says 2 (`assembly/drive.rs:83`, `assembly/logs.rs:64`, `registration/temp.rs:61`) | If something deletes Squeal's temporary folder during a run, a test can be told as failed for that alone | Compare the folder at the path with the open one, small |
 | `socket::places::a_hook_that_gave_up_takes_no_place` | The daemon asks `poll` for hang-ups with no events named. Measured: macOS then says nothing (`socket/desk.rs:199`) | Only with more hooks at once than places: calls of ended hooks still take a place | Ask for input too, or another check of the peer, small |
 | 8 of `registration::handle::rests`, `registration::drive::quiet::an_edit_states...` | The macOS watcher has nothing that can end a sleep, so an idle owner never sleeps (`fsevents.rs`, `input()` is `None`, on purpose) | About 1.4% of one CPU at rest for two worktrees | A pipe that the watcher's callback writes to, medium |
-| None, seen in the real use | The daemon runs as `native/current/bin/squeal`; on Linux it is `versions/<version>/bin/squeal`. `launch::selected` checks only the second form | After a switch that left it alive, an old daemon would not see that it is no longer selected. Not provoked; every switch here stopped it | Resolve the path of the program, small |
+| `ps::native::a_daemon_started_by_the_link...` (new) | The daemon runs as `native/current/bin/squeal`; on Linux it is `versions/<version>/bin/squeal`. `launch::selected` checks only the second form | After a switch that left it alive, an old daemon does not see that it is no longer selected. Shown by a test (run 52027801459); every switch in the real use stopped it | Resolve the path of the program, small |
 | `confirmation_consumes_only_pre_pass_hints`, `registration::live::linked_backlogs_race...` | macOS reports a change later, also one that Squeal has already read. The second test shows a test file that ran twice | Probably a needless second look or run, no wrong result. The cause is from reading, not proven | Open |
 
 ### Faults of the tests
@@ -107,12 +119,12 @@ The first run used the bundles committed at 238a33921c, which are older than its
 | `user::refusal_tests::a_socket_is...` | It expects the Linux error for opening a socket |
 | `registration::commit::a_paused_rebase...` | `sed -i` needs another form on macOS |
 | `lifecycle::stable_alive::a_hook_that_dies...` | On macOS an accepted socket keeps the non-blocking mode of its listener |
-| `ps::native` (2) | The binary is started through a link that looks like an installation which is not selected. Read from the code; the control run for it was not valid |
+| `ps::native` (2) | The binary is started through a link that looks like an installation which is not selected. So the same cause as the unseen version switch above. Run 52027801459 shows that one: a daemon started by the link still ran 30 s after the link had moved |
 | `pytest::interpreter::a_shim...` | Python from Homebrew names itself, not the shim |
 
 ### Timing on a slow runner
 
-Measured on the runner: a sleep of 5 ms takes 20 ms and one of 25 ms takes 73 ms; `/bin/sh` starts in 6.6 ms. On the Linux runner: 5.1 ms, 25.1 ms and 0.6 ms.
+The runner delays timers to save power (timer coalescing). With `sudo sysctl -w kern.timer.coalescing_enabled=0` a sleep of 25 ms takes 25.1 ms. As it is, a sleep of 5 ms takes 20 ms and one of 25 ms takes 60 to 73 ms; `/bin/sh` starts in 6.6 ms. On the Linux runner: 5.1 ms, 25.1 ms and 0.6 ms.
 
 | Tests | Seen |
 |---|---|
