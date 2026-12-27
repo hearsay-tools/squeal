@@ -10,7 +10,10 @@ use crate::{
     },
     writer::{Job, Priority},
 };
-use std::{fs, os::fd::BorrowedFd};
+use std::{
+    fs,
+    os::{fd::BorrowedFd, unix::fs::PermissionsExt},
+};
 
 #[derive(Default)]
 pub(super) struct Rests {
@@ -122,6 +125,7 @@ fn a_ring_ends_the_pause_of_a_busy_owner_wherever_it_comes() {
     const RINGS: u64 = 5_000;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
     let temp = Arc::new(Temp::create(&root).unwrap());
     let (_handle, mail) = Handle::channel(&temp, &settings(&root), Instant::now()).unwrap();
     let bell = mail.bell().clone();
@@ -298,13 +302,15 @@ fn every_job_of_the_writer_ends_the_sleep_once() {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn the_death_of_a_runner_ends_the_sleep() {
-    for muted in [false, true] {
+    // Its descriptor tells it, and since 032-981 its ring too.
+    for (muted, deaf) in [(false, false), (false, true), (true, true)] {
         let case = Case::new(PASS);
         case.run();
         case.rests().no_runners.store(muted, Ordering::SeqCst);
         let hosts = || case.h.status(true, end()).unwrap().detail.unwrap().hosts;
         let pid = hosts()[0];
         case.settle();
+        case.h.0.shared.bell.deaf.store(deaf, Ordering::SeqCst);
         let kill = || {
             let pid = rustix::process::Pid::from_raw(pid as i32).unwrap();
             rustix::process::kill_process(pid, rustix::process::Signal::KILL).unwrap();
