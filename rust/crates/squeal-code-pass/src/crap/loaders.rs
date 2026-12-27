@@ -59,6 +59,9 @@ pub struct Loader<'a> {
     pub project: &'a str,
     pub test_path: &'a str,
     pub condition: Condition<'a>,
+    /// From this time on, a ready one without a record is `Unknown::NoRecord`:
+    /// it will not come any more. One that comes later still counts.
+    pub until: Option<i64>,
     pub runner: Option<&'a str>,
     pub walk: Arc<dyn Walk>,
 }

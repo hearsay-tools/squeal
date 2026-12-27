@@ -54,6 +54,7 @@ pub struct Plan<'a> {
     pub(super) tests: Tests<'a>,
     pub(super) odd: HashMap<u32, Record>,
     pub(super) work: Work,
+    pub(super) wait: Option<i64>,
 }
 pub struct Snapshot<'a> {
     pub(super) plan: Plan<'a>,
@@ -86,6 +87,7 @@ impl<'a> Step<'a> {
             .filter_map(Value::as_str)
             .collect();
         let mut failing = HashSet::new();
+        let mut wait = None;
         if self.listed && !files.is_empty() {
             failing = db.failing(w)?;
             let times = self.tests.iter().map(|test| match test.condition {
@@ -93,7 +95,7 @@ impl<'a> Step<'a> {
                 _ => Ok(None),
             });
             let times = times.collect::<Result<_>>()?;
-            memory.follow(self, times);
+            wait = memory.follow(self, times);
         }
         let quiet = |file: &CodeFile| checks.reseed || quiet.contains(file.path.as_str());
         let (signed, signatures) = memory.sign(self, &files, |file, kept| {
@@ -135,6 +137,7 @@ impl<'a> Step<'a> {
                 checks,
                 tests: Tests::default(),
                 odd: HashMap::new(),
+                wait,
             },
             records,
         })

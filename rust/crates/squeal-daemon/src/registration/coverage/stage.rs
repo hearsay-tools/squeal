@@ -35,41 +35,68 @@ fn regular(dir: &OwnedFd, name: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// The folders below the temporary one, the file, and the name of the folder
+/// for its children. None is a place where no runner writes a payload.
+fn place<'a>(rel: &'a str, logs: &'a Path) -> Option<(Vec<&'a str>, &'a str, String)> {
+    let mut parts: Vec<_> = rel.split('/').collect();
+    if parts.iter().any(|p| matches!(*p, "" | "." | "..")) {
+        return None;
+    }
+    let name = parts.pop()?;
+    let stem = name.strip_suffix(".json")?;
+    if let [instance, ".tmp"] = *parts {
+        let token = stem.strip_prefix("coverage-")?;
+        let hex = |c: u8| c.is_ascii_hexdigit() || c == b'-';
+        let own = instance.starts_with("coverage-") && !token.is_empty() && token.bytes().all(hex);
+        return own.then(|| (parts, name, format!("children-{token}")));
+    }
+    // node:test and Jest write into the folder of their run. They know it by
+    // an alias, a link that is not followed here.
+    let run = logs.file_name()?.to_str()?;
+    let known = match parts[..] {
+        [_, "node-test", _, cov] => cov.starts_with("cov-") && stem.starts_with("coverage-"),
+        [_, "jest", _, "cov", _] => true,
+        _ => false,
+    };
+    if !known || parts[0].strip_prefix(".writer-") != Some(run) {
+        return None;
+    }
+    parts[0] = run;
+    Some((parts, name, "children".into()))
+}
+
 impl Stage {
-    fn claim(&self, env: &WorktreeEnv, file: &Value, id: usize) -> io::Result<Value> {
+    fn claim(&self, env: &WorktreeEnv, logs: &Path, file: &Value, id: usize) -> io::Result<Value> {
         let payload = Path::new(file["payload"].as_str().ok_or_else(invalid)?);
         let rel = payload
             .strip_prefix(env.temp())
             .map_err(|_| invalid())?
             .to_str()
             .ok_or_else(invalid)?;
-        let parts: Vec<_> = rel.split('/').collect();
-        let [instance, ".tmp", name] = parts.as_slice() else {
-            return Err(invalid());
-        };
-        let token = name
-            .strip_prefix("coverage-")
-            .and_then(|n| n.strip_suffix(".json"))
-            .ok_or_else(invalid)?;
-        if !instance.starts_with("coverage-")
-            || token.is_empty()
-            || !token.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-')
-        {
-            return Err(invalid());
-        }
+        let (folders, name, children_name) = place(rel, logs).ok_or_else(invalid)?;
         let dir = READ | OFlags::DIRECTORY;
-        let root = open(env.temp(), dir, Mode::empty())?;
-        let reports = openat(root, *instance, dir, Mode::empty())?;
-        let from = openat(reports, ".tmp", dir, Mode::empty())?;
+        let mut from = open(env.temp(), dir, Mode::empty())?;
+        for folder in folders {
+            from = openat(from, folder, dir, Mode::empty())?;
+        }
         let to = open(&self.0.path, dir, Mode::empty())?;
         // renameat does not follow a link. Check the *moved* object before
         // allowing any consumer to read it, including every child payload.
         let dest = format!("payload-{id}");
-        renameat(&from, *name, &to, &dest)?;
+        renameat(&from, name, &to, &dest)?;
         regular(&to, &dest)?;
         let mut job = object! {"testFile"=>file["testFile"].clone(),"payload"=>self.0.path.join(dest).to_str().unwrap()};
+        // node:test names the root that its scripts are read from. Never another.
+        if let Some(own) = file.get("ownRoot") {
+            if own.as_str() != env.root().to_str() {
+                return Err(invalid());
+            }
+            if let Value::Object(o) = &mut job {
+                o.insert("ownRoot", own.clone());
+            }
+        }
         if let Some(children) = file.get("children") {
-            let name = format!("children-{token}");
+            let name = children_name;
             if children["root"].as_str() != env.root().to_str()
                 || children["dir"].as_str() != payload.with_file_name(&name).to_str()
             {
@@ -122,14 +149,9 @@ impl Batch {
             .unwrap()["exclude"]
             .clone();
         let stage = Stage(Temp::create(env.temp())?);
-        let selected: HashSet<_> = engine
-            .pending_run()
-            .unwrap()
-            .batch
-            .files
-            .iter()
-            .map(|f| &f.file)
-            .collect();
+        let pending = engine.pending_run().unwrap();
+        let logs = pending.log_dir;
+        let selected: HashSet<_> = pending.batch.files.iter().map(|f| &f.file).collect();
         let mut keys = vec![];
         let mut jobs = vec![];
         let mut seen = HashSet::new();
@@ -153,7 +175,7 @@ impl Batch {
                     dropped += 1;
                     continue;
                 }
-                let claimed = stage.claim(&env, file, index);
+                let claimed = stage.claim(&env, logs, file, index);
                 let Some(key) = run.keys.get(&test) else {
                     dropped += 1;
                     continue;
@@ -175,6 +197,7 @@ impl Batch {
         }
         Ok(Self {
             stage,
+            at: pending.batch.at,
             env,
             format,
             exclude,
@@ -182,6 +205,7 @@ impl Batch {
             jobs,
             keys,
             dropped,
+            alone: false,
         })
     }
 }

@@ -45,6 +45,7 @@ pub(super) fn load<'a>(step: &mut Step<'a>, paths: &[&str], tests: &[(&'a str, &
             project: "",
             test_path,
             condition: Condition::Ready(key),
+            until: None,
             runner: None,
             walk: walk.clone(),
         })

@@ -36,6 +36,21 @@ impl Coverage {
     }
 }
 
+/// How long a current result may wait for its record, from when it was
+/// recorded: `RECORD_WAIT_MS` of stable, the sum of its `RESULT_WAITS_MS`.
+const RECORD_WAIT_MS: i64 = 250 + 1_000 + 5_000 + 30_000;
+/// And so much more each time, while records are being made: `BUSY_RECHECK_MS` of stable.
+const BUSY_RECHECK_MS: i64 = 5_000;
+
+fn wait_until(recorded_at: i64, now: i64, busy: bool) -> i64 {
+    let until = recorded_at + RECORD_WAIT_MS;
+    if busy && until <= now {
+        now + BUSY_RECHECK_MS
+    } else {
+        until
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Code {
     pass: Option<Pass>,
@@ -162,8 +177,9 @@ impl Consumer for Code {
         }
         let batch = coverage(db, input, at, policy.coverage_exclude, &mut self.memory)?;
         let mut status = db.read(|tx| Progress::code(tx, &db.id))?;
-        status.wake_at = self.retry_at;
-        status.pending |= batch.report().counting || status.wake_at.is_some();
+        // A record that may still come is no work of this pass.
+        status.pending |= batch.report().counting || self.retry_at.is_some();
+        status.wake_at = self.retry_at.into_iter().chain(batch.report().wait).min();
         // Reserved rows cannot change the committed observation. A replacement
         // discards this status and reads the live rows again, never this stage.
         for _ in 0..batch.cleanups() {
@@ -230,7 +246,7 @@ fn coverage(
         };
         let condition = if !test.keyed {
             Condition::Unknown(Unknown::Unkeyed)
-        } else if test.runner != Kind::Vitest {
+        } else if !test.runner.records_coverage() {
             Condition::Unknown(Unknown::NoRecord)
         } else if !test.current {
             Condition::Pending(Pending::Run)
@@ -243,6 +259,7 @@ fn coverage(
             project: &test.project,
             test_path: &test.path,
             condition,
+            until: (test.recorded_at).map(|then| wait_until(then, at, db.busy())),
             runner: Some(test.runner.name()),
             walk: walk.clone(),
         });
@@ -261,6 +278,17 @@ fn coverage(
     let b = batch.clone();
     db.write(move |tx| b.publish(tx))?;
     Ok(batch)
+}
+
+/// The numbers of `crap/loaders.ts` in stable.
+#[test]
+fn a_record_is_waited_for_as_long_as_in_stable() {
+    let until = 1_000 + 36_250;
+    for now in [1_000, until - 1, until, until + 1] {
+        assert_eq!(wait_until(1_000, now, false), until);
+    }
+    assert_eq!(wait_until(1_000, until - 1, true), until);
+    assert_eq!(wait_until(1_000, until, true), until + 5_000);
 }
 
 #[test]

@@ -103,7 +103,10 @@ fn proposals(m: &Model, history: bool, missing: i64, total: f64, command: &str) 
         .tests
         .iter()
         .filter(|t| {
-            t.automatic() && t.duration.is_some() && t.runner != Kind::Pytest && !t.coverage.fresh
+            t.automatic()
+                && t.duration.is_some()
+                && t.runner.records_coverage()
+                && !t.coverage.fresh
         })
         .collect();
     if !none.is_empty() {
@@ -195,7 +198,7 @@ pub fn build(m: &Model, opts: &Options, paths: &[String], spec: &Spec, command: 
     o.insert("coverage", if on { "on" } else { "off" });
     let unmeasured = suite
         .iter()
-        .filter(|t| on && t.runner == Kind::Pytest)
+        .filter(|t| on && !t.runner.records_coverage())
         .map(|t| t.runner.name())
         .collect::<BTreeSet<_>>();
     o.insert("unmeasured", unmeasured.into_iter().collect::<Vec<_>>());

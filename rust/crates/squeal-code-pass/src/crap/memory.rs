@@ -10,7 +10,7 @@
 //! Part ids are never used again, and a judgement reads the bytes of its parts
 //! again, so a pruned part counts as unread.
 use super::{
-    Condition, Names, Step, Walk,
+    Condition, Names, Step, Unknown, Walk,
     evidence::Tests,
     signature::{Kept, Loads, Row, sign},
 };
@@ -60,8 +60,10 @@ fn same(a: &Arc<dyn Walk>, b: &Arc<dyn Walk>) -> bool {
 }
 impl Memory {
     /// Take over this step's tests. `times` has the stored time of each ready
-    /// record.
-    pub(super) fn follow(&mut self, step: &Step, times: Vec<Option<i64>>) {
+    /// record. Returns when the first record that is missing stops to be one
+    /// to wait for.
+    pub(super) fn follow(&mut self, step: &Step, times: Vec<Option<i64>>) -> Option<i64> {
+        let mut wait: Option<i64> = None;
         if step.at < self.at {
             *self = Self::default();
         }
@@ -72,8 +74,20 @@ impl Memory {
         let mut moved = Vec::new();
         for (test, at) in step.tests.iter().zip(times) {
             let id = format!("{}\0{}", test.project, test.test_path);
+            let mut runner = test.runner;
+            let missing = at.is_none() && matches!(test.condition, Condition::Ready(_));
             let (key, condition) = match test.condition {
-                Condition::Ready(key) => (key, Condition::Ready("")),
+                Condition::Ready(_) if missing && test.until.is_some_and(|t| t <= step.at) => {
+                    // The runner gives records, only this result has none.
+                    runner = None;
+                    ("", Condition::Unknown(Unknown::NoRecord))
+                }
+                Condition::Ready(key) => {
+                    if missing {
+                        wait = wait.into_iter().chain(test.until).min();
+                    }
+                    (key, Condition::Ready(""))
+                }
                 Condition::Pending(p) => ("", Condition::Pending(p)),
                 Condition::Unknown(u) => ("", Condition::Unknown(u)),
             };
@@ -81,7 +95,7 @@ impl Memory {
                 walk: test.walk.clone(),
                 key: key.into(),
                 condition,
-                runner: test.runner.map(Into::into),
+                runner: runner.map(Into::into),
                 at,
                 cover: Cover::New,
                 id,
@@ -110,6 +124,7 @@ impl Memory {
                 self.files.remove(name);
             }
         }
+        wait
     }
     /// The signature of each file, and the tests that load it if `wanted`.
     /// The second number counts the signatures that this call made.

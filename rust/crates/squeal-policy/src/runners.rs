@@ -46,6 +46,24 @@ impl Kind {
         }
     }
 
+    /// Whether its runs give coverage records (`RECORDING_RUNNERS`). The one
+    /// place that says it. A source that a file of another one loads is unknown.
+    pub fn records_coverage(self) -> bool {
+        match self {
+            Kind::Vitest | Kind::NodeTest | Kind::Jest => true,
+            Kind::Pytest => false,
+        }
+    }
+
+    /// Whether the files of its environment run in the process of each test
+    /// file (`IN_PROCESS_ENVIRONMENTS`), so each of them loads those files too.
+    pub fn environment_in_process(self) -> bool {
+        match self {
+            Kind::NodeTest | Kind::Pytest => true,
+            Kind::Vitest | Kind::Jest => false,
+        }
+    }
+
     /// `projectsOf(policy, kind)`: the entries the policy lists; none for Vitest.
     pub(crate) fn projects(self, policy: &Object) -> impl Iterator<Item = &Object> {
         let list = match self {

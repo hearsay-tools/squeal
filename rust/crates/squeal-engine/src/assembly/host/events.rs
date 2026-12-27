@@ -98,7 +98,7 @@ pub struct LocalCoverage {
 }
 
 impl WorktreeEngine {
-    /// The daemon has no raw event consumer. Keep just the verified Vitest
+    /// The daemon has no raw event consumer. Keep just the verified
     /// wires with the dispatch that produced them, through Main commit.
     pub fn step_collect_coverage(
         &mut self,
@@ -139,7 +139,7 @@ impl WorktreeEngine {
             .find(|f| wire["runId"] == f.run.as_str())
             && matches!(
                 self.config.hosts.get(f.part),
-                Some(Spec::Js(HostRunner::Vitest, _))
+                Some(Spec::Js(runner, _)) if facts::kind(*runner).records_coverage()
             )
             && f.coverage.len() < f.files.len()
         {

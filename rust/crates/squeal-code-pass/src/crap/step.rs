@@ -19,6 +19,8 @@ pub struct StepReport {
     pub judged: usize,
     pub transitions: usize,
     pub counting: bool,
+    /// When a missing record stops to be one to wait for. Judge again then.
+    pub wait: Option<i64>,
 }
 /// A caller resolves closures and main-store result keys before handing them
 /// to this step, including pending and unsupported loaders. An unlisted test
@@ -100,6 +102,7 @@ impl Snapshot<'_> {
         let mut plan = self.plan;
         let step = plan.step;
         let mut batch = Batch::new(step, self.recount);
+        batch.report.wait = plan.wait;
         let reseed = plan.checks.reseed;
         batch.switch = plan.checks.finish(step, &mut plan.files);
         if !step.crap && !step.uncovered {
