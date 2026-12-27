@@ -1,6 +1,14 @@
 {
- "ref": "300cfcc5f8cc2d139ab54c49d1627d3744f8919a",
+ "ref": "0d0bc82b4690e3262dbf0b01209e27f37bf4edb8",
  "run": [
+  {
+   "name": "jest",
+   "cmd": "cargo test --locked -p squeal-engine --test assembly jest_looks -- --include-ignored --test-threads=1 --nocapture; cargo test --locked -p squeal-engine --lib facts; cargo test --locked -p squeal-engine --test assembly -- --include-ignored jest lanes second cancel overtaken"
+  },
+  {
+   "name": "jest-red",
+   "cmd": "git fetch -q --depth 1 origin 2ced5d55a8c0150587298fded7940f9418de880c && git checkout -q FETCH_HEAD; cargo test --locked -p squeal-engine --test assembly jest_looks -- --include-ignored --test-threads=1 --nocapture"
+  },
   {
    "name": "lint",
    "cmd": "cargo fmt --all --check || true; cargo clippy --locked --workspace --features squeal-daemon/dev-harness --all-targets -- -D warnings"
@@ -10,12 +18,8 @@
    "cmd": "cargo test --locked -p squeal-engine --lib host::python; cargo test --locked -p squeal-engine --test assembly -- --include-ignored python proof listing_edits"
   },
   {
-   "name": "container",
-   "cmd": "cargo test --locked -p squeal-engine --test assembly container:: -- --include-ignored"
-  },
-  {
-   "name": "hosts",
-   "cmd": "cargo test --locked --no-fail-fast -p squeal-hosts"
+   "name": "engine-lib",
+   "cmd": "cargo test --locked -p squeal-engine --lib"
   }
  ]
 }
