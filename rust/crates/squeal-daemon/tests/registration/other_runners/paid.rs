@@ -78,12 +78,12 @@ test('works',async()=>{{
 }
 
 /// Two test files. The second one passes.
-fn repo(of: Of) -> (Repo, &'static str, &'static str) {
+fn repo(of: Of, beside: Beside) -> (Repo, &'static str, &'static str) {
     let (x, y, project) = match of {
         Of::Node => (
             "x.test.mjs",
             "y.test.mjs",
-            r#""nodeTest":[{"name":"app","batchSize":1,"include":["*.test.mjs"]}],"#,
+            r#""nodeTest":[{"name":"app","include":["*.test.mjs"]}],"#,
         ),
         Of::Vitest => ("x.test.mjs", "y.test.mjs", ""),
         Of::Jest => (
@@ -97,6 +97,7 @@ fn repo(of: Of) -> (Repo, &'static str, &'static str) {
             r#""pytest":[{"name":"app","batchSize":1,"include":["test_*.py"],"python":".venv/bin/python"}],"#,
         ),
     };
+    let slots = if beside == Beside::Run { 2 } else { 1 };
     let repo = Repo::init(|root| {
         let home = root.parent().unwrap();
         let write = |name: &str, text: &str| fs::write(root.join(name), text).unwrap();
@@ -131,7 +132,7 @@ fn repo(of: Of) -> (Repo, &'static str, &'static str) {
         write(
             "squeal.config.json",
             &format!(
-                r#"{{{project}"runner":{{"tierSize":2}},"baseline":{{"onStart":"lookup-then-run-missing"}},"coverage":{{"enabled":false}},"lint":{{"enabled":false}}}}"#
+                r#"{{{project}"runner":{{"tierSize":{slots}}},"baseline":{{"onStart":"lookup-then-run-missing"}},"coverage":{{"enabled":false}},"lint":{{"enabled":false}}}}"#
             ),
         );
         write(x, &red(of, home.to_str().unwrap()));
@@ -191,7 +192,7 @@ fn the_owed_run_is_paid_by_its_failure(of: Of) {
 
 /// The mark of the file during its second run and after it.
 fn owed_run(of: Of, beside: Beside) -> [Option<String>; 2] {
-    let (repo, x, y) = repo(of);
+    let (repo, x, y) = repo(of, beside);
     let home = repo.root.parent().unwrap().to_owned();
     let hold = |n: &str| home.join(format!("hold{n}"));
     let count = |name: &str| fs::read(home.join(name)).map_or(0, |b| b.len());
@@ -201,9 +202,11 @@ fn owed_run(of: Of, beside: Beside) -> [Option<String>; 2] {
     };
     let pool = slots(&repo);
 
-    // The stop comes in the first run of both.
+    // The stop comes in the first run of the file.
     fs::write(hold("1"), "").unwrap();
-    fs::write(hold("y"), "").unwrap();
+    if beside == Beside::Run {
+        fs::write(hold("y"), "").unwrap();
+    }
     let h = pool.start(settings(&repo.root)).unwrap();
     wait(|| count("runs") == 1);
     assert!(!h.retire(end()).unwrap().failed);
@@ -221,7 +224,6 @@ fn owed_run(of: Of, beside: Beside) -> [Option<String>; 2] {
         fs::remove_file(repo.root.join(y)).unwrap();
         let gone = "SELECT count(*)=1 FROM test_file_keys";
         wait(|| repo.read(|tx| tx.query_row(gone, [], |r| r.get(0))));
-        fs::remove_file(hold("y")).unwrap();
     } else {
         fs::remove_file(hold("y")).unwrap();
         let saved = "SELECT count(*)>0 FROM known_states s JOIN checks c ON c.id=s.check_id
