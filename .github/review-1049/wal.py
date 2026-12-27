@@ -12,18 +12,19 @@ class Wal:
   self.db=Path(db);self.wal=Path(str(db)+'-wal');self.out=Path(out);self.out.mkdir(parents=True,exist_ok=True);self.path=self.out/'replay.sqlite';self.pos=32;self.pages=[];self.commits=0;self.frames=0
   os.kill(pid,signal.SIGSTOP)
   try:
-   # A setup-only private meta marker creates a WAL end mark before pinning.
-   # No product row or schema is changed; it is outside measured edits.
-   with sqlite3.connect(self.db) as seed:seed.execute("INSERT OR REPLACE INTO meta(key,value) VALUES ('dev.review1049.pin','1')")
    self.pin=sqlite3.connect(f'file:{db}?mode=ro',uri=True);self.pin.execute('BEGIN');self.pin.execute('select count(*) from known_states').fetchone()
    with sqlite3.connect(self.path) as dst:self.pin.backup(dst)
-   raw=self.wal.read_bytes();self.header=raw[:32];magic,_,self.size=struct.unpack('>III',raw[:12]);assert magic in [0x377f0682,0x377f0683],hex(magic)
-   self.order='<' if magic==0x377f0682 else '>';self.salt=raw[16:24];self.crc=checksum(raw[:24],self.order);assert self.crc==struct.unpack('>II',raw[24:32])
-   while self.pos+24+self.size<=len(raw):
-    frame=raw[self.pos:self.pos+24+self.size];self.crc=self.verify(frame,self.crc);self.pos+=24+self.size
-   assert self.pos==len(raw),('initial partial WAL',self.pos,len(raw))
+   raw=self.wal.read_bytes();self.header=None
+   if len(raw)>=32:
+    self.begin(raw[:32])
+    while self.pos+24+self.size<=len(raw):
+     frame=raw[self.pos:self.pos+24+self.size];self.crc=self.verify(frame,self.crc);self.pos+=24+self.size
+    assert self.pos==len(raw),('initial partial WAL',self.pos,len(raw))
   finally:os.kill(pid,signal.SIGCONT)
   self.previous=self.snapshot()
+ def begin(self,header):
+  self.header=header;magic,_,self.size=struct.unpack('>III',header[:12]);assert magic in [0x377f0682,0x377f0683],hex(magic)
+  self.order='<' if magic==0x377f0682 else '>';self.salt=header[16:24];self.crc=checksum(header[:24],self.order);assert self.crc==struct.unpack('>II',header[24:32])
  def verify(self,frame,crc):
   assert frame[8:16]==self.salt,'WAL reset despite pinned reader'
   new=checksum(frame[:8]+frame[24:],self.order,crc)
@@ -41,7 +42,11 @@ class Wal:
     'worktrees':rows('select id,root from worktrees')}
  def scan(self):
   with self.wal.open('rb') as wal:
-   assert wal.read(32)==self.header,'WAL generation changed'
+   header=wal.read(32)
+   if self.header is None:
+    if len(header)<32:return []
+    self.begin(header)
+   assert header==self.header,'WAL generation changed'
    wal.seek(self.pos);data=wal.read()
   snapshots=[];offset=0
   while offset+24+self.size<=len(data):
