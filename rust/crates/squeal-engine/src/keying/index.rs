@@ -125,6 +125,36 @@ impl ClosureList {
     }
 }
 
+/// Which paths one key after the other has as inputs.
+#[derive(Default)]
+pub(crate) struct Lazy {
+    /// By path: the last key that has it.
+    seen: Vec<u32>,
+    key: u32,
+}
+impl Lazy {
+    /// Each target of an `import()` in the walk is an input of the key, so an
+    /// edit of one reaches this file. False also without the imports.
+    pub fn all_inputs(&mut self, key: &FileKey) -> bool {
+        let Some(rows) = &key.imports else {
+            return false;
+        };
+        if rows.iter().all(|r| r.dynamic.is_empty()) {
+            return true;
+        }
+        self.key += 1;
+        for id in &key.inputs {
+            let slot = id.slot() as usize;
+            if self.seen.len() <= slot {
+                self.seen.resize(slot + 1, 0);
+            }
+            self.seen[slot] = self.key;
+        }
+        let mut targets = rows.iter().flat_map(|r| &r.dynamic);
+        targets.all(|id| self.seen.get(id.slot() as usize) == Some(&self.key))
+    }
+}
+
 impl FileKey {
     /// Before inventory ack, like `closure_paths`.
     pub fn closure(&self) -> io::Result<ClosureList> {
@@ -412,4 +442,50 @@ impl Index {
             invalidations,
         })
     }
+}
+
+/// 032-1031: an edit of a target that the key does not have reaches no test.
+#[test]
+fn a_lazy_import_that_is_no_input_is_seen_for_each_key_alone() {
+    let mut ledger = Ledger::default();
+    let mut id = |name: &str| ledger.intern(name.as_bytes()).unwrap();
+    let [a, page, far] = ["a.js", "page.js", "far/page.js"].map(&mut id);
+    let key = |inputs: &[PathId], dynamic: Option<&[PathId]>| FileKey {
+        closure: Arc::new([]),
+        key: String::new(),
+        dependencies: String::new(),
+        runtime: String::new(),
+        loose: String::new(),
+        inputs: inputs.to_vec(),
+        listings: vec![],
+        top: None,
+        bare: None,
+        trees: vec![],
+        outside: None,
+        imports: dynamic.map(|targets| {
+            let row = |dynamic: Vec<_>| {
+                Arc::new(Imports {
+                    path: a,
+                    static_paths: vec![],
+                    dynamic,
+                })
+            };
+            [row(vec![]), row(targets.to_vec())].into()
+        }),
+        pack: Default::default(),
+        view: None,
+        globs: false,
+        git: false,
+        unmade: vec![],
+        declared: vec![],
+        created: vec![],
+        excluded: vec![],
+    };
+    let mut lazy = Lazy::default();
+    assert!(lazy.all_inputs(&key(&[a, page, far], Some(&[page, far]))));
+    // The one before had it.
+    assert!(!lazy.all_inputs(&key(&[a, page], Some(&[page, far]))));
+    assert!(!lazy.all_inputs(&key(&[], Some(&[page]))));
+    assert!(lazy.all_inputs(&key(&[a], Some(&[]))));
+    assert!(!lazy.all_inputs(&key(&[a], None)));
 }

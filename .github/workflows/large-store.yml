@@ -3,6 +3,7 @@ name: Large, long-used store (temporary)
 # Row 032-1031, a measurement: the used-store cell and three cells that change one factor each,
 # TypeScript beside the Rust core with temporary log lines.
 # With the repair of the save and without a listing for reads that are known (ba6e08b64c).
+# An edit withdraws only the tests it reaches (e0b3d516dc). The log counts rows per table.
 on:
   push:
     branches: ["cez/60735288-large-store-bench"]
@@ -23,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cell: [used-store-small, used-store, used-one]
+        cell: [used-store, used-one]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0

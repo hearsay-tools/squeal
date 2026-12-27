@@ -7,6 +7,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use std::{io, thread};
 
+mod counted;
 mod rest;
 
 pub(super) struct Worker<'a> {
@@ -92,6 +93,7 @@ impl Worker<'_> {
             };
         }
         let before = db.total_changes();
+        counted::begin(db);
         let fence = self.fence.as_deref();
         // No SQLite connection sees that a copy was put in the file's place.
         if let (Some(f), Some(file)) = (fence, self.rested.take())
@@ -156,6 +158,9 @@ impl Worker<'_> {
                     }
                     let (whole, rows) = (committed - start, db.total_changes() - before);
                     self.queue.record(&job, whole, rows, false);
+                    if let Some(line) = counted::line(job.kind, rows) {
+                        self.store.scratch.log_later(&job.root, line);
+                    }
                     if matches!(job.behavior, TransactionBehavior::Immediate) {
                         let held = Held {
                             store: self.store.kind,

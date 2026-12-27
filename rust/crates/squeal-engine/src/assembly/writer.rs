@@ -1,5 +1,5 @@
 use super::*;
-use crate::keying::Impact;
+use crate::keying::{Impact, Lazy};
 use squeal_watch::Batch;
 
 pub(super) struct PendingPass {
@@ -88,15 +88,13 @@ impl WorktreeEngine {
             return None;
         }
         let limit = self.inventory.len() / 4;
+        let mut lazy = Lazy::default();
         let mut files: HashSet<_> = impact.affected.iter().cloned().collect();
         for (id, _, key) in self.inventory.rows() {
             if key.globs
                 || !key.unmade.is_empty()
                 || self.inventory.gap(id).is_some()
-                || key
-                    .imports
-                    .as_ref()
-                    .is_none_or(|rows| rows.iter().any(|r| !r.dynamic.is_empty()))
+                || !lazy.all_inputs(key)
             {
                 files.insert(self.inventory.file(&self.ledger, id));
             }
