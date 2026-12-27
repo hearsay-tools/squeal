@@ -318,6 +318,9 @@ impl Owner {
             Ok(Ok(failed)) => failed,
             // No producer, no retry and no engine remain, even on failed start.
             ended => {
+                // A test hears of it as `Unavailable`, without the reason.
+                #[cfg(test)]
+                eprintln!("the engine ended: {ended:?}");
                 // Not for a root that another owner holds.
                 if let Ok(Err(e)) = &ended
                     && (lock.is_some() || !live)

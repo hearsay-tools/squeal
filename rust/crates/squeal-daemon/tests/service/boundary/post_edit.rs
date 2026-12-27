@@ -106,7 +106,8 @@ fn idle_post_edit_hook_speaks_owed_recovery_once() {
         format!("{OTHER}\n// e\n"),
     )
     .unwrap();
-    let r = spoken(&f, &id, &tool(true), &["FAIL -> PASS"]);
+    let reply = beside_edit(|| call(&f, &id, tool(true)));
+    let r = said(reply, &["FAIL -> PASS"]);
     vote(&f, &id, &tool(true), r, true);
     assert!(silent(call(&f, &id, tool(false))));
 }

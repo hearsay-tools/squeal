@@ -26,6 +26,16 @@ fn call(f: &Fixture, id: &str, hook: Hook) -> Result<Reply, Refusal> {
     Ok(Reply::decode(&v).unwrap())
 }
 
+/// `late::beside_edit` for the service: only "busy, ask again" is no answer.
+fn beside_edit<T>(mut ask: impl FnMut() -> Result<T, Refusal>) -> T {
+    crate::late::beside_edit(|| {
+        ask().map_err(|e| match e {
+            Refusal::Busy => std::io::ErrorKind::WouldBlock.into(),
+            e => std::io::Error::other(format!("{e:?}")),
+        })
+    })
+}
+
 /// The hook before an edit, with nothing to tell.
 fn begins_an_edit(f: &Fixture, id: &str, session: Option<&str>) {
     let tool = Event::Before {

@@ -1,11 +1,17 @@
 //! 032-649: the fix that a hook tells comes from the peer, without a run here.
 use super::*;
 
-const STATUS: fn(PathBuf, String) -> Request = |root, registration| Request::Refresh {
-    root,
-    registration,
-    files: true,
-};
+/// The engine has read an edit that was just made.
+fn refreshed(p: &Pair, root: &std::path::Path, id: &str) {
+    beside_edit(|| {
+        let request = Request::Refresh {
+            root: root.into(),
+            registration: id.into(),
+            files: true,
+        };
+        p.f.service.dispatch(request, end())
+    });
+}
 
 /// A told failure here. The peer has run its fix.
 fn fixed_there() -> Pair {
@@ -16,8 +22,7 @@ fn fixed_there() -> Pair {
     run(&p.f, &p.id, FAIL);
     assert!(news(p.batch()).unwrap().contains("PASS -> FAIL"));
     fs::write(p.peer.join("x.test.mjs"), FIX).unwrap();
-    let request = STATUS(p.peer.clone(), p.peer_id.clone());
-    p.f.service.dispatch(request, end()).unwrap();
+    refreshed(&p, &p.peer, &p.peer_id);
     p.settled(&p.peer, &p.peer_id);
     p
 }
@@ -29,8 +34,7 @@ impl Pair {
         let root = &self.f.settings.root;
         let before = self.own_runs();
         fs::write(root.join("x.test.mjs"), FIX).unwrap();
-        let request = STATUS(root.clone(), self.id.clone());
-        self.f.service.dispatch(request, end()).unwrap();
+        refreshed(self, root, &self.id);
         self.settled(root, &self.id);
         assert_eq!(self.own_runs(), before);
     }
@@ -125,8 +129,7 @@ impl Pair {
         let root = &self.f.settings.root;
         let before = self.own_runs();
         fs::write(root.join("x.test.mjs"), PASS).unwrap();
-        let request = STATUS(root.clone(), self.id.clone());
-        self.f.service.dispatch(request, end()).unwrap();
+        refreshed(self, root, &self.id);
         self.settled(root, &self.id);
         assert_eq!(self.own_runs(), before);
     }
@@ -136,8 +139,7 @@ impl Pair {
 fn broken_here() -> Pair {
     let p = fixed_there();
     fs::write(p.peer.join("x.test.mjs"), format!("{PASS}//elsewhere")).unwrap();
-    let request = STATUS(p.peer.clone(), p.peer_id.clone());
-    p.f.service.dispatch(request, end()).unwrap();
+    refreshed(&p, &p.peer, &p.peer_id);
     p.settled(&p.peer, &p.peer_id);
     p
 }
