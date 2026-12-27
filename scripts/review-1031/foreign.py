@@ -3,7 +3,7 @@ from common import World,emit
 from writers import _stable_import,_foreign_run,_edit_and_check,_durable
 for leg in ['base','head']:
  w=World(leg,'node',3,'foreign-supplement')
- own=w.cli;beta=pathlib.Path(os.environ['REVIEW_BETA_BIN']);stable=[os.environ['SQUEAL_NODE'],os.environ['REVIEW_STABLE_CLI']]
+ host=w.env['SQUEAL_RUNNER_HOST'];own=w.cli;beta=pathlib.Path(os.environ['REVIEW_BETA_BIN']);stable=[os.environ['SQUEAL_NODE'],os.environ['REVIEW_STABLE_CLI']]
  try:
   # Native daemons deliberately refuse a CLI from another version. Verify
   # the fence, then perform a supported stopped-owner version handover.
@@ -11,13 +11,13 @@ for leg in ['base','head']:
   assert p.returncode==3 and 'not 0.2.0-beta.233' in p.stdout,(p.returncode,p.stdout,p.stderr)
   assert _durable(w)==before
   emit('foreign-version-fence',leg=leg,code=p.returncode,text=p.stdout)
-  w.close();w.logs=[];w.cli=beta;w.start()
+  w.close();w.logs=[];w.cli=beta;w.env['SQUEAL_RUNNER_HOST']=str(beta.parent.parent/'dist/cli/runner-host.mjs');w.start()
   ns=[]
   for n,flag in [(241,'--fast'),(242,'--all')]:
    row=_foreign_run(w,n,w.roots[1],'beta233-handover-'+flag,['run',flag,'--force','--wait','20000'])
    assert row['verified_write'],row
    ns.append(n)
-  w.close();w.logs=[];w.cli=own;w.start(force_initial=False)
+  w.close();w.logs=[];w.cli=own;w.env['SQUEAL_RUNNER_HOST']=host;w.start(force_initial=False)
   for n in ns:
    for root in w.roots:w.change_test(root,n)
    w.settle_all();_edit_and_check(w,n,w.roots[1],'after-beta233-'+str(n))

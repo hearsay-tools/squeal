@@ -53,3 +53,5 @@ jobs:
 # Fixture revision 2: runner-specific discovery and decoded hook envelope.
 
 # Supplement only: crashes and local writers already completed on both SHAs.
+
+# Supplement revision 2: beta daemon uses its own runner-host bundle.
