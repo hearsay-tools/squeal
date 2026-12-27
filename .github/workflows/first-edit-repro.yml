@@ -1,33 +1,59 @@
 name: First edit repro
 on:
   push:
-    branches: ["cez/60735288-first-edit*"]
+    branches: ["cez/60735288-first-edit-repro"]
 permissions:
   contents: read
-  actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_INCREMENTAL: "0"
 jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - { v: before, sha: c08baf0cbe5225d09bea751159e832f449abc5c3 }
+          - { v: after, sha: 567dd482bb34853126ad1f4c3635fe8fd276065a }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: here }
+      - uses: actions/checkout@v4
+        with: { path: "${{ matrix.v }}", ref: "${{ matrix.sha }}" }
+      - working-directory: ${{ matrix.v }}
+        run: |
+          git apply --exclude='rust/crates/squeal-cli/tests/*' ../here/rust/diag/diag.patch
+          cd rust && rustup toolchain install
+          cargo test --locked --no-run -p squeal-cli --test startup --message-format=json > /tmp/msgs
+          bin=$(jq -r 'select(.reason=="compiler-artifact" and .target.name=="startup" and .executable!=null).executable' /tmp/msgs)
+          cp "$bin" ../startup-test
+          cd ../.. && tar czf bin.tgz ${{ matrix.v }}/startup-test ${{ matrix.v }}/rust/target/debug/squeal
+      - uses: actions/upload-artifact@v4
+        with: { name: "bin-${{ matrix.v }}", path: bin.tgz }
   rounds:
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        load: [plain, cpu, disk, cold, colddisk]
-        copy: [1, 2, 3, 4]
+        # 80 rounds each: 24 cold, 24 disk, 32 cold and disk.
+        load: [cold, disk, colddisk]
+        copy: [1, 2, 3, 4, 5, 6]
+        include:
+          - { load: colddisk, copy: 7 }
+          - { load: colddisk, copy: 8 }
     steps:
       - uses: actions/checkout@v4
         with: { path: here }
       - uses: actions/checkout@v4
-        with: { path: v237, ref: e836c846a5efdfb67ac3b3b3e68398bb84b8a6a2 }
+        with: { path: before, ref: c08baf0cbe5225d09bea751159e832f449abc5c3 }
       - uses: actions/checkout@v4
-        with: { path: v238, ref: c08baf0cbe5225d09bea751159e832f449abc5c3 }
+        with: { path: after, ref: 567dd482bb34853126ad1f4c3635fe8fd276065a }
       - uses: actions/download-artifact@v4
-        with: { path: bins, pattern: "bin-*", run-id: 52146714353, github-token: "${{ github.token }}" }
+        with: { path: bins, pattern: "bin-*" }
       - run: |
-          for v in v237 v238; do tar xzf bins/bin-$v/bin.tgz; done
+          for v in before after; do tar xzf bins/bin-$v/bin.tgz; done
           here/rust/diag/rounds.sh 4 ${{ matrix.load }}
       - if: always()
         uses: actions/upload-artifact@v4

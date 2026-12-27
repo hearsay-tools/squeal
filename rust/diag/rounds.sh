@@ -8,9 +8,9 @@ if [[ $load == *disk* || $load == both* ]]; then
   (while :; do dd if=/dev/zero of=/tmp/diag-load bs=1M count=512 conv=fsync 2>/dev/null; done) & pids+=($!)
 fi
 threads=(); [[ $load == *8 ]] && threads=(--test-threads=8)
-declare -A red=([v237]=0 [v238]=0) ran=([v237]=0 [v238]=0)
+declare -A red=([before]=0 [after]=0) ran=([before]=0 [after]=0)
 for ((n = 1; n <= rounds; n++)); do
-  order=(v237 v238); ((n % 2)) || order=(v238 v237)
+  order=(before after); ((n % 2)) || order=(after before)
   for v in "${order[@]}"; do
     [[ $load == cold* ]] && { sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null; }
     log=$out/$load-$v-$n.log
@@ -23,5 +23,5 @@ for ((n = 1; n <= rounds; n++)); do
   done
 done
 kill "${pids[@]}" 2>/dev/null
-for v in v237 v238; do echo "TOTAL $load $v red=${red[$v]} ran=${ran[$v]}"; done | tee "$out/total-$load.txt"
+for v in before after; do echo "TOTAL $load $v red=${red[$v]} ran=${ran[$v]}"; done | tee "$out/total-$load.txt"
 exit 0
