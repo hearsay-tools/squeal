@@ -12,7 +12,7 @@ const { values: o } = parseArgs({
     out: { type: "string" },
     stable: { type: "string" },
     rust: { type: "string", multiple: true, default: [] },
-    rounds: { type: "string", default: "2" },
+    rounds: { type: "string", default: "4" },
     calls: { type: "string", default: "8" },
     coverage: { type: "string", default: "on" },
     profile: { type: "boolean", default: false },
@@ -113,14 +113,14 @@ const daemon = (leg) => {
   }
   return pids;
 };
-async function profile(leg, name) {
+async function profile(leg, name, calls = 20, gap = 100) {
   const pid = daemon(leg).find(([, c]) => !c.includes("node"))?.[0];
   const data = join(out, `perf-${leg.name}-${name}.data`);
-  const rec = timed("sudo", ["perf", "record", "-F", "4000", "--call-graph", "fp", "-o", data, "-p", String(pid), "--", "sleep", "16"]);
+  const rec = timed("sudo", ["perf", "record", "-F", "4000", "--call-graph", "fp", "-o", data, "-p", String(pid), "--", "sleep", String(4 + Math.ceil((calls * (gap + 600)) / 1000))]);
   await sleep(2000);
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < calls; i++) {
     say({ leg: leg.name, kind: `profiled-${name}`, at: Date.now(), ...(await hook(leg)) });
-    await sleep(100);
+    await sleep(gap);
   }
   await rec;
   await timed("sudo", ["sh", "-c", `perf script -i ${data} -F comm,tid,time,ip,sym | gzip > ${data}.script.gz`]);
@@ -156,17 +156,24 @@ for (const leg of legs) {
     await sleep(600);
   }
   if (leg.bin && o.profile) await profile(leg, "fresh");
+  // What a hook read is dropped after 30 s without one: the start of a user who was away.
+  for (let n = 0; n < 6; n++) {
+    await sleep(36_000);
+    say({ leg: leg.name, kind: "rested", n, ...(await hook(leg)) });
+  }
+  if (leg.bin && o.profile) await profile(leg, "rested", 4, 36_000);
   await cli(leg, ["stop"]);
 }
 writeFileSync(join(out, "rows.json"), JSON.stringify(rows, null, 1));
 const q = (v, p) => v.sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(v.length * p))];
 const fr = (leg) => rows.filter((r) => r.leg === leg.name && r.kind === "fresh-index").map((r) => r.ms);
-const table = ["| leg | first call median | first max | later median | later max | n | fresh index median |", "|---|---|---|---|---|---|---|"];
+const rested = (leg) => rows.filter((r) => r.leg === leg.name && r.kind === "rested").map((r) => r.ms);
+const table = ["| leg | first call median | first max | later median | later max | n | fresh index median | after 36 s of rest median | max |", "|---|---|---|---|---|---|---|---|---|"];
 for (const leg of legs) {
   const s = rows.filter((r) => r.leg === leg.name && r.kind === "start");
   const a = s.filter((r) => r.n === 0).map((r) => r.ms);
   const b = s.filter((r) => r.n > 0).map((r) => r.ms);
-  table.push(`| ${files} cov ${o.coverage} ${leg.name} | ${q(a, 0.5)?.toFixed(0)} | ${q(a, 1)?.toFixed(0)} | ${q(b, 0.5)?.toFixed(0)} | ${q(b, 1)?.toFixed(0)} | ${a.length}+${b.length} | ${q(fr(leg), 0.5)?.toFixed(0)} |`);
+  table.push(`| ${files} cov ${o.coverage} ${leg.name} | ${q(a, 0.5)?.toFixed(0)} | ${q(a, 1)?.toFixed(0)} | ${q(b, 0.5)?.toFixed(0)} | ${q(b, 1)?.toFixed(0)} | ${a.length}+${b.length} | ${q(fr(leg), 0.5)?.toFixed(0)} | ${q(rested(leg), 0.5)?.toFixed(0)} | ${q(rested(leg), 1)?.toFixed(0)} |`);
 }
 console.log(table.join("\n"));
 if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, `${table.join("\n")}\n`, { flag: "a" });

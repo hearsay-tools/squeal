@@ -65,11 +65,8 @@ jobs:
       matrix:
         coverage: ["on", "off"]
         what:
-          - { run: start, files: 100, seed: 1 }
-          - { run: start, files: 500, seed: 1 }
-          - { run: start, files: 2000, seed: 1 }
-          - { run: edits, files: 2000, seed: 1 }
-          - { run: edits, files: 2000, seed: 2 }
+          - { run: start, files: 500, seed: 1, profile: "" }
+          - { run: start, files: 2000, seed: 1, profile: "--profile" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -90,7 +87,7 @@ jobs:
           args=()
           while read -r name _; do args+=(--rust "$name=legs/leg-$name/squeal=legs/leg-$name/plugin"); done < bench/speed-start/refs
           [ ${{ matrix.what.run }} = edits ] && args+=(--seed ${{ matrix.what.seed }})
-          node bench/speed-start/${{ matrix.what.run }}.mjs --coverage ${{ matrix.coverage }} --files ${{ matrix.what.files }} --out "$RUNNER_TEMP/out" --stable stable/plugins/claude-code "${args[@]}"
+          node bench/speed-start/${{ matrix.what.run }}.mjs ${{ matrix.what.profile }} --coverage ${{ matrix.coverage }} --files ${{ matrix.what.files }} --out "$RUNNER_TEMP/out" --stable stable/plugins/claude-code "${args[@]}"
       - if: always()
         run: |
           mkdir -p up && sudo chown -R "$USER" "$RUNNER_TEMP/out"
