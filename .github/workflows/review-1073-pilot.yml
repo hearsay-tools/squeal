@@ -50,7 +50,10 @@ jobs:
           cp -a subject/plugins/claude-code/dist/. artifact/host/
           git -C subject rev-parse HEAD > artifact/source-sha.txt
       - uses: actions/upload-artifact@v4
-        with: {name: review-1073-${{ matrix.side }}, path: artifact, retention-days: 7}
+        with:
+          name: review-1073-${{ matrix.side }}
+          path: artifact
+          retention-days: 7
   pilot:
     needs: build
     runs-on: ubuntu-24.04
