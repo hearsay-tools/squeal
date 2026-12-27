@@ -388,9 +388,10 @@ function diskKiB() {
 }
 
 /**
- * TEMPORARY (032-1051): an ordinary start. The store is switched and settled, the daemon has
- * ended. "cold": nothing in memory, as after a reboot. "store": the store's pages are in memory
- * and the rest is not. "hot": nothing was dropped.
+ * TEMPORARY (032-1054): an ordinary start, once by `squeal start` and once by the hook of a new
+ * session, which starts the daemon itself. The store is switched and settled, the daemon has
+ * ended. "cold": nothing in memory, as after a reboot. "hot": nothing was dropped. A traced round
+ * writes each statement into a file and is no measure of the time.
  */
 async function probeStart(ctx, step) {
   const { cell, meter, roots, dir, o, now } = ctx;
@@ -412,35 +413,40 @@ async function probeStart(ctx, step) {
     await startAll(ctx, step);
     const left = await ended();
     console.log(`SWITCHED ${JSON.stringify({ backend: cell.backend, left, errors: cell.errors })}`);
-    for (const [n, cache] of ["cold", "store", "hot", "cold", "store", "hot"].entries()) {
-      if (cache !== "hot") await sh("sync; echo 3 | sudo tee /proc/sys/vm/drop_caches");
-      if (cache === "store") await sh(`cat ${dir}/*.sqlite* > /dev/null`);
+    const rounds = ["start", "hook"].flatMap((by) =>
+      ["cold", "hot", "cold", "hot", "traced cold", "traced hot"].map((cache) => ({ by, cache })),
+    );
+    for (const [n, { by, cache }] of rounds.entries()) {
+      if (cache.endsWith("cold")) await sh("sync; echo 3 | sudo tee /proc/sys/vm/drop_caches");
+      if (cache.startsWith("traced")) await sh("rm -f /tmp/sqltrace.log; touch /tmp/sqltrace.on");
       cell.startup = [];
+      const round = { backend: cell.backend, n, by, cache };
       const before = diskKiB();
-      const started = await startRoot(ctx, 0);
-      const s = cell.startup[0];
-      const round = { backend: cell.backend, n, cache, startMs: s.returned - s.spawn };
-      round.startReadKiB = diskKiB() - before;
-      round.says = started.stdout.split("\n").slice(2, 5);
-      const at = now();
-      await ctx.bridge.sessionStart(roots[0], `probe-${n}`);
-      round.hookMs = now() - at;
-      await sleep(15_000);
-      round.readKiB15s = diskKiB() - before;
+      if (by === "start") {
+        const started = await startRoot(ctx, 0);
+        const s = cell.startup[0];
+        round.ms = s.returned - s.spawn;
+        round.readKiB = diskKiB() - before;
+        round.says = started.stdout.split("\n").slice(2, 5);
+        const at = now();
+        const { code } = await ctx.bridge.status(roots[0]);
+        round.status = { code, ms: now() - at };
+      } else {
+        const r = await ctx.bridge.sessionStart(roots[0], `probe-${n}`);
+        round.ms = r.ms;
+        round.readKiB = diskKiB() - before;
+        round.says = { code: r.code, text: r.text?.slice(0, 500), stderr: r.stderr.slice(0, 300) };
+      }
+      await sleep(8000);
+      round.readKiBLater = diskKiB() - before;
       round.left = await ended();
+      if (cache.startsWith("traced")) {
+        const to = join(o.out, `trace-${by}-${cache.slice(7)}.log`);
+        await sh(`rm -f /tmp/sqltrace.on; mv /tmp/sqltrace.log ${to}`);
+      }
       cell.probe.push(round);
       console.log(`PROBE ${JSON.stringify(round)}`);
     }
-    const sql = `SELECT 'size',s.name,count(*),sum(pgsize)/1024 FROM dbstat s GROUP BY s.name ORDER BY 4 DESC LIMIT 40;
-      SELECT 'meta',CASE WHEN instr(key,'.')>0 THEN substr(key,1,instr(key,'.')-1) ELSE substr(key,1,24) END k,
-        count(*),sum(length(CAST(value AS BLOB)))/1024 FROM meta GROUP BY k ORDER BY 4 DESC LIMIT 30;
-      SELECT 'dev',substr(key,1,14) k,count(*),sum(length(CAST(value AS BLOB)))/1024 FROM meta
-        WHERE key GLOB 'dev.*' GROUP BY k ORDER BY 4 DESC LIMIT 30;
-      SELECT 'files',count(*) FROM file_hashes; SELECT 'keys',count(*) FROM test_file_keys;
-      SELECT 'states',count(*) FROM known_states; SELECT 'checks',count(*) FROM checks;`;
-    const sized = await timed("sqlite3", [join(dir, "store.sqlite"), sql], { timeoutMs: 600_000 });
-    cell.sizes = sized.stdout;
-    console.log(`SIZES ${cell.backend}\n${sized.stdout}${sized.stderr}`);
   } finally {
     clearInterval(sampler);
     cpSync(join(dir, "logs"), join(o.out, "logs"), { recursive: true });

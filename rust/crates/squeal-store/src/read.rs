@@ -167,6 +167,7 @@ fn read_once<T>(
     let mut conn = Connection::open_with_flags(path, flags).map_err(&sqlite)?;
     conn.busy_timeout(busy_timeout).map_err(&sqlite)?;
     setup(&mut conn);
+    crate::sqltrace::trace(&mut conn);
     // A deferred transaction: the version check below takes the read snapshot, so the version
     // and every row `f` reads come from one moment of the store.
     let transaction = conn.unchecked_transaction().map_err(&sqlite)?;

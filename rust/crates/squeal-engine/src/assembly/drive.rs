@@ -85,7 +85,13 @@ impl WorktreeEngine {
             State::Quiet => "quiet",
         };
         let runs: Vec<_> = (self.flights.iter())
-            .map(|f| format!("{}{}", f.tier.files.len(), if f.active() { "" } else { "ended" }))
+            .map(|f| {
+                format!(
+                    "{}{}",
+                    f.tier.files.len(),
+                    if f.active() { "" } else { "ended" }
+                )
+            })
             .collect();
         format!(
             "{state} runs[{}] rev {:?} regrown {}",

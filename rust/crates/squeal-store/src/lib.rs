@@ -19,6 +19,7 @@ mod read;
 pub mod read_only;
 pub mod repos;
 pub mod result_set;
+pub mod sqltrace;
 mod unmade;
 mod value;
 

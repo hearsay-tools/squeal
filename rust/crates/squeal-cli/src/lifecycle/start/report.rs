@@ -16,7 +16,9 @@ pub(super) fn served(
     ping: Option<&legacy::Ping>,
     native: bool,
 ) -> Result<u8> {
+    squeal_store::sqltrace::mark("cli: report begins");
     let look = crate::status_wait::look::first(&repo.root);
+    squeal_store::sqltrace::mark("cli: the first look is over");
     let at = now(io);
     let now = at as f64;
     let wall_ms = crate::clock(&|_| None);
@@ -67,6 +69,7 @@ pub(super) fn served(
             imports: ImportsDetail::Newest,
         },
     );
+    squeal_store::sqltrace::mark("cli: the report is read");
     // Native registrations are proven by a fenced Status request, not the
     // TS worktree heartbeat columns. Do not manufacture a persisted record.
     if native {

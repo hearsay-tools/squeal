@@ -1,6 +1,6 @@
 name: First start on a large store (temporary)
 
-# Row 032-1051, a measurement: an ordinary start after a reboot, Rust beside the stable code.
+# Row 032-1054, a measurement: what an ordinary start on a large store reads, Rust beside stable.
 on:
   push:
     branches: ["cez/60735288-large-store-bench"]
@@ -46,7 +46,7 @@ jobs:
             --cells ${{ matrix.cell }} --repeat 1 --deadline $(($(date +%s) + 19000)) --out "$HOME/b/results" || rc=$?
           echo "${rc:-0}" > "$HOME/b/exit"
           grep -rh TRACE "$HOME"/b/results/cells/*/logs/ | grep "TRACE part" | cut -c1-300 || true
-          [ "$(grep -l '"readKiB15s"' "$HOME"/b/results/cells/*/cell.json | wc -l)" = 2 ]
+          [ "$(grep -l '"readKiBLater"' "$HOME"/b/results/cells/*/cell.json | wc -l)" = 2 ]
       - if: always()
         uses: actions/upload-artifact@v4
         with:

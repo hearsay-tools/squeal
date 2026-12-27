@@ -126,9 +126,13 @@ impl Journal {
         }
         let (mut seed, unproved, cursor, stamp, owed, unanswered, looks, alone, linked) =
             main_snapshot(scratch, |tx| {
+                squeal_store::sqltrace::mark("daemon: snapshot");
                 let ledger = ledger::load(tx, &id)?;
+                squeal_store::sqltrace::mark("daemon: ledger loaded");
                 let shared = inventory::load(tx)?;
+                squeal_store::sqltrace::mark("daemon: shared inputs loaded");
                 let (known, unproved) = results::load_with(tx, &id)?;
+                squeal_store::sqltrace::mark("daemon: known results loaded");
                 let seed = Seed {
                     revision: ledger.revision,
                     rows: ledger.rows,
@@ -154,6 +158,7 @@ impl Journal {
                 ))
             })?;
         start.done("reading what is recorded");
+        squeal_store::sqltrace::mark("daemon: recorded read");
         if let Some(f) = unproved.first() {
             let (n, f) = (unproved.len(), f.id());
             let text = "stored results without a matching proof; unverified until their next run";
@@ -173,6 +178,7 @@ impl Journal {
         let (log, worktree) = (scratch.clone(), id.clone());
         reg.log_host = Arc::new(move |text| log.log(&worktree, text));
         let mut engine = WorktreeEngine::start(reg, seed, now)?;
+        squeal_store::sqltrace::mark("daemon: engine started");
         engine.restore_inherited(inherited)?;
         if alone {
             engine.alone();

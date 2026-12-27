@@ -326,6 +326,7 @@ impl WorktreeEngine {
             None => Vec::new(),
         };
         let mut ledger = Ledger::restore_exact(seed.revision, seed.rows, exact)?;
+        squeal_store::sqltrace::mark("engine: ledger restored");
         let mut seeded = Vec::new();
         for (file, known) in seed.known {
             if known.run.worktree != worktree {
@@ -334,20 +335,26 @@ impl WorktreeEngine {
             seeded.push((file.project.clone(), ledger.intern(file.path.as_bytes())?));
             outcomes.seed(&ledger, &file, known)?;
         }
+        squeal_store::sqltrace::mark("engine: results seeded");
         let mut keying = Keying::default();
         if let Some(v) = seed.observed {
             keying.learn(&mut ledger, &v)?;
         }
         keying.seed_globs(&mut ledger, &seed.globs)?;
+        squeal_store::sqltrace::mark("engine: shared inputs learned");
         let listing = Listing::new(env, reg.git_timeout)?;
         let subscribe = if reg.commit_tree {
             Watch::commit
         } else {
             Watch::start
         };
-        let watch = subscribe(env.root(), listing.watch_spec(&ledger)?, now)?;
+        let spec = listing.watch_spec(&ledger)?;
+        squeal_store::sqltrace::mark("engine: watch list made");
+        let watch = subscribe(env.root(), spec, now)?;
+        squeal_store::sqltrace::mark("engine: watch runs");
         let config = Config::read(&reg).map_err(NoRunner::wrap)?;
         let scheduler = config.scheduler().map_err(NoRunner::wrap)?;
+        squeal_store::sqltrace::mark("engine: config read");
         let root = env.root().to_owned();
         let remains = std::thread::Builder::new()
             .name("test leftovers".into())

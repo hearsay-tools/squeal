@@ -1,3 +1,4 @@
+import "./sqltrace.mjs";
 import { createRequire as __squealCreateRequire } from "node:module";
 const require = __squealCreateRequire(import.meta.url);
 

@@ -146,7 +146,10 @@ fn serve_native(repo: &Repo, io: &mut Io<'_>, handoff: Option<&Handoff>) -> Resu
         )?;
         io.stderr.flush()?;
     }
-    match native::start(repo, end, copied) {
+    squeal_store::sqltrace::mark("cli: start asks for a daemon");
+    let served = native::start(repo, end, copied);
+    squeal_store::sqltrace::mark("cli: the daemon serves");
+    match served {
         Ok(Started::Serving(word, registration)) => {
             if let Err(e) = marks::served(repo, &registration) {
                 writeln!(

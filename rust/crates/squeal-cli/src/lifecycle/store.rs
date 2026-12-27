@@ -56,7 +56,8 @@ pub(super) fn open(path: &Path, create: bool, timeout: Duration) -> Result<Conne
             return Err(format!("unsafe store path {}", Path::new(&p).display()).into());
         }
     }
-    let db = Connection::open_with_flags(path, flags)?;
+    let mut db = Connection::open_with_flags(path, flags)?;
+    squeal_store::sqltrace::trace(&mut db);
     db.busy_timeout(timeout)?;
     Ok(db)
 }

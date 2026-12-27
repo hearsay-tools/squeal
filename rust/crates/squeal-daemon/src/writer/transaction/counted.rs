@@ -23,11 +23,17 @@ fn total(db: *mut rusqlite::ffi::sqlite3) -> i64 {
 pub fn begin(db: &mut Connection) {
     // SAFETY: read on this thread while the connection lives.
     let raw = unsafe { db.handle() };
-    COUNTS.set(Counts { db: raw, last: total(raw), by: BTreeMap::new() });
+    COUNTS.set(Counts {
+        db: raw,
+        last: total(raw),
+        by: BTreeMap::new(),
+    });
     let _ = db.trace_v2(
         TraceEventCodes::SQLITE_TRACE_PROFILE,
         Some(|event: TraceEvent<'_>| {
-            let TraceEvent::Profile(stmt, _) = event else { return };
+            let TraceEvent::Profile(stmt, _) = event else {
+                return;
+            };
             COUNTS.with_borrow_mut(|c| {
                 let now = total(c.db);
                 let rows = now - std::mem::replace(&mut c.last, now);
@@ -53,7 +59,11 @@ pub fn begin(db: &mut Connection) {
 }
 
 pub fn line(kind: &str, rows: u64) -> Option<String> {
-    let c = COUNTS.replace(Counts { db: null_mut(), last: 0, by: BTreeMap::new() });
+    let c = COUNTS.replace(Counts {
+        db: null_mut(),
+        last: 0,
+        by: BTreeMap::new(),
+    });
     let by: Vec<_> = c.by.iter().map(|(t, n)| format!("{t} {n}")).collect();
     (rows > 0).then(|| format!("TRACE rows {rows} by {kind}: {}", by.join(", ")))
 }
