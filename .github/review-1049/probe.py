@@ -1,4 +1,4 @@
-import os,sys,json,time,sqlite3,subprocess as sp,shutil,signal,hashlib,random,traceback
+import os,sys,json,time,sqlite3,subprocess as sp,shutil,signal,hashlib,random,traceback,re
 from pathlib import Path
 from wal import Wal
 R=Path(os.environ['GITHUB_WORKSPACE']);OUT=R/'evidence';OUT.mkdir(exist_ok=True)
@@ -67,7 +67,7 @@ registerHooks({resolve(s,c,next){if(s==='redirected')return {url:new URL('./hidd
   for n in range(24):self.write_test(n,self.expressions[n])
  def write_test(self,n,expression,stamp=0):
   imp="import test from 'node:test';" if RUNNER=='node' else "import {test} from 'vitest';"
-  self.write(self.path(n),imp+"import fs from 'node:fs';import path from 'node:path';import './common.mjs';\n"+f"test('value',async()=>{{const p=process.env.PROBE_CONTROL,side=process.env.PROBE_SIDE||'managed',epoch=fs.readFileSync(path.join(p,'epoch'),'utf8'),file='{self.path(n)}';let ok=false,error='';try{{ok=({expression})===1}}catch(e){{error=String(e)}};fs.appendFileSync(path.join(p,side+'-'+path.basename(process.cwd())+'.jsonl'),JSON.stringify({{epoch:Number(epoch),file,ok,error,pid:process.pid,at:Date.now()}})+'\\n');if(!ok)throw Error('wrong value '+error);}});\n// revision {stamp}\n")
+  self.write(self.path(n),imp+"import './common.mjs';\n"+f"test('value',async()=>{{let ok=false,error='';try{{ok=({expression})===1}}catch(e){{error=String(e)}};console.log('REVIEW_ORACLE '+JSON.stringify({{file:'{self.path(n)}',ok,error}}));if(!ok)throw Error('wrong value '+error);}});\n// revision {stamp}\n")
  def query(self,q,args=()):
   if not self.db.exists():return []
   with sqlite3.connect(f'file:{self.db}?mode=ro',uri=True,timeout=3) as db:
@@ -110,7 +110,7 @@ registerHooks({resolve(s,c,next){if(s==='redirected')return {url:new URL('./hidd
   if RUNNER=='node':
    argv=self.config['nodeTest'][0]['argv'];args=[NODE,*argv,'--test','--test-concurrency=2',*paths]
   else:args=[NODE,VITEST,'run','--config','vitest.config.mjs','--reporter=dot']
-  x=execute(args,self.w,env);self.commands.append(x);events=jsonlines(log);expected={r['file']:r['ok'] for r in events};assert len(expected)==24,('plain fixture',len(expected),x)
+  x=execute(args,self.w,env);self.commands.append(x);events=[json.loads(m) for m in re.findall(r'REVIEW_ORACLE (\{[^\n]*?\})',x['out'])];expected={r['file']:r['ok'] for r in events};assert len(expected)==24,('plain fixture',len(expected),x)
   assert (x['exit']==0)==all(expected.values()),x
   return expected
  def audit_commits(self,label,truth,signatures):
@@ -157,7 +157,7 @@ registerHooks({resolve(s,c,next){if(s==='redirected')return {url:new URL('./hidd
   else:self.write(kind,f'export const value={value}; //{i}')
   return value
  def trial(self,kind,i):
-  self.epoch=i;put(self.control/'epoch',str(i));before=self.live();self.edit(kind,i);truth=self.plain();signatures=self.sigs();self.wait(lambda:self.live()['revision']>before['revision'] or (kind=='head' and self.live()['head_move']!=before['head_move']),'edit observed '+kind,60);self.wait(self.settled,'settle '+kind,100);snapshots=self.audit_commits(kind,truth,signatures);after=self.live();actual={r[0]:r[1]=='pass' for r in after['states']};different={f:[actual.get(f),v] for f,v in truth.items() if actual.get(f)!=v};assert snapshots,('no saved publication',kind,i)
+  self.audit_commits('before-edit',self.oracle,self.signatures);self.epoch=i;put(self.control/'epoch',str(i));before=self.live();self.edit(kind,i);truth=self.plain();signatures=self.sigs();self.wait(lambda:self.live()['revision']>before['revision'] or (kind=='head' and self.live()['head_move']!=before['head_move']),'edit observed '+kind,60);self.wait(self.settled,'settle '+kind,100);snapshots=self.audit_commits(kind,truth,signatures);after=self.live();actual={r[0]:r[1]=='pass' for r in after['states']};different={f:[actual.get(f),v] for f,v in truth.items() if actual.get(f)!=v};assert snapshots,('no saved publication',kind,i)
   first=snapshots[0];withdrawn=[k['path'] for k in first['keys'] if k['worktree_id']==self.wid() and k['key'] is None]
   result={'epoch':i,'kind':kind,'input_hashes':signatures,'plain':truth,'final':after,'differences':different,'publications':len(snapshots),'changed_state_rows':sum(s['changed_rows']['states'] for s in snapshots),'changed_key_rows':sum(s['changed_rows']['keys'] for s in snapshots),'withdrawn_first':withdrawn,'violations':sum(len(s['violations']) for s in self.audit if s['epoch']==i)}
   self.signatures=signatures;self.oracle=truth;print(json.dumps({k:v for k,v in result.items() if k not in ['plain','final']}),flush=True);return result
@@ -189,7 +189,9 @@ def main():
    rng=random.Random(10497419);sequence=(kinds*30)[:count];rng.shuffle(sequence)
    # Keep comparison and fallback assertion inputs represented in every seed.
    if MODE=='pilot':sequence=['test-three','leaf-static.mjs','leaf-lazy.mjs','leaf-nested.mjs','data.json','missing','shadow','new-import']
-   for i,kind in enumerate(sequence,1):result['trials'].append(p.trial(kind,i))
+   for i,kind in enumerate(sequence,1):
+    result['trials'].append(p.trial(kind,i))
+    if MODE=='pilot' and VERSION=='head' and i==1:assert len(result['trials'][-1]['withdrawn_first'])==3,('selective withdrawal not exercised',result['trials'][-1]['withdrawn_first'])
   elif MODE=='kill':
    for i,(first,second) in enumerate([('test-three','leaf-static.mjs'),('leaf-nested.mjs','test-three'),('test-three','leaf-lazy.mjs'),('shared.mjs','leaf-barrel.mjs')],1):
     p.epoch=i;put(p.control/'epoch',str(i));put(p.control/'arm-list','hold');(p.control/'list-blocked').unlink(missing_ok=True);p.edit(first,i*10)
