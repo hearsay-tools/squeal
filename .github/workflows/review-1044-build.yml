@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.version == 'head' && '5372882dc52d27dffb4d985a06563c91fb49ee2e' || '761f5589d8' }}
+          ref: ${{ matrix.version == 'head' && '5372882dc52d27dffb4d985a06563c91fb49ee2e' || '761f5589d82401dc07f5353cb05b2f0557773feb' }}
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with: {node-version: '26.13.0', cache: pnpm}
