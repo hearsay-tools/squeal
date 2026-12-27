@@ -136,6 +136,16 @@ def all_words(row):
     return out
 
 
+def settled_snapshot(p, timeout=60):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        snap = p.snapshot()
+        if all(x.get('pending') is None for x in snap.get('keys', [])) and all(x.get('ended_at') is not None for x in snap.get('runs', [])):
+            return snap
+        time.sleep(.1)
+    return p.snapshot()
+
+
 def target_case(version, n):
     p = Target(version, f'1059-{SCENARIO}-{n}')
     try:
@@ -163,11 +173,13 @@ def target_case(version, n):
                          'decoded': td, 'raw': tool}}}, {'phase': 'prompt', 'entries': {'prompt': {'words': pw, 'text': pt, 'decoded': pd, 'raw': prompt}}}],
                'tool': tool, 'prompt': prompt}
         # Stored verdict is captured before plain, as required by the review brief.
-        row['stored_before_plain'] = p.snapshot(); row['plain'] = p.plain()
+        row['stored_before_plain'] = settled_snapshot(p); row['plain'] = p.plain()
+        first_a = next(h for h in row['hooks'] if h['phase'] == 'first')
+        row['first_a_by'] = {name: sorted({w['path'] for w in entry['words'] if w['word'] == 'fail'}) for name, entry in first_a['entries'].items()}
         words = all_words(row); row['words'] = words
         row['duplicates'] = sorted({f"{w.get('session')}:{w['word']}:{w['path']}" for w in words if sum(x.get('session') == w.get('session') and x['word'] == w['word'] and x['path'] == w['path'] for x in words) > 1})
         row['spoken_expected'] = sorted({w['path'] for w in words if w['word'] == 'fail' and w['path'] in expected})
-        row['old_counting_after_edit'] = sorted({w['path'] for w in words if w['path'] == 'tests/test_001.test.mjs' and w['word'] == 'fail' and w.get('value') == 0 and not w['unconfirmed']}) if SCENARIO not in ('target','block') else []
+        row['old_counting_after_edit'] = sorted({w['path'] for w in words if w['path'] == 'tests/test_001.test.mjs' and w['word'] == 'fail' and w.get('value') == 0}) if SCENARIO not in ('target','block') else []
         row['over_1_8'] = [e['raw']['seconds'] for h in row['hooks'][:3] for name,e in h['entries'].items() if name == 'stop' and e['raw']['seconds'] > 1.8]
         actual = {x['path']: x['outcome'] for x in row['stored_before_plain']['known'] if x['validity'] == 'current'}
         row['stored_plain_mismatch'] = {path: {'stored': actual.get(path), 'plain': outcome} for path, outcome in row['plain']['expected'].items() if actual.get(path) != outcome}
@@ -194,9 +206,15 @@ def timing_case(version, n):
         for _ in range(100):
             t = time.monotonic(); x = call(p, 'A', 'Stop'); clean.append(time.monotonic() - t)
             clean_text.append(raw_words(x)[1])
+        untold = []; untold_text = []
+        for _ in range(20):
+            p.source(1, 0); wait_owed(p); time.sleep(5)
+            x = call(p, 'A', 'Stop'); untold.append(raw_words(x)[0]); untold_text.append(raw_words(x)[1])
+            p.source(1, 1); wait_green(p, ['tests/test_001.test.mjs'])
         return {'scenario': 'timing', 'version': version, 'round': n, 'runner': RUNNER,
                 'harness': HARNESS, 'confirmed': confirmed, 'clean': clean,
-                'confirmed_text': texts[0] if texts else '', 'clean_text': clean_text[0] if clean_text else ''}
+                'confirmed_texts': texts, 'clean_texts': clean_text, 'untold_texts': untold_text,
+                'untold_not_confirmed': sum('not confirmed' in t.lower() for t in untold_text)}
     except Exception:
         return {'scenario': 'timing', 'version': version, 'round': n, 'error': traceback.format_exc()}
     finally: p.close(f'1059-timing-{version}-{n}')
@@ -207,12 +225,14 @@ def judge(rows):
     for r in rows:
         if r.get('error'): failures.append({'kind': 'probe-error', 'row': r['round'], 'error': r['error']}); continue
         if r['scenario'] in ('target','block','tool','prompt'):
-            if not set(r['expected']) <= set(r['spoken_expected']): failures.append({'kind': 'silent', 'version': r['version'], 'round': r['round'], 'expected': r['expected'], 'spoken': r['spoken_expected']})
+            first = set().union(*(set(v) for v in r.get('first_a_by', {}).values()))
+            if not set(r['expected']) <= first: failures.append({'kind': 'silent', 'version': r['version'], 'round': r['round'], 'expected': r['expected'], 'spoken_first_a': sorted(first)})
             if r['duplicates']: failures.append({'kind': 'duplicate', 'version': r['version'], 'round': r['round'], 'paths': r['duplicates']})
             if r.get('stored_plain_mismatch'): failures.append({'kind': 'stored/plain mismatch', 'version': r['version'], 'round': r['round'], 'paths': r['stored_plain_mismatch']})
         else:
             if r['old_counting_after_edit']: failures.append({'kind': 'stale-counting', 'version': r['version'], 'round': r['round'], 'paths': r['old_counting_after_edit']})
         if r.get('over_1_8'): failures.append({'kind': 'budget', 'version': r['version'], 'round': r['round'], 'seconds': r['over_1_8']})
+        if r.get('scenario') == 'timing' and len(set(r.get('confirmed_texts', []))) > 1: failures.append({'kind': 'timing text changed', 'version': r['version'], 'round': r['round']})
     return failures
 
 
@@ -220,7 +240,8 @@ def main():
     rows = []
     shard = int(os.environ.get('PROBE_SHARD', '0')); start = shard * ROUNDS + 1
     for n in range(start, start + ROUNDS):
-        for version in VERSIONS:
+        order = VERSIONS[(n - start) % len(VERSIONS):] + VERSIONS[:(n - start) % len(VERSIONS)]
+        for version in order:
             row = timing_case(version, n) if SCENARIO == 'timing' else target_case(version, n)
             rows.append(row)
             with (OUT / 'rows.jsonl').open('a') as f: f.write(json.dumps(row) + '\n')
