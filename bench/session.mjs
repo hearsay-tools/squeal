@@ -7,6 +7,7 @@
 // Usage: node session.mjs --root <worktree> --plugin <plugin dir>
 //          --files <testFiles> --seed <n> --steps <n> --out <file.jsonl>
 //          [--think-min 3000] [--think-max 8000] [--broad-wait 300000]
+//          [--edit-wait <ms>]   (the used-store cells: edit-limit.mjs)
 //
 // Step kinds:
 //   benign  change a module's exported constant; tests must pass
@@ -21,7 +22,15 @@ import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { backendOptions, sessionPath, statusCommand, validate } from "./bridge.mjs";
+import {
+  backendOptions,
+  hookCommand,
+  hookText,
+  sessionPath,
+  statusCommand,
+  validate,
+} from "./bridge.mjs";
+import { editLimit } from "./edit-limit.mjs";
 import { blob, idOf, lintRows, read } from "./evidence.mjs";
 import { rng, sleep, timed } from "./lib.mjs";
 import { GROUP, parentOf } from "./module-tree.mjs";
@@ -40,6 +49,7 @@ const { values: o } = parseArgs({
     "think-max": { type: "string", default: "8000" },
     "broad-wait": { type: "string", default: "300000" },
     "push-wait": { type: "string", default: "60000" },
+    "edit-wait": { type: "string" },
     // Issue 261: at plan step --ff-at, bring in the branch --ff-ref, as a coordinator does after a
     // merge: `git merge --ff-only` (mode merge) or, after committing its own edits, `git rebase` (mode rebase).
     "ff-at": { type: "string" },
@@ -54,6 +64,11 @@ const root = o.root;
 const plugin = o.plugin;
 const files = Number(o.files);
 const random = rng(Number(o.seed));
+const limit = editLimit({
+  editMs: o["edit-wait"] && Number(o["edit-wait"]),
+  pushMs: Number(o["push-wait"]),
+  broadMs: Number(o["broad-wait"]),
+});
 const sessionId = randomUUID();
 const NODE = process.execPath;
 // Review 0.1.626 S1: the shipped launchers run `node` from PATH, so this Node comes first there.
@@ -67,12 +82,6 @@ const record = (row) =>
   appendFileSync(o.out, `${JSON.stringify({ t: Date.now(), session: sessionId, ...row })}\n`);
 
 function hook(name, payload, ifSqueal = false) {
-  const args = [
-    ...(ifSqueal ? ["--if-squeal"] : []),
-    NODE,
-    "--disable-warning=ExperimentalWarning",
-    join(plugin, "dist", `${name}.mjs`),
-  ];
   const input = JSON.stringify({
     session_id: sessionId,
     transcript_path: join(env.TMPDIR ?? "/tmp", `${sessionId}.jsonl`),
@@ -80,24 +89,9 @@ function hook(name, payload, ifSqueal = false) {
     permission_mode: "default",
     ...payload,
   });
-  const [cmd, ...argv] =
-    o.backend === "rust"
-      ? [o["squeal-bin"], "hook", "claude-code", name]
-      : [join(plugin, "hooks/run"), ...args];
+  const [cmd, ...argv] = hookCommand(o, name, ifSqueal);
   return timed(cmd, argv, { input, env, cwd: root, timeoutMs: 30_000 }).then((r) => {
-    let text = null;
-    if (r.stdout.trim() !== "") {
-      try {
-        const j = JSON.parse(r.stdout);
-        text =
-          j.hookSpecificOutput?.additionalContext ??
-          j.hookSpecificOutput?.permissionDecisionReason ??
-          j.reason ??
-          null;
-      } catch {
-        text = r.stdout;
-      }
-    }
+    const text = hookText(r.stdout);
     record({
       kind: "hook",
       hook: name,
@@ -173,7 +167,7 @@ async function edit(path, write) {
 /** Calls PostToolBatch about once a second, as an agent's later tool calls would, until `match` sees the push. */
 async function awaitPush(editedAt, first, match) {
   if (first.text !== null && match(first.text)) return performance.now() - editedAt;
-  const deadline = editedAt + Number(o["push-wait"]);
+  const deadline = editedAt + limit.pushMs;
   while (performance.now() < deadline) {
     await sleep(1000);
     const r = await hook(
@@ -382,7 +376,7 @@ for (const [index, kind] of plan.entries()) {
         ),
       );
     });
-    const v = await verdict("src/core.ts", Number(o["broad-wait"]));
+    const v = await verdict("src/core.ts", limit.broadMs);
     record({
       kind: "step",
       step: index,
@@ -416,7 +410,9 @@ for (const [index, kind] of plan.entries()) {
   if (kind === "break") pushMs = await awaitPush(editedAt, post, (t) => /(^|\n|-> )FAIL\b/.test(t));
   if (kind === "fix")
     pushMs = await awaitPush(editedAt, post, (t) => /FAIL -> PASS|recovered/.test(t));
-  const v = await verdict(path, 60_000);
+  const limitMs = limit.editMs;
+  const v = await verdict(path, limit.resultMs(performance.now() - editedAt));
+  limit.after(v.outcome);
   const want = kind === "break" ? "fail" : "pass";
   record({
     kind: "step",
@@ -428,6 +424,7 @@ for (const [index, kind] of plan.entries()) {
     denied,
     pushMs,
     pushOk: kind === "benign" ? null : pushMs !== null,
+    limitMs,
     verdictMs: performance.now() - editedAt,
     ...v,
     expected: want,

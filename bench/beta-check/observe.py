@@ -1,6 +1,6 @@
 """Sessions, hook delivery, read-only store observation and the list of files without a saved result."""
 import collections, fcntl, shlex, sqlite3, uuid
-from provider import *
+from where import *
 
 files = {A: 'packages/web/src/lib/report-title.test.ts', B: 'packages/cezar/test/unit/planner.test.ts'}
 titles = {A: 'uses the title when present', B: 'proposeWorkflowName slugs a title to the file-name form'}
@@ -94,8 +94,13 @@ def heads(text, w):
 
 # ---- store side
 def flags(w):
+    if opt.local:
+        return ['this machine']
     s = meta('remote-summary:' + ids[w])
     return [x for x in ('waiting for lease', 'connecting', 'dormant', 'awake', 'unreachable', 'refused', 'degraded', 'timeout', 'error') if x in s]
+def there(remote):
+    """Whether tests can run: the guest is awake, or no guest is needed."""
+    return opt.local or 'awake' in remote
 def listing(w):
     return dict(store('select project,count(*) from test_file_keys where worktree_id=? group by project', ids[w]))
 def selected(w, since=0):
@@ -136,6 +141,9 @@ def sample(w, since):
     runs = store('select end_state from runs where worktree_id=? and started_at>=?', i, since)
     return dict(remote=flags(w), rev=store('select coalesce(max(number),0) from revisions where worktree_id=?', i)[0][0], files=sum(listing(w).values()),
                 pending=pending, ended=sum(r[0] is not None for r in runs), open=sum(r[0] is None for r in runs))
+def running(w):
+    """How many test files run now. Not from the run journal: the beta writes a run there only when it ends."""
+    return store("select count(*) from test_file_keys where worktree_id=? and pending='running'", ids[w])[0][0]
 def target(w, since):
     """Results of w's own test recorded by its runs after the edit."""
     return store("select r.outcome,r.key,r.run_id,r.recorded_at,f.errors from results r join checks c on c.id=r.check_id left join failure_texts f on f.id=r.failure_id "

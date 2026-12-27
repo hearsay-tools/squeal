@@ -1,0 +1,256 @@
+set	file	line	class	name	text
+C	squeal-ci/export/host.rs	43	exception	vitest-excludes	"exclude" => policy["vitest"]["exclude"].clone(),
+C	squeal-ci/export/host.rs	44	exception	vitest-excludes	"excludeProjects" => policy["vitest"]["excludeProjects"].clone(),
+C	squeal-ci/export/host.rs	52	operation	build	HostRunner::NodeTest,
+C	squeal-ci/export/host.rs	57	operation	build	HostRunner::Vitest,
+C	squeal-ci/export/mod.rs	30	operation	export_part	n.part["header"]["runner"] == "node-test"
+C	squeal-ci/export/mod.rs	96	operation	export_part	self.out.discovery = Some(object! {"vitest"=>(*g).clone()});
+C	squeal-ci/export/mod.rs	100	operation	export_part	let entries = self.policy["nodeTest"].clone();
+C	squeal-ci/export/node.rs	73	operation	export_part	let n = &h["nodeTest"];
+C	squeal-ci/export/node.rs	106	operation	export_part	let n = &h["nodeTest"];
+C	squeal-ci/export/node.rs	228	operation	export_part	let n = &p.part["header"]["nodeTest"];
+C	squeal-ci/record/args.rs	120	operation	record_part	if p["runner"] != "vitest"
+C	squeal-ci/record/raw/flags.rs	41	operation	record_part	matches!(p.rsplit('/').take(4).collect::<Vec<_>>().as_slice(),["recorder.cjs","observe"|"node-test",v,"squeal"] if !v.is_empty())
+C	squeal-ci/record/raw/node.rs	192	operation	record_part	let header = object! {"runner"=>"node-test","runnerVersion"=>h["version"].clone(),"shard"=>flags::shard(&tokens),"end"=>end,"observing"=>true,"nodeTest"=>node};
+C	squeal-ci/record/raw/project.rs	51	operation	record_part	runner_name: "vitest".into(),
+C	squeal-ci/record/raw/project.rs	52	operation	record_part	runner_version: text(&run["vitest"]).into(),
+C	squeal-ci/record/raw/vitest.rs	72	operation	record_part	let mut header = object! {"runner"=>"vitest","runnerVersion"=>run["vitest"].clone(),"shard"=>shard,"end"=>end,"observing"=>observing};
+C	squeal-ci/record/start.rs	32	operation	record_part	let node = items(&policy["nodeTest"]);
+C	squeal-ci/record/start.rs	118	operation	record_part	settings.insert("nodeTest",object!{"graph"=>dir("graph"),"events"=>dir("events"),"variables"=>variables,"skipped"=>env::var_os("NODE_TEST_CONTEXT").is_some()});
+C	squeal-ci/select/args.rs	93	operation	test_arguments	if a.format() == "args" && a.one("--runner") == Some("vitest") {
+C	squeal-ci/select/format.rs	26	operation	test_arguments	"node-test" => {
+C	squeal-ci/select/format.rs	35	operation	test_arguments	"pytest" => path.starts_with('-') || path.contains('['),
+C	squeal-ci/select/format.rs	36	operation	test_arguments	"jest" => path.starts_with('-'),
+C	squeal-ci/select/format.rs	117	operation	test_arguments	if runner == "node-test" && cwds.len() != 1 {
+C	squeal-ci/select/format.rs	126	operation	test_arguments	"node-test"=> for path in &mut paths {
+C	squeal-ci/select/format.rs	133	operation	test_arguments	"pytest"=>(),
+C	squeal-ci/select/format.rs	134	operation	test_arguments	"jest"=>if !paths.is_empty(){paths.insert(0,"--runTestsByPath".into());},
+C	squeal-ci/select/format.rs	135	operation	test_arguments	"vitest"=>return Err("--format args refuses vitest: its arguments are substring filters; run the manifest with squeal ci record --select <manifest>".into()),
+C	squeal-ci/select/plan.rs	68	operation	new_projects	if cwds.contains_key("vitest") && b["projectDiscovery"].get("vitest").is_none() {
+C	squeal-ci/select/plan.rs	69	operation	new_projects	discovery.push(("vitest", &Value::Null));
+C	squeal-ci/select/plan.rs	85	operation	new_projects	(r == "vitest"
+C	squeal-ci/transfer/environment.rs	72	runner-fact	import_tolerates	("vitest", "watch" | "coverage") | ("node-test", "coverage") => true,
+C	squeal-ci/transfer/environment.rs	73	runner-fact	import_tolerates	("vitest", "browser") => {
+C	squeal-ci/transfer/environment.rs	76	runner-fact	import_tolerates	("vitest", "allowOnly") => {
+C	squeal-ci/versions.rs	21	runner-fact	adapter_version	Some("vitest") => [VITEST, OBSERVED_VITEST].contains(&version),
+C	squeal-ci/versions.rs	22	runner-fact	adapter_version	Some("node-test") => version == NODE_TEST,
+C	squeal-ci/versions.rs	23	runner-fact	adapter_version	Some("jest") => {
+C	squeal-ci/versions.rs	28	runner-fact	adapter_version	Some("pytest") => version == PYTEST,
+C	squeal-cli/checks/containers.rs	80	runner-fact	containable	for kind in [Kind::NodeTest, Kind::Pytest] {
+C	squeal-cli/checks/containers.rs	99	runner-fact	config_key	let kind = if list(&policy["pytest"])
+C	squeal-cli/checks/containers.rs	103	runner-fact	config_key	Kind::Pytest
+C	squeal-cli/checks/containers.rs	105	runner-fact	config_key	Kind::NodeTest
+C	squeal-cli/checks/mod.rs	156	runner-fact	marks_slow	for kind in [Kind::NodeTest, Kind::Pytest] {
+C	squeal-cli/checks/mod.rs	182	runner-fact	grouped	let kind = [Kind::NodeTest, Kind::Pytest, Kind::Vitest]
+C	squeal-cli/checks/mod.rs	238	exception	vitest-excludes	let globs: Vec<_> = list(&policy["vitest"]["exclude"])
+C	squeal-cli/checks/mod.rs	243	exception	vitest-excludes	let excluded = if view.listing_runners().contains(&Kind::Vitest) && !globs.is_empty() {
+C	squeal-cli/code_gate/collect.rs	122	operation	tell_closures	if r.name == "node-test" {
+C	squeal-cli/code_gate/collect.rs	222	operation	tell_closures	let Some(p) = list(&r.policy["nodeTest"])
+C	squeal-cli/code_gate/coverage.rs	159	operation	map_coverage	if r.name == "node-test" {
+C	squeal-cli/code_gate/estimate.rs	16	operation	widths	let width = if r.name == "node-test" {
+C	squeal-cli/code_gate/logs.rs	92	operation	logs	if kind.is_dir() && ((depth == 0 && child.file_name() == "node-test") || depth == 1) {
+C	squeal-cli/code_gate/parts.rs	100	operation	import_part	if r.name != "vitest" || parts.is_empty() {
+C	squeal-cli/code_gate/runner.rs	79	operation	build	if facts.listing_runners().contains(&Kind::Vitest)
+C	squeal-cli/code_gate/runner.rs	85	operation	build	for project in list(&policy["nodeTest"]) {
+C	squeal-cli/code_gate/runner.rs	126	exception	vitest-excludes	let p = object! {"observe"=>policy["observe"]["runtimeInputs"].clone(),"exclude"=>policy["vitest"]["exclude"].clone(),"excludeProjects"=>policy["vitest"]["excludeProjects"].clone(),"coverage"=>coverage,"coverageChildren"=>policy["coverage"]["children"].clone(),"tierSize"=>policy["runner"]["tierSize"].clone(),"inputs"=>policy["inputs"].clone()};
+C	squeal-cli/code_gate/runner.rs	129	operation	build	HostRunner::NodeTest,
+C	squeal-cli/code_gate/runner.rs	131	operation	build	"node-test",
+C	squeal-cli/code_gate/runner.rs	140	operation	build	HostRunner::Vitest,
+C	squeal-cli/code_gate/runner.rs	142	operation	build	"vitest",
+C	squeal-cli/code_gate/runner/prepare.rs	23	exception	node-test-prepare	if self.name != "node-test" || self.container {
+C	squeal-cli/code_gate/runner/prepare.rs	27	exception	node-test-prepare	let Some(current) = list(&self.policy["nodeTest"]).iter().find(|p| entry(p)) else {
+C	squeal-cli/code_gate/runner/prepare.rs	31	exception	node-test-prepare	.and_then(|p| p.get("nodeTest"))
+C	squeal-cli/code_gate/runner/prepare.rs	32	exception	node-test-prepare	.unwrap_or(&self.policy["nodeTest"]);
+C	squeal-cli/code_gate/runs.rs	9	runner-fact	gated	for runner in ["vitest", "node-test"] {
+C	squeal-cli/code_gate/runs.rs	51	operation	import_part	if runner == "vitest" && !self.refused.is_empty() {
+C	squeal-cli/code_gate/runs.rs	54	operation	gate_report	if runner == "node-test" && !self.containers.is_empty() {
+C	squeal-cli/code_gate/runs.rs	57	exception	node-test-prepare	if runner == "node-test" && !self.prepares.is_empty() {
+C	squeal-cli/failed_runner.rs	109	runner-fact	by_hand	Kind::Vitest => "`npx vitest run`",
+C	squeal-cli/failed_runner.rs	110	runner-fact	by_hand	Kind::Jest => "`npx jest`",
+C	squeal-cli/failed_runner.rs	111	runner-fact	by_hand	Kind::NodeTest => "`node --test`",
+C	squeal-cli/failed_runner.rs	112	runner-fact	by_hand	Kind::Pytest => "`pytest`",
+C	squeal-cli/init/mod.rs	73	operation	seed	.is_some_and(|o| o.get("nodeTest").is_none());
+C	squeal-cli/init/mod.rs	104	operation	seed	object! {"nodeTest"=>&seed.projects}
+C	squeal-cli/retry/evidence.rs	70	exception	vitest-excludes	if *kind == Kind::Vitest {
+C	squeal-cli/setup/block.rs	136	runner-fact	name	("nodeTest", "node:test"),
+C	squeal-cli/setup/block.rs	137	runner-fact	name	("pytest", "pytest"),
+C	squeal-cli/setup/block.rs	138	runner-fact	name	("jest", "Jest"),
+C	squeal-cli/setup/block.rs	145	exception	vitest-by-default	let fallback = if yes(&r["vitest"]) || others.is_empty() {
+C	squeal-cli/setup/candidates.rs	67	operation	exclude_files	if yes(&r["vitest"]) && files.iter().any(|p| vitest(p)) {
+C	squeal-cli/setup/candidates.rs	68	operation	exclude_files	out.push(object! {"runner"=>"vitest","glob"=>glob});
+C	squeal-cli/setup/candidates.rs	70	operation	exclude_files	for p in list(&r["nodeTest"]) {
+C	squeal-cli/setup/candidates.rs	82	operation	exclude_files	out.push(object! {"runner"=>"nodeTest","project"=>s(&p["name"]),"glob"=>relative});
+C	squeal-cli/setup/candidates.rs	134	operation	slow_candidates	for p in list(&r["nodeTest"]) {
+C	squeal-cli/setup/candidates.rs	136	operation	slow_candidates	let marked = list(&f.policy["nodeTest"])
+C	squeal-cli/setup/candidates.rs	142	operation	slow_candidates	if !owned(f, "nodeTest", Some(name), file) {
+C	squeal-cli/setup/candidates.rs	150	operation	list_files	if matches!(f.listing.source, "vitest" | "store") {
+C	squeal-cli/setup/candidates.rs	153	runner-fact	config_key	["nodeTest", "pytest", "jest"]
+C	squeal-cli/setup/candidates.rs	156	exception	vitest-by-default	.unwrap_or("vitest")
+C	squeal-cli/setup/candidates.rs	158	operation	list_files	"vitest"
+C	squeal-cli/setup/candidates.rs	161	operation	slow_candidates	if runner == "vitest" {
+C	squeal-cli/setup/candidates.rs	172	operation	slow_candidates	if !owned(f, "vitest", None, file) {
+C	squeal-cli/setup/config.rs	116	operation	exclude_files	let cwd = list(&r["nodeTest"])
+C	squeal-cli/setup/config.rs	137	operation	exclude_files	if t["runner"] == "vitest" {
+C	squeal-cli/setup/config.rs	138	operation	exclude_files	let mut obj = sub(map, "vitest");
+C	squeal-cli/setup/config.rs	140	operation	exclude_files	map.insert("vitest", obj);
+C	squeal-cli/setup/config.rs	144	operation	exclude_files	let mut projects = map.get("nodeTest").map(list).unwrap_or_default().to_owned();
+C	squeal-cli/setup/config.rs	153	operation	exclude_files	map.insert("nodeTest", projects);
+C	squeal-cli/setup/config.rs	240	operation	seed	for kind in ["pytest", "jest"] {
+C	squeal-cli/setup/format.rs	17	operation	exclude_files	let key = if s(&into["runner"]) == "vitest" {
+C	squeal-cli/setup/format.rs	67	exception	vitest-excludes	let excluded = strings(&plan["excluded"]["vitest"]);
+C	squeal-cli/setup/format/sections.rs	135	operation	plan_text	let pytest = list(&runners["pytest"]);
+C	squeal-cli/setup/format/sections.rs	136	operation	plan_text	let jest = list(&runners["jest"]);
+C	squeal-cli/setup/format/sections.rs	138	operation	plan_text	if yes(&runners["vitest"]) {
+C	squeal-cli/setup/format/sections.rs	147	operation	plan_text	list(&runners["nodeTest"])
+C	squeal-cli/setup/format/sections.rs	340	operation	list_files	"vitest" => " (listed by Vitest; no daemon has run them here)",
+C	squeal-cli/setup/jest.rs	36	operation	detect	|| (pkg["bin"].as_str().is_none() && pkg["bin"]["jest"].as_str().is_none())
+C	squeal-cli/setup/jest.rs	149	operation	detect	&& (file != "package.json" || read_json(&root.join(path)).get("jest").is_some())
+C	squeal-cli/setup/jest.rs	154	operation	detect	read_json(&path)["jest"].get("projects").is_some()
+C	squeal-cli/setup/jest.rs	162	operation	seed	if f.raw["jest"].as_array().is_some() {
+C	squeal-cli/setup/jest.rs	163	operation	seed	for p in list(&f.policy["jest"]) {
+C	squeal-cli/setup/jest.rs	225	exception	jest-names-yield	let mut taken = list(&f.policy["nodeTest"])
+C	squeal-cli/setup/jest.rs	227	exception	jest-names-yield	.chain(list(&f.policy["pytest"]))
+C	squeal-cli/setup/jest.rs	232	operation	seed	"jest"
+C	squeal-cli/setup/listing.rs	29	operation	list_files	.filter(|(_, name)| self.source == "vitest" && !name.is_empty())
+C	squeal-cli/setup/listing.rs	158	operation	list_files	Some(listed("vitest", entries, 0))
+C	squeal-cli/setup/plan.rs	88	operation	seed	if seeded("nodeTest") {
+C	squeal-cli/setup/plan.rs	89	operation	seed	missing.push("nodeTest");
+C	squeal-cli/setup/plan.rs	99	operation	seed	for k in ["pytest", "jest"] {
+C	squeal-cli/setup/plan.rs	104	operation	exclude_files	if f.raw["vitest"].get("exclude").is_none()
+C	squeal-cli/setup/plan.rs	110	operation	exclude_files	.any(|v| v["runner"] == "vitest")
+C	squeal-cli/setup/plan.rs	199	operation	count_files	let mut paths = if store || yes(&r["vitest"]) {
+C	squeal-cli/setup/plan.rs	204	operation	count_files	let mut runs = if matches!(l.source, "vitest" | "store") && (store || yes(&r["vitest"])) {
+C	squeal-cli/setup/plan.rs	211	operation	count_files	for kind in ["nodeTest", "pytest"] {
+C	squeal-cli/setup/plan.rs	280	exception	vitest-excludes	let listing = listing::read(root, &tracked, &policy["vitest"]);
+C	squeal-cli/setup/plan.rs	297	operation	detect	let (gates, mentions) = gates::scan(root, &f.tracked, !list(&runners["nodeTest"]).is_empty());
+C	squeal-cli/setup/plan.rs	312	exception	vitest-excludes	"excluded"=>object!{"vitest"=>f.policy["vitest"]["exclude"].clone()},"codexTrust"=>trust,"codexRuntime"=>runtime,
+C	squeal-cli/setup/projects.rs	14	operation	seed	let declared = raw.get("nodeTest").is_some();
+C	squeal-cli/setup/projects.rs	15	operation	seed	let configs = list(&policy["nodeTest"]);
+C	squeal-cli/setup/projects.rs	71	operation	seed	if raw["pytest"].as_array().is_some() {
+C	squeal-cli/setup/projects.rs	72	operation	seed	return list(&policy["pytest"]).iter().map(|p|{
+C	squeal-cli/setup/projects.rs	102	operation	seed	let name = if cwd.is_empty() { "pytest" } else { cwd };
+C	squeal-cli/setup/projects.rs	275	operation	detect	.any(|&k| v[k].get("vitest").is_some()))
+C	squeal-cli/setup/projects.rs	282	operation	plan_text	object! {"vitest"=>detected,"vitestBelowRoot"=>below,"vitestProjects"=>f.listing.projects(),"nodeTest"=>node,"nodeTestLeftOut"=>left,"pytest"=>py,"pytestOverlaps"=>conflicts,"jest"=>&jest.projects,"jestNotes"=>&jest.notes}
+C	squeal-cli/status_at/inputs.rs	105	operation	tell_closures	for project in list(&policy["nodeTest"]) {
+C	squeal-cli/status_wait/selection.rs	149	exception	vitest-excludes	let globs = list(&policy["vitest"]["exclude"]);
+C	squeal-cli/status_wait/wake.rs	156	runner-fact	wake_globs	["nodeTest", "pytest"]
+C	squeal-cli/warmup/mod.rs	38	runner-fact	needs_node_modules	.any(|k| matches!(k, Kind::Vitest | Kind::Jest))
+C	squeal-cli/why/log.rs	29	operation	logs	dir.join("node-test").join(name)
+C	squeal-cli/why/log.rs	154	operation	logs	"node-test"
+C	squeal-cli/why/output.rs	184	operation	logs	let node = log["state"] == "node-test";
+C	squeal-cli/why/output.rs	265	operation	logs	let note = if log["state"] == "node-test" {
+C	squeal-code/words.rs	87	runner-fact	name	Some("vitest") => "Vitest",
+C	squeal-code/words.rs	88	runner-fact	name	Some("node-test") => "node:test",
+C	squeal-code/words.rs	89	runner-fact	name	Some("pytest") => "pytest",
+C	squeal-code/words.rs	90	runner-fact	name	Some("jest") => "Jest",
+C	squeal-daemon/commands/evidence.rs	160	exception	vitest-excludes	vitest_excludes: !facts.policy["vitest"]["exclude"].as_array()?.is_empty(),
+C	squeal-daemon/commands/mod.rs	105	exception	vitest-excludes	vitest_excludes: !self.facts.policy["vitest"]["exclude"]
+C	squeal-daemon/commands/source.rs	69	operation	detect	.chain(manifest.get("jest").map(|_| dir.join("package.json")));
+C	squeal-daemon/commands/source.rs	144	runner-fact	config_key	for key in ["nodeTest", "pytest", "jest"] {
+C	squeal-daemon/commands/source.rs	156	operation	match_command	if key == "jest" {
+C	squeal-daemon/commands/source.rs	175	operation	match_command	if key == "pytest" {
+C	squeal-daemon/commands/source.rs	223	operation	match_command	strings(if r.key == "nodeTest" {
+C	squeal-daemon/commands/source.rs	244	operation	match_command	"nodeTest" => node.push(NodeProject {
+C	squeal-daemon/commands/source.rs	252	operation	match_command	"pytest" => pytest.push(Python {
+C	squeal-daemon/context/paths.rs	145	runner-fact	loads_node_packages	Some("vitest" | "node-test")
+C	squeal-daemon/hook_registration/mod.rs	259	runner-fact	records_coverage	.get(Kind::Pytest.key())
+C	squeal-daemon/hook_registration/mod.rs	263	runner-fact	records_coverage	not_measured.push(Kind::Pytest.name().to_owned());
+C	squeal-daemon/registration/analysis/code.rs	233	runner-fact	records_coverage	} else if test.runner != Kind::Vitest {
+C	squeal-engine/keying/identity.rs	178	runner-fact	native	let native = matches!(runner, "pytest" | "process");
+C	squeal-engine/keying/identity.rs	183	runner-fact	native	"node-test" | "node:test" | "vitest" | "jest" | "eslint"
+C	squeal-engine/keying/mod.rs	255	runner-fact	reads_are_modules	"node-test" | "pytest" => true,
+C	squeal-engine/keying/mod.rs	256	runner-fact	reads_are_modules	"jest" => name
+C	squeal-hooks/before/command.rs	84	operation	match_command	.strip_prefix(&["vitest", "run"])?
+C	squeal-hooks/before/command.rs	166	operation	match_command	["uv", "run", "pytest", rest @ ..] => rest,
+C	squeal-hooks/before/command.rs	167	operation	match_command	[first, "-m", "pytest", rest @ ..] if *first == "python" || env("python") => rest,
+C	squeal-hooks/before/command.rs	168	operation	match_command	[first, rest @ ..] if *first == "pytest" || env("pytest") => rest,
+C	squeal-hooks/before/command.rs	202	operation	match_command	["jest", rest @ ..] | ["npx", "jest", rest @ ..] | ["pnpm", "exec", "jest", rest @ ..] => {
+C	squeal-hooks/news/mod.rs	136	runner-fact	loads_node_packages	&& matches!(s.evidence.runner.as_deref(), Some("vitest" | "node-test"))
+C	squeal-hosts/pytest/environment/mod.rs	81	runner-fact	runner_id	runner_name: "pytest".into(),
+C	squeal-hosts/pytest/environment/toml.rs	25	operation	read_config	&["tool", "pytest"]
+C	squeal-hosts/pytest/environment/toml.rs	27	operation	read_config	&["pytest"]
+C	squeal-hosts/pytest/environment/toml.rs	61	operation	read_config	if table.starts_with(&["tool", "pytest"]) && table.len() > 2 {
+C	squeal-hosts/pytest/environment/toml.rs	64	operation	read_config	active = table == ["tool", "pytest"];
+C	squeal-hosts/pytest/run/command.rs	120	operation	build	g.args.extend(["-m".into(), "pytest".into(), "-c".into()]);
+C	squeal-impact/coverage.rs	54	runner-fact	records_coverage	let records = t.runner != Kind::Pytest;
+C	squeal-impact/coverage.rs	84	runner-fact	records_coverage	&& m.tests[i].runner != Kind::Pytest
+C	squeal-impact/report.rs	106	runner-fact	records_coverage	t.automatic() && t.duration.is_some() && t.runner != Kind::Pytest && !t.coverage.fresh
+C	squeal-impact/report.rs	133	runner-fact	stores_walks	.filter(|t| t.automatic() && (t.runner == Kind::Vitest || t.graph.is_some()))
+C	squeal-impact/report.rs	198	runner-fact	records_coverage	.filter(|t| on && t.runner == Kind::Pytest)
+C	squeal-policy/checks.rs	14	runner-fact	grouped	const RUNNERS: [&str; 3] = ["vitest", "nodeTest", "pytest"];
+C	squeal-policy/checks.rs	71	exception	jest-not-grouped-hint	let hint = if v == &"jest" { JEST_RUNNER_HINT } else { "" };
+C	squeal-policy/defaults.rs	39	runner-fact	config_key	"nodeTest" => empty.clone(),
+C	squeal-policy/defaults.rs	40	runner-fact	config_key	"pytest" => empty.clone(),
+C	squeal-policy/defaults.rs	41	runner-fact	config_key	"jest" => empty.clone(),
+C	squeal-policy/defaults.rs	43	exception	vitest-excludes	"vitest" => object! { "excludeProjects" => empty.clone(), "exclude" => empty.clone() },
+C	squeal-policy/deferred.rs	11	runner-fact	grouped	const CHECK_RUNNERS: [&str; 3] = ["vitest", "nodeTest", "pytest"];
+C	squeal-policy/deferred.rs	70	runner-fact	listed	let kind = [Kind::NodeTest, Kind::Pytest, Kind::Jest]
+C	squeal-policy/facts.rs	70	runner-fact	marks_slow	let marked: Vec<&Object> = [Kind::NodeTest, Kind::Pytest]
+C	squeal-policy/facts.rs	111	exception	vitest-by-default	.then_some(Kind::Vitest)
+C	squeal-policy/facts.rs	113	runner-fact	header_names	.chain(listed.into_iter().filter(|kind| *kind != Kind::Jest))
+C	squeal-policy/groups.rs	98	runner-fact	marks_slow	.filter(|kind| **kind != Kind::Jest)
+C	squeal-policy/projects.rs	88	operation	read_projects	entries(value, "nodeTest", &NODE_TEST)
+C	squeal-policy/projects.rs	92	operation	read_projects	entries(value, "pytest", &PYTEST)
+C	squeal-policy/projects.rs	96	operation	read_projects	entries(value, "jest", &JEST)
+C	squeal-policy/runners.rs	16	runner-fact	listed	pub(crate) const LISTED: [Kind; 3] = [Kind::NodeTest, Kind::Pytest, Kind::Jest];
+C	squeal-policy/runners.rs	22	runner-fact	runner_id	Kind::Vitest => "vitest",
+C	squeal-policy/runners.rs	23	runner-fact	runner_id	Kind::NodeTest => "node-test",
+C	squeal-policy/runners.rs	24	runner-fact	runner_id	Kind::Pytest => "pytest",
+C	squeal-policy/runners.rs	25	runner-fact	runner_id	Kind::Jest => "jest",
+C	squeal-policy/runners.rs	32	runner-fact	config_key	Kind::Vitest => "vitest",
+C	squeal-policy/runners.rs	33	runner-fact	config_key	Kind::NodeTest => "nodeTest",
+C	squeal-policy/runners.rs	34	runner-fact	config_key	Kind::Pytest => "pytest",
+C	squeal-policy/runners.rs	35	runner-fact	config_key	Kind::Jest => "jest",
+C	squeal-policy/runners.rs	42	runner-fact	name	Kind::Vitest => "Vitest",
+C	squeal-policy/runners.rs	43	runner-fact	name	Kind::NodeTest => "node:test",
+C	squeal-policy/runners.rs	44	runner-fact	name	Kind::Pytest => "pytest",
+C	squeal-policy/runners.rs	45	runner-fact	name	Kind::Jest => "Jest",
+C	squeal-policy/runners.rs	52	runner-fact	listed	Kind::Vitest => None,
+C	squeal-policy/runners.rs	70	exception	vitest-by-default	.unwrap_or(Kind::Vitest)
+C	squeal-policy/settle.rs	14	exception	jest-names-yield	let taken: HashSet<JsString> = ["nodeTest", "pytest"]
+C	squeal-policy/settle.rs	19	exception	jest-names-yield	let jest = projects(policy, "jest");
+C	squeal-policy/settle.rs	39	exception	jest-names-yield	policy.insert("jest", kept);
+C	squeal-policy/settle.rs	50	runner-fact	containable	for list in ["nodeTest", "pytest", "jest"] {
+C	squeal-policy/settle.rs	170	runner-fact	grouped	let list = ["nodeTest", "pytest"]
+C	squeal-policy/shape.rs	42	operation	read_projects	("nodeTest", L(projects::node_test)),
+C	squeal-policy/shape.rs	43	operation	read_projects	("pytest", L(projects::pytest)),
+C	squeal-policy/shape.rs	44	operation	read_projects	("jest", L(projects::jest)),
+C	squeal-policy/shape.rs	47	exception	vitest-excludes	"vitest",
+C	squeal-policy/status.rs	159	exception	vitest-excludes	let vitest = loaded.policy.get("vitest");
+C	squeal-policy/status.rs	171	exception	vitest-by-default	.get("nodeTest")
+C	squeal-policy/status.rs	215	operation	detect	String::from_utf8_lossy(&bytes).contains("vitest")
+C	squeal-policy/status.rs	232	operation	detect	.and_then(|deps| deps.get("vitest"))
+C	squeal-ps/model/processes.rs	200	operation	recognise_process	return Some("vitest");
+C	squeal-ps/model/processes.rs	203	operation	recognise_process	return Some("pytest");
+C	squeal-ps/model/processes.rs	206	operation	recognise_process	return Some("node-test");
+C	squeal-ps/model/processes.rs	213	operation	recognise_process	(a == "-m" && args.get(i + 1).is_some_and(|n| n == "pytest"))
+C	squeal-ps/model/processes.rs	214	operation	recognise_process	|| a == "pytest"
+C	squeal-ps/model/processes.rs	223	operation	recognise_process	"pytest" => {
+C	squeal-ps/model/processes.rs	227	operation	recognise_process	"node-test" => {
+C	squeal-ps/render/table.rs	157	operation	recognise_process	None if runner == Some("vitest") => "fork worker".into(),
+C	squeal-remote/daemon_lane/factory.rs	56	runner-fact	grouped	if kind == RemoteRunner::Jest {
+C	squeal-remote/daemon_lane/factory.rs	69	runner-fact	listed	let listed = kind != RemoteRunner::Vitest;
+C	squeal-remote/daemon_lane/host.rs	14	runner-fact	runner_id	HostRunner::try_from(runner.id())?,
+C	squeal-remote/daemon_lane/host.rs	54	exception	vitest-by-default	.unwrap_or(RemoteRunner::Vitest);
+C	squeal-remote/daemon_lane/runner.rs	41	operation	build	self.runner = RemoteRunner::Vitest;
+C	squeal-remote/dormant.rs	13	runner-fact	listed	let mut used: Vec<_> = REMOTE_RUNNERS
+C	squeal-remote/dormant.rs	26	exception	vitest-by-default	used.insert(0, RemoteRunner::Vitest);
+C	squeal-remote/lane/mod.rs	268	exception	vitest-by-default	runner: "vitest".into(),
+C	squeal-remote/pool_router/options.rs	34	exception	vitest-by-default	used: Arc::new(|| vec![RemoteRunner::Vitest]),
+C	squeal-remote/settings/lane.rs	194	runner-fact	runner_id	REMOTE_RUNNERS,
+C	squeal-remote/settings/lane.rs	195	runner-fact	runner_id	RemoteRunner::id,
+C	squeal-remote/settings/mod.rs	20	runner-fact	runner_id	pub const REMOTE_RUNNERS: &[RemoteRunner] = &[
+C	squeal-remote/settings/mod.rs	21	runner-fact	runner_id	RemoteRunner::Vitest,
+C	squeal-remote/settings/mod.rs	22	runner-fact	runner_id	RemoteRunner::NodeTest,
+C	squeal-remote/settings/mod.rs	23	runner-fact	runner_id	RemoteRunner::Pytest,
+C	squeal-remote/settings/mod.rs	24	runner-fact	runner_id	RemoteRunner::Jest,
+C	squeal-sections/imports/descriptor.rs	271	runner-fact	import_tolerates	if exported.runner() == "node-test" && local.runner() == "node-test" {
+C	squeal-sections/imports/descriptor.rs	274	runner-fact	import_tolerates	if exported.runner() != "vitest" || local.runner() != "vitest" {
+C	squeal-states/outstanding.rs	288	exception	vitest-by-default	"vitest"
+C	squeal-status/policy.rs	147	exception	vitest-excludes	let mut not_read = self.strings(&["vitest", "exclude"]);
+C	squeal-status/policy.rs	148	exception	vitest-excludes	not_read.extend(self.strings(&["vitest", "excludeProjects"]));
+C	squeal-wire/start.rs	39	runner-fact	runner_id	runner: HostRunner::try_from(v["runner"].as_str().ok_or(Invalid("start.runner"))?)?,
+C	squeal-wire/tags.rs	54	runner-fact	runner_id	Vitest => "vitest",
+C	squeal-wire/tags.rs	55	runner-fact	runner_id	NodeTest => "node-test",
+C	squeal-wire/tags.rs	56	runner-fact	runner_id	Pytest => "pytest",
+C	squeal-wire/tags.rs	57	runner-fact	runner_id	Jest => "jest",

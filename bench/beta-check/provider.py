@@ -7,9 +7,10 @@ if not profile.is_file():
     die('no remote.json: this host has no Proxmox profile', NOT_STARTED)
 live = json.loads(profile.read_text())
 found = [x['providerConfig'] for x in live['pools'].values()
-        if x['provider'] == 'proxmox' and x['providerConfig']['guestType'] == 'lxc']
+        if x['provider'] == 'proxmox' and x['providerConfig']['guestType'] == 'lxc'
+        and x['providerConfig']['proxyEnv'] == 'SQUEAL_PROXY']         # a second host has its own proxy
 if len(found) != 1:
-    die('remote.json must hold exactly one Proxmox LXC profile', NOT_STARTED)
+    die('remote.json must hold exactly one Proxmox LXC profile behind SQUEAL_PROXY', NOT_STARTED)
 c = found[0]
 c['sshKeyPath'] = os.path.expanduser(c['sshKeyPath'])
 url = urllib.parse.urlsplit(c['apiUrl'])
@@ -24,7 +25,7 @@ for name, v in dict(node=c['pveNode'], api=url.hostname, jump=c['sshJumpHost'], 
 prefix = hashlib.sha256(str(A).encode()).hexdigest()[:8]
 pool = 'bchk-' + prefix
 cfg = P(env['XDG_CONFIG_HOME']) / 'squeal/pools.json'
-state = json.loads(STATE.read_text()) if STATE.exists() else dict(initial=[], ids={}, witness=None, release=release)
+state = json.loads(STATE.read_text()) if STATE.exists() else dict(initial={}, ids={}, witness=None, release=release)
 def save():
     STATE.write_text(json.dumps(state))
 
@@ -68,7 +69,7 @@ def identity(m):
         secrets[name] = '<guest>'
     guest = get(f"/nodes/{c['pveNode']}/lxc/{vm}/config")
     proofs = dict(
-        new=vm not in state['initial'], kind=s['guestType'] == 'lxc' and s['node'] == c['pveNode'] and s['pool'] == c['pool'],
+        new=str(vm) not in state['initial'] or state['initial'][str(vm)] != name, kind=s['guestType'] == 'lxc' and s['node'] == c['pveNode'] and s['pool'] == c['pool'],
         id=m['id'] == f"proxmox:{c['pveNode']}:lxc:{vm}" and m['provider'] == 'proxmox' and m['pool'] == pool,
         repository=m['repositoryKey'] == str(A), root=m['worktreeRoot'] in (str(A), str(B)),
         worktree=m['worktreeId'] == state['ids'].get(m['worktreeRoot']),

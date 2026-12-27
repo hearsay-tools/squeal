@@ -1,10 +1,13 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pairedComparison } from "./compare.mjs";
+import { mixedIntervals, pairedComparison } from "./compare.mjs";
+import { overLimit } from "./edit-limit.mjs";
 import { checkEvidence, stores } from "./evidence.mjs";
 import { quantile } from "./lib.mjs";
 import { checkSession, editHashes } from "./paired-sessions.mjs";
 import { diagnostic, writeMetrics } from "./paired-writers.mjs";
+import { slowerLegs, unmeasured } from "./used-facts.mjs";
+import { briefErrors, usedReport } from "./used-report.mjs";
 
 const json = (file) => JSON.parse(readFileSync(file, "utf8"));
 function phases(c, plan) {
@@ -74,7 +77,10 @@ function proofStores(c) {
       c.baseline[i].keysHash === c.final[i].keysHash
     )
       throw Error(`wt${i}: no rekey on broad edit`);
-    const errors = [...checkEvidence(c.baseline[i], c, i > 0), ...checkEvidence(c.final[i], c)];
+    const errors = [
+      ...checkEvidence(c.baseline[i], c, i > 0 && !c.used),
+      ...checkEvidence(c.final[i], c),
+    ];
     if (errors.length) throw Error(`wt${i}: ${errors.join(", ")}`);
   }
   if (c.shutdown.length !== c.worktrees || c.shutdown.some((r) => r.code !== 0))
@@ -133,17 +139,24 @@ function metrics(c, rows, standard) {
     : null;
   return { ...v, ...writeMetrics(c) };
 }
-function leg(dir, meta, plan, standard, errors) {
+function leg(dir, meta, plan, standard, errors, intervals) {
   const path = join(dir, "cells", plan.name);
   const c = json(join(path, "cell.json"));
+  // Every paired cell samples; only one that differs from 100 ms records how often.
+  intervals[plan.name] = c.sampleMs ?? 100;
   errors.push(...c.errors);
+  if (plan.used) {
+    const missing = unmeasured(c, plan.worktrees).filter((e) => !errors.includes(e));
+    // A leg that failed early says why itself; a watcher's failure is a reason of its own.
+    errors.push(...(errors.length ? missing.filter((e) => e.startsWith("lock watch")) : missing));
+  }
   const rows = [];
   for (let i = 0; i < plan.worktrees; i++) {
     const session = readFileSync(join(path, `session-wt${i}.jsonl`), "utf8")
       .trim()
       .split("\n")
       .map((l) => ({ ...JSON.parse(l), wt: i }));
-    errors.push(...checkSession(session, meta.steps, c, i));
+    errors.push(...checkSession(session, meta.steps, c, i), ...overLimit(session));
     const edits = editHashes(session.filter((r) => r.kind === "step" && r.type !== "status"));
     if (JSON.stringify(edits) !== JSON.stringify(c.editHashes?.[i]))
       errors.push(`wt${i}: mismatched edit log`);
@@ -161,7 +174,31 @@ function leg(dir, meta, plan, standard, errors) {
     baseline: c.baseline.map((e) => e.keysHash),
     final: c.final.map((e) => [e.keysHash, e.parts, e.counts, e.lint]),
   };
-  return { v, match: JSON.stringify(match), diagnostic: diagnostic(c) };
+  const lost = c.final.reduce((n, e) => n + (e.lostCoverage ?? 0), 0);
+  // Coverage parts compare only between legs that have them all; lost-coverage.mjs.
+  const without = { ...match, final: c.final.map((e) => [e.keysHash, e.counts, e.lint]) };
+  return {
+    v,
+    lost,
+    match: JSON.stringify(match),
+    matchWithoutParts: JSON.stringify(without),
+    diagnostic: diagnostic(c),
+  };
+}
+/**
+ * The harness's own load follows its sampling interval, so legs and repetitions of a cell compare
+ * only at one interval. A mix is an error of each of them.
+ */
+function matchIntervals(meta, intervals, errors) {
+  for (const base of new Set(meta.cells.map((c) => c.base))) {
+    const cells = meta.cells.filter((c) => c.base === base);
+    const mix = mixedIntervals(cells, intervals);
+    if (mix) for (const c of cells) errors[c.name].push(`sampled at different intervals: ${mix}`);
+  }
+}
+/** A used-store Rust leg may have no more edits slower than 60 s than its TS leg. */
+function matchSlow(dir, meta, errors) {
+  for (const [name, reason] of Object.entries(slowerLegs(dir, meta))) errors[name].push(reason);
 }
 function matchPairs(meta, legs, errors) {
   const pairs = new Map();
@@ -172,6 +209,7 @@ function matchPairs(meta, legs, errors) {
   }
   for (const pair of pairs.values()) {
     const [a, b] = pair;
+    const by = pair.some((c) => legs[c.name]?.lost) ? "matchWithoutParts" : "match";
     if (meta.plugins.length === 1 && pair.length === 1 && a.backend === "ts") continue;
     if (
       pair.length !== 2 ||
@@ -179,23 +217,38 @@ function matchPairs(meta, legs, errors) {
       a.plugin === b.plugin ||
       (meta.plugins.some((p) => p.backend === "rust") && a.backend === b.backend) ||
       !legs[a.name] ||
-      legs[a.name].match !== legs[b.name]?.match
+      legs[a.name][by] !== legs[b.name]?.[by]
     )
       for (const c of pair)
         errors[c.name].push("missing leg or unmatched clone, keys, work or edits");
   }
+}
+/**
+ * The errors that speak of each leg itself. The pair check fails both legs: when neither had an
+ * error of its own, they differ from each other and neither is shown as correct. A good leg
+ * whose peer failed, or was not asked for (`--only`), keeps its own numbers.
+ */
+function legErrors(meta, own, gateFails) {
+  const failed = (c) => own[c.name].length > 0;
+  return Object.fromEntries(
+    meta.cells.map((c) => {
+      const pair = meta.cells.filter((d) => d.base === c.base && d.rep === c.rep);
+      return [c.name, meta.only || pair.some(failed) ? own[c.name] : gateFails[c.name]];
+    }),
+  );
 }
 export function pairedReport(dir, meta, standard, grade) {
   const legs = {},
     gateFails = {},
     values = {},
     scores = {},
-    diagnostics = {};
+    diagnostics = {},
+    intervals = {};
   for (const c of meta.cells) {
     const errors = [];
     gateFails[c.name] = errors;
     try {
-      const entry = leg(dir, meta, c, standard, errors);
+      const entry = leg(dir, meta, c, standard, errors, intervals);
       legs[c.name] = entry;
       values[c.name] = entry.v;
       diagnostics[c.name] = entry.diagnostic;
@@ -203,20 +256,27 @@ export function pairedReport(dir, meta, standard, grade) {
       errors.push(e.message);
     }
   }
+  matchIntervals(meta, intervals, gateFails);
+  matchSlow(dir, meta, gateFails);
+  const own = structuredClone(gateFails);
   matchPairs(meta, legs, gateFails);
+  const used = usedReport(dir, meta, legErrors(meta, own, gateFails));
   const failed =
     !meta.cells.length || Object.values(gateFails).some((e) => e.length) || !!meta.partial;
+  const lost = Object.values(legs).reduce((n, l) => n + l.lost, 0);
+  const pass = lost ? `pass, with ${lost} coverage records lost by stable` : "pass";
   const lines = [
     "# Squeal paired benchmark (squeal-pair/1)",
     "",
     `${meta.plugins.map((p) => p.label).join(" vs ")} · ${meta.profile} · Node ${meta.node} · ${meta.cpuModel}`,
     `Calibration SHA-256 (MiB/s): ${meta.sha256MiBPerS?.map(Math.round).join("/") ?? "unknown"}. Installed: ${JSON.stringify(meta.deps ?? {})}`,
     "",
-    `**Correctness: ${failed ? "FAILED" : "PASS"}**`,
+    `**Correctness: ${failed ? "FAILED" : pass.replace("pass", "PASS")}**`,
     meta.partial ?? "",
   ];
   for (const [name, errors] of Object.entries(gateFails)) {
-    if (errors.length) lines.push(`- ${name}: ${errors.join("; ")}`);
+    const shown = used.legs?.[name] ? briefErrors(errors) : errors;
+    if (errors.length) lines.push(`- ${name}: ${shown.join("; ")}`);
     scores[name] = null;
     if (!errors.length) {
       const { score, breaches } = grade(values[name]);
@@ -225,17 +285,24 @@ export function pairedReport(dir, meta, standard, grade) {
       values[name].score = score;
     }
   }
-  lines.push(...pairedComparison(meta, values, gateFails), "", "## Diagnostics (not compared)", "");
+  lines.push(...used.lines);
+  lines.push(
+    ...pairedComparison(meta, values, gateFails, intervals),
+    "",
+    "## Diagnostics (not compared)",
+    "",
+  );
   for (const [name, d] of Object.entries(diagnostics))
     lines.push(`- ${name}: ${JSON.stringify(d)}`);
   const result = {
     meta,
-    correctness: failed ? "failed" : "pass",
+    correctness: failed ? "failed" : pass,
     overall: null,
     gateFails,
     scores,
     values,
     diagnostics,
+    ...(used.legs && { used: used.legs }),
   };
   writeFileSync(
     join(dir, "scores.json"),

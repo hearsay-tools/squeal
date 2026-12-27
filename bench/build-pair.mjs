@@ -71,6 +71,8 @@ export function buildPair(o, plugins) {
 }
 export function pairBudget(cell, elapsed) {
   // TS maxima plus post-Stop residence on both legs. Reforecast from measured pairs.
-  const estimate = 2 * 60000 * ((cell.files >= 2000 ? 13 : 10) + (cell.postStop ? 7 : 0));
+  // A used-store pair also makes its store, and may rerun every test in both worktrees.
+  const minutes = cell.used === "full" ? 50 : cell.files >= 2000 ? 13 : 10;
+  const estimate = 2 * 60000 * (minutes + (cell.postStop ? 7 : 0));
   return 1.25 * Math.max(estimate, elapsed ?? 0);
 }

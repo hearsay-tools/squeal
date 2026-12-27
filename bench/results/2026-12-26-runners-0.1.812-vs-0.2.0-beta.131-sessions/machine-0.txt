@@ -1,0 +1,7 @@
+CPU(s):                                  4
+Model name:                              AMD EPYC 9255 24-Core Processor
+CPU family:                              26
+Model:                                   2
+BogoMIPS:                                6399.99
+MemTotal:        8126428 kB
+819200 bytes (819 kB, 800 KiB) copied, 0.258829 s, 3.2 MB/s

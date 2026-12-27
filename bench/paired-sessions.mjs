@@ -7,6 +7,9 @@ import { reach } from "./module-tree.mjs";
 import { checkHosts } from "./paired-start.mjs";
 import { summarizeMemory } from "./processes.mjs";
 
+/** A cell's own limits as session options; none for a cell that has the usual ones. */
+export const limitArgs = (limits) =>
+  limits ? ["--broad-wait", String(limits.broadMs), "--edit-wait", String(limits.editMs)] : [];
 function launch(ctx, root, w) {
   const { o, env, bridge } = ctx;
   const file = join(o.out, `session-wt${w}.jsonl`);
@@ -24,8 +27,14 @@ function launch(ctx, root, w) {
     "--out",
     file,
     ...bridge.sessionArgs(),
+    ...limitArgs(ctx.limits),
   ];
-  const child = fork(ctx.scope.session, args, { cwd: root, env, timeout: 3600000, execArgv: [] });
+  const child = fork(ctx.scope.session, args, {
+    cwd: root,
+    env,
+    timeout: ctx.limits?.sessionMs ?? 3600000,
+    execArgv: [],
+  });
   const done = new Promise((resolve) => {
     child.once("error", (e) => resolve({ code: -1, error: String(e) }));
     child.once("exit", (code, signal) => resolve({ code, signal }));

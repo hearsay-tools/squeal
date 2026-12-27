@@ -24,6 +24,32 @@ export function sessionPath(node, path) {
     ? path
     : [dirname(node), path].filter(Boolean).join(delimiter);
 }
+/** One plugin hook as Claude Code calls it, for either backend: `[cmd, ...args]`. */
+export function hookCommand(o, name, ifSqueal = false) {
+  if (o.backend === "rust") return [o["squeal-bin"], "hook", "claude-code", name];
+  return [
+    join(o.plugin, "hooks/run"),
+    ...(ifSqueal ? ["--if-squeal"] : []),
+    process.execPath,
+    "--disable-warning=ExperimentalWarning",
+    join(o.plugin, "dist", `${name}.mjs`),
+  ];
+}
+/** The text a hook's stdout gives the agent, null for none. */
+export function hookText(stdout) {
+  if (stdout.trim() === "") return null;
+  try {
+    const j = JSON.parse(stdout);
+    return (
+      j.hookSpecificOutput?.additionalContext ??
+      j.hookSpecificOutput?.permissionDecisionReason ??
+      j.reason ??
+      null
+    );
+  } catch {
+    return stdout;
+  }
+}
 export function statusCommand(o, args) {
   const cli = o.backend === "rust" ? [o["squeal-bin"]] : squealCommand(o.plugin, process.execPath);
   return [...cli, "status", ...args];
@@ -41,7 +67,7 @@ export function driver(o, anchor, env, invoke = timed, observe = liveStats) {
   const version = JSON.parse(readFileSync(join(o.plugin, "package.json"))).version;
   const pins = { clone: idOf(common), common, runtime: env.XDG_RUNTIME_DIR, version };
   const registrations = new Map();
-  const run = (root, args) => invoke(bin, args, { cwd: root, env, timeoutMs: 720000 });
+  const run = (root, args, timeoutMs = 720000) => invoke(bin, args, { cwd: root, env, timeoutMs });
   let settlePid;
   async function stats(poll) {
     if (!rust) return null;
@@ -77,7 +103,29 @@ export function driver(o, anchor, env, invoke = timed, observe = liveStats) {
       }
       return result;
     },
-    full: () => run(anchor, ["run", "--all", "--wait", "600000"]),
+    full: (ms = 600000) => run(anchor, ["run", "--all", "--wait", String(ms)], ms + 120000),
+    /**
+     * The start of session `id`: `{ ms, code, stderr, text }`. It is never ended: a TS daemon
+     * stops 3 s after its last session ends, so a probe that ended would stop what it measures.
+     */
+    async sessionStart(root, id) {
+      const [cmd, ...args] = hookCommand(o, "session-start");
+      const r = await invoke(cmd, args, {
+        input: JSON.stringify({
+          session_id: id,
+          cwd: root,
+          permission_mode: "default",
+          hook_event_name: "SessionStart",
+          source: "startup",
+        }),
+        env: { ...env, CLAUDE_PLUGIN_ROOT: o.plugin, CLAUDE_PROJECT_DIR: root },
+        cwd: root,
+        timeoutMs: 30000,
+      });
+      return { ms: r.ms, code: r.code, stderr: r.stderr, text: hookText(r.stdout) };
+    },
+    /** The Rust daemon's counters as it gives them, also when `stats` would refuse them; no proof. */
+    telemetry: async () => (rust ? observe(pins) : null),
     async status(root, poll) {
       const [cmd, ...args] = statusCommand(o, ["--json"]);
       const r = await invoke(cmd, args, { cwd: root, env, timeoutMs: 60000 });
