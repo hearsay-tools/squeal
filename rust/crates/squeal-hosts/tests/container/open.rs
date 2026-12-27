@@ -95,7 +95,7 @@ fn a_failure_has_its_code_and_its_words() {
     );
     // A command that is gone is no failed test.
     fs::remove_file(f.root().join("bin/tool")).unwrap();
-    let e = beside.run_open(&run(&f, ""), None).unwrap_err();
+    let e = beside.run_open(&run(&f, ""), None).err().unwrap();
     assert_eq!(e.state, State::CommandMissing, "{e:?}");
 }
 
@@ -171,7 +171,7 @@ fn a_run_whose_shell_dies_has_no_outcome_and_an_idle_one_is_replaced() {
             // Its command goes with it here, as nothing owns it.
             kill(&f.read("active"));
         });
-        beside.run_open(&run(&f, "block"), None).unwrap_err()
+        beside.run_open(&run(&f, "block"), None).err().unwrap()
     });
     assert_eq!(e.state, State::DockerUnreachable, "{e:?}");
 }

@@ -60,6 +60,9 @@ pub(in crate::assembly::host::container) enum Turn {
     Lost,
 }
 
+/// What the host listed, the container it is in, and the packages from before.
+type Told = (HostStarted, Vec<Value>, Ready, Option<String>);
+
 impl Warm {
     fn given_up(&self) -> bool {
         self.losses >= LOSSES
@@ -145,14 +148,13 @@ impl Warm {
         place.runner.close().map_err(refused)
     }
 
-    /// What the host lists now, the container it is in, and the packages from
-    /// before that. `None` if it was lost.
+    /// What the host lists now. `None` if it was lost.
     pub fn list(
         &mut self,
         target: &Target,
         place: &mut Place<'_, '_>,
         changes: &[InvalidatedPath],
-    ) -> io::Result<Option<(HostStarted, Vec<Value>, Ready, Option<String>)>> {
+    ) -> io::Result<Option<Told>> {
         if self.given_up() {
             return Ok(None);
         }

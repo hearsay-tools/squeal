@@ -64,7 +64,7 @@ exec)
       if [ "$#" = 1 ];then
         echo shell >> "$HOME/calls"
         # A run of tests there is as one of a `docker exec`.
-        { echo "sh() { IN_SHELL=1 exec /bin/sh '$0' exec \"\$(/usr/bin/cut -f1 \"\$HOME/live\")\" sh \"\$@\"; }"
+        { echo "sh() { IN_SHELL=1 /bin/sh '$0' exec \"\$(/usr/bin/cut -f1 \"\$HOME/live\")\" sh \"\$@\"; }"
           echo 'node() { :; }; stat() { if [ -f "$HOME/node-file" ];then /bin/cat "$HOME/node-file";else echo first;fi; }'
           while IFS= read -r line;do
             case $line in *'not the graph'*) ;; *squeal-graph*) echo listed >> "$HOME/calls";; esac

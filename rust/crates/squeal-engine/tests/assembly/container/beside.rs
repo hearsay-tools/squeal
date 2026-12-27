@@ -192,7 +192,13 @@ fn a_cut_run_of_pytest_leaves_its_container_and_the_run_beside_it() {
 /// One edit is listed once, and the end of its run asks once whether that
 /// listing stands. Each question takes one look at the container, and pytest
 /// starts after a look of its own.
-fn an_edit_is_listed_once(t: &Scratch, mut w: Watched, path: &str, texts: [&str; 2], looks: usize) {
+fn an_edit_is_listed_once(
+    t: &Scratch,
+    mut w: Watched,
+    path: &str,
+    texts: [&str; 2],
+    (looks, opened): (usize, usize),
+) {
     w.settled();
     for text in texts {
         let runs = w.batches.len();
@@ -203,15 +209,16 @@ fn an_edit_is_listed_once(t: &Scratch, mut w: Watched, path: &str, texts: [&str;
         w.settled();
         assert_eq!(w.e.key_steps(), keyed + 1);
         assert_eq!(count(t, "inspect"), looks, "{:?}", calls(t));
-        // An open shell or host takes the run too.
-        assert_eq!(count(t, "exec"), 0, "{:?}", calls(t));
+        // An open shell or host takes the run too. One stays, and the second of
+        // two batches at once opens another.
+        assert_eq!(count(t, "exec"), opened, "{:?}", calls(t));
     }
     w.e.shutdown().unwrap();
 }
 #[test]
 fn an_edit_of_a_pytest_project_is_listed_once() {
     let t = Scratch::new("beside-once-pytest");
-    an_edit_is_listed_once(&t, pytest(&t, ""), "m.py", ["V = 2\n", "V = 3\n"], 3);
+    an_edit_is_listed_once(&t, pytest(&t, ""), "m.py", ["V = 2\n", "V = 3\n"], (3, 1));
 }
 /// The look that its listing needs goes on meanwhile. It ends here only when
 /// the graph was asked for.
@@ -267,7 +274,7 @@ fn an_edit_of_a_node_project_is_listed_once() {
     release(&t, "x");
     release(&t, "y");
     let texts = ["export default 1; //", "export default 1; // 2"];
-    an_edit_is_listed_once(&t, w, "x.mjs", texts, 2);
+    an_edit_is_listed_once(&t, w, "x.mjs", texts, (2, 0));
 }
 
 /// Git ignores the packages. The answer that a listing stands is of a time
