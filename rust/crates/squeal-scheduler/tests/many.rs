@@ -439,3 +439,31 @@ fn while_a_run_of_an_edits_slots_goes_on_no_background_file_is_an_edits() {
         }
     }
 }
+
+/// 032-1034 with part four: the runs of a broad edit that have ended and are
+/// not saved count for the same limit as those of the background.
+#[test]
+fn a_broad_edit_waits_for_its_saves_as_the_background_does() {
+    let mut s = scheduler();
+    slots(&mut s, 2_000, 1);
+    let first = start(&mut s, 0, 1);
+    complete(&mut s, &first);
+    let mut unsaved = vec![];
+    while let Step::Start(tier) = s.step(1, |_| Some(Grant::local(1))) {
+        assert_eq!(tier.kind, Kind::Backlog);
+        assert!(s.answered(tier.id));
+        unsaved.push(tier);
+    }
+    assert_eq!(unsaved.len(), s.unsaved_limit());
+    assert!(!s.slots_go_on(1) && !s.edit_is_due(1) && s.is_edit(unsaved[0].id));
+    // What the next edit changed waits for none of them.
+    let mut other = work(9_000, 2);
+    (other.priority, other.slot) = (Priority::Edited, Some(5));
+    s.enqueue(2, other, Origin::Edit);
+    assert!(s.edit_is_due(2));
+    let next = start(&mut s, 2, 0);
+    assert_eq!((next.kind, next.files[0].path), (Kind::Edit, 9_000));
+    complete(&mut s, &next);
+    complete(&mut s, &unsaved.pop().unwrap());
+    assert_eq!(start(&mut s, 3, 1).kind, Kind::Backlog);
+}
