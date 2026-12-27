@@ -1,0 +1,57 @@
+name: Held runs (branch only)
+on:
+  push:
+    branches: ["cez/60735288-first-pass-try17"]
+permissions: {contents: read, actions: read}
+concurrency: {group: "held-${{ github.ref }}", cancel-in-progress: true}
+env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0"}
+jobs:
+  test:
+    name: ${{ matrix.part }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {part: lint, os: ubuntu-24.04}
+          - {part: old-slow, os: ubuntu-24.04}
+          - {part: wrong-any, os: ubuntu-24.04}
+          - {part: wrong-never, os: ubuntu-24.04}
+          - {part: linux-1, os: ubuntu-24.04}
+          - {part: linux-2, os: ubuntu-24.04}
+          - {part: linux-3, os: ubuntu-24.04}
+          - {part: linux-4, os: ubuntu-24.04}
+          - {part: mac-1, os: macos-26}
+          - {part: mac-2, os: macos-26}
+          - {part: mac-3, os: macos-26}
+          - {part: old-mac-1, os: macos-26}
+          - {part: old-mac-2, os: macos-26}
+    env: {PART: "${{ matrix.part }}"}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 3}
+      - working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - if: runner.os == 'macOS'
+        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: "22.19.0", cache: pnpm}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - run: echo "FLOOR=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - uses: actions/download-artifact@v4
+        if: contains(matrix.part, 'edit')
+        with: {run-id: "52056086553", github-token: "${{ github.token }}", pattern: "release-*", path: binaries}
+      - run: bash .github/held/run.sh
