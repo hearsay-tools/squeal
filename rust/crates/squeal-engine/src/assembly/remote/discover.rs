@@ -89,6 +89,19 @@ pub(in crate::assembly) struct Discovered {
     /// Only the tests that an edit names were walked.
     left_out: bool,
 }
+/// What a JS lane says of one of its projects: its environment, and the machine
+/// that has it.
+fn js_project(e: &Value, here: &Identity, shared: &Shared) -> io::Result<(Environment, Identity)> {
+    let env = runner::environment_entry(e, shared).map_err(io::Error::other)?;
+    let Some(c) = e.get("core") else {
+        return Ok((env, here.clone()));
+    };
+    let text = |key| c[key].as_str().unwrap_or("");
+    let there = Identity::container(text("nodeVersion"), text("platform"), text("arch"))?;
+    Ok((env, there))
+}
+/// The files, environments and machine that a lane names once more.
+pub(in crate::assembly) type Listed = (Vec<TestFileRef>, Vec<(Environment, Identity)>);
 /// Ask a lane which test files these paths reach.
 fn affected(r: &Runner, paths: &[String]) -> io::Result<Affected> {
     let v = r
@@ -103,6 +116,27 @@ impl host::Routed {
         budget: Duration,
     ) -> Result<host::Reply<Affected>, ClientError> {
         let rx = self.submit(move |r, _| affected(r, &paths))?;
+        Ok(host::Reply::new(rx, budget))
+    }
+    /// For a run that has ended (032-1032). None: the session that listed is
+    /// gone, or an edit is on its way to it.
+    pub(in crate::assembly) fn list_again(
+        &self,
+        budget: Duration,
+    ) -> Result<host::Reply<Option<Listed>>, ClientError> {
+        let here = self.identity.clone();
+        let rx = self.submit(move |r, _| {
+            let asked = r.lane().map(|lane| lane.list_again()).transpose();
+            let Some((files, environments)) = asked.map_err(io::Error::other)?.flatten() else {
+                return Ok(None);
+            };
+            let files = runner::files(&files).map_err(io::Error::other)?;
+            let shared = Shared::default();
+            let missing = || io::Error::other("missing environments");
+            let projects = environments.as_array().ok_or_else(missing)?;
+            let projects = projects.iter().map(|e| js_project(e, &here, &shared));
+            Ok(Some((files, projects.collect::<io::Result<_>>()?)))
+        })?;
         Ok(host::Reply::new(rx, budget))
     }
 }
@@ -208,8 +242,12 @@ impl Discovery {
                 .as_array()
                 .ok_or_else(|| io::Error::other("missing environments"))?
             {
+                let Some(py) = &python else {
+                    projects.push(js_project(e, &local, &shared)?);
+                    continue;
+                };
                 let env = runner::environment_entry(e, &shared).map_err(io::Error::other)?;
-                let producer = if let Some(py) = &python {
+                let producer = {
                     let config = &env.runner.resolved_config;
                     let value = squeal_json::parse(config).map_err(io::Error::other)?;
                     let hash = value["hash"]
@@ -229,14 +267,6 @@ impl Discovery {
                     } else {
                         Identity::pytest(hash)
                     }
-                } else if let Some(c) = e.get("core") {
-                    Identity::container(
-                        c["nodeVersion"].as_str().unwrap_or(""),
-                        c["platform"].as_str().unwrap_or(""),
-                        c["arch"].as_str().unwrap_or(""),
-                    )?
-                } else {
-                    local.clone()
                 };
                 projects.push((env, producer));
             }

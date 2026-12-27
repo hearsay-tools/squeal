@@ -43,6 +43,10 @@ fn queue(pending: &mut Vec<Value>, paths: &[Value]) {
 fn nothing() -> Value {
     object! {"recreatedProjects"=>array![]}
 }
+fn unchanged(reply: Value) -> bool {
+    squeal_wire::runner::invalidation(reply)
+        .is_ok_and(|v| v.recreated_projects.is_empty() && v.relist != Some(true))
+}
 pub fn listing_line(files: &[Value]) -> String {
     let mut counts: Vec<(&str, usize)> = vec![];
     for f in files {
@@ -221,6 +225,19 @@ impl Lane {
         &self,
         retry: Option<&crate::machine_share::ListingRetry>,
     ) -> Result<Option<Value>> {
+        let asked = self.ask_live(Method::Recheck, retry)?;
+        Ok(asked.and_then(|(recheck, now)| unchanged(recheck).then_some(now)))
+    }
+    /// The files and the environment as the live session names them now, for a
+    /// run that has ended. None where its listing cannot stand.
+    pub fn list_again(&self) -> Result<Option<(Value, Value)>> {
+        self.ask_live(Method::TestFiles, None)
+    }
+    fn ask_live(
+        &self,
+        first: Method,
+        retry: Option<&crate::machine_share::ListingRetry>,
+    ) -> Result<Option<(Value, Value)>> {
         let _activity = self.activity(false, retry);
         let session = {
             let state = self.state.lock().unwrap();
@@ -232,23 +249,21 @@ impl Lane {
         let Some(session) = session else {
             return Ok(None);
         };
-        let unchanged = |reply| {
-            squeal_wire::runner::invalidation(reply)
-                .is_ok_and(|v| v.recreated_projects.is_empty() && v.relist != Some(true))
-        };
         let result = session.call(|host| {
-            if !unchanged(self.flush(&session)?) || !unchanged(host.call(Method::Recheck, vec![])?)
-            {
+            if !unchanged(self.flush(&session)?) {
                 return Ok(None);
             }
-            host.call(Method::Environment, vec![]).map(Some)
+            host.call_together([first, Method::Environment]).map(Some)
         });
         if let Err(e @ Error::Lost { .. }) = &result {
             self.down(Some(&session), e.clone(), None);
         }
-        let Some(value) = result? else {
+        let Some([answer, environment]) = result? else {
             return Ok(None);
         };
+        if first == Method::TestFiles {
+            (self.o.listed)(&session.host.values());
+        }
         let state = self.state.lock().unwrap();
         if self.ending()
             || !state
@@ -258,7 +273,8 @@ impl Lane {
         {
             return Ok(None);
         }
-        Ok(Some(self.attach(Method::Environment, value, &session)))
+        let environment = self.attach(Method::Environment, environment, &session);
+        Ok(Some((answer, environment)))
     }
     pub fn plan(
         self: &Arc<Self>,
