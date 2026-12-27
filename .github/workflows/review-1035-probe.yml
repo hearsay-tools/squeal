@@ -1,0 +1,72 @@
+name: Independent Jest judged probes
+on:
+  push:
+    branches: [cez/60735288-rev-1035]
+    paths: [.github/workflows/review-1035-probe.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 9c9420acff5296a5327ab3f65009a4b7ca8085a2
+          path: base
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.0
+      - uses: pnpm/action-setup@v6.1.0
+      - name: Build candidate runtime and install independent judges
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git diff --stat > evidence/probe-generated-diff.txt
+          for major in 29 30; do
+            judge="$RUNNER_TEMP/jest-$major"
+            mkdir -p "$judge"
+            cp test/fixtures/jest/jest-$major/package.json test/fixtures/jest/jest-$major/pnpm-lock.yaml "$judge/"
+            (cd "$judge" && pnpm install --frozen-lockfile --ignore-workspace --ignore-scripts --config.node-linker=hoisted)
+            test -f "$judge/node_modules/jest-runtime/package.json"
+            echo "JEST_$major=$judge" >> "$GITHUB_ENV"
+          done
+      - name: Run 1 independent attribution and serialization probes
+        run: python3 -u .github/review-1035/inputs.py | tee evidence/run1.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jest-inputs-${{ github.run_id }}
+          path: evidence
+          retention-days: 7
+      - name: Wait for exact paired native release builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52052351045 --interval 20 || true
+      - uses: actions/download-artifact@v4
+        with:
+          name: jest-setup-review-52052351045
+          run-id: 52052351045
+          path: prepared
+          github-token: ${{ github.token }}
+      - name: Prepare release executables and proof
+        run: |
+          set -euo pipefail
+          mkdir -p bins
+          cp prepared/bins/* bins/
+          chmod +x bins/*
+          cp -r prepared/evidence evidence/build-proof
+      - name: Run 2 plain-Jest judged edits
+        run: python3 -u .github/review-1035/edits.py | tee evidence/run2.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jest-edits-${{ github.run_id }}
+          path: evidence
+          retention-days: 7
