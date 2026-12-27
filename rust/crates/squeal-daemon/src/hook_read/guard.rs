@@ -157,6 +157,8 @@ impl Step<'_> {
         #[cfg(feature = "daemon-allocator")] question: Option<&mut Question>,
     ) -> io::Result<(delivery::Delta, Guard)> {
         let (mut draft, mut sides) = self.draft.take().ok_or(io::ErrorKind::InvalidInput)?;
+        // Nothing is said of the edited files, so they may change.
+        self.existing = self.existing.filter(|_| draft.hints());
         if let (Mode::Fresh(owner), Some(told)) = (self.mode, draft.take_told()) {
             self.guard.held = self.settle_told(owner, &told, &mut draft, &mut sides)?;
             return Ok((draft.complete(sides, None)?, self.guard));
@@ -276,9 +278,9 @@ impl Step<'_> {
             return Err(io::Error::other(Moved("Stop side evidence changed")));
         }
         if let Some(old) = self.existing
-            && g.external.existing(self.scratch, &g.pin, g.end)? != *old
+            && !g.external.still(self.scratch, old, g.end)?
         {
-            return Err(io::Error::other("edited paths changed"));
+            return Err(io::Error::other(Moved("edited paths changed")));
         }
         Ok(())
     }

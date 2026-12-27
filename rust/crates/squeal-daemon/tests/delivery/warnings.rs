@@ -20,9 +20,12 @@ fn a_standalone_uncovered_edit_is_held_with_the_handed_clear_until_accepted() {
             ..Default::default()
         }],
     );
-    let prepare = |at, probe: bool| {
+    let look = |at| {
         let ext = r.inputs(at, true);
-        let paths = probe.then(|| ext.existing(&r.scratch, &c, end()).unwrap());
+        ext.existing(&r.scratch, &c, end()).unwrap()
+    };
+    let prepare = |at, paths: Option<context::Existing>| {
+        let ext = r.inputs(at, true);
         let req = delivery::Request {
             pin: &c,
             harness: h,
@@ -41,11 +44,14 @@ fn a_standalone_uncovered_edit_is_held_with_the_handed_clear_until_accepted() {
         })?
         .finish(&r.scratch)
     };
-    assert!(prepare(11, false).is_err());
+    assert!(prepare(11, None).is_err());
+    // Without the time to look at the files there is no hint, and no error (032-1042).
+    let d = prepare(11, Some(context::Existing::default())).unwrap();
+    assert!(d.prepared.text.is_none());
     let mut p = p;
     for (at, yes) in [(12, false), (13, true)] {
         let lease = r.book.reserve(&p, end()).unwrap();
-        let d = prepare(at, true).unwrap().prepared;
+        let d = prepare(at, Some(look(at))).unwrap().prepared;
         assert!(d.pi.is_none() && d.vote);
         let text = d.text.unwrap();
         assert!(
@@ -59,7 +65,7 @@ fn a_standalone_uncovered_edit_is_held_with_the_handed_clear_until_accepted() {
             p = ok.pin;
         }
     }
-    let d = prepare(14, true).unwrap().prepared;
+    let d = prepare(14, Some(look(14))).unwrap().prepared;
     assert!(!d.vote && d.text.is_none() && d.pi == Some(PiRegistration::Cleared));
     r.writers.close().unwrap();
 }

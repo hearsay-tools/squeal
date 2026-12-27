@@ -234,6 +234,12 @@ pub(crate) fn from_read<'a>(
 }
 
 impl Draft<'_> {
+    /// Whether it names edited files that no test reads.
+    pub(crate) fn hints(&self) -> bool {
+        let mut both = [Some(&self.projection), self.alongside.as_ref()].into_iter();
+        both.any(|p| p.is_some_and(|p| matches!(p.warning, Some((_, Some(_))))))
+    }
+
     /// Call outside SQL. Missing sides never contribute a patch. An incomplete
     /// read with no other text is a miss, not a successful silent decision.
     pub fn finish(self, scratch: &Scratch) -> io::Result<Delta> {

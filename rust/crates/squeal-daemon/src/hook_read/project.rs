@@ -70,7 +70,7 @@ impl<'a> Prepared<'a> {
         let Some(d) = self.delivery else {
             return Walks::MarkOnly;
         };
-        if d.existing.is_some()
+        if d.existing.is_some_and(Existing::known)
             || (!evidence.refining
                 && d.sides.code.is_some()
                 && !matches!(d.event, Event::Peek | Event::Idle))

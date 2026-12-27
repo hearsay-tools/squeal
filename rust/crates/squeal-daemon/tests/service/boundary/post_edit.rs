@@ -169,3 +169,72 @@ fn post_edit_hook_beside_a_flight_speaks_a_recorded_failure_once() {
     wait(|| status(&f, &id)["observation"]["running"].as_bool() == Some(false));
     assert!(silent(call(&f, &id, tool(false))));
 }
+
+/// 032-1042: a file that no test reads comes or goes between the read and the
+/// last look. Only the hint depends on it, so the news is told all the same.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_file_that_no_test_reads_never_costs_the_news() {
+    for comes in [true, false] {
+        let (f, id) = owed_recovery();
+        let file = f.settings.root.join("alone.mjs");
+        let write = {
+            let file = file.clone();
+            move || fs::write(&file, "export default 1;").unwrap()
+        };
+        write();
+        refresh(&f, &id);
+        if comes {
+            fs::remove_file(&file).unwrap();
+            refresh(&f, &id);
+        }
+        crate::hook_read::AFTER_LOOK.set(Some(Box::new(move || {
+            if comes {
+                write();
+            } else {
+                fs::remove_file(&file).unwrap();
+            }
+        })));
+        let Reply::Answer {
+            answer: Answer::Context(text),
+            ..
+        } = call(&f, &id, tool(true)).unwrap()
+        else {
+            panic!("no news")
+        };
+        let text = text.as_str().unwrap();
+        assert!(crate::hook_read::AFTER_LOOK.take().is_none(), "{text}");
+        assert!(text.contains("FAIL -> PASS"), "{text}");
+        assert!(!text.contains("No result for"), "{text}");
+    }
+}
+
+/// 032-1042: the hook of a write had no answer, so its edit is still open. The
+/// next hook reads the changed files for it, also when its tool only read. The
+/// engine is too slow to be asked about the one file with news.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_read_after_a_write_without_an_answer_hears_the_news() {
+    let (f, id) = live();
+    let prompt = event(
+        Harness::ClaudeCode,
+        "main",
+        None,
+        Event::Prompt { interactive: true },
+    );
+    let r = spoken(&f, &id, &prompt, &[header::OPENING]);
+    vote(&f, &id, &prompt, r, true);
+    assert!(silent(call(&f, &id, tool(true))));
+    let engine = {
+        let mut registry = f.service.registry.lock().unwrap();
+        let engine = registry.engine(&f.settings.root, end()).unwrap();
+        engine.unwrap().handle.clone()
+    };
+    assert!(engine.edit("s\nmain").is_some(), "no open edit");
+    for i in 0..2100 {
+        fs::write(f.settings.root.join(format!("{i}.txt")), "").unwrap();
+    }
+    run(&f, &id, FAIL);
+    engine.compared_in(900);
+    spoken(&f, &id, &tool(false), &["PASS -> FAIL"]);
+}
