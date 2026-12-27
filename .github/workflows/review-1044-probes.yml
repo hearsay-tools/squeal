@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: {runner: [node, vitest], version: [base, head]}
-    name: ${{ inputs.mode || 'rounds' }}-${{ matrix.runner }}-${{ matrix.version }}
+    name: ${{ inputs.mode || 'pilot' }}-${{ matrix.runner }}-${{ matrix.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
@@ -44,8 +44,9 @@ jobs:
         env:
           RUNNER: ${{ matrix.runner }}
           VERSION: ${{ matrix.version }}
-          MODE: ${{ inputs.mode || 'rounds' }}
-          ROUNDS: ${{ inputs.rounds || '100' }}
+          MODE: ${{ inputs.mode || 'pilot' }}
+          ROUNDS: ${{ inputs.rounds || '2' }}
+          CONCURRENCY: '20'
         run: |
           set -euo pipefail
           python3 .github/review-1044/probe.py | tee evidence/probe.log

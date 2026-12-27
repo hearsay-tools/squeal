@@ -15,14 +15,16 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 WORKSPACE = Path(os.environ["GITHUB_WORKSPACE"])
 BIN = WORKSPACE / "binaries" / os.environ["VERSION"] / "squeal"
 DIST = WORKSPACE / "binaries" / os.environ["VERSION"] / "dist" / "cli" / "squeal.mjs"
 RUNNER = os.environ["RUNNER"]
-MODE = os.environ.get("MODE", "rounds")
+MODE = os.environ.get("MODE", "pilot")
 ROUNDS = int(os.environ.get("ROUNDS", "100"))
+CONCURRENCY = int(os.environ.get("CONCURRENCY", "20" if MODE == "pilot" else "1"))
 OUT = WORKSPACE / "evidence" / f"{RUNNER}-{os.environ['VERSION']}-{MODE}"
 OUT.mkdir(parents=True, exist_ok=True)
 NODE = shutil.which("node") or "node"
@@ -109,21 +111,27 @@ test('recorded value', async () => {
     def sq(self, *args: object, timeout: float = 180, input_text: str | None = None) -> dict[str, object]:
         return command([BIN, *args], self.root, self.env, timeout=timeout, input_text=input_text)
 
-    def hook(self, *, edited: bool = True) -> dict[str, object]:
-        payload = {"session_id": self.session, "hook_event_name": "PostToolBatch",
+    def hook(self, *, edited: bool = True, session: str | None = None,
+             event: str = "PostToolBatch", entry: str = "post-tool-batch") -> dict[str, object]:
+        payload = {"session_id": session or self.session, "hook_event_name": event,
                    "cwd": str(self.root),
                    "tool_calls": ([{"tool_name": "Edit"}] if edited else [])}
-        return self.sq("hook", "claude-code", "post-tool-batch", input_text=json.dumps(payload), timeout=15)
+        if event == "Stop":
+            payload["stop_hook_active"] = False
+        return self.sq("hook", "claude-code", entry, input_text=json.dumps(payload), timeout=15)
+
+    def register(self, session: str) -> None:
+        payload = {"session_id": session, "hook_event_name": "SessionStart",
+                   "cwd": str(self.root), "source": "startup"}
+        r = self.sq("hook", "claude-code", "session-start", input_text=json.dumps(payload), timeout=15)
+        if r["exit"] != 0:
+            raise RuntimeError(r)
 
     def start(self) -> None:
         r = self.sq("start", timeout=120)
         if r["exit"] != 0:
             raise RuntimeError(r)
-        payload = {"session_id": self.session, "hook_event_name": "SessionStart",
-                   "cwd": str(self.root), "source": "startup"}
-        r = self.sq("hook", "claude-code", "session-start", input_text=json.dumps(payload), timeout=15)
-        if r["exit"] != 0:
-            raise RuntimeError(r)
+        self.register(self.session)
 
     def stop(self) -> None:
         self.sq("stop", "--until-start", timeout=45)
@@ -171,6 +179,34 @@ test('recorded value', async () => {
     def set_value(self, value: int) -> None:
         write(self.root / "state.mjs", f"export const value = {value};\n")
 
+    def snapshot(self) -> dict[str, object]:
+        db = self.root / ".git" / "squeal" / "store.sqlite"
+        if not db.exists():
+            return {"at": time.time(), "missing_store": True}
+        import sqlite3
+        out: dict[str, object] = {"at": time.time()}
+        try:
+            with sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2) as conn:
+                conn.row_factory = sqlite3.Row
+                wid = conn.execute("select id from worktrees where root=?", (str(self.root),)).fetchone()
+                if wid is None:
+                    return {**out, "missing_worktree": True}
+                worktree = wid[0]
+                out["worktree"] = worktree
+                for name, sql in {
+                    "known": "select c.test_path,k.outcome,k.validity,k.revision from known_states k join checks c on c.id=k.check_id where k.worktree_id=?",
+                    "runs": "select id,revision,end_state,test_files from runs where worktree_id=? order by id desc limit 8",
+                    "consumers": "select session_id,agent_id,last_seen_at from consumers where worktree_id=?",
+                    "views": "select session_id,agent_id,check_id,outcome,told_at from views where worktree_id=? order by told_at desc limit 16",
+                }.items():
+                    try:
+                        out[name] = [dict(row) for row in conn.execute(sql, (worktree,))]
+                    except sqlite3.Error as e:
+                        out[name] = {"error": str(e)}
+        except sqlite3.Error as e:
+            out["error"] = str(e)
+        return out
+
     def close(self) -> None:
         try:
             self.stop()
@@ -202,6 +238,15 @@ def exercise(label: str, rounds: int, load: bool = False) -> list[dict[str, obje
         init = f.sq("run", "--all", "--wait", "120000", timeout=150)
         if init["exit"] not in (0, 1):
             raise RuntimeError(init)
+        # A session must observe one complete green result before transition
+        # counts begin; otherwise the first failure is only a baseline.
+        f.hook(edited=False)
+        sessions = [f.session]
+        for i in range(1, CONCURRENCY):
+            session = f"{f.session}-{i}"
+            f.register(session)
+            f.hook(edited=False, session=session)
+            sessions.append(session)
         if load:
             for _ in range(max(1, (os.cpu_count() or 2) // 2)):
                 burners.append(subprocess.Popen(["yes"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
@@ -211,23 +256,59 @@ def exercise(label: str, rounds: int, load: bool = False) -> list[dict[str, obje
             if failed["exit"] not in (0, 1):
                 raise RuntimeError(failed)
             p, hold = f.held_run(n * 2)
+            pre = f.snapshot()
             plain = f.plain()
-            h = f.hook()
+            if not any(k.get("outcome") == "fail" and k.get("validity") == "current" for k in pre.get("known", []) if isinstance(k, dict)):
+                raise RuntimeError({"saved_failure_missing_before_hook": pre})
+            def first(session: str) -> dict[str, object]:
+                return f.hook(session=session)
+            with ThreadPoolExecutor(max_workers=len(sessions)) as pool:
+                hooks = {s: pool.submit(first, s) for s in sessions}
+                first_hooks = {s: h.result() for s, h in hooks.items()}
             run = f.finish_run(p, hold)
-            results.append(row(f, "break", "fail", n, run, h, plain))
+            drained: dict[str, list[dict[str, object]]] = {s: [first_hooks[s]] for s in sessions}
+            for s in sessions:
+                for _ in range(3):
+                    if any("FAIL  " in str(h["stdout"]) for h in drained[s]):
+                        break
+                    drained[s].append(f.hook(session=s))
+            outputs = [h for hs in drained.values() for h in hs]
+            hit = sum("FAIL  " in str(h["stdout"]) for h in outputs)
+            result = {"label": "break", "round": n, "expected_bytes": "fail", "pre": pre,
+                      "plain": plain, "run": run, "hooks": drained,
+                      "comparison": {"plain_verdict": plain["verdict"], "saved_before_hook": True,
+                                     "sessions": len(sessions), "failure_notifications": hit,
+                                     "told_once_each": hit == len(sessions)}}
+            print(json.dumps(result, sort_keys=True), flush=True)
+            results.append(result)
             f.set_value(1)
             fixed = f.sq("run", "--all", "--wait", "120000", timeout=150)
             if fixed["exit"] not in (0, 1):
                 raise RuntimeError(fixed)
             p, hold = f.held_run(n * 2 + 1)
+            pre = f.snapshot()
             plain = f.plain()
-            h = f.hook()
-            # A fix may be held while the last comparison has no answer. It is
-            # checked by the next hook after the run is released.
+            def first_fix(session: str) -> dict[str, object]:
+                return f.hook(session=session)
+            with ThreadPoolExecutor(max_workers=len(sessions)) as pool:
+                hooks = {s: pool.submit(first_fix, s) for s in sessions}
+                first_hooks = {s: h.result() for s, h in hooks.items()}
             run = f.finish_run(p, hold)
-            if "FAIL -> PASS" not in str(h["stdout"]):
-                h = f.hook()
-            results.append(row(f, "repair", "pass", n, run, h, plain))
+            drained = {s: [first_hooks[s]] for s in sessions}
+            for s in sessions:
+                for _ in range(3):
+                    if any("FAIL -> PASS" in str(h["stdout"]) for h in drained[s]):
+                        break
+                    drained[s].append(f.hook(session=s))
+            outputs = [h for hs in drained.values() for h in hs]
+            hit = sum("FAIL -> PASS" in str(h["stdout"]) for h in outputs)
+            result = {"label": "repair", "round": n, "expected_bytes": "pass", "pre": pre,
+                      "plain": plain, "run": run, "hooks": drained,
+                      "comparison": {"plain_verdict": plain["verdict"], "saved_before_hook": True,
+                                     "sessions": len(sessions), "recovery_notifications": hit,
+                                     "told_once_each": hit == len(sessions)}}
+            print(json.dumps(result, sort_keys=True), flush=True)
+            results.append(result)
         return results
     finally:
         for p in burners:
@@ -251,12 +332,13 @@ def main() -> int:
             results = exercise(f"{MODE}-{RUNNER}-{os.environ['VERSION']}", ROUNDS, load=MODE == "load")
         path = OUT / "rows.json"
         path.write_text(json.dumps(results, indent=2))
-        missing = [r for r in results if not r["comparison"]["expected_observed"]]
-        over_limit = [r for r in results if float(r["hook"]["seconds"]) > 1.8]
+        missing = [r for r in results if not r["comparison"].get("told_once_each")]
+        hook_times = [float(h["seconds"]) for r in results for hs in r.get("hooks", {}).values() for h in hs]
+        over_limit = [t for t in hook_times if t > 1.8]
         summary = {"rows": len(results), "missing": len(missing),
-                   "hook_unavailable": sum("unavailable" in str(r["hook"]["stdout"]).lower() for r in results),
+                   "hook_unavailable": sum("unavailable" in json.dumps(r.get("hooks", {})).lower() for r in results),
                    "over_limit": len(over_limit),
-                   "max_hook_seconds": max(float(r["hook"]["seconds"]) for r in results)}
+                   "max_hook_seconds": max(hook_times) if hook_times else 0}
         (OUT / "summary.json").write_text(json.dumps(summary, indent=2))
         print(json.dumps({"summary": summary}, sort_keys=True), flush=True)
         expected_rows = 4 * max(20, ROUNDS // 5) if MODE == "two-worktrees" else 2 * ROUNDS
