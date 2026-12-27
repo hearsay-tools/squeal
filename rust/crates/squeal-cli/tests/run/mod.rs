@@ -47,6 +47,7 @@ mod owed_selection;
 mod repairs;
 mod repo;
 mod rests;
+mod retry_in_time;
 mod second_worktree;
 mod stopped;
 mod unresolved;

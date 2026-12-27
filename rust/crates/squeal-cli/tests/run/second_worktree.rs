@@ -164,15 +164,34 @@ fn a_forced_request_and_a_retry_take_nothing() {
     until(|| two.ran(&two.b) == 1);
 }
 
-/// The verdict is of the files that this worktree has on disk.
+/// The verdict is of the files that this worktree has on disk. The background can
+/// run an edited file before the request asks for it, and a new failure runs once
+/// more by itself (032-904). So it is about which files ran, not how often.
 #[test]
 fn a_file_that_differs_here_runs_here() {
     let two = Two::new(false).listed();
     two.first_passes();
-    fs::write(two.b.join("m1.mjs"), "export const v=2;").unwrap();
-    two.run(&two.b, &["--all"], 0, 1);
-    fs::write(two.b.join("m2.mjs"), "export const v=0;").unwrap();
-    two.run(&two.b, &["--all"], 1, 1);
+    let ran = || -> Vec<String> {
+        let sql = "SELECT DISTINCT f.value->>'path' FROM runs, json_each(test_files) f
+                   WHERE worktree_id=? ORDER BY 1";
+        let db = two.r.db();
+        let mut q = db.prepare(sql).unwrap();
+        let rows = q.query_map([Two::id(&two.b)], |r| r.get(0)).unwrap();
+        rows.map(Result::unwrap).collect()
+    };
+    for (module, code, files) in [
+        (("m1.mjs", "export const v=2;"), 0, &["t1.test.mjs"][..]),
+        (
+            ("m2.mjs", "export const v=0;"),
+            1,
+            &["t1.test.mjs", "t2.test.mjs"],
+        ),
+    ] {
+        fs::write(two.b.join(module.0), module.1).unwrap();
+        let (exit, text) = two.cli(&two.b, &["run", "--all", "--wait", "30000"]);
+        assert_eq!(exit, Some(code), "{text}");
+        assert_eq!(ran(), files, "{text}");
+    }
 }
 
 /// The human ruled on 2026-10-09 (001-170).
