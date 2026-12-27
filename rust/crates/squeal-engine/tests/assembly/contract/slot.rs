@@ -105,6 +105,13 @@ fn process_has_a_slot() {
         let control = b.e.control();
         (control.ready && control.revision > before).then_some(())
     });
+    // macOS can tell of the one write twice. The second word would be an edit
+    // after the hold, and that stops the old run.
+    if cfg!(target_os = "macos") {
+        crate::late::told(&bed.t.0.join("repo"));
+        not_cut(&mut bed, pid);
+        assert!(bed.e.control().ready);
+    }
     bed.e.hold_until(None);
     not_cut(&mut bed, pid);
     bed.release("b");
