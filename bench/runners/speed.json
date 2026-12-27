@@ -1,1 +1,1 @@
-{"refs":{"beta":"17f21eef3b1ea613874fac96072a70ee8cc283b8"},"limit":[],"edits":["vitest","node-test","jest","pytest"],"rounds":3,"trees":"1","variants":["covon:PAUSE=140000,POLL=15,COVERAGE=on,EDITS=6"]}
+{"refs":{"beta":"bf44f794d9d1a1ae9c0783d8b2650b7324b406a9","base":"17f21eef3b1ea613874fac96072a70ee8cc283b8"},"limit":[],"edits":["jest"],"rounds":1,"trees":"1","variants":["covon:PAUSE=140000,POLL=15,COVERAGE=on,EDITS=6"]}
