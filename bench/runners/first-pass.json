@@ -1,1 +1,1 @@
-{"refs":{"now":"cb46469b580434b674ce5aebf679d27856d4ffa9","paced":"17f21eef3b1ea613874fac96072a70ee8cc283b8"},"runners":["node-test","jest","pytest"],"coverage":["on"],"ways":["all","start"],"files":2000,"rounds":3}
+{"refs":{"paced":"17f21eef3b1ea613874fac96072a70ee8cc283b8","none":"effc0ea09439a331b938ed1755eb34a966b8e5b1"},"runners":["pytest"],"coverage":["on"],"ways":["all","start"],"files":2000,"rounds":3}
