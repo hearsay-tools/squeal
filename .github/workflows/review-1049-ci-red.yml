@@ -1,0 +1,59 @@
+name: Review 1049 isolated CI red comparison
+on:
+  push:
+    branches: [cez/60735288-rev-1049-probes]
+    paths: [.github/workflows/review-1049-ci-red.yml]
+permissions:
+  contents: read
+jobs:
+  moved-on:
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [base, head]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.version == 'head' && 'e0b3d516dcef5676ae0853f2cfebb5d4aa064911' || 'ba6e08b64c410011df31a1a255e04c6f58d15dfe' }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: pnpm
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: review-1049-mac-registry-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: macOS-ARM64-cargo-
+      - name: Build once then equal isolated repetitions
+        run: |
+          set +e
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/commit
+          pnpm install --frozen-lockfile > evidence/install.log 2>&1
+          echo $? > evidence/install.exit
+          cd rust
+          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine registration::moved_on::a_set_whose_run_was_refused_runs_here --no-run > ../evidence/build.log 2>&1
+          echo $? > ../evidence/build.exit
+          for i in $(seq 1 8); do
+            cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine registration::moved_on::a_set_whose_run_was_refused_runs_here -- --include-ignored --exact --test-threads=1 > ../evidence/repetition-$i.log 2>&1
+            echo $? > ../evidence/repetition-$i.exit
+          done
+          cd ..
+          cat evidence/*.exit
+          python3 -c "from pathlib import Path; assert all(p.read_text().strip()=='0' for p in Path('evidence').glob('*.exit'))"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolated-moved-on-${{ matrix.version }}
+          path: evidence
+          retention-days: 7
