@@ -1,0 +1,77 @@
+name: Review 1061 probes
+on:
+  push:
+    branches: [cez/60735288-rev-1061-probes]
+    paths: [.github/workflows/review-1061-probe.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  REVIEW_PHASE: pilot
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [nodeTest, vitest]
+        group: [edit, own-source, stop, daemon-kill, payload]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: de5119cd682bb4057b58ec379cef6da57ba8436b
+          path: subject
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: subject/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: subject/.node-version
+      - run: pnpm install --frozen-lockfile
+        working-directory: subject
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-1061-head
+          path: releases/head
+          run-id: 52138179582
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-1051-linked-fast-head
+          path: releases/base
+          run-id: 52125584059
+          github-token: ${{ github.token }}
+      - name: Confirm exact sources
+        run: |
+          set -euo pipefail
+          chmod +x releases/{base,head}/squeal
+          test "$(cat releases/base/source-sha.txt)" = 1195f9bede13aa4352ace18882eaf7fc3a9074d0
+          test "$(cat releases/head/source-sha.txt)" = de5119cd682bb4057b58ec379cef6da57ba8436b
+          sha256sum releases/{base,head}/squeal
+          node --version
+      - name: External coverage-write boundary
+        if: matrix.group == 'payload'
+        run: gcc -shared -fPIC -O2 -Wall .github/review1061/hold_write.c -o review-hold-write.so -ldl
+      - name: Shipping CLI proof
+        env:
+          REVIEW_RUNNER: ${{ matrix.runner }}
+          REVIEW_GROUP: ${{ matrix.group }}
+        run: |
+          set -euo pipefail
+          script=probe
+          if [ "${{ matrix.group }}" = payload ]; then script=payload; fi
+          python3 .github/review1061/$script.py > probe.log 2>&1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1061-pilot-${{ matrix.runner }}-${{ matrix.group }}
+          path: |
+            evidence
+            probe.log
+          retention-days: 7
