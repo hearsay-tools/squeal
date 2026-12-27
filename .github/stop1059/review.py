@@ -152,7 +152,9 @@ def target_case(version, n):
         setup(p)
         p.source(1, 0); p.source(2, 0)
         gate = wait_owed(p); old = {x['path'] for x in owed(gate, p.sessions['A'])}
-        if SCENARIO in ('target', 'tool', 'prompt', 'block'): p.source(3, 0); expected = old
+        if SCENARIO in ('target', 'tool', 'prompt', 'block'):
+            p.hold(3, 1); p.source(3, 0); expected = old
+            import threading; threading.Timer(.8, lambda: p.release(3, 1)).start()
         elif SCENARIO == 'repair': p.source(1, 1); expected = old
         elif SCENARIO == 'change': p.source(1, 2); expected = old
         elif SCENARIO == 'delete': (p.root / p.path(1)).unlink(); expected = old
@@ -259,7 +261,10 @@ def judge(rows):
     for r in rows:
         if r.get('error'): failures.append({'kind': 'probe-error', 'row': r['round'], 'error': r['error']}); continue
         if r['scenario'] in ('target','block','tool','prompt'):
-            first = set().union(*(set(v) for v in r.get('first_a_by', {}).values()))
+            if r['scenario'] in ('tool','prompt'):
+                first = set().union(*(set(w['path'] for w in e.get('words', [])) for h in r.get('hooks', []) if h['phase'] == r['scenario'] for e in h['entries'].values()))
+            else:
+                first = set().union(*(set(v) for v in r.get('first_a_by', {}).values()))
             if not set(r['expected']) <= first: failures.append({'kind': 'silent', 'version': r['version'], 'round': r['round'], 'expected': r['expected'], 'spoken_first_a': sorted(first)})
             if r['duplicates']: failures.append({'kind': 'duplicate', 'version': r['version'], 'round': r['round'], 'paths': r['duplicates']})
             if r.get('stored_plain_mismatch'): failures.append({'kind': 'stored/plain mismatch', 'version': r['version'], 'round': r['round'], 'paths': r['stored_plain_mismatch']})
