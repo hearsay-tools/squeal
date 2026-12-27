@@ -42,20 +42,20 @@ class Project:
   x=self.cli('setup','--check','--json');put(self.d/'setup.json',json.dumps(x,indent=2))
   x=self.cli('start');assert x['exit']==0,x
  def stop(self):return self.cli('stop',timeout=40)
- def settle(self,before=-1,timeout=100):
+ def settle(self,before=-1,timeout=100,revision_before=None):
   deadline=time.monotonic()+timeout;s={}
   while time.monotonic()<deadline:
-   if len(lines(self.trace))>before:
-    x=self.cli('status','--wait','60000','--json','--full');
-    try:s=json.loads(x['out'])
-    except ValueError:s={}
-    if s.get('testFileCounts',{}).get('current')==1 and not any(s.get('testFilesByPhase',{}).get(k,0) for k in ['running','queued']):
-     # Store the database's actual accepted outcome, not a string search in status.
-     with sqlite3.connect(f'file:{self.db}?mode=ro',uri=True) as db:
-      rows=db.execute("select c.test_path,k.outcome,k.validity from known_states k join checks c on c.id=k.check_id where c.kind='test'").fetchall()
-     return dict(status=s,rows=rows,trace=lines(self.trace)[-1],seconds=x['seconds'])
+   x=self.cli('status','--wait','60000','--json','--full')
+   try:s=json.loads(x['out'])
+   except ValueError:s={}
+   observed=revision_before is None or s.get('revision',0)>revision_before
+   if observed and s.get('testFileCounts',{}).get('current')==1 and not any(s.get('testFilesByPhase',{}).get(k,0) for k in ['running','queued']):
+    with sqlite3.connect(f'file:{self.db}?mode=ro',uri=True) as db:
+     rows=db.execute("select c.test_path,k.outcome,k.validity from known_states k join checks c on c.id=k.check_id where c.kind='test'").fetchall()
+    trace=lines(self.trace);self.revision=s.get('revision',0)
+    return dict(status=s,rows=rows,trace=trace[-1] if trace else None,reused=len(trace)<=before,seconds=x['seconds'])
    if s.get('failedRunners'):raise RuntimeError('runner failed; see saved plain/setup/logs: '+json.dumps(s['failedRunners']))
-   time.sleep(.1)
+   time.sleep(.05)
   raise TimeoutError(str(self.cli('status','--json')))
  def plain(self):
   env=self.env.copy();env['REVIEW_TRACE']=str(self.w/'.scratch/plain');x=cmd([NODE,TOOLS/'node_modules/jest/bin/jest.js','--runInBand','--no-cache'],self.w,env);self.log.append(x);return x
@@ -87,10 +87,10 @@ def editing(mode):
    kind=['transform','preset','config','setup','environment','resolver','package','branch'][(i//2)%8];value=0 if i%2==0 else 1
    if mode=='full' and i in [12,28]:print(json.dumps({'rest':140,'after':i}),flush=True);time.sleep(140)
    for p in (projects if i%2==0 else projects[::-1]):
-    before=len(lines(p.trace));p.edit(kind,value,stamp=i>=16)
+    before=len(lines(p.trace));revision=p.revision;p.edit(kind,value,stamp=i>=16)
     row={'version':p.v,'step':i,'kind':kind,'value':value,'same_mtime':i>=16}
     try:
-     final=p.settle(before);plain=p.plain();actual=final['rows'][0][1] if final['rows'] else None;expected='pass' if plain['exit']==0 else 'fail';row.update(final=final,plain=plain,equal=actual==expected)
+     final=p.settle(before,revision_before=revision);plain=p.plain();actual=final['rows'][0][1] if final['rows'] else None;expected='pass' if plain['exit']==0 else 'fail';row.update(final=final,plain=plain,equal=actual==expected)
      bad+=not row['equal']
     except Exception as e:row['error']=repr(e);bad+=1
     allrows.append(row);p.save([r for r in allrows if r['version']==p.v]);print(json.dumps({k:v for k,v in row.items() if k not in ['final','plain']}),flush=True)
@@ -109,7 +109,7 @@ def timing():
    print(json.dumps({'timing_rest':140,'round':i}),flush=True);time.sleep(140)
    order=ps[i%3:]+ps[:i%3]
    for p in order:
-    before=len(lines(p.trace));t=time.monotonic();put(p.w/'src/value.cjs',f'exports.value=1; // edit {i}\n');final=p.settle(before);elapsed=time.monotonic()-t;plain=p.plain();row={'version':p.v,'rep':i,'seconds':elapsed,'final':final,'plainExit':plain['exit'],'equal':final['rows'][0][1]==('pass' if plain['exit']==0 else 'fail')};rows.append(row);p.save([r for r in rows if r['version']==p.v]);print(json.dumps({k:v for k,v in row.items() if k!='final'}),flush=True)
+    before=len(lines(p.trace));revision=p.revision;t=time.monotonic();put(p.w/'src/value.cjs',f'exports.value=1; // edit {i}\n');final=p.settle(before,revision_before=revision);elapsed=time.monotonic()-t;plain=p.plain();row={'version':p.v,'rep':i,'seconds':elapsed,'final':final,'plainExit':plain['exit'],'equal':final['rows'][0][1]==('pass' if plain['exit']==0 else 'fail')};rows.append(row);p.save([r for r in rows if r['version']==p.v]);print(json.dumps({k:v for k,v in row.items() if k!='final'}),flush=True)
  finally:
   for p in ps:
    try:p.stop()
