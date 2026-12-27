@@ -1,0 +1,39 @@
+set -uo pipefail
+cd rust; DEV=$(command -v node); bad=0
+both(){ # <times> <command...>
+  local n=$1; shift
+  for node in "$FLOOR" "$DEV"; do
+    [ "$node" = "$FLOOR" ] && peer=$DEV || peer=$FLOOR
+    for i in $(seq "$n"); do PATH="${node%/*}:$PATH" SQUEAL_NODE=$node SQUEAL_PEER_NODE=$peer "$@" 2>&1 | grep -vE "^\s+(Compiling|Running|Finished)|^$|\.\.\. (ok|ignored)$" || bad=1; [ "${PIPESTATUS[0]}" = 0 ] || bad=1; done
+  done; }
+change(){ python3 - "$@" <<'P'
+import sys; f,a,b=sys.argv[1:]; s=open(f).read(); assert s.count(a)==1,s.count(a); open(f,'w').write(s.replace(a,b))
+P
+}
+held="cargo test --locked -p squeal-daemon --features dev-harness --lib -- held:: --ignored --test-threads=1"
+crowd="cargo test --locked -p squeal-cli --test cli -- status_wait::crowd:: --test-threads=1"
+case $PART in
+  lint) cargo fmt --check || bad=1; cargo clippy --locked --workspace --all-targets --features squeal-daemon/dev-harness -- -D warnings 2>&1 | tail -40 || bad=1;;
+  engine) both 3 cargo test --locked -p squeal-engine --test assembly -- gathered:: --include-ignored --test-threads=2; both 1 cargo test --locked -p squeal-scheduler;;
+  held) both 3 $held;;
+  crowd) both 3 $crowd;;
+  last-*) if [[ $PART = last-base* ]]; then git checkout -q 9c9420acff -- crates; git log -1 --format=%h 9c9420acff; fi
+    cargo test --locked -p squeal-cli --test cli --no-run 2>&1 | tail -3
+    export PATH="${FLOOR%/*}:$PATH" SQUEAL_NODE=$FLOOR SQUEAL_PEER_NODE=$DEV
+    bin=$(ls -t target/debug/build/squeal-cli/*/out/cli-???????????????? | head -1); bin=$PWD/$bin; cd crates/squeal-cli; : > /tmp/all
+    for i in $(seq 25); do for c in 1 2 3; do "$bin" status_wait::queue::a_hook_names --include-ignored --test-threads=1 > /tmp/o$c 2>&1 & done; wait
+      for c in 1 2 3; do grep -E "^test result|panicked" /tmp/o$c | cut -c1-160 | tee -a /tmp/all; done; done; n=$(grep -c '1 passed\|1 failed' /tmp/all); echo "COUNTED $n failed $(grep -c '1 failed' /tmp/all)"; [ $n = 75 ] || bad=1;;
+  waits) both 1 cargo test --locked -p squeal-cli --test cli -- status_wait:: --include-ignored --test-threads=2;;
+  wrong-batch) change crates/squeal-engine/src/assembly/gather.rs "all(|b| batches.contains(&b))" "all(|b| b == u64::MAX && batches.contains(&b))"; cargo test --locked -p squeal-engine --test assembly --no-run 2>&1 | tail -30; [ ${PIPESTATUS[0]} = 0 ] || exit 1; both 1 cargo test --locked -p squeal-engine --test assembly -- gathered:: --include-ignored --test-threads=2; echo "WRONG VERSION: red expected, got bad=$bad"; [ $bad = 1 ] && exit 0 || exit 1;;
+  wrong-question) change crates/squeal-engine/src/assembly/gather.rs "&& !files.iter().any(goes_on)" "&& (true || !files.iter().any(goes_on))"; cargo test --locked -p squeal-engine --test assembly --no-run 2>&1 | tail -30; [ ${PIPESTATUS[0]} = 0 ] || exit 1; both 1 cargo test --locked -p squeal-engine --test assembly -- gathered:: --include-ignored --test-threads=2; echo "WRONG VERSION: red expected, got bad=$bad"; [ $bad = 1 ] && exit 0 || exit 1;;
+  wrong-phase) change crates/squeal-engine/src/assembly/status.rs "&& phase == Some(Phase::Settled)" ""; cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run 2>&1 | tail -30; [ ${PIPESTATUS[0]} = 0 ] || exit 1; both 1 $held; echo "WRONG VERSION: red expected, got bad=$bad"; [ $bad = 1 ] && exit 0 || exit 1;;
+  wrong-guard) change crates/squeal-daemon/src/registration/analysis/checkpoint.rs "!c.judging" "!c.settling"; cargo test --locked -p squeal-cli --test cli --no-run 2>&1 | tail -30; [ ${PIPESTATUS[0]} = 0 ] || exit 1; both 1 $crowd; echo "WRONG VERSION: red expected, got bad=$bad"; [ $bad = 1 ] && exit 0 || exit 1;;
+  *) export MODE=${PART#*-}; cargo build --release --locked -p squeal-cli 2>&1 | tail -1
+    cd ..; mkdir -p tools work; echo '{"private":true,"dependencies":{"vitest":"5.0.3","jest":"29.7.0"}}' > tools/package.json; (cd tools && pnpm install --ignore-workspace >/dev/null 2>&1); ls tools/node_modules
+    chmod +x binaries/*/squeal; mkdir -p binaries/new; cp rust/target/release/squeal binaries/new/; cp -r plugins/claude-code/dist binaries/new/dist
+    mv binaries/release-base binaries/base; mv binaries/release-head binaries/head
+    export REPO=$PWD WORK=$PWD/../w NM=$PWD/tools/node_modules; mkdir -p "$WORK"
+    for round in 1 2; do for V in ${VS:-base head new}; do export V HOSTJS=$PWD/binaries/$V/dist/cli/squeal.mjs
+      timeout 330 python3 .github/held/waits.py $PWD/binaries/$V/squeal 800 90 ${PART%-*} | grep -E "ROW|start [^0]" || bad=1; done; done;;
+esac
+exit $bad
