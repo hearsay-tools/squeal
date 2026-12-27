@@ -33,9 +33,8 @@ def ours():
     for d in P('/proc').iterdir():
         if d.name.isdigit() and int(d.name) != os.getpid():
             try:
-                e = (d / 'environ').read_bytes()
-                if f'HOME=/home/user/{side}/home'.encode() not in e: continue
-                c = (d / 'cmdline').read_bytes().replace(b'\0', b' ').decode(errors='replace')
+                c = (d / 'cmdline').read_bytes().replace(b'\0', b' ').decode(errors='replace'); mine = f'/home/user/{side}/'
+                if mine not in c + os.readlink(d / 'cwd') + os.readlink(d / 'exe') and f'HOME={mine}home'.encode() not in (d / 'environ').read_bytes(): continue
                 s = (d / 'stat').read_text().rsplit(')', 1)[1].split()
                 rss = int(re.search(r'VmRSS:\s+(\d+)', (d / 'status').read_text())[1]) // 1024
                 r.append((int(d.name), c[:160], (int(s[11]) + int(s[12]) + int(s[13]) + int(s[14])) / 100, rss))
@@ -46,9 +45,8 @@ def status():
     except ValueError: return {}
 def runs(since=0): return store('select id,started_at,ended_at,end_state,test_files from runs where started_at>=? order by started_at', since)
 def busy():
-    w = store('select id from worktrees where root=?', str(W))
-    if not w: return None
-    return store("select count(*) from test_file_keys where worktree_id=? and pending is not null and project!='e2e'", w[0][0])[0][0]
+    """Test files that wait or run, by the version's own status: the beta keeps this in memory, not in the store."""
+    c = status().get('testFileCounts'); return c['pending'] + c['unknown'] if c else -1
 def left():
     """Files with no result at their present key."""
     w = store('select id from worktrees where root=?', str(W))[0][0]
@@ -137,7 +135,7 @@ def result(path, title, since, want):
     if not r:
         r = store("select k.outcome,max(t.at),r.run_id from known_states k join checks c on c.id=k.check_id join test_file_keys n on n.worktree_id=k.worktree_id and n.project=c.project and n.path=c.test_path join results r on r.check_id=c.id and r.key=n.key and r.outcome=k.outcome join transitions t on t.worktree_id=k.worktree_id and t.check_id=c.id and t.to_outcome=k.outcome and t.at>=? where k.worktree_id=? and k.validity='current' and n.pending is null and c.test_path=? and c.kind='test' and instr(c.full_name,?)>0 group by c.id", since, w, path, title)
     return next((x for x in r if x[0] == want), None)
-def edit(name, broken, settle=300, limit=900):
+def edit(name, broken, settle=120, limit=900):
     f, good, bad, test, title, reach = PAIRS[name]; sign = '//'; p = W / f; x = p.read_text(); a, b = (good, bad) if broken else (bad, good); assert x.count(a) == 1, (f, a, x.count(a))
     y = x.replace(a, b) + ('' if broken else f'{sign} fix {label} {name}\n'); event('PreToolUse', f, old=a, new=b); c0 = cpu(); n0 = len(hook_times); open0 = busy()
     since = int(time.time() * 1000); t = now(); p.write_text(y); word = 'FAIL  ' if broken else 'PASS  '; want = 'fail' if broken else 'pass'; got = told = named = None
@@ -158,16 +156,16 @@ def edit(name, broken, settle=300, limit=900):
         else:
             done = done or now() - t
             if now() - t - done > 5: break
-        time.sleep(.5)
+        time.sleep(2)
     r = runs(since); n = [len(json.loads(q[4])) for q in r]; heads = sorted({l.strip()[:150] for q in texts for l in q.splitlines() if re.search(r'^\s*(FAIL|PASS)  ', l)})
-    out('edit', name=name, reach=reach, file_named=named and round(named, 1), broken=broken, pending_before=open0, result=got and round(got[0], 1), stamped=got and round(got[1], 1), told=told and round(told, 1), settled=done and round(done, 1), runs=n[:12], cpu=round(cpu() - c0), hooks=len(hook_times) - n0, hook_max=round(max(hook_times[n0:]), 2), hook_mid=round(sorted(hook_times[n0:])[(len(hook_times) - n0) // 2], 2), heads=heads[:6], heads_n=len(heads))
+    out('edit', name=name, reach=reach, file_named=named and round(named, 1), broken=broken, pending_before=open0, pending_after=busy(), result=got and round(got[0], 1), stamped=got and round(got[1], 1), told=told and round(told, 1), settled=done and round(done, 1), runs=n[:12], cpu=round(cpu() - c0), hooks=len(hook_times) - n0, hook_max=round(max(hook_times[n0:]), 2), hook_mid=round(sorted(hook_times[n0:])[(len(hook_times) - n0) // 2], 2), heads=heads[:6], heads_n=len(heads))
 def edits():
     keep = {q[0]: (W / q[0]).read_text() for q in PAIRS.values()}
     x, took = event('SessionStart', 'src/core/store/paths.ts'); out('session', took=round(took, 2), text=x[:600]); time.sleep(5)
     for n in PAIRS:
         for broken in (True, False):
-            if time.time() > DEADLINE - 1500: out('no-time', name=n, broken=broken); continue
-            many = n.startswith('many'); edit(n, broken, settle=0 if many else 300)
+            if time.time() > DEADLINE - 1000: out('no-time', name=n, broken=broken); continue
+            many = n.startswith('many'); edit(n, broken, settle=0 if many else 120)
     for f, x in keep.items(): (W / f).write_text(x)
     out('restored', git=sp.run(['git', 'status', '--short'], capture_output=True, text=True).stdout)
 def end():

@@ -3,14 +3,14 @@ name: Own repository (branch only)
 # Spec 032: the first full run of this repository with 0.2.0-beta.238 beside stable 0.1.812, both on one machine in turn.
 on:
   push:
-    branches: ["cez/60735288-own-repo-238"]
+    branches: ["cez/60735288-own-repo-238", "cez/60735288-own-repo-238-full"]
 
 permissions:
   contents: read
 
 env:
   COMMIT: c829e59066f3d5030699c9296b9ddd3a09ccf025
-  PILOT: "1"
+  PILOT: ${{ endsWith(github.ref_name, '-full') && '' || '1' }}
 
 jobs:
   pair:
@@ -20,8 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { leg: 1, first: S, second: B }
+        include: ${{ fromJSON(endsWith(github.ref_name, '-full') && '[{"leg":1,"first":"B","second":"S"},{"leg":2,"first":"S","second":"B"},{"leg":3,"first":"B","second":"S"},{"leg":4,"first":"S","second":"B"}]' || '[{"leg":1,"first":"B","second":"S"}]') }}
     steps:
       - uses: actions/checkout@v4
         with:
