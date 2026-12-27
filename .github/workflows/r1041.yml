@@ -50,3 +50,7 @@ jobs:
       - working-directory: rust
         run: |
           cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- --ignored --test-threads=2 other_runners::paid::
+      - if: '!cancelled()'
+        working-directory: rust
+        run: |
+          PATH="${SQUEAL_NODE%/*}:$PATH" cargo test --locked -p squeal-cli --test cli -- --test-threads=2 handover::killed::

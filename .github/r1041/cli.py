@@ -3,8 +3,8 @@ of a file that fails, and a publication during its second run."""
 import json, os, shutil, sqlite3, subprocess as sp, sys, time
 from pathlib import Path
 HERE = Path(os.environ["GITHUB_WORKSPACE"]); WORK = Path(os.environ["RUNNER_TEMP"]) / "c"
-V, RUNNER, COVER = sys.argv[1], sys.argv[2], sys.argv[3] == "cov"
-D = WORK / f"{V}-{RUNNER}-{sys.argv[3]}"; W = D / "w"; W.mkdir(parents=True); (D / "tmp").mkdir()
+V, RUNNER, COVER = sys.argv[1], sys.argv[2], sys.argv[3] == "cov"; KILL = "kill" in sys.argv[4:]
+D = WORK / f"{V}-{RUNNER}-{'-'.join(sys.argv[3:])}"; W = D / "w"; W.mkdir(parents=True); (D / "tmp").mkdir()
 BIN = HERE / "binaries" / V / "squeal"; NODE = shutil.which("node"); PY = str(HERE / "tools/venv/bin/python")
 GIT = {f"GIT_{a}_{b}": v for a in ("AUTHOR", "COMMITTER") for b, v in (("NAME", "r"), ("EMAIL", "r@example.test"))}
 ENV = {**os.environ, **GIT, "SQUEAL_RUNNER_HOST": str(HERE / "binaries" / V / "dist/cli/squeal.mjs"), "TMPDIR": str(D / "tmp"), "PYTHONDONTWRITEBYTECODE": "1"}
@@ -64,6 +64,15 @@ for a in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "f"]): sp.run(["git",
 hold(1).touch(); hold("y").touch(); say("start", cli("start")); until("the first run", lambda: ran() == 1)
 say("stop", cli("stop")); say("rows after the stop", rows()); hold(1).unlink(); hold(3).touch(); before = len((D / "others").read_bytes()) if (D / "others").exists() else 0
 say("start", cli("start")); until("the second look", lambda: ran() == 3 and (D / "others").exists() and len((D / "others").read_bytes()) > before)
+
+if KILL:
+    # Another run ends beside the second one, and then the daemon is gone.
+    hold("y").unlink(); until("the other result", lambda: any(r[0] == Y and r[3] == "current" for r in states()))
+    pids = [int(x.name) for x in Path("/proc").glob("[0-9]*") if os.path.exists(x / "exe") and os.readlink(x / "exe") == str(BIN) and b"--serve-live" in (x / "cmdline").read_bytes()]
+    assert len(pids) == 1, pids; os.kill(pids[0], 9); time.sleep(1)
+    say("kill: rows, looks", [rows(), looks(), ran()]); hold(3).unlink(); time.sleep(1); cli("start")
+    until("the second look after the kill", lambda: looks() == [False]); time.sleep(3)
+    say("kill: afterwards", [rows(), looks(), ran(), states(), brief()]); say("kill: status --wait 10000 FILE", cli("status", "--wait", "10000", X)["exit"]); cli("stop"); sys.exit(0)
 hold("y").unlink(); until("the other result", lambda: any(r[0] == Y and r[3] == "current" for r in states())); say("rows during the second look", rows())
 hold(3).unlink(); until("the end of the second look", lambda: looks() == [False]); time.sleep(3)
 say("rows after it", rows()); say("results after it", states()); say("status", brief())

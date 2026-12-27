@@ -17,7 +17,7 @@ jobs:
     needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy: {fail-fast: false, matrix: {runner: [node]}}
+    strategy: {fail-fast: false, matrix: {runner: [node, pytest]}}
     name: CLI ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -39,7 +39,7 @@ jobs:
         run: |
           set +e
           if [ -n "${{ matrix.runner }}" ]; then
-            for c in cov no; do for v in base head; do python3 .github/r1041/cli.py $v ${{ matrix.runner }} $c; done; done
+            for c in cov no; do for v in base head; do python3 .github/r1041/cli.py $v ${{ matrix.runner }} $c kill; [ ${{ matrix.runner }} = pytest ] || python3 .github/r1041/cli.py $v ${{ matrix.runner }} $c; done; done
           else
             python3 .github/r1041/probe.py ${{ matrix.job }}
           fi
