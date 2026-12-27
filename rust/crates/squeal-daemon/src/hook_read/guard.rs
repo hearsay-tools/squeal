@@ -142,12 +142,47 @@ enum Against {
     Disk,
 }
 
+/// Which publication of which engine a read began with.
+#[derive(PartialEq)]
+pub(crate) struct Stand {
+    registration: String,
+    revision: i64,
+    withdrawals: u64,
+}
+impl From<&Evidence> for Stand {
+    fn from(e: &Evidence) -> Self {
+        Self {
+            registration: e.registration.clone(),
+            revision: e.revision,
+            withdrawals: e.withdrawals,
+        }
+    }
+}
+
 pub(crate) enum Movement {
     Inspection,
     Main,
 }
 
 impl Step<'_> {
+    pub(crate) fn stand(&self) -> Option<Stand> {
+        let fresh = self.guard.fresh.as_ref().map(|f| f.evidence());
+        fresh.or(self.pending.as_ref()).map(Into::into)
+    }
+
+    /// Of an inspection: tests run, and since `then` the engine has neither
+    /// begun with an edit nor withdrawn a key. Beside its runs it is not
+    /// `ready` for a part of the time: it saves a result.
+    pub(crate) fn only_results_since(&self, then: &Stand) -> bool {
+        use squeal_scheduler::Phase;
+        self.pending.as_ref().is_some_and(|e| {
+            let runs = |f: &crate::registration::evidence::File| {
+                matches!(f.phase, Some(Phase::Queued | Phase::Running(_)))
+            };
+            e.no_edit && !e.refining && Stand::from(e) == *then && e.files.iter().any(runs)
+        })
+    }
+
     /// No transaction, reservation-map lock or external wait may surround this call.
     pub fn recheck(&self) -> io::Result<()> {
         match self.movement()? {

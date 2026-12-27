@@ -33,18 +33,7 @@ impl WorktreeEngine {
             ended.iter().all(|f| f.routed)
         };
         if !due
-            || self.stands != Some(self.withdrawals)
-            || self.state == State::Quiet
-            || self.problem.is_some()
-            || self.restart
-            || self.withdraw_next
-            || self.held()
-            || self.tentative_inventory()
-            || self.inventory.partial
-            || self.scan.moved()
-            || !self.changed.is_empty()
-            || !self.invalidations.is_empty()
-            || !self.affected.is_empty()
+            || !self.no_edit()
             || self.hosts.len() != self.config.hosts.len()
             // Only a native graph needs its producer asked before a verdict.
             || !self.hosts.iter().all(Host::comparable)
@@ -65,6 +54,23 @@ impl WorktreeEngine {
             return Standing::Yes;
         }
         Standing::Soon
+    }
+
+    /// No edit is known since the last publication: none is being taken in, and
+    /// no key was withdrawn or will be next. Results may be on their way.
+    pub(super) fn no_edit(&self) -> bool {
+        self.stands == Some(self.withdrawals)
+            && self.state != State::Quiet
+            && self.problem.is_none()
+            && !self.restart
+            && !self.withdraw_next
+            && !self.held()
+            && !self.tentative_inventory()
+            && !self.inventory.partial
+            && !self.scan.moved()
+            && self.changed.is_empty()
+            && self.invalidations.is_empty()
+            && self.affected.is_empty()
     }
 
     /// A run on a machine has ended, and the machine is asked whether its

@@ -49,6 +49,16 @@ with a report id **still requires a verdict**. There is no new wire field.
   the end: an engine that takes an edit in withdraws all keys first (032-1066).
   After that the live reads go on to the same end as before. Not for a child, a quiet Stop, a first Stop that opens its
   registration, or a poll that starts later than that.
+- `arriving.rs` (032-1066): beside many short runs a result comes every few ms,
+  so every read moved and the Stop used up its time (1.8 s with 2,000 files,
+  stable 0.14). After a refused read it looks at an inspection and the store. It
+  ends the turn there if tests run, the engine stands at the revision and the
+  withdrawals of that read and knows of no edit (`Control::no_edit`), no failure
+  and no other news is untold, and no policy can hold the turn
+  (`Facts::may_hold`). The end is as that of the waiter's late end: it names
+  what is pending, and has no proof of a current result. An untold failure is
+  told as in `recorded.rs`. The write of the end is guarded by the same store
+  read, so a failure recorded before it is told, not passed over. Not for a child.
 - The job that writes the registration compares once more. When it meets the
   store of a run that started since, it rolls back to its savepoint and sets
   `StopSides.moved`, so the Stop reads again (032-894). Only that branch and

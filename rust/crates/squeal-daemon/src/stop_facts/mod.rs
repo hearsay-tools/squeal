@@ -249,6 +249,15 @@ impl Facts<'_> {
     pub fn entries(&self) -> Vec<stop::Delta<'_>> {
         self.files.entries()
     }
+    /// Whether a policy can keep the turn going, whatever the results are.
+    pub fn may_hold(&self) -> bool {
+        self.required().enabled()
+            || self.policy.lint_blocking
+            || self.fast.block_known
+            || self.fast.require_full
+            || self.fast.complexity_blocking
+            || self.fast.worktree_held
+    }
     /// Whether a failure is recorded that the session has not heard, current or
     /// not.
     pub fn undelivered_failure(&self) -> bool {

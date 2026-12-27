@@ -1,4 +1,5 @@
 //! Fast Stop and shim settlement. Polls retain policy state, never a lease.
+mod arriving;
 mod child;
 mod decide;
 pub(super) mod first;
@@ -143,6 +144,8 @@ struct Driver<'a> {
     first: bool,
     /// When the evidence of this attempt was compared with the disk last.
     proved: Option<Instant>,
+    /// What the last attempt read for the news or the end.
+    attempt: Option<arriving::Attempt>,
     pi: Option<PiRegistration>,
     debt: Option<settlement::Bundle>,
     #[cfg(test)]
@@ -274,6 +277,11 @@ fn drive_step(
         let next = match driver.observe(ctx, observe::Source::Live(&owner), by) {
             Ok(next) => next,
             Err(miss) => {
+                if miss.moved
+                    && let Some(reply) = driver.beside_runs(ctx, &owner)
+                {
+                    return Ok(reply);
+                }
                 let late = cut.is_some_and(|cut| Instant::now() >= cut);
                 // The same phase again, from new evidence.
                 let again = if late {

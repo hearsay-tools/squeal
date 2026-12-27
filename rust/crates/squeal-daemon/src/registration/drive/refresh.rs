@@ -112,7 +112,7 @@ impl Driver {
         // publication takes the full way.
         let as_published = matches!(
             call.command,
-            Command::Fresh { compare: false } | Command::Confirm { compare: false, .. }
+            Command::Fresh { compare: false, .. } | Command::Confirm { compare: false, .. }
         ) && (c.ready || c.standing == Standing::Yes)
             && (!c.quiet || asleep(j.engine()));
         if (refresh.compares() || refresh.try_confirm) && !as_published {
@@ -152,7 +152,10 @@ impl Driver {
         }
         // A watch may already have published this HEAD. A successful explicit
         // comparison is a non-watch pass too, even without another journal job.
-        if matches!(call.command, Command::Refresh(_) | Command::Fresh { .. }) {
+        if matches!(
+            call.command,
+            Command::Refresh(_) | Command::Fresh { report: true, .. }
+        ) {
             analysis.report(pool, j.engine_mut(), true)?;
         }
         if let Command::Checkpoint(q) = &call.command {

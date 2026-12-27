@@ -27,6 +27,7 @@ impl<'a> Driver<'a> {
             owes: recorded::Owes::Nothing,
             first: true,
             proved: None,
+            attempt: None,
             pi: None,
             debt: None,
             #[cfg(test)]
@@ -41,20 +42,16 @@ impl<'a> Driver<'a> {
         source: Source<'_>,
         by: Instant,
     ) -> std::result::Result<Next, Miss> {
-        let lease = if self.phase == Phase::Precheck {
-            None
-        } else if self.phase == Phase::Decide && self.state.machine.ensure_if_stale() {
-            // PrepareNews already won the poll. Silent contact can advance
-            // our turn, so use Live's new pin, not the spent poll's checkout.
-            Some(reserve(ctx)?)
-        } else {
-            Some(self.step.claim(ctx)?)
+        let lease = match self.phase {
+            Phase::Precheck => None,
+            _ => Some(self.lease(ctx)?),
         };
         let proved = self.proved.take();
         let c = consumer(ctx)?.clone();
         let command = self.step.prepare().command.clone();
         let process = self.step.prepare().process.clone();
-        // Inspection may only delay preparation. Never use it to deliver or end.
+        // Inspection may only delay preparation. Never use it to deliver, and to
+        // end only beside runs (`arriving.rs`).
         let mode = match source {
             Source::Recorded(_) => Mode::RecordedStop(ctx.env),
             Source::Live(o)
@@ -77,7 +74,7 @@ impl<'a> Driver<'a> {
             && std::mem::take(&mut self.first)
             && self.phase == Phase::Precheck
         {
-            owner.pin_uncompared(by).map_err(miss)?;
+            owner.pin_uncompared(true, by).map_err(miss)?;
         }
         let req = hook_read::Request {
             pin: &c,
@@ -110,6 +107,9 @@ impl<'a> Driver<'a> {
             #[cfg(test)]
             history,
             |cut, ctx, started| {
+                if matches!(mode, Mode::Fresh(_) | Mode::Pending(_)) {
+                    self.attempted(&cut);
+                }
                 if self.phase == Phase::Precheck
                     && let Some(facts) = &cut.facts
                 {
@@ -162,6 +162,15 @@ impl<'a> Driver<'a> {
 }
 
 impl Driver<'_> {
+    pub(super) fn lease<'b>(&mut self, ctx: &Live<'b>) -> Result<Lease<'b>> {
+        if self.phase == Phase::Decide && self.state.machine.ensure_if_stale() {
+            // PrepareNews already won the poll. Silent contact can advance
+            // our turn, so use Live's new pin, not the spent poll's checkout.
+            return reserve(ctx);
+        }
+        self.step.claim(ctx)
+    }
+
     /// Whether `decide` will end the turn without a word, on this cut.
     fn ends_silently(&self, cut: &hook_read::Step<'_>) -> bool {
         let Some(facts) = cut.facts.as_ref().filter(|_| cut.delta.is_none()) else {

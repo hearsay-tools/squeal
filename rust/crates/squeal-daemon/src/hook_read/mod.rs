@@ -26,7 +26,7 @@ use crate::{
 };
 pub use first::{FirstDecision, FirstPlan, FirstRequest, FirstSeed, FirstStop};
 pub use guard::Guard;
-pub(crate) use guard::holds;
+pub(crate) use guard::{Stand, holds};
 pub(crate) use held::Held;
 #[cfg(feature = "daemon-allocator")]
 pub(crate) use named::Question;

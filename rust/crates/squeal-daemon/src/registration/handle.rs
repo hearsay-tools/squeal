@@ -53,8 +53,10 @@ pub(super) enum Command {
     Evidence,
     /// Without `compare` the caller takes the publication as it is and ends
     /// with a full `Confirm` (032-549).
+    /// `report` looks for a new commit too, as each Stop does.
     Fresh {
         compare: bool,
+        report: bool,
     },
     /// `compare` as of `Fresh`, for the first read of a start (032-1018).
     Confirm {

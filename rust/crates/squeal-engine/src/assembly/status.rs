@@ -8,6 +8,8 @@ pub struct Control<'a> {
     pub ready: bool,
     /// A hook can still compare the publication a finished run settles beside.
     pub standing: Standing,
+    /// No edit is known since the last publication.
+    pub no_edit: bool,
     /// The same of a first part, for a hook that names its files.
     pub first: Standing,
     pub problem: Option<&'a str>,
@@ -185,6 +187,7 @@ impl WorktreeEngine {
             revision: self.ledger.number(),
             ready: self.published() && !self.inventory.partial && !self.asks_a_machine(),
             standing: self.standing(),
+            no_edit: self.no_edit(),
             first: self.first_standing(),
             problem: self.problem.as_deref(),
             last_loss: self.last_loss.as_deref(),

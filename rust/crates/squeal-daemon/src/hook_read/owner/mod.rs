@@ -239,7 +239,7 @@ impl Owner<'_> {
             unproven: Default::default(),
         });
         let first = if once {
-            self.pin_uncompared(by)
+            self.pin_uncompared(false, by)
         } else {
             self.observe(by).map(|_| ())
         };
@@ -288,9 +288,9 @@ impl Owner<'_> {
 
     /// For a caller whose next cut ends with `confirm`, or starts again.
     #[cfg(feature = "daemon-allocator")]
-    pub(crate) fn pin_uncompared(&self, end: Instant) -> io::Result<()> {
+    pub(crate) fn pin_uncompared(&self, report: bool, end: Instant) -> io::Result<()> {
         self.scratch.validate_root(self.env.root())?;
-        let cut = self.cut(self.handle.uncompared(end)?, end)?;
+        let cut = self.cut(self.handle.uncompared(report, end)?, end)?;
         let pin = self.stop.as_ref().ok_or(io::ErrorKind::InvalidData)?;
         pin.set(cut.evidence)
             .map_err(|_| io::ErrorKind::InvalidData.into())

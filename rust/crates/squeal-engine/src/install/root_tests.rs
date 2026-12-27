@@ -1,6 +1,6 @@
 //! 032-1066: the folder of a path is opened in one call where no link is in it.
 //! It finds and refuses what the walk by steps does.
-use super::root::{DIRECTORY, Root, escapes};
+use super::root::{Root, escapes};
 use super::*;
 use std::{fs, os::unix::fs::symlink};
 
@@ -99,7 +99,7 @@ fn one_call_finds_and_refuses_what_the_steps_do() {
 #[cfg(target_os = "linux")]
 #[test]
 fn one_call_opens_a_folder_in_and_outside_the_worktree() {
-    use super::root::{SEARCH, straight};
+    use super::root::{DIRECTORY, SEARCH, straight};
     let t = Trees::new("call");
     let rest = |path: &str| path.rsplit('/').map(Into::into).collect::<Vec<_>>();
     for flags in [DIRECTORY, SEARCH] {

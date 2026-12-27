@@ -39,6 +39,9 @@ pub struct Evidence {
     /// A file with a new failure runs once more (032-904). Its start changes
     /// nothing here, its end does. Not compared.
     pub(crate) looks_again: bool,
+    /// The engine knows of no edit since its last publication. Not compared by
+    /// `same`: a comparison with the disk says more.
+    pub(crate) no_edit: bool,
     pub files: Vec<File>,
 }
 
@@ -74,6 +77,7 @@ impl Evidence {
             hold_until: None,
             conflict: false,
             looks_again: false,
+            no_edit: false,
             files: vec![],
         }
     }
@@ -145,6 +149,7 @@ impl Evidence {
             }
         }
         after.looks_again = self.looks_again;
+        after.no_edit = self.no_edit;
         after == *self
     }
     /// For a look that did not pin an idle ledger. A store read after it must
@@ -263,13 +268,15 @@ impl Handle {
     }
     /// Choose at dispatch, not from an earlier inspection that can race a launch.
     pub(crate) fn fresh(&self, deadline: Instant) -> io::Result<Evidence> {
-        self.read_evidence(Command::Fresh { compare: true }, deadline)
+        let (compare, report) = (true, true);
+        self.read_evidence(Command::Fresh { compare, report }, deadline)
     }
     /// The same publication under the same fences, not yet compared with the
     /// disk. Only for a caller whose guard ends with `confirm`.
     #[cfg(feature = "daemon-allocator")]
-    pub(crate) fn uncompared(&self, deadline: Instant) -> io::Result<Evidence> {
-        self.read_evidence(Command::Fresh { compare: false }, deadline)
+    pub(crate) fn uncompared(&self, report: bool, deadline: Instant) -> io::Result<Evidence> {
+        let compare = false;
+        self.read_evidence(Command::Fresh { compare, report }, deadline)
     }
     #[cfg(test)]
     pub(crate) fn published(&self, deadline: Instant) -> io::Result<Evidence> {
@@ -444,6 +451,7 @@ fn select(
         hold_until: c.hold_until,
         conflict: c.conflict,
         looks_again,
+        no_edit: c.no_edit,
         files,
         ..Evidence::new(
             view.worktree(),

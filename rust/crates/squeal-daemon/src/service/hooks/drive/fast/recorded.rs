@@ -63,8 +63,8 @@ impl Driver<'_> {
         told
     }
 
-    fn tell(&mut self, ctx: &Live<'_>) -> Result<Option<Reply>> {
-        let lease = self.step.claim(ctx)?;
+    pub(super) fn tell(&mut self, ctx: &Live<'_>) -> Result<Option<Reply>> {
+        let lease = self.lease(ctx)?;
         let generation = consumer(ctx)?.generation().clone();
         let plan = Plan::Told(hook_read::News {
             event: context::Event::Stop,
