@@ -49,7 +49,7 @@ jobs:
           test "$(cat binaries/head/commit)" = e836c846a5efdfb67ac3b3b3e68398bb84b8a6a2
           chmod +x binaries/*/squeal
       - name: Run exact probe
-        if: ${{ inputs.mode == 'full' || matrix.shard == 0 || inputs.mode == '' }}
+        if: ${{ inputs.mode == 'full' || matrix.shard == 0 }}
         shell: bash
         env:
           PROBE_CASE: ${{ matrix.case }}
