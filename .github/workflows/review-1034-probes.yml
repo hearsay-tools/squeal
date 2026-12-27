@@ -2,13 +2,16 @@ name: Review 1034 independent probes
 on:
   push:
     branches: [cez/60735288-rev-1034-probes]
-    paths: [.github/workflows/review-1034-probes.yml]
+    paths: [.github/review-1034/launch-never]
   workflow_dispatch:
     inputs:
       mode:
         default: full
         type: choice
-        options: [pilot, full]
+        options: [pilot, full, diag]
+      runners:
+        default: '["vitest","node","jest","pytest"]'
+        type: string
       build_run:
         default: '52056086553'
         type: string
@@ -22,8 +25,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [vitest, node, jest, pytest]
-        shard: ${{ fromJSON(github.event_name == 'push' && '[0]' || inputs.mode == 'pilot' && '[0]' || '[0,1,2,3]') }}
+        runner: ${{ fromJSON(inputs.runners || '["vitest","node","jest","pytest"]') }}
+        shard: ${{ fromJSON(github.event_name == 'push' && '[0]' || inputs.mode != 'full' && '[0]' || '[0,1,2,3]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0

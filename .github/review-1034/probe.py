@@ -249,6 +249,16 @@ def large(version):
     return result
 
 def main():
+    if MODE=='diag':
+        for v in ('head','base'):
+            p=Project(v,'diagnostic',count=16)
+            try:
+                print('START',v,p.cli('start'),flush=True)
+                for n in range(8):
+                    time.sleep(2);print('STATUS',v,n,p.cli('status','--json','--full'),p.rows(),flush=True)
+                print('PLAIN',p.plain(),flush=True)
+            finally:p.close();p.save({'kind':'diagnostic','rows':p.rows()})
+        return
     results=[];errors=[]
     def case(fn,*args):
         try:results.append(fn(*args))
