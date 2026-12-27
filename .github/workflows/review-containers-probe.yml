@@ -50,7 +50,7 @@ jobs:
           mkdir deps
           cd deps
           echo '{"private":true}' > package.json
-          pnpm add --save-dev jest@30
+          pnpm add --save-dev jest@30 --ignore-scripts --config.strict-dep-builds=false
           cd ..
           mkdir image
           cat > image/Dockerfile <<'EOF'
