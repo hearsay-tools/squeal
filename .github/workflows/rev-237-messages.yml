@@ -1,5 +1,8 @@
 name: Review beta 237 messages B D
 on:
+  push:
+    branches: [cez/60735288-rev-237-messages-probes]
+    paths: [.github/workflows/rev-237-messages.yml]
   workflow_dispatch:
     inputs:
       build_run: {required: true, type: string}
@@ -16,7 +19,7 @@ jobs:
       matrix:
         case: [B, D]
         runner: [node, vitest]
-    name: ${{ inputs.mode }}-${{ matrix.case }}-${{ matrix.runner }}
+    name: ${{ inputs.mode || 'pilot' }}-${{ matrix.case }}-${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
         with: {ref: cez/60735288-rev-237-messages-probes}
@@ -26,7 +29,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
-          run-id: ${{ inputs.build_run }}
+          run-id: ${{ inputs.build_run || '52109427767' }}
           github-token: ${{ github.token }}
           path: downloaded
       - name: Install fixture tools
@@ -51,8 +54,8 @@ jobs:
         env:
           PROBE_CASE: ${{ matrix.case }}
           PROBE_RUNNER: ${{ matrix.runner }}
-          PROBE_MODE: ${{ inputs.mode }}
-          PROBE_ROUNDS: ${{ inputs.rounds }}
+          PROBE_MODE: ${{ inputs.mode || 'pilot' }}
+          PROBE_ROUNDS: ${{ inputs.rounds || '2' }}
           PROBE_TEMPLATE: ${{ github.workspace }}/fixture-template
         run: |
           set -o pipefail
@@ -60,7 +63,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rev-237-messages-${{ inputs.mode }}-${{ matrix.case }}-${{ matrix.runner }}-${{ github.run_id }}
+          name: rev-237-messages-${{ inputs.mode || 'pilot' }}-${{ matrix.case }}-${{ matrix.runner }}-${{ github.run_id }}
           path: evidence*
           retention-days: 7
   aggregate:
@@ -73,17 +76,17 @@ jobs:
         with: {ref: cez/60735288-rev-237-messages-probes}
       - uses: actions/download-artifact@v4
         with:
-          pattern: rev-237-messages-${{ inputs.mode }}-*
+          pattern: rev-237-messages-${{ inputs.mode || 'pilot' }}-*
           path: collected
       - name: Join every raw row
         shell: bash
-        env: {PROBE_ROUNDS: '${{ inputs.rounds }}'}
+        env: {PROBE_ROUNDS: '${{ inputs.rounds || '2' }}'}
         run: |
           set -o pipefail
           python3 .github/rev-237/messages_aggregate.py | tee comparison.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rev-237-messages-${{ inputs.mode }}-comparison-${{ github.run_id }}
+          name: rev-237-messages-${{ inputs.mode || 'pilot' }}-comparison-${{ github.run_id }}
           path: comparison*
           retention-days: 7
