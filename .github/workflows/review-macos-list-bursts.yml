@@ -1,0 +1,53 @@
+name: Temporary independent macOS event bursts
+on:
+  push:
+    branches: [cez/60735288-rev-macos-list-ci]
+    paths: ['.github/workflows/review-macos-list-bursts.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  burst:
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+          cache: pnpm
+      - run: |
+          set +e
+          pnpm install --frozen-lockfile
+          installed=$?
+          pnpm run build
+          built=$?
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          test "$installed" = 0 && test "$built" = 0
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: mac-list-release-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+      - run: |
+          set +e
+          python3 -u scripts/review-macos-list/build.py
+      - name: Paired bursts, equal counts
+        run: |
+          set +e
+          python3 -u scripts/review-macos-list/bursts.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-list-bursts
+          path: |
+            review-macos-list-evidence/
+            review-macos-list-bins/sources.json
