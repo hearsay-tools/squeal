@@ -211,7 +211,12 @@ fn a_start_with_nothing_changed_says_all_current_without_a_run() {
     for end in [stop, kill, stop] {
         end(&repo);
         let (n, text) = restarted(&repo);
-        assert!(text.contains("all 1 test file current"), "{text}");
+        // Seen once in 96 rounds: one file queued. The next one says why.
+        if !text.contains("all 1 test file current") {
+            let why = say(&mut repo.cli(), &["why", "a.test.mjs"]).1;
+            let full = say(&mut repo.cli(), &["status", "--full"]).1;
+            panic!("{text}\n{why}\n{full}");
+        }
         let (code, text) = say(&mut repo.cli(), &["status"]);
         assert_eq!(code, Some(0), "{text}");
         assert!(text.contains("all 1 test file current"), "{text}");
