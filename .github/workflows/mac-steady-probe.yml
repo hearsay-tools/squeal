@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, ubuntu-24.04]
+        os: [ubuntu-24.04]
         v: [before, after]
     runs-on: ${{ matrix.os }}
     steps:
@@ -45,51 +45,6 @@ jobs:
           cd ../.. && tar czf bin.tgz ${{ matrix.v }}/bin ${{ matrix.v }}/rust/target/debug/squeal
       - uses: actions/upload-artifact@v4
         with: { name: "${{ runner.os }}-${{ matrix.v }}", path: bin.tgz }
-  rounds:
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-26, set: small, rounds: 20, copy: 1 }
-          - { os: macos-26, set: small, rounds: 20, copy: 2 }
-          - { os: macos-26, set: provenance, rounds: 20, copy: 1 }
-          - { os: macos-26, set: provenance, rounds: 20, copy: 2 }
-          - { os: macos-26, set: second, rounds: 10, copy: 1 }
-          - { os: macos-26, set: second, rounds: 10, copy: 2 }
-          - { os: macos-26, set: second, rounds: 10, copy: 3 }
-          - { os: macos-26, set: second, rounds: 10, copy: 4 }
-          - { os: macos-26, set: small, rounds: 10, copy: 1, load: cpu }
-          - { os: macos-26, set: provenance, rounds: 10, copy: 1, load: cpu }
-          - { os: macos-26, set: second, rounds: 5, copy: 1, load: cpu }
-          - { os: ubuntu-24.04, set: refused, rounds: 20, copy: 1 }
-          - { os: ubuntu-24.04, set: refused, rounds: 20, copy: 2 }
-          - { os: ubuntu-24.04, set: refused, rounds: 10, copy: 1, load: cpu }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@v4
-        with: { path: here }
-      - uses: actions/checkout@v4
-        with: { path: before, ref: "${{ env.BEFORE }}" }
-      - uses: actions/checkout@v4
-        with: { path: after, ref: "${{ env.AFTER }}" }
-      - uses: actions/download-artifact@v4
-        with: { path: bins, pattern: "${{ runner.os }}-*" }
-      - if: runner.os == 'macOS'
-        run: sudo sysctl -w kern.timer.coalescing_enabled=0
-      - uses: actions/setup-node@v4
-        with: { node-version: "22.19.0" }
-      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with: { node-version-file: here/.node-version }
-      - run: |
-          for f in bins/*/bin.tgz; do tar xzf $f; done
-          export SQUEAL_NODE=$(command -v node)
-          here/rust/diag/rounds.sh ${{ matrix.set }} ${{ matrix.rounds }} ${{ matrix.load }}
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: "out-${{ matrix.set }}-${{ matrix.load }}-${{ matrix.copy }}", path: out }
   # Every first git of an engine takes 6 s: what a stalled Mac does, made sure.
   slow-git:
     needs: build
@@ -115,10 +70,11 @@ jobs:
           cargo tree --locked -e normal,features -p squeal-cli --prefix none | grep -c dev-harness || true
           cargo build --locked --release -p squeal-cli
       - run: |
+          set +e
           for f in bins/*/bin.tgz; do tar xzf $f; done
           export SQUEAL_NODE=$(command -v node)
           sudo mv /usr/bin/git /usr/bin/git.real
-          printf '#!/bin/sh\ncase "$*" in *--show-object-format*) sleep 6;; esac\nexec /usr/bin/git.real "$@"\n' | sudo tee /usr/bin/git
+          printf '#!/bin/sh\ncase "$*" in *--show-object-format*) /bin/sleep 6;; esac\nexec /usr/bin/git.real "$@"\n' | sudo tee /usr/bin/git
           sudo chmod 755 /usr/bin/git
           here/rust/diag/rounds.sh gitonly 2
           echo "=== the release binary with that git"
