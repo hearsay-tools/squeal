@@ -1,0 +1,37 @@
+name: Temporary independent 1031 run A
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  independent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-1031-bins
+          path: review-1031-bins
+          run-id: 52052763959
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - run: |
+          chmod +x review-1031-bins/*-squeal review-1031-bins/*-oracle
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - name: Independent A
+        run: python3 -u scripts/review-1031/growth.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1031-A-evidence
+          path: review-1031-evidence/
