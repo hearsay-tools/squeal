@@ -1,0 +1,44 @@
+name: Unchanged start with a linked install (temporary)
+
+# Row 032-1051, a measurement: before, after and stable by turns.
+on:
+  push:
+    branches: ["cez/60735288-large-store-bench"]
+    paths: [".github/workflows/linked-start-1051.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  times:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { kind: [0, 1, 2, 3, 4] }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: bench }
+      - uses: actions/checkout@v4
+        with: { path: old, ref: 8c0c4a106636db2b72e045b2fbaf3b244ef95896 }
+      - uses: actions/checkout@v4
+        with: { path: new, ref: 9228a1e9c4e8ea99c435be7d61920f81ccde6e02 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: bench/.node-version }
+      - uses: pnpm/action-setup@v6.1.0
+        with: { package_json_file: new/package.json }
+      - run: pnpm install --frozen-lockfile
+        working-directory: new
+      - name: Build
+        run: |
+          for d in old new; do (cd $d/rust && rustup toolchain install && cargo build --locked --release -p squeal-cli); done
+      - name: Starts
+        run: |
+          export HOST=$PWD/new/plugins/claude-code/dist/cli/squeal.mjs KIND=${{ matrix.kind }}
+          python3 bench/bench/large/linked-start.py 25 $PWD/new stable=$HOST before=$PWD/old/rust/target/release/squeal after=$PWD/new/rust/target/release/squeal
+          find new/node_modules/.pnpm -name package.json -path '*/node_modules/*' | wc -l
