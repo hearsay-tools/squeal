@@ -29,9 +29,15 @@ class Project:
  def path(self,n):return f't{n:02}.test.mjs'
  def write(self,name,data):put(self.w/name,data)
  def fixture(self):
-  self.write('.gitignore','node_modules\n');(self.w/'node_modules').mkdir() if RUNNER=='node' else sp.run(['cp','-a',str(R/'node_modules'),str(self.w/'node_modules')],check=True)
-  self.write('package.json',json.dumps({'name':'lazy-review-fixture','private':True,'type':'module'}))
-  self.write('package-lock.json','{"name":"lazy-review-fixture","lockfileVersion":3,"packages":{}}')
+  self.write('.gitignore','node_modules\n');(self.w/'node_modules').mkdir()
+  package={'name':'lazy-review-fixture','private':True,'type':'module'}
+  if RUNNER=='vitest':
+   package['devDependencies']={'vitest':json.loads((R/'node_modules/vitest/package.json').read_text())['version']};package['packageManager']=json.loads((R/'package.json').read_text())['packageManager']
+  self.write('package.json',json.dumps(package))
+  if RUNNER=='vitest':
+   installed=self.run(['pnpm','install','--ignore-scripts','--prefer-offline']);assert installed['exit']==0,installed
+   self.install_lock=(self.w/'pnpm-lock.yaml').read_text()
+  else:self.write('package-lock.json','{"name":"lazy-review-fixture","lockfileVersion":3,"packages":{}}')
   self.write('common.mjs',"export const unused=()=>import('./common-target.mjs');")
   self.write('common-target.mjs','export const value=1;')
   self.write('setup.mjs',"globalThis.reviewSetup=()=>import('./setup-target.mjs');" if MODE=='setup' else "globalThis.reviewSetup=()=>Promise.resolve({value:1});");self.write('setup-loader.mjs',"export const get=async()=>(await import('./setup-target.mjs')).value;")
@@ -110,7 +116,7 @@ registerHooks({resolve(s,c,next){if(s==='redirected')return {url:new URL('./hidd
   paths=sorted(str(p.name) for p in self.w.glob('*.test.mjs'))
   if RUNNER=='node':
    argv=self.config['nodeTest'][0]['argv'];args=[NODE,*argv,'--test','--test-concurrency=2',*paths]
-  else:args=[NODE,VITEST,'run','--config','vitest.config.mjs','--reporter=dot']
+  else:args=[NODE,self.w/'node_modules/vitest/vitest.mjs','run','--config','vitest.config.mjs','--reporter=dot']
   x=execute(args,self.w,env);self.commands.append(x);events=[json.loads(m) for m in re.findall(r'REVIEW_ORACLE (\{[^\n]*?\})',x['out'])];expected={r['file']:r['ok'] for r in events};assert len(expected)==24,('plain fixture',len(expected),x)
   assert (x['exit']==0)==all(expected.values()),x
   return expected
@@ -149,7 +155,9 @@ registerHooks({resolve(s,c,next){if(s==='redirected')return {url:new URL('./hidd
   elif kind=='head':assert self.run(['git','commit','--allow-empty','-qm',f'head {i}'])['exit']==0
   elif kind=='settings':
    self.config['runner']['tierSize']=3+i%2;self.write('squeal.config.json',json.dumps(self.config))
-  elif kind=='install':self.write('package-lock.json',json.dumps({'name':'lazy-review-fixture','lockfileVersion':3,'packages':{'':{'version':f'1.0.{i}'}}}))
+  elif kind=='install':
+   if RUNNER=='vitest':self.write('pnpm-lock.yaml',self.install_lock+f'\n# revision {i}\n')
+   else:self.write('package-lock.json',json.dumps({'name':'lazy-review-fixture','lockfileVersion':3,'packages':{'':{'version':f'1.0.{i}'}}}))
   elif kind=='test-three':
    for number in [17,19,21]:self.write_test(number,'1',i)
   elif kind=='hidden.cjs':self.write(kind,f'module.exports={{value:{value}}}; //{i}')
