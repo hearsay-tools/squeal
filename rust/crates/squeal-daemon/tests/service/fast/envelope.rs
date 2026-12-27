@@ -126,7 +126,7 @@ fn combined(width: usize) {
         .unwrap()
     };
     let offer = |hook, command: &str, accepted| {
-        let (text, id) = block(c.request(hook));
+        let (text, id) = block(still(|| c.request(hook)));
         if width == 210_000 {
             assert_eq!(text.encode_utf16().count(), 8000);
             assert_eq!(text.matches("cut to fit").count(), 1);

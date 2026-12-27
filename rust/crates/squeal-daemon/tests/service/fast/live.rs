@@ -1,5 +1,6 @@
 use super::*;
 use crate::consumers::{Key, Slot, Turn};
+use crate::service::faults::peer_clock::EventClock;
 use squeal_hooks::ReportId;
 
 struct Case {
@@ -132,6 +133,12 @@ impl Case {
         assert!(matches!(self.request(hook), Reply::Verdict { .. }));
     }
 }
+/// `f` while the clock of a hook stands still: its 500 ms for the record and its
+/// 2 s do not run out on a slow machine.
+fn still<T>(f: impl FnOnce() -> T) -> T {
+    let _clock = EventClock::start();
+    f()
+}
 const REQUIRED: &str = r#""checks":[{"name":"suite","runner":"nodeTest","at":"stop"}]"#;
 const RED: &str = "import test from 'node:test';test('red',()=>{throw Error('fail')});";
 
@@ -141,7 +148,7 @@ fn concurrent_record_keeps_its_idle_turn_through_silent_fast_handoff() {
     let c = Case::new(Harness::ClaudeCode, REQUIRED, RED);
     let g = c.open("main");
     assert!(c.turn("main").unwrap().0.idle.is_some());
-    let Reply::Pending { wait: fast, .. } = c.main(false) else {
+    let Reply::Pending { wait: fast, .. } = still(|| c.main(false)) else {
         panic!("expected grace")
     };
     let mut slow = None;

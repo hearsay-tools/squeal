@@ -27,7 +27,7 @@ impl Case {
 fn required_failure_during_record_grace_is_news_not_an_open_group_hold() {
     let c = Case::new(Harness::ClaudeCode, REQUIRED, RED);
     c.open("main");
-    let Reply::Pending { wait, .. } = c.main(false) else {
+    let Reply::Pending { wait, .. } = still(|| c.main(false)) else {
         panic!("expected record grace")
     };
     c.fail();

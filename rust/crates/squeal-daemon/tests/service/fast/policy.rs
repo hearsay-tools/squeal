@@ -33,7 +33,7 @@ fn no_record_after_grace_charges_immediately_even_on_quiet_codex() {
     let config = format!(r#"{REQUIRED},"stop":{{"maxHolds":1}}"#);
     let c = Case::new(Harness::Codex, &config, RED);
     c.open("main");
-    let Reply::Pending { wait, .. } = c.main(true) else {
+    let Reply::Pending { wait, .. } = still(|| c.main(true)) else {
         panic!("expected grace")
     };
     c.act("main", settlement::Action::Prompt);
@@ -63,7 +63,12 @@ fn first_main_seed_is_once_and_only_current_failure_can_keep_blocking() {
     let config = format!(r#"{REQUIRED},"stop":{{"blockOnKnownFailures":true}}"#);
     let c = Case::new(Harness::ClaudeCode, &config, RED);
     c.fail();
-    let (text, id) = block(c.main(false));
+    // With the real clock: the hook gives the daemon 1.8 s.
+    let began = Instant::now();
+    let reply = c.main(false);
+    let took = began.elapsed();
+    assert!(took < Duration::from_millis(1800), "{took:?}");
+    let (text, id) = block(reply);
     assert!(
         id.is_none() && text.contains("red") && text.contains("blockOnKnownFailures"),
         "{text}"
@@ -151,12 +156,14 @@ fn blocked_child_clears_exact_mark_only_with_accepted_delta_then_fork_cleans_up(
 fn idle_poll_after_record_timeout_counts_no_news_hold_on_own_new_turn() {
     let c = Case::new(Harness::ClaudeCode, REQUIRED, RED);
     c.open("main");
+    let clock = EventClock::start();
     let Reply::Pending { wait, .. } = c.main(false) else {
         panic!("expected grace")
     };
     // Let the server's original (not the poll's) 500 ms deadline expire.
-    std::thread::sleep(Duration::from_millis(510));
+    clock.advance(510);
     let (text, id) = block(c.poll(wait));
+    drop(clock);
     assert!(text.contains("sq run suite --wait") && id.is_none());
     let (turn, _) = c.turn("main").unwrap();
     assert!(turn.idle.is_none() && turn.holds == 1);

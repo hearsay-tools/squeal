@@ -270,10 +270,12 @@ fn a_change_of_its_last_command_after_its_end_counts() {
         std::thread::sleep(Duration::from_millis(2100));
         assert_eq!(c.before("child", "Bash"), None);
         assert_eq!(c.after("child", true), None);
+        let ended = Instant::now();
         for agent in ["child", "looks"] {
             assert_eq!(c.stops(agent), None);
         }
-        std::thread::sleep(Duration::from_millis(1100));
+        // Later than a hook waits for it, within the 2 s in which it counts.
+        std::thread::sleep(Duration::from_millis(1100).saturating_sub(ended.elapsed()));
         c.ran("broken by the command", true);
         for agent in ["child", "looks"] {
             // The message at its return, or that of its next call, names it.

@@ -71,16 +71,17 @@ fn three_confirmed_revision_misses_do_not_install_unchecked_idle() {
             revision as i64 + 1
         );
     }
-    let value =
-        c.f.service
-            .event(
-                &c.f.settings.root,
-                &c.id,
-                &delayed(false),
-                end(),
-                |ctx, h| hooks::drive::Step::take(ctx, h)?.fast_fixture(ctx, None, Some(edit)),
-            )
-            .unwrap();
+    // Each edit is a round of the real engine.
+    let value = still(|| {
+        c.f.service.event(
+            &c.f.settings.root,
+            &c.id,
+            &delayed(false),
+            end(),
+            |ctx, h| hooks::drive::Step::take(ctx, h)?.fast_fixture(ctx, None, Some(edit)),
+        )
+    })
+    .unwrap();
     let (text, id) = block(Reply::decode(&value).unwrap());
     assert!(
         id.is_none() && text.contains("revision changed 3 times"),
