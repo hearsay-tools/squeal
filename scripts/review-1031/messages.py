@@ -59,12 +59,19 @@ def consumer_snapshot(w, sessions):
         db.execute("BEGIN")
         tables = {}
         for table in ("consumers", "consumer_views"):
-            rows = db.execute(
-                f"SELECT * FROM {table} WHERE session_id IN (?, ?) "
-                "ORDER BY worktree_id, session_id, agent_id"
-                + (", check_id" if table == "consumer_views" else ""),
-                sessions,
-            )
+            if table == "consumer_views":
+                sql = (
+                    "SELECT v.*,c.project,c.test_path,c.kind AS check_kind,c.full_name "
+                    "FROM consumer_views v LEFT JOIN checks c ON c.id=v.check_id "
+                    "WHERE v.session_id IN (?, ?) "
+                    "ORDER BY v.worktree_id,v.session_id,v.agent_id,v.check_id"
+                )
+            else:
+                sql = (
+                    "SELECT * FROM consumers WHERE session_id IN (?, ?) "
+                    "ORDER BY worktree_id,session_id,agent_id"
+                )
+            rows = db.execute(sql, sessions)
             tables[table] = [dict(row) for row in rows]
         return tables
 
@@ -133,6 +140,11 @@ def run(leg, runner, trees=2, label="messages", cycles=104):
         # This is the readiness boundary. There are deliberately no retries
         # once the plain-runner and full-state oracle have checked the edit.
         w.check_all(f"C-{cycle:03d}-{stage}")
+        for index, root in enumerate(w.roots):
+            want = "fail" if bad and index == owner else "pass"
+            got = w.last_status[str(root)]["selection"]["result"]
+            require(got == want,
+                    f"Edit did not reach expected state, wt{index}, {stage}: {got} != {want}")
         record("ready", cycle=cycle, stage=stage, root=owner,
                elapsed_ms=(time.monotonic() - start) * 1000)
         other = 1 - owner
@@ -158,6 +170,10 @@ def run(leg, runner, trees=2, label="messages", cycles=104):
                                   if row["session_id"] == sessions[owner]]
         require(own_views(before) != own_views(after),
                 f"Message printed without a changed durable consumer view: {marker} {stage}")
+        active = [row for row in own_views(after)
+                  if row["check_kind"] == "test" and row["full_name"] == marker]
+        require(len(active) == 1 and active[0]["outcome"] == ("fail" if bad else "pass"),
+                f"Durable receipt has wrong or missing active outcome: {marker} {stage}: {active!r}")
         delivered[stage][owner] += 1
         quiet(owner, "duplicate-owner", cycle, stage)
         quiet(other, "duplicate-other", cycle, stage)

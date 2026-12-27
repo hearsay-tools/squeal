@@ -42,7 +42,7 @@ class World:
   p=subprocess.run([str(self.cli),'hook','claude-code',event],cwd=root,env=self.env,input=json.dumps(payload),text=True,capture_output=True,timeout=12)
   row=dict(text=p.stdout,code=p.returncode,ms=(time.monotonic()-began)*1000,err=p.stderr,root=root.name,event=event)
   emit('hook',leg=self.leg,label=self.label,**row);return row
- def start(self):
+ def start(self,force_initial=True):
   log=open(self.out/f'daemon-{len(self.logs)}.log','w');self.logs.append(log)
   self.process=subprocess.Popen([str(self.cli),'daemon','.'],cwd=self.roots[0],env=self.env,stdout=log,stderr=log)
   by=time.monotonic()+30
@@ -56,14 +56,15 @@ class World:
   else:raise RuntimeError('DAEMON_NOT_ALIVE')
   for root in self.roots:
    h=self.hook(root,'session-start');assert h['code']==0,('REGISTER',h)
-   p=self.call(root,['run','--all','--wait','30000']);assert p.returncode in (0,1),('INITIAL_RUN',p.stdout,p.stderr)
+   if force_initial:
+    p=self.call(root,['run','--all','--wait','30000']);assert p.returncode in (0,1),('INITIAL_RUN',p.stdout,p.stderr)
   self.settle_all()
  def restart(self):
   if self.process is not None and self.process.poll() is None:self.process.terminate()
   if self.process is not None:
    try:self.process.wait(timeout=20)
    except subprocess.TimeoutExpired:self.process.kill();self.process.wait(timeout=5)
-  self.start()
+  self.start(force_initial=False)
  def change_test(self,root,n):(root/'active.test.mjs').write_text(self.source(self.roots.index(root),n))
  def write_dep(self,root,n,bad=False):(root/f'dep{n}.mjs').write_text("export default '"+('bad' if bad else 'good')+"';\n")
  def settle_all(self):
