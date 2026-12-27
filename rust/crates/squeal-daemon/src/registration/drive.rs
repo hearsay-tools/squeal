@@ -284,6 +284,7 @@ impl Driver {
         // Suppress Turn's normal withdrawal until the whole admission retires.
         let mut turn = std::mem::ManuallyDrop::new(admission.turn(now));
         let mut refused = false;
+        e.set_asked(self.refresh.is_some() || !self.askers.is_empty());
         let stepped = e.step_collect_coverage(
             now,
             at,
@@ -504,9 +505,13 @@ impl Driver {
                     }))
                 }
             }
-            Command::Explicit(Explicit::Holding { revision, files }) => Ok(Response::Checkpoint(
-                squeal_json::object! {"holding"=>e.holding(*revision, files)},
-            )),
+            Command::Explicit(Explicit::Holding { revision, files }) => {
+                e.await_files(files);
+                let holding = e.holding(*revision, files);
+                Ok(Response::Checkpoint(
+                    squeal_json::object! {"holding"=>holding},
+                ))
+            }
             Command::Explicit(Explicit::Stored) => e
                 .take_stored()
                 .map(|listing| Response::Checkpoint(squeal_json::object! {"listing"=>listing})),

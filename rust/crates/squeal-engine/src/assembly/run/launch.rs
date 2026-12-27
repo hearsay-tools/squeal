@@ -249,6 +249,8 @@ impl WorktreeEngine {
             bar_all: false,
             overtaken: false,
             left_place: false,
+            waits: false,
+            keeps: 0,
             moved: Default::default(),
             open,
             before,

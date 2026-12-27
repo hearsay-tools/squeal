@@ -288,7 +288,7 @@ fn a_group_tier_does_not_hold_its_runners_fast_lane() {
 #[test]
 fn an_ended_slot_gives_its_place_to_the_next_file() {
     let mut s = scheduler();
-    for n in 0..6 {
+    for n in 0..40 {
         s.enqueue(0, slot(n, 1), Origin::Backlog);
     }
     let runs = [start(&mut s, 0), start(&mut s, 0)];
@@ -301,11 +301,55 @@ fn an_ended_slot_gives_its_place_to_the_next_file() {
     let third = start(&mut s, 1);
     assert_eq!(third.files, [work(2).id]);
     idle(&mut s, 1);
-    // Two results wait: whatever is free, the next file waits for a save.
+    // So many results wait that the next file waits for a save, whatever is
+    // free.
     assert!(s.answered(runs[1].id));
+    assert!(s.answered(third.id));
+    for _ in 3..s.unsaved_limit() {
+        let next = start(&mut s, 2);
+        assert!(s.answered(next.id));
+    }
     idle(&mut s, 2);
     s.finish(runs[0].id, End::Completed, [(work(0).id, Report::Accepted)]);
     assert_ne!(start(&mut s, 3).files, third.files);
+}
+
+/// 032-1034. Runs that have ended wait for others only while more are to come,
+/// and while no edit is due. Named files go on in the slots like all others:
+/// their wait has its answer when the last of them has ended.
+#[test]
+fn slots_go_on_while_only_background_files_wait() {
+    let mut s = scheduler();
+    assert!(!s.slots_go_on(0));
+    for n in 0..4 {
+        s.enqueue(0, slot(n, 1), Origin::Backlog);
+    }
+    let run = start(&mut s, 0);
+    assert!(s.slots_go_on(0));
+    s.hold_until(Some(5));
+    assert!(!s.slots_go_on(4) && s.slots_go_on(5));
+    s.hold_until(None);
+    assert!(!s.edit_is_due(6));
+    s.enqueue(6, slot(9, 1), Origin::Edit);
+    assert!(!s.slots_go_on(6) && s.edit_is_due(6));
+    s.forget(work(9).id);
+    assert!(s.slots_go_on(7) && !s.is_edit(run.id));
+    let batches = |s: &Scheduler| s.batches_of(run.id).collect::<Vec<_>>();
+    assert!(batches(&s).is_empty() && s.batches_that_go_on(&[]).is_empty());
+    s.promote(7, &[run.files[0], work(2).id], 100);
+    assert!(s.slots_go_on(7));
+    let batch = batches(&s);
+    assert_eq!(batch.len(), 1);
+    // The other file of this wait is queued, runs and has ended.
+    assert_eq!(s.batches_that_go_on(&[run.id]), batch);
+    let last = start(&mut s, 7);
+    assert_eq!(last.files, [work(2).id]);
+    assert_eq!(s.batches_that_go_on(&[run.id]), batch);
+    assert!(s.batches_that_go_on(&[run.id, last.id]).is_empty());
+    // A named file without a slot has its own way.
+    s.enqueue(8, work(20), Origin::Backlog);
+    s.promote(8, &[work(20).id], 100);
+    assert!(!s.slots_go_on(8));
 }
 
 /// Only a slot gives its place back at its end.
@@ -383,4 +427,76 @@ fn asked_groups_take_turns_on_this_machine_only() {
     s.finish(first.id, End::Completed, [(work(1).id, Report::Accepted)]);
     // The remote tier is still open and holds nothing here.
     assert_eq!(start(&mut s, 1).files, [work(2).id]);
+}
+
+/// 032-1034. A wait for a folder of a large project: its files fill the slots
+/// again and again, before all others. As an edit's runs each would wait for
+/// the save of the one before.
+#[test]
+fn many_named_files_go_first_and_in_the_slots() {
+    let mut s = scheduler();
+    for n in 0..20 {
+        s.enqueue(0, slot(n, 1), Origin::Backlog);
+    }
+    let named: Vec<_> = (10..19).map(|n| work(n).id).collect();
+    s.promote(1, &named, 1_000);
+    let mut ran = vec![];
+    for _ in 0..6 {
+        let runs = [start(&mut s, 1), start(&mut s, 1)];
+        idle(&mut s, 1);
+        assert!(s.slots_go_on(1) && !s.edit_is_due(1));
+        for run in runs {
+            assert_eq!((run.kind, run.files.len()), (Kind::Backlog, 1));
+            // The next one starts before this one is saved.
+            assert!(s.answered(run.id));
+            ran.extend(run.files);
+        }
+    }
+    ran[..9].sort();
+    assert_eq!(ran[..9], named);
+    assert!(ran[9..].iter().all(|id| !named.contains(id)));
+}
+
+/// For a few files, and for one of the many that a second wait names alone,
+/// it is as before: the next run, whatever else is queued.
+#[test]
+fn few_named_files_run_like_an_edit() {
+    let mut s = scheduler();
+    for n in 0..20 {
+        s.enqueue(0, slot(n, 1), Origin::Backlog);
+    }
+    let named: Vec<_> = (10..18).map(|n| work(n).id).collect();
+    s.promote(1, &named, 1_000);
+    let run = start(&mut s, 1);
+    assert_eq!((run.kind, run.files.len()), (Kind::Edit, 2));
+
+    let mut s = scheduler();
+    for n in 0..20 {
+        s.enqueue(0, slot(n, 1), Origin::Backlog);
+    }
+    let named: Vec<_> = (0..20).map(|n| (work(n).id, n.to_string())).collect();
+    let named: Vec<_> = named.iter().map(|(id, key)| (*id, key.as_str())).collect();
+    assert_eq!(s.move_up(&named), 20);
+    let slots = [start(&mut s, 1), start(&mut s, 1)];
+    assert!(slots.iter().all(|run| run.kind == Kind::Backlog));
+    s.promote(2, &[work(15).id], 1_000);
+    let run = start(&mut s, 2);
+    assert_eq!((run.kind, run.files), (Kind::Edit, vec![work(15).id]));
+}
+
+/// An edit does not wait for the hundreds of files that somebody waits for by
+/// name. Without a place for many files it came after the last one of them.
+#[test]
+fn an_edit_goes_before_many_named_files() {
+    let mut s = scheduler();
+    for n in 0..20 {
+        s.enqueue(0, slot(n, 1), Origin::Backlog);
+    }
+    let named: Vec<_> = (0..20).map(|n| work(n).id).collect();
+    s.promote(1, &named, 1_000);
+    let first = start(&mut s, 1);
+    s.enqueue(2, slot(30, 1), Origin::Edit);
+    let results = first.files.iter().map(|id| (*id, Report::Accepted));
+    s.finish(first.id, End::Completed, results);
+    assert_eq!(start(&mut s, 2).files, [work(30).id]);
 }

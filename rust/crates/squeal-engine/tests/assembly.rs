@@ -292,6 +292,8 @@ mod first_part;
 mod first_run;
 #[path = "assembly/folder_packages.rs"]
 mod folder_packages;
+#[path = "assembly/gathered.rs"]
+mod gathered;
 #[path = "assembly/git_entry.rs"]
 mod git_entry;
 #[path = "assembly/globs.rs"]

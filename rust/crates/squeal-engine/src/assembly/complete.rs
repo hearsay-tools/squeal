@@ -323,15 +323,36 @@ impl WorktreeEngine {
             || f.selection.as_ref() == self.inventory.selection(&f.files[0].project)
     }
 
-    /// The scan that proved another run also proves this one, and nothing
-    /// has moved since.
-    pub(super) fn is_proven(&self) -> bool {
+    /// The look that judged another run began after this one had ended too,
+    /// and nothing has moved since. Such a run comes first.
+    pub(super) fn is_proven(&mut self) -> bool {
+        if !self.settled_inventory() {
+            return false;
+        }
+        let Some(n) = self.flights.iter().position(|f| self.proves(f)) else {
+            return false;
+        };
+        self.flights[..=n].rotate_right(1);
+        true
+    }
+
+    pub(super) fn proves(&self, f: &Flight) -> bool {
+        !f.active() && f.proven == Some((self.ledger.epoch(), self.withdrawals))
+    }
+
+    /// The question to the producers and the look at the files came after the
+    /// end of these runs too, so they need none of their own (032-1034).
+    fn prove_others(&mut self) {
+        let whole = self.can_confirm_refresh();
+        let asked = |f: &Flight| whole || self.proving.as_ref().is_some_and(|p| p.is_for(f));
+        let others = self.flights.iter().skip(1).map(|f| {
+            !f.active() && f.barred.is_empty() && asked(f) && self.stood(f) && self.selected(f)
+        });
+        let others: Vec<_> = others.collect();
         let now = Some((self.ledger.epoch(), self.withdrawals));
-        self.settled_inventory()
-            && self
-                .flights
-                .first()
-                .is_some_and(|f| !f.active() && f.proven == now)
+        for (f, proven) in self.flights.iter_mut().skip(1).zip(others) {
+            f.proven = now.filter(|_| proven);
+        }
     }
 
     /// False: the producers have not answered yet.
@@ -341,6 +362,7 @@ impl WorktreeEngine {
             self.relist_run();
             return Ok(true);
         }
+        self.gather.begins();
         let folders = self.only_folders_moved().is_some();
         self.learn()?;
         if self.state != State::Ready {
@@ -368,6 +390,7 @@ impl WorktreeEngine {
             self.environment_moved()
         };
         let stands = moved.map(|moved| !moved && self.check_project_nodes());
+        self.gather.looks += 1;
         let check = match self.full_pass(at) {
             Err(e) if self.looks_again(&e) => return Ok(true),
             check => check?,
@@ -381,6 +404,9 @@ impl WorktreeEngine {
             self.pass = Some(check);
             return self.submit().map(|()| true);
         }
+        if !folders {
+            self.prove_others();
+        }
         self.finish_after(at, true)?;
         if folders {
             self.relist_for_folders();
@@ -391,6 +417,7 @@ impl WorktreeEngine {
     /// A writer ack may have taken arbitrarily long. Do not spend the discovery
     /// fence twice. Recheck even directory-only and non-git install inputs here.
     pub(super) fn complete(&mut self, at: i64) -> io::Result<()> {
+        self.gather.looks += 1;
         if self.completion_moved(at)? {
             return Ok(());
         }
@@ -398,14 +425,6 @@ impl WorktreeEngine {
         if !self.config.same_settings(&config) {
             self.invalidate_hosts();
             return Ok(());
-        }
-        // The producers were compared for the run before, a write ago.
-        if self.is_proven() {
-            if self.environment_moved()? || !self.check_project_nodes() {
-                self.withdraw_producers();
-                return Ok(());
-            }
-            return self.finish(at);
         }
         let (again, users) = if self.stands_keyed() {
             (None, None)
@@ -423,15 +442,21 @@ impl WorktreeEngine {
         }
         self.inventory.admissions = std::mem::take(&mut self.scan.admissions);
         self.release_scan();
-        // A native producer attests one run at a time (`producer_ready`).
-        let now = Some((self.ledger.epoch(), self.withdrawals));
-        for f in self.flights.iter_mut().filter(|f| f.covered) {
-            if !matches!(
-                self.hosts.get(f.part),
-                Some(Host::Pytest(_) | Host::Container(_))
-            ) {
-                f.proven = now.filter(|_| users.is_none());
+        // A native producer was asked once more, for the part of this run
+        // (`producer_ready`). It attests every run that had its selection.
+        let part = self.flights[0].part;
+        let attested = |f: &Flight| match self.hosts.get(f.part) {
+            Some(Host::Pytest(_) | Host::Container(_)) => {
+                f.part == part
+                    && f.selection.as_ref() == self.inventory.selection(&f.files[0].project)
             }
+            _ => true,
+        };
+        let proven = |f: &Flight| f.covered && users.is_none() && attested(f);
+        let proven: Vec<_> = self.flights.iter().map(proven).collect();
+        let now = Some((self.ledger.epoch(), self.withdrawals));
+        for (f, proven) in self.flights.iter_mut().zip(proven) {
+            f.proven = now.filter(|_| proven);
         }
         self.finish(at)?;
         if users.is_some() {

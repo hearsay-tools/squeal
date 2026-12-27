@@ -163,7 +163,7 @@ fn failing_first_keys(
     files: usize,
 ) -> (
     Arc<std::sync::atomic::AtomicBool>,
-    impl Fn(Cut, &Journal) + Send + Sync + 'static,
+    impl Fn(Cut, &mut Journal) + Send + Sync + 'static,
 ) {
     for n in 1..files {
         let path = repo.root.join(format!("wide{n}.test.mjs"));
@@ -179,7 +179,7 @@ fn failing_first_keys(
     let seen = failed.clone();
     let writing = std::sync::atomic::AtomicBool::new(false);
     let edits = std::sync::atomic::AtomicUsize::new(0);
-    let probe = move |cut, j: &Journal| {
+    let probe = move |cut, j: &mut Journal| {
         let e = j.engine();
         if matches!(cut, Cut::BeforePoll) && moved.swap(false, Ordering::SeqCst) {
             fs::write(&source, WIDE).unwrap();

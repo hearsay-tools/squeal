@@ -140,6 +140,11 @@ pub(in crate::assembly) struct Proving {
     /// Of the JS runs that ended on a machine, by their part.
     lanes: Vec<(usize, Reply<Option<Listed>>)>,
 }
+impl Proving {
+    pub(in crate::assembly) fn is_for(&self, f: &Flight) -> bool {
+        self.ended.contains(&f.sequence)
+    }
+}
 impl WorktreeEngine {
     pub fn abandon_confirmation(&mut self) {
         if self.probe.as_ref().is_some_and(|p| p.caller.is_some()) {

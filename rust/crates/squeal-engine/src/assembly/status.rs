@@ -17,6 +17,9 @@ pub struct Control<'a> {
     /// A run has ended and waits for its proof or its write. An inventory
     /// published before that is not the one that judges it.
     pub settling: bool,
+    /// The same without the runs that only wait for others (`gather.rs`):
+    /// they count as running, so what is published holds beside them.
+    pub judging: bool,
     pub pending: bool,
     pub hold_until: Option<u64>,
     pub conflict: bool,
@@ -188,6 +191,7 @@ impl WorktreeEngine {
             running: !self.flights.is_empty(),
             executing: self.flights.iter().any(Flight::active),
             settling: !self.flights.iter().all(Flight::active),
+            judging: self.judges(),
             hold_until: self.hold.filter(|&t| t > self.now),
             conflict: self.ledger.head().is_some() && self.held(),
             quiet: self.state == State::Quiet,
