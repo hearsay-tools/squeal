@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     runs-on: ubuntu-24.04
     timeout-minutes: 130
     steps:
@@ -48,23 +48,66 @@ jobs:
           pnpm install --frozen-lockfile
           python3 -m venv .review-venv
           .review-venv/bin/pip install pytest==8.4.2
-      - name: Alternate trees on one runner, concurrent independent worktree pairs
+      - name: Tree phase 0, two concurrent worktrees with fresh read growth
+        id: phase0
         env:
           SHARD: ${{ matrix.shard }}
         run: |
           set +e
           orders=("base head alt" "head alt base" "alt base head")
-          order=${orders[$((SHARD % 3))]}
-          for tag in $order; do
-            python3 -u .github/review-236-recovery.py "$tag" 2 2 | tee "recovery-$tag.jsonl"
-          done
+          read -ra order <<< "${orders[$((SHARD % 3))]}"
+          tag=${order[0]}
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          python3 -u .github/review-236-recovery.py "$tag" 30 1 | tee "recovery-$tag.jsonl"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: recovery-comparison-${{ matrix.shard }}-${{ github.run_id }}
+          name: recovery-comparison-${{ matrix.shard }}-${{ steps.phase0.outputs.tag }}-${{ github.run_id }}
           path: |
-            recovery-*.jsonl
-            evidence/probes
+            recovery-${{ steps.phase0.outputs.tag }}.jsonl
+            evidence/probes/recovery-${{ steps.phase0.outputs.tag }}-*
+            old-build/evidence
+            alt-build/evidence
+          retention-days: 7
+      - name: Tree phase 1, two concurrent worktrees with fresh read growth
+        id: phase1
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set +e
+          orders=("base head alt" "head alt base" "alt base head")
+          read -ra order <<< "${orders[$((SHARD % 3))]}"
+          tag=${order[1]}
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          python3 -u .github/review-236-recovery.py "$tag" 30 1 | tee "recovery-$tag.jsonl"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recovery-comparison-${{ matrix.shard }}-${{ steps.phase1.outputs.tag }}-${{ github.run_id }}
+          path: |
+            recovery-${{ steps.phase1.outputs.tag }}.jsonl
+            evidence/probes/recovery-${{ steps.phase1.outputs.tag }}-*
+            old-build/evidence
+            alt-build/evidence
+          retention-days: 7
+      - name: Tree phase 2, two concurrent worktrees with fresh read growth
+        id: phase2
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set +e
+          orders=("base head alt" "head alt base" "alt base head")
+          read -ra order <<< "${orders[$((SHARD % 3))]}"
+          tag=${order[2]}
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          python3 -u .github/review-236-recovery.py "$tag" 30 1 | tee "recovery-$tag.jsonl"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recovery-comparison-${{ matrix.shard }}-${{ steps.phase2.outputs.tag }}-${{ github.run_id }}
+          path: |
+            recovery-${{ steps.phase2.outputs.tag }}.jsonl
+            evidence/probes/recovery-${{ steps.phase2.outputs.tag }}-*
             old-build/evidence
             alt-build/evidence
           retention-days: 7

@@ -66,7 +66,10 @@ class RecoveryPair(Pair):
         total=recovered(hooks+late);final_failures=len(messages(hooks+late)['failures'])
         actual={p:f.get('verdict') if f.get('state')=='current' else f.get('state') for p,f in files.items()}
         wrong={p:[v,expected.get(p)] for p,v in actual.items() if v in ['pass','fail'] and v!=expected.get(p)}
-        row=dict(type='recovery_edit',tag=self.tag,pair=self.number,runner=self.runner,side=i,session=self.sessions[i],step=step,good=good,right=ok,ms=ms,pids=self.pids(),actual=actual,plain=expected,plain_runs=runs,wrong=wrong,judge_count=len(expected),expected_count=24,daemon=last.get('daemon'),hooks=hooks,late_hooks=late,stages=stages,failures_initial=initial_failures,failures_final=final_failures,recoveries_owed=24 if good else 0,recoveries_immediate=min(at_once,24) if good else 0,recoveries_late=max(0,min(total,24)-min(at_once,24)) if good else 0,recoveries_never=max(0,24-total) if good else 0,recoveries_total=total,late_ms=late_ms,elapsed_ms=round(1000*(time.monotonic()-began)))
+        settled,settled_status,settled_files,settled_ms=self.wait(i,good,24,limit=15)
+        settled_actual={p:f.get('verdict') if f.get('state')=='current' else f.get('state') for p,f in settled_files.items()}
+        settled_wrong={p:[v,expected.get(p)] for p,v in settled_actual.items() if v in ['pass','fail'] and v!=expected.get(p)}
+        row=dict(type='recovery_edit',tag=self.tag,pair=self.number,runner=self.runner,side=i,session=self.sessions[i],step=step,good=good,right=ok,ms=ms,pids=self.pids(),actual=actual,settled=settled,settled_ms=settled_ms,settled_actual=settled_actual,settled_wrong=settled_wrong,plain=expected,plain_runs=runs,wrong=wrong,judge_count=len(expected),expected_count=24,daemon=last.get('daemon'),hooks=hooks,late_hooks=late,stages=stages,failures_initial=initial_failures,failures_final=final_failures,recoveries_owed=24 if good else 0,recoveries_immediate=min(at_once,24) if good else 0,recoveries_late=max(0,min(total,24)-min(at_once,24)) if good else 0,recoveries_never=max(0,24-total) if good else 0,recoveries_total=total,late_ms=late_ms,elapsed_ms=round(1000*(time.monotonic()-began)))
         emit(**row)
         return row
 
