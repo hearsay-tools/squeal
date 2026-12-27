@@ -3,6 +3,8 @@
 //! marks its row. No later publication may take that run for the owed one: its
 //! end would leave the row `queued` for good.
 use super::*;
+use squeal_scheduler::capacity::Capacity;
+use std::time::Duration;
 
 const COUNT: usize = 9;
 
@@ -46,31 +48,52 @@ test('works',async()=>{{
     )
 }
 
+/// Marks each run too, waits, and passes with a file that no listing names.
+fn green(of: Of, dir: &str) -> String {
+    let (import, from, limit) = match of {
+        Of::Node => ("import test from 'node:test';import", "from", ""),
+        Of::Vitest => ("import {test} from 'vitest';import", "from", ",60000"),
+        Of::Jest => ("const", "=require(", ",60000"),
+        Of::Pytest => {
+            return format!(
+                "import os, time
+def test_works():
+    with open('{dir}/others', 'a') as f: f.write('x')
+    while os.path.exists('{dir}/holdy'): time.sleep(.01)
+    assert open('data.txt').read() == '1'
+"
+            );
+        }
+    };
+    let close = if of == Of::Jest { ")" } else { "" };
+    format!(
+        "{import} {{appendFileSync,existsSync,readFileSync}} {from}'node:fs'{close};
+test('works',async()=>{{
+ appendFileSync('{dir}/others','x');
+ while(existsSync('{dir}/holdy'))await new Promise(r=>setTimeout(r,10));
+ if(readFileSync('data.txt','utf8')!=='1')throw Error('data');
+}}{limit});
+"
+    )
+}
+
 /// Two test files. The second one passes.
 fn repo(of: Of) -> (Repo, &'static str, &'static str) {
-    let (x, y, pass, project) = match of {
+    let (x, y, project) = match of {
         Of::Node => (
             "x.test.mjs",
             "y.test.mjs",
-            "import test from 'node:test';test('works',()=>{});",
             r#""nodeTest":[{"name":"app","include":["*.test.mjs"]}],"#,
         ),
-        Of::Vitest => (
-            "x.test.mjs",
-            "y.test.mjs",
-            "import {test} from 'vitest';test('works',()=>{});",
-            "",
-        ),
+        Of::Vitest => ("x.test.mjs", "y.test.mjs", ""),
         Of::Jest => (
             "x.test.js",
             "y.test.js",
-            "test('works',()=>{});",
             r#""jest":[{"name":"app","config":"jest.config.js"}],"#,
         ),
         Of::Pytest => (
             "test_x.py",
             "test_y.py",
-            pass(Pytest),
             r#""pytest":[{"name":"app","include":["test_*.py"],"python":".venv/bin/python"}],"#,
         ),
     };
@@ -108,11 +131,12 @@ fn repo(of: Of) -> (Repo, &'static str, &'static str) {
         write(
             "squeal.config.json",
             &format!(
-                r#"{{{project}"baseline":{{"onStart":"lookup-then-run-missing"}},"coverage":{{"enabled":false}},"lint":{{"enabled":false}}}}"#
+                r#"{{{project}"runner":{{"tierSize":1}},"baseline":{{"onStart":"lookup-then-run-missing"}},"coverage":{{"enabled":false}},"lint":{{"enabled":false}}}}"#
             ),
         );
         write(x, &red(of, home.to_str().unwrap()));
-        write(y, pass);
+        write(y, &green(of, home.to_str().unwrap()));
+        write("data.txt", "1");
     });
     (repo, x, y)
 }
@@ -134,14 +158,6 @@ fn jest(home: &Path) -> PathBuf {
     install.join("node_modules/jest").canonicalize().unwrap()
 }
 
-/// `pending` of each stored row, by its path.
-fn rows(repo: &Repo) -> Vec<(String, Option<String>)> {
-    repo.read(|tx| {
-        tx.prepare("SELECT path,pending FROM test_file_keys ORDER BY path")?
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect()
-    })
-}
 /// Whether the second run is still to come, from its first failure on.
 fn looks(repo: &Repo) -> Option<bool> {
     let sql = "SELECT max(value->>'pending') FROM json_each((SELECT value FROM meta WHERE key=?))";
@@ -149,46 +165,87 @@ fn looks(repo: &Repo) -> Option<bool> {
     repo.read(|tx| tx.query_row(sql, [key], |r| r.get(0)))
 }
 
+/// What makes the engine publish during the second run.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Beside {
+    /// The run of another file ends, and nothing comes after it.
+    Run,
+    /// Another file goes. No run follows.
+    Removal,
+}
+
 fn the_owed_run_is_paid_by_its_failure(of: Of) {
+    let mut wrong = vec![];
+    for beside in [Beside::Run, Beside::Removal] {
+        let rows = owed_run(of, beside);
+        if rows.iter().any(Option::is_some) {
+            wrong.push((beside, rows));
+        }
+    }
+    assert!(wrong.is_empty(), "{of:?}, during and after: {wrong:?}");
+}
+
+/// The mark of the file during its second run and after it.
+fn owed_run(of: Of, beside: Beside) -> [Option<String>; 2] {
     let (repo, x, y) = repo(of);
     let home = repo.root.parent().unwrap().to_owned();
-    let hold = |n: usize| home.join(format!("hold{n}"));
-    let ran = || fs::read(home.join("runs")).map_or(0, |b| b.len());
-    let queued = |path: &str| (path.to_owned(), Some("queued".to_owned()));
-    let (pool, _) = single_slot(&repo);
+    let hold = |n: &str| home.join(format!("hold{n}"));
+    let count = |name: &str| fs::read(home.join(name)).map_or(0, |b| b.len());
+    let mark = |path: &str| -> Option<String> {
+        let sql = "SELECT pending FROM test_file_keys WHERE path=?";
+        repo.read(|tx| tx.query_row(sql, [path], |r| r.get(0)))
+    };
+    let pool = slots(&repo);
 
-    // The stop comes in the first run of the file.
-    fs::write(hold(1), "").unwrap();
+    // The stop comes in the first run of both.
+    fs::write(hold("1"), "").unwrap();
+    fs::write(hold("y"), "").unwrap();
     let h = pool.start(settings(&repo.root)).unwrap();
-    wait(|| ran() == 1);
+    wait(|| count("runs") == 1);
     assert!(!h.retire(end()).unwrap().failed);
-    assert!(rows(&repo).contains(&queued(x)), "{:?}", rows(&repo));
-    fs::remove_file(hold(1)).unwrap();
+    assert_eq!(mark(x).as_deref(), Some("queued"));
+    fs::remove_file(hold("1")).unwrap();
+    let before = count("others");
 
     // The owed run fails, and the run that confirms it stays open.
-    fs::write(hold(3), "").unwrap();
+    fs::write(hold("3"), "").unwrap();
     let h = pool.start(settings(&repo.root)).unwrap();
-    wait(|| ran() == 3);
+    wait(|| count("runs") == 3 && count("others") > before);
     assert_eq!(looks(&repo), Some(true));
-    // A publication for another reason, of which no run follows.
-    fs::remove_file(repo.root.join(y)).unwrap();
-    wait(|| rows(&repo).len() == 1);
-    let during = rows(&repo);
-    // Nothing comes after the end of that run.
-    fs::remove_file(hold(3)).unwrap();
+    if beside == Beside::Removal {
+        fs::remove_file(repo.root.join(y)).unwrap();
+        let gone = "SELECT count(*)=1 FROM test_file_keys";
+        wait(|| repo.read(|tx| tx.query_row(gone, [], |r| r.get(0))));
+        fs::remove_file(hold("y")).unwrap();
+    } else {
+        fs::remove_file(hold("y")).unwrap();
+        let saved = "SELECT count(*)>0 FROM known_states s JOIN checks c ON c.id=s.check_id
+            WHERE c.test_path=? AND s.validity='current'";
+        wait(|| repo.read(|tx| tx.query_row(saved, [y], |r| r.get(0))));
+    }
+    let during = mark(x);
+    fs::remove_file(hold("3")).unwrap();
     wait(|| looks(&repo) == Some(false) && !h.last().unwrap().running);
-    let after = rows(&repo);
+    let after = mark(x);
 
-    let known = current(&h, None);
-    assert!(failed(&known), "{of:?}: {known:?}");
-    assert_eq!(ran(), 3, "{of:?}");
-    let settled = [(x.to_owned(), None::<String>)];
-    assert_eq!(
-        (&during[..], &after[..]),
-        (&settled[..], &settled[..]),
-        "{of:?}"
-    );
+    assert_eq!(count("runs"), 3, "{of:?} {beside:?}");
+    let files = h.status(true, end()).unwrap().detail.unwrap().files;
+    let file = files.into_iter().find(|f| f.file.path == x).unwrap();
+    assert!(file.current && failed(&file.known.unwrap()), "{of:?}");
     assert!(!h.retire(end()).unwrap().failed);
+    [during, after]
+}
+
+/// Room for both runs beside each other.
+fn slots(repo: &Repo) -> Owners {
+    Owners::new(
+        repo.scratch.clone(),
+        repo.writer.clone(),
+        Capacity::new(4.try_into().unwrap(), 2.try_into().unwrap()),
+        temp(repo),
+        Duration::from_secs(30),
+    )
+    .unwrap()
 }
 
 #[test]
