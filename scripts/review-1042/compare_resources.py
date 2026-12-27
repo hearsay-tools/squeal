@@ -48,6 +48,7 @@ os.environ['SQUEAL_HOOK_DEBUG'] = '1'
 import common
 import bash_series as series
 
+SAME = os.environ.get('RESOURCE_SAME_INPUTS') == '1'
 RUN = uuid.uuid4().hex[:12]
 OUT = REPO / 'review-1042-evidence' / ('resources-' + RUN)
 OUT.mkdir(parents=True, exist_ok=False)
@@ -214,7 +215,23 @@ class RSS:
 
 
 class ResourceWorld(common.World):
+    def quiet_source(self, index):
+        if not SAME:
+            return super().quiet_source(index)
+        return "import {test} from 'node:test';const index=process.cwd().endsWith('/peer1')?1:0;test('ROOT_'+index+'_quiet',()=>{});\n"
+
     def source(self, index, n):
+        if SAME:
+            return """import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {appendFileSync} from 'node:fs';
+import value, * as dependency from './dep0.mjs';
+const index=process.cwd().endsWith('/peer1')?1:0;
+const mark=(event)=>appendFileSync(process.env.HSQ_RESOURCE_MARKERS+'/tree-'+index+'.jsonl',
+ JSON.stringify({event,token:dependency.token??'baseline',pid:process.pid,ns:process.hrtime.bigint().toString()})+'\\n');
+test('ROOT_'+index+'_active',async()=>{mark('start');try{await new Promise(r=>setTimeout(r,400));
+ assert.equal(value,'good','ROOT_'+index+'_break_0');}finally{mark('done');}});
+"""
         # The marker is outside both worktrees. It cannot itself create revisions.
         # CLOCK_MONOTONIC on Linux underlies Node hrtime and Python monotonic_ns.
         return """import {test} from 'node:test';
@@ -243,7 +260,7 @@ test('ROOT_%d_active', async () => {
             self.git(root, 'add', 'active.test.mjs', 'quiet.test.mjs')
             self.git(root, 'commit', '--allow-empty', '-qm', 'resource control baseline')
         self.rss = RSS(self)
-        super().start(force_initial=force_initial, resume_stopped=resume_stopped)
+        super().start(force_initial=force_initial, resume_stopped=(resume_stopped or os.environ['REVIEW_VERSION'].startswith('stable-')))
 
 
 def markers(w, index, token):
@@ -458,7 +475,7 @@ def diagnostic(w, stage):
 def phase(w, size, mode, name, want):
     old_snap = snapshot(w)
     old = [active(w, old_snap, i)['key'] for i in range(2)]
-    tokens = [f'{RUN}-{size}-{mode}-{name}-tree{i}' for i in range(2)]
+    tokens = [f'{RUN}-{size}-{mode}-{name}-tree{0 if SAME else i}' for i in range(2)]
     changed = time.monotonic()
     # Both edits precede any hooks. Distinct content makes their key evidence
     # independent, even when both trees are expected to fail.
@@ -466,6 +483,9 @@ def phase(w, size, mode, name, want):
         value = 'bad' if want == 'fail' else 'good'
         (root/'dep0.mjs').write_text(f'export default {json.dumps(value)};\n'
                                   f'export const token={json.dumps(tokens[i])};\n')
+    if SAME:
+        require((w.roots[0]/'active.test.mjs').read_bytes()==(w.roots[1]/'active.test.mjs').read_bytes(),'SAME_TEST_TEXT')
+        require((w.roots[0]/'dep0.mjs').read_bytes()==(w.roots[1]/'dep0.mjs').read_bytes(),'SAME_DEPENDENCY_TEXT')
     pending_hooks = []
     if mode == 'pending':
         pending = wait_for(w, name+'-new-inputs-running', lambda s: any(
@@ -475,6 +495,8 @@ def phase(w, size, mode, name, want):
         emit('pending-witness', label=w.label, phase=name, snapshot=pending)
         pending_hooks = hooks(w, name, 'pending', changed)
     ready = wait_for(w, name+'-new-key-current', lambda s: is_ready(w, s, want, old))
+    if SAME:
+        require(active(w,ready,0)['key']==active(w,ready,1)['key'],'SAME_INPUTS_REQUIRE_SAME_KEYS',ready)
     # Readiness is an SQL new-key/current witness, never a sleep or status guess.
     ready_hooks = hooks(w, name, 'ready', changed)
     quiet = hooks(w, name, 'quiet', changed)

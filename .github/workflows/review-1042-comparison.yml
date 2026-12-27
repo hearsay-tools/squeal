@@ -13,23 +13,27 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - version: base-100k
-            sha: f701cababdbee3788db317af7a03610e6e19b6ed
-            size: 100000
-            saved: base-saved
           - version: stable-100k
             sha: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
             size: 100000
             saved: stable
-          - version: repair-40k
+            same: '0'
+          - version: repair-100k-different
             sha: 96e7744e9e8662574928a283d7cb6d45b2064314
-            size: 40000
+            size: 100000
             saved: head-saved
+            same: '0'
+          - version: repair-100k-same
+            sha: 96e7744e9e8662574928a283d7cb6d45b2064314
+            size: 100000
+            saved: head-saved
+            same: '1'
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       REVIEW_VERSION: ${{ matrix.version }}
       REVIEW_SHA: ${{ matrix.sha }}
       RESOURCE_SIZE: ${{ matrix.size }}
+      RESOURCE_SAME_INPUTS: ${{ matrix.same }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -90,3 +94,5 @@ jobs:
 
 # Stable 0.1.812 tag adaecd755282757f6aac62e8e95f5255b1f1063e peels to ace84ed8.
 # Correct duplicate label emission; retain every phase through Stop and recovery.
+
+# Explicitly start stable peer daemon; compare same-key control with foreign-closure control.
