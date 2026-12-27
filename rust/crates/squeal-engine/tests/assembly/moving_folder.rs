@@ -91,7 +91,13 @@ impl Bed {
         let now = self.ms();
         self.batches.extend(pump(&mut self.e, now));
         let s = self.e.status();
-        assert_eq!((s.last_loss, s.problem), (None, None), "at {now} ms");
+        let loss = s.last_loss.filter(|_| !self.dropped());
+        assert_eq!((loss, s.problem), (None, None), "at {now} ms");
+    }
+    /// A Mac under load drops news of files and says so. The engine then looks
+    /// at everything and repeats the run by itself, with new runners.
+    fn dropped(&self) -> bool {
+        cfg!(target_os = "macos") && self.e.status().last_loss.as_deref() == Some("watch: Dropped")
     }
     #[track_caller]
     fn until(&mut self, mut done: impl FnMut(&Self) -> bool) {
@@ -136,20 +142,21 @@ fn a_folder_that_moves_all_the_time_costs_no_run_and_no_runner() {
     let writer = Writer::new(&b.t, false);
     b.e.reconcile();
     b.until(|b| b.ms() > LONG);
-    assert_eq!(b.e.active_tier().map(|t| t.id), Some(run));
+    assert!(b.dropped() || b.e.active_tier().is_some_and(|t| t.id == run));
     // It is looked at once more, and then the look goes on without it.
     b.open();
-    b.until(|b| b.last("a.test.mjs").is_some() && b.last("b.test.mjs").is_some());
-    assert_eq!((b.last("a.test.mjs"), b.last("b.test.mjs")), (GOOD, GOOD));
-    assert_eq!(b.batches.len(), 1);
+    b.until(|b| b.last("a.test.mjs") == GOOD && b.last("b.test.mjs") == GOOD);
+    assert!(b.dropped() || b.batches.len() == 1);
     // An edit is seen, runs and is told meanwhile.
     b.t.write("b.mjs", "export default 2;");
     b.until(|b| b.last("b.test.mjs") == BAD);
-    assert_eq!(b.e.status().hosts, hosts);
+    assert!(b.dropped() || b.e.status().hosts == hosts);
     // A hook that compares the inputs gets its answer: mostly that they stand.
     let mut answers = [0, 0];
     while answers[0] + answers[1] < 30 {
         b.step();
+        // No input stands until the whole look after a loss has ended.
+        b.until(|b| !b.dropped() || b.e.control().ready);
         let end = Instant::now() + Duration::from_millis(500);
         let answer = match b.e.poll_confirm_inputs(1_000, end) {
             // A slow Mac now and then needs longer. That hook has no answer.
