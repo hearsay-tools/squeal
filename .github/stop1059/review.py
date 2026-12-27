@@ -106,7 +106,7 @@ def short_batch(p, label, active=False, session='A'):
     while time.monotonic() < deadline:
         for name, proc in procs.items():
             if name not in result['entries'] and proc.poll() is not None:
-                out, err = handles[name]; raw = {'out': out.read(), 'err': err.read(),
+                out, err = handles[name]; raw = {'out': Path(out.name).read_text(), 'err': Path(err.name).read_text(),
                     'exit': proc.returncode, 'seconds': time.monotonic() - starts[name]}
                 words, text, decoded = raw_words(raw)
                 result['entries'][name] = {'raw': raw, 'words': words, 'text': text, 'decoded': decoded}
@@ -116,7 +116,7 @@ def short_batch(p, label, active=False, session='A'):
     for name, proc in procs.items():
         if name in result['entries']: continue
         proc.terminate(); proc.wait(timeout=5)
-        out, err = handles[name]; raw = {'out': out.read(), 'err': err.read(),
+        out, err = handles[name]; raw = {'out': Path(out.name).read_text(), 'err': Path(err.name).read_text(),
             'exit': proc.returncode, 'seconds': time.monotonic() - starts[name], 'cancelled': True}
         words, text, decoded = raw_words(raw)
         result['entries'][name] = {'raw': raw, 'words': words, 'text': text, 'decoded': decoded}
@@ -263,10 +263,19 @@ def judge(rows):
             if not set(r['expected']) <= first: failures.append({'kind': 'silent', 'version': r['version'], 'round': r['round'], 'expected': r['expected'], 'spoken_first_a': sorted(first)})
             if r['duplicates']: failures.append({'kind': 'duplicate', 'version': r['version'], 'round': r['round'], 'paths': r['duplicates']})
             if r.get('stored_plain_mismatch'): failures.append({'kind': 'stored/plain mismatch', 'version': r['version'], 'round': r['round'], 'paths': r['stored_plain_mismatch']})
-        else:
-            if r['old_counting_after_edit']: failures.append({'kind': 'stale-counting', 'version': r['version'], 'round': r['round'], 'paths': r['old_counting_after_edit']})
+        elif r['scenario'] in ('repair','change','delete','input'):
+            if r.get('old_counting_after_edit'): failures.append({'kind': 'stale-counting', 'version': r['version'], 'round': r['round'], 'paths': r['old_counting_after_edit']})
+        elif r['scenario'] == 'busy-fail':
+            if r.get('recorded_before_stop_end') and not any(w.get('path') == 'tests/test_001.test.mjs' and w.get('word') == 'fail' for w in r.get('words', [])):
+                failures.append({'kind': 'busy failure silent', 'version': r['version'], 'round': r['round'], 'delay': r.get('release_delay')})
+            if any(w.get('path') == 'tests/test_001.test.mjs' and w.get('word') == 'fail' for w in r.get('words', [])) and r.get('plain_expected', {}).get('tests/test_001.test.mjs') != 'fail':
+                failures.append({'kind': 'busy/plain mismatch', 'version': r['version'], 'round': r['round']})
+        elif r['scenario'] == 'busy-pass':
+            if any(w.get('word') == 'fail' for w in r.get('words', [])):
+                failures.append({'kind': 'busy pass emitted fail', 'version': r['version'], 'round': r['round']})
+        elif r['scenario'] == 'timing':
+            if len(set(r.get('confirmed_texts', []))) > 1: failures.append({'kind': 'timing text changed', 'version': r['version'], 'round': r['round']})
         if r.get('over_1_8'): failures.append({'kind': 'budget', 'version': r['version'], 'round': r['round'], 'seconds': r['over_1_8']})
-        if r.get('scenario') == 'timing' and len(set(r.get('confirmed_texts', []))) > 1: failures.append({'kind': 'timing text changed', 'version': r['version'], 'round': r['round']})
     return failures
 
 
