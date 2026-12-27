@@ -16,7 +16,7 @@ def execute(args,cwd,env,timeout=120):
 
 class Project:
  def __init__(self,name,fallback=False,proxy=False):
-  self.d=OUT/f'{RUNNER}-{VERSION}-{name}';self.w=Path(os.environ['RUNNER_TEMP'])/f'fixture-{RUNNER}-{VERSION}-{name}'/'w';self.w.mkdir(parents=True);self.control=self.d/'control';self.control.mkdir();self.env=os.environ.copy();self.env.update(PROBE_CONTROL=str(self.control),SQUEAL_RUNNER_HOST=str(BINS/'dist/cli/squeal.mjs'),XDG_RUNTIME_DIR=str(self.d/'runtime'));(self.d/'runtime').mkdir(mode=0o700)
+  self.d=OUT/f'{RUNNER}-{VERSION}-{name}';self.w=Path(os.environ['RUNNER_TEMP'])/f'fixture-{RUNNER}-{VERSION}-{name}'/'w';self.w.mkdir(parents=True);self.control=self.d/'control';self.control.mkdir(parents=True);self.env=os.environ.copy();self.env.update(PROBE_CONTROL=str(self.control),SQUEAL_RUNNER_HOST=str(BINS/'dist/cli/squeal.mjs'),XDG_RUNTIME_DIR=str(self.d/'runtime'));(self.d/'runtime').mkdir(mode=0o700)
   if proxy:self.env.update(SQUEAL_RUNNER_HOST=str(R/'.github/review-1049/proxy.mjs'),REAL_RUNNER_HOST=str(BINS/'dist/cli/squeal.mjs'))
   self.fallback=fallback;self.epoch=0;self.commands=[];self.audit=[];self.violations=[];self.key_signatures={};self.new_import=False;self.shadow=False;self.holder=None
   self.fixture();self.db=self.w/'.git/squeal/store.sqlite'
