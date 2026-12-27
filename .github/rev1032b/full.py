@@ -15,7 +15,7 @@ def notice_count(hooks,good):
 class Mixed(Fixture):
     def __init__(self,lab,tag,name='mixed',remote=True,count=3):
         super().__init__(lab,tag,runner=name,count=count,remote=remote)
-        self.each=count;self.count=4*count
+        self.each=count;self.count=4*count;self.gate='/tmp/r1032b-gate-'+str(uuid.uuid4())
         self.put('.gitignore',(self.root/'.gitignore').read_text()+'.hold\n')
         self.put('source.cjs','exports.value=1;\n');self.put('source_py.py','value=1\n')
         self.put('jest.config.cjs',"module.exports={testEnvironment:'node',testMatch:['**/j/*.test.cjs'],maxWorkers:1};\n")
@@ -27,10 +27,10 @@ class Mixed(Fixture):
         config=json.loads((self.root/'squeal.config.json').read_text());config.update(nodeTest=[{'name':'nt','include':['nt/*.test.mjs']}],jest=[{'name':'jest','cwd':'.','config':'jest.config.cjs','include':['j/*.test.cjs']}],pytest=[{'name':'py','cwd':'.','python':'/opt/review1032b-venv','include':['py/test_*.py']}]);self.put('squeal.config.json',json.dumps(config));self.git('add','-A');self.git('commit','-qm','four actual runners')
     def edit(self,good,step):
         self.edited_at=time.time_ns()//1000;value=int(good)
-        hold="import fs from 'node:fs';import {setTimeout as sleep} from 'node:timers/promises';for(let i=0;fs.existsSync('.hold')&&i<200;i++)await sleep(100);\n"
+        hold="import fs from 'node:fs';import {setTimeout as sleep} from 'node:timers/promises';for(let i=0;fs.existsSync("+json.dumps(self.gate)+")&&i<200;i++)await sleep(100);\n"
         self.put('source.mjs',hold+f'export const value={value}; // edit{step}\n')
-        self.put('source.cjs',"const fs=require('node:fs');for(let i=0;fs.existsSync('.hold')&&i<200;i++)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,100);\n"+f'exports.value={value}; // edit{step}\n')
-        self.put('source_py.py',"import os,time\nfor _i in range(200):\n if not os.path.exists('.hold'): break\n time.sleep(.1)\n"+f'value={value} # edit{step}\n')
+        self.put('source.cjs',"const fs=require('node:fs');for(let i=0;fs.existsSync("+json.dumps(self.gate)+")&&i<200;i++)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,100);\n"+f'exports.value={value}; // edit{step}\n')
+        self.put('source_py.py',"import os,time\nfor _i in range(200):\n if not os.path.exists("+repr(self.gate)+"): break\n time.sleep(.1)\n"+f'value={value} # edit{step}\n')
     def hashes(self,path):
         return {n:hashlib.sha256((self.root/n).read_bytes()).hexdigest() for n in [path,'source.mjs','source.cjs','source_py.py','vitest.config.mjs','jest.config.cjs','pyproject.toml','package.json','package-lock.json']}
     def compare(self,phase,status,files,hooks):
@@ -96,10 +96,10 @@ def cuts(lab,tag):
         assert f.cli('start')['code']==0;f.hook('session-start');status,files=f.settle('pass',240);f.hook();f.compare('baseline',status,files,[])
         for step,stage in enumerate(['listing','run','save']):
             root=f.remote_root()
-            if stage=='run':assert lab.ssh('touch '+shlex.quote(root+'/.hold'))['code']==0
+            if stage=='run':assert lab.ssh('touch '+shlex.quote(f.gate))['code']==0
             arm(f,stage,'cut');f.edit(False,'cut'+str(step));hooks=[f.hook()];hit=await_hit(f)
             time.sleep(2);during=f.snapshot();hooks.append(f.hook('stop'))
-            assert lab.ssh('rm -f '+shlex.quote(root+'/.hold'))['code']==0
+            assert lab.ssh('rm -f '+shlex.quote(f.gate))['code']==0
             retry=f.cli('retry','v/t0.test.mjs','--reason','environment');hooks.append(f.hook());status,files=f.settle('fail',240)
             f.drain(hooks,False);f.compare(stage+'-restored-fail',status,files,hooks)
             emit(type='cut',tag=tag,stage=stage,hit=hit,during=during,retry=retry,restored_at_us=time.time_ns()//1000)

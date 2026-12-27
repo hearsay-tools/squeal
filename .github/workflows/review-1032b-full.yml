@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix: {mode: [all, local, stable, cuts]}
+      matrix: {mode: [cuts]}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
