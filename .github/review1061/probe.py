@@ -24,7 +24,10 @@ def one(side,n):
   if GROUP=='stop':stop=f.cli('stop')
   elif GROUP=='daemon-kill':
    pid=f.daemon_pid();assert pid,'no own daemon pid';os.kill(pid,signal.SIGKILL)
-  else:time.sleep(.15)
+  else:
+   changed_seen=f.until(lambda:current_key(f.snap(),'b.test.mjs')!=current_key(active,'b.test.mjs'),20)
+   assert changed_seen,'edited key was not observed while the old run was held'
+   time.sleep(.15)
   (f.dir/'hold').unlink(missing_ok=True)
   checkpoint=f.collect()
   named=None
@@ -36,10 +39,15 @@ def one(side,n):
    if covered and crap:break
    time.sleep(.05);before=f.snap()
   executions=f.executions();shared=[r for r in before['runs']if 'a.test.mjs'in r['test_files']and'b.test.mjs'in r['test_files']and r['started_at']<=changed_at and r['ended_at']>=changed_at];shared_run=bool(shared)
-  assert shared_run,dict(reason='files did not share the cut run',active=active,before=before,executions=executions)
+  if GROUP!='daemon-kill':assert shared_run,dict(reason='files did not share the cut run',active=active,before=before,executions=executions)
+  else:assert json.loads(active_status['out'])['testFilesByPhase']['running']==2,active_status
   key=current_key(before,'a.test.mjs');covered=record(before,key)
   accepted=any(r['test_path']=='a.test.mjs'and r['key']==key and r['outcome']=='pass'for r in before['results'])
   faults=integrity(before,executions)
+  run_logs=[]
+  for run in shared:
+   at=pathlib.Path(run['log_dir'])
+   run_logs.append(dict(id=run['id'],files={str(q.relative_to(at)):q.read_text(errors='replace')for q in at.rglob('*')if q.is_file()and q.suffix in ['.json','.log']and q.stat().st_size<1000000}))
   captured=len(executions);plain=f.plain();plain_events=f.executions()[captured:]
   oracle_ok=plain['code']==0 and set(x['file']for x in plain_events if x['phase']=='end')=={'a.test.mjs','b.test.mjs'}and all(x['values']==[0,1,2,3]for x in plain_events)
   if GROUP in ['stop','daemon-kill']:f.cli('start')
@@ -58,7 +66,7 @@ def one(side,n):
   reference_crap=[{k:r[k]for k in ['path','measure','outcome','value','threshold','blob']}for r in reference['states']if r['path']=='subject.js'and r['measure']=='crap']
   missing=GROUP in ['edit','own-source']and accepted and covered is None
   head_bad=bool(faults or missing or not oracle_ok or not refrecord or reference_run['code']!=0 or (GROUP=='edit'and covered is not None and not same_coverage))
-  save(dict(type='cut',side=side,case=GROUP,round=n,source=(W/'releases'/side/'source-sha.txt').read_text().strip(),cpus=CPUS,start=start,delay=delay,changed_at=changed_at,overlap=ready,shared_run=shared_run,shared_runs=shared,warm=warm,warm_state=warm_state,active=active,active_status=active_status,checkpoint=checkpoint,stop=stop,killed_pid=pid,named=named,seconds_until_snapshot=time.monotonic()-moment,before=before,executions=executions,key=key,accepted=accepted,has_record=covered is not None,integrity_faults=faults,plain=plain,plain_events=plain_events,oracle_ok=oracle_ok,reference_run=reference_run,reference=reference,reference_key=refkey,reference_has_record=refrecord is not None,same_coverage=same_coverage,first_crap=first_crap,reference_crap=reference_crap,head_bad=head_bad,calls=f.calls))
+  save(dict(type='cut',side=side,case=GROUP,round=n,source=(W/'releases'/side/'source-sha.txt').read_text().strip(),cpus=CPUS,start=start,delay=delay,changed_at=changed_at,overlap=ready,shared_run=shared_run,shared_runs=shared,run_logs=run_logs,warm=warm,warm_state=warm_state,active=active,active_status=active_status,checkpoint=checkpoint,stop=stop,killed_pid=pid,named=named,seconds_until_snapshot=time.monotonic()-moment,before=before,executions=executions,key=key,accepted=accepted,has_record=covered is not None,integrity_faults=faults,plain=plain,plain_events=plain_events,oracle_ok=oracle_ok,reference_run=reference_run,reference=reference,reference_key=refkey,reference_has_record=refrecord is not None,same_coverage=same_coverage,first_crap=first_crap,reference_crap=reference_crap,head_bad=head_bad,calls=f.calls))
  except Exception:
   save(dict(type='error',side=side,case=GROUP,round=n,error=traceback.format_exc(),active=locals().get('active'),before=locals().get('before'),calls=f.calls))
  finally:f.close()

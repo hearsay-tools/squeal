@@ -28,12 +28,12 @@ def snapshot(root):
    data=dict(key=r[0],version=r[1],recorded_at=r[3],record=None,sources=[])
    try:
     record=inflate(r[2]);data['record']=record
-    if 'sources'in record:data['sources']=record['sources']
+    if record.get('sources'):data['sources']=record['sources']
     else:
      at=ident=0;pairs=record['parts']
      for i in range(0,len(pairs),2):
       at+=pairs[i];ident+=pairs[i+1]
-      part=db.execute('SELECT part FROM coverage_parts WHERE id=?',[ident]).fetchone();source=inflate(part[0]);assert source['path']==record['unread'][at];data['sources'].append(source)
+      part=db.execute('SELECT part FROM coverage_parts WHERE id=?',[ident]).fetchone();source=inflate(part[0]);assert source['path']==record['unread'][at];data['sources'].append(source);result['parts'].append(dict(id=ident,source=source))
    except Exception as e:result['record_errors'].append(str(e))
    result['coverage'].append(data)
  return result

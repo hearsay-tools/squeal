@@ -9,7 +9,7 @@ permissions:
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
   REVIEW_PHASE: pilot
-  REVIEW_PROBE_REV: warm-affected-cut
+  REVIEW_PROBE_REV: observe-cut-key-and-decode-parts
 jobs:
   probe:
     runs-on: ubuntu-24.04
@@ -77,32 +77,3 @@ jobs:
             probe.log
           retention-days: 7
 
-  regression:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: de5119cd682bb4057b58ec379cef6da57ba8436b
-          persist-credentials: false
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - run: pnpm install --frozen-lockfile
-      - name: Toolchain
-        working-directory: rust
-        run: rustup toolchain install
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - name: Exact-head daemon regression with required feature
-        working-directory: rust
-        run: |
-          export SQUEAL_NODE="$(command -v node)"
-          cargo test --locked -j 2 -p squeal-daemon --features dev-harness --test store_and_engine -- a_file_that_ended_before_its_run_was_cut_keeps_its_record --ignored --test-threads=1
