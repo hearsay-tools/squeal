@@ -108,6 +108,14 @@ try {
     rec.peak = Number(text(join(cg, "memory.peak"))) / 2 ** 20;
     rec.pressure = text(join(cg, "cpu.pressure")).trim();
   }
+  // Coverage is saved behind the results: go on until no record came for 5 s, and tell when the last one came.
+  if (process.env.COVERAGE === "on") {
+    const code = join(root, ".git/squeal/code.sqlite");
+    const have = () => { try { const d = new DatabaseSync(code, { readOnly: true }); try { return d.prepare("select count(*) n from coverage").get().n; } finally { d.close(); } } catch { return 0; } };
+    rec.covAtEnd = have(); let n = rec.covAtEnd, at = now();
+    while (now() - at < 5000 && now() - from < limit) { await sleep(250); const m = have(); if (m !== n) { n = m; at = now(); } }
+    rec.covered = n; rec.covMs = Math.max(rec.ms, at - from); rec.cpuAll = cg ? stat("cpu.stat", "usage_usec") / 1e6 : null;
+  }
   const runs = read("select * from runs order by started_at").map((r) => ({ from: r.started_at - began, to: r.ended_at - began, state: r.end_state, files: JSON.parse(r.test_files ?? "[]").length, checkpoint: Boolean(r.checkpoint_id) }));
   rec.runs = runs;
 } catch (e) { rec.error = String(e.stack).slice(0, 900); }
@@ -130,6 +138,6 @@ function line(r) {
   const span = runs.length ? Math.max(...runs.map((x) => x.to)) - Math.min(...runs.map((x) => x.from)) : 0;
   return [r.side.padEnd(8), `${r.runner} cov ${r.coverage} ${r.way}`.padEnd(26), `s ${(r.ms / 1000).toFixed(1)}`, `cpu ${r.cpu?.toFixed(0) ?? "?"}`, `cores ${r.cpu ? ((r.cpu * 1000) / r.ms).toFixed(2) : "?"}`,
     `peakMB ${r.peak?.toFixed(0) ?? "?"}`, `anonMB ${(Math.max(...r.samples.map((s) => s.anon ?? 0)) / 2 ** 20).toFixed(0)}`, `runs ${runs.length}`, `files/run ${runs.length ? (runs.reduce((n, x) => n + x.files, 0) / runs.length).toFixed(1) : 0}`,
-    `at once ${span ? (sum / span).toFixed(1) : 0}`, `first run ${runs[0]?.from}`, `last end ${Math.max(0, ...runs.map((x) => x.to))}`, `procs max ${peakAt(/./)}`, `samples ${busy.length}`, `passing ${r.counts?.passing}`, r.error ?? "", r.all && r.all.code !== 0 ? r.all.text : ""].join(" | ");
+    `at once ${span ? (sum / span).toFixed(1) : 0}`, `first run ${runs[0]?.from}`, `last end ${Math.max(0, ...runs.map((x) => x.to))}`, `procs max ${peakAt(/./)}`, `samples ${busy.length}`, `passing ${r.counts?.passing}`, `cov ${r.covAtEnd} ${r.covered} last ${((r.covMs ?? 0) / 1000).toFixed(1)} cpuAll ${r.cpuAll?.toFixed(0)}`, r.error ?? "", r.all && r.all.code !== 0 ? r.all.text : ""].join(" | ");
 }
 process.exit(0);
