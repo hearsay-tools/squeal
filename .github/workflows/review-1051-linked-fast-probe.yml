@@ -1,0 +1,74 @@
+name: Review 1051 linked fast probes
+on:
+  push:
+    branches: [cez/60735288-rev-1051-linked-fast-probes]
+    paths: [.github/review1051fast/**, .github/workflows/review-1051-linked-fast-probe.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  PROBE_PHASE: pilot
+  PROBE_FILLER: '0'
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [nodeTest, vitest]
+        group: [clean, packages, window]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/checkout@v4
+        with:
+          ref: squeal--v0.1.812
+          path: stable
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-1051-linked-fast-head
+          path: releases/head
+          run-id: 52125584059
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-1054-base
+          path: releases/base
+          run-id: 52120647582
+          github-token: ${{ github.token }}
+      - name: Confirm binary inputs
+        run: |
+          set -euo pipefail
+          chmod +x releases/{base,head}/squeal
+          test "$(cat releases/base/source-sha.txt)" = 8c0c4a106636db2b72e045b2fbaf3b244ef95896
+          test "$(cat releases/head/source-sha.txt)" = 1195f9bede13aa4352ace18882eaf7fc3a9074d0
+          sha256sum releases/{base,head}/squeal
+          node --version
+          lscpu
+      - name: Shipping CLI probes
+        env:
+          PROBE_RUNNER: ${{ matrix.runner }}
+          PROBE_GROUP: ${{ matrix.group }}
+        run: |
+          set -euo pipefail
+          python .github/review1051fast/${{ matrix.group }}.py > probe.log 2>&1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1051-fast-${{ env.PROBE_PHASE }}-${{ matrix.group }}-${{ matrix.runner }}
+          path: |
+            evidence
+            probe.log
+            seams.log
+            packages.log
+            forced.log
+          retention-days: 7
