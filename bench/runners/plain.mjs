@@ -16,7 +16,7 @@ export function plain(runner, files) {
         put(root, `tests/t${i}.test.mjs`, `import { test } from "${vitest ? "vitest" : "node:test"}";\nimport { v } from "../src/m${i}.mjs";\nimport { shared } from "../src/shared.mjs";\ntest("case${i}x", () => { if (v !== "ok" || shared !== "ok") throw new Error("RED " + v + shared); });\n`);
       }
       const own = vitest ? {} : { nodeTest: [{ name: "app", include: ["tests/*.test.mjs"] }] };
-      put(root, "squeal.config.json", JSON.stringify({ ...own, baseline: { onStart: "lookup-then-run-missing" } }));
+      put(root, "squeal.config.json", JSON.stringify({ ...own, ...(process.env.KEEP ? { runner: { ...own.runner, hostIdleMinutes: Number(process.env.KEEP) } } : {}), baseline: { onStart: "lookup-then-run-missing" } }));
       if (vitest) put(root, "vitest.config.mjs", 'export default { test: { include: ["tests/*.test.mjs"] } };\n');
     },
   };
