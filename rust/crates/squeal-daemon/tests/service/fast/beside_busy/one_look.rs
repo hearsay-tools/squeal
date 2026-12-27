@@ -69,23 +69,28 @@ impl Bed {
 }
 
 /// Before the comparison of the news: this Stop does not end the turn as if the
-/// required group had run on the files of now.
+/// required group had run on the files of now. On a fast host the group has run
+/// on them before the Stop ends, and then the end is of that revision.
 #[test]
 #[ignore = "requires paired Node executables"]
 fn an_edit_before_the_one_comparison_is_found() {
     for read in [1, 2] {
         let b = told();
+        let old = b.revision();
         let seen = Rc::new(Cell::new(0));
         let editor = b.clone();
         before_read(read, seen.clone(), Box::new(move || editor.edit()));
         let reply = b.stop();
         BEFORE_SIDES.take();
         assert!(seen.get() >= read, "{}", seen.get());
-        assert!(
-            !reply.as_ref().is_ok_and(ends),
-            "read {read}: {:?}",
-            reply.unwrap().encode()
-        );
+        if reply.as_ref().is_ok_and(ends) {
+            let idle = b.c.turn("main").unwrap().0.idle.unwrap();
+            assert!(
+                idle.revision > Some(old),
+                "read {read}: {:?}",
+                idle.revision
+            );
+        }
     }
 }
 
@@ -143,9 +148,11 @@ fn an_edit_before_a_failure_is_told_is_found() {
         assert!(seen.get() >= read, "{}", seen.get());
         let text = reply.map(|r| format!("{:?}", r.encode()));
         // It waits for the group, or holds the turn for it. A failure that it
-        // tells is of before the edit.
+        // tells is of before the edit, or of a run after it.
         let old = |t: &String| {
-            !t.contains("FAIL") || t.contains("revision 1 pending") && t.contains("0 of 1 test")
+            !t.contains("FAIL")
+                || t.contains("revision 1 pending") && t.contains("0 of 1 test")
+                || t.contains("run at revision 1")
         };
         assert!(
             text.as_ref().is_err() || text.as_ref().is_ok_and(old),
