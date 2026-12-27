@@ -268,28 +268,30 @@ fn a_subagent_does_not_end_early() {
     b.end_slow();
 }
 
-/// An edit that the engine takes in is no result.
+/// An edit that the engine takes in is no result: it has withdrawn the keys, and
+/// a failure that was recorded meanwhile cannot be seen. No silence follows.
 #[test]
 #[ignore = "requires paired Node executables"]
-fn an_edit_during_the_stop_ends_no_turn_at_the_revision_before_it() {
+fn an_edit_that_hides_a_failure_ends_no_turn() {
     let b = told(Harness::ClaudeCode);
-    let old = b.c.handle().hook_status(end()).unwrap().revision;
-    at_each(&b, move |b, n| {
-        if n == 1 {
-            let dep = b.c.f.settings.root.join("lib/dep.mjs");
-            fs::write(dep, "export default 2;").unwrap();
-            let h = b.c.handle();
-            wait(|| {
-                h.hook_status(end())
-                    .is_ok_and(|e| !e.no_edit || e.revision > old)
-            });
+    at_each(&b, |b, n| {
+        if n > 1 {
+            return;
         }
-        b.result_elsewhere();
+        let old = b.c.handle().hook_status(end()).unwrap().revision;
+        let dep = b.c.f.settings.root.join("lib/dep.mjs");
+        fs::write(dep, "export default 2;").unwrap();
+        wait(|| {
+            let e = b.c.handle().hook_status(end());
+            e.is_ok_and(|e| !e.no_edit || e.revision > old)
+        });
+        b.store(
+            "UPDATE test_file_keys SET key=NULL;
+             DELETE FROM consumer_views",
+        );
     });
     let reply = b.stop();
     BEFORE_CONFIRM.take();
-    if ends(&reply) {
-        assert!(b.ended_at() > Some(old));
-    }
+    assert!(!ends(&reply), "ended at {:?}", b.ended_at());
     b.end_slow();
 }
