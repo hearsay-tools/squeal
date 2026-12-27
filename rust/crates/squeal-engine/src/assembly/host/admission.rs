@@ -182,7 +182,8 @@ impl WorktreeEngine {
         }
     }
     // A caller polls with its original absolute deadline. A quiet comparison
-    // uses the registration budget. Never reuse an earlier call's reply.
+    // uses the registration budget. Never reuse an earlier call's reply, nor one
+    // that was asked before the last write.
     pub(in crate::assembly) fn producers_current(
         &mut self,
         caller: Option<Instant>,
@@ -190,13 +191,20 @@ impl WorktreeEngine {
         if self.inventory.admissions.is_empty() {
             return Ok(Some(true));
         }
-        if self
-            .probe
-            .as_ref()
-            .is_some_and(|p| p.caller != caller || p.token != self.token)
+        if let Some(probe) = &self.probe
+            && (probe.caller != caller || probe.token != self.token)
         {
+            let open = probe.token == self.token && Instant::now() < probe.deadline;
+            if open && caller.is_none() {
+                return Ok(None); // after the hook that asks now
+            }
+            // A saved result or another caller says nothing of the producers.
+            // Over a slow connection one often comes before the answer: ask
+            // again, for what is published now (032-1032).
             self.expire_probe(None);
-            return Ok(Some(false));
+            if self.withdraw_next {
+                return Ok(Some(false));
+            }
         }
         if self.probe.is_none() {
             self.probe = Some(self.ask_producers(caller, self.inventory.admissions.clone())?);
