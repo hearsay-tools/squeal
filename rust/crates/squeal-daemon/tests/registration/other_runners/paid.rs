@@ -4,7 +4,7 @@
 //! end would leave the row `queued` for good.
 use super::*;
 use squeal_scheduler::capacity::Capacity;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const COUNT: usize = 9;
 
@@ -176,6 +176,85 @@ enum Beside {
     Removal,
 }
 
+/// Up to the second run of a file that a stop had left queued. It stays open.
+struct Bed {
+    repo: Repo,
+    pool: Owners,
+    x: &'static str,
+    y: &'static str,
+}
+impl Bed {
+    fn new(of: Of, beside: Beside) -> (Self, Handle) {
+        let (repo, x, y) = repo(of, beside);
+        // Room for both runs beside each other.
+        let pool = Owners::new(
+            repo.scratch.clone(),
+            repo.writer.clone(),
+            Capacity::new(4.try_into().unwrap(), 2.try_into().unwrap()),
+            temp(&repo),
+            Duration::from_secs(30),
+        );
+        let pool = pool.unwrap();
+        let bed = Self { repo, pool, x, y };
+        // The stop comes in the first run of the file.
+        bed.hold("1");
+        if beside == Beside::Run {
+            bed.hold("y");
+        }
+        let h = bed.start();
+        wait(|| bed.count("runs") == 1);
+        assert!(!h.retire(end()).unwrap().failed);
+        assert_eq!(bed.mark().as_deref(), Some("queued"));
+        bed.release("1");
+        let before = bed.count("others");
+
+        // The owed run fails, and the run that confirms it stays open.
+        bed.hold("3");
+        let h = bed.start();
+        wait(|| bed.count("runs") == 3);
+        wait(|| beside == Beside::Removal || bed.count("others") > before);
+        assert_eq!(looks(&bed.repo), Some(true));
+        (bed, h)
+    }
+    fn start(&self) -> Handle {
+        self.pool.start(settings(&self.repo.root)).unwrap()
+    }
+    fn near(&self, name: &str) -> PathBuf {
+        self.repo.root.with_file_name(name)
+    }
+    fn hold(&self, n: &str) {
+        fs::write(self.near(&format!("hold{n}")), "").unwrap();
+    }
+    fn release(&self, n: &str) {
+        fs::remove_file(self.near(&format!("hold{n}"))).unwrap();
+    }
+    fn count(&self, name: &str) -> usize {
+        fs::read(self.near(name)).map_or(0, |b| b.len())
+    }
+    /// The stored `pending` of the file.
+    fn mark(&self) -> Option<String> {
+        let sql = "SELECT pending FROM test_file_keys WHERE path=?";
+        self.repo
+            .read(|tx| tx.query_row(sql, [self.x], |r| r.get(0)))
+    }
+    fn edit(&self, path: &str) {
+        let path = self.repo.root.join(path);
+        let comment = if path.extension().unwrap() == "py" {
+            "#"
+        } else {
+            "//"
+        };
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(path, format!("{text}{comment} edit\n")).unwrap();
+    }
+    /// Its failure is what the file says now.
+    fn fails(&self, h: &Handle) -> bool {
+        let files = h.status(true, end()).unwrap().detail.unwrap().files;
+        let file = files.into_iter().find(|f| f.file.path == self.x);
+        file.is_some_and(|f| f.current && f.known.is_some_and(|k| failed(&k)))
+    }
+}
+
 fn the_owed_run_is_paid_by_its_failure(of: Of) {
     let mut wrong = vec![];
     for beside in [Beside::Run, Beside::Removal] {
@@ -192,73 +271,76 @@ fn the_owed_run_is_paid_by_its_failure(of: Of) {
 
 /// The mark of the file during its second run and after it.
 fn owed_run(of: Of, beside: Beside) -> [Option<String>; 2] {
-    let (repo, x, y) = repo(of, beside);
-    let home = repo.root.parent().unwrap().to_owned();
-    let hold = |n: &str| home.join(format!("hold{n}"));
-    let count = |name: &str| fs::read(home.join(name)).map_or(0, |b| b.len());
-    let mark = |path: &str| -> Option<String> {
-        let sql = "SELECT pending FROM test_file_keys WHERE path=?";
-        repo.read(|tx| tx.query_row(sql, [path], |r| r.get(0)))
-    };
-    let pool = slots(&repo);
-
-    // The stop comes in the first run of the file.
-    fs::write(hold("1"), "").unwrap();
-    if beside == Beside::Run {
-        fs::write(hold("y"), "").unwrap();
-    }
-    let h = pool.start(settings(&repo.root)).unwrap();
-    wait(|| count("runs") == 1);
-    assert!(!h.retire(end()).unwrap().failed);
-    assert_eq!(mark(x).as_deref(), Some("queued"));
-    fs::remove_file(hold("1")).unwrap();
-    let before = count("others");
-
-    // The owed run fails, and the run that confirms it stays open.
-    fs::write(hold("3"), "").unwrap();
-    let h = pool.start(settings(&repo.root)).unwrap();
-    let slots = beside == Beside::Run;
-    wait(|| count("runs") == 3 && (!slots || count("others") > before));
-    assert_eq!(looks(&repo), Some(true));
+    let (bed, h) = Bed::new(of, beside);
     if beside == Beside::Removal {
-        fs::remove_file(repo.root.join(y)).unwrap();
+        fs::remove_file(bed.repo.root.join(bed.y)).unwrap();
         let gone = "SELECT count(*)=1 FROM test_file_keys";
-        wait(|| repo.read(|tx| tx.query_row(gone, [], |r| r.get(0))));
+        wait(|| bed.repo.read(|tx| tx.query_row(gone, [], |r| r.get(0))));
     } else {
-        fs::remove_file(hold("y")).unwrap();
+        bed.release("y");
         let saved = "SELECT count(*)>0 FROM known_states s JOIN checks c ON c.id=s.check_id
             WHERE c.test_path=? AND s.validity='current'";
-        wait(|| repo.read(|tx| tx.query_row(saved, [y], |r| r.get(0))));
+        wait(|| (bed.repo).read(|tx| tx.query_row(saved, [bed.y], |r| r.get(0))));
     }
-    let during = mark(x);
-    fs::remove_file(hold("3")).unwrap();
-    wait(|| looks(&repo) == Some(false) && !h.last().unwrap().running);
-    let after = mark(x);
-
-    assert_eq!(count("runs"), 3, "{of:?} {beside:?}");
-    let files = h.status(true, end()).unwrap().detail.unwrap().files;
-    let file = files.into_iter().find(|f| f.file.path == x).unwrap();
-    assert!(file.current && failed(&file.known.unwrap()), "{of:?}");
+    let during = bed.mark();
+    bed.release("3");
+    wait(|| looks(&bed.repo) == Some(false) && !h.last().unwrap().running);
+    let after = bed.mark();
+    assert_eq!(bed.count("runs"), 3, "{of:?} {beside:?}");
+    assert!(bed.fails(&h), "{of:?} {beside:?}");
     assert!(!h.retire(end()).unwrap().failed);
     [during, after]
 }
 
-/// Room for both runs beside each other.
-fn slots(repo: &Repo) -> Owners {
-    Owners::new(
-        repo.scratch.clone(),
-        repo.writer.clone(),
-        Capacity::new(4.try_into().unwrap(), 2.try_into().unwrap()),
-        temp(repo),
-        Duration::from_secs(30),
-    )
-    .unwrap()
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Cut {
+    Stop,
+    /// Of the other file. It ends the second run of a runner without slots.
+    Edit,
+    /// Of the file itself, whose run at the new key says the same.
+    OwnEdit,
+}
+
+/// The second run does not come to its end. The file gets another one, and is
+/// not left queued.
+fn an_interrupted_second_run_is_made_up_for(of: Of) {
+    for cut in [Cut::Stop, Cut::Edit, Cut::OwnEdit] {
+        let (bed, mut h) = Bed::new(of, Beside::Removal);
+        match cut {
+            Cut::Stop => {
+                assert!(!h.retire(end()).unwrap().failed);
+                // Nobody has confirmed the failure yet.
+                assert_eq!(looks(&bed.repo), Some(true), "{of:?}");
+                h = bed.start();
+            }
+            Cut::Edit => bed.edit(bed.y),
+            Cut::OwnEdit => bed.edit(bed.x),
+        }
+        if cut != Cut::Stop {
+            wait(|| h.last().is_ok_and(|o| o.ready && o.revision == 1));
+        }
+        bed.release("3");
+        // After a cut it waits the 20 s of the background.
+        crate::poll::until(Instant::now() + Duration::from_secs(60), 20, || {
+            looks(&bed.repo) == Some(false) && !h.last().unwrap().running && bed.fails(&h)
+        });
+        assert_eq!(bed.mark(), None, "{of:?} {cut:?}");
+        let least = if cut == Cut::Edit { 3 } else { 4 };
+        assert!(bed.count("runs") >= least, "{of:?} {cut:?}");
+        assert!(!h.retire(end()).unwrap().failed);
+    }
 }
 
 #[test]
 #[ignore = "requires paired Node executables"]
 fn the_owed_run_of_node_test_is_paid_by_its_failure() {
     the_owed_run_is_paid_by_its_failure(Of::Node);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_interrupted_second_run_of_node_test_is_made_up_for() {
+    an_interrupted_second_run_is_made_up_for(Of::Node);
 }
 
 #[test]
@@ -269,12 +351,30 @@ fn the_owed_run_of_vitest_is_paid_by_its_failure() {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_interrupted_second_run_of_vitest_is_made_up_for() {
+    an_interrupted_second_run_is_made_up_for(Of::Vitest);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn the_owed_run_of_jest_is_paid_by_its_failure() {
     the_owed_run_is_paid_by_its_failure(Of::Jest);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_interrupted_second_run_of_jest_is_made_up_for() {
+    an_interrupted_second_run_is_made_up_for(Of::Jest);
 }
 
 #[test]
 #[ignore = "requires paired Node executables"]
 fn the_owed_run_of_pytest_is_paid_by_its_failure() {
     the_owed_run_is_paid_by_its_failure(Of::Pytest);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_interrupted_second_run_of_pytest_is_made_up_for() {
+    an_interrupted_second_run_is_made_up_for(Of::Pytest);
 }
