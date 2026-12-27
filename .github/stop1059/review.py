@@ -106,7 +106,7 @@ def short_batch(p, label, active=False, session='A'):
     while time.monotonic() < deadline:
         for name, proc in procs.items():
             if name not in result['entries'] and proc.poll() is not None:
-                out, err = handles[name]; raw = {'out': out.read_text(), 'err': err.read_text(),
+                out, err = handles[name]; raw = {'out': out.read(), 'err': err.read(),
                     'exit': proc.returncode, 'seconds': time.monotonic() - starts[name]}
                 words, text, decoded = raw_words(raw)
                 result['entries'][name] = {'raw': raw, 'words': words, 'text': text, 'decoded': decoded}
@@ -116,7 +116,7 @@ def short_batch(p, label, active=False, session='A'):
     for name, proc in procs.items():
         if name in result['entries']: continue
         proc.terminate(); proc.wait(timeout=5)
-        out, err = handles[name]; raw = {'out': out.read_text(), 'err': err.read_text(),
+        out, err = handles[name]; raw = {'out': out.read(), 'err': err.read(),
             'exit': proc.returncode, 'seconds': time.monotonic() - starts[name], 'cancelled': True}
         words, text, decoded = raw_words(raw)
         result['entries'][name] = {'raw': raw, 'words': words, 'text': text, 'decoded': decoded}
@@ -140,7 +140,7 @@ def settled_snapshot(p, timeout=60):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         snap = p.snapshot()
-        if all(x.get('pending') is None for x in snap.get('keys', [])) and all(x.get('ended_at') is not None for x in snap.get('runs', [])):
+        if len(snap.get('keys', [])) >= len(p.names) and len(snap.get('known', [])) >= len(p.names) and all(x.get('pending') is None for x in snap.get('keys', [])) and all(x.get('ended_at') is not None for x in snap.get('runs', [])):
             return snap
         time.sleep(.1)
     return p.snapshot()
