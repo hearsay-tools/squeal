@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Independent row-1059 probe and judgement.
+
+The fixture deliberately records a failure before a later edit.  The probe takes
+that stored verdict before every plain run, then attributes words to each hook
+from raw output only.  ``Known failures:`` is a status summary, not a message.
+"""
+import json, os, re, statistics, subprocess as sp, time, traceback
+from pathlib import Path
+from proof import Target, hook_args, owed, logs, now
+from probe_b import text_of
+from project_b import OUT, RUNNER
+
+HARNESS = os.environ.get('HARNESS', 'claude-code')
+VERSIONS = os.environ.get('VERSIONS', 'base head').split()
+ROUNDS = int(os.environ.get('ROUNDS', '2'))
+SCENARIO = os.environ.get('SCENARIO', 'target')
+ARM = os.environ.get('STOP_ARM', 'trio')
+
+
+def packet(p, session='A', event='Stop', active=False):
+    x = {'session_id': p.sessions[session], 'cwd': str(p.root),
+         'hook_event_name': event, 'tool_calls': []}
+    if event == 'SessionStart': x['source'] = 'startup'
+    if event == 'Stop': x['stop_hook_active'] = active
+    return x
+
+
+def call(p, session='A', event='Stop', active=False):
+    names = {'SessionStart': 'session-start', 'UserPromptSubmit': 'user-prompt-submit',
+             'PostToolBatch': 'post-tool-batch', 'Stop': 'stop'}
+    return p.cmd(hook_args(p, names[event]), input=json.dumps(packet(p, session, event, active)), timeout=15)
+
+
+def setup(p):
+    # Policy is part of the test: this also exercises the block decision seam.
+    cfg = json.loads((p.root / 'squeal.config.json').read_text())
+    cfg['stop'] = {'blockOnKnownFailures': True}
+    p.put('squeal.config.json', json.dumps(cfg))
+    p.cmd(['git', 'add', '-A']); p.cmd(['git', 'commit', '-qm', 'probe policy'])
+    p.start()
+    call(p, 'A', 'SessionStart'); call(p, 'B', 'SessionStart')
+    for s in 'AB':
+        x = packet(p, s, 'UserPromptSubmit')
+        p.cmd(hook_args(p, 'user-prompt-submit'), input=json.dumps(x), timeout=15)
+
+
+def wait_owed(p, session='A', timeout=90):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        s = p.snapshot(); x = owed(s, p.sessions[session])
+        if x: return s
+        time.sleep(.05)
+    raise RuntimeError('stored failure did not become owed')
+
+
+def wait_green(p, paths, timeout=90):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        s = p.snapshot(); known = {x['path']: x for x in s['known']}
+        if all(known.get(path, {}).get('outcome') == 'pass' and
+               known.get(path, {}).get('validity') == 'current' for path in paths):
+            return s
+        time.sleep(.05)
+    raise RuntimeError('repair did not become current pass')
+
+
+def raw_words(raw):
+    text, decoded = text_of(raw)
+    # Only explicit lines are messages.  The status footer is intentionally
+    # excluded, since it names recorded failures without telling them.
+    words = []
+    for line in text.splitlines():
+        m = re.match(r'^\s*(FAIL|PASS)\s+(?:\[[^]]+\]\s+)?(tests/test_\d{3}\.test\.mjs)\b', line)
+        if m:
+            words.append({'word': m.group(1).lower(), 'path': m.group(2),
+                          'unconfirmed': 'not confirmed' in text.lower()})
+    # Rendered grouped failures list paths on indented lines.
+    if re.search(r'^\s*FAIL\s+\d+ checks with one error', text, re.M):
+        for path in sorted(set(re.findall(r'^\s+(?:\[[^]]+\]\s+)?(tests/test_\d{3}\.test\.mjs)\b', text, re.M))):
+            if not any(x['path'] == path and x['word'] == 'fail' for x in words):
+                words.append({'word': 'fail', 'path': path,
+                              'unconfirmed': 'not confirmed' in text.lower()})
+    return words, text, decoded
+
+
+def short_batch(p, label, active=False):
+    names = ['stop', 'stop-slow'] + (['waiter'] if HARNESS == 'claude-code' else []) if ARM == 'trio' else ['stop']
+    pkt = json.dumps(packet(p, 'A', 'Stop', active))
+    result = {'entries': {}, 'before': p.snapshot(), 'before_logs': logs(p)}
+    procs = {}; handles = {}; starts = {}
+    for name in names:
+        out = p.home / f'{label}-{name}.out'; err = p.home / f'{label}-{name}.err'
+        handles[name] = (out.open('w'), err.open('w')); starts[name] = time.monotonic()
+        proc = sp.Popen(list(map(str, hook_args(p, name))), cwd=p.root, env=p.env,
+                        stdin=sp.PIPE, stdout=handles[name][0], stderr=handles[name][1], text=True)
+        proc.stdin.write(pkt); proc.stdin.close(); p.children.append(proc); procs[name] = proc
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        for name, proc in procs.items():
+            if name not in result['entries'] and proc.poll() is not None:
+                out, err = handles[name]; raw = {'out': out.read_text(), 'err': err.read_text(),
+                    'exit': proc.returncode, 'seconds': time.monotonic() - starts[name]}
+                words, text, decoded = raw_words(raw)
+                result['entries'][name] = {'raw': raw, 'words': words, 'text': text, 'decoded': decoded}
+        if all(name in result['entries'] for name in names if name != 'waiter') and (
+                'waiter' not in names or 'waiter' in result['entries']): break
+        time.sleep(.01)
+    for name, proc in procs.items():
+        if name in result['entries']: continue
+        proc.terminate(); proc.wait(timeout=5)
+        out, err = handles[name]; raw = {'out': out.read_text(), 'err': err.read_text(),
+            'exit': proc.returncode, 'seconds': time.monotonic() - starts[name], 'cancelled': True}
+        words, text, decoded = raw_words(raw)
+        result['entries'][name] = {'raw': raw, 'words': words, 'text': text, 'decoded': decoded}
+    for out, err in handles.values(): out.close(); err.close()
+    result['after'] = p.snapshot()
+    result['new_logs'] = [line for name, text in logs(p).items()
+                          for line in text[len(result['before_logs'].get(name, '')):].splitlines()]
+    return result
+
+
+def all_words(row):
+    out = []
+    for source in row.get('hooks', []):
+        for name, entry in source['entries'].items():
+            for w in entry['words']:
+                out.append(dict(w, hook=name, phase=source['phase']))
+    return out
+
+
+def target_case(version, n):
+    p = Target(version, f'1059-{SCENARIO}-{n}')
+    try:
+        setup(p)
+        p.source(1, 0); p.source(2, 0)
+        gate = wait_owed(p); old = {x['path'] for x in owed(gate, p.sessions['A'])}
+        if SCENARIO == 'target': p.source(3, 0); expected = old
+        elif SCENARIO == 'repair': p.source(1, 1); expected = old
+        elif SCENARIO == 'change': p.source(1, 2); expected = old
+        else: raise RuntimeError(SCENARIO)
+        time.sleep(.3)
+        first = short_batch(p, 'first')
+        second = short_batch(p, 'second', active=any(e['text'].strip() for e in first['entries'].values()))
+        tool = call(p, 'A', 'PostToolBatch')
+        tw, tt, td = raw_words(tool)
+        row = {'scenario': SCENARIO, 'version': version, 'round': n, 'runner': RUNNER,
+               'harness': HARNESS, 'expected': sorted(expected), 'gate': gate,
+               'hooks': [{'phase': 'first', **first}, {'phase': 'second', **second},
+                         {'phase': 'tool', 'entries': {'tool': {'words': tw, 'text': tt,
+                         'decoded': td, 'raw': tool}}}], 'tool': tool}
+        # Stored verdict is captured before plain, as required by the review brief.
+        row['stored_before_plain'] = p.snapshot(); row['plain'] = p.plain()
+        words = all_words(row); row['words'] = words
+        row['duplicates'] = sorted({w['path'] for w in words if sum(x['path'] == w['path'] for x in words) > 1})
+        row['spoken_expected'] = sorted({w['path'] for w in words if w['word'] == 'fail' and w['path'] in expected})
+        row['old_counting_after_edit'] = sorted({w['path'] for w in words if w['path'] == 'tests/test_001.test.mjs' and not w['unconfirmed']}) if SCENARIO != 'target' else []
+        row['over_1_8'] = [e['raw']['seconds'] for h in row['hooks'][:2] for e in h['entries'].values() if e['raw']['seconds'] > 1.8]
+        row['timings'] = [e['raw']['seconds'] for h in row['hooks'][:2] for e in h['entries'].values()]
+        return row
+    except Exception:
+        return {'scenario': SCENARIO, 'version': version, 'round': n, 'error': traceback.format_exc()}
+    finally:
+        p.close(f'1059-{SCENARIO}-{version}-{n}')
+
+
+def timing_case(version, n):
+    p = Target(version, f'1059-timing-{n}')
+    try:
+        setup(p); p.source(1, 0); p.source(2, 0); wait_owed(p)
+        call(p, 'A', 'PostToolBatch')  # make the failure confirmed/told
+        confirmed = []
+        texts = []
+        for _ in range(100):
+            t = time.monotonic(); x = call(p, 'A', 'Stop'); confirmed.append(time.monotonic() - t)
+            texts.append(raw_words(x)[1])
+        p.source(1, 1); p.source(2, 1); wait_green(p, ['tests/test_001.test.mjs', 'tests/test_002.test.mjs'])
+        clean = []; clean_text = []
+        for _ in range(100):
+            t = time.monotonic(); x = call(p, 'A', 'Stop'); clean.append(time.monotonic() - t)
+            clean_text.append(raw_words(x)[1])
+        return {'scenario': 'timing', 'version': version, 'round': n, 'runner': RUNNER,
+                'harness': HARNESS, 'confirmed': confirmed, 'clean': clean,
+                'confirmed_text': texts[0] if texts else '', 'clean_text': clean_text[0] if clean_text else ''}
+    except Exception:
+        return {'scenario': 'timing', 'version': version, 'round': n, 'error': traceback.format_exc()}
+    finally: p.close(f'1059-timing-{version}-{n}')
+
+
+def judge(rows):
+    failures = []
+    for r in rows:
+        if r.get('error'): failures.append({'kind': 'probe-error', 'row': r['round'], 'error': r['error']}); continue
+        if r['scenario'] == 'target':
+            if not set(r['expected']) <= set(r['spoken_expected']): failures.append({'kind': 'silent', 'version': r['version'], 'round': r['round'], 'expected': r['expected'], 'spoken': r['spoken_expected']})
+            if r['duplicates']: failures.append({'kind': 'duplicate', 'version': r['version'], 'round': r['round'], 'paths': r['duplicates']})
+        else:
+            if r['old_counting_after_edit']: failures.append({'kind': 'stale-counting', 'version': r['version'], 'round': r['round'], 'paths': r['old_counting_after_edit']})
+        if r.get('over_1_8'): failures.append({'kind': 'budget', 'version': r['version'], 'round': r['round'], 'seconds': r['over_1_8']})
+    return failures
+
+
+def main():
+    rows = []
+    for n in range(1, ROUNDS + 1):
+        for version in VERSIONS:
+            row = timing_case(version, n) if SCENARIO == 'timing' else target_case(version, n)
+            rows.append(row)
+            with (OUT / 'rows.jsonl').open('a') as f: f.write(json.dumps(row) + '\n')
+            print(json.dumps({'scenario': SCENARIO, 'version': version, 'round': n,
+                              'error': row.get('error'), 'silent': bool(row.get('expected') and set(row['expected']) - set(row.get('spoken_expected', []))),
+                              'duplicates': row.get('duplicates'), 'old_counting': row.get('old_counting_after_edit'),
+                              'timing': {k: (statistics.median(row[k]), max(row[k])) for k in ('confirmed','clean') if k in row}}), flush=True)
+    (OUT / 'judgement.json').write_text(json.dumps({'scenario': SCENARIO, 'rows': len(rows), 'failures': judge(rows)}, indent=2))
+    if any(r.get('error') for r in rows): raise SystemExit(1)
+
+if __name__ == '__main__': main()
