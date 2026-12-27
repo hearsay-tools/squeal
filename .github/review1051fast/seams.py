@@ -39,10 +39,10 @@ def set_rows(f,rows):
 def backup(f,dest):
     with sqlite3.connect(database(f)) as src,sqlite3.connect(dest) as out:src.backup(out)
 def restore(f,src):
-    for suffix in ['-wal','-shm']:
-        p=Path(str(database(f))+suffix)
-        if p.exists():p.unlink()
-    shutil.copyfile(src,database(f))
+    # SQLite copies through its own journal; do not replace a live WAL inode.
+    source=sqlite3.connect(src);dest=sqlite3.connect(database(f))
+    try:source.backup(dest)
+    finally:source.close();dest.close()
 
 
 def switch(f,side):

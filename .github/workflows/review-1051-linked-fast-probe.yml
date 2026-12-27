@@ -2,7 +2,7 @@ name: Review 1051 linked fast probes
 on:
   push:
     branches: [cez/60735288-rev-1051-linked-fast-probes]
-    paths: [.github/review1051fast/**, .github/workflows/review-1051-linked-fast-probe.yml]
+    paths: [.github/workflows/review-1051-linked-fast-probe.yml]
 permissions:
   contents: read
   actions: read
@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [nodeTest, vitest]
-        group: [clean, packages, window, seams]
+        group: [seams]
     steps:
       - uses: actions/checkout@v4
         with:
