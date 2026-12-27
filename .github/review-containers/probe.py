@@ -178,6 +178,15 @@ def test_value():
     def control(self,cid,code):
         if not cid: return dict(code=1,out='',err='no container',ms=0)
         return command(['docker','exec',cid,'/opt/venv/bin/python','-c',"from pathlib import Path; c=Path('/tmp/review-control'); "+code])
+    def restart(self,cid):
+        # The owner may remove a container as soon as restart stops it.
+        # Docker then reports removal although the interruption happened.
+        begin=time.time_ns()
+        before=command(['docker','inspect','--format={{json .State}}',cid])
+        result=command(['docker','restart','--timeout=0',cid])
+        events=command(['docker','events',f'--since={begin//1000000000-1}',f'--until={time.time_ns()/1e9}',f'--filter=container={cid}','--format={{json .}}'],timeout=5)
+        emit(stage='restart-injection',version=self.version,cid=cid,begin=begin,before=before,result=result,events=events)
+        return result
     def release(self,i,cid=None):
         return self.control(cid or self.container(i),"c.mkdir(exist_ok=True); (c/'release').write_text('1')")
     def start_block(self,i,n,mode='block'):
@@ -244,7 +253,7 @@ def histories(version):
                         must(['docker','exec','--user=0',cid,'/opt/venv/bin/python','-c',code])
                 elif kind=='container':
                     cid=containers[i]
-                    if cid: must(['docker','restart','--time=0',cid])
+                    if cid: p.restart(cid)
             if kind=='image': must(['docker','tag',f'review-full:{"one" if (n//5)%2 else "two"}',p.tag])
             if overlap:
                 for i in [0,1]:
@@ -273,7 +282,7 @@ def hazards(version):
                         if not shells: raise RuntimeError(('no open shell',chain))
                         must(['docker','exec',cid,'/opt/venv/bin/python','-c','import os,sys; os.kill(int(sys.argv[1]),9)',str(shells[-1])])
                         emit(stage='killed-shell',version=version,chain=chain)
-                    elif kind=='restart': must(['docker','restart','--time=0',cid])
+                    elif kind=='restart': p.restart(cid)
                     else:
                         p.source(0,n+2)
                         p.hook(0)
@@ -283,6 +292,8 @@ def hazards(version):
                         p.hook(0)
                     p.release(0,cid)
                     interrupted=f.result()
+                    leftover=command(['docker','exec',cid,'/opt/venv/bin/python','-c',"import pathlib,sys; p=pathlib.Path('/proc')/sys.argv[1]/'cmdline'; print(p.read_bytes() if p.exists() else b'')",str(pid)])
+                    emit(stage='interrupted-process',version=version,kind=kind,round=n,pid=pid,result=leftover)
                     emit(stage='interrupted',version=version,kind=kind,round=n,result=interrupted,db=p.db(0))
                 else: p.source(0,n+2,kind if kind in ['child','long'] else 'normal')
                 p.release(0)
