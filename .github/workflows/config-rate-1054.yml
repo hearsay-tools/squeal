@@ -1,0 +1,46 @@
+name: Config rate (temporary)
+on:
+  push:
+    branches: [cez/60735288-large-store-bench]
+    paths: [.github/workflows/config-rate-1054.yml, bench/probe/config_rate.py]
+permissions:
+  contents: read
+jobs:
+  rate:
+    name: rate (${{ matrix.kind }}, ${{ matrix.copy }})
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [beside]
+        copy: [1, 2, 3, 4, 5]
+        include:
+        - {kind: alone, copy: 1}
+        - {kind: alone, copy: 2}
+    env:
+      GIT_NO_REPLACE_OBJECTS: "1"
+      CARGO_INCREMENTAL: "0"
+    steps:
+    - uses: actions/checkout@v4
+      with: {path: bench-branch}
+    - uses: actions/checkout@v4
+      with: {path: r1051, ref: 8c0c4a106636db2b72e045b2fbaf3b244ef95896}
+    - uses: actions/checkout@v4
+      with: {path: r1054, ref: cez/60735288-start-report-linked}
+    - name: Rate
+      shell: bash
+      run: |
+        cp -r r1054 fixed
+        for a in r1051 r1054 fixed; do python3 bench-branch/bench/probe/config_rate.py $PWD/$a $a; done
+        (cd r1051/rust && rustup toolchain install)
+        t() { (cd $1/rust && shift && cargo test --locked --features squeal-daemon/dev-harness -p squeal-cli --test cli "$@"); }
+        for a in r1051 r1054 fixed; do t $a --no-run 2>&1 | tail -n 1; done
+        df -h . | tail -n 1
+        if [ ${{ matrix.kind }} = alone ]; then n=50 f=run::newer_revision::a_changed_config_keeps; else n=20 f=run::newer_revision::; fi
+        for i in $(seq $n); do for a in r1051 r1054 fixed; do
+          s=$SECONDS
+          if t $a -- $f > log 2>&1; then r=ok; else r=RED; fi
+          echo "ROUND ${{ matrix.kind }} $a $i $r $((SECONDS - s)) s $(grep -E '\.\.\. FAILED' log | awk '{print $2}' | tr '\n' ' ')"
+          [ $r = ok ] || { grep -E '^REVISION|completed at revision|panicked' log || true; }
+        done; done
