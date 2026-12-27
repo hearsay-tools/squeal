@@ -7,14 +7,14 @@ use squeal_hosts::{
     container::{Batch, ContainerRunner, State, mark},
     process::command::HostOutcome,
 };
+use std::{fs, thread, time::Duration};
+#[cfg(target_os = "linux")]
 use std::{
-    fs,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    thread,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 /// What the open shells of the fake container find there.
