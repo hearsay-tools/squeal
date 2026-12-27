@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "base": "7425d35b30847f39bd7018120557123f6b73feb9",
+  "head": "c3dc0f9a710bfdb22d4ed5c24d4a447c9d1d331b",
+  "required_kills": 1,
+  "cases": [
+    {
+      "id": "R01",
+      "rule": "The repaired first-successful-proof guard rejects the original wrong-key mutant.",
+      "product_file": "rust/crates/squeal-daemon/src/registration/evidence.rs",
+      "product_sha256": "e38d15444098fc22a72634c805523f2043a4e41f093628ad6df625be00ac50ce",
+      "anchor": "    pub(crate) fn fresh(&self, deadline: Instant) -> io::Result<Evidence> {\n        self.read_evidence(Command::Fresh { compare: true }, deadline)\n    }",
+      "replacement": "    pub(crate) fn fresh(&self, deadline: Instant) -> io::Result<Evidence> {\n        static FIRST_SUCCESS: std::sync::atomic::AtomicBool =\n            std::sync::atomic::AtomicBool::new(true);\n        self.read_evidence(Command::Fresh { compare: true }, deadline).map(|mut proof| {\n            if proof.fresh && !proof.files.is_empty()\n                && FIRST_SUCCESS.swap(false, std::sync::atomic::Ordering::SeqCst)\n            {\n                proof.files[0].key.push_str(\"-T16-wrong-first-key\");\n                eprintln!(\"T16_CORRUPTED_FIRST_SUCCESS revision={} file={} key={}\",\n                    proof.revision, proof.files[0].path, proof.files[0].key);\n            }\n            proof\n        })\n    }",
+      "test_file": "rust/crates/squeal-daemon/tests/registration/publication.rs",
+      "test_sha256": "97c3b22fc981c867fdaa5425852a7fc963311104f980892279547d43d105083e",
+      "test_name": "registration::faults::publication::a_listing_joined_after_a_failed_step_is_still_compared_with_disk",
+      "package": "squeal-daemon",
+      "target": [
+        "--lib"
+      ],
+      "features": [
+        "dev-harness"
+      ],
+      "expected_assertion": {
+        "file_suffix": "registration/publication.rs",
+        "line_start": 22,
+        "line_end": 22,
+        "panic_regex": "the first proof was wrong"
+      }
+    }
+  ]
+}

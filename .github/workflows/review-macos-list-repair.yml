@@ -1,0 +1,58 @@
+name: Temporary independent first-proof repair red proof
+on:
+  push:
+    branches: [cez/60735288-rev-macos-list-ci]
+    paths: ['.github/workflows/review-macos-list-repair.yml']
+permissions:
+  contents: read
+jobs:
+  mutations:
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c3dc0f9a710bfdb22d4ed5c24d4a447c9d1d331b
+      - uses: actions/checkout@v4
+        with:
+          path: review-probes
+          sparse-checkout: scripts/review-macos-list
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+          cache: pnpm
+      - run: |
+          set +e
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+          installed=$?
+          pnpm run build
+          built=$?
+          test "$installed" = 0 && test "$built" = 0
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: mac-list-mutations-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Eight original-versus-broken product rules
+        run: |
+          set +e
+          python3 -u review-probes/scripts/review-macos-list/mutations.py --checkout "$GITHUB_WORKSPACE" --output "$GITHUB_WORKSPACE/review-mutations" --timeout-seconds 1200 --plan review-probes/scripts/review-macos-list/repair-plan.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-list-repair-proof
+          path: review-mutations/
+
+# Corrected dev-harness selection and checked-proof mutant; retain earlier three actual reds.
