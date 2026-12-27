@@ -207,8 +207,12 @@ fn a_whole_pass_takes_fewer_looks_than_runs() {
 #[ignore = "requires SQUEAL_NODE"]
 fn nothing_that_somebody_waits_for_waits_for_other_runs() {
     type Reason = fn(&Scratch, &mut WorktreeEngine, [usize; 4]);
-    let reasons: [(&str, Reason); 5] = [
+    let reasons: [(&str, Reason); 6] = [
         ("a hook asks", |_, e, _| e.set_asked(true)),
+        ("a wait asks for its file", |_, e, four| {
+            let key = String::new();
+            e.await_files(&[(TestFileRef::new("p", path(Node, four[0])), key)])
+        }),
         ("an edit", |t, _, _| {
             let waits = (0..9).find(|n| !ran(t).contains(n)).unwrap();
             says(t, Node, waits, 2);
@@ -235,6 +239,101 @@ fn nothing_that_somebody_waits_for_waits_for_other_runs() {
             w.until(why, |w| own(w, four[3]) == [FAIL]);
         }
         w.e.shutdown().unwrap();
+    }
+}
+
+/// A wait for many, as for a folder, has no answer before the last of them. It
+/// ends the wait of the runs once, and not with each of its files.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_wait_for_many_files_ends_the_wait_of_runs_with_its_last_one() {
+    for asks in [false, true] {
+        let (t, mut w, four) = three_wait("gather-many", Node, 12);
+        let queued = (0..12).find(|n| !ran(&t).contains(n)).unwrap();
+        let named = [four[0], four[3], queued].map(|n| TestFileRef::new("p", path(Node, n)));
+        let question = named.clone().map(|file| (file, String::new()));
+        let first = if asks { 2 } else { 0 };
+        w.e.request(&named[first..], now() + 60_000).unwrap();
+        let ask = |w: &mut Watched, ms| {
+            for _ in 0..ms / 100 {
+                if asks {
+                    w.e.await_files(&question);
+                }
+                keep_on(w, 100);
+            }
+        };
+        ask(&mut w, 300);
+        release(&t, four[3]);
+        w.until("the last one runs", |_| ran(&t).contains(&queued));
+        ask(&mut w, 300);
+        assert!(w.batches.is_empty(), "{asks}: {:?}", w.batches);
+        assert!(!w.e.control().judging);
+        release(&t, queued);
+        let all = [four[0], four[1], four[2], four[3], queued];
+        w.until("all five", |w| {
+            all.iter().all(|&n| w.said(&path(Node, n)) == [PASS])
+        });
+        end(t, w, Node);
+    }
+}
+
+/// A run that only waits for others is to everybody a run that goes on. What
+/// is published stands beside it, up to the look that judges it.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn what_is_published_stands_beside_runs_that_wait() {
+    let (t, mut w, four) = three_wait("gather-stands", Node, 9);
+    let c = w.e.control();
+    assert!(c.ready && c.settling && !c.judging, "{c:?}");
+    let file = TestFileRef::new("p", path(Node, four[0]));
+    let status = w.e.status();
+    let row = status.files.iter().find(|f| f.file == file).unwrap();
+    let other = status.files.iter().find(|f| f.current);
+    assert!(!row.current && other.is_none(), "{status:?}");
+    let asked = [(file, row.key.clone())];
+    assert_eq!(w.e.holding(c.revision, &asked), Some(true));
+    // One of them is being saved. The others are not known, but soon.
+    let clock = now();
+    w.e.gather_for(NONE, ROOM);
+    until(|| {
+        w.e.step(clock, 1_000 + clock as i64).unwrap();
+        w.e.pending().is_some()
+    });
+    assert!(w.e.control().judging);
+    end(t, w, Node);
+}
+
+/// A save takes longer than a test. While somebody asks, no more runs wait for
+/// theirs than there are slots, so there is soon a moment without any.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn while_somebody_asks_the_runs_that_ended_go_before_new_ones() {
+    let (t, mut e) = project("gather-first", Node, 2, 40);
+    e.gather_for(LONG, ROOM);
+    let mut w = Watched::new(e);
+    w.until("ten ended", |w| w.e.active_tiers().count() >= 12);
+    let before = ran(&t).len();
+    w.e.set_asked(true);
+    until(|| {
+        let clock = now();
+        w.e.step(clock, 1_000 + clock as i64).unwrap();
+        if let Some((token, _)) = w.e.pending() {
+            keep_running(&mut w.e, 60);
+            w.e.ack(token).unwrap();
+        }
+        !w.e.control().settling
+    });
+    let more = ran(&t).len() - before;
+    assert!(more <= 6, "{more} started");
+    end(t, w, Node);
+}
+/// The runs go on during a slow save.
+fn keep_running(e: &mut WorktreeEngine, ms: u64) {
+    let end = Instant::now() + Duration::from_millis(ms);
+    while Instant::now() < end {
+        let clock = now();
+        e.step(clock, 1_000 + clock as i64).unwrap();
+        std::thread::sleep(Duration::from_millis(2));
     }
 }
 

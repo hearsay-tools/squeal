@@ -58,6 +58,10 @@ poll for jumps of the calendar. No sleep is needed in a test.
    refresh claims or take hits **before** stepping at that boundary. Use
    `hold_until(Some(at))` to prevent starts or edit preemption until `at`,
    `None` to release. Holds never suppress run deadlines.
+   More queued files of slot runners than four edit runs take are a broad wait
+   (`broad.rs`, 032-1034): they fill the slots, before everything else in the
+   background, and are no first-group work. A later wait for few files takes
+   its files out of it.
 6. Drive `step(now, |ask| Some(Grant::local(ask.want)))` with the actual
    capacity provider instead of the example unlimited one. `Ask` is a pure
    query, not a lease; return `None` on refusal. One call emits one action:

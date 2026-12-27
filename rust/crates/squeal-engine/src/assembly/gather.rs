@@ -11,6 +11,8 @@ use std::time::Instant;
 const LEAST: Duration = Duration::from_millis(25);
 const ROUNDS: u32 = 3;
 const LONGEST: Duration = Duration::from_secs(5);
+/// A wait asks each 200 ms, and after a second without an answer again.
+const AWAITED_MS: u64 = 3_000;
 /// What all of them may keep, in memory and in their log folders.
 const BYTES: usize = 32 << 20;
 
@@ -19,6 +21,8 @@ pub(super) struct Gather {
     bytes: usize,
     /// A hook or a command waits for an answer of this engine.
     asked: bool,
+    /// What waits ask for again and again, each until then.
+    awaited: Vec<(Vec<TestFileRef>, u64)>,
     /// The first of the runs has waited since then.
     since: Option<Instant>,
     began: Option<Instant>,
@@ -35,6 +39,7 @@ impl Default for Gather {
             least: LEAST,
             bytes: BYTES,
             asked: false,
+            awaited: vec![],
             since: None,
             began: None,
             took: Duration::ZERO,
@@ -62,6 +67,21 @@ impl WorktreeEngine {
     /// Somebody waits for an answer, and the runs that ended go first.
     pub fn set_asked(&mut self, asked: bool) {
         self.gather.asked = asked;
+    }
+    /// A wait has asked for the end of these files.
+    pub fn await_files(&mut self, files: &[(TestFileRef, String)]) {
+        let files: Vec<_> = files.iter().map(|(file, _)| file.clone()).collect();
+        let (now, until) = (self.now, self.now.saturating_add(AWAITED_MS));
+        let awaited = &mut self.gather.awaited;
+        awaited.retain(|(own, end)| *end > now && *own != files);
+        awaited.push((files, until));
+    }
+    /// A run that has ended is being judged, or has to be: not one that only
+    /// waits for others. Nobody has seen the end of that one, so it is like a
+    /// run that takes a little longer.
+    pub(super) fn judges(&self) -> bool {
+        let mut ended = self.flights.iter().filter(|f| !f.active()).peekable();
+        ended.peek().is_some() && (self.gather.began.is_some() || !self.all_wait())
     }
     pub fn asked(&self) -> bool {
         self.gather.asked
@@ -99,7 +119,7 @@ impl WorktreeEngine {
             || runs >= limit
             || self.keeps_much()
             || self.flights.len() == runs
-            || !ended().all(|f| self.waits(f))
+            || !self.all_wait()
             || !self.settled_inventory()
         {
             return false;
@@ -114,18 +134,50 @@ impl WorktreeEngine {
         self.keeps_much() && !self.scheduler.edit_is_due(self.now)
     }
 
+    /// Somebody waits for an answer that needs all runs judged that ended. If
+    /// others went on to start and end, that moment would seldom come.
+    pub(super) fn saves_first(&self) -> bool {
+        let ended = self.flights.iter().filter(|f| !f.active()).count();
+        self.gather.asked
+            && ended >= self.scheduler.slots()
+            && !self.scheduler.edit_is_due(self.now)
+    }
+
     fn keeps_much(&self) -> bool {
         let ended = self.flights.iter().filter(|f| !f.active());
         ended.map(|f| f.keeps).sum::<usize>() >= self.gather.bytes
     }
 
-    fn waits(&self, f: &Flight) -> bool {
-        f.waits
-            && !f.routed
-            && !f.bar_all
-            && f.barred.is_empty()
-            && self.scheduler.in_slot(f.tier.id)
-            && !self.scheduler.is_named(f.tier.id)
+    /// Nobody needs the result of one of the runs that have ended now. A wait
+    /// has its answer once all its files have one, so only the last of them to
+    /// end ends the wait of the others. A wait for many leaves the rest alone.
+    fn all_wait(&self) -> bool {
+        let ended = || self.flights.iter().filter(|f| !f.active());
+        let ids: Vec<_> = ended().map(|f| f.tier.id).collect();
+        if ids.is_empty() {
+            return true;
+        }
+        let batches = self.scheduler.batches_that_go_on(&ids);
+        let goes_on = |file: &TestFileRef| {
+            let id = self.inventory.id(&self.ledger, file);
+            let state = id.and_then(|id| self.scheduler.state(id));
+            state.is_some_and(|(_, phase)| phase.goes_on(&ids))
+        };
+        let answered: Vec<_> = (self.gather.awaited.iter())
+            .filter(|(files, end)| *end > self.now && !files.iter().any(goes_on))
+            .flat_map(|(files, _)| files)
+            .collect();
+        ended().all(|f| {
+            let id = f.tier.id;
+            f.waits
+                && !f.routed
+                && !f.bar_all
+                && f.barred.is_empty()
+                && self.scheduler.in_slot(id)
+                && !self.scheduler.is_edit(id)
+                && self.scheduler.batches_of(id).all(|b| batches.contains(&b))
+                && !f.files.iter().any(|file| answered.contains(&file))
+        })
     }
 }
 
