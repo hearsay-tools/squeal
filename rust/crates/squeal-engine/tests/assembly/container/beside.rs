@@ -189,6 +189,60 @@ fn a_cut_run_of_pytest_leaves_its_container_and_the_run_beside_it() {
     w.e.shutdown().unwrap();
 }
 
+/// One edit is listed once, and the end of its run asks once whether that
+/// listing stands. Each question takes one look at the container.
+fn an_edit_is_listed_once(t: &Scratch, mut w: Watched, path: &str, texts: [&str; 2]) {
+    w.settled();
+    for text in texts {
+        let runs = w.batches.len();
+        let keyed = w.e.key_steps();
+        forget(t);
+        t.write(path, text);
+        w.until("the edit", |w| w.batches.len() > runs);
+        w.settled();
+        assert_eq!(w.e.key_steps(), keyed + 1);
+        assert_eq!(count(t, "inspect"), 2, "{:?}", calls(t));
+    }
+    w.e.shutdown().unwrap();
+}
+#[test]
+fn an_edit_of_a_pytest_project_is_listed_once() {
+    let t = Scratch::new("beside-once-pytest");
+    an_edit_is_listed_once(&t, pytest(&t, ""), "m.py", ["V = 2\n", "V = 3\n"]);
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE inside the fake container only"]
+fn an_edit_of_a_node_project_is_listed_once() {
+    let t = Scratch::new("beside-once-node");
+    let mut w = nodes(&t);
+    both_nodes(&t, &mut w);
+    release(&t, "x");
+    release(&t, "y");
+    let texts = ["export default 1; //", "export default 1; // 2"];
+    an_edit_is_listed_once(&t, w, "x.mjs", texts);
+}
+
+/// Git ignores the packages. The answer that a listing stands is of a time
+/// after the runs, so neither of them counts.
+#[test]
+fn packages_that_move_during_two_runs_leave_no_result() {
+    let t = Scratch::new("beside-packages");
+    hold(&t, &["a", "b"]);
+    let mut w = pytest(&t, "");
+    both(&t, &mut w, 1);
+    let hook = crate::python::site(&t).join("extra.pth");
+    fs::write(&hook, "import os; os.environ['PTH_982']='1'\n").unwrap();
+    release(&t, "a");
+    release(&t, "b");
+    w.settled();
+    for file in FILES {
+        let said = w.said(file);
+        assert_ne!(said[0].0, Decision::Accepted, "{file}: {:?}", w.batches);
+        assert_eq!(said.last(), Some(&PASS), "{file}");
+    }
+    w.e.shutdown().unwrap();
+}
+
 /// Two node:test files, that both run.
 fn nodes(t: &Scratch) -> Watched {
     fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
