@@ -97,6 +97,12 @@ impl Repo {
         }
         Ok(Some(db))
     }
+    /// How many files the copy of the stable release's results has looked at.
+    /// `None`: there is nothing left to copy, or the store does not say.
+    pub(super) fn copied(&self) -> Option<i64> {
+        let db = self.db_within(Duration::from_secs(1)).ok()??;
+        squeal_daemon::results::legacy_copied(&db, &self.id).ok()?
+    }
     pub(super) fn read(&self) -> Result<State> {
         self.read_within(Duration::from_secs(10))
     }

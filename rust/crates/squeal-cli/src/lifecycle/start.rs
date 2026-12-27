@@ -135,9 +135,18 @@ pub(super) fn run(repo: &Repo, io: &mut Io<'_>) -> Result<u8> {
     serve_native(repo, io, None)
 }
 fn serve_native(repo: &Repo, io: &mut Io<'_>, handoff: Option<&Handoff>) -> Result<u8> {
-    let end = Instant::now() + Duration::from_secs(30);
+    let end = Instant::now() + native::WAIT;
     let end = handoff.map_or(end, Handoff::deadline);
-    match native::start(repo, end) {
+    let copied = repo.copied();
+    if copied.is_some() {
+        writeln!(
+            io.stderr,
+            "squeal: taking over the results of the stable release for {}, once for this worktree; this can take some seconds",
+            repo.root.display()
+        )?;
+        io.stderr.flush()?;
+    }
+    match native::start(repo, end, copied) {
         Ok(Started::Serving(word, registration)) => {
             if let Err(e) = marks::served(repo, &registration) {
                 writeln!(
@@ -170,12 +179,7 @@ fn serve_native(repo: &Repo, io: &mut Io<'_>, handoff: Option<&Handoff>) -> Resu
         )
         .into()),
         Err(e) if e.downcast_ref().is_some_and(serving::is_busy) => Err(kept_busy(repo).into()),
-        Err(e)
-            if e.downcast_ref::<std::io::Error>()
-                .is_some_and(|e| e.kind() == std::io::ErrorKind::TimedOut) =>
-        {
-            Err(unreachable(repo).into())
-        }
+        Err(e) if native::timed_out(e.as_ref()) => Err(unreachable(repo).into()),
         Err(e) => Err(format!(
             "no daemon could be reached or started for {}: {e}",
             repo.root.display()

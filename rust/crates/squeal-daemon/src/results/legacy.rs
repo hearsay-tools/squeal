@@ -4,7 +4,7 @@ use crate::{
     journal::queue::Request,
     writer::{Job, Priority, Writer},
 };
-use rusqlite::{OptionalExtension, Row, Statement};
+use rusqlite::{Connection, OptionalExtension, Row, Statement};
 use squeal_json::{MAX_SAFE_INTEGER, array, object, parse};
 use squeal_keys::digest::sha256_text;
 use std::collections::HashSet;
@@ -196,35 +196,43 @@ fn note(wt: &str) -> String {
     format!("dev.ledger.{wt}.copying")
 }
 
-/// In the registration's job, before the engine exists: whether the proofs of
-/// the stable release still have to be copied. TS leaves Rust meta alone on
-/// rollback. Neither a damaged stamp nor a single orphan witness permits
-/// reconstructing missing evidence from the shared results table. Only a note
-/// that this version left, with no engine since, says that a copy goes on.
-pub(crate) fn owe_legacy(tx: &Transaction<'_>, wt: &str) -> Result<bool> {
+/// Whether the proofs of the stable release still have to be copied, and how
+/// many files the copy has looked at. TS leaves Rust meta alone on rollback.
+/// Neither a damaged stamp nor a single orphan witness permits reconstructing
+/// missing evidence from the shared results table. Only a note that this
+/// version left, with no engine since, says that a copy goes on.
+pub fn legacy_copied(db: &Connection, wt: &str) -> Result<Option<i64>> {
     let has = |key: String| -> Result<bool> {
-        tx.prepare("SELECT 1 FROM meta WHERE key=?")?.exists([key])
+        db.prepare("SELECT 1 FROM meta WHERE key=?")?.exists([key])
     };
-    let noted = has(note(wt))?;
     // An engine starts only after the copy, so another version wrote it.
     if has(format!("dev.ledger.{wt}.stamp"))? {
-        if noted {
-            tx.execute("DELETE FROM meta WHERE key=?", [note(wt)])?;
-        }
-        return Ok(false);
+        return Ok(None);
     }
-    if noted {
-        return Ok(true);
+    let noted = "SELECT CAST(value AS INTEGER) FROM meta WHERE key=?";
+    let noted = db.query_row(noted, [note(wt)], |r| r.get(0)).optional()?;
+    if noted.is_some() {
+        return Ok(noted);
     }
-    let owed = !tx
+    let owed = !db
         .prepare("SELECT 1 FROM meta WHERE key>=? AND key<?")?
         .exists(history::witness_range(wt))?
-        && tx
+        && db
             .prepare("SELECT 1 FROM test_file_keys WHERE worktree_id=? AND key<>'' LIMIT 1")?
             .exists([wt])?;
-    if owed {
-        tx.execute("INSERT INTO meta(key,value) VALUES (?,'1')", [note(wt)])?;
-    }
+    Ok(owed.then_some(0))
+}
+
+/// In the registration's job, before the engine exists: leaves the note if
+/// there is something to copy.
+pub(crate) fn owe_legacy(tx: &Transaction<'_>, wt: &str) -> Result<bool> {
+    let owed = legacy_copied(tx, wt)?.is_some();
+    let change = if owed {
+        "INSERT OR IGNORE INTO meta(key,value) VALUES (?,'0')"
+    } else {
+        "DELETE FROM meta WHERE key=?"
+    };
+    tx.execute(change, [note(wt)])?;
     Ok(owed)
 }
 
@@ -303,5 +311,10 @@ fn step(tx: &Transaction<'_>, wt: &str, after: &TestFileRef) -> Result<Option<Te
         tx.execute("DELETE FROM meta WHERE key=?", [note(wt)])?;
         return Ok(None);
     }
+    // `squeal start` waits as long as this moves.
+    tx.execute(
+        "UPDATE meta SET value=CAST(value AS INTEGER)+? WHERE key=?",
+        params![STEP as i64, note(wt)],
+    )?;
     Ok(last)
 }
