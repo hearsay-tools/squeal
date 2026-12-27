@@ -2,13 +2,13 @@
 """Observe this disposable fixture's own SSH stdio; never substitutes a runner."""
 import os,sys,json,time,subprocess as sp,threading,pathlib as P
 directory=P.Path(os.environ['PROBE_WIRE']);directory.mkdir(parents=True,exist_ok=True)
-pid=os.getpid();pending={};runner=None;after_run=False;lock=threading.Lock()
+pid=os.getpid();pending={};runner=None;after_run=False;run_ended_at=0;lock=threading.Lock()
 def log(**x):
     with open(directory/f'{pid}.jsonl','a') as f:f.write(json.dumps(dict(at_us=time.time_ns()//1000,pid=pid,runner=runner,**x))+'\n')
 child=sp.Popen(['/usr/bin/ssh',*sys.argv[1:]],stdin=sp.PIPE,stdout=sp.PIPE)
 log(event='open',command=sys.argv[1:])
 def observe(line,direction):
-    global runner,after_run
+    global runner,after_run,run_ended_at
     marker=b'\x01squeal-runner-host '
     if marker not in line:return
     line=line.split(marker,1)[1]
@@ -19,14 +19,15 @@ def observe(line,direction):
     if direction=='to' and x.get('m'):pending[x.get('id')]=method
     if method=='start' and direction=='to':runner=x.get('a',[{}])[0].get('runner')
     if method=='run' and direction=='to':after_run=False
-    if direction=='from' and method=='run' and 'r' in x:after_run=True
+    if direction=='from' and method=='run' and 'r' in x:
+        after_run=True;run_ended_at=time.time_ns()//1000
     log(event='wire',direction=direction,method=method,message=x if len(line)<16000 else dict(id=x.get('id'),m=x.get('m'),bytes=len(line)))
     arm=directory/'arm.json'
     try:config=json.loads(arm.read_text())
     except Exception:return
     if config.get('runner') not in [None,runner]:return
     stage=config['stage']
-    hit=direction=='to' and ((stage=='listing' and method=='testFiles') or (stage=='run' and method=='run') or (stage=='save' and after_run and method in ['testFiles','environment','coreEnvironment','recheck']))
+    hit=direction=='to' and ((stage=='listing' and method=='testFiles') or (stage=='run' and method=='run') or (stage=='save' and after_run and run_ended_at>config.get('armed_at_us',0) and method in ['testFiles','environment','coreEnvironment','recheck']))
     if not hit:return
     try:arm.unlink()
     except FileNotFoundError:return

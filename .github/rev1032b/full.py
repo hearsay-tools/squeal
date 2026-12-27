@@ -44,7 +44,7 @@ class Mixed(Fixture):
             if path.startswith('v/'):
                 runner='vitest';args=['node','node_modules/vitest/vitest.mjs','run','--config','vitest.config.mjs',path];executed=lambda r:re_has_test(r)
             elif path.startswith('nt/'):
-                runner='node-test';args=['node','--test',path];executed=lambda r:bool(re.search(r'# tests 1\b',clean(r['out']+r['err'])))
+                runner='node-test';args=['node','--test','--test-reporter=tap',path];executed=lambda r:bool(re.search(r'# tests 1\b',clean(r['out']+r['err'])))
             elif path.startswith('j/'):
                 runner='jest';args=['node','node_modules/jest/bin/jest.js','--config','jest.config.cjs','--runInBand','--runTestsByPath',path];executed=lambda r:bool(re.search(r'Test Suites:\s+1 (passed|failed)',clean(r['out']+r['err'])))
             else:
@@ -82,7 +82,7 @@ def sequence(lab,tag,remote=True):
 
 def arm(f,stage,action,runner='vitest'):
     for n in ['hit.json','release']:(f.wire/n).unlink(missing_ok=True)
-    (f.wire/'arm.json').write_text(json.dumps(dict(stage=stage,action=action,runner=runner)))
+    (f.wire/'arm.json').write_text(json.dumps(dict(stage=stage,action=action,runner=runner,armed_at_us=time.time_ns()//1000)))
 def await_hit(f,limit=60):
     end=time.monotonic()+limit
     while time.monotonic()<end:

@@ -61,7 +61,7 @@ class Fixture:
         payload={'cwd':str(self.root),'session_id':self.session,'hook_event_name':{'session-start':'SessionStart','post-tool-use':'PostToolUse','stop':'Stop','session-end':'SessionEnd'}[event],'tool_name':'Edit','tool_input':{'file_path':str(self.root/'source.mjs')},'tool_response':{'ok':True}}
         return self.cli('hook','codex',event,stdin=json.dumps(payload),timeout=15)
     def snapshot(self):
-        r=self.cli('status','.','--json',timeout=15);status=parsed(r);return status,{f['path']:f for f in status.get('selection',{}).get('testFiles',[])},r
+        r=self.cli('status','.','--json',timeout=15);status=parsed(r);self.worktree_id=status.get('worktreeId');return status,{f['path']:f for f in status.get('selection',{}).get('testFiles',[])},r
     def settle(self,expected,limit=180):
         end=time.monotonic()+limit;last={};files={}
         while time.monotonic()<end:
@@ -69,11 +69,14 @@ class Fixture:
             if len(files)==self.count and all(f.get('state')=='current' and f.get('verdict')==expected for f in files.values()):return last,files
             time.sleep(.2)
         raise RuntimeError(json.dumps(dict(reason='missing current counts',expected=self.count,files=files,last=last))[:5000])
+    def common_dir(self):
+        answer=run(['git','rev-parse','--git-common-dir'],self.root,self.env);assert answer['code']==0,answer
+        return (self.root/answer['out'].strip()).resolve()
     def db_rows(self):
-        db=self.root/'.git/squeal/store.sqlite';c=sqlite3.connect(f'file:{db}?mode=ro',uri=True);c.row_factory=sqlite3.Row
+        db=self.common_dir()/'squeal/store.sqlite';c=sqlite3.connect(f'file:{db}?mode=ro',uri=True);c.row_factory=sqlite3.Row
         try:
-            sql="SELECT c.project,c.test_path,k.outcome,k.validity,t.key,t.revision,r.outcome result_outcome,r.run_id,r.recorded_at FROM checks c JOIN known_states k ON c.id=k.check_id JOIN test_file_keys t ON t.worktree_id=k.worktree_id AND t.project=c.project AND t.path=c.test_path LEFT JOIN results r ON r.check_id=c.id AND r.key=t.key WHERE c.kind='test'"
-            return {r['test_path']:dict(r) for r in c.execute(sql)}
+            sql="SELECT c.project,c.test_path,k.outcome,k.validity,t.key,t.revision,r.outcome result_outcome,r.run_id,r.recorded_at FROM checks c JOIN known_states k ON c.id=k.check_id JOIN test_file_keys t ON t.worktree_id=k.worktree_id AND t.project=c.project AND t.path=c.test_path LEFT JOIN results r ON r.check_id=c.id AND r.key=t.key WHERE c.kind='test' AND k.worktree_id=?"
+            return {r['test_path']:dict(r) for r in c.execute(sql,(self.worktree_id,))}
         finally:c.close()
     def remote_root(self):
         command=f"find {self.cache} -name identity.txt -not -path '*/node_modules/*' -print"
@@ -100,8 +103,8 @@ class Fixture:
             emit(type='comparison',tag=self.tag,runner=self.runner,phase=phase,path=path,remote=self.remote,remote_root=root,edit_at_us=self.edited_at,message_at_us=[h['end_us'] for h in messages],stored_verdict=row['outcome'],stored_key=row['key'],stored_revision=row['revision'],stored_result=row,status_file=file,plain_exit=plain['code'],plain=plain,byte_hashes=local,remote_hashes=parsed(hashes),match=match)
             assert match,(file,row,plain)
     def save(self):
-        (self.out/'calls.json').write_text(json.dumps(self.calls));logs={str(p.relative_to(self.root)):p.read_text(errors='replace') for p in (self.root/'.git/squeal').rglob('*.log')};(self.out/'logs.json').write_text(json.dumps(logs))
-        p=self.root/'.git/squeal/store.sqlite'
+        common=self.common_dir();(self.out/'calls.json').write_text(json.dumps(self.calls));logs={str(p.relative_to(common)):p.read_text(errors='replace') for p in (common/'squeal').rglob('*.log')};(self.out/'logs.json').write_text(json.dumps(logs))
+        p=common/'squeal/store.sqlite'
         if p.exists():
             c=sqlite3.connect(f'file:{p}?mode=ro',uri=True);dest=sqlite3.connect(self.out/'store.sqlite');c.backup(dest);dest.close();c.close()
 def re_has_test(result):
