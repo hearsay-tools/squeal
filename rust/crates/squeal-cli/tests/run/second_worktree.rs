@@ -1,6 +1,8 @@
 //! 032-1024. Two worktrees are open, and neither lists again: a request in one
 //! still takes what the other has passed meanwhile, as the TypeScript CLI does.
 use super::{Repo, repairs::until};
+use squeal_json::{Value, object};
+use squeal_store::repos::TestFileRef;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -93,6 +95,30 @@ impl Two {
             assert!(text.contains(&now), "{text}");
         }
         text
+    }
+    /// A retry of the first test asked in the worktree `asked`, as an older
+    /// daemon beside this one can leave it.
+    fn put_retry(&self, asked: &str, claim: Value, end: Value) {
+        let (project, key): (String, String) = (self.r.db())
+            .query_row(
+                "SELECT project,key FROM test_file_keys WHERE worktree_id=? AND path='t1.test.mjs'",
+                [asked],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        let row = object! {
+            "id"=>"x","testFile"=>TestFileRef::new(project, "t1.test.mjs").json(),"key"=>key,
+            "session"=>"","reason"=>"environment","askedAt"=>1,"askedIn"=>asked,
+            "claim"=>claim,"end"=>end
+        };
+        let rows = squeal_json::to_string(&Value::Array(vec![row]));
+        let db = rusqlite::Connection::open(self.r.root.join(".git/squeal/store.sqlite")).unwrap();
+        db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+        db.execute("INSERT INTO meta(key,value) VALUES('retries',?)", [&rows])
+            .unwrap();
+    }
+    fn id(at: &Path) -> String {
+        squeal_store::layout::worktree_id_of_real_path(at.canonicalize().unwrap().to_str().unwrap())
     }
     fn first_passes(&self) {
         self.run(&self.r.root, &["--all"], 0, TESTS as i64);
@@ -197,4 +223,68 @@ fn the_other_worktree_changes_while_this_one_asks() {
     let (code, text) = two.cli(&two.b, &["run", "--all", "--wait", "30000"]);
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("3 already current, 0 run now"), "{text}");
+}
+
+/// Both have run all tests, and each has its own failure of the first one. Its
+/// cause, outside the worktrees, is gone now.
+fn both_failed() -> Two {
+    let two = Two::new(false);
+    let module = "import fs from 'node:fs';export const v=fs.existsSync('../gone');";
+    for at in [&two.r.root, &two.b] {
+        fs::write(at.join("m1.mjs"), module).unwrap();
+    }
+    let two = two.listed();
+    for at in [&two.r.root, &two.b] {
+        let (code, text) = two.cli(at, &["run", "--all", "--wait", "30000"]);
+        assert_eq!(code, Some(1), "{text}");
+    }
+    fs::write(two.b.with_file_name("gone"), "").unwrap();
+    two
+}
+
+/// A verdict of one clears no failure of the other. Each open worktree reads the
+/// shared list of retries, and the other one was first here.
+#[test]
+fn a_retry_runs_where_it_was_asked() {
+    let two = both_failed();
+    let [a, b] = [&two.r.root, &two.b].map(|at| Two::id(at));
+    let before = (two.ran(&two.r.root), two.ran(&two.b));
+    let claim = object! {"worktreeId"=>a,"at"=>1};
+    two.put_retry(&b, claim, Value::Null);
+    until(|| two.cli(&two.b, &["status", "t1.test.mjs"]).0 == Some(0));
+    let ran = (two.ran(&two.r.root), two.ran(&two.b));
+    assert_eq!((ran.0 - before.0, ran.1 - before.1), (0, 1));
+}
+
+#[test]
+fn a_retry_in_one_worktree_spends_none_of_the_other() {
+    let two = both_failed();
+    for at in [&two.r.root, &two.b] {
+        let (code, text) = two.cli(at, &["retry", "t1.test.mjs", "--reason", "environment"]);
+        assert_eq!(code, Some(0), "{text}");
+        until(|| two.cli(at, &["status", "t1.test.mjs"]).0 == Some(0));
+    }
+}
+
+/// An older daemon can have run it in the other worktree. That says nothing here.
+#[test]
+fn a_retry_that_another_worktree_ended_is_not_spent() {
+    let two = both_failed();
+    let [a, b] = [&two.r.root, &two.b].map(|at| Two::id(at));
+    let end = object! {"outcome"=>"passed","at"=>2,"worktreeId"=>a,"runId"=>"r"};
+    two.put_retry(&b, Value::Null, end);
+    let (code, text) = two.cli(&two.b, &["retry", "t1.test.mjs", "--reason", "environment"]);
+    assert_eq!(code, Some(0), "{text}");
+    until(|| two.cli(&two.b, &["status", "t1.test.mjs"]).0 == Some(0));
+}
+
+/// Nobody is left where it was asked, so the open one at that key runs it.
+#[test]
+fn a_retry_of_a_closed_worktree_ends_in_the_open_one() {
+    let two = both_failed();
+    assert_eq!(two.cli(&two.b, &["stop"]).0, Some(0));
+    let (code, text) = two.cli(&two.b, &["retry", "t1.test.mjs", "--reason", "environment"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("No daemon took the request now"), "{text}");
+    until(|| two.cli(&two.r.root, &["status", "t1.test.mjs"]).0 == Some(0));
 }

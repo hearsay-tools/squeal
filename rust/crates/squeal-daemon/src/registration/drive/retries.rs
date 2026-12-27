@@ -1,17 +1,21 @@
 //! Consume the shared v1 retry row. The CLI only records intent. Claim by
 //! compare-and-swap before admission; never infer completion from an old FAIL.
+//!
+//! A verdict belongs to one worktree here, so a pass in another one clears no
+//! FAIL. A retry is therefore run and ended by the worktree that it was asked
+//! in, as long as that one is open and has the file at the retry's key.
 use super::{Owner, WorktreeEngine, epoch};
 use crate::{
     journal::queue::{Request, Step},
     writer::{self, Job, Priority},
 };
-use rusqlite::OptionalExtension;
+use rusqlite::{OptionalExtension, Transaction};
 use squeal_engine::outcomes::Outcome;
 use squeal_json::{Value, object};
 use squeal_scheduler::Phase;
 use squeal_store::{StoreKind, repos::TestFileRef};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io,
     time::{Duration, Instant},
 };
@@ -67,15 +71,22 @@ impl Drain {
 
     fn check(&mut self, owner: &Owner, e: &mut WorktreeEngine) -> io::Result<()> {
         let pool = &owner.pool;
-        let raw: Option<String> = writer::snapshot(&pool.scratch, StoreKind::Main, |tx| {
-            tx.query_row(
-                "SELECT value FROM meta WHERE key='retries' AND length(value)<=8388608",
-                [],
-                |r| r.get(0),
-            )
-            .optional()
+        let open: Vec<_> = pool.roots.lock().unwrap().keys().cloned().collect();
+        let read = writer::snapshot(&pool.scratch, StoreKind::Main, |tx| {
+            let raw: Option<String> = tx
+                .query_row(
+                    "SELECT value FROM meta WHERE key='retries' AND length(value)<=8388608",
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(raw) = raw else {
+                return Ok(None);
+            };
+            let theirs = theirs(tx, &raw, &owner.id, &open)?;
+            Ok(Some((raw, theirs)))
         })?;
-        let Some(old) = raw else {
+        let Some((old, theirs)) = read else {
             self.active.clear();
             return Ok(());
         };
@@ -85,6 +96,7 @@ impl Drain {
         let mut pending = HashMap::<_, Vec<_>>::new();
         for (i, row) in rows.iter().enumerate() {
             if row["end"].is_null()
+                && !theirs.contains(&i)
                 && let Some(file) = TestFileRef::from_json(&row["testFile"])
                 && let Some(key) = row["key"].as_str().filter(|s| !s.is_empty())
             {
@@ -108,10 +120,11 @@ impl Drain {
             };
             let others = indices
                 .iter()
+                .filter(|&&i| rows[i]["askedIn"] != owner.id.as_str())
                 .filter_map(|&i| rows[i]["claim"]["worktreeId"].as_str());
             if others
                 .into_iter()
-                .any(|id| id != owner.id && pool.roots.lock().unwrap().contains_key(id))
+                .any(|id| id != owner.id && open.iter().any(|o| o == id))
             {
                 continue;
             }
@@ -208,4 +221,37 @@ impl Drain {
         }
         Ok(())
     }
+}
+
+/// The pending rows that another open worktree runs itself: it asked, and has
+/// the file at that key. One that has closed or moved on leaves its row to
+/// whoever is at the key.
+fn theirs(
+    tx: &Transaction<'_>,
+    raw: &str,
+    me: &str,
+    open: &[String],
+) -> rusqlite::Result<HashSet<usize>> {
+    let mut found = HashSet::new();
+    let Ok(Value::Array(rows)) = squeal_json::parse(raw) else {
+        return Ok(found);
+    };
+    for (i, row) in rows.iter().enumerate() {
+        if row["end"].is_null()
+            && let Some(asker) = row["askedIn"].as_str()
+            && asker != me
+            && open.iter().any(|id| id == asker)
+            && let Some(file) = TestFileRef::from_json(&row["testFile"])
+            && let Some(key) = row["key"].as_str()
+            && tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM test_file_keys
+                 WHERE worktree_id=? AND project=? AND path=? AND key=?)",
+                (asker, &file.project, &file.path, key),
+                |r| r.get(0),
+            )?
+        {
+            found.insert(i);
+        }
+    }
+    Ok(found)
 }
