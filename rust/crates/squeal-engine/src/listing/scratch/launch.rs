@@ -2,6 +2,7 @@
 use super::super::git;
 use super::*;
 use rustix::fs::{self, Dir, FileType, Mode};
+use squeal_watch::Watch;
 use std::{collections::BTreeSet, sync::Arc};
 
 /// Git's names in the last pass. They never prove absence: git is silent about
@@ -18,6 +19,9 @@ pub(super) struct Folder {
     pub rel: PathBuf,
     pub names: Vec<u8>,
     pub stamp: Option<Stamp>,
+    /// Of the watch, before the entries were read. What came later is after it.
+    /// None if not all the names are plain ASCII.
+    pub mark: Option<u64>,
 }
 
 /// What stood in the worktree when a run was launched.
@@ -31,12 +35,14 @@ pub(crate) struct Launch {
     shared: BTreeSet<PathBuf>,
     /// The worktree's `.git`, if it is a file that had settled.
     pub(crate) git: Option<Stamp>,
+    /// See `Launch::watched`.
+    pub(super) never: HashSet<String>,
 }
 
 /// Bounds of one launch: entries of one directory, entries in all, and depth.
 /// What is beyond them stays unread, so nothing in it is scratch.
 pub(super) const ENTRIES: usize = 4096;
-const TOTAL: usize = 200_000;
+pub(super) const TOTAL: usize = 200_000;
 const DEPTH: usize = 64;
 
 /// Two spellings of one file on a caseless disk must not look like two files.
@@ -48,11 +54,20 @@ struct Walk<'a> {
     opaque: &'a BTreeSet<PathBuf>,
     left: usize,
     read: Vec<Folder>,
+    watch: Option<&'a mut Watch>,
 }
 
 impl Walk<'_> {
     /// Descend by open parent, never by name, so no link can redirect it.
     fn read(&mut self, rel: PathBuf, dir: OwnedFd, depth: usize) -> io::Result<()> {
+        let opaque = self.opaque.contains(&rel);
+        // The watch leaves these out, but tests make their projects there.
+        let mark = self.watch.as_mut().map(|watch| {
+            if opaque {
+                watch.note(&rel, &dir);
+            }
+            watch.mark()
+        });
         let stamp = Stamp::settled(&dir);
         let mut dir = Dir::new(dir)?;
         let mut names = vec![];
@@ -82,7 +97,7 @@ impl Walk<'_> {
             }
         }
         // An ignored directory can hold a whole build. Its entries are enough.
-        if depth < DEPTH && !self.opaque.contains(&rel) {
+        if depth < DEPTH && !opaque {
             for name in below {
                 // One that cannot be opened or read stays unread, no more.
                 if let Ok(fd) = fs::openat(
@@ -95,7 +110,15 @@ impl Walk<'_> {
                 }
             }
         }
-        self.read.push(Folder { rel, names, stamp });
+        // A disk can find such a name by a plain one (`squeal_watch`'s came.rs), and
+        // no event tells that it stood here.
+        let mark = mark.filter(|_| names.is_ascii());
+        self.read.push(Folder {
+            rel,
+            names,
+            stamp,
+            mark,
+        });
         Ok(())
     }
 }
@@ -204,11 +227,15 @@ impl<'a> Stood<'a> {
 
 impl Listing {
     /// Call before the run is sent. `None` is no knowledge, never an empty tree.
-    pub(crate) fn launch(&self) -> Option<Launch> {
-        self.read_launch(TOTAL).ok().flatten()
+    pub(crate) fn launch(&self, watch: &mut Watch) -> Option<Launch> {
+        self.read_launch(TOTAL, Some(watch)).ok().flatten()
     }
 
-    pub(super) fn read_launch(&self, total: usize) -> io::Result<Option<Launch>> {
+    pub(super) fn read_launch(
+        &self,
+        total: usize,
+        watch: Option<&mut Watch>,
+    ) -> io::Result<Option<Launch>> {
         let Some(names) = self.names.clone() else {
             return Ok(None);
         };
@@ -218,6 +245,7 @@ impl Listing {
             opaque: &names.opaque,
             left: total,
             read: vec![],
+            watch,
         };
         walk.read(PathBuf::new(), root.fd.try_clone()?, 0)?;
         let read = walk.read;
@@ -228,6 +256,7 @@ impl Listing {
             read,
             shared: BTreeSet::new(),
             git,
+            never: HashSet::new(),
         }))
     }
 }

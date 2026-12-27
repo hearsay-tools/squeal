@@ -8,6 +8,7 @@ const MAX_HINTS: usize = 4096;
 const MAX_PATH: usize = 4096;
 const RECONCILE: u64 = 30_000;
 
+mod came;
 mod rules;
 use rules::Rules;
 pub use rules::WatchSpec;
@@ -67,6 +68,7 @@ pub struct Feed {
     temps: BTreeMap<PathBuf, Option<u64>>,
     temp_overflow: bool,
     entries: Entries,
+    came: came::Came,
 }
 
 impl Feed {
@@ -82,6 +84,7 @@ impl Feed {
             temps: BTreeMap::new(),
             temp_overflow: false,
             entries: Entries::default(),
+            came: came::Came::default(),
             lost: None,
         })
     }
@@ -137,6 +140,7 @@ impl Feed {
 
     pub fn report_loss(&mut self, reason: Loss) {
         self.entries.lost = true;
+        self.came.lose();
         self.lost.get_or_insert(reason);
         self.request_reconcile();
     }

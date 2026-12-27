@@ -242,6 +242,16 @@ impl Native {
         })
     }
 
+    /// It tells of a name later than it comes, so it never vouches for one
+    /// (032-1013).
+    pub fn note(&mut self, _: &Path, _: &OwnedFd) {}
+    pub fn note_all(&mut self, _: &Self) {}
+    pub fn stamp(&mut self, _: u64) {}
+    pub fn follow(&mut self, _: &Self) {}
+    pub fn since(&self, _: &Path) -> Option<u64> {
+        None
+    }
+
     pub fn link(&mut self, path: &Path, file: OwnedFd) -> io::Result<()> {
         let id = u32::try_from(file.as_raw_fd()).map_err(io::Error::other)?;
         let change = libc::kevent {

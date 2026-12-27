@@ -1,6 +1,9 @@
-use super::{Batch, Entries, Feed, Loss, RECONCILE, Rules, WatchSpec, backend::Native};
+use super::{
+    Batch, Entries, Feed, Loss, RECONCILE, Rules, WatchSpec, backend::Native, came::local,
+};
 use rustix::fs::{self, AtFlags, FileType, Mode, OFlags};
 use rustix::io::Errno;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::os::fd::{BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
@@ -149,10 +152,19 @@ impl Watch {
         }
         let mut gap = false;
         match next {
-            Ok(native) => {
+            Ok(mut native) => {
                 gap = self.native.is_none();
+                if let Some(old) = &self.native {
+                    native.note_all(old);
+                }
                 // The old one may still hold what no batch tells.
-                self.feed.entries.more |= self.pump();
+                let more = self.pump();
+                self.feed.entries.more |= more;
+                native.stamp(self.feed.came.tick());
+                match &self.native {
+                    Some(old) if !more => native.follow(old),
+                    _ => self.feed.came.lose(),
+                }
                 self.native = Some(native);
             }
             Err(e) if limit.is_none() => return Err(e),
@@ -273,6 +285,52 @@ impl Watch {
     /// What `entries` gave has been of no use.
     pub fn lose_entries(&mut self) {
         self.feed.entries.lost = true;
+    }
+
+    /// The rules leave `path` out, and somebody is about to read its names.
+    /// From now on the names that come are known here too (032-1013).
+    pub fn note(&mut self, path: &Path, dir: &OwnedFd) {
+        if let Some(native) = &mut self.native {
+            native.note(path, dir);
+            native.stamp(self.feed.came.tick());
+        }
+    }
+
+    /// For [`Self::never`]. Take it before the names of a folder are read.
+    pub fn mark(&self) -> u64 {
+        self.feed.came.mark()
+    }
+
+    /// No mark before this one is asked for any more.
+    pub fn forget(&mut self, until: u64) {
+        self.feed.came.forget(until);
+    }
+
+    /// Those that never came since their mark, up to now, not even for a moment.
+    /// Each was missing at its mark, in a folder that was there. A folder that
+    /// was not watched all the time, or stood elsewhere, says nothing, nor does
+    /// a watch that lost events or has not read all of them.
+    pub fn never(&mut self, names: impl Iterator<Item = (PathBuf, u64)>) -> HashSet<PathBuf> {
+        let mut never = HashSet::new();
+        if self.pump() || self.limit.is_some() {
+            return never;
+        }
+        let Some(native) = &self.native else {
+            return never;
+        };
+        let mut since = HashMap::new();
+        for (name, mark) in names {
+            let Some(dir) = name.parent() else { continue };
+            let since = since.entry(dir.to_owned()).or_insert_with(|| {
+                let there = native.root.directory(dir);
+                let there = there.is_ok_and(|d| !d.above && !d.nested && local(&d.fd));
+                native.since(dir).filter(|_| there)
+            });
+            if since.is_some_and(|since| since <= mark) && !self.feed.came.since(&name, mark) {
+                never.insert(name);
+            }
+        }
+        never
     }
 
     pub fn request_reconcile(&mut self) {

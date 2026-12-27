@@ -338,7 +338,9 @@ do not refuse the run that read them:
 A look before and one after a run do not see a file that was there only while
 the test asked for it. The folder it is missing in does: its inode and times
 change with its names, also when a name comes and goes again, and nobody can set
-the change time by hand. `Folders::absent` is true only if all of this holds:
+the change time by hand. In a folder where other names come and go the watch can
+say it of one name (032-1013, see the notes of the outcomes). For the others
+`Folders::absent` is true only if all of this holds:
 
 - Nothing has the name now. The nearest folder above it that is there vouches
   for it, reached without a link.

@@ -14,8 +14,9 @@ use std::{
 /// The names hold the worktree's own mode, or the time.
 const MODE: &str = "`tmp/opt-${mode}-${i}`";
 const TIME: &str = "`data/opt-${at}-${i}`";
-/// Git ignores the folder, so nothing says that the new names were not there.
-const REFUSED: &str = "`tmp/opt-${at}-${i}`";
+/// The same in a folder that Git ignores, and that is not there. The watch says
+/// that it never came (032-1013).
+const IGNORED: &str = "`tmp/opt-${at}-${i}`";
 
 struct Trees {
     trees: Vec<(std::path::PathBuf, Journal)>,
@@ -182,9 +183,12 @@ fn worktrees_with_other_names_do_not_start_each_others_runs() {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn names_that_are_new_in_each_run_start_no_runs_without_end() {
-    for count in [2, 3] {
-        println!("{count}");
-        let mut t = Trees::new(count, TIME, 300);
+    for (count, name) in [(2, TIME), (3, TIME), (2, IGNORED)] {
+        if name == IGNORED && !cfg!(target_os = "linux") {
+            continue;
+        }
+        println!("{count} {name}");
+        let mut t = Trees::new(count, name, 300);
         let runs = t.settle();
         assert!(runs.iter().all(|&n| (1..=2).contains(&n)), "{runs:?}");
         for turn in 0..3 {
@@ -199,15 +203,24 @@ fn names_that_are_new_in_each_run_start_no_runs_without_end() {
     }
 }
 
-/// Such a run is refused, and the file waits for the next time after three of
-/// them. The other worktree gives it no reason to go on.
+/// Someone makes the folder while the run looks there, and removes it. So the run
+/// is refused, and the file waits for the next time after three of them. The other
+/// worktree gives it no reason to go on.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn refused_runs_with_new_names_wait_in_each_worktree() {
-    let mut t = Trees::new(2, REFUSED, 300);
-    let start = Instant::now();
+    let mut t = Trees::new(2, IGNORED, 300);
+    let (start, mut seen) = (Instant::now(), vec![0; 2]);
     while start.elapsed() < Duration::from_secs(6) {
         assert!(!t.step());
+        let runs = t.runs();
+        for (n, (root, _)) in t.trees.iter().enumerate() {
+            if runs[n] > seen[n] {
+                fs::create_dir(root.join("tmp")).unwrap();
+                fs::remove_dir(root.join("tmp")).unwrap();
+            }
+        }
+        seen = runs;
     }
     assert_eq!(t.runs(), [3, 3]);
     t.end();

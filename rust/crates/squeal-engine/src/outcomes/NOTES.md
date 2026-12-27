@@ -133,7 +133,8 @@ stable does, when all of this holds:
 - Each file that only the new key has as absent was absent from before the run
   until now (`listing::Folders::absent`): the folder it is missing in vouches for
   it. A look before and one after the run do not see a file that was there only
-  while the test read it.
+  while the test read it. The folder is not asked about a name of which the watch
+  says that it never came (next section).
 - No input of the new key moved since before the run: `moved_at` is not after
   the run's epoch, and the last look at the disk covers these inputs too.
 - On a guest, the run itself named each new file, so the lane's proof held it.
@@ -157,6 +158,47 @@ such a run is accepted without this proof, which is a gap from before.
 `FileOutcome.key` then differs from the key the scheduler sent: the engine
 settles the scheduler's entry at the new one. Constructors without a key index
 compare nothing, and need equal keys.
+
+## Names that never came while the run lasted (032-1013)
+
+Many tests make a project in one shared folder, `test/fixtures/x/.tmp`, and Vite
+looks there for `.postcssrc`, `package.json` and so on. The names in that folder
+change all the time, so its times vouch for nothing, and each such file ran twice.
+
+On Linux the watch tells of each name that comes, while the call that makes it
+still runs, and says when it lost one. `Launch::watched` asks it when the run has
+ended and nothing of it is saved. `Report::never` keeps the names that the ledger
+has as absent and that nothing has now, reached without a link.
+
+**Invariant:** a name that nothing had at launch, that never came since, and that
+nothing has now was missing at each moment of the run. So it does not matter who
+looked for it, or whether the report names the look: a shell, git, native code, a
+process that was killed. A name that came for a moment gets no such word, also if
+no reader saw it.
+
+The watch says nothing, and the folder is asked as before, when:
+
+- it lost an event, there was a time without a watch, or more events wait than one
+  look reads;
+- the folder, or one above it, was not watched since before its names were read at
+  launch, or moved, or another one stood there. New rules are no gap: the new
+  subscription stands before the old one is read to its end;
+- the system refuses a watch (`Watch::limit`), or this is one more ignored folder
+  than the 256 that are watched for this;
+- the disk is none that only this kernel writes to (`came.rs` has the list): on a
+  network or shared one another machine makes files without an event;
+- the name, or a folder of it below the worktree, is not plain ASCII, or such a
+  name came anywhere in the worktree while the run lasted, or stood in the same
+  folder at launch. ext4 with `casefold` and ZFS with a normal form take two
+  spellings for one name, and an event has only one of them;
+- it is macOS, which tells of a name later. A guest has no launch.
+
+A run that finds the shared folder itself missing at launch, as the first one in a
+new worktree can, runs once more: the folder came.
+
+**Not done:** believing what the run says of its own looks. The review
+found readers that no report names (`realpathSync.native`, `fs.watch`, a killed
+child, git, a shell), each with a saved wrong pass.
 
 ## Check identity at acceptance (032-64 repair 1)
 

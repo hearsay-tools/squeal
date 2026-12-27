@@ -1,4 +1,7 @@
-use super::{launch::ENTRIES, *};
+use super::{
+    launch::{ENTRIES, TOTAL},
+    *,
+};
 use squeal_json::{array, object};
 use squeal_watch::{Batch, Watch};
 use squeal_worktree::WorktreeEnv;
@@ -59,7 +62,7 @@ impl Tree {
             listing,
             watch,
         };
-        assert!(t.listing.launch().is_none(), "no pass yet");
+        assert!(t.listing.launch(&mut t.watch).is_none(), "no pass yet");
         t.pass(0).unwrap();
         t
     }
@@ -78,7 +81,7 @@ impl Tree {
         self.listing.accept(&mut self.ledger, pass)
     }
     fn launch(&self) -> Launch {
-        self.listing.launch().unwrap()
+        self.listing.read_launch(TOTAL, None).unwrap().unwrap()
     }
     fn scratch(&self, launch: &Launch, rows: &[Value]) -> Scratch {
         let scratch = self.listing.scratch(&self.ledger, launch, rows, |_| false);
@@ -305,7 +308,7 @@ fn a_failed_pass_leaves_no_knowledge() {
     t.launch();
     fs::rename(t.root().join(".git"), t.dir.join("git")).unwrap();
     assert!(t.pass(200).is_err());
-    assert!(t.listing.launch().is_none());
+    assert!(t.listing.launch(&mut t.watch).is_none());
     fs::rename(t.dir.join("git"), t.root().join(".git")).unwrap();
     t.pass(400).unwrap();
     t.pass(800).unwrap();
@@ -326,10 +329,10 @@ fn a_directory_too_costly_to_read_at_launch_proves_nothing() {
     put(&t.root(), "d.x/one-more");
     assert_eq!(t.own(&t.launch(), &new), ["a new", "a src/new"]);
     // .gitignore, d.x and src, then nothing below them.
-    let launch = t.listing.read_launch(3).unwrap().unwrap();
+    let launch = t.listing.read_launch(3, None).unwrap().unwrap();
     assert_eq!(t.own(&launch, &new), ["a new"]);
     assert!(
-        t.own(&t.listing.read_launch(2).unwrap().unwrap(), &new)
+        t.own(&t.listing.read_launch(2, None).unwrap().unwrap(), &new)
             .is_empty()
     );
 }
@@ -369,4 +372,21 @@ fn a_tracked_file_that_is_deleted_at_launch_is_no_scratch() {
         &["src/One", "src/one", "gen", "gen/f", "src/new"],
     );
     assert_eq!(t.own(&t.launch(), &[new]), ["a src/new"]);
+}
+
+/// 032-1013. A disk can take the two for one name. The one that stood at launch
+/// goes, and no event tells of a name that comes.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_name_like_one_that_stood_at_launch_is_not_said_to_be_missing() {
+    let mut t = Tree::new("alike", "box/\n", &["a", "box/\u{17f}.json", "src/f"]);
+    let names = ["box/s.json", "src/s.json"];
+    let rows = [row("a", &names, &[], &[])];
+    for left in [&names[1..], &names[..]] {
+        let mut launch = t.listing.launch(&mut t.watch).unwrap();
+        let _ = fs::remove_file(t.root().join("box/\u{17f}.json"));
+        launch.watched(&t.ledger, &rows, &mut t.watch);
+        let never = launch.never(names.into_iter());
+        assert_eq!(never, left.iter().copied().collect());
+    }
 }
