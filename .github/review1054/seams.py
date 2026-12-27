@@ -22,9 +22,9 @@ def imports():
         f.backup()
         for n in range(2):
             sides={}
-            for side in ['base','head'] if n%2==0 else ['head','base']:
-                f.side=side;f.restore();start=f.cli('start');status=f.cli('status');full=f.cli('status','--full');snap=f.snapshot();f.stop()
-                sides[side]=dict(start=start,status=status,full=full,snapshot=snap)
+            for side in ['base','head','stable'] if n%2==0 else ['stable','head','base']:
+                f.side=side;f.restore();start=f.cli('start');status=f.cli('status');full=f.cli('status','--full');snap=f.snapshot();hook=f.cli('hook','claude-code','session-start',stdin=json.dumps(dict(hook_event_name='SessionStart',source='startup',session_id='import-review',cwd=str(f.root)))) if side!='stable' else None;f.stop()
+                sides[side]=dict(start=start,status=status,full=full,hook=hook,snapshot=snap)
             save(dict(type='import',n=n,sides=sides,base_start_warning='Imported results from' in sides['base']['start']['out'],head_start_warning='Imported results from' in sides['head']['start']['out'],base_status_warning='Imported results from' in sides['base']['status']['out'],head_status_warning='Imported results from' in sides['head']['status']['out']))
         return True
     finally:f.close()

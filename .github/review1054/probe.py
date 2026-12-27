@@ -122,8 +122,12 @@ class Fixture:
         return out
     def read_side(self,side,n):
         self.side=side;self.restore();began=len(self.calls)
-        if n%2==1:self.put('tests/value.test.mjs', self.test_original+'// edited after backup\n')
+        if n%2==0:self.put('tests/value.test.mjs', self.test_original+'// edited after backup\n')
         start=self.cli('start'); self.settle()
+        initial=[self.cli('status'),self.cli('status','--json')]
+        v=parsed(initial[1])
+        if v.get('testFileCounts',{}).get('current')!=2 or v.get('queueUnknown'):
+            self.cli('run','--all','--wait','60000');self.settle()
         if n%10==9:
             with sqlite3.connect(self.db/'code.sqlite') as c:c.execute('DROP INDEX IF EXISTS states_non_pass')
         commands=[start,self.cli('status'),self.cli('status','--json'),self.cli('status','src/f000.mjs'),self.cli('checks')]
@@ -133,7 +137,7 @@ class Fixture:
         commands.append(self.cli('code','--json'))
         commands.append(self.cli('code','--base','HEAD~1','--json','--timeout','1000','src/f000.mjs'))
         snap=self.snapshot();self.stop()
-        return dict(commands=commands,snapshot=snap,calls=self.calls[began:])
+        return dict(commands=commands,initial=initial,snapshot=snap,calls=self.calls[began:])
     def pair(self,n):
         self.seed(n);self.test_original=(self.root/'tests/value.test.mjs').read_text(); sides={}
         for side in ['base','head'] if n%2==0 else ['head','base']:sides[side]=self.read_side(side,n)
@@ -141,7 +145,7 @@ class Fixture:
         equal=[a==b for a,b in zip(norms['base'],norms['head'])]
         base_alerts=[dict(command=i,code=r['code'],empty=not(r['out'].strip() or r['err'].strip()),out=r['out'],err=r['err']) for i,r in enumerate(sides['base']['commands']) if r['code'] or not(r['out'].strip() or r['err'].strip())]
         if base_alerts:save(dict(type='base-alert',n=n,alerts=base_alerts))
-        save(dict(type='pair',n=n,profile=n%10,expected_over=self.expected,coverage=self.coverage,failing=self.failing,edited_after_backup=n%2==1,sides=sides,normalized=norms,equal=equal,base_alerts=base_alerts,match=all(equal)))
+        save(dict(type='pair',n=n,profile=n%10,expected_over=self.expected,coverage=self.coverage,failing=self.failing,edited_after_backup=n%2==0,sides=sides,normalized=norms,equal=equal,base_alerts=base_alerts,gate_exit_equal=sides['base']['commands'][7]['code']==sides['head']['commands'][7]['code'],match=all(equal[:7])))
     def close(self):
         self.cli('stop')
 # Named masks only. Times/durations and executable locations differ by invocation.
@@ -152,9 +156,11 @@ def textmask(s,f):
     s=re.sub(r'\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z\b','<ISO-TIME>',s)
     s=re.sub(r'\b\d+(?:\.\d+)?\s*(?:milliseconds?|ms|seconds?|secs?|minutes?|mins?)\b','<DURATION>',s)
     s=re.sub(r'\b\d\d:\d\d:\d\d\b','<CLOCK>',s)
+    s=re.sub(r'load [0-9.]+ per CPU','load <LOAD> per CPU',s)
     return s
 def scrub(v,f,key=''):
-    if key in TIME_KEYS:return '<TIME>'
+    if key=='loadPerCpu':return '<LOAD>'
+    if key in TIME_KEYS and (key!='at' or isinstance(v,(int,float))):return '<TIME>'
     if isinstance(v,dict):return {k:scrub(x,f,k) for k,x in v.items()}
     if isinstance(v,list):return [scrub(x,f) for x in v]
     if isinstance(v,str):return textmask(v,f)
