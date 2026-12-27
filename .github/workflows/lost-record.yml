@@ -1,0 +1,84 @@
+name: Lost record rate (temporary)
+on:
+  push:
+    branches: [cez/60735288-large-store-bench]
+    paths: [.github/workflows/lost-record.yml, bench/probe/lost_record.py]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  build:
+    name: build ${{ matrix.v.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        v:
+        - {name: base, full: e836c846a5efdfb67ac3b3b3e68398bb84b8a6a2}
+        - {name: head, full: 1195f9bede13aa4352ace18882eaf7fc3a9074d0}
+    steps:
+    - uses: actions/checkout@v4
+      with: {path: bench-branch}
+    - uses: actions/checkout@v4
+      with: {path: "${{ matrix.v.name }}", ref: "${{ matrix.v.full }}"}
+    - name: Build
+      run: |
+        python3 bench-branch/bench/probe/lost_record.py $PWD/$V
+        cd $V/rust && rustup toolchain install
+        cargo build --locked -p squeal-cli
+        exe=$(cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine --no-run 2>&1 | tee /dev/stderr | sed -n 's/.*Executable.*store_and_engine.*(\(.*\))$/\1/p')
+        test -x "$exe"
+        cp "$exe" target/debug/lost-record-test
+        find target/debug -maxdepth 1 -type f -perm -u+x | tar czf ~/built.tgz -T -
+        ls -la ~/built.tgz
+      env: {V: "${{ matrix.v.name }}"}
+    - uses: actions/upload-artifact@v4
+      with: {name: "built-${{ matrix.v.name }}", path: ~/built.tgz, retention-days: 1}
+  rate:
+    name: rate (${{ matrix.kind }}, ${{ matrix.copy }})
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [alone, beside]
+        copy: [1, 2, 3, 4]
+        include:
+        - {kind: journal, copy: 1}
+        - {kind: journal, copy: 2}
+    steps:
+    - uses: actions/checkout@v4
+      with: {path: base, ref: e836c846a5efdfb67ac3b3b3e68398bb84b8a6a2}
+    - uses: actions/checkout@v4
+      with: {path: head, ref: 1195f9bede13aa4352ace18882eaf7fc3a9074d0}
+    - uses: actions/setup-node@v4
+      with: {node-version: 22.19.0}
+    - run: echo "FLOOR=$(command -v node)" >> $GITHUB_ENV
+    - uses: actions/setup-node@v4
+      with: {node-version-file: head/.node-version}
+    - uses: pnpm/action-setup@v6.1.0
+      with: {package_json_file: head/package.json}
+    - run: for d in base head; do (cd $d && pnpm install --frozen-lockfile); done
+    - uses: actions/download-artifact@v4
+      with: {path: built}
+    - name: Rate
+      shell: bash
+      run: |
+        for d in base head; do tar xzf built/built-$d/built.tgz -C $d/rust; done
+        export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR
+        case $KIND in
+          alone) n=15 f=registration::coverage::every_runner::a_test_that_changed_while_it_ran_gives_no_record;;
+          beside) n=5 f=registration::coverage::;;
+          journal) n=15 f=journal::growth::no_order_of_two_worktrees_saves_leaves_a_state_that_a_whole_look_changes;;
+        esac
+        for i in $(seq $n); do for d in base head; do
+          export SQUEAL_BIN=$PWD/$d/rust/target/debug/squeal
+          s=$SECONDS
+          if (cd $d/rust/crates/squeal-daemon && timeout 600 taskset -c 0,1 ../../target/debug/lost-record-test $f --ignored --test-threads=1 --nocapture) > log 2>&1; then r=ok; else r=RED; fi
+          echo "ROUND $KIND $d $i $r $((SECONDS - s)) s $(grep -E 'ROW at once' log)"
+          grep -E '^test result' log || true
+          [ $r = ok ] || grep -E '^ROW|panicked|FAILED|coverage' log | cut -c1-700 || true
+        done; done
+      env: {KIND: "${{ matrix.kind }}"}
