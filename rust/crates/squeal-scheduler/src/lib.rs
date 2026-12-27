@@ -9,6 +9,7 @@ pub use groups::{Group, Moment};
 mod aside;
 pub use aside::Aside;
 mod beside;
+mod broad;
 mod plan;
 mod queue;
 mod remote;
@@ -281,6 +282,17 @@ pub enum Phase {
     Unknown,
 }
 
+impl Phase {
+    /// It is queued or runs. `ended` have ended, and wait for their save.
+    pub fn goes_on(self, ended: &[RunId]) -> bool {
+        match self {
+            Self::Queued => true,
+            Self::Running(id) => !ended.contains(&id),
+            _ => false,
+        }
+    }
+}
+
 struct Entry {
     work: Work,
     seq: u64,
@@ -295,6 +307,8 @@ struct Entry {
     tried: Vec<std::sync::Arc<str>>,
     rest: Option<rest::Rest>,
     batch: Option<u64>,
+    /// That wait is for many files, and they run in the slots (`broad.rs`).
+    broad: bool,
     cut: bool,
     /// The last daemon left it waiting. It can be what hung there.
     left: bool,
