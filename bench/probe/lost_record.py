@@ -21,7 +21,7 @@ s = s.replace(line, line + '''    let said = |when: &str| {
             for row in dump(sql) { println!("ROW {row}"); }
         }
         println!("ROW have {have:?}");
-        for i in 0..8 { std::thread::sleep(Duration::from_millis(if i == 0 { 50 } else { 1000 })); said("later"); }
+        for i in 0..8 { std::thread::sleep(std::time::Duration::from_millis(if i == 0 { 50 } else { 1000 })); said("later"); }
         for k in keys(&repo) { if !have.contains(&k) { println!("ROW came later {k}"); } }
     }
 ''')
