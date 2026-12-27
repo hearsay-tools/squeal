@@ -1,7 +1,8 @@
 //! 032-560: a pool that no work had woken starts its listing at the edit.
 use super::*;
 use squeal_engine::assembly::Standing;
-use squeal_scheduler::Kind;
+use squeal_scheduler::{Kind, RunId};
+use std::collections::BTreeMap;
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
@@ -60,39 +61,53 @@ fn dormant(name: &str, listed: bool) -> (Scratch, WorktreeEngine, Vec<String>) {
     (t, e, importers)
 }
 
+/// The kind and the files of each run that has not been saved yet.
+fn note_runs(e: &WorktreeEngine, runs: &mut BTreeMap<RunId, (Kind, Vec<String>)>) {
+    let files = e.status().files;
+    for tier in e.active_tiers() {
+        runs.entry(tier.id).or_insert_with(|| {
+            let of = files
+                .iter()
+                .filter(|f| f.phase == Some(Phase::Running(tier.id)));
+            let mut paths: Vec<_> = of.map(|f| f.file.path.clone()).collect();
+            paths.sort();
+            (tier.kind, paths)
+        });
+    }
+}
+
 fn first_part(listed: bool) {
     let (t, mut e, importers) = dormant("first", listed);
     t.write("n.mjs", "export default 2;");
     e.reconcile();
-    let mut tiers = vec![];
-    let mut kind = None;
+    // Each run by its id: files of the background run in slots beside the edit's
+    // own run, and one of them can end first.
+    let mut runs = BTreeMap::new();
+    let mut first = true;
     until(|| {
-        kind = e.active_tier().map(|t| t.kind).or(kind);
-        if tiers.is_empty() && e.partial_inventory() {
+        note_runs(&e, &mut runs);
+        if first && e.partial_inventory() {
             let view = e.status_view();
             assert!(!view.control().ready && view.refining());
             assert_eq!(view.control().standing, Standing::No);
             assert!(e.status().files.iter().all(|f| f.file.path == "n.test.mjs"));
         }
         if let Some(batch) = pump(&mut e, 0) {
-            let mut paths: Vec<_> = batch.files.into_iter().map(|r| r.file.path).collect();
-            paths.sort();
             // The listing of the rest cannot have been answered yet.
-            let first = tiers.is_empty();
-            assert_eq!(e.partial_inventory(), first, "{paths:?}");
-            tiers.push((kind, paths));
+            assert_eq!(e.partial_inventory(), first, "{:?}", batch.files);
+            first = false;
         }
         e.control().ready && e.status().files.iter().take(4).all(|f| f.current)
     });
-    assert_eq!(tiers[0], (Some(Kind::Edit), vec!["n.test.mjs".into()]));
     // The lane is still asked what the edit reaches: the edit's own files and
-    // the shortest importers are its work, and the first part is not run again.
-    let mut own: Vec<_> = tiers[1..]
-        .iter()
-        .filter(|t| t.0 == Some(Kind::Edit))
-        .collect();
-    let own: Vec<_> = own.drain(..).flat_map(|t| t.1.clone()).collect();
-    assert_eq!(own, importers[..4]);
+    // the shortest importers are its work and start before the background's. The
+    // first part is not run again.
+    let mut started = runs.values();
+    let own = (Kind::Edit, vec!["n.test.mjs".to_owned()]);
+    assert_eq!(started.next(), Some(&own), "{runs:?}");
+    let nearest = (Kind::Edit, importers[..4].to_vec());
+    assert_eq!(started.next(), Some(&nearest), "{runs:?}");
+    assert!(started.all(|(kind, _)| *kind != Kind::Edit), "{runs:?}");
     assert_eq!(e.status().files.len(), 10);
     e.shutdown().unwrap();
 }
