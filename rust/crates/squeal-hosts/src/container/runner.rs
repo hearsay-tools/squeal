@@ -59,7 +59,7 @@ pub struct ContainerRunner<'a> {
     pending_launch: Option<(Target, String)>,
     retiring: bool,
     // Selection outlives a refused start or a container torn down after a timeout.
-    selected: Option<(Target, Ready)>,
+    pub(super) selected: Option<(Target, Ready)>,
     pub(super) verified: Option<Verified>,
     pub(super) lost: Lost,
     pub probe_timeout_ms: u64,

@@ -7,7 +7,7 @@
 //! Runs are asked beside each other. One that was lost with the host of another
 //! starts again in the same way.
 use super::*;
-use crate::assembly::host::container::kept::{installed, same};
+use crate::assembly::host::container::kept::{beside_look, installed, same};
 use live::Live;
 use squeal_wire::{Call, Client, Method, runner::InvalidatedPath};
 use std::time::Instant;
@@ -80,13 +80,13 @@ impl Warm {
     }
 
     /// Whether the host that runs is one for this container and this install.
-    fn keep_current(&mut self, place: &Place<'_, '_>, ready: &Ready) {
+    fn keep_current(&mut self, place: &Place<'_, '_>, ready: &Ready, install: Option<&String>) {
         let current = self.live.as_ref().is_some_and(|live| {
             same(ready, &live.ready)
                 && ready.program.is_some()
                 && live.root == place.root
-                && live.install.is_some()
-                && live.install == installed(place.tree, place.root)
+                && install.is_some()
+                && live.install.as_ref() == install
                 && live.client.lost().is_none()
         });
         if !current && let Some(live) = self.live.take() {
@@ -97,7 +97,7 @@ impl Warm {
     }
 
     fn start(&mut self, target: &Target, place: &mut Place<'_, '_>) -> Result<(), ClientError> {
-        let install = installed(place.tree, place.root);
+        let install = installed(place.tree.root(), place.root);
         self.starts += 1;
         let temp = place.dir.join("logs").join(format!("host-{}", self.starts));
         fs::create_dir(&temp)?;
@@ -145,26 +145,28 @@ impl Warm {
         place.runner.close().map_err(refused)
     }
 
-    /// What the host lists now, and the container it is in. `None` if it was
-    /// lost.
+    /// What the host lists now, the container it is in, and the packages from
+    /// before that. `None` if it was lost.
     pub fn list(
         &mut self,
         target: &Target,
         place: &mut Place<'_, '_>,
         changes: &[InvalidatedPath],
-    ) -> io::Result<Option<(HostStarted, Vec<Value>, Ready)>> {
+    ) -> io::Result<Option<(HostStarted, Vec<Value>, Ready, Option<String>)>> {
         if self.given_up() {
             return Ok(None);
         }
-        let ready = place
-            .runner
-            .preflight_cancellable("node", Some(&target.stop))
-            .map_err(refused)?;
-        self.keep_current(place, &ready);
+        let (ready, install) = beside_look(place.tree, place.root, || {
+            let stop = Some(&*target.stop);
+            place.runner.preflight_cancellable("node", stop)
+        });
+        let ready = ready.map_err(refused)?;
+        self.keep_current(place, &ready, install.as_ref());
         match self.frames(target, place, changes) {
             Ok(frames) => {
                 let live = self.live.as_ref().unwrap();
-                Ok(Some((live.client.started().clone(), frames, ready)))
+                let started = live.client.started().clone();
+                Ok(Some((started, frames, ready, install)))
             }
             Err(e) => self.failed(target, place, e).map(|()| None),
         }
@@ -259,7 +261,8 @@ impl Warm {
         if job.cancel.load(Ordering::Acquire) {
             return Ok(Turn::Report(report::Report::default().finish()));
         }
-        self.keep_current(place, &ready);
+        let install = installed(place.tree.root(), place.root);
+        self.keep_current(place, &ready, install.as_ref());
         if self.live.is_none()
             && let Err(e) = self.start(target, place)
         {

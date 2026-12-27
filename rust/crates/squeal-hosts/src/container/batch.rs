@@ -3,6 +3,7 @@ use super::{
     ContainerKey, Refusal, State,
     docker::{Cut, Session},
     key::SLOTS,
+    shell::Shell,
 };
 use crate::process::{
     command::{CommandReport, HostOutcome, ProcessCommand},
@@ -142,22 +143,37 @@ impl Session<'_, '_> {
         Ok(words)
     }
 
+    fn slots(&self, batch: &Batch) -> Result<(), Refusal> {
+        match batch.slots.keys().find(|k| !SLOTS.contains(&k.as_str())) {
+            Some(k) => Err(self.refusal(
+                State::StartFailed,
+                format!("not a container slot variable: {k}"),
+            )),
+            None => Ok(()),
+        }
+    }
+
+    pub fn execute_in(
+        &self,
+        shell: Shell,
+        id: &str,
+        batch: &Batch,
+    ) -> Result<(CommandReport, Option<Shell>, Option<Cut>), Refusal> {
+        self.slots(batch)?;
+        self.exec_in(shell, id, &self.words(batch)?, batch)
+    }
+
     pub fn execute(
         &self,
         id: &str,
         batch: &Batch,
     ) -> Result<(CommandReport, Option<Cut>), Refusal> {
+        self.slots(batch)?;
         let mut options = vec![
             "--interactive".to_owned(),
             format!("--workdir={}", self.target.workdir),
         ];
         for (k, v) in &batch.slots {
-            if !SLOTS.contains(&k.as_str()) {
-                return Err(self.refusal(
-                    State::StartFailed,
-                    format!("not a container slot variable: {k}"),
-                ));
-            }
             options.push(format!("--env={k}={v}"));
         }
         let words = self.words(batch)?;

@@ -6,6 +6,7 @@
 //! stays open there. Without one, a command of its own asks.
 use super::{
     Batch, ContainerRunner, ImageInfo, Ready, Refusal, State,
+    beside::Spare,
     consent::Target,
     docker::Session,
     guarded,
@@ -25,6 +26,7 @@ pub(super) struct Verified {
     ready: Ready,
     /// Of this start: a look after its first answer found the same one.
     pub shell: Option<Shell>,
+    pub spare: Spare,
 }
 
 /// For what takes 3 ms. Then it costs less to ask with a command of its own.
@@ -87,7 +89,7 @@ impl Session<'_, '_> {
             .flatten())
     }
 
-    fn open_shell(&self, id: &str) -> Option<Shell> {
+    pub(super) fn open_shell(&self, id: &str) -> Option<Shell> {
         let workdir = format!("--workdir={}", self.target.workdir);
         let args = guarded("exec", &["--interactive", &workdir], &[id, "sh"]).ok()?;
         self.authorize().ok()?;
@@ -104,9 +106,19 @@ fn unless_cancelled<T>(answer: Result<Option<T>, Refusal>) -> Result<Option<T>, 
 }
 
 impl ContainerRunner<'_> {
+    /// The container that was selected, if a later question to its open shell
+    /// can tell whether it still is the same.
+    pub fn selected(&self, command: &str) -> Option<Ready> {
+        let v = self.verified.as_ref()?;
+        let (_, ready) = self.selected.as_ref()?;
+        let same = v.command == command && v.shell.is_some() && v.ready.id == ready.id;
+        same.then(|| ready.clone())
+    }
+
     /// What a short command prints in the selected container, over its open
-    /// shell. No answer without one, or if the command failed or took long: it
-    /// changed nothing, and `run_batch` can run it.
+    /// shell. The look at the container goes on beside it: nothing is said of
+    /// one that moved. No answer without a shell either, or if the command
+    /// failed or took long: it changed nothing, and `run_batch` can run it.
     pub fn ask(
         &mut self,
         batch: &Batch,
@@ -115,8 +127,17 @@ impl ContainerRunner<'_> {
         self.answer(batch, cancel, Look::Full, COMMAND)
     }
 
-    /// The same right after a preflight, for a command that can take as long as
-    /// its batch says.
+    /// The same for a command that can take as long as its batch says.
+    pub fn ask_long(
+        &mut self,
+        batch: &Batch,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Option<(Ready, String)>, Refusal> {
+        let limit = Duration::from_millis(batch.timeout_ms);
+        self.answer(batch, cancel, Look::Full, limit)
+    }
+
+    /// The same right after a preflight, which looked at the container.
     pub fn ask_next(
         &mut self,
         batch: &Batch,
@@ -134,10 +155,11 @@ impl ContainerRunner<'_> {
         look: Look,
         limit: Duration,
     ) -> Result<Option<(Ready, String)>, Refusal> {
-        let (target, ready) = self.unmoved(&batch.command, cancel, look)?;
+        let (target, ready) = self.unmoved(&batch.command, cancel, Look::Inside)?;
         let Some(shell) = self.verified.as_mut().and_then(|v| v.shell.take()) else {
             return Ok(None);
         };
+        let mut v = self.verified.take().unwrap();
         let session = Session {
             host: self,
             target: &target,
@@ -150,16 +172,21 @@ impl ContainerRunner<'_> {
         for word in session.words(batch)? {
             words.push(quoted(&word));
         }
-        let (_, answer) = shell.ask(&words.join(" "), "", limit, cancel, || ());
+        let (image, answer) = shell.ask(&words.join(" "), "", limit, cancel, || {
+            (look == Look::Full).then(|| session.unmoved(&v))
+        });
         self.lost.note(&ready.image.id, answer.is_some());
-        let v = self.verified.as_mut().unwrap();
-        Ok(match answer {
-            Some((shell, said)) => {
-                v.shell = Some(shell);
-                Some((ready, said))
-            }
-            None => None,
-        })
+        if let Some(image) = image
+            && unless_cancelled(image)?.is_none()
+        {
+            return Ok(None);
+        }
+        let said = answer.map(|(shell, said)| {
+            v.shell = Some(shell);
+            (ready, said)
+        });
+        self.verified = Some(v);
+        Ok(said)
     }
 
     /// What a later look has to find again. Ask before the full checks, so that
@@ -190,6 +217,7 @@ impl ContainerRunner<'_> {
             command: command.to_owned(),
             ready: ready.clone(),
             shell: None,
+            spare: Spare::default(),
         });
     }
 

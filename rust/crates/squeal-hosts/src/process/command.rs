@@ -111,9 +111,30 @@ impl<'a> GenericProcessHost<'a> {
             })
         });
         let exit = pool.units.pop().map(|unit| unit.exit);
-        let outcome = if pool.cancelled {
+        self.report(command, exit, logs, (pool.cancelled, pool.expired))
+    }
+
+    /// Of a command that something else ran, which wrote only here.
+    pub(crate) fn ended(
+        &self,
+        command: &ProcessCommand,
+        exit: Option<ProcessExit>,
+        cut: (bool, bool),
+    ) -> CommandReport {
+        let logs = [&command.stderr, &command.stdout].map(|p| (p.clone(), File::open(p)));
+        self.report(command, exit, logs.into(), cut)
+    }
+
+    fn report(
+        &self,
+        command: &ProcessCommand,
+        exit: Option<ProcessExit>,
+        logs: Vec<(PathBuf, io::Result<File>)>,
+        (cancelled, expired): (bool, bool),
+    ) -> CommandReport {
+        let outcome = if cancelled {
             self.error("command cancelled")
-        } else if pool.expired {
+        } else if expired {
             self.error("command timed out")
         } else if let Some(exit) = &exit {
             self.outcome(exit, logs)
@@ -124,8 +145,8 @@ impl<'a> GenericProcessHost<'a> {
             identity: NativeIdentity::current(),
             outcome,
             exit,
-            expired: pool.expired,
-            cancelled: pool.cancelled,
+            expired,
+            cancelled,
             stdout: command.stdout.clone(),
             stderr: command.stderr.clone(),
         }

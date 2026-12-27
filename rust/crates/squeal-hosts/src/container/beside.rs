@@ -2,11 +2,12 @@
 //! each other, and beside what the owner asks there meanwhile (032-982).
 use super::{
     Batch, ContainerOptions, ContainerReport, ContainerRunner, Cut, DockerCli, Ready, Refusal,
-    consent::Target, docker::Session, verified::Look,
+    consent::Target, docker::Session, shell::Shell, verified::Look,
 };
+use crate::process::command::CommandReport;
 use squeal_worktree::WorktreeEnv;
 use std::{
-    sync::atomic::AtomicBool,
+    sync::{Arc, Mutex, atomic::AtomicBool},
     thread,
     time::{Duration, Instant},
 };
@@ -23,7 +24,13 @@ pub struct Beside<'a> {
     nice: u8,
     target: Target,
     pub ready: Ready,
+    /// None if no shell answers in this container.
+    spare: Option<Spare>,
 }
+
+/// The shell of the last run in a start of a container, for the next run. The
+/// runs beside that one had shells of their own, which went with them.
+pub(super) type Spare = Arc<Mutex<Option<Shell>>>;
 
 impl<'a> ContainerRunner<'a> {
     /// The selected container as it is now, for a run of tests. `Rekey` if
@@ -34,6 +41,7 @@ impl<'a> ContainerRunner<'a> {
         cancel: Option<&AtomicBool>,
     ) -> Result<Beside<'a>, Refusal> {
         let (target, ready) = self.unmoved(command, cancel, Look::Full)?;
+        let answers = self.verified.as_ref().filter(|v| v.shell.is_some());
         Ok(Beside {
             env: self.env,
             opts: self.opts.clone(),
@@ -41,6 +49,7 @@ impl<'a> ContainerRunner<'a> {
             nice: self.nice,
             target,
             ready,
+            spare: answers.map(|v| v.spare.clone()),
         })
     }
 
@@ -79,15 +88,45 @@ impl Beside<'_> {
         batch: &Batch,
         cancel: Option<&AtomicBool>,
     ) -> Result<(ContainerReport, Option<Cut>), Refusal> {
+        self.session(cancel, |s| s.execute(&self.ready.id, batch))
+    }
+
+    /// The same over a shell that stays open for the next one, if they answer
+    /// there. What the command prints is in its logs when it ended.
+    pub fn run_open(
+        &self,
+        batch: &Batch,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<(ContainerReport, Option<Cut>), Refusal> {
+        let id = &self.ready.id;
+        self.session(cancel, |session| {
+            let kept = |spare: &Spare| spare.lock().unwrap().take().filter(Shell::idle);
+            let shell = (self.spare.as_ref())
+                .and_then(|spare| kept(spare).or_else(|| session.open_shell(id)));
+            let Some(shell) = shell else {
+                return session.execute(id, batch);
+            };
+            let (report, shell, cut) = session.execute_in(shell, id, batch)?;
+            if let (Some(spare), Some(shell)) = (&self.spare, shell) {
+                spare.lock().unwrap().get_or_insert(shell);
+            }
+            Ok((report, cut))
+        })
+    }
+
+    fn session(
+        &self,
+        cancel: Option<&AtomicBool>,
+        run: impl FnOnce(&Session<'_, '_>) -> Result<(CommandReport, Option<Cut>), Refusal>,
+    ) -> Result<(ContainerReport, Option<Cut>), Refusal> {
         // It holds no container, so its end removes none.
         let mut host = ContainerRunner::new(self.env, self.opts.clone()).with_cli(self.cli);
         host.nice = self.nice;
-        let session = Session {
+        let (report, cut) = run(&Session {
             host: &host,
             target: &self.target,
             cancel,
-        };
-        let (report, cut) = session.execute(&self.ready.id, batch)?;
+        })?;
         let key = self.ready.key.clone();
         let report = ContainerReport::from_command(&self.opts.target, key, report);
         Ok((report, cut))
