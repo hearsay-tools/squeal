@@ -40,10 +40,13 @@ def mutations(lab,tag):
 
 def shared(lab,tag):
     a=Mixed(lab,tag,'shared-a',True,count=2);b=Mixed(lab,tag,'shared-b',True,count=2)
-    shutil.rmtree(b.root);a.git('worktree','add','-qb','peer',str(b.root));(b.root/'node_modules').symlink_to(W/'tools/node_modules',target_is_directory=True);b.put('identity.txt',str(uuid.uuid4()));b.git('add','identity.txt');b.git('commit','-qm','peer identity')
+    shutil.rmtree(b.root);a.git('worktree','add','-qb','peer',str(b.root))
+    if not (b.root/'node_modules').exists():(b.root/'node_modules').symlink_to(W/'tools/node_modules',target_is_directory=True)
+    b.put('identity.txt',str(uuid.uuid4()));b.git('add','identity.txt');b.git('commit','-qm','peer identity')
     b.cache=a.cache;poolfile=b.home/'.config/squeal/pools.json';pool=json.loads(poolfile.read_text());pool['pools']['sshfixture']['providerConfig']['cache']=b.cache;poolfile.write_text(json.dumps(pool))
     # One shared daemon reads one user's global pool file; both roots belong there.
     pool['repositories'][str(a.root)]={'stack':['sshfixture'],'start':'eager','whenFull':'not-run'}
+    pool['pools']['sshfixture']['maxLeases']=2
     (a.home/'.config/squeal/pools.json').write_text(json.dumps(pool))
     for key in ['HOME','XDG_CONFIG_HOME','XDG_STATE_HOME','XDG_CACHE_HOME','XDG_DATA_HOME']:b.env[key]=a.env[key]
     try:

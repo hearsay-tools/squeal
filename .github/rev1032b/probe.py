@@ -43,11 +43,12 @@ class Fixture:
         self.env={**os.environ,'HOME':str(self.home),'XDG_CONFIG_HOME':str(self.home/'.config'),'XDG_STATE_HOME':str(self.home/'.state'),'XDG_CACHE_HOME':str(self.home/'.cache'),'XDG_DATA_HOME':str(self.home/'.local/share'),'TMPDIR':str(self.dir),'PATH':str(W/'.github/rev1032b/bin')+':'+os.environ['PATH'],'SQUEAL_RUNNER_HOST':str(W/'hosts'/tag/'cli/squeal.mjs'),'PROBE_WIRE':str(self.wire),'PYTHONDONTWRITEBYTECODE':'1','CI':'1','GIT_AUTHOR_NAME':'Review','GIT_AUTHOR_EMAIL':'review@example.invalid','GIT_COMMITTER_NAME':'Review','GIT_COMMITTER_EMAIL':'review@example.invalid'}
         for name in ['package.json','package-lock.json']:shutil.copy2(W/'tools'/name,self.root/name)
         (self.root/'node_modules').symlink_to(W/'tools/node_modules',target_is_directory=True)
-        self.put('.gitignore','node_modules/\n.probe/\n__pycache__/\n.pytest_cache/\n');self.put('identity.txt',str(uuid.uuid4()));self.put('source.mjs','export const value=1;\n')
+        self.put('.gitignore','node_modules\n.probe/\n__pycache__/\n.pytest_cache/\n');self.put('identity.txt',str(uuid.uuid4()));self.put('source.mjs','export const value=1;\n')
         self.put('vitest.config.mjs',"export default {test:{include:['v/*.test.mjs'],maxWorkers:1,fileParallelism:false,watch:false}};\n")
         for n in range(count):self.put(f'v/t{n}.test.mjs',f"import {{test,expect}} from 'vitest';import {{value}} from '../source.mjs';test('value{n}',()=>expect(value).toBe(1));\n")
         config={'baseline':{'onStart':'lookup-then-run-missing'},'coverage':{'enabled':False},'complexity':{'enabled':False},'interrupt':{'onRegression':False},'runner':{'tierSize':4,'timeoutMs':30000}}
         self.put('squeal.config.json',json.dumps(config));self.git('init','-qb','main');self.git('add','-A');self.git('commit','-qm','fixture')
+        tracked=run(['git','ls-files','node_modules'],self.root,self.env);assert tracked['code']==0 and not tracked['out'],tracked
         self.cache=f'/home/reviewremote/cache-{self.dir.name}'
         if remote:
             key='sshfixture';pool={'provider':'ssh','runners':'all','lanes':'all','planning':'remote','coverage':'off','environmentMode':'remote-key','whenLost':'not-run','maxLeases':1,'idleSleepMinutes':0,'providerConfig':{'target':'reviewremote@127.0.0.1','cache':self.cache,'node':shutil.which('node'),'args':['-p','2300','-i',str(lab.dir/'key'),'-o','StrictHostKeyChecking=no','-o','UserKnownHostsFile=/dev/null','-o','IdentitiesOnly=yes','-o','LogLevel=ERROR']}}
@@ -93,6 +94,10 @@ class Fixture:
             got=self.lab.ssh('cat '+p)
             if got['code']==0 and got['out']==want:found.append(str(P.PurePosixPath(p).parent))
         assert len(found)==1,found
+        import shlex
+        code="import os,json,pathlib;root=pathlib.Path('.').resolve();m=root/'node_modules';print(json.dumps(dict(uid=os.getuid(),root=str(root),modules=str(m.resolve()),link=m.is_symlink())));assert m.is_dir() and not m.is_symlink() and m.resolve().is_relative_to(root)"
+        owned=self.lab.ssh('cd '+shlex.quote(found[0])+' && python3 -c '+shlex.quote(code));assert owned['code']==0,owned
+        emit(type='remote-install',tag=self.tag,fixture=self.runner,actual=parsed(owned))
         return found[0]
     def compare(self,phase,status,files,hooks):
         db=self.db_rows();assert len(db)==self.count,db

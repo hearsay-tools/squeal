@@ -1,4 +1,4 @@
-name: Independent 1032b same host stable merge base speed
+name: Independent 1032b same host speed with isolated installs
 on:
   push:
     branches: [cez/60735288-rev-1032b-ci]
