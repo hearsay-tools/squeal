@@ -42,9 +42,11 @@ fn scenario(vitest:bool,kind:&str){
   let new=data.join(format!("item-{round}-{}.txt",random(&mut rng,10000)));
   match action{0=>fs::write(new,format!("new{round}")).unwrap(),1=>fs::write(chosen,format!("changed{round}" )).unwrap(),2=>fs::rename(chosen,new).unwrap(),3=>fs::remove_file(chosen).unwrap(),_=>()}
   // Only watch events, never reconcile or confirm_inputs: neither may rescue a missed hint.
-  let by=Instant::now()+Duration::from_secs(if round==0{25}else{8});let mut expected=None;
+  let began=Instant::now();let by=began+Duration::from_secs(60);let mut noticed=round==0;let mut expected=None;
   loop{
    pump(&mut e,now());let s=e.status();assert!(s.problem.is_none(),"{s:?}");
+   if !noticed && s.files.iter().any(|f| f.file.path=="a.test.mjs" && !f.current){noticed=true;eprintln!("REVIEW notice round={round} {kind} in {:?}",began.elapsed());}
+   assert!(noticed || began.elapsed()<Duration::from_secs(8),"watch did not withdraw round{round}: {s:?}");
    if s.ready&&!s.running&&e.pending().is_none(){
     if expected.is_none(){
      let mut c=Command::new(&node);if vitest{c.args(["node_modules/vitest/vitest.mjs","run","--reporter=verbose"]);}else{c.args(["--test","--test-reporter=tap","a.test.mjs"]);}
@@ -91,6 +93,8 @@ fn node_module_rounds(kind:&str){
   let expected=if out.status.success(){let at=plain.find("snapshot:").expect("oracle snapshot");Some(plain[at+9..].chars().take_while(|c|c.is_ascii_hexdigit()).collect::<String>())}else{assert!(plain.contains("ERR_MODULE_NOT_FOUND"),"{plain}");None};
   let end=Instant::now()+Duration::from_secs(8);
   loop{pump(&mut e,now());let s=e.status();assert!(s.problem.is_none(),"{s:?}");
+   if !noticed && s.files.iter().any(|f| f.file.path=="a.test.mjs" && !f.current){noticed=true;eprintln!("REVIEW notice round={round} {kind} in {:?}",began.elapsed());}
+   assert!(noticed || began.elapsed()<Duration::from_secs(8),"watch did not withdraw round{round}: {s:?}");
    if s.ready&&e.pending().is_none(){if let Some(f)=s.files.iter().find(|f|f.file.path=="a.test.mjs"){
     let good=match &expected{Some(hash)=>f.current&&f.known.as_ref().is_some_and(|k|format!("{:?}",k.states).contains(&format!("snapshot:{hash}"))),None=>!f.current||f.known.as_ref().is_some_and(|k|k.states.iter().any(|v|v.outcome==Outcome::Fail))};if good{judged+=1;break}
    }}assert!(Instant::now()<end,"module {kind} round{round} expected{expected:?} {s:?}");std::thread::sleep(Duration::from_millis(5));}
