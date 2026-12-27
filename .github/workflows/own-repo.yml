@@ -1,0 +1,80 @@
+name: Own repository (branch only)
+
+# Spec 032: the first full run of this repository with 0.2.0-beta.238 beside stable 0.1.812, both on one machine in turn.
+on:
+  push:
+    branches: ["cez/60735288-own-repo-238"]
+
+permissions:
+  contents: read
+
+env:
+  COMMIT: c829e59066f3d5030699c9296b9ddd3a09ccf025
+  PILOT: "1"
+
+jobs:
+  pair:
+    name: pair ${{ matrix.leg }} (${{ matrix.first }} first)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 358
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { leg: 1, first: B, second: S }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          echo "DEADLINE=$(( $(date +%s) + 340 * 60 ))" >> "$GITHUB_ENV"
+          sudo mkdir -p /home/user && sudo chown "$USER" /home/user
+          mkdir /home/user/in && cp bench/own-repo/* /home/user/in/
+      - name: Install both versions
+        run: bash /home/user/in/setup.sh "$COMMIT" S B
+      # The first side leaves the second one half of the time.
+      - name: First, ${{ matrix.first }}
+        run: DEADLINE=$(( ( $(date +%s) + DEADLINE ) / 2 )) bash /home/user/in/side.sh ${{ matrix.first }}
+      - name: Second, ${{ matrix.second }}
+        if: ${{ !cancelled() }}
+        run: bash /home/user/in/side.sh ${{ matrix.second }}
+      - name: Compare the stored results, plain runs of what differs
+        if: ${{ !cancelled() }}
+        run: |
+          cd /home/user/S/w && git status --short && . /home/user/in/env.sh S
+          clean python3 -I /home/user/in/compare.py | tee /home/user/compare.log
+      - name: Keep
+        if: always()
+        run: |
+          mkdir -p /home/user/keep && cd /home/user
+          for x in machine.txt compare.log compare/compare.json S/out B/out; do
+            if [ -e "$x" ]; then cp -r --parents "$x" keep/; else echo "missing: $x"; fi
+          done
+          du -sh keep; df -h / | tail -n 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pair-${{ matrix.leg }}
+          path: /home/user/keep
+          retention-days: 30
+  plain:
+    name: plain Vitest and the ten edits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo mkdir -p /home/user && sudo chown "$USER" /home/user
+          mkdir /home/user/in && cp bench/own-repo/* /home/user/in/
+          bash /home/user/in/setup.sh "$COMMIT" P
+      - run: |
+          cd /home/user/P/w && . /home/user/in/env.sh P
+          clean python3 -I /home/user/in/plain.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: plain
+          path: /home/user/P/out
+          retention-days: 30
