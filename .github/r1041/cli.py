@@ -50,7 +50,7 @@ def test_works():
     assert open('data.txt').read() == '1'
 """)
 else:
-    config["nodeTest"] = [{"name": "app", "batchSize": 1, "node": NODE, "include": ["*.test.mjs"]}]
+    config["nodeTest"] = [{"name": "app", "node": NODE, "include": ["*.test.mjs"]}]
     (W / X).write_text(f"""import test from 'node:test';import {{appendFileSync,existsSync,statSync}} from 'node:fs';
 test('works',async()=>{{appendFileSync('{RUNS}','x');const n=statSync('{RUNS}').size;
 while(existsSync('{D}/hold'+n))await new Promise(r=>setTimeout(r,10));if(n<=90)throw Error('red');}});

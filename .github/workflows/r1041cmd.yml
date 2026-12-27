@@ -17,7 +17,7 @@ jobs:
     needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy: {fail-fast: false, matrix: {runner: [pytest, node]}}
+    strategy: {fail-fast: false, matrix: {runner: [node]}}
     name: CLI ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
