@@ -54,18 +54,33 @@ jobs:
   pilot:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        cell: [a-v4, a-v5, b, c]
     steps:
       - uses: actions/checkout@v4
-        with: {persist-credentials: false}
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
-        with: {pattern: review-1073-*, path: artifacts, merge-multiple: false}
+        with:
+          pattern: review-1073-*
+          path: artifacts
+          merge-multiple: false
       - uses: pnpm/action-setup@v6.1.0
-        with: {version: 10.12.1}
+        with:
+          version: 10.12.1
       - uses: actions/setup-node@v4
-        with: {node-version: 26.13.0}
-      - name: Run two-round A/B/C pilot
+        with:
+          node-version: 26.13.0
+      - name: Run two-round ${{ matrix.cell }} pilot
+        env:
+          REVIEW_CELL: ${{ matrix.cell }}
         run: python3 .github/review1073/probe.py
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: review-1073-raw, path: evidence, retention-days: 7}
+        with:
+          name: review-1073-raw-${{ matrix.cell }}
+          path: evidence
+          retention-days: 7
