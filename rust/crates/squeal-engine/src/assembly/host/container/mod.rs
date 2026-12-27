@@ -11,8 +11,8 @@ use logs::RunLogs;
 pub(in crate::assembly) use mounted::Proof;
 use squeal_hosts::{
     container::{
-        Batch, Beside, ContainerKey, ContainerOptions, ContainerReport, ContainerRunner, Ready,
-        Refusal, State, mark,
+        Batch, Beside, ContainerKey, ContainerOptions, ContainerReport, ContainerRunner, Cut,
+        Ready, Refusal, State, mark,
     },
     process::command::HostOutcome,
 };
@@ -38,9 +38,14 @@ pub(super) fn start(
     tree: Arc<WorktreeEnv>,
     kind: HostRunner,
     project: Value,
-    policy: Value,
+    mut policy: Value,
     nice: u8,
 ) -> io::Result<Host> {
+    // No run in a container takes coverage (027 D4.4).
+    if let Value::Object(policy) = &mut policy {
+        policy.insert("coverage", false);
+        policy.insert("coverageChildren", false);
+    }
     let cli = reg.cli.clone();
     let budget = reg.call_timeout.as_millis() as u64;
     Ok(Host::Container(Worker::start(move |rx, stop| {
@@ -189,8 +194,10 @@ impl Target {
 /// What the commands of one run came to.
 struct Ended {
     report: io::Result<Value>,
-    /// One did not end by itself. What it started can go on in there.
-    cut: bool,
+    /// They did not end by themselves. What they started can go on in there.
+    cut: Vec<Cut>,
+    /// The same of one that nobody can end alone.
+    lost: bool,
     /// The container that they ran in.
     ready: Ready,
 }

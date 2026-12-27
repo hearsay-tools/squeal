@@ -11,7 +11,7 @@ use squeal_hosts::{
 };
 use std::{
     io::Read,
-    sync::{OnceLock, atomic::AtomicUsize},
+    sync::{Mutex, OnceLock, atomic::AtomicUsize},
     time::Instant,
 };
 
@@ -93,8 +93,10 @@ pub(super) struct Run<'a> {
     logs: PathBuf,
     job: Arc<Job>,
     start: Instant,
-    /// A command of it did not end by itself, and can go on in the container.
-    cut: AtomicBool,
+    /// Its commands that did not end by themselves.
+    cut: Mutex<Vec<Cut>>,
+    /// One of them can go on in the container, and nobody can end it alone.
+    lost: AtomicBool,
 }
 
 enum Part {
@@ -128,7 +130,8 @@ impl<'a> Run<'a> {
             beside,
             job,
             start: Instant::now(),
-            cut: AtomicBool::new(false),
+            cut: Mutex::default(),
+            lost: AtomicBool::new(false),
         })
     }
 
@@ -136,7 +139,8 @@ impl<'a> Run<'a> {
         let report = self.report();
         Ended {
             report,
-            cut: self.cut.into_inner(),
+            cut: self.cut.into_inner().unwrap(),
+            lost: self.lost.into_inner(),
             ready: self.beside.ready,
         }
     }
@@ -311,17 +315,18 @@ impl<'a> Run<'a> {
         batch.before_signal = Some(Box::new(move |_| {
             snapshot.get_or_init(|| pinned.metadata().map(|m| m.len()));
         }));
-        let result = match self.beside.run(&batch, Some(&job.cancel)) {
+        let (result, part) = match self.beside.run(&batch, Some(&job.cancel)) {
             Err(e) if e.state == State::Cancelled => return Ok(Part::Left),
             Err(e) => {
-                self.cut.store(true, Ordering::Release);
+                self.lost.store(true, Ordering::Release);
                 return not_run(e, job).map(Part::Report);
             }
             Ok(result) => result,
         };
-        if matches!(result.outcome, HostOutcome::Error(_)) {
-            self.cut.store(true, Ordering::Release);
+        if matches!(result.outcome, HostOutcome::Error(_)) && part.is_none() {
+            self.lost.store(true, Ordering::Release);
         }
+        self.cut.lock().unwrap().extend(part);
         // An interrupted Docker client's own exit code says nothing about pytest.
         let cut = result.cancelled || result.expired;
         if !cut && matches!(result.outcome, HostOutcome::Error(_)) {
