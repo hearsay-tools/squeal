@@ -3,17 +3,6 @@ on:
   push:
     branches: [cez/60735288-rev-retries]
     paths: [.github/workflows/rev-retries-pilot.yml]
-  workflow_dispatch:
-    inputs:
-      build_run:
-        description: 'Successful rev-retries-build run id'
-        required: true
-        type: string
-      runners:
-        description: 'node or all'
-        required: false
-        default: all
-        type: string
 permissions: {contents: read}
 env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
 jobs:
@@ -34,11 +23,11 @@ jobs:
           path: .
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          run-id: ${{ inputs.build_run || '52096757783' }}
+          run-id: 52096757783
       - name: Restore binary directory
         run: mkdir -p binaries && mv head base binaries/ && chmod +x binaries/*/squeal
       - name: Run pilot
-        env: {PROBE_RUNNERS: ${{ inputs.runners || 'node' }}}
+        env: {PROBE_RUNNERS: node}
         run: set -o pipefail; python3 -u .github/rev-retries/probe.py | tee evidence.log
       - uses: actions/upload-artifact@v4
         if: always()
