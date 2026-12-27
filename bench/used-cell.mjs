@@ -6,6 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { statusCommand } from "./bridge.mjs";
 import { FAILED_BROAD_MS, USUAL_MS } from "./edit-limit.mjs";
 import { snapshot } from "./evidence.mjs";
 import { readDaemonLogs, sleep, timed } from "./lib.mjs";
@@ -399,7 +400,13 @@ async function probeStart(ctx, step) {
   const sh = (command) => timed("sh", ["-c", command], { timeoutMs: 600_000 });
   cell.probe = [];
   const ended = async () => {
-    await ctx.bridge.stop([roots[0]]);
+    // As at the end of a computer's day. `squeal stop` leaves a mark, and no hook starts a daemon then.
+    meter.sample();
+    for (const p of meter.alive().filter((p) => p.type !== "foreground")) {
+      try {
+        process.kill(p.pid, "SIGTERM");
+      } catch {}
+    }
     for (let i = 0; i < 300 && meter.alive().some((p) => p.type !== "foreground"); i++) {
       await sleep(100);
       meter.sample();
@@ -429,7 +436,8 @@ async function probeStart(ctx, step) {
         round.readKiB = diskKiB() - before;
         round.says = started.stdout.split("\n").slice(2, 5);
         const at = now();
-        const { code } = await ctx.bridge.status(roots[0]);
+        const [cmd, ...args] = statusCommand(o, []);
+        const { code } = await timed(cmd, args, { cwd: roots[0], env: ctx.env });
         round.status = { code, ms: now() - at };
       } else {
         const r = await ctx.bridge.sessionStart(roots[0], `probe-${n}`);
