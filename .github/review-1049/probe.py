@@ -77,7 +77,7 @@ registerHooks({resolve(s,c,next){if(s==='redirected')return {url:new URL('./hidd
   rows=self.query('select id from worktrees where root=?',(str(self.w),));return rows[0][0] if rows else None
  def live(self):
   wid=self.wid();keys=self.query('select path,key,pending,revision from test_file_keys where worktree_id=?',(wid,));states=self.query("select c.test_path,k.outcome,k.validity,k.observed_at from known_states k join checks c on c.id=k.check_id where k.worktree_id=? and c.kind='test'",(wid,));reruns=self.query('select value from meta where key=?',('reruns:'+str(wid),));pending=any(x.get('pending') for x in json.loads(reruns[0][0])) if reruns else False
-  return dict(wid=wid,keys=keys,states=states,second=pending)
+  return dict(wid=wid,keys=keys,states=states,second=pending,revision=self.query('select coalesce(max(number),-1) from revisions where worktree_id=?',(wid,))[0][0],head_move=self.query('select value from meta where key=?',('head-move:'+str(wid),)))
  def settled(self):
   s=self.live();return len(s['keys'])==24 and len({r[0] for r in s['states']})==24 and all(r[1] is not None and r[2] is None for r in s['keys']) and all(r[2]=='current' for r in s['states']) and not s['second']
  def wait(self,pred,label,timeout=80):
@@ -157,7 +157,7 @@ registerHooks({resolve(s,c,next){if(s==='redirected')return {url:new URL('./hidd
   else:self.write(kind,f'export const value={value}; //{i}')
   return value
  def trial(self,kind,i):
-  self.epoch=i;put(self.control/'epoch',str(i));before=self.live();self.edit(kind,i);truth=self.plain();signatures=self.sigs();self.wait(self.settled,'settle '+kind,100);snapshots=self.audit_commits(kind,truth,signatures);after=self.live();actual={r[0]:r[1]=='pass' for r in after['states']};different={f:[actual.get(f),v] for f,v in truth.items() if actual.get(f)!=v};assert snapshots,('no saved publication',kind,i)
+  self.epoch=i;put(self.control/'epoch',str(i));before=self.live();self.edit(kind,i);truth=self.plain();signatures=self.sigs();self.wait(lambda:self.live()['revision']>before['revision'] or (kind=='head' and self.live()['head_move']!=before['head_move']),'edit observed '+kind,60);self.wait(self.settled,'settle '+kind,100);snapshots=self.audit_commits(kind,truth,signatures);after=self.live();actual={r[0]:r[1]=='pass' for r in after['states']};different={f:[actual.get(f),v] for f,v in truth.items() if actual.get(f)!=v};assert snapshots,('no saved publication',kind,i)
   first=snapshots[0];withdrawn=[k['path'] for k in first['keys'] if k['worktree_id']==self.wid() and k['key'] is None]
   result={'epoch':i,'kind':kind,'plain':truth,'final':after,'differences':different,'publications':len(snapshots),'changed_state_rows':sum(s['changed_rows']['states'] for s in snapshots),'changed_key_rows':sum(s['changed_rows']['keys'] for s in snapshots),'withdrawn_first':withdrawn,'violations':sum(len(s['violations']) for s in self.audit if s['epoch']==i)}
   self.signatures=signatures;self.oracle=truth;print(json.dumps({k:v for k,v in result.items() if k not in ['plain','final']}),flush=True);return result
