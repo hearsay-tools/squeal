@@ -186,6 +186,9 @@ impl WorktreeEngine {
             self.last_loss = Some(format!("retirement: {e}"));
         }
         let mut f = self.flights.remove(0);
+        if !self.flights.iter().any(|f| self.proves(f)) {
+            self.gather.ends();
+        }
         self.planner_wake = None;
         let keep = f.beside_batch()
             && self.state == State::Ready

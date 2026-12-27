@@ -190,7 +190,7 @@ impl<'a> Busy<'a> {
             held.edits
                 || held.slots >= self.scheduler.policy.tier_size
                 // Where saving is slower than running, the runs wait for it.
-                || held.unsaved >= self.scheduler.policy.tier_size
+                || held.unsaved >= self.scheduler.unsaved_limit()
                 || self.scheduler.runs(e.work.id)
         }
     }
@@ -211,6 +211,39 @@ impl Scheduler {
     pub fn answered(&mut self, id: RunId) -> bool {
         let slot = self.flights.get_mut(&id).filter(|f| f.slot);
         slot.map(|f| f.answered = true).is_some()
+    }
+
+    /// So many runs of slots may have ended and wait for their save: one look
+    /// at the files can judge several of them (032-1034).
+    pub fn unsaved_limit(&self) -> usize {
+        16 * self.policy.tier_size
+    }
+
+    /// More files wait for a slot, so runs go on to end for a while, and no
+    /// edit or named wait is due.
+    pub fn slots_go_on(&self, now: u64) -> bool {
+        let mut more = false;
+        !self.dormant
+            && self.hold.is_none_or(|end| end <= now)
+            && self.due(now).all(|e| {
+                more |= e.work.slot.is_some();
+                !e.first()
+            })
+            && more
+    }
+
+    /// A file waits that an edit changed or reached closely, or a named one.
+    pub fn edit_is_due(&self, now: u64) -> bool {
+        self.due(now).any(|e| e.first() && !e.work.many)
+    }
+
+    /// Somebody waits for a file of this run by its name.
+    pub fn is_named(&self, id: RunId) -> bool {
+        let Some(f) = self.flights.get(&id) else {
+            return false;
+        };
+        let mut files = f.tier.files.iter().filter_map(|id| self.files.get(id));
+        files.any(Entry::first)
     }
 
     /// One admission per call. The offer callback must not acquire resources:
