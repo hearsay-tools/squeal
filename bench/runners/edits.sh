@@ -21,7 +21,7 @@ if [ -n "${VARIANTS:-}" ]; then
         : > results/trace.log
         env VARIANT="${v%%:*}" "${words[@]}" timeout 1200 node in/edits.mjs "$label" "$install" "$runner" 30 1 20 "$out" | cut -c1-330
         if [ -s results/trace.log ]; then mv results/trace.log "${out%.json}.trace"; node in/trace.mjs "$out" "${out%.json}.trace"; fi
-        node in/phases.mjs "$runner-1-$label${LOCAL:+-l}-${v%%:*}" "$out" || true
+        echo "SIZE $label $(find /home/user/work -type d -name compiled -exec du -sk {} + 2>/dev/null | tr "\n" " ")"; node in/phases.mjs "$runner-1-$label${LOCAL:+-l}-${v%%:*}" "$out" || true
         pkill -f '/home/user/work/' || true
         docker ps -aq | xargs -r docker rm -f >/dev/null
       done
