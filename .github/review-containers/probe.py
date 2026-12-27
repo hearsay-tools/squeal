@@ -106,7 +106,7 @@ def test_value():
     if {mode in ['block','ignore']!r}:
         if {mode=='ignore'!r}: signal.signal(signal.SIGTERM,signal.SIG_IGN)
         while not (c/'release').exists(): time.sleep(.02)
-    if {mode=='child'!r}:
+    if {mode=='child'!r} and not os.getenv('REVIEW_JUDGE'):
         p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(120)'],env=dict(os.environ,REVIEW_CHILD='yes'),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         (c/'child').write_text(str(p.pid))
     if {mode=='long'!r}: print('x'*4000000)
@@ -138,9 +138,9 @@ def test_value():
             observed=must(['docker','inspect','--format={{.Image}}',cid])
             target=must(['docker','image','inspect','--format={{.Id}}',self.tag])
             if observed!=target: emit(stage='judge-image-mismatch',version=self.version,runner=self.runner,side=i,observed=observed,target=target)
-            args=['docker','exec','--workdir=/workspace',cid]
+            args=['docker','exec','--env=REVIEW_JUDGE=1','--workdir=/workspace',cid]
         else:
-            args=['docker','run','--rm','--user',f'{os.getuid()}:{os.getgid()}','-v',f'{root}:/workspace','-w','/workspace',self.tag]
+            args=['docker','run','--rm','--env=REVIEW_JUDGE=1','--user',f'{os.getuid()}:{os.getgid()}','-v',f'{root}:/workspace','-w','/workspace',self.tag]
         if self.runner=='pytest':
             r=command([*args,'/opt/venv/bin/python','-m','pytest','-q','-p','no:cacheprovider','--junitxml=.control/judge.xml'],timeout=30)
             if not report.exists(): raise RuntimeError(('judge',r))
