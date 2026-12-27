@@ -17,7 +17,7 @@ for leg in ['base','head']:
    row=_foreign_run(w,n,w.roots[1],'beta233-handover-'+flag,['run',flag,'--force','--wait','20000'])
    assert row['verified_write'],row
    ns.append(n)
-  w.close();w.logs=[];w.cli=own;w.env['SQUEAL_RUNNER_HOST']=host;w.start(force_initial=False)
+  w.close();w.logs=[];w.cli=own;w.env['SQUEAL_RUNNER_HOST']=host;w.start(force_initial=False,resume_stopped=True)
   for n in ns:
    for root in w.roots:w.change_test(root,n)
    w.settle_all();_edit_and_check(w,n,w.roots[1],'after-beta233-'+str(n))

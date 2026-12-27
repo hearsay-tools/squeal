@@ -1,7 +1,7 @@
 import subprocess,pathlib,json
 r=pathlib.Path.cwd();o=r/'review-1031-guard';o.mkdir()
 base='9c9420acff5296a5327ab3f65009a4b7ca8085a2';head='c63ae7fa71d569409ede4efa0fde57c59592dc36'
-subprocess.run(['git','fetch','--depth=1','origin',base],check=True)
+subprocess.run(['git','fetch','--depth=1','origin',base,head],check=True)
 paths=subprocess.check_output(['git','diff','--name-only',base,head,'--','rust'],text=True).splitlines();paths=[p for p in paths if '/src/' in p and p.endswith('.rs')]
 original={p:(r/p).read_bytes() for p in paths}
 parent=r/'rust/crates/squeal-daemon/tests/service/boundary'

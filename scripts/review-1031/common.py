@@ -48,7 +48,7 @@ class World:
   except ValueError:pass
   row=dict(text=rendered,raw_stdout=p.stdout,code=p.returncode,ms=(time.monotonic()-began)*1000,err=p.stderr,root=root.name,event=event)
   emit('hook',leg=self.leg,label=self.label,**row);return row
- def start(self,force_initial=True):
+ def start(self,force_initial=True,resume_stopped=False):
   log=open(self.out/f'daemon-{len(self.logs)}.log','w');self.logs.append(log)
   self.process=subprocess.Popen([str(self.cli),'daemon','.'],cwd=self.roots[0],env=self.env,stdout=log,stderr=log)
   by=time.monotonic()+30
@@ -61,6 +61,8 @@ class World:
    time.sleep(.05)
   else:raise RuntimeError('DAEMON_NOT_ALIVE')
   for root in self.roots:
+   if resume_stopped:
+    p=self.call(root,['start']);assert p.returncode==0,('START_STOPPED_PEER',p.stdout,p.stderr)
    h=self.hook(root,'session-start');assert h['code']==0,('REGISTER',h)
    if force_initial:
     p=self.call(root,['run','--all','--wait','30000']);assert p.returncode in (0,1),('INITIAL_RUN',p.stdout,p.stderr)

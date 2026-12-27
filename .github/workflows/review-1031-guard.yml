@@ -42,3 +42,5 @@ jobs:
         with:
           name: review-1031-guard
           path: review-1031-guard/
+
+# Explicitly fetch both review SHAs; checkout is shallow.
