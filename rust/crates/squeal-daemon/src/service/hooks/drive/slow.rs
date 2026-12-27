@@ -132,12 +132,13 @@ fn run_with_turn(
                     return Ok(answer(ctx, Answer::Silent));
                 }
                 let end = clock.by(by).min(ctx.deadline);
+                let again_by = end.min(settled_by);
                 let pin = GroupPin {
                     consumer: ctx.pins.as_ref().ok_or(Refusal::Conflict)?.0.clone(),
                     handoff: stamp,
                     policy: *policy,
                 };
-                request(ctx, &tests, &lint, end, pin)?;
+                request(ctx, &tests, &lint, (end, again_by), pin)?;
                 // The next poll observes actual outcomes, not the queue count.
                 break 1;
             }
@@ -283,7 +284,7 @@ fn request(
     ctx: &Live<'_>,
     tests: &[String],
     lint: &[String],
-    end: Instant,
+    (end, again_by): (Instant, Instant),
     pin: GroupPin,
 ) -> Result<()> {
     if (!tests.is_empty() || !lint.is_empty()) && Instant::now() < end {
@@ -294,9 +295,26 @@ fn request(
             .collect::<Vec<_>>();
         #[cfg(test)]
         probe::request();
-        ctx.engine()?
-            .dispatch_groups(&names, end, Some(pin))
-            .map_err(unavailable)?;
+        // An engine that takes in an edit refuses all names and queues none.
+        // The same request may ask again: the engine compares its handoff and
+        // its policy each time.
+        loop {
+            let asked = ctx
+                .engine()?
+                .dispatch_groups(&names, end, Some(pin.clone()));
+            match asked.map_err(unavailable) {
+                Err(Refusal::Busy)
+                    if Instant::now() + AGAIN < again_by && handoff(ctx)? == Some(pin.handoff) =>
+                {
+                    thread::sleep(AGAIN);
+                    ctx.recheck()?;
+                }
+                asked => {
+                    asked?;
+                    break;
+                }
+            }
+        }
     }
     ctx.recheck()
 }

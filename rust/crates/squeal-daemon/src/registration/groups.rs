@@ -4,6 +4,7 @@ use crate::consumers::{HandoffStamp, Pin};
 use handle::{Command, Response};
 use squeal_engine::assembly::WorktreeEngine;
 
+#[derive(Clone)]
 pub(crate) struct GroupPin {
     pub consumer: Pin,
     pub handoff: HandoffStamp,

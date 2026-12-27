@@ -102,7 +102,9 @@ guarded skips. No new public types, wire fields, registration or launch.
 - An edit during the read makes the engine refuse as Busy until it has taken
   the edit in. The client gives a refused Stop up: no hold, no failure news.
   So the same poll asks again for up to one second, inside its own deadline,
-  then refuses as before. See `movement/edits.rs`.
+  then refuses as before. The request for the required groups does the same:
+  a refused one queued nothing, and each try compares handoff and policy. See
+  `movement/edits.rs` and `movement/groups.rs`.
 
 ## First accepted handoff (032-200)
 
