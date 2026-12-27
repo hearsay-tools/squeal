@@ -274,6 +274,10 @@ def self_changing(runner, force, round):
     try:
         f.seed()
         f.put('data/self', '0')
+        # A read followed by a write is normally a scratch file. Declare this
+        # input so that every write really moves the check key in this probe.
+        config = {**f.config, 'inputs': {'tests/reader.test.mjs': ['data/x', 'data/self']}}
+        f.put('squeal.config.json', json.dumps(config))
         test = f.test('reader').replace("Number(fs.readFileSync('data/x','utf8'))",
                                      "Number(fs.readFileSync('data/self','utf8'))")
         assertion = 'assert.equal(value,1);' if runner == 'node' else 'expect(value).toBe(1);'
@@ -290,6 +294,7 @@ def self_changing(runner, force, round):
         saved = f.stored()
         hashes = f.hashes()
         value_before_plain = int((f.root / 'data/self').read_text())
+        hashes['data/self'] = hashlib.sha256((f.root / 'data/self').read_bytes()).hexdigest()
         plain = run(['node', '--test', 'tests/reader.test.mjs'] if runner == 'node'
                     else ['node', str(W / 'node_modules/vitest/vitest.mjs'), 'run', 'tests/reader.test.mjs'],
                     f.root, {**f.env, 'PROBE_PLAIN': '1'})

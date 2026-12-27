@@ -20,7 +20,7 @@ jobs:
       matrix:
         version: [base, head]
         runner: [node, vitest]
-        case: [source, ignored, listing, config, fast-config, self]
+        case: [self]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
@@ -57,6 +57,16 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Let the unchanged mutation-window jobs finish
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: gh run watch 52104743319 --interval 30
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rev-1039-full-*
+          path: collected
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 52104743319
       - uses: actions/download-artifact@v4
         with:
           pattern: rev-1039-${{ inputs.phase || 'full' }}-*
