@@ -169,6 +169,8 @@ fn a_fix_that_nothing_confirms_is_not_told_beside_the_failure() {
     }
     t.settled(&f, A, "pass");
     t.settled(&f, d, "fail");
+    // It can still have the second edit to take in, and then tells the record.
+    wait(|| t.handle(&f).fresh(end()).is_ok());
     let mut heard = beside(&f, &[&t], || refuses(&f, &t, A));
     let text = told(heard.remove(0).0, FAILED, d);
     assert!(!text.contains(FIXED), "{text}");
@@ -192,6 +194,10 @@ fn a_file_that_grew_is_not_told_from_the_record() {
     all(&f, &t, &[B, d], false, "listed");
     t.silent(&f);
     all(&f, &t, &[A, d], true, "broken");
+    // Both runs have to end first: the listing after a run is another one.
+    for name in [A, d] {
+        t.settled(&f, name, "fail");
+    }
     t.hold("testFiles");
     let before = t.held("testFiles");
     growth::reads(&f, &first, A, r#"{"paths":["tracked"]}"#);
