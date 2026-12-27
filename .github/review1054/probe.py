@@ -31,7 +31,7 @@ class Fixture:
         for n in ['package.json','pnpm-lock.yaml']:shutil.copy2(W/n,self.root/n)
         (self.root/'node_modules').mkdir(); (self.root/'node_modules/vitest').symlink_to(W/'node_modules/vitest',target_is_directory=True)
         self.put('.gitignore','node_modules\n'); self.put('vitest.config.mjs',"export default{test:{include:['tests/*.test.mjs'],maxWorkers:2,fileParallelism:false,watch:false}};\n")
-        self.git('init','-qb','fixture'); self.profile(0); self.git('add','-A'); self.git('commit','-qm','initial fixture')
+        self.git('init','-qb','fixture'); self.profile(0)
         self.db=self.root/'.git/squeal'; self.back=self.dir/'backup'
     def put(self,p,s):
         p=self.root/p;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(s)
