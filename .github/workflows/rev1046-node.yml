@@ -3,6 +3,7 @@ on:
   push:
     branches: [cez/60735288-rev-retries]
     paths: [.github/rev-retries/probe1046.py, .github/workflows/rev1046-node.yml]
+  workflow_dispatch:
 permissions: {contents: read}
 env: {GIT_NO_REPLACE_OBJECTS: '1'}
 jobs:
