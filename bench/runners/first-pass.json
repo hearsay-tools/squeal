@@ -1,7 +1,7 @@
 {
- "refs": { "beta": "76bf01c692a7359e3c112ae598cc7b988cd3d50c" },
- "runners": ["node-test", "vitest", "jest", "pytest"],
- "coverage": ["on", "off"],
+ "refs": { "base": "9c9420acff5296a5327ab3f65009a4b7ca8085a2", "gather": "4b7923950b7791a9e5a9c3a7f92534220b4306c2" },
+ "runners": ["jest", "pytest"],
+ "coverage": ["off"],
  "ways": ["all", "start"],
  "files": 2000,
  "rounds": 3
