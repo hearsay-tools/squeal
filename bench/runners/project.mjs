@@ -74,6 +74,8 @@ export function project(runner, files, docker) {
   function config() {
     const target = docker ? { container: "api" } : {};
     const out = { baseline: { onStart: "lookup-only" } };
+    // Without COVERAGE=on or off: the default of each side.
+    if (process.env.COVERAGE) out.coverage = { enabled: process.env.COVERAGE === "on" };
     if (docker) out.containers = { api: { image: IMAGE, keyMode: "image-id" } };
     if (runner === "jest")
       out.jest = [

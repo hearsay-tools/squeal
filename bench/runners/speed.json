@@ -1,21 +1,20 @@
 {
  "refs": {
-  "before": "e2e6ad7fd7f159e3e36ee72f1fc78f884d2bdd9e",
-  "beta": "ad52d09981b2c0547717ecbfca7d771146387d68"
+  "beta": "a6caae960e7f3a0b9c911556e7afc5275f87f9cf"
  },
  "limit": [],
  "edits": [
+  "jest",
   "vitest",
   "node-test",
-  "jest",
   "pytest"
  ],
  "rounds": 3,
  "variants": [
-  "pause:PAUSE=1500,POLL=15",
-  "none:PAUSE=0,POLL=15",
-  "cost1:PAUSE=1500,POLL=15,WAKES=1,WT=1",
-  "cost3:PAUSE=1500,POLL=15,WAKES=1,WT=3"
+  "covon:PAUSE=1500,POLL=15,COVERAGE=on",
+  "covoff:PAUSE=1500,POLL=15,COVERAGE=off",
+  "covonnone:PAUSE=0,POLL=15,COVERAGE=on",
+  "covoffnone:PAUSE=0,POLL=15,COVERAGE=off"
  ],
  "trees": "1"
 }
