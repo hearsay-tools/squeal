@@ -1,0 +1,69 @@
+name: Review 1051 first wait
+on:
+  push:
+    branches: [cez/60735288-rev-1051-probes]
+    paths: [.github/review1051wait.py, .github/workflows/review-1051-wait.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  PROBE_PHASE: first-wait
+  PROBE_FILLER: '0'
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [nodeTest, vitest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/checkout@v4
+        with:
+          ref: squeal--v0.1.812
+          path: stable
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-1051-linked-head
+          path: releases/head
+          run-id: 52110067439
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-1051-base
+          path: releases/base
+          run-id: 52104258383
+          github-token: ${{ github.token }}
+      - name: Confirm binary inputs
+        run: |
+          set -euo pipefail
+          chmod +x releases/{base,head}/squeal
+          test "$(cat releases/base/source-sha.txt)" = e0b3d516dcef5676ae0853f2cfebb5d4aa064911
+          test "$(cat releases/head/source-sha.txt)" = 288774d7e51f3f23abba1d909e5feca63d42aa6e
+          sha256sum releases/{base,head}/squeal
+          node --version
+          lscpu
+      - name: Promised verdict as the first reader of edited packages
+        env:
+          PROBE_RUNNER: ${{ matrix.runner }}
+        run: |
+          set -euo pipefail
+          python .github/review1051wait.py > first-wait.log 2>&1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1051-first-wait-${{ matrix.runner }}
+          path: |
+            evidence
+            first-wait.log
+          retention-days: 7
