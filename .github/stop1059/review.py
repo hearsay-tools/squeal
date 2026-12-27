@@ -36,6 +36,9 @@ def setup(p):
     # Policy is part of the test: this also exercises the block decision seam.
     cfg = json.loads((p.root / 'squeal.config.json').read_text())
     cfg['stop'] = {'blockOnKnownFailures': True}
+    if SCENARIO == 'input':
+        cfg['inputs'] = {'tests/test_001.test.mjs': ['listed_001.txt']}
+        p.put('listed_001.txt', 'before\n')
     p.put('squeal.config.json', json.dumps(cfg))
     p.cmd(['git', 'add', '-A']); p.cmd(['git', 'commit', '-qm', 'probe policy'])
     p.start()
@@ -84,9 +87,9 @@ def raw_words(raw):
     return words, text, decoded
 
 
-def short_batch(p, label, active=False):
+def short_batch(p, label, active=False, session='A'):
     names = ['stop', 'stop-slow'] + (['waiter'] if HARNESS == 'claude-code' else []) if ARM == 'trio' else ['stop']
-    pkt = json.dumps(packet(p, 'A', 'Stop', active))
+    pkt = json.dumps(packet(p, session, 'Stop', active))
     result = {'entries': {}, 'before': p.snapshot(), 'before_logs': logs(p)}
     procs = {}; handles = {}; starts = {}
     for name in names:
@@ -138,17 +141,23 @@ def target_case(version, n):
         if SCENARIO == 'target': p.source(3, 0); expected = old
         elif SCENARIO == 'repair': p.source(1, 1); expected = old
         elif SCENARIO == 'change': p.source(1, 2); expected = old
+        elif SCENARIO == 'delete': (p.root / p.path(1)).unlink(); expected = old
+        elif SCENARIO == 'input': (p.root / 'listed_001.txt').write_text('after\n'); expected = old
         else: raise RuntimeError(SCENARIO)
         time.sleep(.3)
-        first = short_batch(p, 'first')
-        second = short_batch(p, 'second', active=any(e['text'].strip() for e in first['entries'].values()))
+        first = short_batch(p, 'first', session='A')
+        first_b = short_batch(p, 'first-b', session='B')
+        second = short_batch(p, 'second', active=any(e['text'].strip() for e in first['entries'].values()), session='A')
         tool = call(p, 'A', 'PostToolBatch')
+        prompt = call(p, 'A', 'UserPromptSubmit')
         tw, tt, td = raw_words(tool)
+        pw, pt, pd = raw_words(prompt)
         row = {'scenario': SCENARIO, 'version': version, 'round': n, 'runner': RUNNER,
                'harness': HARNESS, 'expected': sorted(expected), 'gate': gate,
-               'hooks': [{'phase': 'first', **first}, {'phase': 'second', **second},
+               'hooks': [{'phase': 'first', **first}, {'phase': 'first-session-B', **first_b}, {'phase': 'second', **second},
                          {'phase': 'tool', 'entries': {'tool': {'words': tw, 'text': tt,
-                         'decoded': td, 'raw': tool}}}], 'tool': tool}
+                         'decoded': td, 'raw': tool}}}, {'phase': 'prompt', 'entries': {'prompt': {'words': pw, 'text': pt, 'decoded': pd, 'raw': prompt}}}],
+               'tool': tool, 'prompt': prompt}
         # Stored verdict is captured before plain, as required by the review brief.
         row['stored_before_plain'] = p.snapshot(); row['plain'] = p.plain()
         words = all_words(row); row['words'] = words
