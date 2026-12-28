@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: a8c997d3c21281f501e6c7f19e3f01e18571e10e
+          ref: b6ae1351fe458c1d343ae777170ef12e0861fa55
           persist-credentials: false
       - run: cd rust && rustup toolchain install
       - uses: actions/cache@v4
@@ -33,7 +33,7 @@ jobs:
       - name: Show the two redundant descents
         working-directory: rust
         run: |
-          trap 'grep -E "^test |^  (left|right):|^error|^assertion.*failed" views.log' EXIT
+          trap 'grep -E "^test |^ *(left|right):|^error|^assertion.*failed" views.log' EXIT
           if cargo test --locked -j 4 -p squeal-engine --lib a_settled_view_saves >views.log 2>&1; then exit 1; fi
           grep 'directory still reopened' views.log
           cargo test --locked -j 4 -p squeal-engine --test listing ignored_entries_and_replacements >>views.log 2>&1
