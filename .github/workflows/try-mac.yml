@@ -1,5 +1,6 @@
 name: Try mac
 on: { push: { branches: ["cez/60735288-try-mac"] } }
+concurrency: { group: try-mac, cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
   repeat:
@@ -23,11 +24,11 @@ jobs:
       - run: pnpm install --frozen-lockfile && pnpm run build
         working-directory: .
       - run: rustup toolchain install
-      - run: cargo test --locked -p squeal-daemon --lib --no-run
+      - run: cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run
       - run: |
           n=20; [ '${{ matrix.what }}' = 'control::slow::' ] && n=6
           for i in $(seq 1 $n); do
             s=$(date +%s)
-            cargo test --locked -p squeal-daemon --lib "${{ matrix.what }}" > one.log 2>&1 && r=ok || r=FAILED
-            echo "repeat $i $r $(( $(date +%s) - s )) s"; [ $r = ok ] || grep -aE 'FAILED|panicked|timed out' one.log
+            cargo test --locked -p squeal-daemon --features dev-harness --lib "${{ matrix.what }}" -- --include-ignored --test-threads=1 > one.log 2>&1 && r=ok || r=FAILED
+            echo "repeat $i $r $(( $(date +%s) - s )) s"; [ $r = ok ] || grep -aE '^error|test result|FAILED|panicked|timed out' one.log
           done
