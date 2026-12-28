@@ -63,6 +63,7 @@ impl Listing {
         members: &git::Membership,
         ignored: &Names,
         watch: &mut Watch,
+        came: &mut squeal_watch::Entries,
     ) -> io::Result<Top> {
         let old = &self.top;
         let member = |name: &[u8]| members.tops.contains(name);
@@ -109,7 +110,7 @@ impl Listing {
         // What came and went between two looks, or went and came back, is in no
         // read. Only the watch can tell, and it must tell all: the times of the
         // folder move with each such entry.
-        let came = watch.entries();
+        *came = watch.entries();
         let all = !came.names.is_empty() && !came.more;
         let mut moved = came.lost || (times != old.times && !all);
         let mut went = Names::new();

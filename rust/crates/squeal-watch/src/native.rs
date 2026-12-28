@@ -195,6 +195,16 @@ impl Watch {
     }
 
     pub fn drain(&mut self, now: u64) -> Option<Batch> {
+        self.drain_inner(now, false)
+    }
+
+    /// Include hints still debouncing in a look we already owe. Keep the
+    /// deadlines of temporary files and the next full comparison intact.
+    pub fn drain_retry(&mut self, now: u64) -> Option<Batch> {
+        self.drain_inner(now, true)
+    }
+
+    fn drain_inner(&mut self, now: u64, retry: bool) -> Option<Batch> {
         self.feed.now = self.feed.now.max(now);
         // Before the look at everything, which finds what came until now.
         if self.limit.is_some() && self.feed.now >= self.feed.full.max(self.again) {
@@ -219,6 +229,9 @@ impl Watch {
         if native.refused() && self.limit.is_none() {
             self.limit = Some(Limit::Folders);
             self.again = self.feed.now.saturating_add(self.pause);
+        }
+        if retry && !self.feed.pending.is_empty() {
+            self.feed.quiet = self.feed.now;
         }
         let mut batch = self.feed.drain(now)?;
         // A marker may appear after we queued the hint. Check once per unique
@@ -275,11 +288,29 @@ impl Watch {
     pub fn entries(&mut self) -> Entries {
         let more = self.pump();
         let mut entries = std::mem::take(&mut self.feed.entries);
-        entries.more |= more;
+        entries.more |= more || entries.lost && entries.names.len() == super::MAX_HINTS;
         if self.limit.is_some() {
             entries.names.clear();
         }
         entries
+    }
+
+    /// Return the root events of an unfinished look to the same subscription.
+    /// A replacement subscription always needs a full look instead.
+    pub fn restore_entries(&mut self, taken: Entries) {
+        self.feed.entries.more |= taken.more;
+        self.feed.entries.lost |= taken.lost || self.limit.is_some();
+        for (name, kinds) in taken.names {
+            if kinds.file {
+                self.feed.entered(&name, false);
+            }
+            if kinds.folder {
+                self.feed.entered(&name, true);
+            }
+        }
+        if self.feed.entries.lost {
+            self.request_reconcile();
+        }
     }
 
     /// What `entries` gave has been of no use.
@@ -418,5 +449,79 @@ impl Root {
             return Err(io::Error::other("hard-link identity changed"));
         }
         Ok(file)
+    }
+}
+
+#[cfg(test)]
+mod retry {
+    use super::*;
+
+    #[test]
+    fn retry_includes_an_edit_still_debouncing_without_a_full_pass() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut watch = Watch::start(tmp.path(), WatchSpec::default(), 0)?;
+        watch.drain(0);
+        watch.entries(); // initial subscription gap
+        let taken = watch.entries();
+        watch.feed.hint(1, Path::new("edited"));
+        watch.restore_entries(taken);
+        assert!(watch.drain(1).is_none());
+        let batch = watch.drain_retry(1).unwrap();
+        assert_eq!(batch.paths, [PathBuf::from("edited")]);
+        assert!(!batch.reconcile && batch.lost.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn restoring_names_keeps_both_kinds_and_reports_the_bound() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut watch = Watch::commit(tmp.path(), WatchSpec::default(), 0)?;
+        watch.drain(0);
+        watch.feed.entered(Path::new("both"), false);
+        watch.feed.entered(Path::new("another"), false);
+        let taken = watch.entries();
+        watch.feed.entered(Path::new("both"), true);
+        for n in 1..crate::MAX_HINTS {
+            watch.feed.entered(&PathBuf::from(n.to_string()), true);
+        }
+        watch.restore_entries(taken);
+        let came = watch.entries();
+        assert_eq!(came.names.len(), crate::MAX_HINTS);
+        assert!(came.more && came.lost);
+        let both = came.names[Path::new("both")];
+        assert!(both.file && both.folder);
+        assert!(watch.drain(1).unwrap().reconcile);
+        Ok(())
+    }
+
+    #[test]
+    fn a_real_loss_during_a_failed_look_still_needs_a_full_pass() -> io::Result<()> {
+        for loss in [
+            Some(Loss::Dropped),
+            Some(Loss::Watch(io::Error::other("watch"))),
+            None,
+        ] {
+            let tmp = tempfile::tempdir()?;
+            let mut watch = Watch::start(tmp.path(), WatchSpec::default(), 0)?;
+            watch.drain(0);
+            watch.entries();
+            watch.feed.entered(Path::new("file"), false);
+            let taken = watch.entries();
+            let limit = loss.is_none();
+            if let Some(reason) = loss {
+                watch.feed.report_loss(reason);
+            } else {
+                watch.limit = Some(Limit::Folders);
+                watch.again = RECONCILE;
+            }
+            watch.restore_entries(taken);
+            let batch = watch.drain(1).unwrap();
+            assert!(batch.reconcile && watch.entries().lost);
+            assert_eq!(batch.lost.is_some(), !limit);
+            assert_eq!(watch.needs_rearm(), !limit);
+            watch.update(WatchSpec::default())?;
+            assert!(!watch.needs_rearm());
+        }
+        Ok(())
     }
 }
