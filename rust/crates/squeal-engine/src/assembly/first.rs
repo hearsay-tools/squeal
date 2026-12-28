@@ -180,7 +180,7 @@ impl WorktreeEngine {
         if !(due || self.first.open) || self.kit.is_some() || self.reg.commit_tree {
             return;
         }
-        if !unlisted && !self.walks_again() {
+        if !unlisted && !self.may_go_first() {
             return;
         }
         // Changes that the start found are an edit too, but not beside a new one.
@@ -207,7 +207,7 @@ impl WorktreeEngine {
             over: self.reg.whole_listing,
             most: self.config.policy["tierSize"].as_i64().unwrap_or(1) as usize,
         };
-        if !unlisted && (!self.may_pick(&pick) || !self.set_cut_runs_aside(due)) {
+        if !unlisted && (!self.is_worth(&pick) || !self.set_cut_runs_aside(due)) {
             return;
         }
         if due && self.first.left_out {
