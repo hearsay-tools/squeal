@@ -25,7 +25,9 @@ fn deliver(p: &Pair, mut hook: Hook) -> String {
                     vote(&p.f, &p.id, &hook, report, true);
                 }
                 return match answer {
-                    Answer::Context(t) | Answer::Block(t) | Answer::Continue(t) => t.as_str().unwrap().into(),
+                    Answer::Context(t) | Answer::Block(t) | Answer::Continue(t) => {
+                        t.as_str().unwrap().into()
+                    }
                     Answer::Silent => String::new(),
                     _ => panic!("unexpected answer"),
                 };
@@ -43,11 +45,28 @@ fn missed(harness: Harness, first: Option<Event>) {
     run(&p.f, &p.id, READ);
     p.settled(root, &p.id);
     let source = Some("startup".into());
-    let g = lifecycle(&p.f, harness, "main", Origin::Start { source: source.clone() });
+    let g = lifecycle(
+        &p.f,
+        harness,
+        "main",
+        Origin::Start {
+            source: source.clone(),
+        },
+    );
     let start = event(harness, "main", Some(g), Event::Start { source });
     let text = deliver(&p, start);
     assert!(text.contains(CONFIRMED), "{text}");
-    let stop = || event(harness, "main", None, Event::Stop { active: false, guarded: false });
+    let stop = || {
+        event(
+            harness,
+            "main",
+            None,
+            Event::Stop {
+                active: false,
+                guarded: false,
+            },
+        )
+    };
     assert_eq!(deliver(&p, stop()), "");
     p.rests();
     fs::write(root.parent().unwrap().join("on"), "").unwrap();
@@ -62,13 +81,19 @@ fn missed(harness: Harness, first: Option<Event>) {
         p.settled(root, &p.id);
     }
     let text = deliver(&p, stop());
-    assert!(text.contains("PASS -> FAIL") && text.contains("x.test.mjs"), "Stop: {text:?}");
+    assert!(
+        text.contains("PASS -> FAIL") && text.contains("x.test.mjs"),
+        "Stop: {text:?}"
+    );
 }
 
 #[test]
 #[ignore = "requires paired Node executables"]
 fn existing_tool_turn() {
-    missed(Harness::ClaudeCode, Some(Event::PostToolBatch { edited: false }));
+    missed(
+        Harness::ClaudeCode,
+        Some(Event::PostToolBatch { edited: false }),
+    );
     missed(Harness::Codex, Some(Event::PostToolUse));
 }
 

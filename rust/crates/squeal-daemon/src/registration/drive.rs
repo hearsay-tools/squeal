@@ -156,7 +156,9 @@ impl Owner {
             driver.take_kept(self, j.engine_mut());
             driver.checkpoint.tick(self, j.engine_mut())?;
             driver.claims.tick(&self.pool, j.engine_mut())?;
-            if later.tick(&self.pool, j.engine_mut()) {
+            if later.tick(&self.pool, j.engine_mut())
+                || self.mail.after_rest() && j.engine_mut().look_after_rest()
+            {
                 driver.active(j.engine_mut());
             }
             driver.turns.expire(j.engine_mut(), self.pool.now());
@@ -236,6 +238,17 @@ impl Owner {
             self.mail.unwatched(j.engine().watch_limit().is_some());
             self.mail
                 .publish(driver.counters.observe(j.engine().control(), now));
+            // The first publication can queue a test. Keep the look open for
+            // Stop until it has a result, but never into another rest.
+            if self.mail.after_rest() {
+                let c = j.engine().control();
+                if !c.missed
+                    && (c.quiet
+                        || c.ready && !c.running && j.engine().unfinished().next().is_none())
+                {
+                    self.mail.looked();
+                }
+            }
             #[cfg(test)]
             (self.pool.probe)(faults::Cut::Published, j);
             if driver.throttle(now) {

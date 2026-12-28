@@ -140,6 +140,8 @@ struct Shared {
     compared: AtomicU64,
     /// The system refuses a watch (032-916): a hook has to ask for a look.
     unwatched: AtomicBool,
+    /// A hook asked for the listing the engine missed at rest (032-1092).
+    after_rest: AtomicBool,
     /// The last tool or prompt hook ended in its final comparison.
     late: AtomicBool,
     /// Edits that no hook could judge yet: `Handle::edit`.
@@ -203,6 +205,7 @@ impl Handle {
             asked: Default::default(),
             last: Default::default(),
             compared: Default::default(),
+            after_rest: Default::default(),
             late: Default::default(),
             edits: Default::default(),
             pauses: Default::default(),
@@ -386,6 +389,20 @@ impl Handle {
                 |seen| moved(seen),
             )
             .unwrap();
+    }
+    /// Even a hook answered from the store alone is a use of this worktree.
+    /// Never wait for a mailbox slot or a reply. Stop can follow this look.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn look_if_missed(&self) -> bool {
+        let shared = &self.0.shared;
+        let last = shared.last.lock().unwrap();
+        if last.is_some_and(|o| o.quiet && o.missed) {
+            shared.after_rest.store(true, Ordering::Release);
+            shared.bell.ring();
+            true
+        } else {
+            shared.after_rest.load(Ordering::Acquire)
+        }
     }
     /// The hook of a tool or a prompt. Where the watch sees each edit this
     /// does nothing. It never waits: the results come with a later hook.
