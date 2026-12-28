@@ -356,6 +356,43 @@ fn a_module_that_imports_what_a_folder_holds_is_walked_in_each_worktree() {
     }
 }
 
+/// The import of one source leads nowhere in the first worktree and to a file
+/// in the second. The look before the first key finds that file.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_import_that_led_nowhere_is_looked_for() {
+    let loose = |name: &str| {
+        let t = worktree(name);
+        let source = "export default await import('./gone.mjs').then(m=>m.default,()=>'none');";
+        t.write("src/s0.mjs", source);
+        t
+    };
+    let walked = |t: &Scratch| {
+        let store = Arc::new(Store::default());
+        let (mut e, said) = start(t, Some(&store));
+        let keys = settled(&mut e);
+        until_in(10, || said.all().iter().any(|line| line.contains("stored")));
+        said.has("6 of 6 stored for other worktrees");
+        e.shutdown().unwrap();
+        (store, keys)
+    };
+    let (store, before) = walked(&loose("nowhere-one"));
+    let same = loose("nowhere-same");
+    let (mut e, said) = start(&same, Some(&store));
+    assert_eq!(settled(&mut e), before);
+    said.has("6 taken over from other worktrees, 0 refused, 0 always made here");
+    e.shutdown().unwrap();
+
+    let b = loose("nowhere-two");
+    b.write("src/gone.mjs", "export default 'here';");
+    let (_, keys) = walked(&b);
+    assert_ne!(keys["t0.test.mjs"], before["t0.test.mjs"]);
+    let (mut e, said) = start(&b, Some(&store));
+    assert_eq!(settled(&mut e), keys);
+    said.has("5 taken over from other worktrees, 1 refused, 0 always made here");
+    e.shutdown().unwrap();
+}
+
 /// Resolves by a file that no key and no print holds: the filter does not see a
 /// plugin that changes another one when the settings are read.
 const HIDDEN: &str = "import {existsSync,readFileSync} from 'node:fs';
@@ -367,7 +404,8 @@ const HIDDEN: &str = "import {existsSync,readFileSync} from 'node:fs';
    alias.resolveId=async function(id,...rest){
     if(id==='./pick.mjs'&&existsSync(at+'/node_modules/.slow'))
      await new Promise(done=>setTimeout(done,1500));
-    if(id==='./pick.mjs')return at+'/src/'+readFileSync(at+'/node_modules/.pick','utf8')+'.mjs';
+    const to=id==='./pick.mjs'&&at+'/src/'+readFileSync(at+'/node_modules/.pick','utf8')+'.mjs';
+    if(to&&existsSync(to))return to;
     return next?.call(this,id,...rest);
    };
   }}],
@@ -449,6 +487,37 @@ fn a_wrong_walk_gives_the_first_key_and_is_corrected() {
         let picks = ["t0.", "t1.", "t2."].iter().any(|t| test.starts_with(t));
         assert_eq!(one[test] != *key, picks, "{test}");
     }
+}
+
+/// The look cannot see that the import leads to a file here: the confirmation
+/// finds it.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_import_that_led_nowhere_is_found_by_the_confirmation() {
+    let loose = |name: &str, to: &str| {
+        let t = picks(name, to);
+        fs::remove_file(t.0.join("repo/src/pick.mjs")).unwrap();
+        for n in 0..3 {
+            let source = "export default await import('./pick.mjs').then(m=>m.default,()=>'none');";
+            t.write(&format!("src/s{n}.mjs"), source);
+        }
+        t
+    };
+    let (a, store) = (loose("unseen-one", "none"), Arc::new(Store::default()));
+    let (mut e, said) = start(&a, Some(&store));
+    let nowhere = settled(&mut e);
+    until_in(10, || said.all().iter().any(|line| line.contains("stored")));
+    said.has("6 of 6 stored for other worktrees");
+    e.shutdown().unwrap();
+
+    let b = loose("unseen-two", "two");
+    let (mut e, said) = start(&b, Some(&store));
+    let keys = confirmed(&mut e);
+    said.has("6 taken over from other worktrees");
+    corrected(&said);
+    e.shutdown().unwrap();
+    assert_ne!(keys, nowhere);
+    assert_eq!(keys, alone(&b));
 }
 
 /// Only the right walk knows the file.

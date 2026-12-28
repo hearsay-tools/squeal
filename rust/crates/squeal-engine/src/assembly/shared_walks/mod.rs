@@ -154,7 +154,7 @@ fn take(
             if stands.contains(&walk.test_file) {
                 continue;
             }
-            let here = tree.print(walk.paths.iter().map(|p| &**p), &p.walks.targets);
+            let here = printed(tree, &walk, p);
             if here.is_ok_and(|(here, _)| here == print) {
                 stands.insert(walk.test_file.clone());
                 taken.walks.push(walk);
@@ -185,7 +185,7 @@ fn keepable(
         if is_lost(tree, &walk) {
             continue;
         }
-        let print = tree.print(walk.paths.iter().map(|p| &**p), &p.walks.targets);
+        let print = printed(tree, &walk, p);
         let Ok((print, changed)) = print else {
             continue;
         };
@@ -197,7 +197,15 @@ fn keepable(
     out
 }
 
-/// An import of it led nowhere, so no list says which file would change that.
+fn printed(tree: &mut Tree, walk: &Closure, p: &Project) -> print::Decided<(Digest, i128)> {
+    let packages = walk.packages.iter().flat_map(|all| &all.imports);
+    let packages = packages.filter_map(|i| Some((&*i.from, i.name.as_str()?)));
+    let paths = walk.paths.iter().map(|p| &**p);
+    tree.print(paths, packages, &p.walks.targets)
+}
+
+/// It read something that its lists do not name. An import that led nowhere is
+/// in them: a file with each path that it could be, a package with its name.
 fn is_lost(tree: &Tree, walk: &Closure) -> bool {
     let (Some(imports), Some(packages)) = (&walk.imports, &walk.packages) else {
         return true;
@@ -206,16 +214,15 @@ fn is_lost(tree: &Tree, walk: &Closure) -> bool {
         return true;
     }
     let read: HashSet<&str> = imports.iter().map(|i| &*i.path).collect();
+    let named: HashSet<&str> = walk.paths.iter().map(|p| &**p).collect();
+    let nowhere = |to: &str| named.contains(to) && tree.is_free(to);
     let led = |i: &squeal_wire::runner::FileImports| {
-        (i.static_paths.iter().chain(&i.dynamic)).all(|to| read.contains(&**to))
-    };
-    let there = |p: &squeal_keys::packages::PackageImport| {
-        let name = p.name.as_str();
-        name.is_some_and(|name| tree.package(&p.from, name) == Ok(true))
+        let mut to = i.static_paths.iter().chain(&i.dynamic);
+        to.all(|to| read.contains(&**to) || nowhere(to))
     };
     !read.contains(&*walk.test_file.path)
         || !imports.iter().all(|i| led(i))
-        || !packages.imports.iter().all(there)
+        || packages.imports.iter().any(|p| p.name.as_str().is_none())
 }
 
 fn copy(c: &Closure) -> Closure {
