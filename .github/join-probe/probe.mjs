@@ -98,6 +98,9 @@ async function ready(tag) {
   await quiet();
   return both;
 }
+/** The daemon of this side: it starts with a cleared environment, so by its program. */
+const daemons = (s) => { const own = join(builds, s.name) + "/"; return readdirSync("/proc").filter((p) => { try { return /^\d+$/.test(p) && readlinkSync(`/proc/${p}/exe`).startsWith(own); } catch { return false; } }); };
+const daemonCpu = (s) => { const l = daemons(s); if (!l.length) throw Error(`no daemon of ${s.name}`); let ns = 0; for (const p of l) for (const t of readdirSync(`/proc/${p}/task`)) try { ns += Number(readFileSync(`/proc/${p}/task/${t}/schedstat`, "utf8").split(" ")[0]); } catch {} return ns / 1e9; };
 const order = (i, pair) => (i % 2 ? [...pair].reverse() : pair);
 function busyWork(count) {
   const kids = [];
@@ -152,13 +155,8 @@ if (kind === "quiet" || kind === "busy") {
   // 30 joined worktrees. What do they cost while nothing is stored, while the first one goes on, and at rest?
   const TREES = 30;
   // Each process of this side by name; the daemon is the one that is no node. CPU in ns from schedstat.
-  const cpu = (s) => { let ns = 0, rss = 0, hosts = 0; const names = {}; for (const p of readdirSync("/proc")) if (/^\d+$/.test(p)) try {
-    if (!readFileSync(`/proc/${p}/environ`, "utf8").includes(`HOME=${s.env.HOME}\0`)) continue;
-    const exe = readlinkSync(`/proc/${p}/exe`).split("/").pop(); names[exe] = (names[exe] ?? 0) + 1;
-    if (exe.startsWith("node")) { hosts++; continue; }
-    for (const t of readdirSync(`/proc/${p}/task`)) ns += Number(readFileSync(`/proc/${p}/task/${t}/schedstat`, "utf8").split(" ")[0]);
-    rss += Number(readFileSync(`/proc/${p}/stat`, "utf8").split(") ")[1].split(" ")[21]) * 4096;
-  } catch {} return { s: ns / 1e9, rss, others: hosts, names }; };
+  const cpu = (s) => { let hosts = 0; for (const p of readdirSync("/proc")) if (/^\d+$/.test(p)) try { if (readFileSync(`/proc/${p}/environ`, "utf8").includes(`HOME=${s.env.HOME}\0`) && readlinkSync(`/proc/${p}/exe`).split("/").pop().startsWith("node")) hosts++; } catch {}
+    return { s: daemonCpu(s), rss: daemons(s).reduce((n, p) => n + Number(readFileSync(`/proc/${p}/stat`, "utf8").split(") ")[1].split(" ")[21]) * 4096, 0), others: hosts, names: daemons(s).length }; };
   for (const name of order(Number(part), ["old", "new"])) {
     const s = side(name, `c`);
     const roots = Array.from({ length: TREES }, () => addTree(s));
@@ -176,10 +174,10 @@ if (kind === "quiet" || kind === "busy") {
     await sleep(5000);
     const span = async (what, work) => { const a = cpu(s), t = now(); const extra = await work(); const b = cpu(s);
       say({ kind, side: name, part, what, seconds: +((now() - t) / 1000).toFixed(1), daemonCpu: +(b.s - a.s).toFixed(4), names: b.names, share: +((b.s - a.s) / ((now() - t) / 1000)).toFixed(5), rss: b.rss, others: b.others, ...extra }); };
-    await span("nothing stored", () => sleep(60000));
+    await span("nothing stored", () => sleep(20000));
     await span("the first worktree stores 300 of a third content", async () => {
       for (const f of other) appendFileSync(f, "// third\n");
-      const r = await go(s.bin, ["run", "--all", "--wait", "600000"], s.roots[0], s.env); await sleep(12000);
+      const r = await go(s.bin, ["run", "--all", "--wait", "600000"], s.roots[0], s.env); await sleep(4000);
       return { code: r.code, current: seen().map((x) => x.current) };
     });
     await span("the first worktree runs the other 300", async () => {
@@ -199,7 +197,7 @@ if (kind === "quiet" || kind === "busy") {
   // Joined at 200 of 500; the first one stores the other 300. Then the daemon is killed before they are taken
   // over, or a joined worktree breaks 5 of these tests in that moment.
   const { DatabaseSync } = await import("node:sqlite");
-  const pids = (s) => readdirSync("/proc").filter((p) => { try { return /^\d+$/.test(p) && readFileSync(`/proc/${p}/environ`, "utf8").includes(`HOME=${s.env.HOME}\0`) && !readlinkSync(`/proc/${p}/exe`).split("/").pop().startsWith("node"); } catch { return false; } });
+  const pids = daemons;
   for (let i = 0; i < joins; i++) for (const name of order(i, ["old", "new"])) {
     const s = side(name, `${kind}${i}`);
     const roots = [0, 1, 2].map(() => addTree(s));
@@ -218,6 +216,7 @@ if (kind === "quiet" || kind === "busy") {
     const before = seen(), at = now();
     const broken = files.slice(-5);
     if (kind === "restart") {
+      if (!pids(s).length) throw Error("no daemon to kill");
       for (const p of pids(s)) process.kill(Number(p), "SIGKILL");
       await pass;
       for (const r of [...roots, s.roots[0]]) run(s.bin, ["start"], r, s.env, true);
@@ -233,6 +232,32 @@ if (kind === "quiet" || kind === "busy") {
     const runs = roots.map((r) => db.prepare("SELECT count(*) n FROM runs WHERE worktree_id=?").get(idOf(r)).n); db.close();
     say({ kind, side: name, part, round: i, before, after: seen(), all: all ? Math.round(now() - at - 3000) : null, wrong, ends: kind === "edit" ? bad() : null, status: status?.status, runs });
     if (kind === "edit") await pass;
+    for (const r of s.roots) stop(s, r);
+  }
+} else if (kind === "rest") {
+  // Joined at 200 of 500 and gone to rest; then the first one stores the other 300. What does it say when asked?
+  for (let i = 0; i < joins; i++) for (const name of order(i, ["old", "new", "stable"])) {
+    const s = side(name, `rest${i}`);
+    const roots = [0, 1].map(() => addTree(s));
+    const files = run("git", ["ls-files"], s.roots[0], s.env).stdout.split("\n").filter((f) => /\.test\.[mc]?[jt]sx?$/.test(f));
+    for (const f of files.slice(200)) appendFileSync(join(s.roots[0], f), "\n// other\n");
+    run(s.bin, ["start"], s.roots[0], s.env);
+    await go(s.bin, ["run", "--all", "--wait", "600000"], s.roots[0], s.env);
+    for (const r of roots) run(s.bin, ["start"], r, s.env);
+    const seen = () => visibility(s.store, roots).map((x) => x.current);
+    for (const end = now() + 60000; now() < end && !seen().every((c) => c >= 200); ) await sleep(200);
+    await sleep(140000);
+    const atRest = seen();
+    run("git", ["checkout", "-q", "--", "."], s.roots[0], s.env);
+    const r = await go(s.bin, ["run", "--all", "--wait", "600000"], s.roots[0], s.env);
+    await sleep(15000);
+    const untouched = seen(), cpu0 = name === "stable" ? 0 : daemonCpu(s), t0 = now();
+    await sleep(20000);
+    const idle = name === "stable" ? null : +((daemonCpu(s) - cpu0) / ((now() - t0) / 1000)).toFixed(5);
+    const asked = [];
+    for (const k of [0, 1, 2]) { const t = now(); const st = run(s.bin, ["status"], roots[0], s.env, true); asked.push({ ms: Math.round(now() - t), code: st.status, text: st.stdout.slice(0, 700), stored: seen() }); await sleep(k ? 10000 : 2000); }
+    const t = now(); const w = run(s.bin, ["status", "--wait", "60000", ...files.slice(-3)], roots[1], s.env, true);
+    say({ kind, side: name, round: i, code: r.code, atRest, untouched, idle, asked, waited: { ms: Math.round(now() - t), code: w.status, text: w.stdout.slice(0, 700), stored: seen() } });
     for (const r of s.roots) stop(s, r);
   }
 } else if (kind === "moved") {
@@ -295,10 +320,7 @@ if (kind === "quiet" || kind === "busy") {
   const OTHERS = 29;
   const sides = ["old", "new", "stable"].map((name) => { const s = side(name, "pc"); for (let i = 0; i < OTHERS; i++) addTree(s); return s; });
   const lines = (s) => { let n = 0; const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) walk(join(d, e.name)); else if (/\.log/.test(e.name)) n += readFileSync(join(d, e.name), "utf8").split("PROBE regrow").length - 1; }; walk(s.store); return n; };
-  const cpu = (s) => { let ns = 0; for (const p of readdirSync("/proc")) if (/^\d+$/.test(p)) try {
-    if (!readFileSync(`/proc/${p}/environ`, "utf8").includes(`HOME=${s.env.HOME}\0`) || readlinkSync(`/proc/${p}/exe`).split("/").pop().startsWith("node")) continue;
-    for (const t of readdirSync(`/proc/${p}/task`)) ns += Number(readFileSync(`/proc/${p}/task/${t}/schedstat`, "utf8").split(" ")[0]);
-  } catch {} return ns / 1e9; };
+  const cpu = (s) => (s.name === "stable" ? 0 : daemonCpu(s));
   const busy = () => { const f = readFileSync("/proc/stat", "utf8").split("\n")[0].trim().split(/\s+/).slice(1).map(Number); return (f[0] + f[1] + f[2] + f[5] + f[6]) / 100; };
   let k = Number(part);
   for (let i = 0; i < joins; i++) for (const s of order(i + k, sides)) for (const others of order(i + k, [0, OTHERS])) {
