@@ -207,6 +207,7 @@ impl WorktreeEngine {
         if let Some(other) = pair {
             self.flights[other].paired_batch = paired_batch;
         }
+        crate::trace::note(format!("RUN {seq} starts: {:?} many {} files {} first {} beside {} owned {} workers {workers} estimated {:.0} s", tier.kind, tier.many, files.len(), files[0].path, beside, owned.is_some(), (tier.estimated_end - self.now as f64) / 1000.));
         self.flights.push(Flight {
             owned,
             detached: false,
