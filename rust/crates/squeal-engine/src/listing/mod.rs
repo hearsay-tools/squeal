@@ -49,7 +49,10 @@ struct Rules {
     links: BTreeMap<PathId, u64>,
     /// Links and submodules that are listed. To Git both are entries.
     leading: BTreeSet<PathId>,
+    executable: BTreeSet<PathId>,
     held: BTreeSet<PathId>,
+    /// Git members an accepted look left behind a repository or link boundary.
+    outside: BTreeSet<PathId>,
     /// Exact inputs with no file, but with a directory in their place.
     standing: BTreeSet<PathId>,
     /// Exact inputs in a nested repository, and the folders named there.
@@ -129,6 +132,25 @@ impl Listing {
     }
     pub(crate) fn root(&self) -> &Path {
         &self.repo.root
+    }
+    /// Only for a present Git member, as in the sync manifest. Of those
+    /// members the only non-regular files in the ledger are links.
+    pub(crate) fn mode(&self, id: PathId) -> squeal_wire::tree::TreeMode {
+        use squeal_wire::tree::TreeMode;
+        if self.rules.leading.contains(&id) {
+            TreeMode::Link
+        } else if self.rules.executable.contains(&id) {
+            TreeMode::Executable
+        } else {
+            TreeMode::Plain
+        }
+    }
+    pub(crate) fn outside(&self, id: PathId) -> bool {
+        self.rules.outside.contains(&id) && !self.rules.held.contains(&id)
+    }
+    /// An exact input can cross a boundary even without a file edit.
+    pub(crate) fn revealed(&self, pass: &Pass) -> bool {
+        !self.rules.outside.is_subset(&pass.rules.outside)
     }
     fn exact(&self, id: PathId) -> bool {
         self.extras.as_ref().is_some_and(|ids| ids.contains(&id))
@@ -298,8 +320,19 @@ impl Listing {
                 }
                 rules.held.remove(&id);
             }
+            // Not a held temporary, an uninspected member or a deferred
+            // restart row. Remember this exception until a look reaches it.
+            if matches!(entry, Entry::Outside) && !self.exact(id) {
+                if scope == Scope::Listed {
+                    rules.outside.insert(id);
+                }
+            } else {
+                rules.outside.remove(&id);
+            }
             rules.links.remove(&id);
-            if scope == Scope::Listed && !nested && !matches!(entry, Entry::File(..)) {
+            if scope == Scope::Listed
+                && (matches!(entry, Entry::Link(_)) || !nested && !matches!(entry, Entry::File(..)))
+            {
                 rules.leading.insert(id);
             } else {
                 rules.leading.remove(&id);
@@ -338,10 +371,15 @@ impl Listing {
                 }
                 continue;
             }
-            if let Entry::File(stat, true) = entry {
+            if matches!(entry, Entry::File(_, _, true)) {
+                rules.executable.insert(id);
+            } else {
+                rules.executable.remove(&id);
+            }
+            if let Entry::File(stat, true, _) = entry {
                 rules.links.insert(id, stat.inode);
             }
-            if let Entry::File(stat, _) | Entry::Link(stat) = entry {
+            if let Entry::File(stat, ..) | Entry::Link(stat) = entry {
                 inspected.insert(id, stat);
             }
             // Excluded paths reaching here are exact inputs. Seed first

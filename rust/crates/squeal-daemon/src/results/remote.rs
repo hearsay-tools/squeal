@@ -3,7 +3,7 @@ use super::*;
 use rusqlite::OptionalExtension;
 use squeal_json::{Object, object, parse};
 
-pub(crate) fn read(tx: &Transaction<'_>, key: &str) -> Result<Option<Value>> {
+pub(crate) fn read(tx: &rusqlite::Connection, key: &str) -> Result<Option<Value>> {
     let raw: Option<String> = tx
         .query_row("SELECT value FROM meta WHERE key=?", [key], |r| r.get(0))
         .optional()?;

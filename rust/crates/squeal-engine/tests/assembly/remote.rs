@@ -73,6 +73,13 @@ pub(super) fn loopback_with(
     planning: &str,
     seed: Seed,
 ) -> WorktreeEngine {
+    let settings = object! {"repositories"=>object!{t.0.join("repo").to_str().unwrap()=>object!{
+        "target"=>"fake", "runners"=>array![runner], "lanes"=>"all", "start"=>"on-demand", "planning"=>planning, "environmentMode"=>"remote-key", "whenLost"=>"not-run", "diskCheck"=>object!{"enabled"=>false}
+    }}};
+    loopback_pool(t, seed, settings)
+}
+
+fn loopback_pool(t: &Scratch, seed: Seed, settings: squeal_json::Value) -> WorktreeEngine {
     use std::{io::Write, process::Stdio};
     let ssh = t.0.join("ssh");
     let _ = fs::remove_file(&ssh);
@@ -95,6 +102,7 @@ export HOME
 mkdir -p "$HOME"
 cd "$HOME"
 for cmd; do :; done
+case "$cmd" in *" runner-host "*) echo start >> "$HOME/../starts";; esac
 [ -f "$HOME/../frames.sed" ] || exec sh -c "$cmd"
 sh -c "$cmd" | LC_ALL=C sed -u -f "$HOME/../frames.sed"
 "##,
@@ -102,9 +110,6 @@ sh -c "$cmd" | LC_ALL=C sed -u -f "$HOME/../frames.sed"
         .unwrap();
     assert!(child.wait().unwrap().success());
     fs::create_dir_all(t.0.join(".config/squeal")).unwrap();
-    let settings = object! {"repositories"=>object!{t.0.join("repo").to_str().unwrap()=>object!{
-        "target"=>"fake", "runners"=>array![runner], "lanes"=>"all", "start"=>"on-demand", "planning"=>planning, "environmentMode"=>"remote-key", "whenLost"=>"not-run", "diskCheck"=>object!{"enabled"=>false}
-    }}};
     fs::write(
         t.0.join(".config/squeal/pools.json"),
         squeal_json::to_string(&settings),
@@ -117,7 +122,15 @@ sh -c "$cmd" | LC_ALL=C sed -u -f "$HOME/../frames.sed"
             opts.launch.places.node = "node".into();
             squeal_remote::connect::start_remote_host(opts)
         });
-        o.log = Arc::new(|s| eprintln!("{s}"));
+        let home = t.0.clone();
+        o.log = Arc::new(move |s| {
+            eprintln!("{s}");
+            let hold = home.join("hold-export");
+            if s.contains(": tree of ") && hold.exists() {
+                fs::write(home.join("exported"), "").unwrap();
+                until(|| !hold.exists());
+            }
+        });
     })
     .unwrap();
     e
@@ -162,4 +175,130 @@ fn live_pytest_peer_withdraws_before_quiet_when_only_its_install_changes() {
     assert_eq!(after.files[0].remote.as_deref(), Some("fake"));
     assert_eq!(after.files[0].states[0].outcome, Outcome::Fail);
     e.shutdown().unwrap();
+}
+
+fn on_demand(t: &Scratch, seed: Seed) -> WorktreeEngine {
+    let root = t.0.join("repo");
+    let pool = object! {"target"=>"fake","maxLeases"=>1,"runners"=>array!["node-test"],"lanes"=>"all","planning"=>"remote","environmentMode"=>"remote-key","whenLost"=>"not-run","diskCheck"=>object!{"enabled"=>false}};
+    let entry = object! {"stack"=>array!["box"],"start"=>"on-demand","whenFull"=>"wait"};
+    let settings = object! {"repositories"=>object!{root.to_str().unwrap()=>entry},"pools"=>object!{"box"=>pool}};
+    loopback_pool(t, seed, settings)
+}
+
+// 032-1108. Stop the owner before it takes the prepared host. The pool binds
+// only after the guest has received its tree. No watch delivery is needed.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn edits_between_export_and_first_discovery_reach_the_guest() {
+    use squeal_remote::pool_router::WalkCut;
+    for (edit, expected) in [
+        ("add", "added,old,seed: old"),
+        ("change", "old,seed: new"),
+        ("delete", "seed: old"),
+        ("rename", "renamed,seed: old"),
+        ("link", "old,seed: gone"),
+        ("executable", "old,seed: old+x"),
+        ("mixed", "added,seed: new"),
+        ("first", "added,seed: new"),
+        ("ignored", "old,seed: new"),
+        ("branch", "added,seed: new"),
+    ] {
+        let t = Scratch::new("export");
+        let root = t.0.join("repo");
+        fs::create_dir(root.join("data")).unwrap();
+        t.write("data/old", "gone");
+        t.write("data/seed", "old");
+        t.write(
+            "a.test.mjs",
+            &r#"import test from 'node:test';import fs from 'node:fs';
+test('export',()=>{
+  const names=fs.readdirSync('data').sort().join(',');
+  const seed=fs.readFileSync('data/seed','utf8')+(fs.statSync('data/seed').mode & 0o111 ? '+x' : '');
+  if(`${names}: ${seed}`!=='EXPECTED')throw Error(`${names}: ${seed}`);
+});"#
+                .replace("EXPECTED", expected),
+        );
+        scratch::git(&t, &["add", "."]);
+        let mixed = || {
+            t.write("data/added", "added");
+            t.write("data/seed", "new");
+            fs::remove_file(root.join("data/old")).unwrap();
+        };
+        if edit == "ignored" {
+            // The sync carries tracked files even under an ignore rule.
+            t.write(".gitignore", "data/\n");
+        }
+        if edit == "branch" {
+            let commit = || {
+                scratch::git(
+                    &t,
+                    &[
+                        "-c",
+                        "user.name=test",
+                        "-c",
+                        "user.email=test@example.org",
+                        "commit",
+                        "-qm",
+                        "tree",
+                    ],
+                )
+            };
+            commit();
+            scratch::git(&t, &["switch", "-qc", "other"]);
+            mixed();
+            scratch::git(&t, &["add", "-A"]);
+            commit();
+            scratch::git(&t, &["switch", "-q", "-"]);
+        }
+        let first = edit == "first";
+        let seed = if first {
+            Seed::default()
+        } else {
+            let mut original = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+            pump(&mut original, 0);
+            let seed = owed::seed_of(&original, false);
+            original.shutdown().unwrap();
+            seed
+        };
+        let mut e = on_demand(&t, seed);
+        if !first {
+            pump(&mut e, 0);
+            assert!(e.ledger().head().is_some());
+        }
+        e.admit_remote_wake();
+        let remote = e.remote().unwrap();
+        assert!(
+            matches!(remote.settled_cut(), Some(WalkCut::Bound)),
+            "{}",
+            remote.summary()
+        );
+        match edit {
+            "add" => t.write("data/added", "added"),
+            "change" => t.write("data/seed", "new"),
+            "delete" => fs::remove_file(root.join("data/old")).unwrap(),
+            "link" => {
+                fs::remove_file(root.join("data/seed")).unwrap();
+                std::os::unix::fs::symlink("old", root.join("data/seed")).unwrap();
+            }
+            "executable" => {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(root.join("data/seed"), fs::Permissions::from_mode(0o755))
+                    .unwrap();
+            }
+            "rename" => fs::rename(root.join("data/old"), root.join("data/renamed")).unwrap(),
+            "ignored" => {
+                t.write("data/ignored", "not carried");
+                t.write("data/seed", "new");
+            }
+            "branch" => scratch::git(&t, &["switch", "-q", "other"]),
+            _ => mixed(),
+        }
+        e.reconcile();
+        let batch = result(&mut e, 0);
+        let f = &batch.files[0];
+        assert_eq!(f.remote.as_deref(), Some("fake"));
+        assert_eq!(f.decision, Decision::Accepted, "{batch:?}");
+        assert_eq!(f.states[0].outcome, Outcome::Pass, "{edit} {batch:?}");
+        e.shutdown().unwrap();
+    }
 }

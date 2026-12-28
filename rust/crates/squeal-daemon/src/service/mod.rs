@@ -524,6 +524,7 @@ fn serve_layout(
         }
         opened => opened?,
     };
+    crate::results::upgrade::before_ready(&scratch, &writers.writer(StoreKind::Main), inherited)?;
     start.done("opening the stores");
     let service = Service::new(
         &scratch,

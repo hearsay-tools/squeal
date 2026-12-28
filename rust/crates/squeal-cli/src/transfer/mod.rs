@@ -115,6 +115,9 @@ fn export(io: &mut Io<'_>, out: Option<&str>) -> Result<(), String> {
     if !repo.path.is_file() {
         return Err(missing());
     }
+    if crate::status_wait::look::upgrading(&repo.root) {
+        return Err("squeal export: results await an upgrade; run squeal start first".into());
+    }
     let header = transfer::export_header(&repo.root, io.now as i64)
         .map_err(|why| format!("squeal export: {why}"))?;
     let result = transfer::export_at(&repo.path, &repo.id, &header).map_err(|why| {

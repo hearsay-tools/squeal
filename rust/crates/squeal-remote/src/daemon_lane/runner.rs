@@ -92,7 +92,7 @@ impl Drop for Bound {
     }
 }
 impl Pool {
-    fn bind(self: &Arc<Self>, spec: &LaneSpec) -> Arc<Bound> {
+    fn bind(self: &Arc<Self>, spec: &LaneSpec, export: connect::Export) -> Arc<Bound> {
         let mut bound = Bound::local(spec);
         let mut config = self.config.lane.clone();
         if !config.runners.contains(&spec.runner) {
@@ -115,7 +115,7 @@ impl Pool {
             config,
             self.o.machine.clone(),
             spec.local.clone(),
-            self.connector(spec.clone()),
+            self.connector(spec.clone(), export),
         );
         l.eager = false;
         l.retry = spec.retry.clone();
@@ -168,28 +168,48 @@ impl Pool {
     }
 }
 /// A live dispatch handle. Do not cache a lane across a pool walk.
-pub struct Runner(Route);
+pub struct Runner {
+    route: Route,
+    export: connect::Export,
+}
 enum Route {
     One(Arc<Bound>),
     Stack(Routed<Pool, Bound>),
 }
 impl Runner {
     pub(super) fn wrap(remote: &DaemonRemote, spec: LaneSpec) -> Self {
-        Self(match remote {
-            DaemonRemote::Legacy(p) => Route::One(p.bind(&spec)),
+        let export = connect::Export::new(spec.per_pass);
+        let receipt = export.clone();
+        let route = match remote {
+            DaemonRemote::Legacy(p) => Route::One(p.bind(&spec, receipt)),
             DaemonRemote::Stack(r) => {
-                Route::Stack(r.wrap(Arc::new(Bound::local(&spec)), move |p| p.bind(&spec)))
+                Route::Stack(r.wrap(Arc::new(Bound::local(&spec)), move |p| {
+                    p.bind(&spec, receipt.clone())
+                }))
             }
-        })
+        };
+        Self { route, export }
+    }
+    /// Before adopting a prepared host, check the tree that preceded the
+    /// first invalidations. Pending only while building that tree.
+    pub fn activate(
+        &self,
+        matches: impl FnOnce(crate::tree::Blobs) -> bool,
+    ) -> std::task::Poll<bool> {
+        self.export.activate(matches)
+    }
+    /// A newly created active host has missed no prior invalidations.
+    pub fn activate_fresh(&self) {
+        self.export.dismiss();
     }
     fn dispatch(&self, which: AsyncMember) -> Dispatch<Bound> {
-        match &self.0 {
+        match &self.route {
             Route::One(l) => Dispatch::Call(l.clone()),
             Route::Stack(r) => r.dispatch(which),
         }
     }
     pub fn lane(&self) -> Option<Arc<Lane>> {
-        match &self.0 {
+        match &self.route {
             Route::One(l) => l.lane.clone(),
             Route::Stack(r) => r.current().lane.clone(),
         }

@@ -50,7 +50,7 @@ function hold(call) {
 function handle({ id, m, a }) {
   const reply = (r) => process.stdout.write(`${marker}${JSON.stringify({ id, r })}\n`);
   const log = (s) => fs.appendFileSync("calls", `${process.pid} ${s}\n`);
-  before(m, log);
+  before(m, log, a);
   if (m === "tree") return reply({ missing: [] });
   if (m === "install") return reply({ ran: false, command: null });
   if (m === "start") {
@@ -335,7 +335,12 @@ let side;
 function widths() {
   return fs.existsSync("no-widths") ? null : (config.widths ?? null);
 }
-function before(m, log) {
+function before(m, log, args) {
+  // 032-1108: list only the Python files this attempt was actually sent.
+  if (m === "tree" && config.listPythonTree) {
+    const files = config.files.filter((p) => !p.endsWith(".py"));
+    config.files = files.concat(args[0].map((e) => e.path).filter((p) => p.endsWith(".py")));
+  }
   side ??= m === "start" ? "here" : "there";
   if (config.trace) log(`${side} ${m}`);
   if (m === "start" || side !== "here" || !fs.existsSync("widths-next")) return;

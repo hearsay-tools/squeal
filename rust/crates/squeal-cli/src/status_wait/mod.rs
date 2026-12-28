@@ -136,6 +136,11 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         Ok(live) => (Some(live), snapshot::daemon(None)),
         Err(e) => (None, unanswered(&root, &e, io)),
     };
+    // If the upgrade commits during the read, its mark cannot vouch for a
+    // snapshot we opened before it. A ready owner has already fenced it.
+    if live.is_none() && look::upgrading(&root) {
+        squeal_store::unsynced();
+    }
     let mut asks = ask::Wait::default();
     let mut refreshed = false;
     let named_wait = opts.wait.is_some() && !opts.paths.is_empty();
