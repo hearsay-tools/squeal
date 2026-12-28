@@ -7,7 +7,7 @@ permissions: { contents: read, actions: read }
 env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
 jobs:
   beta:
-    strategy: { matrix: { include: [{ name: new, ref:  }] } }
+    strategy: { matrix: { include: [{ name: new, ref: dfb5a11905ecb2100fcc9db93a22e3338fb89270 }] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
