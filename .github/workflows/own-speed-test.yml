@@ -1,4 +1,4 @@
-name: Own speed focused (032-1110 views red)
+name: Own speed focused (032-1110)
 on:
   push:
     branches: ["cez/60735288-own-245-bench"]
@@ -15,10 +15,14 @@ jobs:
   proof:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22.19.0", "26.13.0"]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b6ae1351fe458c1d343ae777170ef12e0861fa55
+          ref: d6c06360b21c66f0f030ec2e480da360054f3b7e
           persist-credentials: false
       - run: cd rust && rustup toolchain install
       - uses: actions/cache@v4
@@ -28,12 +32,59 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             rust/target
-          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-rotation-${{ github.sha }}
+          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-${{ matrix.node }}-${{ github.sha }}
           restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
-      - name: Show the two redundant descents
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile > install.log 2>&1 && pnpm run build > build.log 2>&1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Listing and settled views
         working-directory: rust
         run: |
-          trap 'grep -E "^test |^ *(left|right):|^error|^assertion.*failed" views.log' EXIT
-          if cargo test --locked -j 4 -p squeal-engine --lib a_settled_view_saves >views.log 2>&1; then exit 1; fi
-          grep 'directory still reopened' views.log
-          cargo test --locked -j 4 -p squeal-engine --test listing ignored_entries_and_replacements >>views.log 2>&1
+          node -v
+          trap 'grep -E "^test |^ *(left|right):|^assertion.*failed" views.log; grep -A6 "^error" views.log | sed -E "s@/home/[^/]+/@~/@g" || true' EXIT
+          cargo test --locked -j 4 -p squeal-engine --lib listing:: >views.log 2>&1
+          cargo test --locked -j 4 -p squeal-engine --test listing >>views.log 2>&1
+          grep -q '^test .*a_settled_view_saves.*ok' views.log
+          grep -q '^test .*ignored_entries_and_replacements.*ok' views.log
+      - name: Edit, cut, save, second run, first part, long inventory
+        working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          trap 'grep -E "^test |^error|^assertion.*failed|^late cut:|^still waiting|^thread .*panicked at [a-z]+/" engine.log' EXIT
+          cargo test --locked -j 4 -p squeal-engine --test assembly -- --include-ignored --test-threads=2 discovery::hint_cut:: discovery::early_cut:: discovery::busy:: discovery::cut_aside:: discovery::cut_wait:: discovery::busy_yield:: discovery::edit:: discovery::second_edit:: beside_hung:: walks_again::long:: > engine.log 2>&1
+          grep -q "^test .*watch_cuts_before_revision_ack_and_a_second_save_wins .*ok" engine.log
+          grep -q '^test .*a_declared_input_cuts_early_only_when_imported .*ok' engine.log
+      - name: fmt and clippy
+        if: always() && matrix.node == '26.13.0'
+        working-directory: rust
+        run: |
+          cargo fmt --all -- --check > fmt.log 2>&1 || { grep -E '^[-+]' fmt.log | head -30; exit 1; }
+          cargo clippy --locked -j 4 -p squeal-scheduler -p squeal-engine --all-targets -- -D warnings > clippy.log 2>&1 || { grep -A6 '^error' clippy.log | sed -E 's@/home/[^/]+/@~/@g'; exit 1; }
+          grep Finished clippy.log
+      - name: Remove each proof in isolation on the throwaway checkout
+        if: matrix.node == '26.13.0'
+        working-directory: rust
+        run: |
+          d=crates/squeal-engine/src/listing
+          cp "$d/views.rs" original-views
+          cp "$d/mod.rs" original-mod
+          function red() {
+            msg=$1; shift
+            if cargo test --locked -j 4 -p squeal-engine "$@" > mutation.log 2>&1; then echo 'mutation survived'; exit 1; fi
+            grep -E '^test .* FAILED|^assertion.*failed' mutation.log
+            grep -q "$msg" mutation.log
+          }
+          sed -i '/&& id.proof/d' "$d/views.rs"
+          red 'same tick must read' --lib a_settled_view_saves
+          sed '/&& id == Stamp/d' original-views > "$d/views.rs"
+          red 'missed directory change' --test listing ignored_entries_and_replacements
+          cp original-views "$d/views.rs"
+          sed -i 's/(hints.lost.is_none() \&\& !watch.needs_rearm() \&\& root.trusts_times())/root.trusts_times()/' "$d/mod.rs"
+          red 'loss must read' --lib a_settled_view_saves
+          cp original-mod "$d/mod.rs"
