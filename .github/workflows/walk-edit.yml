@@ -1,7 +1,7 @@
-name: Walks beside stable (032-1082), throwaway
+name: Edits during the confirmation (032-1082), throwaway
 on:
   push:
-    branches: [cez/60735288-walk-stable]
+    branches: [cez/60735288-walk-edit]
 permissions: { contents: read, actions: read }
 env: { GIT_NO_REPLACE_OBJECTS: "1" }
 jobs:
@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         of: [squeal, squawk]
-        case: [{ kind: stable, n: 3 }]
+        case: [{ kind: edit, n: 4 }]
     name: ${{ matrix.of }}-${{ matrix.case.kind }}
     steps:
       - uses: actions/checkout@v4

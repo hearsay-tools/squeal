@@ -37,7 +37,7 @@ async function side(name) {
   return s;
 }
 function tree(s) { const root = join(s.work, `wt${s.roots.length}`); run(s, "git", ["worktree", "add", "-q", "-b", `wt${s.roots.length}`, root], s.roots[0]); run(s, "sh", ["-c", install], root); s.roots.push(root); return root; }
-const confirmed = (s, root) => s.name !== "new" || has(s, root, "all confirmed here") || log(s, root).some((l) => / 0 taken over/.test(l));
+const confirmed = (s, root) => s.name !== "new" || has(s, root, "all confirmed here") || (log(s, root).some((l) => / 0 taken over/.test(l)) && !log(s, root).some((l) => / [1-9]\d* taken over/.test(l)));
 // Listings so far, of every daemon (the builds here write a byte for each).
 const marks = () => { try { return readdirSync("/tmp/join-marks").reduce((n, f) => n + statSync(join("/tmp/join-marks", f)).size, 0); } catch { return 0; } };
 const sides = [];
@@ -59,12 +59,12 @@ if (kind.startsWith("window")) {
 }
 // Small tests that import a source of the project, spread over the list.
 const tests = run(sides[0], "git", ["ls-files", "-s", "--", "*.test.ts"], sides[0].roots[0]).stdout.trim().split("\n").map((l) => l.split("\t")[1])
-  .filter((f) => { const t = readFileSync(join(sides[0].roots[0], f), "utf8"); return t.length < 6000 && /from ["']\.\.?\//.test(t) && !/spawn|exec|daemon|fetch|timeout/i.test(t); });
+  .filter((f) => { if (/fixture|^docs\//.test(f)) return false; const t = readFileSync(join(sides[0].roots[0], f), "utf8"); return t.length < 6000 && /from ["']\.\.?\//.test(t) && !/spawn|exec|daemon|fetch|timeout/i.test(t); });
 const picked = Array.from({ length: 6 }, (_, i) => tests[Math.floor((i + 0.5) * tests.length / 6)]);
 if (kind === "edit") say({ kind, what: "edited", of: tests.length, picked });
 for (let i = 0; i < Number(n); i++) for (const s of i % 2 ? [...sides].reverse() : sides) {
   // Alone means alone: the first worktrees rest.
-  if (kind === "stable") for (const o of sides) run(o, o.bin, ["stop"], o.roots[0], true);
+  if (kind === "stable" || kind === "edit") for (const o of sides) run(o, o.bin, ["stop"], o.roots[0], true);
   const roots = Array.from({ length: kind === "five" ? 5 : 1 }, () => tree(s));
   await quiet();
   const a = stat(), t = now(), r = await Promise.all(roots.map((root) => go(s, ["start"], root)));
@@ -84,6 +84,16 @@ for (let i = 0; i < Number(n); i++) for (const s of i % 2 ? [...sides].reverse()
   }
   await until(() => (look(), at.every((x) => x.sure)), 900, "all confirmed");
   await quiet();
+  if (kind === "edit") {
+    // The same edits again, with nothing left to do beside them.
+    row.after = [];
+    for (const [k, file] of picked.entries()) {
+      await sleep(500);
+      const t1 = now(); appendFileSync(join(roots[0], file), `\n// again ${k}\n`);
+      const w = await go(s, ["status", "--wait", "90000", file], roots[0]);
+      row.after.push({ ms: Math.round(now() - t1), code: w.code });
+    }
+  }
   say({ ...row, at, cpu: +(stat().busy - a.busy).toFixed(1), log: roots.map((root) => log(s, root)) });
   for (const root of roots) run(s, s.bin, ["stop"], root, true);
 }
