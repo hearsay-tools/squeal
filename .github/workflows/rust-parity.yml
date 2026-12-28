@@ -1,157 +1,48 @@
-name: Last review of row 1082
+name: One test of row 1082, base and head
 on:
   push:
-    branches: ['cez/60735288-rev-1082d*']
-    paths: ['.github/workflows/rust-parity.yml']
-  workflow_dispatch:
-    inputs:
-      head:
-        description: The commit under review
-        default: 677c202b893a79c9259959abe5ba90864a53c416
-      build_run:
-        description: A run whose binaries are used again. Empty builds them.
-        default: ""
-      plan:
-        description: JSON list of {mode, kinds, seed, count}
-        required: true
-      mutations:
-        description: JSON list of mutation names, or empty
-        default: "[]"
+    branches: ['cez/60735288-rev-1082d-test']
 permissions:
   contents: read
-  actions: read
 env:
-  GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_INCREMENTAL: "0"
 jobs:
-  build:
-    if: ${{ !inputs.build_run }}
+  one:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    strategy:
-      matrix:
-        include:
-          - label: head
-            commit: ${{ inputs.head || '677c202b893a79c9259959abe5ba90864a53c416' }}
-          - label: base
-            commit: 5c97420da87f4f4941367e1b514c8afbe3fef7cf
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ matrix.commit }}
-          persist-credentials: false
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - name: Build
-        working-directory: rust
-        run: |
-          set +e
-          rustup toolchain install
-          cargo build --locked -p squeal-cli
-          result=$?
-          mkdir -p ../built/plugins/claude-code
-          if [ "$result" = 0 ]; then cp target/debug/squeal ../built/squeal; fi
-          cp -R ../plugins/claude-code/dist ../built/plugins/claude-code/dist
-          git rev-parse HEAD > ../built/source-commit.txt
-          exit "$result"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: review1082d-build-${{ matrix.label }}
-          path: built
-          if-no-files-found: error
-  rounds:
-    needs: build
-    if: always() && !cancelled() && inputs.plan != '[]' && (needs.build.result == 'success' || needs.build.result == 'skipped')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     strategy:
       fail-fast: false
-      max-parallel: 10
       matrix:
-        job: ${{ fromJSON(inputs.plan || '[{"mode":"A","kinds":"edit","seed":1,"count":1},{"mode":"A","kinds":"runner+edit","seed":2,"count":1},{"mode":"A","kinds":"daemon","seed":3,"count":1},{"mode":"A","kinds":"partial","seed":4,"count":1},{"mode":"A","kinds":"added","seed":5,"count":1},{"mode":"B","kinds":"hidden:plain,local:plain","seed":6,"count":2},{"mode":"B","kinds":"hidden:late","seed":7,"count":1},{"mode":"B","kinds":"above:kill,pkg:plain","seed":8,"count":2},{"mode":"B","kinds":"pick:all","seed":9,"count":1}]') }}
+        machine: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@v6.1.0
+        with: { ref: 5c97420da87f4f4941367e1b514c8afbe3fef7cf, path: base, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 677c202b893a79c9259959abe5ba90864a53c416, path: head, persist-credentials: false }
       - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - uses: actions/download-artifact@v4
-        with:
-          name: review1082d-build-head
-          path: head
-          run-id: ${{ inputs.build_run || github.run_id }}
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: review1082d-build-base
-          path: base
-          run-id: ${{ inputs.build_run || github.run_id }}
-          github-token: ${{ github.token }}
+        with: { node-version-file: head/.node-version }
+      - name: Build both
+        run: |
+          for s in base head; do (cd $s/rust && rustup toolchain install && cargo test --locked --features squeal-daemon/dev-harness -p squeal-cli --test cli --no-run); done
       - name: Rounds
         env:
-          JOB: ${{ toJSON(matrix.job) }}
+          MACHINE: ${{ matrix.machine }}
         run: |
           set +e
-          chmod +x head/squeal base/squeal
-          get() { node -p "JSON.parse(process.env.JOB).$1"; }
-          node docs/specifications/032-rust-core/research/probes/review-1082d/probe.mjs head base "$(get mode)" "$(get kinds)" "$(get seed)" "$(get count)" evidence
-          exit $?
+          mkdir out; nproc
+          T=daemon::another_ran::a_file_that_fails_elsewhere_and_has_not_ended_here_costs_only_itself
+          one() { # side, how, round
+            log=$PWD/out/$1-$2-$3.log; began=$(date +%s)
+            if [ $2 = alone ]; then set -- "$@" $T --exact; else set -- "$@" daemon::; fi
+            (cd $1/rust && timeout 240 cargo test --locked --features squeal-daemon/dev-harness -p squeal-cli --test cli -- "${@:4}" > $log 2>&1)
+            r=$(grep "^test $T \.\.\. " $log | awk '{print $NF}')
+            echo "ROW $MACHINE $1 $2 $3 ${r:-none} $(( $(date +%s) - began ))s others-red=$(grep '^test .*FAILED' $log | grep -vc $T)" | tee -a out/rows.txt
+          }
+          n=$MACHINE
+          for how in alone beside alone beside alone; do
+            n=$((n+1))
+            if [ $((n % 2)) = 0 ]; then one base $how $n; one head $how $n; else one head $how $n; one base $how $n; fi
+          done
       - uses: actions/upload-artifact@v4
         if: always()
-        with:
-          name: rounds-${{ strategy.job-index }}
-          path: evidence
-  mutations:
-    if: inputs.mutations != '[]'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      max-parallel: 10
-      matrix:
-        name: ${{ fromJSON(inputs.mutations || '["none"]') }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.head || '677c202b893a79c9259959abe5ba90864a53c416' }}
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          path: probe
-          persist-credentials: false
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - uses: pnpm/action-setup@v6.1.0
-        with:
-          package_json_file: package.json
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - run: pnpm install --frozen-lockfile
-      - name: Mutations
-        run: |
-          set +e
-          (cd rust && rustup toolchain install)
-          export SQUEAL_NODE=$(command -v node)
-          python3 probe/docs/specifications/032-rust-core/research/probes/review-1082d/mutate.py . evidence ${{ matrix.name }}
-          exit $?
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: mutations-${{ strategy.job-index }}
-          path: evidence
+        with: { name: "one-${{ matrix.machine }}", path: out }
