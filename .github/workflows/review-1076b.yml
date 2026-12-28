@@ -1,0 +1,47 @@
+name: Review 1076b build
+on:
+  push:
+    branches: [cez/60735288-rev-1076b-build]
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  build:
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: base, sha: 5c97420da87f4f4941367e1b514c8afbe3fef7cf}
+          - {which: head, sha: 66526a2f10c45cfd8fc1833f2cbd54f531d42ecc}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.sha }}', persist-credentials: false}
+      - run: |
+          test "$(git rev-parse HEAD)" = ${{ matrix.sha }}
+          cd rust
+          rustup toolchain install
+          if [ '${{ matrix.which }}' = head ]; then
+            sed -i 's/LONG_LISTING: usize = 1_000;/LONG_LISTING: usize = 100;/' crates/squeal-engine/src/assembly/mod.rs
+            git diff
+          fi
+          cargo build --locked --release -p squeal-cli
+          cp target/release/squeal ../${{ matrix.which }}
+          sha256sum ../${{ matrix.which }}
+      - uses: actions/upload-artifact@v4
+        with: {name: '${{ matrix.which }}', path: '${{ matrix.which }}'}
+  gates:
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: 66526a2f10c45cfd8fc1833f2cbd54f531d42ecc, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm run typecheck
+        if: always()
+      - run: pnpm run build && git status --short && test -z "$(git status --porcelain)"
+        if: always()
