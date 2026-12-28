@@ -151,6 +151,13 @@ impl<'a> Step<'a> {
     pub(in crate::service::hooks) fn set_direct_idle(&mut self, state: DirectIdle) {
         self.entry.direct_idle = Some(state);
     }
+    pub(super) fn empty_idle(&mut self) {
+        if matches!(self.entry.direct_idle, Some(DirectIdle::Confirmed))
+            && let Some(poll) = &mut self.poll
+        {
+            poll.empty_idle = true;
+        }
+    }
     pub(in crate::service) fn bind_policy(&mut self, digest: [u8; 32]) {
         self.entry.policy_digest = Some(digest);
     }

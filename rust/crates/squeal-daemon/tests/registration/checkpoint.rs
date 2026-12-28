@@ -55,6 +55,7 @@ impl Rig {
             selected: [(file, input)].into(),
             dirty: true,
             asks: vec![],
+            confirms: false,
         };
         let write = store::open(&owner, &active).unwrap();
         let slot = Slot::Opening(active, write, None);

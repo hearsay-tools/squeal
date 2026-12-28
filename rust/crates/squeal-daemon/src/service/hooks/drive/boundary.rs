@@ -9,6 +9,10 @@ use squeal_json::{JsString, Value};
 use squeal_store::StoreKind;
 
 pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
+    // A kept start or a silent tool batch may never ask the engine a question.
+    if ctx.history.is_none() && !matches!(step.prepare().event, Event::Ping) {
+        ctx.engine()?.look_if_missed();
+    }
     match &step.prepare().event {
         Event::Ping => plain(
             ctx,

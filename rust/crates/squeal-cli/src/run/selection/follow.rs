@@ -65,6 +65,18 @@ impl Selection {
         self.seen = later.seen;
         Ok(true)
     }
+    /// A result at the key of another worktree's walk is no answer yet. The
+    /// daemon makes its own walk of the files that somebody asks about first.
+    pub(super) fn confirm(&self, live: &Live) {
+        const AT_ONCE: usize = 64;
+        let files = self.files.iter().filter(|f| f.confirms).take(AT_ONCE);
+        let files: Vec<_> = files.map(|f| (f.file.clone(), f.key.clone())).collect();
+        if !files.is_empty() {
+            let revision = self.read;
+            // Without it they come in their turn.
+            let _ = live.explicit(squeal_daemon::socket::Explicit::Holding { revision, files });
+        }
+    }
     /// Asks once for each file of a group that has no result at its present key.
     /// One that rests is not asked for a second time, so a test that moves its
     /// own key with every run ends. Says whether it asked for any.
@@ -76,6 +88,7 @@ impl Selection {
             .collect();
         let owed = |f: &&mut File| {
             !f.asked
+                && !f.confirms
                 && !matches!(f.result, "passed" | "failed")
                 && !(f.again && rests.contains(&f.file))
         };

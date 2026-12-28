@@ -84,7 +84,9 @@ impl Tree {
         self.listing.read_launch(TOTAL, None).unwrap().unwrap()
     }
     fn scratch(&self, launch: &Launch, rows: &[Value]) -> Scratch {
-        let scratch = self.listing.scratch(&self.ledger, launch, rows, |_| false);
+        let scratch = self
+            .listing
+            .scratch(&self.ledger, launch, rows, |_| (false, None));
         scratch.unwrap()
     }
     fn own(&self, launch: &Launch, rows: &[Value]) -> Vec<String> {
@@ -388,5 +390,35 @@ fn a_name_like_one_that_stood_at_launch_is_not_said_to_be_missing() {
         launch.watched(&t.ledger, &rows, &mut t.watch);
         let never = launch.never(names.into_iter());
         assert_eq!(never, left.iter().copied().collect());
+    }
+}
+
+/// The same outside module in two reports does not make the other project's
+/// misses our own. Nor can a suffix, a link or an external root do so.
+#[test]
+fn a_remote_miss_needs_the_exact_project_root() {
+    let mut t = Tree::new("project-root", "", &["app/a", "other/b"]);
+    std::os::unix::fs::symlink("app", t.root().join("link")).unwrap();
+    t.pass(1).unwrap();
+    let launch = t.listing.launch_there().unwrap();
+    for (root, path, expected) in [
+        ("app", "app/tmp/x.mjs", true),
+        ("other", "app/tmp/x.mjs", false),
+        ("app", "app/nested/tmp/x.mjs", false),
+        ("app", "tmp/x.mjs", false),
+        ("link", "link/tmp/x.mjs", false),
+        ("../app", "app/tmp/x.mjs", false),
+        ("/app", "app/tmp/x.mjs", false),
+    ] {
+        let file = TestFileRef::new("test", "app/a");
+        let row = object! {
+            "testFile"=>file.json(), "paths"=>array![path], "absent"=>array![path],
+            "outside"=>array!["/tmp/x.mjs"], "directories"=>array![]
+        };
+        let scratch = t
+            .listing
+            .scratch(&t.ledger, &launch, &[row], |_| (false, Some(root)))
+            .unwrap();
+        assert_eq!(scratch.files.contains_key(&file), expected, "{root} {path}");
     }
 }

@@ -1,0 +1,483 @@
+//! 032-1082: a worktree of a clone takes over the walks that another one made.
+//! A new worktree waited for a walk of every test file before it could look up
+//! a single result: 16 of 21 s on a busy machine.
+//!
+//! A walk is taken only where everything that led its imports there is the same
+//! here, read from this worktree's own files (`print.rs`). Whatever cannot be
+//! compared is walked here, never trusted. A taken walk is dropped by an edit as
+//! any other (`scan/cache.rs`), and this worktree makes its own afterwards, in
+//! the background (`confirm.rs`).
+//!
+//! Only Vitest from version 4 on says what leads its imports
+//! (`src/runners/vitest/shared-walk.ts`); any other runner walks.
+mod confirm;
+pub(super) use confirm::Unconfirmed;
+mod print;
+use super::*;
+use print::{Digest, Tree, texts};
+use squeal_keys::packages::Fingerprints;
+use squeal_wire::runner::{Closure, Environment, WalkSettings};
+use std::{
+    sync::{
+        Arc,
+        mpsc::{Receiver, TryRecvError, channel},
+    },
+    thread,
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
+
+/// What the walks of a project are kept under: everything that is the same for
+/// all its test files.
+pub type WalkScope = [u8; 32];
+/// What led the imports of one walk.
+pub type WalkPrint = [u8; 32];
+
+/// The walks that the worktrees of a clone made. A cache: any of them may be
+/// gone, and a failed read or write only means that files are walked.
+pub trait WalkStore: Send + Sync {
+    fn is_empty(&self) -> bool;
+    /// The newest few of each file, the newest first.
+    fn read(
+        &self,
+        scope: &WalkScope,
+        files: &HashSet<&TestFileRef>,
+    ) -> io::Result<Vec<(WalkPrint, Closure)>>;
+    /// All of them or none.
+    fn write(&self, walks: &[(WalkScope, WalkPrint, Closure)]) -> io::Result<()>;
+}
+
+/// The clock of a file system moves in steps of some milliseconds.
+const STEP_NS: i128 = 50_000_000;
+
+/// Since 1970, as a file's times are.
+fn now() -> i128 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.map_or(0, |now| i128::try_from(now.as_nanos()).unwrap_or_default())
+}
+
+type Log = Arc<dyn Fn(&str) + Send + Sync>;
+
+#[derive(Clone)]
+struct Project {
+    name: String,
+    folder: String,
+    /// All that the runner said about it that is the same in another worktree.
+    said: Digest,
+    files: Vec<String>,
+    walks: WalkSettings,
+}
+
+impl Project {
+    fn of(env: &Environment) -> Option<Self> {
+        let (r, walks) = (&env.runner, env.walks.clone()?);
+        let packages = format!("{:?} {:?}", env.packages, env.roots);
+        let said = [
+            env!("CARGO_PKG_VERSION"),
+            &r.project,
+            &r.runner_name,
+            &r.runner_version,
+            &r.adapter_version,
+            &r.resolved_config,
+            env.root.as_deref().unwrap_or_default(),
+            &packages,
+            &walks.settings,
+        ];
+        let lists = [&walks.targets, &walks.folders].into_iter().flatten();
+        Some(Self {
+            name: r.project.clone(),
+            folder: env.root.clone().unwrap_or_default(),
+            said: texts(said.into_iter().chain(lists.map(String::as_str))),
+            files: r.files.clone(),
+            walks,
+        })
+    }
+}
+
+/// By project. None: nothing of that project can be compared.
+type Scopes = HashMap<String, WalkScope>;
+
+/// The worktree as it is now, and what its projects are kept under.
+fn look(root: &Path, projects: &[Project]) -> Option<(Tree, Scopes)> {
+    let mut tree = Tree::new(root).ok()?;
+    let whole = tree.whole().ok()?;
+    let mut installs = Fingerprints::default();
+    let mut scopes = Scopes::new();
+    for p in projects {
+        let source = crate::install::DiskInstall::new(root).ok()?;
+        let install = installs.of(&source, &p.folder).ok()?;
+        // Without a lockfile nothing tells which packages are installed.
+        if source.finish().is_err() || install == "none" {
+            continue;
+        }
+        let Ok(files) = tree.files(&p.files) else {
+            continue;
+        };
+        let served = p.walks.folders.iter().map(|f| tree.served(f));
+        let Ok(served) = served.collect::<Result<Vec<_>, _>>() else {
+            continue;
+        };
+        let mut parts = vec![&whole[..], &p.said, &files, install.as_bytes()];
+        parts.extend(served.iter().map(|d| &d[..]));
+        // Each part but one has a fixed length.
+        scopes.insert(p.name.clone(), squeal_keys::digest::sha256(&parts));
+    }
+    Some((tree, scopes))
+}
+
+/// The walks that stand here.
+#[derive(Default)]
+struct Taken {
+    walks: Vec<Closure>,
+    /// Test files with a stored walk, but none that stands here.
+    refused: usize,
+}
+
+fn take(
+    store: &dyn WalkStore,
+    tree: &mut Tree,
+    scopes: &Scopes,
+    projects: &[Project],
+    files: &[TestFileRef],
+) -> Taken {
+    let mut taken = Taken::default();
+    for p in projects {
+        let Some(scope) = scopes.get(&p.name) else {
+            continue;
+        };
+        let own = files.iter().filter(|f| f.project == p.name).collect();
+        let Ok(found) = store.read(scope, &own) else {
+            continue;
+        };
+        let (mut had, mut stands) = (HashSet::new(), HashSet::new());
+        for (print, walk) in found {
+            had.insert(walk.test_file.clone());
+            if stands.contains(&walk.test_file) {
+                continue;
+            }
+            let here = printed(tree, &walk, p);
+            if here.is_ok_and(|(here, _)| here == print) {
+                stands.insert(walk.test_file.clone());
+                taken.walks.push(walk);
+            }
+        }
+        taken.refused += had.len() - stands.len();
+    }
+    taken
+}
+
+/// The walks that another worktree may take over, of those asked for here.
+/// `before` was read before the first of them was asked for.
+fn keepable(
+    tree: &mut Tree,
+    (before, now): (&Scopes, &Scopes),
+    projects: &[Project],
+    walks: Vec<(Closure, i128)>,
+) -> Vec<(WalkScope, WalkPrint, Closure)> {
+    let mut out = vec![];
+    for (walk, asked) in walks {
+        let name = &walk.test_file.project;
+        let Some(p) = projects.iter().find(|p| p.name == *name) else {
+            continue;
+        };
+        let (Some(scope), true) = (now.get(name), now.get(name) == before.get(name)) else {
+            continue;
+        };
+        if is_lost(tree, &walk) {
+            continue;
+        }
+        let print = printed(tree, &walk, p);
+        let Ok((print, changed)) = print else {
+            continue;
+        };
+        // Otherwise the walk may have found another file than the print.
+        if changed < asked && (walk.imports.iter().flatten()).all(|i| tree.has(&i.path, &i.sha1)) {
+            out.push((*scope, print, walk));
+        }
+    }
+    out
+}
+
+fn printed(tree: &mut Tree, walk: &Closure, p: &Project) -> print::Decided<(Digest, i128)> {
+    let packages = walk.packages.iter().flat_map(|all| &all.imports);
+    let packages = packages.filter_map(|i| Some((&*i.from, i.name.as_str()?)));
+    let paths = walk.paths.iter().map(|p| &**p);
+    tree.print(paths, packages, &p.walks.targets)
+}
+
+/// It read something that its lists do not name. An import that led nowhere is
+/// in them: a file with each path that it could be, a package with its name.
+fn is_lost(tree: &Tree, walk: &Closure) -> bool {
+    let (Some(imports), Some(packages)) = (&walk.imports, &walk.packages) else {
+        return true;
+    };
+    if walk.own_walk || walk.globs.is_some() {
+        return true;
+    }
+    let read: HashSet<&str> = imports.iter().map(|i| &*i.path).collect();
+    let named: HashSet<&str> = walk.paths.iter().map(|p| &**p).collect();
+    let nowhere = |to: &str| named.contains(to) && tree.is_free(to);
+    let led = |i: &squeal_wire::runner::FileImports| {
+        let mut to = i.static_paths.iter().chain(&i.dynamic);
+        to.all(|to| read.contains(&**to) || nowhere(to))
+    };
+    !read.contains(&*walk.test_file.path)
+        || !imports.iter().all(|i| led(i))
+        || packages.imports.iter().any(|p| p.name.as_str().is_none())
+}
+
+fn copy(c: &Closure) -> Closure {
+    Closure {
+        test_file: c.test_file.clone(),
+        paths: c.paths.clone(),
+        packages: c.packages.clone(),
+        imports: c.imports.clone(),
+        globs: None,
+        own_walk: c.own_walk || c.globs.is_some(),
+    }
+}
+
+/// The same walk, in whatever order its lists came.
+fn same(a: &Closure, b: &Closure) -> bool {
+    let sorted = |c: &Closure| {
+        let mut paths = c.paths.clone();
+        let mut imports: Vec<_> = c
+            .imports
+            .iter()
+            .flatten()
+            .map(|i| format!("{i:?}"))
+            .collect();
+        let packages = c.packages.iter();
+        let mut names: Vec<_> = packages
+            .flat_map(|p| {
+                let imports = p.imports.iter().map(|i| format!("{i:?}"));
+                imports.chain(p.builtins.iter().cloned())
+            })
+            .collect();
+        paths.sort_unstable();
+        imports.sort_unstable();
+        names.sort_unstable();
+        (paths, imports, names)
+    };
+    a.test_file == b.test_file
+        && a.globs.is_none()
+        && b.globs.is_none()
+        && a.imports.is_some() == b.imports.is_some()
+        && a.packages.is_some() == b.packages.is_some()
+        && sorted(a) == sorted(b)
+}
+
+/// A question to the store that another thread answers.
+pub(super) struct Stored {
+    answer: Receiver<Taken>,
+    since: Instant,
+}
+
+/// What one scan does with it.
+#[derive(Default)]
+pub(super) struct Walks {
+    pub on: Option<On>,
+    /// Asked of the runner, and when. Not stored yet.
+    asked: HashMap<TestFileRef, i128>,
+    /// Read while the first of `asked` waited.
+    before: Option<Receiver<Scopes>>,
+    known: Scopes,
+    /// When `before` was asked for.
+    since: i128,
+    pub unconfirmed: confirm::Unconfirmed,
+    /// The last question to the store was for a whole listing.
+    whole: bool,
+    /// The same, until the listing is published.
+    fresh: bool,
+    taken: usize,
+    refused: usize,
+    always: usize,
+    walked: usize,
+}
+
+#[derive(Clone)]
+pub(super) struct On {
+    pub store: Arc<dyn WalkStore>,
+    pub root: PathBuf,
+    pub log: Log,
+    pub ring: squeal_wire::Ring,
+}
+
+impl Walks {
+    /// The store may have some of these. None: walk them.
+    pub fn ask(&mut self, envs: &[&Environment], mut files: Vec<TestFileRef>) -> Option<Stored> {
+        files.retain(|f| !self.unconfirmed.was_refuted(f));
+        let on = self.on.clone()?;
+        let projects: Vec<_> = envs.iter().copied().filter_map(Project::of).collect();
+        if projects.is_empty() || files.is_empty() {
+            return None;
+        }
+        self.whole = true;
+        self.fresh = true;
+        if !self.know() {
+            self.asked.clear();
+        }
+        self.since = now();
+        let (reply, answer) = channel();
+        let (tell, before) = channel();
+        self.before = Some(before);
+        let nothing = on.store.is_empty();
+        let work = move || {
+            let Some((mut tree, scopes)) = look(&on.root, &projects) else {
+                return;
+            };
+            if !nothing {
+                let _ = reply.send(take(&*on.store, &mut tree, &scopes, &projects, &files));
+                (on.ring)();
+            }
+            let _ = tell.send(scopes);
+        };
+        let started = thread::Builder::new()
+            .name("shared-walks".into())
+            .spawn(work);
+        // Nobody waits for a store without walks.
+        (started.is_ok() && !nothing).then(|| Stored {
+            answer,
+            since: Instant::now(),
+        })
+    }
+
+    /// None: not answered yet.
+    pub fn answered(&mut self, stored: &Stored, budget: Duration) -> Option<Vec<Closure>> {
+        let taken = match stored.answer.try_recv() {
+            Ok(taken) => taken,
+            Err(TryRecvError::Empty) if stored.since.elapsed() < budget => return None,
+            Err(_) => Taken::default(),
+        };
+        self.refused = taken.refused;
+        self.taken = taken.walks.len();
+        for walk in &taken.walks {
+            self.unconfirmed.take(&walk.test_file);
+        }
+        Some(taken.walks)
+    }
+
+    /// Before the runner is asked for a walk.
+    pub fn asks(&mut self, file: &TestFileRef) {
+        self.walked += 1;
+        if self.before.is_some() || !self.known.is_empty() {
+            self.asked.insert(file.clone(), now() - STEP_NS);
+        }
+    }
+
+    /// Whether this listing asked the store. Once.
+    pub fn asked_store(&mut self) -> bool {
+        std::mem::take(&mut self.fresh)
+    }
+
+    /// Reads what the last question found the worktree to be. False: not yet.
+    fn know(&mut self) -> bool {
+        let Some(before) = &self.before else {
+            return true;
+        };
+        let now = match before.try_recv() {
+            Ok(now) => now,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Scopes::new(),
+        };
+        if now != self.known {
+            // The older ones were asked for in another worktree, so to say.
+            self.asked.retain(|_, at| *at >= self.since - STEP_NS);
+            self.known = now;
+        }
+        self.before = None;
+        true
+    }
+
+    /// Its answer.
+    pub fn walk(&mut self, walk: &Closure) {
+        self.unconfirmed.drop(&walk.test_file);
+        if walk.own_walk || walk.globs.is_some() || walk.imports.is_none() {
+            self.always += 1;
+            self.asked.remove(&walk.test_file);
+        }
+    }
+
+    /// The listing of a runner is done.
+    pub fn listed(&mut self) {
+        if let Some(on) = &self.on
+            && std::mem::take(&mut self.whole)
+        {
+            (on.log)(&format!(
+                "walks of test files: {} taken over from other worktrees, {} refused, \
+                 {} always made here; {} made here in all",
+                self.taken, self.refused, self.always, self.walked
+            ));
+        }
+        (self.taken, self.refused, self.always, self.walked) = (0, 0, 0, 0);
+    }
+}
+
+impl WorktreeEngine {
+    /// The other worktrees of the clone share these walks.
+    pub fn share_walks(&mut self, store: Arc<dyn WalkStore>) {
+        self.walks.on = Some(On {
+            store,
+            root: self.reg.env.root().into(),
+            log: self.reg.log_host.clone(),
+            ring: self.reg.ring.clone(),
+        });
+    }
+
+    /// Stores what this worktree has walked: after a whole listing, and once
+    /// before a rest, so that an edit costs nothing.
+    pub(super) fn keep_walks_for_others(&mut self) {
+        let walks = &mut self.walks;
+        let Some(on) = walks.on.clone() else {
+            return;
+        };
+        let known = walks.know();
+        let mut asked = std::mem::take(&mut walks.asked);
+        if !known {
+            asked.retain(|_, at| *at >= walks.since - STEP_NS);
+        }
+        if asked.is_empty() || known && walks.known.is_empty() {
+            return;
+        }
+        let (mut projects, mut own) = (vec![], vec![]);
+        for part in self.cache.values() {
+            projects.extend(part.environments().iter().filter_map(Project::of));
+            let walked = asked.iter().filter_map(|(f, at)| Some((part.walk(f)?, at)));
+            own.extend(walked.map(|(walk, at)| (copy(walk), *at)));
+        }
+        if projects.is_empty() || own.is_empty() {
+            return;
+        }
+        let (tell, before) = channel();
+        let before = if known {
+            let _ = tell.send(walks.known.clone());
+            before
+        } else {
+            // A short listing ends first. The thread waits, and tells it on.
+            walks.before.replace(before).expect("a question")
+        };
+        let work = move || {
+            let before = before.recv().unwrap_or_default();
+            let _ = tell.send(before.clone());
+            if before.is_empty() {
+                return;
+            }
+            let all = own.len();
+            let Some((mut tree, now)) = look(&on.root, &projects) else {
+                return;
+            };
+            let kept = keepable(&mut tree, (&before, &now), &projects, own);
+            let said = match on.store.write(&kept) {
+                Ok(()) => format!("{} of {all} stored for other worktrees", kept.len()),
+                Err(e) => format!("not stored for other worktrees: {e}"),
+            };
+            (on.log)(&format!("walks of test files: {said}"));
+        };
+        // Without it the others walk themselves.
+        let _ = thread::Builder::new()
+            .name("shared-walks".into())
+            .spawn(work);
+    }
+}
+
+#[cfg(test)]
+mod tests;

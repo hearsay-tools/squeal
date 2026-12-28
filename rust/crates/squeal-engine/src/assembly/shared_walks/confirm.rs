@@ -1,0 +1,338 @@
+//! A walk that was taken over gives the first keys. This worktree then makes
+//! its own, a few at a time beside everything else, and one that turns out
+//! different gives its file a new key as an edit would. Until then:
+//! - no result of a run here is saved for the file, or others would take it
+//!   over at a key that may be wrong;
+//! - the worktree does not rest.
+use super::*;
+use squeal_wire::runner::Pending;
+use std::collections::VecDeque;
+
+/// The session answers one question at a time, so an edit waits for these.
+const PART: usize = 8;
+/// Differences wait so long for others, as each round lists and keys again.
+/// Twice as long each time.
+const ROUND: Duration = Duration::from_secs(1);
+/// So many of them are named in the log.
+const NAMED: usize = 5;
+
+struct Call {
+    file: TestFileRef,
+    part: usize,
+    reply: Pending<Closure>,
+}
+
+#[derive(Default)]
+pub(in crate::assembly) struct Unconfirmed {
+    /// Test files whose walk here is one of another worktree.
+    files: HashSet<TestFileRef>,
+    /// The order to ask in. It can name others, and miss some.
+    queue: VecDeque<TestFileRef>,
+    calls: Vec<Call>,
+    /// Of `files`: the walk made here is another one.
+    differ: HashSet<TestFileRef>,
+    /// When the first of `differ` came, and how many rounds there were.
+    since: Option<(Instant, u32)>,
+    /// They differed once, so the store is not asked for them again.
+    refuted: HashSet<TestFileRef>,
+    began: Option<Instant>,
+    same: usize,
+    others: usize,
+}
+
+impl Unconfirmed {
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty()
+    }
+    /// Up to the line that says so in the log.
+    pub fn is_under_way(&self) -> bool {
+        self.began.is_some()
+    }
+    pub fn has(&self, file: &TestFileRef) -> bool {
+        self.files.contains(file)
+    }
+    pub fn is_asked(&self) -> bool {
+        !self.calls.is_empty()
+    }
+    pub fn was_refuted(&self, file: &TestFileRef) -> bool {
+        self.refuted.contains(file)
+    }
+    pub fn take(&mut self, file: &TestFileRef) {
+        self.began.get_or_insert_with(Instant::now);
+        if self.files.insert(file.clone()) {
+            self.queue.push_back(file.clone());
+        }
+    }
+    /// The runner walked it here, or it is gone.
+    pub fn drop(&mut self, file: &TestFileRef) {
+        self.files.remove(file);
+        self.differ.remove(file);
+    }
+    /// A listing begins. What was asked before it may be older than an edit.
+    pub fn interrupt(&mut self) {
+        for call in std::mem::take(&mut self.calls) {
+            self.queue.push_front(call.file);
+        }
+    }
+    fn is_open(&self, file: &TestFileRef) -> bool {
+        self.files.contains(file)
+            && !self.differ.contains(file)
+            && self.calls.iter().all(|c| c.file != *file)
+    }
+    fn next(&mut self) -> Option<TestFileRef> {
+        for _ in 0..2 {
+            while let Some(file) = self.queue.pop_front() {
+                if self.is_open(&file) {
+                    return Some(file);
+                }
+            }
+            let open = self.files.iter().filter(|f| self.is_open(f)).cloned();
+            self.queue = open.collect();
+        }
+        None
+    }
+}
+
+impl WorktreeEngine {
+    /// Test files whose walk another worktree made, and this one not yet.
+    pub fn has_unconfirmed(&self, file: &TestFileRef) -> bool {
+        self.walks.unconfirmed.has(file)
+    }
+    pub fn unconfirmed(&self) -> usize {
+        self.walks.unconfirmed.files.len()
+    }
+
+    /// The first run that has ended and needs a walk still. One that has all
+    /// goes before it. Where nothing confirms a walk nothing waits for one:
+    /// those results are dropped, and their tests run again.
+    pub(in crate::assembly) fn awaits_walks(&mut self) -> bool {
+        if self.walks.unconfirmed.is_empty() {
+            return false;
+        }
+        if !self.can_confirm() || self.restart {
+            for f in self.flights.iter_mut().filter(|f| !f.active()) {
+                let files = f.files.iter().zip(&f.tier.files);
+                let open = files.filter(|(file, _)| self.walks.unconfirmed.has(file));
+                f.barred.extend(open.map(|(_, id)| *id));
+            }
+        }
+        let unconfirmed = &self.walks.unconfirmed;
+        // Nothing of a barred file is saved, so nothing waits for its walk.
+        let free = |f: &Flight| {
+            let mut files = f.files.iter().zip(&f.tier.files);
+            f.bar_all || files.all(|(file, id)| f.barred.contains(id) || !unconfirmed.has(file))
+        };
+        let Some(n) = self.flights.iter().position(|f| !f.active() && free(f)) else {
+            return self.flights.iter().any(|f| !f.active());
+        };
+        self.flights[..=n].rotate_right(1);
+        false
+    }
+
+    /// The walk that the published key of this file was made with.
+    fn published_walk(&self, part: usize, file: &TestFileRef) -> Option<&Closure> {
+        let kept = self.cache.get(&part).and_then(|p| p.walk(file));
+        // A listing for a run that ended is kept until that run is judged.
+        kept.or_else(|| self.scan.closures.iter().find(|c| c.test_file == *file))
+    }
+
+    /// What somebody waits for: the runs that have ended, then named files.
+    fn hurried_walk(&self) -> Option<TestFileRef> {
+        let unconfirmed = &self.walks.unconfirmed;
+        let ended = self.flights.iter().filter(|f| !f.active() && !f.bar_all);
+        let mut files = ended.flat_map(|f| &f.files).chain(self.awaited());
+        files.find(|f| unconfirmed.is_open(f)).cloned()
+    }
+
+    /// Something that a person or an agent waits for has the runner.
+    fn gives_way(&self) -> bool {
+        self.asked()
+            || self.scheduler.edit_is_due(self.now)
+            || self.flights.iter().any(|f| {
+                f.active()
+                    && (f.tier.kind != squeal_scheduler::Kind::Backlog
+                        || self.scheduler.is_edit(f.tier.id))
+            })
+    }
+
+    fn can_confirm(&self) -> bool {
+        !self.stopping && !self.inventory.partial && !self.tentative_inventory()
+    }
+
+    /// Goes on with the walks. True: one was another, and a listing is due.
+    pub(in crate::assembly) fn confirm_walks(&mut self) -> io::Result<bool> {
+        if self.state != State::Ready || !self.can_confirm() {
+            return Ok(false);
+        }
+        if !self.published() {
+            return Ok(false);
+        }
+        self.take_confirmed()?;
+        if self.state != State::Ready {
+            return Ok(true);
+        }
+        while self.walks.unconfirmed.calls.len() < PART {
+            let next = match self.hurried_walk() {
+                Some(file) => Some(file),
+                None if self.gives_way() => None,
+                None => self.walks.unconfirmed.next(),
+            };
+            let Some(file) = next else { break };
+            let id = self.inventory.id(&self.ledger, &file);
+            let part = id.map(|id| self.inventory.part(id));
+            let Some(part) = part.filter(|p| matches!(self.hosts.get(*p), Some(Host::Js(_))))
+            else {
+                self.give_up_walk(&file);
+                continue;
+            };
+            if self.published_walk(part, &file).is_none() {
+                self.differs(file);
+                continue;
+            }
+            let budget = self.call_budget(part).saturating_mul(PART as u32);
+            let Host::Js(host) = &mut self.hosts[part] else {
+                unreachable!()
+            };
+            let reply = host.closure(&file, budget).map_err(io::Error::other)?;
+            let call = Call { file, part, reply };
+            self.walks.unconfirmed.calls.push(call);
+        }
+        self.told_confirmed();
+        self.correct_walks()
+    }
+
+    fn take_confirmed(&mut self) -> io::Result<()> {
+        let mut calls = std::mem::take(&mut self.walks.unconfirmed.calls);
+        let mut waiting = vec![];
+        while let Some(mut call) = calls.pop() {
+            match call.reply.try_take() {
+                None => waiting.push(call),
+                Some(Ok(walk)) => {
+                    let known = self.published_walk(call.part, &call.file);
+                    if known.is_some_and(|known| same(known, &walk)) {
+                        let unconfirmed = &mut self.walks.unconfirmed;
+                        unconfirmed.drop(&call.file);
+                        unconfirmed.same += 1;
+                    } else {
+                        self.differs(call.file);
+                    }
+                }
+                Some(Err(e)) => {
+                    // The next listing asks the runner, and tells what is wrong.
+                    self.walks.unconfirmed.refuted.insert(call.file);
+                    return self.lost_session(call.part, &e.to_string());
+                }
+            }
+        }
+        self.walks.unconfirmed.calls = waiting;
+        Ok(())
+    }
+
+    /// The part starts again, or all of them do.
+    fn lost_session(&mut self, part: usize, why: &str) -> io::Result<()> {
+        if !self.fail_part(part, why) {
+            return Err(io::Error::other(why));
+        }
+        self.reconcile();
+        Ok(())
+    }
+
+    /// Its runner is gone, or the file. The next listing walks it again.
+    fn give_up_walk(&mut self, file: &TestFileRef) {
+        self.bar(file);
+        for part in self.cache.values_mut() {
+            part.forget(std::slice::from_ref(file));
+        }
+        self.walks.unconfirmed.drop(file);
+    }
+
+    /// Its runs so far count for nothing.
+    fn bar(&mut self, file: &TestFileRef) {
+        if let Some(id) = self.inventory.id(&self.ledger, file) {
+            for f in self.flights.iter_mut() {
+                if f.tier.files.contains(&id) {
+                    f.barred.insert(id);
+                }
+            }
+        }
+    }
+
+    /// Its runs so far were of a key that was not the file's.
+    fn differs(&mut self, file: TestFileRef) {
+        self.bar(&file);
+        let unconfirmed = &mut self.walks.unconfirmed;
+        let rounds = unconfirmed.since.map_or(0, |(_, n)| n);
+        if unconfirmed.differ.is_empty() {
+            unconfirmed.since = Some((Instant::now(), rounds));
+        }
+        unconfirmed.others += 1;
+        if unconfirmed.refuted.len() < NAMED
+            && let Some(on) = &self.walks.on
+        {
+            let of = &file.path;
+            (on.log)(&format!(
+                "walks of test files: the one of {of} is another here"
+            ));
+        }
+        let unconfirmed = &mut self.walks.unconfirmed;
+        unconfirmed.refuted.insert(file.clone());
+        unconfirmed.differ.insert(file);
+    }
+
+    /// New keys for those that differ, by the way of a file that has a new input.
+    fn correct_walks(&mut self) -> io::Result<bool> {
+        let unconfirmed = &self.walks.unconfirmed;
+        let Some((since, rounds)) = unconfirmed.since else {
+            return Ok(false);
+        };
+        if unconfirmed.differ.is_empty() {
+            return Ok(false);
+        }
+        let more = unconfirmed.files.len() > unconfirmed.differ.len();
+        let hurried = self.flights.iter().flat_map(|f| &f.files);
+        let hurried = hurried
+            .chain(self.awaited())
+            .any(|f| unconfirmed.differ.contains(f));
+        if more && !hurried && since.elapsed() < ROUND * 2u32.saturating_pow(rounds) {
+            return Ok(false);
+        }
+        let files: Vec<_> = unconfirmed.differ.iter().cloned().collect();
+        self.walks.unconfirmed.since = Some((since, rounds.saturating_add(1).min(8)));
+        self.walks.unconfirmed.interrupt();
+        // The walk stays unconfirmed until the runner has answered the listing.
+        self.walks.unconfirmed.differ.clear();
+        let ids: Vec<_> = (files.iter())
+            .filter_map(|f| self.inventory.id(&self.ledger, f))
+            .collect();
+        // The listing for a run that is being judged has the walks still.
+        if !self.scan.parts.is_empty() {
+            self.interrupt_scan();
+        }
+        for part in self.cache.values_mut() {
+            part.forget(&files);
+        }
+        self.list_again(ids)?;
+        Ok(true)
+    }
+
+    fn told_confirmed(&mut self) {
+        let unconfirmed = &mut self.walks.unconfirmed;
+        if !unconfirmed.files.is_empty() {
+            return;
+        }
+        let Some(began) = unconfirmed.began.take() else {
+            return;
+        };
+        let (same, others) = (unconfirmed.same, unconfirmed.others);
+        (unconfirmed.same, unconfirmed.others) = (0, 0);
+        unconfirmed.queue.clear();
+        unconfirmed.since = None;
+        if let Some(on) = &self.walks.on {
+            (on.log)(&format!(
+                "walks of test files: all confirmed here {:.1} s after they were taken over: \
+                 {same} the same, {others} not",
+                began.elapsed().as_secs_f64()
+            ));
+        }
+    }
+}

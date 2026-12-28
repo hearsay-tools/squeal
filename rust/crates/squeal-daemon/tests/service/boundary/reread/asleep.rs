@@ -122,3 +122,6 @@ fn a_start_after_a_branch_switch_does_not_confirm() {
         assert!(!text.contains("is current (run"), "{text}");
     }
 }
+
+#[path = "missed.rs"]
+mod missed;

@@ -89,6 +89,7 @@ impl Fixture {
             filters_from: None,
             optional_files: vec![],
             elsewhere: false,
+            walks: None,
             packages: None,
             imports: None,
             roots: None,
@@ -142,6 +143,7 @@ impl Fixture {
             filters_from: None,
             optional_files: vec![],
             elsewhere: false,
+            walks: None,
             packages: None,
             imports: None,
             roots: None,
@@ -159,6 +161,7 @@ impl Fixture {
             paths: paths.iter().map(|&s| s.into()).collect(),
             imports: None,
             globs: None,
+            own_walk: true,
             packages: None,
         });
     }

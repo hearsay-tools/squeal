@@ -168,6 +168,7 @@ impl Discovery {
                 packages: None,
                 imports: None,
                 globs: None,
+                own_walk: true,
             })
             .collect();
         Self {
@@ -182,6 +183,7 @@ impl Discovery {
                 filters_from: None,
                 optional_files: vec![],
                 elsewhere: false,
+                walks: None,
                 packages: None,
                 imports: None,
                 roots: None,

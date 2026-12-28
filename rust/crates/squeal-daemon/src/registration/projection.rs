@@ -47,6 +47,8 @@ pub struct File {
     pub rests: bool,
     /// Its new failure stands, and it runs once more by itself (032-904).
     pub looks_again: bool,
+    /// Its walk is one of another worktree still (032-1082).
+    pub unconfirmed: bool,
     pub known: Option<Counts>,
 }
 #[derive(Debug, Eq, PartialEq)]
@@ -143,6 +145,7 @@ where
             awaits_moment: f.awaits_moment,
             rests: f.rests,
             looks_again: f.looks_again,
+            unconfirmed: f.unconfirmed,
             known: f.known.map(counts),
         })
         .collect();
@@ -179,6 +182,7 @@ fn inclusive_row_and_host_limits() {
                 awaits_moment: false,
                 rests: false,
                 looks_again: false,
+                unconfirmed: false,
             })
         };
         let detail = project(n, n, rows, || 0..n as i64).unwrap();
@@ -226,6 +230,7 @@ fn byte_budget_is_shared_across_files_and_counts_utf8_and_run_ids_only() {
                     awaits_moment: false,
                     rests: false,
                     looks_again: false,
+                    unconfirmed: false,
                     known: Some(if i == 0 { &history } else { k }),
                 })
             },

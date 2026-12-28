@@ -50,6 +50,8 @@ pub struct ProjectKey {
     pub environment: EnvironmentRecord,
     /// `Environment::filters_from`, never a hash input.
     pub filters_from: Option<String>,
+    /// Vitest resolves computed imports from `root`, not its test `dir` (032-1099).
+    pub(crate) vitest_root: Option<String>,
     pub(super) walk_files: Option<Box<[ClosurePath]>>,
     pub(crate) installed_inputs: Vec<String>,
     /// `Environment::optional_files`. The runner reads them once, as it starts.

@@ -16,6 +16,9 @@ after `squeal start` had no verdict because of that.
   files out, no new file joins: durations move that cut, and runs move those.
 - **Other settings** end every request but `--all`: they can mean another group.
 
+- **A walk of another worktree** (032-1082). A file whose walk was taken over
+  has no result for a request until this worktree has confirmed the walk. The
+  request asks for those walks first.
 - **Published only.** While a listing, a keying or a write is pending, neither
   side completes or refuses.
 - **What a moved key does.** The new key counts. A result that
