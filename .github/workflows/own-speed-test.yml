@@ -1,4 +1,4 @@
-name: Own speed focused (032-1110)
+name: Own speed focused (032-1109 review)
 on:
   push:
     branches: ["cez/60735288-own-245-bench"]
@@ -15,14 +15,10 @@ jobs:
   proof:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        node: ["22.19.0", "26.13.0"]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 22fc265b72b282b4edb87a7671cfb235960ed7fa
+          ref: ca7f70a6b33754628fa5d2bad4e83871a3b62487
           persist-credentials: false
       - run: cd rust && rustup toolchain install
       - uses: actions/cache@v4
@@ -32,35 +28,13 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             rust/target
-          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-${{ matrix.node }}-${{ github.sha }}
+          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-rotation-${{ github.sha }}
           restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile > install.log 2>&1 && pnpm run build > build.log 2>&1
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node }}
       - name: Scheduler rotation and neighbours
         working-directory: rust
         run: |
-          node -v
+          cargo fmt -p squeal-scheduler -- --check
           trap 'grep -E "^test |^  (left|right):|^error" scheduler.log' EXIT
           cargo test --locked -j 4 -p squeal-scheduler --test backlog_cancellation --test early --test aside --test cut_rests --test second --test requested_choice --test requested_group --test runs --test plan --test lanes --test many --test kept_edits --test names > scheduler.log 2>&1
-      - name: Edit, cut, save, second run, first part, long inventory
-        working-directory: rust
-        run: |
-          export SQUEAL_NODE=$(command -v node)
-          trap 'grep -E "^test |^error|^assertion.*failed|^late cut:|^still waiting|^thread .*panicked at [a-z]+/" engine.log' EXIT
-          cargo test --locked -j 4 -p squeal-engine --test assembly -- --include-ignored --test-threads=2 discovery::hint_cut:: discovery::early_cut:: discovery::busy:: discovery::cut_aside:: discovery::cut_wait:: discovery::busy_yield:: discovery::edit:: discovery::second_edit:: beside_hung:: walks_again::long:: > engine.log 2>&1
-          grep -q "^test .*watch_cuts_before_revision_ack_and_a_second_save_wins .*ok" engine.log
-          grep -q '^test .*a_declared_input_cuts_early_only_when_imported .*ok' engine.log
-      - name: fmt and clippy
-        if: always() && matrix.node == '26.13.0'
-        working-directory: rust
-        run: |
-          cargo fmt --all -- --check > fmt.log 2>&1 || { grep -E '^[-+]' fmt.log | head -30; exit 1; }
-          cargo clippy --locked -j 4 -p squeal-scheduler -p squeal-engine --all-targets -- -D warnings > clippy.log 2>&1 || { grep -A6 '^error' clippy.log | sed -E 's@/home/[^/]+/@~/@g'; exit 1; }
-          grep Finished clippy.log
+          grep -q '^test an_uncut_return_does_not_rotate .*ok' scheduler.log
+          grep -q '^test a_many_edit_keeps_its_front_after_a_cut .*ok' scheduler.log
