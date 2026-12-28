@@ -10,14 +10,14 @@ const LOADER: &str = "export const load=p=>import(/* @vite-ignore */ p).then(m=>
 const LOAD: &str = "const {load}=await import('./lib/load.mjs');";
 const FILES: [&str; 2] = ["a.test.mjs", "b.test.mjs"];
 
-fn repo(t: &Scratch, ignore: &str, a: &str) {
+pub(super) fn repo(t: &Scratch, ignore: &str, a: &str) {
     project(t, ignore, &[], &[], &format!("{LOAD}{a}"));
     put(t, "lib/load.mjs", LOADER);
     let b = format!("{LOAD}if(typeof load!=='function')throw Error('v');");
     spec(t, FILES[1], &b);
     git(t, &["add", "-A"]);
 }
-fn there(t: &Scratch) -> WorktreeEngine {
+pub(super) fn there(t: &Scratch) -> WorktreeEngine {
     remote::loopback(t, "vitest", "remote")
 }
 

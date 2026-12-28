@@ -39,6 +39,9 @@ pub(crate) struct Own {
     /// A load looked for it and it was not there (032-886), so it says nothing
     /// about who writes here.
     pub missed: bool,
+    /// It is `missed`, and this file asked for `top` in another way too. It can
+    /// have found it, so `input` is no name of its own (032-1073).
+    pub asked: bool,
 }
 
 /// Why a reported path may be the run's own.
@@ -95,6 +98,7 @@ impl Listing {
     ) -> io::Result<Scratch> {
         let mut claims = vec![];
         let mut asked = vec![];
+        let mut other = HashMap::<_, HashSet<_>>::new();
         for row in rows {
             let Some(file) = TestFileRef::from_json(&row["testFile"]) else {
                 continue;
@@ -117,6 +121,10 @@ impl Listing {
             // and nobody else can have made it.
             let random: HashSet<_> = strings(row, "temporary").map(Path::new).collect();
             let absent: HashSet<_> = strings(row, "absent").collect();
+            if !absent.is_empty() {
+                let names = strings(row, "paths").filter(|p| !absent.contains(p));
+                other.insert(file.clone(), names.map(|p| fold(Path::new(p))).collect());
+            }
             for p in new.into_iter().filter(|p| absent.contains(p)) {
                 if seen.insert(p) {
                     let again = fixed(p, &random).map(Path::to_owned);
@@ -226,8 +234,15 @@ impl Listing {
                     _ => part,
                 });
                 let input = input.map(|part| part.to_string_lossy().into_owned());
+                let asked = missed && other[&file].contains(&fold(&top));
+                let own = Own {
+                    top,
+                    input,
+                    missed,
+                    asked,
+                };
                 let of = files.entry(file).or_default();
-                of.insert(p.to_owned(), Own { top, input, missed });
+                of.insert(p.to_owned(), own);
             }
         }
         for (file, p, lacks) in absent {

@@ -154,7 +154,8 @@ the engine knew to be absent, because another test asked before, has the **same*
 key and more inputs. The same proof stands for it. Without the launch look
 (guests, node:test) it is refused as before; if the key grew by other files too,
 such a run is accepted without this proof, which is a gap from before. The names
-that a load missed need no such proof on a guest (032-1073, the listing's notes).
+that a load missed need no such proof on a guest (032-1073, the listing's notes),
+unless the run asked for their topmost missing part in another way too.
 
 `FileOutcome.key` then differs from the key the scheduler sent: the engine
 settles the scheduler's entry at the new one. Constructors without a key index

@@ -136,7 +136,7 @@ impl Selection {
         let paths = std::mem::take(&mut self.left);
         for (path, own) in paths {
             if crate::listing::gone(root, &own.top) {
-                self.folders.extend(own.input);
+                self.folders.extend(own.input.filter(|_| !own.asked));
                 self.scratch.insert(path);
             } else {
                 self.left.insert(path, own);
