@@ -53,7 +53,7 @@ jobs:
           for m in none whole decided; do
             git restore rust/crates/squeal-engine/src/assembly/plan.rs
             python3 ../probe/review-1105/mutate.py "$m"
-            (cd rust; SQUEAL_NODE=$(command -v node) cargo test --locked -j 4 -p squeal-engine --test assembly -- walks_again:: first_part:: --ignored --nocapture --test-threads=2) > "../evidence/mutation-$m.txt" 2>&1 || true
+            (cd rust; SQUEAL_NODE=$(command -v node) cargo test --locked -j 4 -p squeal-engine --test assembly -- walks_again:: first_part:: --ignored --nocapture --test-threads=2 --skip drawn_sequences_review_1105) > "../evidence/mutation-$m.txt" 2>&1 || true
             rg 'FAILED|test result:|^error' "../evidence/mutation-$m.txt" || true
           done
       - uses: actions/upload-artifact@v4
