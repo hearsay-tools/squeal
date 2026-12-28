@@ -1,0 +1,39 @@
+name: Own speed focused (032-1109)
+on:
+  push:
+    branches: ["cez/60735288-own-245-bench"]
+    paths: [".github/workflows/own-speed-test.yml"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '4'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2c2661083ec5b6802d70efd0f4adf906989cd372
+          persist-credentials: false
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
+      - name: Require red on the scheduler before the repair
+        working-directory: rust
+        run: |
+          if cargo test --locked -j 4 -p squeal-scheduler --test backlog_cancellation > proof.log 2>&1; then exit 1; fi
+          grep -E '^test |^test result:|^  (left|right):|^error\[' proof.log
+          grep -q '^test a_cut_rotates_only_the_unfinished_backlog_ties .*FAILED' proof.log
+          grep -q '^test many_cuts_give_every_tie_a_turn_then_quiet_finishes_the_long_file .*FAILED' proof.log
