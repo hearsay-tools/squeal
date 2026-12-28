@@ -256,3 +256,56 @@ fn a_missing_run_is_not_signed_back_into_existence() {
         .unwrap();
     assert!(load(&tx, ROOT).unwrap().is_empty());
 }
+
+#[test]
+fn a_broken_pool_file_cannot_make_the_one_time_decision_local() {
+    use squeal_remote::daemon_lane::configured_remote;
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let tmp = tempfile::tempdir().unwrap();
+    let common = tmp.path();
+    fs::write(common.join("config"), "[remote \"origin\"]\nurl = here\n").unwrap();
+    let pools = common.join("pools.json");
+    let configured = || configured_remote(common, pools.clone());
+    let valid = r#"{"repositories":{"here":{"target":"box"}}}"#;
+    let other = r#"{"repositories":{"other":{"target":"box"}}}"#;
+    let stack = r#"{"repositories":{"here":{"stack":["gone"]}}}"#;
+    for (text, drop) in [
+        (None, false),
+        (Some(other), false),
+        (Some(r#"{"repositories":{"other":false}}"#), false),
+        (Some(r#"{"repositories":{"here":false}}"#), true),
+        (Some(stack), true),
+        (Some(r#"{"pools":{"bad":false}}"#), true),
+        (Some("{"), true),
+        (Some(valid), true),
+    ] {
+        if let Some(text) = text {
+            fs::write(&pools, text).unwrap();
+        }
+        // Even a valid file is inconclusive when unreadable. Root can still open it.
+        if text == Some(valid) {
+            fs::set_permissions(&pools, fs::Permissions::from_mode(0o000)).unwrap();
+            if fs::File::open(&pools).is_ok() {
+                continue;
+            }
+        }
+        let mut db = database();
+        let tx = db.transaction().unwrap();
+        save(&tx, RUST, false);
+        upgrade(&tx, configured()).unwrap();
+        assert_eq!(hit(&tx, "new"), !drop, "{text:?}");
+        if drop {
+            save(&tx, "0123456789abcdef0123456789abcdef-2", false);
+        }
+        tx.commit().unwrap();
+        if text == Some(valid) {
+            fs::set_permissions(&pools, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        fs::write(&pools, valid).unwrap();
+        let repaired = configured();
+        assert!(repaired);
+        let tx = db.transaction().unwrap();
+        upgrade(&tx, repaired).unwrap();
+        assert!(hit(&tx, "new"));
+    }
+}
