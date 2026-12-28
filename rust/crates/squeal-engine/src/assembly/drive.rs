@@ -359,13 +359,37 @@ impl WorktreeEngine {
                         return Ok(now);
                     }
                     let host = match self.remote.prepared.remove(&part) {
-                        Some(host) => Ok(host),
-                        None => self.config.start_with(
-                            &self.reg,
-                            part,
-                            Some(&self.remote),
-                            self.scan.retry.as_ref(),
-                        ),
+                        Some(host) => {
+                            if let Host::Routed(h) = &host {
+                                use std::task::Poll;
+                                match h.activate(&self.listing, &self.ledger) {
+                                    Poll::Pending => {
+                                        self.remote.prepared.insert(part, host);
+                                        return Ok(wake.min(soon));
+                                    }
+                                    Poll::Ready(false) => {
+                                        // One replacement, straight into the active set.
+                                        self.retire_pass(host, None)?;
+                                        return Ok(now);
+                                    }
+                                    Poll::Ready(true) => (),
+                                }
+                            }
+                            Ok(host)
+                        }
+                        None => self
+                            .config
+                            .start_with(
+                                &self.reg,
+                                part,
+                                Some(&self.remote),
+                                self.scan.retry.as_ref(),
+                            )
+                            .inspect(|host| {
+                                if let Host::Routed(h) = host {
+                                    h.runner.activate_fresh();
+                                }
+                            }),
                     };
                     match host {
                         Ok(host) => self.hosts.push(host),
