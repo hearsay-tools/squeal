@@ -1,0 +1,45 @@
+name: Review 032-1106 extra controls
+on:
+  push:
+    branches: ['cez/60735288-rev-1106-controls2']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  exercise:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [C]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 64
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            rust/target
+          key: review1106-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            review1099-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+            ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Check pinned candidate
+        run: |
+          cp -r probe1106 /tmp/pr1106
+          git switch --detach 6f26ff322a07fe2b18d3188ef0ccd6073209b690
+          case '${{ matrix.trial }}' in
+            C) pnpm install --frozen-lockfile; python3 -u /tmp/pr1106/more_controls.py ;;
+            V) bash /tmp/pr1106/verify.sh ;;
+          esac
