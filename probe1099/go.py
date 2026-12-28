@@ -68,7 +68,8 @@ exec sh -c "$cmd"
   if form=='extension':imp="(await import(d+'/index')).default"
   if form=='folder':
    setup="fs.mkdirSync(d+'/pkg',{recursive:true});fs.writeFileSync(d+'/pkg/index.mjs','export default 1');";imp="(await import(d+'/pkg')).default"
-  note=f"execFileSync('/bin/sh',['-c',\"printf '%s\\\\n' \\\"$1\\\" >> \\\"$2\\\"\",'probe',JSON.stringify({{form:{js(form)},d,cwd:process.cwd(),value}}),{js(str(self.mark))}]);"
+  shell='printf \'%s\\n\' "$1" >> "$2"'
+  note=f"execFileSync('/bin/sh',['-c',{js(shell)},'probe',JSON.stringify({{form:{js(form)},d,cwd:process.cwd(),value}}),{js(str(self.mark))}]);"
   wait=f"while(fs.existsSync({js(str(self.gate))}))await new Promise(r=>setTimeout(r,5));" if held else ''
   return f"import fs from 'node:fs';import {{execFileSync}} from 'node:child_process';import {{pathToFileURL}} from 'node:url';import {{it}} from 'vitest';it('loads',async()=>{{{make}{setup}const value={imp};{note}{wait}if(value!==1)throw Error('shadow '+value)}},20000);"
  def cmd(self,*args,limit=35):
