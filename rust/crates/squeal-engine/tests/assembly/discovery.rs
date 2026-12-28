@@ -383,6 +383,7 @@ mod cut_wait;
 
 #[path = "discovery/early_cut.rs"]
 mod early_cut;
+mod hint_cut;
 
 #[path = "discovery/busy_proving.rs"]
 mod busy_proving;
