@@ -26,4 +26,4 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: |
           cd rust; export SQUEAL_NODE=$(command -v node)
-          nice -n 10 cargo test -j 4 --locked -p squeal-engine --test assembly -- --include-ignored --nocapture --test-threads=1 walks_again::returned
+          nice -n 10 cargo test -j 4 --locked -p squeal-engine --test assembly -- --include-ignored --nocapture --test-threads=2 walks_again:: first_part::
