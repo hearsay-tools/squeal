@@ -53,13 +53,24 @@ fn review_env_certificate_requires_hash_reader_and_presence() {
  if case=='agrees':
   edit('rust/crates/squeal-engine/src/outcomes/report.rs','Some(matches)','Some(true)')
  elif case=='reader':
-  edit('rust/crates/squeal-engine/src/outcomes/report.rs','return Some(false);','return Some(matches);')
+  edit('rust/crates/squeal-engine/src/outcomes/report.rs','if let Some(row) = self.files.get(file)?.observed {','if false && let Some(row) = self.files.get(file)?.observed {')
  else:
   edit('rust/crates/squeal-engine/src/outcomes/mod.rs','reply.loaded(ledger, &s.file, p) == Some(true)','reply.loaded(ledger, &s.file, p) != Some(false)')
  result=run();print('MUTANT',case,result,flush=True);sys.exit(0 if result else 2)
 
 args=['pnpm','exec','vitest','run','test/runners/vitest/env-loaded.test.ts']
-if case=='active':args=['pnpm','exec','vitest','run','test/runners/vitest/env-files.test.ts','-t','unreadable ignored']
+if case=='active':
+ p=Path('test/runners/vitest/review-env-errors.test.ts')
+ p.write_text("""import {mkdtempSync,writeFileSync,chmodSync,rmSync} from 'node:fs';
+import {join} from 'node:path';import {tmpdir} from 'node:os';import {it,expect} from 'vitest';
+import {ConfigStamps} from '../../../src/runners/vitest/config-stamps.js';
+import {WorktreePaths} from '../../../src/core/fs/worktree-paths.js';
+it('review active env read error cannot be ignored after mode resolution',async()=>{
+const root=mkdtempSync(join(tmpdir(),'review-denied-'));const f=join(root,'.env.test.local');writeFileSync(f,'X=1');chmodSync(f,0);
+try {const stamps=await ConfigStamps.take(new WorktreePaths(root),[]);expect(await stamps.unsure([])).toEqual([]);await expect(stamps.unsure([],new Set([f as never]))).rejects.toThrow(/EACCES/);}
+finally {chmodSync(f,0o600);rmSync(root,{recursive:true});}});
+""")
+ args=['pnpm','exec','vitest','run',str(p)]
 control=command(*args)
 print('CONTROL',case,control,flush=True)
 if control:sys.exit(1)
