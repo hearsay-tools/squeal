@@ -122,6 +122,11 @@ async function text({ adapter }: FixtureProject): Promise<string> {
     environments.map((e) => ({
       ...e,
       imports: [...(e.imports ?? [])].sort((a, b) => compare(a.path, b.path)),
+      // The plugin that sets the root here: the adapter before it had none.
+      walks: e.walks && {
+        ...e.walks,
+        settings: e.walks.settings.replaceAll('"squeal:root",', ""),
+      },
     })),
   );
 }
