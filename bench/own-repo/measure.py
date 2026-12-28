@@ -101,7 +101,7 @@ def change(name, broken, idx):
 def edit(name, broken, idx):
     file, a, b, y = change(name, broken, idx)
     test, title, reach = PAIRS[name][3:]
-    snap = load(file, a, b)
+    snap = load(file, a, b, 0 if mode == 'steady' else 120)
     stamp = ms(); t = now(); P(file).write_text(y)
     row = dict(name=name, broken=broken, index=idx, reach=reach, write=stamp, **snap)
     out('write', **row)
@@ -141,7 +141,8 @@ def verify(row):
     wrong = sum(answer != want for answer in row['heard'])
     out('plain', index=row['index'], expected=want, wrong=wrong, tests=len(checks),
         failures=sum(c['status']=='failed' for c in checks))
-    return not wrong and row['told'] and row['waiting'] and row['open'] > 4 and row['overlap']
+    live = row['waiting'] and row['open'] > 4 and row['overlap']
+    return not wrong and row['told'] and (mode == 'steady' or live)
 
 def ready():
     p = run([*cli, '--version'])
@@ -163,15 +164,55 @@ def ready():
         p.write_text(p.read_text()+'// prime background checks\n')
         event('PostToolBatch', str(p), 'Edit', '', '// prime background checks')
 
-def main():
+def completions(begin):
+    # Count distinct files in the window, not tests, launches or repetitions.
+    # Report both Vitest completions and the files whose results survived.
+    timed = store('''select id, started_at, ended_at, json_array_length(test_files), log_dir
+                  from runs where ended_at>=? and ended_at<? order by ended_at''', begin, begin+1800000)
+    targets = {p[3] for p in PAIRS.values()}
+    done = set(); kept = set(); other = set(); missing = 0
+    for rid, a, b, n, log in timed:
+        saved = {p for p, in store('select distinct test_path from checks c join results r on c.id=r.check_id where r.run_id=?',rid)}
+        completed = None
+        for path in (G / 'runs' / rid / 'report.json', P(log) / 'report.json'):
+            if not path.is_file(): continue
+            report = json.loads(path.read_text()).get('report') or {}
+            if 'completedFiles' in report:
+                completed = {f['path'] for f in report['completedFiles']}
+                break
+        if n>4:
+            if completed is None: missing += 1
+            done.update((completed or set()) - targets)
+            kept.update(saved - targets)
+        other.update(saved - targets)
+        out('batch', launch=a-begin, end=b-begin, files=n, saved=len(saved),
+            finished=None if completed is None else len(completed))
+    out('series', begin=begin, seconds=1800, missing_reports=missing,
+        finished=len(done), saved=len(kept), all_non_target_saved=len(other))
+
+def series():
+    # A steady stream must not slip later when answers are slow or nothing runs.
+    zero = now()+30
+    for name in ['few-1','some-1','one','some-2','few-1','some-1']:
+        for broken in (True,False):
+            time.sleep(max(0, zero+len(rows)*150-now()))
+            edit(name,broken,len(rows))
+    time.sleep(max(0, zero+1800+10-now()))
+    completions(rows[0]['write'])
+
+def pairs():
     names = {'left':['few-1','some-1'], 'right':['some-2','one']}[group]
+    for name in names:
+        for broken in (True, False):
+            time.sleep(135 if mode == 'warm' else 30)
+            edit(name, broken, len(rows))
+
+def main():
     keep = {f:P(f).read_text() for f,*_ in PAIRS.values()}
     try:
         ready()
-        for name in names:
-            for broken in (True, False):
-                time.sleep(135 if mode == 'warm' else 30)
-                edit(name, broken, len(rows))
+        if mode == 'steady': series()
+        else: pairs()
         # A concurrent background group can still be open when the last hook returns.
         last = rows[-1]['write']
         for _ in range(24):

@@ -26,6 +26,7 @@ case $(( (round - 1) % 3 )) in
   1) order='beta244 new stable';;
   2) order='new stable beta244';;
 esac
+if [[ $store == steady ]]; then order=$group; fi
 rc=0
 for side in $order; do
   s=B; [[ $side != stable ]] || s=S

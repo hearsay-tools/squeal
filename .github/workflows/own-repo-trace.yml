@@ -1,4 +1,4 @@
-name: Own repository, traced (245 paired)
+name: Own repository, traced (245 steady)
 on:
   push:
     branches: ["cez/60735288-own-245-bench"]
@@ -16,16 +16,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [left, right]
-        round: [1, 2, 3, 4, 5, 6, 7, 8, 9]
-        store: [warm, fresh]
-        exclude:
-          - { store: fresh, round: 4 }
-          - { store: fresh, round: 5 }
-          - { store: fresh, round: 6 }
-          - { store: fresh, round: 7 }
-          - { store: fresh, round: 8 }
-          - { store: fresh, round: 9 }
+        group: [stable, beta244, new]
+        round: [1, 2]
+        store: [steady]
     steps:
       - uses: actions/checkout@v4
         with:
