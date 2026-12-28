@@ -31,6 +31,7 @@ impl Live<'_> {
         self.recheck()?;
         self.book.quiescent(pin(self)?).map_err(refusal)?;
         if reader::ends_unheard(self)? {
+            self.engine()?.look_if_missed();
             return reader::end(self, stamp);
         }
         drive_step(
