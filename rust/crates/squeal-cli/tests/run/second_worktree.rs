@@ -157,11 +157,31 @@ fn a_forced_request_and_a_retry_take_nothing() {
     let two = Two::new(false).listed();
     two.first_passes();
     two.run(&two.b, &["--all", "--force"], 0, TESTS as i64);
-    let two = Two::new(false).listed();
-    two.first_passes();
+    // A pass that is here has no retry. So the second worktree has a failure of
+    // its own first, and then the first one passes at the same keys.
+    let two = Two::new(false);
+    let flag = two.r.root.with_file_name("red");
+    let test = format!(
+        "import test from 'node:test';import fs from 'node:fs';test('t',()=>{{if(fs.existsSync({flag:?}))throw Error('red')}});"
+    );
+    for at in [&two.r.root, &two.b] {
+        fs::write(at.join("t1.test.mjs"), &test).unwrap();
+    }
+    let two = two.listed();
+    fs::write(&flag, "").unwrap();
+    let (code, text) = two.cli(&two.b, &["run", "--all", "--wait", "30000"]);
+    assert_eq!(code, Some(1), "{text}");
+    // A new failure runs once more by itself (032-904).
+    until(|| two.ran(&two.b) == TESTS as i64 + 1);
+    fs::remove_file(&flag).unwrap();
+    // It can have run that failure too by now.
+    let args = ["run", "--all", "--force", "--wait", "30000"];
+    let (code, text) = two.cli(&two.r.root, &args);
+    assert_eq!(code, Some(0), "{text}");
+    let before = two.ran(&two.b);
     let (code, text) = two.cli(&two.b, &["retry", "t1.test.mjs", "--reason", "environment"]);
     assert_eq!(code, Some(0), "{text}");
-    until(|| two.ran(&two.b) == 1);
+    until(|| two.ran(&two.b) == before + 1);
 }
 
 /// The verdict is of the files that this worktree has on disk. The background can
@@ -204,12 +224,16 @@ fn another_worktrees_failure_runs_here() {
     let two = two.listed();
     let (code, text) = two.cli(&two.r.root, &["run", "--all", "--wait", "30000"]);
     assert_eq!(code, Some(1), "{text}");
-    let before = two.ran(&two.b);
     let (code, text) = two.cli(&two.b, &["run", "--all", "--wait", "30000"]);
     assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("2 already current, 1 run now"), "{text}");
+    // The background can have run it before the request asks for it (032-1085).
+    let ways = [
+        "2 already current, 1 run now",
+        "3 already current, 0 run now",
+    ];
+    assert!(ways.iter().any(|w| text.contains(w)), "{text}");
     // A new failure may be looked at once more. The passes are not run.
-    assert!((1..=2).contains(&(two.ran(&two.b) - before)), "{text}");
+    assert!((1..=2).contains(&two.ran(&two.b)), "{text}");
 }
 
 /// The first one goes on to a state that fails. Its pass of the files as they
