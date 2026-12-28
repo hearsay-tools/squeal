@@ -244,9 +244,40 @@ def B():
   log(round=r,event=kind,offset_ms=round(offset*1000,2),victim=V,newcomer=X,yielded=left,left=gone,result=v,observations=res)
   completed+=1
 
+def D():
+ global completed,yielded
+ mk(33 if LABEL=='head' else 32)
+ for i in range(1,33):start(i)
+ def switches(p):
+  try:return int(next(l.split(':')[1] for l in open('/proc/%s/status'%p.pid) if l.startswith('voluntary_ctxt_switches:')))
+  except (OSError,StopIteration):return None
+ p=W[(1,'s1')];a=switches(p);before=served();time.sleep(2);b=switches(p)
+ log(named_test='no_pressure',before=sorted(before),after=sorted(served()),waiter_alive=p.poll() is None,switches_2sec=None if a is None or b is None else b-a)
+ if served()!=before or before!=set(range(1,33)):fail('no-pressure','a quiet registration vanished')
+ for name in ['session-start','user-prompt-submit','pre-tool-use','post-tool-batch','stop','stop-slow','status','run']:
+  rows=[]
+  for i in range(1,9):
+   o=hook(i,name) if name in EV else cli(i,'status') if name=='status' else cli(i,'run','tests','x.test.mjs','--wait','10000')
+   rows.append(o)
+  log(named_test='hook_times_and_text',hook=name,rows=rows)
+  completed+=len(rows)
+ if LABEL=='head':
+  # A short waiter is definitely oldest. Refresh all its peers before pressure.
+  hook(1,'stop');p,ok=waiter(1,ms='4000');born=time.monotonic()
+  for i in range(2,33):cli(i,'status')
+  time.sleep(.6);o=hook(33,'session-start');gone=1 not in served();yielded+=gone
+  still=1 not in served();a=switches(p);time.sleep(.8);b=switches(p)
+  log(named_test='deadline-displaced',left=gone,still_absent=still,call=o,switches_800ms=None if a is None or b is None else b-a)
+  ended=wait(lambda:p.poll() is not None,5);elapsed=round((time.monotonic()-born)*1000,1)
+  so,se=p.communicate() if ended else ('','still alive')
+  log(named_test='deadline-exit',left=gone,exited=ended,elapsed_ms=elapsed,code=p.poll(),out=so,err=se)
+  if not ended or so or se:fail('deadline','not silent or still alive',elapsed_ms=elapsed)
+  if 1 in served():fail('deadline','waiter readmitted itself')
+
 try:
  if CASE=='A':A()
  elif CASE=='B':B()
+ elif CASE=='D':D()
  elif CASE=='N':
   mk(2)
   for i in (1,2):start(i)

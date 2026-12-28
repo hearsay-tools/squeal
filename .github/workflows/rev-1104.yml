@@ -4,7 +4,7 @@ on:
     inputs:
       case:
         type: choice
-        options: [A, B, C]
+        options: [A, B, C, D]
         required: true
         default: C
 permissions:
@@ -74,6 +74,12 @@ jobs:
         if: matrix.case == 'B'
         run: |
           python3 probes/1104/probe.py B /tmp/squeal-head1104 70 head | tee /tmp/B-head.jsonl
+      - name: D, base controls and quiet-window comparisons
+        if: matrix.case == 'D'
+        run: |
+          python3 probes/1104/probe.py D /tmp/squeal-head1104 1 head | tee /tmp/D-head.jsonl
+          python3 probes/1104/probe.py D /tmp/squeal-base1104 1 base | tee /tmp/D-base.jsonl
+          python3 probes/1104/probe.py B /tmp/squeal-base1104 14 base | tee /tmp/B-base.jsonl
       - name: C, mutations on the candidate
         if: matrix.case == 'C'
         run: python3 probes/1104/mutate.py | tee /tmp/C.txt
@@ -86,3 +92,6 @@ jobs:
             /tmp/A-base.jsonl
             /tmp/B-head.jsonl
             /tmp/C.txt
+            /tmp/D-head.jsonl
+            /tmp/D-base.jsonl
+            /tmp/B-base.jsonl
