@@ -17,6 +17,7 @@ impl Flight {
         if self.aside {
             self.waited += 1;
             self.given_up |= self.waited > LISTINGS;
+            crate::trace::note(format!("RUN {} aside, listing {} given up {}", self.sequence, self.waited, self.given_up));
         }
     }
 }
@@ -37,6 +38,9 @@ impl WorktreeEngine {
         if self.flights.iter().any(Flight::active) {
             self.first.due = due;
             return false;
+        }
+        for f in self.flights.iter().filter(|f| !f.aside) {
+            crate::trace::note(format!("RUN {} set aside", f.sequence));
         }
         self.flights.iter_mut().for_each(|f| f.aside = true);
         true
