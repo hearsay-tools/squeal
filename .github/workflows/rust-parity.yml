@@ -4,7 +4,7 @@ on:
     inputs:
       stage:
         type: choice
-        options: [build, pilot, count, crash, idle, rest-pilot, long, mutations, verify]
+        options: [build, pilot, count, crash, idle, rest-pilot, long, mutations, verify, recount]
         default: build
         required: true
       head_sha:
@@ -18,6 +18,10 @@ on:
         type: string
         default: '[0,1,2,3,4,5]'
         required: false
+      evidence_runs:
+        type: string
+        default: '[]'
+        required: false
 permissions:
   contents: read
   actions: read
@@ -26,6 +30,25 @@ env:
   CARGO_INCREMENTAL: "0"
   PROBES: docs/specifications/032-rust-core/research/probes/row-1085
 jobs:
+  recount:
+    if: inputs.stage == 'recount'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recount raw observations without extracting whole artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVIDENCE_RUNS: ${{ inputs.evidence_runs }}
+        run: |
+          set +e
+          python3 "$PROBES/collect.py" --runs "$EVIDENCE_RUNS" --out "$RUNNER_TEMP/recount"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: raw-recount
+          path: ${{ runner.temp }}/recount
+          retention-days: 7
   build:
     if: inputs.stage == 'build'
     runs-on: ubuntu-24.04
