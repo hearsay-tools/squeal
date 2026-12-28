@@ -198,6 +198,39 @@ impl Selection {
         })
     }
 
+    /// Throwaway: which other part of the key differs.
+    pub(super) fn differs(&self, now: &Current, ledger: &Ledger) -> String {
+        let mut text = String::new();
+        if let (Some(a), Some(b)) = (&self.facts, &now.facts) {
+            for (n, name) in ["environment", "dependencies", "runtime", "loose"]
+                .iter()
+                .enumerate()
+            {
+                if a[n] != b[n] {
+                    text += &format!(" | {name} differs");
+                }
+            }
+        }
+        if now.listings.topped && !self.listings.same_top(&now.listings) {
+            text += " | the names at the top moved";
+        }
+        let name = |dir: Option<PathId>| {
+            let name = dir.and_then(|dir| ledger.paths().require(dir).ok());
+            String::from_utf8_lossy(name.unwrap_or(b".")).into_owned() + "/"
+        };
+        let moved: Vec<_> = self.listings.moved(&now.listings.reads).map(name).collect();
+        if !moved.is_empty() {
+            let first = moved.iter().take(4).cloned().collect::<Vec<_>>().join(" ");
+            text += &format!(" | folders moved {}: {first}", moved.len());
+        }
+        let added: Vec<_> = now.listings.moved(&self.listings.reads).map(name).collect();
+        if !added.is_empty() {
+            let first = added.iter().take(4).cloned().collect::<Vec<_>>().join(" ");
+            text += &format!(" | folders new {}: {first}", added.len());
+        }
+        text
+    }
+
     /// Judge the run as one of the key of `now`. Returns what it was before.
     pub(super) fn grow(&mut self, now: &Current) -> (Vec<PathId>, Listings) {
         let listings = Listings {

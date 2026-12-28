@@ -39,10 +39,18 @@ impl WorktreeEngine {
             return Ok(now.saturating_add(1_000));
         }
         let compare = self.compare_installs();
-        let wake = match self.drive(at, grant, &mut event, sample) {
+        let was = self.state;
+        let since = std::time::Instant::now();
+        let driven = self.drive(at, grant, &mut event, sample);
+        let ms = since.elapsed().as_millis();
+        if was != self.state || ms > 40 {
+            crate::trace::note(format!("step {was:?} -> {:?} took {ms} ms", self.state));
+        }
+        let wake = match driven {
             Ok(next) => next,
             Err(e) => {
                 let message = e.to_string();
+                crate::trace::note(format!("step failed: {message}"));
                 self.note_unreadable(&e);
                 self.count_listing_failure();
                 self.loss(message.clone());
@@ -146,8 +154,7 @@ impl WorktreeEngine {
         // Loss needs neither a live JS host nor rediscovery. Settle the flight
         // even if the user's next edit prevents recovery indefinitely.
         if self.pending().is_none()
-            && let Some(n) =
-                (self.flights.iter()).position(|f| f.lost_or_not_started() || f.given_up)
+            && let Some(n) = (self.flights.iter()).position(|f| f.lost_or_not_started() || f.given_up)
         {
             self.flights[..=n].rotate_right(1);
             self.finish(at)?;
@@ -283,7 +290,12 @@ impl WorktreeEngine {
             }
         }
         for part in replaced {
+            crate::trace::note("listing gets a new vitest");
             self.replace_listing(part);
+        }
+        if self.said_busy != busy {
+            self.said_busy = busy;
+            crate::trace::note(format!("listing waits for a run: {busy} restart {} alone {alone} edited {edited}", self.restart));
         }
         if busy {
             return Ok(wake);
@@ -419,6 +431,7 @@ impl WorktreeEngine {
                         }
                         scan::Poll::Waiting => return Ok(wake.min(soon)),
                         scan::Poll::Done => {
+                            crate::trace::note(format!("  walks done: {}", self.scan.closures.len()));
                             match self.edit_cuts() {
                                 Ok(true) => (),
                                 Ok(false) => return Ok(wake.min(soon)),
@@ -508,6 +521,7 @@ impl WorktreeEngine {
     }
     /// A run ended that the publication cannot judge: list again for it.
     fn relist_ended(&mut self) {
+        crate::trace::note(format!("list again for a run that ended, in {:?}", self.state));
         self.gather.begins();
         if self.can_regrow_routed() {
             self.regrow();
@@ -584,8 +598,10 @@ impl WorktreeEngine {
         if self.hosts.is_empty() && self.inventory.index.is_none() && !eager {
             self.note_began();
         }
+        crate::trace::note(format!("listing begins: changes {:?} regrown {}", self.invalidations.iter().take(4).map(|c| (&c.path, c.kind)).collect::<Vec<_>>(), self.regrown));
         self.begin_scan();
         self.begin_first();
+        crate::trace::note(format!("  walks kept {:?} first part {} flights {}", self.scan.cache.iter().map(|(p, c)| (*p, c.walked())).collect::<Vec<_>>(), self.scan.pick.is_some(), self.flights.len()));
         self.state = State::Discover;
         Ok(())
     }
