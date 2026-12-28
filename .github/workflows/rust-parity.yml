@@ -1,74 +1,33 @@
-name: Env file probes
+name: Env file wait, repeated
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  build:
+  repeat:
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [53a0c3d2a9d2f801c3aa4c3ba3f6a5cfd2b1d9ef, 626584aff609816c94d60908ed4241179fce7cc2]
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ matrix.ref }}
           persist-credentials: false
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
       - run: pnpm install --frozen-lockfile
-      - name: Build and package
-        env:
-          TARGET: x86_64-unknown-linux-musl
-          CC_x86_64_unknown_linux_musl: musl-gcc
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
-          RUSTFLAGS: -C target-feature=+crt-static
+      - name: Twelve times
+        working-directory: rust
         run: |
-          sudo apt-get update && sudo apt-get install -y musl-tools
-          (cd rust && rustup toolchain install && rustup target add "$TARGET" && cargo build --locked --release --target "$TARGET" -p squeal-cli)
-          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: pack
-          path: bundles
-  probe:
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        job:
-          - { vitest: 5.0.3, forms: "1-env.local 6-1-create.local 6-1-delete.test", rounds: 1 }
-          - { vitest: 5.0.3, forms: "2-env", rounds: 2, old: 1 }
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - uses: actions/download-artifact@v4
-        with:
-          name: pack
-          path: dl
-      - name: Probe
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p packs tpl evidence
-          tar -xzf dl/squeal-linux-x64.tar.gz -C packs
-          printf '{"name":"env-probe","private":true,"type":"module","devDependencies":{"vitest":"%s","vite":"8.4.0","dotenv":"16.4.7"}}\n' "${{ matrix.job.vitest }}" > tpl/package.json
-          printf 'node_modules\n.env.local\n.env.*.local\n' > tpl/.gitignore
-          (cd tpl && pnpm install --ignore-workspace)
-          if [ -n "${{ matrix.job.old }}" ]; then
-            mkdir old && gh release download squeal--v0.2.0-beta.242 -p 'squeal-linux-x64.tar.gz' -D old && mkdir old/pack && tar -xzf old/squeal-linux-x64.tar.gz -C old/pack
-            HEAL=restart node docs/specifications/032-rust-core/research/probes/env-file-edits/probe.mjs beta old/pack tpl 2-env 2 evidence/old.jsonl
-          fi
-          for form in ${{ matrix.job.forms }}; do
-            HEAL=restart node docs/specifications/032-rust-core/research/probes/env-file-edits/probe.mjs beta packs tpl "$form" ${{ matrix.job.rounds }} evidence/beta.jsonl
+          rustup toolchain install
+          cargo test --locked -p squeal-cli --test cli --no-run
+          pass=0
+          for n in $(seq 12); do
+            if cargo test --locked -q -p squeal-cli --test cli -- status_wait::readers::env_files --ignored > log 2>&1; then pass=$((pass+1)); else grep -aE 'left == right|"kind"' log | cut -c1-120; grep -ao 'No verdict[^"]*' log | head -1; fi
           done
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: env-${{ strategy.job-index }}
-          path: evidence
+          echo "RESULT $pass of 12"
