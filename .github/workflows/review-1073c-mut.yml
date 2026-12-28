@@ -1,0 +1,42 @@
+name: Review 1073c mutation
+on:
+  push:
+    branches: ['cez/60735288-rev-1073c*']
+    paths: [.github/workflows/review-1073c-mut.yml]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env: {GIT_NO_REPLACE_OBJECTS: '1'}
+    strategy:
+      fail-fast: false
+      matrix:
+        # as-is; none: the condition is taken out; always: every missed name counts as asked for (the pass is then lost)
+        change: [as-is, none, always]
+    name: missed names, ${{ matrix.change }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: 6bf21fe8799b158e40e5f4f1e35a15136d7920d5, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - name: Change
+        run: |
+          set -euo pipefail
+          f=rust/crates/squeal-engine/src/outcomes/selection.rs
+          case ${{ matrix.change }} in
+            none) sed -i 's/self.folders.extend(own.input.filter(|_| !own.asked));/self.folders.extend(own.input.filter(|_| !own.asked || true));/' $f;;
+            always) sed -i 's/self.folders.extend(own.input.filter(|_| !own.asked));/self.folders.extend(own.input.filter(|_| !own.asked \&\& !own.missed));/' $f;;
+          esac
+          git diff --stat; git diff | cat
+          [ "$(git diff --name-only | wc -l)" = ${{ matrix.change == 'as-is' && '0' || '1' }} ]
+      - name: Tests
+        working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          cargo test --locked -p squeal-engine --test assembly --no-run
+          cargo test --locked -p squeal-engine --test assembly -- missed_found:: missed_there:: missed_names:: --ignored --test-threads=2
