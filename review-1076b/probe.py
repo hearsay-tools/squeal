@@ -17,11 +17,12 @@ ap.add_argument("--rounds", type=int, default=3)
 ap.add_argument("--files", type=int, default=420)
 ap.add_argument("--readers", type=int, default=40)
 ap.add_argument("--lookup", type=int, default=5, help="ms per walk in the listing")
-ap.add_argument("--settle", type=int, default=150)
+ap.add_argument("--settle", type=int, default=240)
 O = ap.parse_args()
 SRC, OUT = Path(O.source).resolve(), Path(O.out).resolve()
 OUT.mkdir(parents=True)
 N, H = O.files, O.readers
+WIDE = N if O.shard % 3 == 2 else 120  # tests that load src/wide.mjs; more than 200 is the older rule
 A_KINDS = ["back", "other", "newfile", "ownimport", "fixture", "folder", "again", "remove", "wide"]
 B_KINDS = ["kill", "kill-first-part", "runner", "three", "aside"]
 
@@ -89,9 +90,10 @@ class Side:
             more = "expect(readdirSync(new URL('../shared/',import.meta.url)).filter(n=>n.startsWith('bad')).length).toBe(0);"
         elif O.shard % 2 and H + 20 <= i < H + 24:  # writes into that folder
             extra = f"const p=new URL('../shared/made-{i}.tmp',import.meta.url);writeFileSync(p,'x');rmSync(p);"
+        load_wide = "import {wide} from '../src/wide.mjs';" if i < WIDE else "const wide=0;"
         return ("import {it,expect} from 'vitest';import {readFileSync,readdirSync,writeFileSync,rmSync} from 'node:fs';"
-                f"import {{wide}} from '../src/wide.mjs';import {{second}} from '{mod}';\n"
-                f"it('probe-{i:03}',async()=>{{{extra}await new Promise(r=>setTimeout(r,{15 + i % 4 * 10}));{more}expect(second({i})+wide).toBe(0);}});\n")
+                f"{load_wide}import {{second}} from '{mod}';\n"
+                f"it('probe-{i:03}',async()=>{{{extra}await new Promise(r=>setTimeout(r,process.env.PROBE_PLAIN?1:{(350 if WIDE < N else 120) + i % 4 * 30 if i < WIDE else 60}));{more}expect(second({i})+wide).toBe(0);}});\n")
 
     def prepare(self):
         for a in (["init", "-q"], ["config", "user.name", "Probe"], ["config", "user.email", "probe@example.invalid"]):
@@ -126,7 +128,7 @@ class Side:
     def truth(self):
         out = self.tmp / "truth.json"
         out.unlink(missing_ok=True)
-        p = self.sh("node", SRC / "node_modules/vitest/vitest.mjs", "run", "--reporter=json", "--outputFile", out, timeout=120)
+        p = self.sh("env", "PROBE_PLAIN=1", "node", SRC / "node_modules/vitest/vitest.mjs", "run", "--reporter=json", "--outputFile", out, timeout=120)
         rows = json.loads(out.read_text())["testResults"]
         assert rows and all(r["status"] in ("passed", "failed") for r in rows), p.stderr
         return {str(Path(r["name"]).relative_to(self.root)): r["status"][:4] for r in rows}
@@ -139,7 +141,7 @@ class Side:
         except (ValueError, KeyError, TypeError):
             return None
         cur = {r["path"]: r.get("verdict") for r in rows if r["state"] == "current"}
-        return dict(t=self.now(), cur=cur, rows=len(rows), part=j.get("runnerPartPending") is True, rev=j.get("revision"), raw=j)
+        return dict(t=self.now(), cur=cur, rows=len(rows), part=j.get("runnerPartPending") is True, rev=j.get("revision"), running=(j.get("testFilesByPhase") or {}).get("running", 0), raw=j)
 
     def settle(self, truth):
         end = time.monotonic() + O.settle
@@ -213,8 +215,8 @@ class Side:
         r = self.rand
         kind = (A_KINDS if O.case == "A" else B_KINDS)[(O.shard * O.rounds + k) % (9 if O.case == "A" else 5)]
         stamp = (O.shard + 1) * 1000 + (k + 1) * 10
-        prelude, d0, d1 = (O.case == "B" or k % 2 == 1), r.uniform(1.5, 5), r.uniform(0, 6)
-        t_begin, log = self.now(), []
+        prelude, d0, d1 = (O.case == "B" or k % 2 == 1), r.uniform(0.8, 2.6), r.uniform(0, 6)
+        t_begin, log, wall = self.now(), [], time.time() * 1000
         self.samples.clear()
 
         def step(what, f, *a):
@@ -222,6 +224,9 @@ class Side:
             log.append((self.now(), what))
         if prelude:  # new keys for every test: a long background run is open
             step("wide", self.wide, stamp)
+            end = time.monotonic() + 60  # until a background run of some files is open
+            while time.monotonic() < end and not any(s["t"] > log[0][0] and s["running"] >= 8 for s in list(self.samples)):
+                time.sleep(.02)
             time.sleep(d0)
         step("break-helper", self.helper, 1, stamp)
         t_break = self.now()
@@ -295,6 +300,7 @@ class Side:
         res["told"] = {f"{i}": s for i, s in sorted(seq.items())}
         res["toldTwice"] = {i: s for i, s in res["told"].items() if "FF" in s or "PP" in s}
         res["panic"] = self.panics()
+        res["runs"], res["cut"] = self.runs_since(wall)
         res["steps"] = log
         self.rows.append(res)
         with (OUT / f"{self.side}.jsonl").open("a") as f:
@@ -319,6 +325,16 @@ class Side:
 
     def current_keys(self, truth):
         return {p: [key, outcome, pending] for p, key, pending, outcome in sorted(self.keys()) if p in truth}
+
+    def runs_since(self, wall):
+        """How this round's runs ended, and for each one that was cut: files, files with a result, results saved."""
+        db = sqlite3.connect(f"file:{self.store()}?mode=ro", uri=True, timeout=20)
+        rows = db.execute("select u.test_files, u.started_at, u.ended_at, (select count(distinct c.test_path) from results r join checks c on c.id=r.check_id where r.run_id=u.id)"
+                          " from runs u where u.started_at>=? order by u.started_at", (wall,)).fetchall()
+        edits = [a for a, in db.execute("select created_at from revisions where created_at>=?", (wall,))]
+        db.close()
+        # runs that were open at an edit and saved less than all: [files, saved]
+        return len(rows), [[len(json.loads(f)), n] for f, a, b, n in rows if n < len(json.loads(f)) and any(a < e < (b or 9e15) for e in edits)]
 
     def panics(self):
         seen = []
@@ -347,9 +363,7 @@ class Side:
                 (OUT / f"{self.side}-{p.name}").write_bytes(p.read_bytes()[-2000000:])
             self.results = self.every_result()
             db = sqlite3.connect(f"file:{self.store()}?mode=ro", uri=True, timeout=20)
-            ends = dict(db.execute("select coalesce(end_state,'open'), count(*) from runs group by 1").fetchall())
-            kept = db.execute("select count(distinct r.run_id), count(*) from results r join runs u on u.id=r.run_id where u.end_state='cancelled'").fetchone()
-            print(json.dumps(dict(side=self.side, runs=ends, cancelledRunsWithResults=kept[0], theirResults=kept[1])), flush=True)
+            db.close()
             self.sh(self.bin, "stop")
 
 
