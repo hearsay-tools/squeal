@@ -3,6 +3,7 @@ import { withLoaded } from "../../core/ci/loaded-inputs.js";
 import { POLICY_FILE } from "../../core/daemon/policy.js";
 import { dropOwnCompileCache } from "../../core/env/compile-cache.js";
 import { compare } from "../../core/fs/compare.js";
+import { lstatOrNull } from "../../core/fs/git-layout.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import { findInstalledLockfile } from "../../core/keys/environment.js";
 import { createInputMatcher } from "../../core/keys/glob.js";
@@ -54,7 +55,7 @@ import {
 } from "./coverage.js";
 import { closeEmptied } from "./empty-closed.js";
 import { everyEnvFile, GivenVariables } from "./env-files.js";
-import { type Loaded, observingSetup } from "./env-loaded.js";
+import { type Loaded, observingSetup, starting } from "./env-loaded.js";
 import { environmentGraph, projectEnvironment } from "./environment.js";
 import { exclusion } from "./exclude.js";
 import { Gate, type Hold } from "./gate.js";
@@ -84,12 +85,12 @@ import { resolutionInputs } from "./resolution-inputs.js";
 import { compareRefs, enumeratedChecks } from "./results.js";
 import { abandon, buildReport, execute, unattributedErrors, writeRunLog } from "./run.js";
 import { RuntimeImports } from "./runtime-imports.js";
-import { invalidateStale, SourceStamps } from "./sources.js";
+import { environments, invalidateStale, SourceStamps } from "./sources.js";
 import { invalidateStructural } from "./stale.js";
 import { closeRejected, startupFailure, withStartup } from "./startup.js";
 import { hearTeardowns } from "./teardown.js";
 import { Together } from "./together.js";
-import { sortTouched, Touches } from "./touched.js";
+import { type Sorted, sortTouched, Touches } from "./touched.js";
 import { relistFor } from "./unlisted.js";
 import { VITEST_ADAPTER_VERSION } from "./version.js";
 import { virtualReads, withLooked } from "./virtual-reads.js";
@@ -271,9 +272,13 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     dropOwnCompileCache();
     const env = { ...this.#childEnv, ...this.#observer.start().env };
     // Touches heard from here on are after this start read the disk; a failed start keeps all.
+    const start = starting();
     const heard = this.#touches.mark();
     const sources = new SourceStamps(this.paths, Date.now, () => this.#observer.active);
-    const config = await ConfigStamps.take(this.paths, this.#configFiles);
+    // A just-created nested envDir file can still be within the clock tick
+    // on every fast retry. Pre-stamp the uncertain files on the next start.
+    const retry = this.#unsure.filter((file) => lstatOrNull(file)?.isFile());
+    const config = await ConfigStamps.take(this.paths, [...this.#configFiles, ...retry]);
     const excluded = [...this.#exclude()];
     const excludedFiles = [...this.#excludeFiles()];
     const { project, unknown } = await exclusion(this.#node, this.paths, excluded);
@@ -327,7 +332,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
       this.#loaded =
         this.#observer.active &&
         !vitest.projects.some((p) => p.isBrowserEnabled() || !p.config.isolate)
-          ? await config.loaded(this.paths.root, everyEnvFile(vitest, this.paths.root))
+          ? await config.loaded(this.paths.root, everyEnvFile(vitest, this.paths.root), start)
           : new Map();
       this.#touches.since(heard);
       this.#excluded = excludedStamp(excluded, excludedFiles);
@@ -746,6 +751,21 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     });
   }
 
+  #unproven(vitest: Vitest, touched: Sorted, loaded: Loaded): Sorted {
+    if (!loaded.size) return touched;
+    for (const { moduleGraph } of environments(vitest)) {
+      for (const file of loaded.keys()) {
+        if (
+          moduleGraph.fileToModulesMap.has(file) ||
+          touched.index?.names(file) ||
+          this.#configFiles.has(file)
+        )
+          loaded.delete(file);
+      }
+    }
+    return { ...touched, inputs: touched.inputs.filter((file) => !loaded.has(file)) };
+  }
+
   run(testFiles: readonly TestFileRef[], options: RunOptions): Promise<RunReport> {
     return this.#gate.run(
       this.#call(async (hold) => {
@@ -821,12 +841,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
           const reran = mayHaveRun(vitest, moved, testFiles, this.paths);
           const reread = mayHaveReadTouched(
             vitest,
-            {
-              ...touched,
-              inputs: touched.inputs.filter(
-                (file) => !loaded.has(file) || touched.index?.names(file),
-              ),
-            },
+            this.#unproven(vitest, touched, loaded),
             testFiles,
             this.paths,
           );

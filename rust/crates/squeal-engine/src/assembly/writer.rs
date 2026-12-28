@@ -551,13 +551,15 @@ impl WorktreeEngine {
             self.restart = true;
         }
         if let Some(impact) = batch.impact {
-            for file in &impact.affected {
-                let Some(id) = self.inventory.id(&self.ledger, file) else {
-                    continue;
-                };
-                self.affected.insert(id);
-                for f in &mut self.flights {
-                    if !f.tier.files.contains(&id) {
+            let affected: HashSet<_> = impact
+                .affected
+                .iter()
+                .filter_map(|file| self.inventory.id(&self.ledger, file))
+                .collect();
+            self.affected.extend(&affected);
+            for f in &mut self.flights {
+                for (&id, file) in f.tier.files.iter().zip(&f.files) {
+                    if !affected.contains(&id) {
                         continue;
                     }
                     if settings
@@ -565,8 +567,9 @@ impl WorktreeEngine {
                         && !impact.patches
                         && !impact.listing_readers.contains(file)
                         && self.inventory.index.as_ref().is_some_and(|i| {
-                            env.iter()
-                                .all(|p| i.projects[&file.project].optional.contains(p))
+                            i.projects
+                                .get(&file.project)
+                                .is_some_and(|k| env.iter().all(|p| k.optional.contains(p)))
                         })
                     {
                         f.env.entry(id).or_default().extend(&env);

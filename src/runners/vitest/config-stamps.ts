@@ -5,6 +5,7 @@ import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import { isRacy, sameStat } from "../../core/hash/stat-cache.js";
 import type { AbsolutePath, EpochMs } from "../../core/types/common.js";
 import type { FileStat } from "../../core/types/watcher.js";
+import type { starting } from "./env-loaded.js";
 import { changedBefore, missingSince, readStamp, statOrNull } from "./stamp.js";
 
 /** At the root: a script, where config files and what they import usually sit, or an env file. */
@@ -58,17 +59,24 @@ export class ConfigStamps {
   /** Only root files pre-stamped before createVitest. An earlier instance or
    * imported package in this process can hold a value too, so require evidence
    * back to process start. An absent path needs its parent to vouch for it. */
-  async loaded(root: string, files: ReadonlySet<string>) {
-    const loaded = new Map<string, string | null>();
+  async loaded(root: string, files: ReadonlySet<string>, start: ReturnType<typeof starting>) {
+    const { since, previous, loaded } = start;
+    if (since === undefined) return loaded;
+    const at = previous ? this.takenAt : since;
     for (const file of files) {
       if (dirname(file) !== root || !basename(file).startsWith(".env")) continue;
       const before = this.stamps.get(file);
       if (!before) {
-        if ((await statOrNull(file)) === null && missingSince(file, performance.timeOrigin))
+        if (
+          (!previous || previous.get(file) === null) &&
+          (await statOrNull(file)) === null &&
+          missingSince(file, at)
+        )
           loaded.set(file, null);
       } else if (
-        changedBefore(before.stat, performance.timeOrigin) &&
-        changedBefore({ ...before.stat, ctimeMs: before.stat.mtimeMs }, this.takenAt)
+        (!previous || previous.get(file) === before.hash) &&
+        changedBefore(before.stat, at) &&
+        changedBefore({ ...before.stat, ctimeMs: before.stat.mtimeMs }, at)
       ) {
         const after = await readStamp(file, true);
         if (after?.hash === before.hash && sameStat(before.stat, after.stat))

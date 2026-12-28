@@ -48,6 +48,9 @@ fn check(t: Scratch, reader: bool) {
     let status = live.0.status();
     for f in &status.files {
         if reader && f.file.path == "a.spec.mjs" {
+            if t.0.join("repo/.env").exists() {
+                assert!(!f.current, "reader of intermediate bytes counted");
+            }
             continue;
         }
         assert!(
@@ -123,6 +126,29 @@ fn changes_each_time() {
                 why.contains(name) && why.contains("writes") && why.contains("when you ask"),
                 "{why}"
             );
+        }
+        live.0.shutdown().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn setup_reads() {
+    for kind in ["globalSetup", "setupFiles"] {
+        let t = fixture("setup-reader", SAME, true);
+        t.write(
+            "vitest.config.mjs",
+            &format!("export default {{test:{{include:['*.spec.mjs'],{kind}:'./setup.mjs'}}}}"),
+        );
+        t.write("setup.mjs", &format!("import fs from 'node:fs';fs.readFileSync('.env.local');{SAME};export default function(){{}}"));
+        let mut live = Live::start(&t);
+        let mut batch = None;
+        until(|| {
+            batch = live.step();
+            batch.is_some()
+        });
+        for file in batch.unwrap().files {
+            assert_ne!(file.decision, Decision::Accepted, "{kind}");
         }
         live.0.shutdown().unwrap();
     }

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 pub(super) struct Report<'a> {
     pub end: End,
+    loaded: Option<&'a Value>,
     pub outage: bool,
     splits: bool,
     epoch: u64,
@@ -56,6 +57,7 @@ impl<'a> Report<'a> {
         };
         let mut reply = Self {
             end,
+            loaded: report.and_then(|r| r.get("envLoaded")),
             outage: false,
             splits: false,
             epoch: flight.epoch,
@@ -219,6 +221,29 @@ impl<'a> Report<'a> {
             text.push_js(failure);
             self.failure = Some(text);
         }
+    }
+
+    /// `is_setting` checks previous observations; the report also knows
+    /// first reads, including those a test rewrote and then removed.
+    pub fn loaded(&self, ledger: &Ledger, file: &TestFileRef, p: PathId) -> Option<bool> {
+        let name = str::from_utf8(ledger.paths().resolve(p)?).ok()?;
+        let hash = self.loaded?.get(name)?;
+        let matches = match ledger.hash(p) {
+            Content::Present(h) => hash.as_str() == Some(h),
+            Content::Absent => *hash == Value::Null,
+            Content::Unknown => false,
+        };
+        if let Some(row) = self.files.get(file)?.observed {
+            for field in ["paths", "rewritten", "modules"] {
+                if optional(row, field)?
+                    .iter()
+                    .any(|v| v.as_str() == Some(name))
+                {
+                    return Some(false);
+                }
+            }
+        }
+        Some(matches)
     }
 
     pub fn has_results(&self) -> bool {

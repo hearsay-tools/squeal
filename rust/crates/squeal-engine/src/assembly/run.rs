@@ -150,9 +150,7 @@ impl WorktreeEngine {
                 let mut current = of_key(index.current(&self.ledger, file)?);
                 if let Some(paths) = f.env.get(&id) {
                     for &p in paths {
-                        if !self.keying.is_setting(&self.ledger, file, index, p)
-                            || !f.loaded(&self.ledger, file, p)
-                        {
+                        if !self.keying.is_setting(&self.ledger, file, index, p) {
                             return None;
                         }
                         current.loaded.push(p);

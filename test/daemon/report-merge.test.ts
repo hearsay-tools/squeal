@@ -44,6 +44,13 @@ interface Case<K extends keyof RunReport> {
 
 /** Rows for every field: a `RunReport` field with none fails the typecheck. */
 const TABLE: { readonly [K in keyof RunReport]-?: readonly Case<K>[] } = {
+  envLoaded: [
+    {
+      name: "no startup proof across processes",
+      parts: [{ envLoaded: { ".env": null } }, {}],
+      merged: {},
+    },
+  ],
   end: [
     { name: "one part's", parts: [{ end: "timed-out" }], merged: { end: "timed-out" } },
     {
