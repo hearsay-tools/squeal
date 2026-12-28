@@ -57,7 +57,22 @@ export const FEATURES = {
   commentImport: { fault: true, from: '../src/ci/main', files: { 'src/ci/main.ts': dynamic("import(/* webpackChunkName: \"lang\" */ `./d/${name}.ts`)"), 'src/ci/d/one.ts': js(1) }, changes: { two: add('src/ci/d/two.ts') } },
   tsReference: { fault: true, from: '../lib/tr/main', files: { 'lib/tr/main.ts': "import { Side } from './side';\nexport const value = (globalThis as any).__tc ?? 1;\n", 'lib/tr/side.ts': side(1), 'lib/tsconfig.json': '{"files":[],"references":[{"path":"./build.json"}]}\n', 'lib/build.json': '{"compilerOptions":{"composite":true},"include":["."]}\n' }, changes: {
     build: { at: 'lib/tr/side.ts', text: side, make(w, v) { put(w, 'lib/build.json', '{"compilerOptions":{"composite":true,"verbatimModuleSyntax":true},"include":["."]}\n'); put(w, this.at, side(v)); } } } },
+  constGlob: globbed('kg', "import.meta.glob('./g/*.ts' as const, { eager: true })"),
+  bangGlob: globbed('bg', "import.meta.glob!('./g/*.ts', { eager: true })"),
+  joinedImport: { fault: true, from: '../src/ji/main', files: { 'src/ji/main.ts': dynamic("import(`./d/` + name + `.ts`)"), 'src/ji/d/one.ts': js(1) }, changes: { two: add('src/ji/d/two.ts') } },
+  hashImport: { fault: true, from: '../src/hi/main', files: { 'src/hi/main.ts': "let v = 1;\ntry { v = ((await import(`#hx/two`)) as any).value; } catch {}\nexport const value = v;\n" }, imports: { '#hx/*': './src/hi/d/*.ts' }, changes: { two: add('src/hi/d/two.ts') } },
+  classPlugin: { fault: true, from: 'routed', files: { 'conf/route.txt': 'src/cp/a.ts', 'src/cp/a.ts': js(1), 'src/cp/b.ts': js(1) },
+    before: "class Routes { name = 'routes'; enforce = 'pre' as const; resolveId(id: string) { if (id === 'routed') return at(readFileSync(at('conf/route.txt'), 'utf8').trim()); } }", config: 'plugins: [new Routes()],',
+    changes: { b: { at: 'src/cp/b.ts', text: js, make(w, v) { put(w, 'conf/route.txt', 'src/cp/b.ts'); put(w, this.at, js(v)); } } } },
+  mainFields: { fault: true, from: '../src/mf/pkg', files: { 'src/mf/pkg/package.json': '{"type":"module","dev":"./dev.js","main":"./main.js"}', 'src/mf/pkg/main.js': js(1) },
+    config: "ssr: { resolve: { mainFields: ['dev', 'module'] } },", changes: { dev: add('src/mf/pkg/dev.js') } },
+  computed: { fault: true, from: '../src/co/main', files: { 'conf/flags.json': '{"keep":false}', 'src/co/main.ts': "import { Side } from './side';\nexport const value = (globalThis as any).__tc ?? 1;\n", 'src/co/side.ts': side(1) },
+    config: "oxc: { typescript: { onlyRemoveTypeImports: JSON.parse(readFileSync(at('conf/flags.json'), 'utf8')).keep } },",
+    changes: { keep: { at: 'src/co/side.ts', text: side, make(w, v) { put(w, 'conf/flags.json', '{"keep":true}'); put(w, this.at, side(v)); } } } },
 };
+function globbed(at, call, ending = 'ts') {
+  return { fault: true, from: `../src/${at}/main`, files: { [`src/${at}/main.ts`]: `const all = ${call};\nexport const value = Object.values(all).every((m: any) => m.value === 1) ? 1 : 0;\n`, [`src/${at}/g/one.${ending}`]: js(1) }, changes: { two: add(`src/${at}/g/two.${ending}`) } };
+}
 function side(v) { return `export class Side {}\n(globalThis as any).__tc = ${v};\n`; }
 function dynamic(load) { return `let all = 1;\nfor (const name of ['one', 'two']) {\n  try { const m: any = await ${load}; if (m.value !== 1) all = 0; } catch {}\n}\nexport const value = all;\n`; }
 const SOURCE = 12;
@@ -65,20 +80,22 @@ const SOURCE = 12;
 export function build(cwd, version, { per = 7, faults = [], projects = false } = {}) {
   const on = Object.entries(FEATURES).filter(([n, f]) => !f.fault || faults.includes(n));
   put(cwd, '.gitignore', 'node_modules\n.squeal-logs\n');
-  put(cwd, 'package.json', JSON.stringify({ private: true, type: 'module', imports: { '#imp': './src/imp/a.ts' }, devDependencies: { vitest: version.split('+')[0], vite: version.split('+')[1] ?? '8.4.0', '@s/ui': 'workspace:*', '@s/old': 'workspace:*' } }, null, 2) + '\n');
+  put(cwd, 'package.json', JSON.stringify({ private: true, type: 'module', imports: Object.assign({ '#imp': './src/imp/a.ts' }, ...on.map(([, f]) => f.imports)), devDependencies: { vitest: version.split('+')[0], vite: version.split('+')[1] ?? '8.4.0', '@s/ui': 'workspace:*', '@s/old': 'workspace:*' } }, null, 2) + '\n');
   put(cwd, 'pnpm-workspace.yaml', 'packages:\n  - "packages/*"\nallowBuilds:\n  esbuild: true\n');
   put(cwd, 'squeal.config.json', JSON.stringify({ baseline: { onStart: 'lookup-then-run-missing' }, coverage: { enabled: false }, complexity: { enabled: false }, vitest: {} }));
   put(cwd, 'tsconfig.json', '{ "extends": "./tsconfig.base.json" }\n');
   put(cwd, 'tsconfig.base.json', '{\n  "compilerOptions": { "strict": true }\n}\n');
   put(cwd, 'vitest.config.ts', `import { defineConfig } from 'vitest/config';
 import { loadEnv } from 'vite';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const at = (path: string) => resolve(here, path);
 const flavor = loadEnv('test', here).VITE_FLAV;
+${on.map(([, f]) => f.before ?? '').join('\n')}
 export default defineConfig({
+${on.map(([, f]) => f.config ?? '').join('\n')}
   resolve: { alias: [
     { find: '@', replacement: at('src') }, { find: /^~(.*)$/, replacement: at('src') + '/$1' },
     { find: 'flavor', replacement: at('src/flavor/main') }, { find: 'thing', replacement: '@s/ui' },

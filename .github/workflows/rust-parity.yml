@@ -2,6 +2,9 @@ name: Independent row 1082 probes
 on:
   workflow_dispatch:
     inputs:
+      head:
+        description: The commit under review
+        default: 7df650ddab1d276811e80965fbf929960e4cb204
       build_run:
         description: A run whose binaries are used again. Empty builds them.
         default: ""
@@ -26,7 +29,7 @@ jobs:
       matrix:
         include:
           - label: head
-            commit: 7df650ddab1d276811e80965fbf929960e4cb204
+            commit: ${{ inputs.head }}
           - label: base
             commit: 859935cb75fd36b294e4153f161913445164bf83
     steps:
@@ -109,7 +112,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 7df650ddab1d276811e80965fbf929960e4cb204
+          ref: ${{ inputs.head }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:

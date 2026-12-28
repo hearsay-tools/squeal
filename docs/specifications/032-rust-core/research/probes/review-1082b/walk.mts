@@ -29,6 +29,16 @@ export const CASES: Record<string, [Files, Files]> = {
   worker: [{ "t/a.test.ts": T('import W from "../src/w?worker"; export {W};'), "src/w.ts": 'import "./dep"; export {}', "src/dep.ts": "export {}" }, {}],
   dynNoExt: [{ "t/a.test.ts": T('export const f = (l: string) => import(`./x/${l}`);'), "t/x/one.ts": "export default 1" }, { "t/x/two.ts": "export default 2" }],
 };
+Object.assign(CASES, {
+  tpl2: [{ "t/a.test.ts": T('export const f = (l: string) => import(`./x/` + l + `.ts`);'), "t/x/one.ts": "export default 1" }, { "t/x/two.ts": "export default 2" }],
+  tplComment2: [{ "t/a.test.ts": T('export const f = (l: string) => import(\n  /* c */\n  `./x/${l}.ts`\n);'), "t/x/one.ts": "export default 1" }, { "t/x/two.ts": "export default 2" }],
+  bangGlob: [{ "t/a.test.ts": T('const m = import.meta.glob!("./x/*.ts", { eager: true });'), "t/x/one.ts": "export default 1" }, { "t/x/two.ts": "export default 2" }],
+  tsIgnoreGlob: [{ "t/a.test.ts": T('// @ts-ignore\nconst m = (import.meta).glob("./x/*.ts", { eager: true });'), "t/x/one.ts": "export default 1" }, { "t/x/two.ts": "export default 2" }],
+  lazyCastGlob: [{ "t/a.test.ts": T('const m = (import.meta as unknown as { glob(p: string): Record<string, () => Promise<unknown>> }).glob("./x/*.ts");'), "t/x/one.ts": "export default 1" }, { "t/x/two.ts": "export default 2" }],
+  jsComment: [{ "t/a.test.ts": T('import { f } from "../src/l.js"; export { f };'), "src/l.js": 'export const f = (l) => import(/* webpackChunkName: "l" */ `./x/${l}.js`);', "src/x/one.js": "export default 1" }, { "src/x/two.js": "export default 2" }],
+  refExtends: [{ "tsconfig.json": '{"files":[],"references":[{"path":"./config/app.json"}]}', "config/app.json": '{"extends":"./shared.json","include":["../t","../src"]}', "config/shared.json": "{}", "t/a.test.ts": T('import { Foo } from "../src/foo";'), "src/foo.ts": "export class Foo {}" }, { "config/shared.json": '{"compilerOptions":{"verbatimModuleSyntax":true}}' }],
+  jsxSource: [{ "t/a.test.ts": T('import a from "../src/c"; export {a};'), "src/c.tsx": "export default () => <a/>;", "tsconfig.json": '{"compilerOptions":{"jsx":"react-jsx","jsxImportSource":"#jsx"}}', "package.json": '{"type":"module","imports":{"#jsx/*":"./jsx/*.ts"}}', "jsx/jsx-runtime.ts": "export const jsx=1,jsxs=1,Fragment=1", "jsx/jsx-dev-runtime.ts": "export const jsxDEV=1,Fragment=1" }, { "jsx/jsx-dev-runtime.js": "export const jsxDEV=1,Fragment=1" }],
+});
 async function walk(files: Files) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "w-")));
   try {

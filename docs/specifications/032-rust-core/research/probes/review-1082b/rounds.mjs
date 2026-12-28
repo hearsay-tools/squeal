@@ -32,6 +32,16 @@ const git = (cwd, ...args) => run('git', ['-c', 'user.name=Review', '-c', 'user.
 const squeal = (cwd, ...args) => run(join(built, 'squeal'), args, cwd, false);
 let TESTS;
 const storeOf = common => join(common, 'squeal');
+/** One answer for each test file, whose own check fails alone where it cannot be loaded. */
+function byFile(rows) {
+  const files = new Map();
+  for (const r of rows) { const l = files.get(r.path) ?? []; files.set(r.path, l); l.push(r); }
+  return [...files].map(([path, all]) => {
+    const now = all.filter(r => r.validity === 'current' && !r.pending_phase && r.outcome !== 'unknown');
+    if (now.some(r => r.outcome === 'fail') || now.length === all.length) return { path, outcome: now.some(r => r.outcome === 'fail') ? 'fail' : 'pass', validity: 'current', pending_phase: null };
+    return all.find(r => !now.includes(r));
+  });
+}
 function snapshot(cwd, common) {
   const path = join(storeOf(common), 'store.sqlite');
   if (!existsSync(path)) return null;
@@ -43,7 +53,7 @@ function snapshot(cwd, common) {
     return { id: wt.id,
       files: db.prepare('SELECT path,closure_paths FROM test_files WHERE updated_by=? ORDER BY path').all(wt.id),
       keys: db.prepare('SELECT path,key,pending FROM test_file_keys WHERE worktree_id=? ORDER BY path').all(wt.id),
-      states: db.prepare("SELECT c.test_path AS path,s.outcome,s.validity,s.pending_phase FROM known_states s JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=? AND c.kind='test' ORDER BY c.test_path").all(wt.id) };
+      states: byFile(db.prepare("SELECT c.test_path AS path,s.outcome,s.validity,s.pending_phase FROM known_states s JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=? ORDER BY c.test_path").all(wt.id)) };
   } catch (e) { return { error: String(e), keys: [], states: [], files: [] }; } finally { db.close(); }
 }
 const ready = s => s?.keys.length === TESTS && s.keys.every(k => k.key && !k.pending) && s.states.length === TESTS && s.states.every(x => x.validity === 'current' && !x.pending_phase && x.outcome !== 'unknown');
