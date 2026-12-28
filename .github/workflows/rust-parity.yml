@@ -1,4 +1,4 @@
-name: Env file wait, repeated
+name: Shared store, repeated
 on:
   workflow_dispatch:
 permissions:
@@ -6,11 +6,12 @@ permissions:
 jobs:
   repeat:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        ref: [53a0c3d2a9d2f801c3aa4c3ba3f6a5cfd2b1d9ef, 626584aff609816c94d60908ed4241179fce7cc2]
+        ref: [859935cb75fd36b294e4153f161913445164bf83, 626584aff609816c94d60908ed4241179fce7cc2]
+        copy: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,15 +20,14 @@ jobs:
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
-          node-version-file: .node-version
+          node-version: 22.19.0
       - run: pnpm install --frozen-lockfile
-      - name: Twelve times
-        working-directory: rust
+      - run: pnpm run build
+      - name: Five times
         run: |
-          rustup toolchain install
-          cargo test --locked -p squeal-cli --test cli --no-run
           pass=0
-          for n in $(seq 12); do
-            if cargo test --locked -q -p squeal-cli --test cli -- status_wait::readers::env_files --ignored > log 2>&1; then pass=$((pass+1)); else grep -aE 'left == right|"kind"' log | cut -c1-120; grep -ao 'No verdict[^"]*' log | head -1; fi
+          for n in $(seq 5); do
+            s=$SECONDS
+            if timeout 420 pnpm exec vitest run test/daemon/shared-store.test.ts > log 2>&1; then pass=$((pass+1)); echo "round $n ok $((SECONDS-s)) s"; else echo "round $n FAILED $((SECONDS-s)) s"; grep -aE "Error|pruning daemon" log | head -12; fi
           done
-          echo "RESULT $pass of 12"
+          echo "RESULT $pass of 5"
