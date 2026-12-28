@@ -1,19 +1,38 @@
 name: Independent row 1082 probes
 on:
   workflow_dispatch:
+    inputs:
+      build_run:
+        description: A run whose binaries are used again. Empty builds them.
+        default: ""
+      plan:
+        description: JSON list of {label, version, mode, seed, count}
+        required: true
+      mutations:
+        description: JSON list of mutation names, or empty
+        default: "[]"
 permissions:
   contents: read
+  actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_INCREMENTAL: "0"
 jobs:
   build:
+    if: inputs.build_run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      matrix:
+        include:
+          - label: head
+            commit: 7df650ddab1d276811e80965fbf929960e4cb204
+          - label: base
+            commit: 859935cb75fd36b294e4153f161913445164bf83
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 7df650ddab1d276811e80965fbf929960e4cb204
+          ref: ${{ matrix.commit }}
           persist-credentials: false
       - uses: actions/cache/restore@v4
         with:
@@ -23,7 +42,7 @@ jobs:
             ~/.cargo/git/db
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - name: Build exact final-head binary
+      - name: Build
         working-directory: rust
         run: |
           set +e
@@ -37,18 +56,19 @@ jobs:
           exit "$result"
       - uses: actions/upload-artifact@v4
         with:
-          name: review1082-build-final
+          name: review1082b-build-${{ matrix.label }}
           path: built
           if-no-files-found: error
-  repair:
+  rounds:
     needs: build
+    if: always() && !cancelled() && inputs.plan != '[]' && (needs.build.result == 'success' || needs.build.result == 'skipped')
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 14
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 20
       matrix:
-        version: [4.1.10, 5.0.3]
+        job: ${{ fromJSON(inputs.plan) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,53 +79,21 @@ jobs:
           node-version-file: .node-version
       - uses: actions/download-artifact@v4
         with:
-          name: review1082-build-final
+          name: review1082b-build-${{ matrix.job.label }}
           path: built
-      - name: Reproduce published alias on repaired head
+          run-id: ${{ inputs.build_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Rounds
+        env:
+          JOB: ${{ toJSON(matrix.job) }}
         run: |
           set +e
           chmod +x built/squeal
-          node docs/specifications/032-rust-core/research/probes/review-1082/pilot.mjs built '${{ matrix.version }}' published-alias evidence
-          result=$?
-          node -e 'const s=require("./evidence/summary.json"); if(s.status!=="completed" || s.takeovers.some(x=>x.taken!==0) || s.currentFailuresAfterChange!==100 || s.wrongCurrentPasses.length || s.inputDifferences.length || s.keyDifferences.length) process.exit(1)'
-          check=$?
-          if [ "$result" != 0 ]; then exit "$result"; fi
-          exit "$check"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: review1082-repair-${{ matrix.version }}
-          path: evidence
-  used-projects:
-    needs: repair
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      max-parallel: 8
-      matrix:
-        version: [4.1.10, 5.0.3]
-        case: [react5, react6, tailwind, workspace]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - uses: actions/download-artifact@v4
-        with:
-          name: review1082-build-final
-          path: built
-      - name: Exercise documented project configuration
-        run: |
-          set +e
-          chmod +x built/squeal
-          node docs/specifications/032-rust-core/research/probes/review-1082/pilot.mjs built '${{ matrix.version }}' '${{ matrix.case }}' evidence
+          get() { node -p "JSON.parse(process.env.JOB).$1"; }
+          node docs/specifications/032-rust-core/research/probes/review-1082b/rounds.mjs built "$(get version)" "$(get mode)" "$(get seed)" "$(get count)" evidence
           exit $?
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: review1082-used-${{ matrix.version }}-${{ matrix.case }}
+          name: rounds-${{ strategy.job-index }}
           path: evidence
