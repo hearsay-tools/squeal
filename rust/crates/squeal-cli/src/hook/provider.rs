@@ -7,7 +7,7 @@ use super::hung;
 use crate::{
     daemon::settings,
     lifecycle::take_over,
-    serving::{AGAIN, when_free},
+    serving::{AGAIN, FULL, when_free},
 };
 use squeal_daemon::{
     invocation::{
@@ -289,7 +289,10 @@ impl Session {
         };
         let data = socket::call(&self.scratch, &self.owner, &request, by)
             .map_err(|_| MISS)?
-            .map_err(|_| MISS)?;
+            .map_err(|why| match why {
+                socket::Refusal::Full => Fault(FULL),
+                _ => MISS,
+            })?;
         let id = data["registration"]
             .as_str()
             .filter(|s| socket::lower_hex(s, 32))
@@ -432,7 +435,7 @@ impl Client<'_> {
                 None => session.prepare(request),
             };
             match step {
-                Err(e) if !self.engine => why = e,
+                Err(e) if !self.engine && e.0 != FULL => why = e,
                 done => return done,
             }
         }
@@ -485,8 +488,8 @@ impl Client<'_> {
                 }
                 let again = (!self.engine).then(|| request.clone());
                 return session.prepare(request).or_else(|why| match again {
-                    Some(request) => self.follow(request, why),
-                    None => Err(why),
+                    Some(request) if why.0 != FULL => self.follow(request, why),
+                    _ => Err(why),
                 });
             }
         };
@@ -542,7 +545,14 @@ impl Provider for Client<'_> {
             late_end::keep_going(call, &layout);
         }
         let Event::Wait { timeout_ms } = call.event else {
-            return self.enter(request, layout);
+            let answer = self.enter(request, layout.clone());
+            if matches!(answer, Err(Fault(FULL)))
+                && hung::speaks(call.event)
+                && waiter_lock::tell_full(&layout, &plan::key(call)?).unwrap_or(false)
+            {
+                self.other = Some(FULL.into());
+            }
+            return answer;
         };
         let wait = Duration::from_millis(u64::from(*timeout_ms));
         let until = request.by().min(self.origin + wait);

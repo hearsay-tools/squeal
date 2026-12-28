@@ -3,7 +3,7 @@
 //! `.unheard`, one per clone, holds since when it was seen without any work.
 use super::{
     Key, Scratch, Slot,
-    going::{HUNG, OTHER, write},
+    going::{FULL, HUNG, OTHER, write},
 };
 use std::{fs, io};
 
@@ -53,15 +53,23 @@ pub fn answers_again(scratch: &Scratch, key: &Key) -> io::Result<bool> {
 /// daemon incarnation should tell the agent how to stop it.
 pub fn tell_other(scratch: &Scratch, key: &Key, incarnation: &str) -> io::Result<bool> {
     let id = u128::from_str_radix(incarnation, 16).map_err(|_| io::ErrorKind::InvalidData)?;
-    let mark = ((id >> 64) as i64, id as u64);
+    tell(scratch, key, OTHER, ((id >> 64) as i64, id as u64))
+}
+
+/// The capacity notice belongs to the session, not a daemon incarnation.
+pub fn tell_full(scratch: &Scratch, key: &Key) -> io::Result<bool> {
+    tell(scratch, key, FULL, (0, 0))
+}
+
+fn tell(scratch: &Scratch, key: &Key, name: &str, mark: (i64, u64)) -> io::Result<bool> {
     let slot = Slot::new(scratch, key);
-    let file = slot.open(OTHER)?;
+    let file = slot.open(name)?;
     match file.try_lock() {
         Ok(()) => (),
         Err(fs::TryLockError::WouldBlock) => return Ok(false),
         Err(fs::TryLockError::Error(e)) => return Err(e),
     }
-    if slot.read(OTHER).ok().flatten() == Some(mark) {
+    if slot.read(name).ok().flatten() == Some(mark) {
         return Ok(false);
     }
     write(&file, mark.0, mark.1)?;

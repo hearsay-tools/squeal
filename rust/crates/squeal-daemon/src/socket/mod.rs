@@ -303,6 +303,8 @@ pub enum Refusal {
     Conflict,
     TooLarge,
     Failed,
+    /// All engine slots in this clone are occupied. Not transient socket contention.
+    Full,
 }
 
 /// A service-owned, non-secret object or a closed error code. No error text on the wire.

@@ -60,7 +60,7 @@ const SETTLE: Duration = Duration::from_millis(750);
 
 /// One bounded, read-only probe. Plain status must not wait for registration,
 /// reconcile edits or wake a dormant pool just to report presence.
-pub(super) fn daemon(cwd: &Path) -> Daemon {
+pub(super) fn daemon(cwd: &Path, io: &mut Io<'_>) -> Daemon {
     let end = Instant::now() + SETTLE;
     let Some(root) = squeal_store::layout::find_worktree_root(cwd) else {
         return Daemon::default();
@@ -73,8 +73,18 @@ pub(super) fn daemon(cwd: &Path) -> Daemon {
     });
     match read {
         Ok(reply) => snapshot::daemon(Some(&reply)),
-        Err(e) => snapshot::unanswered(&root, &e),
+        Err(e) => unanswered(&root, &e, io),
     }
+}
+
+fn unanswered(root: &Path, e: &std::io::Error, io: &mut Io<'_>) -> Daemon {
+    if serving::is_full(e) {
+        let _ = writeln!(
+            io.stderr,
+            "squeal status: not validating this worktree: {e}"
+        );
+    }
+    snapshot::unanswered(root, e)
 }
 
 fn list(v: &Value) -> &[Value] {
@@ -122,7 +132,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     // its queue.
     let (live, unasked) = match Live::discover(&root, end) {
         Ok(live) => (Some(live), snapshot::daemon(None)),
-        Err(e) => (None, snapshot::unanswered(&root, &e)),
+        Err(e) => (None, unanswered(&root, &e, io)),
     };
     let mut asks = ask::Wait::default();
     let mut refreshed = false;
