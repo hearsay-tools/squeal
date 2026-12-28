@@ -135,7 +135,10 @@ impl Worker<'_> {
                     .is_some_and(|prior| prior.verified.contains(&job.root) && version.is_some());
                 (job.apply)(&tx, verified, &mut effect)
             }))
-            .map_err(|_| io::Error::other("writer job panicked"))?
+            .map_err(|_| {
+                let panic = crate::panics::caught().unwrap_or_else(|| "panicked".into());
+                io::Error::other(format!("writer job {panic}"))
+            })?
             .map_err(io::Error::other)
         });
         let epoch = epoch.filter(|_| schema(&tx) == trusted);
@@ -555,7 +558,7 @@ fn guard_failure_restores_the_same_connection_before_retirement() {
         let Completion::RolledBack { error, .. } = worker.run(job) else {
             panic!("expected rollback")
         };
-        assert_eq!(error.to_string() == "writer job panicked", panic);
+        assert_eq!(error.to_string().starts_with("writer job panicked"), panic);
         assert!(PIN.with_borrow(Option::is_none));
         let write = Job::new("w", Priority::Edit, |tx| {
             assert!(!tx.query_row("PRAGMA query_only", [], |row| row.get::<_, bool>(0))?);

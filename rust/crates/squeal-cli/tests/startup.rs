@@ -7,3 +7,6 @@ squeal_daemon::install_daemon_allocator!();
 #[cfg(target_os = "linux")]
 #[path = "startup/first_edit.rs"]
 mod first_edit;
+#[cfg(target_os = "linux")]
+#[path = "startup/panicked.rs"]
+mod panicked;
