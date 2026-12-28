@@ -236,7 +236,7 @@ impl WorktreeEngine {
     /// walk of this worktree depends on them, so a listing under way goes on,
     /// and one that is due keeps the walks of the last (032-525). A native
     /// graph, a dormant lane or a doubted inventory starts over instead.
-    fn can_grow_files(&self) -> bool {
+    pub(super) fn can_grow_files(&self) -> bool {
         self.inventory.index.is_some()
             && !matches!(self.state, State::Quiet | State::Publish)
             && !self.tentative_inventory()

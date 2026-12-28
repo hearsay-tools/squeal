@@ -30,6 +30,8 @@ pub struct Control<'a> {
     pub events: u64,
     pub idle_due: bool,
     pub quiet: bool,
+    /// At rest, and a result that it lacks was stored since (`later.rs`).
+    pub missed: bool,
     /// Runners with no listing because they failed. `ready` covers the others.
     pub failed_runners: usize,
     /// One of them is being tried again now.
@@ -198,6 +200,7 @@ impl WorktreeEngine {
             hold_until: self.hold.filter(|&t| t > self.now),
             conflict: self.ledger.head().is_some() && self.held(),
             quiet: self.state == State::Quiet,
+            missed: self.state == State::Quiet && self.later.missed,
             pending,
             failed_runners,
             retrying,

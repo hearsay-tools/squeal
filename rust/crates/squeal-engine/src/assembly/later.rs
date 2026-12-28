@@ -1,0 +1,233 @@
+//! 032-1085: another worktree stores a result after this one has listed. The
+//! daemon tells which files at which keys, and nothing is read for that. Where
+//! one of them has no result here at that very key, the files are listed once
+//! more: that listing makes the keys from the disk as it is then and reads the
+//! store, by the one way there is (`peer_results`). No walk is asked for again.
+//!
+//! A worktree at rest stays there. It only remembers that a result it lacks was
+//! stored. Hooks are answered from the last listing without ending the rest
+//! (032-1018), so the first one after such a result asks for one listing
+//! (`look_after_rest`). Whatever else ends the rest begins a listing too, and
+//! that one looks for every file without a result.
+use super::*;
+
+/// That worktree has no more to run: look when nothing else comes.
+const SILENT_MS: u64 = 2_000;
+/// It has more, and saves what has ended every few seconds (`gather.rs`). A
+/// look between two saves costs its run time. Longer than this: a slow test,
+/// or that worktree has stopped.
+const BETWEEN_MS: u64 = 15_000;
+/// Or when it goes on for this long. That run needs the processors: when 29
+/// worktrees look, that takes 7 to 10 s of processor time in all.
+const LONGEST_MS: u64 = 120_000;
+/// Each look costs a listing and a save, in every worktree that waits. So the
+/// next one comes after this many times what the last one took, which grows
+/// with the files, the worktrees and the load of the machine.
+const PAUSE_TIMES: u64 = 20;
+const PAUSE_MS: u64 = 10_000;
+
+#[derive(Default)]
+struct Files {
+    /// With the key that each was told at.
+    named: HashMap<TestFileRef, String>,
+    /// Any file: this worktree was at rest, or was not told all.
+    all: bool,
+}
+
+impl Files {
+    fn none(&self) -> bool {
+        !self.all && self.named.is_empty()
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Later {
+    /// Told since the last look at the store. A listing for another reason
+    /// leaves them: to take over what a run elsewhere has so far costs that run
+    /// time, and once is enough.
+    told: Files,
+    /// At rest: one that this worktree lacks was stored.
+    pub missed: bool,
+    /// Those that the next listing looks for, until one is published.
+    asked: Files,
+    /// Failures of other worktrees that came later. A run here confirms them,
+    /// at the file's normal priority: nobody here has edited for it.
+    confirm: HashSet<TestFileRef>,
+    /// When the first and the newest of `told` came.
+    came: Option<(u64, u64)>,
+    /// The worktree that told last had more to run.
+    more: bool,
+    /// When the listing for them began, until it is published.
+    began: Option<u64>,
+    /// Before this no other one.
+    pause: u64,
+}
+
+impl Later {
+    /// Whether the store may have a result for this file that no listing saw.
+    pub fn wants(&self, file: &TestFileRef) -> bool {
+        self.asked.all || self.asked.named.contains_key(file)
+    }
+    pub fn confirms(&mut self, file: &TestFileRef) {
+        self.confirm.insert(file.clone());
+    }
+    /// Once, when the run is queued.
+    pub fn confirmed(&mut self, file: &TestFileRef) -> bool {
+        self.confirm.remove(file)
+    }
+    /// The store was read. What is told from here on is newer.
+    pub fn looked(&mut self) {
+        if self.asked.all {
+            (self.told, self.came) = Default::default();
+        }
+    }
+    /// That listing is published. Until then another one may have to look.
+    pub fn published(&mut self, now: u64) {
+        if let Some(began) = self.began.take() {
+            let took = now.saturating_sub(began);
+            self.pause = now.saturating_add((took * PAUSE_TIMES).max(PAUSE_MS));
+        }
+        self.asked = Files::default();
+        self.missed = false;
+    }
+    fn tell(&mut self, now: u64, more: bool) {
+        self.more = more;
+        self.came = Some((self.came.map_or(now, |(first, _)| first), now));
+    }
+    fn due(&self, now: u64) -> bool {
+        self.began.is_none()
+            && now >= self.pause
+            && self.came.is_some_and(|(first, newest)| {
+                let silent = if self.more { BETWEEN_MS } else { SILENT_MS };
+                now >= newest.saturating_add(silent) || now >= first.saturating_add(LONGEST_MS)
+            })
+    }
+}
+
+impl WorktreeEngine {
+    /// Another worktree of the clone has stored results for these files at
+    /// these keys, and may have `more` to run. None: for some, and nobody knows
+    /// which.
+    pub fn stored_elsewhere(
+        &mut self,
+        now: u64,
+        told: Option<&[(TestFileRef, String)]>,
+        more: bool,
+    ) {
+        if self.state == State::Quiet {
+            // `quiet` has asked for all: only whether it is worth a listing.
+            self.later.missed |= told.is_none_or(|files| self.lacks_any(files));
+            return;
+        }
+        match told {
+            Some(files) => self.later.told.named.extend(files.iter().cloned()),
+            None => self.later.told.all = true,
+        }
+        self.later.tell(now, more);
+    }
+
+    /// During the save of a run: whether others go on or wait.
+    pub fn runs_more(&self) -> bool {
+        self.flights.len() > 1 || self.scheduler.queued().next().is_some()
+    }
+
+    /// This file has no result here at this very key, its key now, and none is
+    /// about to come from a run.
+    fn lacks(&self, file: &TestFileRef, key: &str) -> bool {
+        // Told at another key: the listing that gives a file that key looks.
+        let index = self.inventory.index.as_ref();
+        let now = index.and_then(|i| i.get(&self.ledger, file));
+        let known = self.outcomes.known(&self.ledger, file);
+        let id = self.inventory.id(&self.ledger, file);
+        let runs = id.and_then(|id| self.scheduler.state(id));
+        !key.is_empty()
+            && now.is_some_and(|k| k.key == key)
+            && known.is_none_or(|k| k.key.as_deref() != Some(key))
+            && !matches!(runs, Some((_, Phase::Running(_))))
+            && !self.forced(file)
+    }
+    fn lacks_any<'a>(&self, told: impl IntoIterator<Item = &'a (TestFileRef, String)>) -> bool {
+        told.into_iter().any(|(file, key)| self.lacks(file, key))
+    }
+
+    /// The rest begins: does it miss something told a moment ago?
+    pub(super) fn rest_later(&mut self) {
+        let (told, asked) = (&self.later.told, &self.later.asked);
+        let mut named = told.named.iter().chain(&asked.named);
+        self.later.missed = told.all || asked.all || named.any(|(f, k)| self.lacks(f, k));
+        self.later.asked.all = true;
+    }
+
+    /// Someone uses this worktree again. Ends its rest if it missed something.
+    pub fn look_after_rest(&mut self) -> bool {
+        let look = self.state == State::Quiet && std::mem::take(&mut self.later.missed);
+        if look {
+            self.reconcile();
+        }
+        look
+    }
+
+    /// Lists once more if a file without a result here can get one that way.
+    pub fn take_later(&mut self, now: u64) -> bool {
+        // An unsent run would be dropped by a listing and count as crashed. A
+        // runner that cannot keep its walks gets them with its next listing.
+        if !self.later.due(now)
+            || !self.control().ready
+            || !self.can_grow_files()
+            || self.flights.iter().any(|f| f.unsent.is_some())
+        {
+            return false;
+        }
+        self.later.came = None;
+        let mut told = std::mem::take(&mut self.later.told);
+        told.named.retain(|f, k| self.lacks(f, k));
+        told.all = told.all
+            && (self.inventory.rows())
+                .any(|(id, _, key)| self.lacks(&self.inventory.file(&self.ledger, id), &key.key));
+        if told.none() {
+            return false;
+        }
+        self.later.asked.all |= told.all;
+        self.later.asked.named.extend(told.named);
+        self.later.began = Some(now);
+        self.regrow();
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Looks of one worktree while another one tells a result every `step` ms
+    /// until `end`, when a look takes `took` ms. Only the last says it is the last.
+    fn looks(step: u64, end: u64, took: u64) -> Vec<u64> {
+        let (mut later, mut looks) = (Later::default(), vec![]);
+        for now in (0..end + 400_000).step_by(100) {
+            if now <= end && now % step == 0 {
+                later.tell(now, now + step <= end);
+            }
+            if later.began.is_some_and(|at| now >= at + took) {
+                later.published(now);
+            }
+            if later.due(now) {
+                looks.push(now);
+                (later.began, later.came) = (Some(now), None);
+            }
+        }
+        looks
+    }
+
+    #[test]
+    fn a_run_of_many_files_costs_few_looks() {
+        assert_eq!(looks(100, 100, 200), [2100]);
+        // One while it goes on, and one when it is over.
+        assert_eq!(looks(200, 60_000, 200), [62_000]);
+        assert_eq!(looks(200, 130_000, 200), [120_000, 132_000]);
+        // It saves every few seconds.
+        assert_eq!(looks(5_000, 60_000, 200), [62_000]);
+        // Single results of slow tests, and looks that take long.
+        assert_eq!(looks(20_000, 60_000, 200), [15_000, 35_000, 55_000, 65_200]);
+        assert_eq!(looks(20_000, 60_000, 3_000), [15_000, 78_000]);
+    }
+}

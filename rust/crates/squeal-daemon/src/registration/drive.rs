@@ -7,6 +7,7 @@ mod host_wait;
 #[path = "../../tests/registration/idle.rs"]
 mod idle;
 mod last;
+mod later;
 #[cfg(test)]
 #[path = "../../tests/registration/order.rs"]
 mod order;
@@ -104,11 +105,12 @@ impl Owner {
             driver.checkpoint.load(self)?;
         }
         driver.remote.exiting = j.engine().remote().cloned();
+        let mut later = later::Later::new(&self.pool);
         let mut delay = Duration::ZERO;
         let mut changed = true;
         while !self.mail.stopped() {
             // Exactly one call between steps, including on an immediate wake.
-            let rest = if commit || delay.is_zero() {
+            let rest = if commit || delay.is_zero() || later.waits() {
                 None
             } else {
                 let still = analysis.still(j.engine().control().quiet);
@@ -133,6 +135,9 @@ impl Owner {
             if let Some(call) = input
                 && !self.mail.stopped()
             {
+                if call.command.hook() && j.engine().control().quiet {
+                    later.hook(self.pool.now());
+                }
                 driver.control(j.engine_mut(), self, call, &mut analysis);
             }
             if self.mail.stopped() {
@@ -142,6 +147,9 @@ impl Owner {
             driver.retries.tick(self, j.engine_mut());
             driver.checkpoint.tick(self, j.engine_mut())?;
             driver.claims.tick(&self.pool, j.engine_mut())?;
+            if later.tick(&self.pool, j.engine_mut()) {
+                driver.active(j.engine_mut());
+            }
             driver.turns.expire(j.engine_mut(), self.pool.now());
             let mut wake = driver.step(j.engine_mut(), &self.pool, admission)?;
             if driver.turns.answer(self, j.engine_mut()) {

@@ -123,6 +123,10 @@ pub(super) fn verify(
         }
         if let Some(k) = &f.known {
             let mut producer = None;
+            // A result that this worktree took over has a witness of its own
+            // here, at this file's key, as a run here has (032-1087). Another
+            // worktree's failure counts only after a run here (001-170).
+            let passed = k.states.iter().all(|s| s.outcome != Outcome::Fail);
             for saved in &k.states {
                 let i = *f.states.get(&saved.check).ok_or(Error::InvalidQuery)?;
                 let s = &mut read.states[i];
@@ -135,7 +139,7 @@ pub(super) fn verify(
                 // local state digest. Validity is derived and not in that digest.
                 if let Some(claim) = read.stored.get_mut(i)
                     && claim.is_none()
-                    && k.run.worktree == wt
+                    && (k.run.worktree == wt || passed)
                     && k.states.len() == f.states.len()
                     && f.states.contains_key(&Check::File)
                     && saved.outcome != Outcome::Unknown

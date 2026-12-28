@@ -5,6 +5,10 @@
 //!
 //! 032-1051: the same holds for a daemon that began and has not compared the
 //! disk yet. It does so at once, so a command only waits for it.
+//!
+//! 032-1085: a worktree at rest does not take what others store meanwhile. The
+//! daemon says when there is such a result, and a refresh brings it before the
+//! command reads the store. Without an answer it only stays unknown.
 use super::live::{Live, gone, starting};
 use squeal_json::Value;
 use squeal_sections::daemon_notes::daemon_notes;
@@ -81,10 +85,17 @@ impl Look {
 fn unseen(cwd: &Path) -> Option<bool> {
     let root = squeal_store::layout::find_worktree_root(cwd)?;
     let end = Instant::now() + LOOK;
-    if before_first_look(&root, end) {
+    let mut live = None;
+    if before_first_look(&root, end, &mut live) {
         return Some(true);
     }
     if !limited(&root) {
+        if let Some(live) = live
+            && let Ok(seen) = live.status(false, end)
+            && seen["missed"].as_bool() == Some(true)
+        {
+            let _ = live.status(true, end);
+        }
         return Some(false);
     }
     let answer = Live::connect(&root, false, end).and_then(|(live, _)| live.status(true, end));
@@ -94,14 +105,17 @@ fn unseen(cwd: &Path) -> Option<bool> {
 
 /// Waits for the first look of a daemon that began just now. One that ended
 /// before it has left the mark, and nobody waits for that.
-fn before_first_look(root: &Path, end: Instant) -> bool {
+fn before_first_look(root: &Path, end: Instant, found: &mut Option<Live>) -> bool {
     loop {
         let by = end.min(Instant::now() + ANSWER);
         let waits = match Live::connect(root, false, by) {
             Err(e) if gone(&e) => return unlooked(root),
             Err(e) if starting(&e) => true,
             // Also a daemon that is too busy to answer: the store tells.
-            _ => unlooked(root),
+            answer => {
+                *found = answer.ok().map(|(live, _)| live);
+                unlooked(root)
+            }
         };
         if !waits || Instant::now() + AGAIN >= end {
             return waits;

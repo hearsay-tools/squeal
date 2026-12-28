@@ -78,6 +78,7 @@ impl WorktreeEngine {
             .as_ref()
             .filter(|i| i.fresh(&self.ledger))
             .and_then(|_| self.status_view().omitted());
+        self.rest_later();
         self.keying.invalidate();
         self.state = State::Quiet;
         // The next hosts go on from these walks (032-550).
