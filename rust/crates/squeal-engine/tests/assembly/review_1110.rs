@@ -1,5 +1,12 @@
 use super::*;
 use squeal_engine::outcomes::End;
+fn pump_two(e: &mut WorktreeEngine, now: u64) -> Option<ResultBatch> {
+    e.step_with(now, 1_000 + now as i64, |ask| Some(squeal_scheduler::Grant::local(ask.want.min(2))), |_| {}).unwrap();
+    let (token, write) = e.pending()?;
+    let batch = match write { Write::Results(r) => Some(r.clone()), _ => None };
+    e.ack(token).unwrap();
+    batch
+}
 
 #[test]
 #[ignore = "review probe; real Vitest"]
@@ -31,7 +38,7 @@ fn review_a_self_writing_import() {
         let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
         let start = Instant::now();
         let now = || start.elapsed().as_millis() as u64;
-        until_in(60, || { pump(&mut e, now()); assert!(e.control().problem.is_none(), "{:?}", e.status()); e.control().ready });
+        until_in(60, || { pump_two(&mut e, now()); assert!(e.control().problem.is_none(), "{:?}", e.status()); e.control().ready });
         let files = e.status().files.into_iter().map(|f| f.file).collect::<Vec<_>>();
         assert_eq!(files.len(), 60);
         e.request_backlog(&files).unwrap();
@@ -48,7 +55,7 @@ fn review_a_self_writing_import() {
                 t.write("shared.mjs", &format!("export default 1; // edit {edits}\n"));
                 next_edit += 10_000;
             }
-            if let Some(batch) = pump(&mut e, now()) {
+            if let Some(batch) = pump_two(&mut e, now()) {
                 if batch.end == End::Cancelled { cuts += 1; }
                 for f in &batch.files {
                     if f.decision == Decision::Accepted {

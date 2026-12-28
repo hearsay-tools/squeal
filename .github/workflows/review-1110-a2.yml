@@ -51,3 +51,5 @@ jobs:
         with:
           name: a-diagnostic
           path: a2.log
+
+# Two leased workers, as on this GitHub runner.
