@@ -44,7 +44,7 @@ const go = (cmd, args, cwd, env) => new Promise((ok) => {
 function addTree(s) {
   const i = s.roots.length, root = join(s.work, `wt${i}`);
   run("git", ["worktree", "add", "-q", "-b", `wt${i}`, root], s.roots[0], s.env);
-  run("cp", [kind === "crowd" || kind === "passcrowd" ? "-al" : "-a", join(s.roots[0], "node_modules"), join(root, "node_modules")], s.work, s.env);
+  run("cp", [["crowd", "passcrowd", "restcrowd"].includes(kind) ? "-al" : "-a", join(s.roots[0], "node_modules"), join(root, "node_modules")], s.work, s.env);
   s.roots.push(root);
   return root;
 }
@@ -348,7 +348,7 @@ if (kind === "quiet" || kind === "busy") {
     await sleep(15000); say2("peer done and 15 s", "fourth");
     for (const r of s.roots) stop(s, r);
   }
-} else if (kind === "passcrowd") {
+} else if (kind === "passcrowd" || kind === "restcrowd") {
   // The first worktree's first pass, alone and with 29 others at the same content. Whole machine, and each side.
   const OTHERS = 29;
   const sides = ["old", "new", "stable"].map((name) => { const s = side(name, "pc"); for (let i = 0; i < OTHERS; i++) addTree(s); return s; });
@@ -364,6 +364,11 @@ if (kind === "quiet" || kind === "busy") {
     for (const r of trees) run(s.bin, ["start"], r, s.env);
     const open = [s.roots[0], ...trees];
     for (const end = now() + 240000; ; await sleep(500)) { if (now() > end) throw Error("not listed"); try { if (visibility(s.store, open).every((r) => r.inventory === FILES)) break; } catch {} }
+    // At rest a worktree has no runner. That comes two minutes after its last use.
+    const runners = () => readdirSync("/proc").filter((p) => { try { return /^\d+$/.test(p) && readFileSync(`/proc/${p}/environ`, "utf8").includes(`HOME=${s.env.HOME}\0`) && readlinkSync(`/proc/${p}/exe`).split("/").pop().startsWith("node"); } catch { return false; } }).length;
+    const before = runners(), t0 = now();
+    if (kind === "restcrowd") { while (now() - t0 < 130000 || (runners() > 0 && now() - t0 < 200000)) await sleep(2000); }
+    const rested = { before, after: runners(), waited: Math.round((now() - t0) / 1000) };
     await quiet();
     const a = { t: now(), c: cpu(s), b: busy(), l: lines(s) };
     const r = await go(s.bin, ["run", "--all", "--wait", "600000"], s.roots[0], s.env);
@@ -372,7 +377,7 @@ if (kind === "quiet" || kind === "busy") {
     while (now() - m.t < 15000) { if (all === null && trees.length && visibility(s.store, trees).every((x) => x.current === FILES)) all = Math.round(now() - m.t); await sleep(250); }
     const e = { t: now(), c: cpu(s), b: busy(), l: lines(s) };
     const f = (x) => +x.toFixed(2);
-    say({ kind, side: s.name, part, round: i, others, code: r.code, pass: f((m.t - a.t) / 1000), daemon: s.name === "stable" ? null : f(m.c - a.c), machine: f(m.b - a.b), listings: m.l - a.l,
+    say({ kind, side: s.name, part, round: i, others, rested, code: r.code, pass: f((m.t - a.t) / 1000), daemon: s.name === "stable" ? null : f(m.c - a.c), machine: f(m.b - a.b), listings: m.l - a.l,
       afterDaemon: s.name === "stable" ? null : f(e.c - m.c), afterMachine: f(e.b - m.b), afterListings: e.l - m.l, othersAll: all, current: visibility(s.store, trees).map((x) => x.current) });
     for (const r of open) stop(s, r);
     await sleep(4000);

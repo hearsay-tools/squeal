@@ -6,54 +6,28 @@ on:
 permissions: { contents: read, actions: read }
 env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
 jobs:
-  beta:
-    strategy: { matrix: { include: [{ name: new, ref: 29fe859d10ecf2a819ade9811a2e76255c67ed11 }] } }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-        with: { path: probe }
-      - uses: actions/checkout@v4
-        with: { ref: "${{ matrix.ref }}", path: src }
-      - uses: actions/cache@v4
-        with: { path: "~/.cargo/registry\nsrc/rust/target", key: "later-probe3-${{ matrix.name }}-${{ matrix.ref }}", restore-keys: "later-probe2-${{ matrix.name }}-\nlater-probe2-" }
-      - run: |
-          # Only counts listings, in the daemon's log.
-          python3 -I - <<'P'
-          p = "src/rust/crates/squeal-engine/src/assembly/scan/cache.rs"
-          t = open(p).read(); a = "fn regrow(&mut self) {\n"
-          assert t.count(a) == 1
-          open(p, "w").write(t.replace(a, a + "        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(format!(\"/tmp/join-marks/{}\", std::process::id())) { let _ = std::io::Write::write_all(&mut f, b\".\"); }\n"))
-          P
-          cd src/rust && rustup toolchain install && cargo build --release --locked -p squeal-cli --bin squeal
-          mkdir -p ../../o && cp target/release/squeal ../../o/ && cp -a ../plugins/claude-code ../../o/plugin
-      - run: tar cf ${{ matrix.name }}.tar -C o .
-      - uses: actions/upload-artifact@v4
-        with: { name: "${{ matrix.name }}", path: "${{ matrix.name }}.tar", retention-days: 7 }
   probe:
-    needs: [beta]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { kind: passcrowd, joins: 2, part: 0 }
-          - { kind: passcrowd, joins: 2, part: 1 }
-          - { kind: passcrowd, joins: 2, part: 2 }
-          - { kind: passcrowd, joins: 2, part: 3 }
-          - { kind: wake, joins: 1, part: 0 }
-          - { kind: wake, joins: 1, part: 1 }
-          - { kind: wake, joins: 1, part: 2 }
-          - { kind: firstpass, joins: 3, part: 1 }
-          - { kind: crowd, joins: 1, part: 1 }
+          - { kind: restcrowd, joins: 1, part: 0 }
+          - { kind: restcrowd, joins: 1, part: 1 }
+          - { kind: restcrowd, joins: 1, part: 2 }
+          - { kind: restcrowd, joins: 1, part: 3 }
+          - { kind: restcrowd, joins: 1, part: 4 }
+          - { kind: restcrowd, joins: 1, part: 5 }
+          - { kind: restcrowd, joins: 1, part: 6 }
+          - { kind: restcrowd, joins: 1, part: 7 }
     name: ${{ matrix.kind }}-${{ matrix.part }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: "26.13.0" }
       - uses: actions/download-artifact@v4
-        with: { path: dl/new, name: new }
+        with: { path: dl/new, name: new, run-id: "52257075306", github-token: "${{ github.token }}" }
       - uses: actions/download-artifact@v4
         with: { path: dl/old, name: old, run-id: "52245641369", github-token: "${{ github.token }}" }
       - uses: actions/download-artifact@v4
