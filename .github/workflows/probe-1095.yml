@@ -1,13 +1,64 @@
-name: Row 032-1095 read size probe
+name: Row 032-1095 inode probe
 on:
   push:
     branches: ["cez/60735288-ps-worktrees-2-probe"]
 permissions:
   contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  OLD: 8008ff5067c97a088967da49be79abea2c52b45e
+  RED: 1a3af22a62068569ba21a01cc032101b4e5ce87b
+  FIX: 2d848d0bac474aba6621060862f2ad39e65ba082
 jobs:
-  probe:
+  tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - run: uname -r; node --version; rustc --version; python3 docs/specifications/032-rust-core/reviews/probes/row-1095-read-size.py
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: The new tests are red before the repair
+        shell: bash
+        run: |
+          git checkout -q --detach $RED
+          cd rust
+          cargo test --locked -p squeal-ps --test native worktrees 2>&1 | tee /tmp/red.txt || true
+          grep -q 'a_lock_of_another_file_is_not_this_worktrees ... FAILED' /tmp/red.txt
+          test "$(grep -c ' \.\.\. FAILED' /tmp/red.txt)" = 1
+      - name: After it, format, lints and all tests of ps
+        shell: bash
+        run: |
+          git checkout -q --detach $FIX
+          cd rust
+          cargo fmt --check
+          cargo test --locked --no-fail-fast -p squeal-ps
+          cargo test --locked -p squeal-cli --test cli ps::
+          cargo clippy --locked -p squeal-ps -p squeal-cli --all-targets -- -D warnings
+  inode:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: |
+          which mkfs.btrfs || (sudo apt-get update -q && sudo apt-get install -yq btrfs-progs)
+          truncate -s 300M /tmp/b.img && mkfs.btrfs -q /tmp/b.img
+          mkdir -p /tmp/{btrfs,overlay,tmpfs,up,plain}
+          sudo mount -o loop /tmp/b.img /tmp/btrfs && sudo btrfs subvolume create /tmp/btrfs/sub
+          sudo mount -t tmpfs none /tmp/tmpfs
+          sudo mkdir -p /tmp/tmpfs/{u,w}
+          sudo mount -t overlay overlay -o lowerdir=/tmp/plain,upperdir=/tmp/tmpfs/u,workdir=/tmp/tmpfs/w /tmp/overlay
+          sudo python3 docs/specifications/032-rust-core/reviews/probes/row-1095-inode.py /tmp/plain /tmp/btrfs/sub /tmp/overlay /tmp/tmpfs
