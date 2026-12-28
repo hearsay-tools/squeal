@@ -1,0 +1,60 @@
+name: Independent env proof review
+on:
+  push:
+    branches: ['cez/60735288-rev-1096b*']
+  workflow_dispatch:
+    inputs:
+      phase:
+        default: pilot
+        type: choice
+        options: [pilot, A, B, C]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  cases:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: ${{ fromJSON(inputs.phase == 'A' && '["A0","A1","A2","A3","A4","A5","A6","A7","A8","A9"]' || inputs.phase == 'B' && '["Bfs","Bonce","Bload","Bchild","Bglobal"]' || inputs.phase == 'C' && '["C"]' || '["pilot"]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Fixtures
+        run: |
+          cp -r probe1096b /tmp/prb
+          for v in 5.0.3 4.1.10; do
+            mkdir /tmp/v$v
+            (cd /tmp/v$v && printf '{"type":"module","dependencies":{"vitest":"%s","vite":"8.4.0"}}' "$v" > package.json && pnpm install --no-frozen-lockfile --config.minimum-release-age=0)
+          done
+      - name: Compare exact commits
+        run: |
+          set -eu
+          for side in base head; do
+            case $side in
+              head) git switch --detach 497c06570ae419bfd75957f10627afefe50dda31 ;;
+              base) git switch --detach a14c3630e2d60e77e5dd14a69f45fed917d93be2 ;;
+            esac
+            (cd rust && cargo build --locked -j 4 -p squeal-cli -q)
+            python3 -u /tmp/prb/run.py "$side" "${{ matrix.trial }}"
+          done
