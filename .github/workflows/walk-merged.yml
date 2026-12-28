@@ -1,0 +1,100 @@
+name: Walks on the line of 243 (032-1082), throwaway
+on:
+  push:
+    branches: [cez/60735288-walk-merged]
+    paths: [.github/join-probe/**, .github/workflows/walk-join.yml]
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
+jobs:
+  beta:
+    strategy: { matrix: { include: [{ name: new, ref: 948061d821a4a2497a1da74ed41d0faf3673bb4a }, { name: old, ref: 5c97420da87f4f4941367e1b514c8afbe3fef7cf }] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe }
+      - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.ref }}", path: src }
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\nsrc/rust/target", key: "walk-join-${{ matrix.name }}-${{ matrix.ref }}", restore-keys: "walk-join-${{ matrix.name }}-\nwalk-join-\nlater-probe3-" }
+      - run: |
+          # Only counts listings, in the daemon's log.
+          python3 -I - <<'P'
+          p = "src/rust/crates/squeal-engine/src/assembly/scan/cache.rs"
+          t = open(p).read(); a = "fn regrow(&mut self) {\n"
+          assert t.count(a) == 1
+          open(p, "w").write(t.replace(a, a + "        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(format!(\"/tmp/join-marks/{}\", std::process::id())) { let _ = std::io::Write::write_all(&mut f, b\".\"); }\n"))
+          P
+          cd src/rust && rustup toolchain install && cargo build --release --locked -p squeal-cli --bin squeal
+          mkdir -p ../../o && cp target/release/squeal ../../o/ && cp -a ../plugins/claude-code ../../o/plugin
+      - run: tar cf ${{ matrix.name }}.tar -C o .
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.name }}", path: "${{ matrix.name }}.tar", retention-days: 7 }
+  probe:
+    needs: [beta]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kind: firstpass, joins: 3, part: 0 }
+          - { kind: firstpass, joins: 3, part: 1 }
+    name: ${{ matrix.kind }}-${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "26.13.0" }
+      - uses: actions/download-artifact@v4
+        with: { path: dl/new, name: new }
+      - uses: actions/download-artifact@v4
+        with: { path: dl/old, name: old }
+      - uses: actions/download-artifact@v4
+        with: { path: dl/stable, name: stable, run-id: "52245641369", github-token: "${{ github.token }}" }
+      - run: |
+          for x in old new stable; do mkdir -p b/$x && tar xf dl/$x/$x.tar -C b/$x; done
+          lscpu | grep 'Model name'
+          node bench/gen-project.mjs /tmp/template 500
+          cd /tmp/template && npm install --no-audit --no-fund >/dev/null 2>&1
+          git init -q -b main . && git add -A && git -c user.name=p -c user.email=p@example.test commit -qm base
+      - run: FILES=500 node .github/join-probe/probe.mjs ${{ matrix.kind }} ${{ matrix.joins }} "$PWD/b" ${{ matrix.part }} /tmp/template "$PWD/out"
+      - if: always()
+        run: mkdir -p out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "out-${{ matrix.kind }}-${{ matrix.part }}", path: out, retention-days: 14 }
+  real:
+    needs: [beta]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { of: squeal, case: { kind: edit, n: 3 }, part: 0 }
+          - { of: squeal, case: { kind: edit, n: 3 }, part: 1 }
+          - { of: squawk, case: { kind: edit, n: 4 }, part: 0 }
+    name: ${{ matrix.of }}-${{ matrix.case.kind }}-${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "26.13.0" }
+      - uses: actions/download-artifact@v4
+        with: { path: dl/new, name: new }
+      - uses: actions/download-artifact@v4
+        with: { path: dl/old, name: old }
+      - run: |
+          for x in old new; do mkdir -p b/$x && tar xf dl/$x/$x.tar -C b/$x; done
+          lscpu | grep 'Model name'; npm install -g pnpm@12.15.0 >/dev/null
+          git clone -q --depth 1 https://github.com/hearsay-tools/${{ matrix.of }}.git /tmp/p; cd /tmp/p; git config user.name p; git config user.email p@example.test; git checkout -q -b at
+          if [ -f pnpm-lock.yaml ]; then echo 'pnpm install --frozen-lockfile --prefer-offline' > /tmp/install; elif [ -f package-lock.json ]; then echo 'npm ci --no-audit --no-fund' > /tmp/install; else echo 'npm install --no-audit --no-fund' > /tmp/install; fi
+          sh -c "$(cat /tmp/install)" > /tmp/install.log 2>&1 || { tail -30 /tmp/install.log; exit 1; }
+          [ -f squeal.config.json ] || echo '{"baseline":{"onStart":"lookup-only"},"coverage":{"enabled":false}}' > squeal.config.json
+          node -e 'const f=require("fs");const c=JSON.parse(f.readFileSync("squeal.config.json"));c.baseline={...c.baseline,onStart:"lookup-only"};f.writeFileSync("squeal.config.json",JSON.stringify(c))'
+          git add -A && git commit -qm base; git status --short | head -5; cat /tmp/install
+      - run: node .github/join-probe/real.mjs ${{ matrix.case.kind }} "$PWD/b" /tmp/p /tmp/install "$PWD/out" ${{ matrix.case.n }}
+      - if: always()
+        run: mkdir -p out && cp -r /tmp/rw/new/wt0/.git/squeal/logs out/logs-new || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "real-${{ matrix.of }}-${{ matrix.case.kind }}-${{ matrix.part }}", path: out, retention-days: 14 }
