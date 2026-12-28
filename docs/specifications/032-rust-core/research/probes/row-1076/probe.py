@@ -87,6 +87,8 @@ class Trial:
         with self.lock:
             with (self.out / "observations.jsonl").open("a") as f:
                 f.write(text + "\n")
+        if kind in ["driver-error", "round-result", "listing-calibration", "settle-timeout"]:
+            print(json.dumps({k:v for k,v in row.items() if k not in ["missing", "result"]}), flush=True)
         return row
 
     def run(self, *args, root=None, stdin=None, timeout=60, log=True):
@@ -148,7 +150,7 @@ class Trial:
         self.write(".gitignore", "node_modules/\n")
         self.write("package.json", json.dumps(dict(name="review-1076", private=True, type="module")))
         (self.root / "node_modules").symlink_to(self.source / "node_modules", target_is_directory=True)
-        controlled = self.opt.shard >= 6
+        controlled = self.opt.settings_group == "controlled"
         settings = "cache:false,isolate:false,maxWorkers:2,fileParallelism:true," if controlled else ""
         self.write("vitest.config.mjs", "export default {test:{include:['test/*.test.mjs']," + settings + "},plugins:[{name:'probe-window',async load(id){if(id.includes('/test/')&&id.endsWith('.mjs'))await new Promise(r=>setTimeout(r,15));}}]};\n")
         policy = {} if not controlled else dict(
@@ -259,7 +261,10 @@ class Trial:
         age = None if self.last_edit is None else round(1000 * (time.monotonic() - self.start - self.last_edit), 3)
         row = self.record("snapshot", revision=j.get("revision"), counts=counts,
                           notCurrent=len(rows)-len(current), currentSet=cid, root=label,
-                          listed=j.get("testFilesListed"), ageSinceEditMs=age)
+                          listed=j.get("testFilesListed"), refinedRevision=j.get("refinedRevision"),
+                          runnerPartPending=j.get("runnerPartPending"),
+                          listingOpen=j.get("testFilesListed") is False or j.get("runnerPartPending") is True,
+                          ageSinceEditMs=age)
         with self.lock:
             self.snapshots.append(row)
         return rows
@@ -366,8 +371,8 @@ class Trial:
             b = after[0] if after else None
             n = p["sentence"]
             item = dict(packetAt=p["t"], sentence=n,
-                        before=None if a is None else {k:a[k] for k in ("t","revision","notCurrent","listed")},
-                        after=None if b is None else {k:b[k] for k in ("t","revision","notCurrent","listed")},
+                        before=None if a is None else {k:a[k] for k in ("t","revision","notCurrent","listed","listingOpen","refinedRevision")},
+                        after=None if b is None else {k:b[k] for k in ("t","revision","notCurrent","listed","listingOpen","refinedRevision")},
                         told=p["told"], flags=[])
             if a and b:
                 maximum = max(a["notCurrent"], b["notCurrent"])
@@ -376,7 +381,7 @@ class Trial:
                     item["flags"].append("sentence-with-nothing-open")
                 if n is not None and n > maximum:
                     item["flags"].append("sentence-exceeds-open")
-                window = a["listed"] is False and b["listed"] is False
+                window = a["listingOpen"] and b["listingOpen"]
                 if self.opt.version == "head" and p["hasMessage"] and window and minimum > len(p["told"]) and n is None:
                     item["flags"].append("missing-sentence-during-open-news")
             if p["hasMessage"]:
@@ -387,20 +392,21 @@ class Trial:
     def measure_listing(self):
         self.phase = "calibration"
         durations = []
-        for stamp in [-10, -11]:
-            self.helper(0, stamp)
+        for stamp in [-10]:
+            self.helper(1, stamp)
             began = time.monotonic()
             opened = None
             while time.monotonic() - began < 60:
                 self.snapshot()
                 with self.lock:
                     sample = self.snapshots[-1]
-                if sample["listed"] is False:
+                if sample["listingOpen"]:
                     opened = opened or time.monotonic()
                 elif opened is not None:
                     durations.append(1000 * (time.monotonic() - opened))
                     break
                 time.sleep(.02)
+            self.helper(0, 0)
             self.await_current(self.baseline)
         if durations:
             self.listing_ms = sum(durations) / len(durations)
@@ -497,10 +503,10 @@ class Trial:
                     p = self.root / extra
                     if p.exists():
                         p.unlink()
-                self.helper(0, stamp)
-                self.middle(0, stamp)
+                self.helper(0, 0)
+                self.middle(0, 0)
                 if self.peer:
-                    self.helper_peer(0, stamp)
+                    self.helper_peer(0, 0)
                 reset_settled = self.await_current(self.baseline)
                 with self.lock:
                     self.snapshots = []
@@ -518,7 +524,7 @@ class Trial:
                         self.snapshot()
                         with self.lock:
                             last = self.snapshots[-1] if self.snapshots else {}
-                        if last.get("listed") is False:
+                        if last.get("listingOpen"):
                             break
                         time.sleep(.02)
                     else:
@@ -531,9 +537,9 @@ class Trial:
                     with self.lock:
                         at_kill = self.snapshots[-1]
                         told_before_kill = [p for p in self.packets if any(identifier == "000" for _,identifier in p["told"])]
-                    kill_window = dict(listingMs=self.listing_ms, delayMs=delay*1000, listedAtKill=at_kill["listed"], ownTestAlreadyTold=bool(told_before_kill))
+                    kill_window = dict(listingMs=self.listing_ms, delayMs=delay*1000, listedAtKill=at_kill["listed"], listingOpenAtKill=at_kill["listingOpen"], ownTestAlreadyTold=bool(told_before_kill))
                     self.record("kill-window", listingMs=self.listing_ms, delayMs=delay*1000,
-                                listedAtKill=at_kill["listed"], ownTestAlreadyTold=bool(told_before_kill),
+                                listedAtKill=at_kill["listed"], listingOpenAtKill=at_kill["listingOpen"], ownTestAlreadyTold=bool(told_before_kill),
                                 observationAt=at_kill["t"])
                     self.kill_daemon()
                     self.phase = "final"
@@ -552,10 +558,10 @@ class Trial:
                 settled = self.await_current(truth)
                 final = self.compare(truth, "final", start)
                 self.phase = "fixing"
-                self.helper(0, stamp + 9)
-                self.middle(0, stamp + 9)
+                self.helper(0, 0)
+                self.middle(0, 0)
                 if self.peer:
-                    self.helper_peer(0, stamp + 9)
+                    self.helper_peer(0, 0)
                 self.phase = "fixed"
                 fixed_start = time.monotonic() - self.start
                 fixed_truth = self.truth("fixed")
@@ -590,7 +596,7 @@ class Trial:
     def save(self):
         summary = dict(case=self.opt.case, version=self.opt.version, binary=self.opt.version,
                        sha=BASE if self.opt.version == "base" else HEAD,
-                       planned=self.opt.rounds, group="defaults" if self.opt.shard < 6 else "controlled",
+                       planned=self.opt.rounds, group=self.opt.settings_group,
                        listingWindowMs=self.listing_ms, attempted=len(self.results),
                        completed=sum("final" in r for r in self.results), results=self.results)
         (self.out / "results.json").write_text(json.dumps(summary, indent=2))
@@ -606,6 +612,7 @@ def main():
     parser.add_argument("--shard", type=int, required=True)
     parser.add_argument("--rounds", type=int, required=True)
     parser.add_argument("--kill-window-ms", type=float, default=0)
+    parser.add_argument("--settings-group", choices=["defaults", "controlled"], required=True)
     parser.add_argument("--variant", type=int, choices=range(9))
     opt = parser.parse_args()
     trial = Trial(opt)

@@ -104,9 +104,9 @@ jobs:
           python3 - <<'PYTHON'
           import os,json
           if os.environ['STAGE']=='pilot':
-              matrix=[dict(version=v,shard=s,rounds=1,variant=1 if s==0 else 6) for v in ['base','head'] for s in [0,6,20]]
+              matrix=[dict(version=v,shard=s,rounds=1,variant=1 if s==0 else 6,case='B' if s==20 else 'A',group='defaults' if s==0 else 'controlled') for v in ['base','head'] for s in [0,6,20]]
           else:
-              matrix=[dict(version=v,shard=s,rounds=10 if s<20 else 5,variant=-1) for v in ['base','head'] for s in range(28)]
+              matrix=[dict(version=v,shard=s,rounds=3 if s<18 else 4 if s<60 else 2,variant=-1,case='A' if s<60 else 'B',group='defaults' if s<18 else 'controlled') for v in ['base','head'] for s in range(100)]
           with open(os.environ['GITHUB_OUTPUT'],'a') as f:
               f.write('matrix='+json.dumps(dict(include=matrix))+'\n')
           PYTHON
@@ -138,15 +138,14 @@ jobs:
         run: |
           set +e
           chmod +x built/squeal
-          case=A
+          case='${{ matrix.case }}'
           window=0
           variant=()
           if test '${{ matrix.variant }}' -ge 0; then variant=(--variant '${{ matrix.variant }}'); fi
-          if test '${{ matrix.shard }}' -ge 20; then
-            case=B
+          if test "$case" = B; then
             if test '${{ matrix.version }}' = base; then window='${{ inputs.kill_window_base }}'; else window='${{ inputs.kill_window_head }}'; fi
           fi
-          python3 "$PROBES/probe.py" --source "$PWD" --binary "$PWD/built/squeal" --version '${{ matrix.version }}' --case "$case" --shard '${{ matrix.shard }}' --rounds '${{ matrix.rounds }}' --kill-window-ms "$window" "${variant[@]}" --out "$RUNNER_TEMP/evidence"
+          python3 "$PROBES/probe.py" --source "$PWD" --binary "$PWD/built/squeal" --version '${{ matrix.version }}' --case "$case" --shard '${{ matrix.shard }}' --rounds '${{ matrix.rounds }}' --settings-group '${{ matrix.group }}' --kill-window-ms "$window" "${variant[@]}" --out "$RUNNER_TEMP/evidence"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
