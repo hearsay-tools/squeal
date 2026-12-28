@@ -1,0 +1,18 @@
+name: Web settings, throwaway
+on: { push: { branches: [cez/60735288-web-settings] } }
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: cez/60735288-shared-walks, path: sq }
+      - uses: actions/checkout@v4
+        with: { path: me }
+      - uses: actions/setup-node@v4
+        with: { node-version: "26.13.0" }
+      - run: |
+          git clone -q --depth 1 https://github.com/hearsay-tools/squawk.git /tmp/p; cd /tmp/p; npm ci --no-audit --no-fund > /tmp/i.log 2>&1 || tail /tmp/i.log
+          node "$GITHUB_WORKSPACE/me/.github/web/look.mjs" /tmp/p "$GITHUB_WORKSPACE/sq/src/runners/vitest/shared-walk.ts"
+          grep -h '"version"' node_modules/@vitejs/plugin-react/package.json node_modules/@tailwindcss/vite/package.json node_modules/vite/package.json
