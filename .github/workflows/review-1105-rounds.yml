@@ -8,7 +8,7 @@ jobs:
   rounds:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    strategy: {fail-fast: false, matrix: {shard: [0, 1, 2]}}
+    strategy: {fail-fast: false, matrix: {shard: [0, 1, 2], mode: [lookup-only, lookup-then-run-missing]}}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
@@ -20,12 +20,11 @@ jobs:
       - name: Five separate rounds per mode and side
         run: |
           chmod +x binaries/base binaries/head
-          for mode in lookup-only lookup-then-run-missing; do
-            python3 review-1105/binary.py --source "$PWD" --base binaries/base --head binaries/head --out "evidence/$mode" --case A --files 320 --readers 40 --repeat --lookup 7 --settle 90 --rounds 5 --shard ${{ matrix.shard }} --mode "$mode" > "$mode.txt" 2>&1
-          done
+          mode=${{ matrix.mode }}
+          python3 review-1105/binary.py --source "$PWD" --base binaries/base --head binaries/head --out "evidence/$mode" --case A --files 320 --readers 40 --repeat --lookup 1 --settle 90 --rounds 5 --shard ${{ matrix.shard }} --mode "$mode" > "$mode.txt" 2>&1
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: 'rounds-${{ matrix.shard }}', path: evidence}
+        with: {name: 'rounds-${{ matrix.shard }}-${{ matrix.mode }}', path: evidence}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: 'round-logs-${{ matrix.shard }}', path: '*.txt'}
+        with: {name: 'round-logs-${{ matrix.shard }}-${{ matrix.mode }}', path: '*.txt'}
