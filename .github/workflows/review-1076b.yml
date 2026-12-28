@@ -13,8 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {which: base, sha: 5c97420da87f4f4941367e1b514c8afbe3fef7cf}
-          - {which: head, sha: 66526a2f10c45cfd8fc1833f2cbd54f531d42ecc}
+          - {which: head, sha: 166c5e370ced912f0fc59461ad34bcae82f64dd1}
     steps:
       - uses: actions/checkout@v4
         with: {path: probe}
