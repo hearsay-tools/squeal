@@ -419,7 +419,10 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             std::thread::sleep(rest);
             asks.unheard(io);
             // The read above was for the wait: it says current of what no look confirmed.
-            if !refreshed && !no_daemon && !look::confirmed(&root) {
+            if !refreshed && !look::confirmed(&root, no_daemon) {
+                if opts.paths.is_empty() {
+                    let _ = writeln!(io.stderr, "No verdict: {}.", look::UNSYNCED);
+                }
                 status = snapshot::read(io, opts, told);
                 if let Ok(read) = store.read(&readers, live.is_none(), &mut asks) {
                     selected = read;
