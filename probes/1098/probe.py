@@ -191,7 +191,7 @@ def B(kind_of):
         if len(out) != 1: refill(); time.sleep(1); out = [i for i in truth if i not in served()]
         if len(out) != 1: unfinished.append(f'{r} out={out}'); continue
         X = out[0]; W = next(i for i in used if i != X); used.remove(X); used.append(X)
-        kind = ['edit', 'hook', 'edit+hook', 'wait', 'kill', 'edit+kill'][r % 6]; off = rnd.uniform(-.02, .1)
+        kind = kind_of[r % len(kind_of)]; off = rnd.uniform(-.02, .1)
         if 'edit' in kind: new = None if truth[W] else f'bad{W}r{r}x'
         time.sleep(.6); res = {}
         def newcomer(): res['X'] = hook(X, 'post-tool-use')
@@ -362,6 +362,20 @@ def stops(N):
         if any(back): fault(r, f'stopped tree is served again until={until} early={early} left={gone}: {back}')
         cli(W, 'start'); done += 1
 
+def race():
+    """No pressure at all: a plain status so many ms after an edit of a served worktree."""
+    global done
+    mk(32); begin(32); time.sleep(3); c = {}
+    for i in truth: verdict(i)
+    time.sleep(2)
+    for r in range(rounds):
+        i = r % 32 + 1; ms = (0, 50, 100, 150, 250, 400)[r % 6]
+        write(i, None if truth[i] else f'bad{i}r{r}x'); time.sleep(ms / 1000); m = truth[i]
+        t = cli(i, 'status')[1]; k = c.setdefault(ms, [0, 0])
+        if m: k[0] += 1; k[1] += old_pass(i, t)
+        verdict(i); done += 1
+    say('RACE delay ms: [edits that break, status called the old pass current]', c)
+
 def smoke():
     mk(3); begin(3); say(verdict(1)); say(open('/proc/locks').read()[:0], served(), daemon())
     write(1, 'bad1x'); say(verdict(1)); say(news(1, 'bad')); say(hook(1, 'post-tool-use'), cli(1, 'status')[1])
@@ -402,6 +416,6 @@ def speed():
     say('text of status', short(cli(1, 'status')[1]))
 
 try:
-    {'smoke': smoke, 'waiter1': lambda: waiter(2, (12,)), 'A-leave': lambda: A('leave', 40), 'A-stay': lambda: A('stay', 32), 'A-restart': lambda: A('restart', 32), 'B': lambda: B(0), 'P': lambda: P(0),
+    {'smoke': smoke, 'waiter1': lambda: waiter(2, (12,)), 'A-leave': lambda: A('leave', 40), 'A-stay': lambda: A('stay', 32), 'A-restart': lambda: A('restart', 32), 'B': lambda: B(['edit', 'hook', 'edit+hook', 'wait', 'kill', 'edit+kill']), 'Bn': lambda: B(['edit', 'hook', 'edit+hook', 'wait']), 'race': race, 'P': lambda: P(0),
      'busy40': lambda: busy(40), 'busy32': lambda: busy(32), 'stop40': lambda: stops(40), 'stop32': lambda: stops(32), 'waiter': lambda: waiter(33), 'speed': speed}[case]()
 finally: finish()

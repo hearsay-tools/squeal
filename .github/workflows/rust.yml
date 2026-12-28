@@ -64,7 +64,7 @@ jobs:
       - run: |
           chmod +x bin/*/squeal && for d in bin/*; do cp -r plugins $d/; done
           set -- ${{ matrix.case }}
-          if [ "$2" = speed ]; then for b in base head base head; do echo "== $b"; timeout 300 python3 probes/1098/probe.py speed bin/$b/squeal "$3" "$4"; done; exit; fi
+          if [ "$1" = both ]; then for b in base head base head; do echo "== $b"; timeout 300 python3 probes/1098/probe.py "$2" bin/$b/squeal "$3" "$4"; done; exit; fi
           timeout 1300 python3 probes/1098/probe.py "$2" bin/"$1"/squeal "$3" "$4"
   mutation:
     if: inputs.mutations != '[]'
