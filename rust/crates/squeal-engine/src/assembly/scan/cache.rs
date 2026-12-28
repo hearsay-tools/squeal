@@ -28,6 +28,9 @@ impl Part {
             self.closures.remove(file);
         }
     }
+    pub(in crate::assembly) fn environments(&self) -> &[Environment] {
+        &self.environments
+    }
     pub(in crate::assembly) fn walk(&self, file: &TestFileRef) -> Option<&Closure> {
         self.closures.get(file)
     }
@@ -329,7 +332,7 @@ impl Part {
     /// Whether an edit can be judged by the paths of this walk alone. A glob
     /// names what it found, and `observe` names its module when an entry of a
     /// folder it lists comes or goes.
-    fn keep(&mut self, c: Closure) {
+    pub(super) fn keep(&mut self, c: Closure) {
         if c.imports.is_some() {
             self.closures.insert(c.test_file.clone(), c);
         }

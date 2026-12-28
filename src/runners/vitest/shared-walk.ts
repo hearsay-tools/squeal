@@ -121,7 +121,7 @@ export function walkSettings(
   paths: WorktreePaths,
 ): WalkSettings | undefined {
   if (Number.parseInt(project.vitest.version, 10) < 4 || longerExtensions(project)) return;
-  for (const file of [...inputs.configFiles]) {
+  for (const file of inputs.configFiles) {
     if (!paths.isProjectFile(file) && !file.includes("/node_modules/")) return;
   }
   const { config, environments } = project.vite;
@@ -141,11 +141,18 @@ export function walkSettings(
     }
     said.push({ ...resolve, alias: aliases, plugins: plugins.map((p) => p.name) });
   }
+  const { publicDir } = config;
+  if (publicDir && !paths.isProjectFile(publicDir)) return;
+  const served = publicDir ? paths.toRelative(publicDir) : null;
   said.push(config.publicDir, config.root, project.config.root);
   const settings = JSON.stringify(said, (_, v) =>
     v instanceof RegExp ? String(v) : typeof v === "string" ? paths.relativizeText(v) : v,
   );
-  return { settings, targets: [...targets].sort(compare) };
+  return {
+    settings,
+    targets: [...targets].sort(compare),
+    folders: served === null ? [] : [served],
+  };
 }
 
 /** Where an alias leads. `undefined`: to a file outside the worktree, which nothing compares. */

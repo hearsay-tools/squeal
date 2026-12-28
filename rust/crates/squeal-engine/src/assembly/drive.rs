@@ -361,6 +361,7 @@ impl WorktreeEngine {
                         self.kit.as_deref_mut().and_then(kit::KitTrace::pending),
                         &self.config,
                         &mut self.remote,
+                        &mut self.walks,
                         budget,
                     ) {
                         Ok(polled) => polled,

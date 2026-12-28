@@ -5,6 +5,7 @@ mod proof;
 mod window;
 pub(super) use cache::{Cache, Part, bytes_alone, edited, incremental, reach, same_environment};
 
+use super::shared_walks::{Stored, Walks};
 use super::*;
 use crate::keying::{Identity, Producer};
 use host::worker::Asked;
@@ -80,6 +81,8 @@ enum Call {
     Affected(Pending<Affected>),
     List(Pending<Vec<TestFileRef>>),
     Environment(Pending<Vec<Environment>>),
+    /// The walks that other worktrees made.
+    Stored(Stored),
     Closures,
 }
 impl Scan {
@@ -87,7 +90,8 @@ impl Scan {
     /// required project of each remaining host. One open-ended host (e.g.
     /// Vitest) makes absence unprovable until its environment arrives.
     pub fn projects<'a>(&'a self, config: &'a Config) -> Option<HashSet<&'a str>> {
-        let pending = self.part + usize::from(matches!(self.call, Call::Closures));
+        let pending =
+            self.part + usize::from(matches!(self.call, Call::Stored(_) | Call::Closures));
         let mut projects: HashSet<_> = config.hosts[pending..]
             .iter()
             .map(Spec::required_project)
@@ -191,6 +195,7 @@ impl Scan {
         mut edit: Option<&mut kit::KitEdit>,
         config: &Config,
         remote: &mut remote::Remote,
+        walks: &mut Walks,
         budget: Duration,
     ) -> Result<Poll, ClientError> {
         let mut progress = Poll::Waiting;
@@ -450,13 +455,32 @@ impl Scan {
                             "incomplete environment for inventory".into(),
                         ));
                     }
+                    let own = |e: &&Environment| self.parts[&e.runner.project] == part;
+                    let envs: Vec<_> = self.environments.iter().filter(own).collect();
+                    let kept = self.cache.get(&self.part);
+                    let left = |f: &&TestFileRef| kept.is_none_or(|kept| kept.walk(f).is_none());
+                    let files: Vec<_> = self.files.iter().filter(left).cloned().collect();
+                    // After an edit of a few files the runner is asked at once.
+                    let many = files.len() >= window::WINDOW || files.len() == self.files.len();
+                    match many.then(|| walks.ask(&envs, files)).flatten() {
+                        Some(stored) => Call::Stored(stored),
+                        None => Call::Closures,
+                    }
+                }
+                Call::Stored(stored) => {
+                    let Some(found) = walks.answered(stored, budget) else {
+                        return Ok(progress);
+                    };
+                    let kept = self.cache.entry(self.part).or_default();
+                    found.into_iter().for_each(|c| kept.keep(c));
                     Call::Closures
                 }
-                Call::Closures => match self.closures(host, budget)? {
+                Call::Closures => match self.closures(host, walks, budget)? {
                     Poll::NotPlanned(error) => return Err(error),
                     Poll::Waiting => return Ok(progress),
                     Poll::Progressed => return Ok(Poll::Progressed),
                     Poll::Done => {
+                        walks.listed();
                         self.cache.remove(&self.part);
                         self.listed = false;
                         self.part += 1;

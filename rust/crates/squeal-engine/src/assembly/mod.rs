@@ -36,7 +36,9 @@ pub use remote::heals;
 mod saving;
 mod scan;
 mod second;
+mod shared_walks;
 pub use second::Asked;
+pub use shared_walks::{WalkPrint, WalkScope, WalkStore};
 mod standing;
 mod status;
 mod stored;
@@ -251,6 +253,8 @@ pub struct WorktreeEngine {
     installs: plan::Installs,
     state: State,
     scan: Scan,
+    /// Those that the worktrees of the clone share.
+    walks: shared_walks::Walks,
     cache: scan::Cache,
     invalidations: Vec<InvalidatedPath>,
     changed: HashSet<PathId>,
@@ -407,6 +411,7 @@ impl WorktreeEngine {
             installs: Default::default(),
             state: State::Dirty,
             scan: Scan::default(),
+            walks: shared_walks::Walks::default(),
             cache: scan::Cache::default(),
             invalidations: vec![],
             changed: HashSet::new(),

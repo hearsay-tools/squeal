@@ -6,6 +6,7 @@ mod bell;
 mod primitives;
 mod sql_budget;
 mod took;
+mod walks;
 
 pub mod inventory;
 pub mod journal;

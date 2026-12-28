@@ -91,6 +91,7 @@ pub(super) fn decode(
         packages: env.get("packages").map(packages).transpose()?,
         imports: env.get("imports").map(imports).transpose()?,
         roots: env.get("roots").map(strings).transpose()?,
+        walks: None,
     };
     let mut closures = Vec::new();
     for (file, c) in files.iter().zip(graph) {
@@ -106,6 +107,7 @@ pub(super) fn decode(
             packages: c.get("packages").map(packages).transpose()?,
             imports: c.get("imports").map(imports).transpose()?,
             globs: c.get("globs").map(globs).transpose()?,
+            own_walk: true,
         });
     }
     Ok(Discovery {

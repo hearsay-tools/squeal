@@ -100,6 +100,8 @@ export interface WalkSettings {
   readonly settings: string;
   /** Files and folders of the worktree that an alias names, there or not. */
   readonly targets: readonly RelativePath[];
+  /** Folders whose every file can take an import over: Vite's public folder. */
+  readonly folders: readonly RelativePath[];
 }
 
 /** Row 023-13: one module's glob folders, as `ObservedInputs` gives listed directories. */

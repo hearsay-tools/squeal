@@ -32,6 +32,13 @@ impl Owner {
                 crate::results::times::newest(tx, files)
             })
         });
+        // 032-1082. Tests and the nightly also walk each file and compare.
+        let check =
+            cfg!(feature = "dev-harness") && std::env::var_os("SQUEAL_CHECK_WALKS").is_some();
+        e.share_walks(
+            Arc::new(crate::walks::Walks::new(&self.pool.scratch)?),
+            check,
+        );
         e.configure_remote(|o| {
             store.attach(o, !outages.is_empty());
             o.daemon_live = Some(Arc::new(move |path| {

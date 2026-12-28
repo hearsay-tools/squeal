@@ -194,6 +194,7 @@ impl Job {
                 imports: None,
                 packages: None,
                 globs: None,
+                own_walk: true,
             });
         }
         Ok(Listed {

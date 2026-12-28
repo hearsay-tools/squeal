@@ -190,7 +190,11 @@ impl WorktreeEngine {
             self.stop_proving();
             // It proves the runs that ended before it, and only those.
             if !self.flights.iter().any(|f| f.covered) {
+                let whole = !self.scan.left_out && !self.tentative_inventory();
                 self.release_scan();
+                if whole && self.walks.asked_store() {
+                    self.keep_walks_for_others();
+                }
             }
             self.state = State::Publish;
             self.submit()?;

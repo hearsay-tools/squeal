@@ -94,7 +94,15 @@ fn partial_listing() {
         e.scan.left_out = true;
         let budget = Duration::from_secs(5);
         let (scan, hosts) = (&mut e.scan, &mut e.hosts);
-        let polled = scan.poll(hosts, &[], None, &e.config, &mut e.remote, budget);
+        let polled = scan.poll(
+            hosts,
+            &[],
+            None,
+            &e.config,
+            &mut e.remote,
+            &mut e.walks,
+            budget,
+        );
         assert!(matches!(
             polled,
             Ok(scan::Poll::Progressed | scan::Poll::Waiting)

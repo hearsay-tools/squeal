@@ -19,6 +19,7 @@ describe("vitest adapter: the settings that lead imports", SLOW, () => {
   it("gives them for a plain project, without a path of this worktree", async () => {
     const { fx, walks: w } = await walks("test: { include }");
     expect(w?.targets).toEqual([]);
+    expect(w?.folders).toEqual(["public"]);
     expect(w?.settings).not.toContain(fx.root);
   });
 
@@ -43,6 +44,7 @@ describe("vitest adapter: the settings that lead imports", SLOW, () => {
     ["a plugin with a hook not known here", plugin("mine", "applyToEnvironment: () => true")],
     ["paths of a tsconfig", "resolve: { tsconfigPaths: true }, test: { include }"],
     ["links kept as they are", "resolve: { preserveSymlinks: true }, test: { include }"],
+    ["a public folder out of the worktree", 'publicDir: "/elsewhere/public", test: { include }'],
     ["longer extensions", 'resolve: { extensions: [".web.ts", ".ts"] }, test: { include }'],
     [
       "an alias out of the worktree",
