@@ -396,3 +396,6 @@ fn every_withdrawal_stays_on_the_primary_key_prefix() {
         );
     }
 }
+
+#[cfg(feature = "daemon-allocator")]
+mod upgrade;

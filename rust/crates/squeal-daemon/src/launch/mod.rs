@@ -387,6 +387,13 @@ enum Live {
     },
 }
 
+pub(crate) const POOLS_PATH: &str = "SQUEAL_LAUNCH_POOLS_PATH";
+
+pub(crate) fn pools_path() -> std::path::PathBuf {
+    use squeal_presence::host::{HostEnv, user_config_path};
+    user_config_path(&HostEnv::of_process()).with_file_name(squeal_remote::settings::POOLS_FILE)
+}
+
 fn live(
     scratch: &Scratch,
     deadline: Instant,
