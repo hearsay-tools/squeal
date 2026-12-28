@@ -274,10 +274,101 @@ def D():
   if not ended or so or se:fail('deadline','not silent or still alive',elapsed_ms=elapsed)
   if 1 in served():fail('deadline','waiter readmitted itself')
 
+def ledger(i):
+ wid=db('select id from worktrees where root=?',tree(i))[0][0]
+ return dict(states=db("select c.kind,c.full_name,k.outcome,k.validity,k.summary,k.fingerprint from known_states k join checks c on c.id=k.check_id where worktree_id=?",wid),views=db('select c.full_name,v.outcome,v.fingerprint,v.told_at from consumer_views v join checks c on c.id=v.check_id where v.worktree_id=? and v.session_id=?',wid,'s'+str(i)),consumer=db('select registered_at,last_seen_at,last_delivered_at from consumers where worktree_id=? and session_id=?',wid,'s'+str(i)),turn=db('select value from meta where key=?','turn:'+wid))
+
+def paired_stop(i):
+ # The host runs both entries for the same Stop. No synthetic Slow-only return.
+ return [hook(i,'stop'),hook(i,'stop-slow')]
+
+def collect(i,channels,tag='old-waiter',terminate=False):
+ p=W.get((i,'s'+str(i)))
+ if p is None or getattr(p,'collected',False):return
+ natural=p.poll() is not None
+ if not natural and terminate:p.terminate()
+ if natural or terminate:
+  so,se=p.communicate(timeout=3);p.collected=True
+  channels.append(dict(channel=tag,natural=natural,code=p.returncode,out=so,err=se,ms=0))
+
+def return_hook(i,name):
+ if name=='session-start':
+  pay=json.loads(payload(i,'SessionStart'));pay['source']='resume'
+  return cli(i,'hook','claude-code',name,inp=json.dumps(pay))
+ return hook(i,name)
+
+def delivery(i,marker,channels,want):
+ seen=lambda:sum(marker in txt(o) for o in channels)
+ # Read both the asynchronous channel and ordinary boundaries, then three
+ # additional boundaries. CLI status/run snapshots do not settle hook news.
+ for _ in range(30):
+  collect(i,channels)
+  if seen()>=want:break
+  channels.append(dict(channel='post-tool-batch',**hook(i,'post-tool-batch')))
+  time.sleep(.1)
+ for _ in range(3):
+  channels.append(dict(channel='post-tool-batch',**hook(i,'post-tool-batch')));time.sleep(.12);collect(i,channels)
+ collect(i,channels,terminate=True)
+ return seen()
+
+def E():
+ global completed,yielded
+ mk(40)
+ for i in range(1,41):
+  o=hook(i,'session-start')
+  if 'registered at revision' not in txt(o):unfinished.append(dict(tree=i,stage='initial-start',result=o));continue
+  ok,v=result(i)
+  if not ok:unfinished.append(dict(tree=i,stage='initial-pass',result=v));continue
+  paired_stop(i);waiter(i)
+ log(pilot=True,registered_beforehand=40,served=sorted(served()),alive=sum(p.poll() is None for p in W.values()))
+ acts=['session-start','user-prompt-submit','pre-tool-use','post-tool-batch','stop','status','run']
+ for r in range(32):
+  absent=sorted(set(range(1,41))-served())
+  if not absent:unfinished.append(dict(round=r,stage='no displaced root'));continue
+  i=absent[r%len(absent)];with_edit=r<24;act=acts[r%len(acts)]
+  marker='gap_return_%s'%r if with_edit else 'known_return_%s'%r
+  preparation=None
+  if not with_edit:
+   # Prove a failure was actually shown and committed before displacing it.
+   o=hook(i,'user-prompt-submit');atomic(i,bad(marker));ok,v=result(i,marker)
+   prep=[];n=delivery(i,marker,prep,1);preparation=dict(verdict=v,count=n,channels=prep)
+   if not ok or n!=1:
+    unfinished.append(dict(round=r,stage='known failure not prepared',details=preparation));continue
+   paired_stop(i);waiter(i)
+   for peer in sorted(served()-{i}):cli(peer,'status')
+   time.sleep(.65)
+   attempts=[]
+   for _ in range(5):
+    if i not in served():break
+    peer=next(iter(set(range(1,41))-served()))
+    attempts.append(hook(peer,'session-start'))
+    paired_stop(peer);waiter(peer)
+   if i in served():unfinished.append(dict(round=r,stage='known failure not displaced',attempts=attempts));continue
+  before=ledger(i);absent_before=i not in served();p=W.get((i,'s'+str(i)));alive_before=p is not None and p.poll() is None
+  if not absent_before or not alive_before:
+   unfinished.append(dict(round=r,stage='not displaced with a live waiter',absent=absent_before,alive=alive_before));continue
+  # This is the only edit of the round, made without a watch and without a hook.
+  if with_edit:atomic(i,bad(marker))
+  channels=[]
+  if act in EV:
+   oo=paired_stop(i) if act=='stop' else [return_hook(i,act)]
+   channels.extend(dict(channel=act if k==0 else 'stop-slow',**o) for k,o in enumerate(oo));first=oo
+  elif act=='status':first=[cli(i,'status')]
+  else:first=[cli(i,'run','tests','x.test.mjs','--wait','10000')]
+  back=i in served();ok,v=result(i,marker)
+  n=delivery(i,marker,channels,1 if with_edit else 0)
+  after=ledger(i);paired=paired_stop(i);waiter(i)
+  if not ok:fail(r,'wrong result',value=v,marker=marker)
+  if n!=(1 if with_edit else 0):fail(r,'delivery count',with_edit=with_edit,count=n,channels=channels)
+  if any('FAIL -> PASS' in txt(o) for o in channels):fail(r,'recovery without a pass',channels=channels)
+  log(round=r,with_edit=with_edit,tree=i,first=act,absent_before=absent_before,old_waiter_alive=alive_before,ledger_before=before,back_on_first_call=back,first_outputs=first,verdict=v,delivery_count=n,channels=channels,ledger_after=after,preparation=preparation,stop_pair=paired)
+  yielded+=1;completed+=1
+
 try:
  if CASE=='A':A()
  elif CASE=='B':B()
  elif CASE=='D':D()
+ elif CASE=='E':E()
  elif CASE=='N':
   mk(2)
   for i in (1,2):start(i)

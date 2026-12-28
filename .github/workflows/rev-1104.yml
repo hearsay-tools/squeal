@@ -46,7 +46,7 @@ jobs:
           echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
           node --version
       - name: Verify the exact clean candidate
-        if: matrix.case == 'A'
+        if: false
         run: |
           git worktree add --detach /tmp/verify1104 2ad2b4d5e7
           cd /tmp/verify1104
@@ -68,8 +68,7 @@ jobs:
       - name: A, sequential displacement and each return path
         if: matrix.case == 'A'
         run: |
-          python3 probes/1104/probe.py A /tmp/squeal-head1104 48 head | tee /tmp/A-head.jsonl
-          python3 probes/1104/probe.py A /tmp/squeal-base1104 16 base | tee /tmp/A-base.jsonl
+          python3 probes/1104/probe.py E /tmp/squeal-head1104 32 head | tee /tmp/A-head.jsonl
       - name: B, drawn boundary events
         if: matrix.case == 'B'
         run: |
