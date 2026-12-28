@@ -1,0 +1,61 @@
+name: Review 032-1110 repair paid
+on:
+  push:
+    branches: ["cez/60735288-rev-1110-probes"]
+    paths: [".github/workflows/review-1110-r2-paid.yml"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '4'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  paid:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { node: "22.19.0", mutation: "no" }
+          - { node: "26.13.0", mutation: "no" }
+          - { node: "26.13.0", mutation: "none" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 scripts/review-1110-instrument.py
+          if [ '${{ matrix.mutation }}' = none ]; then
+            python3 -c 'from pathlib import Path; p=Path("rust/crates/squeal-engine/src/assembly/early.rs"); s=p.read_text(); assert "hash.is_some_and(|new| new != old)" in s; p.write_text(s.replace("hash.is_some_and(|new| new != old)","hash.is_none_or(|new| new != old)"))'
+          fi
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-review-1110
+          restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Deleted test debt and None mutation
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          cd rust
+          set +e
+          cargo test --locked -j 4 -p squeal-daemon --features dev-harness --test store_and_engine registration::other_runners::paid::the_owed_run_of_vitest_is_paid_by_its_failure -- --ignored --nocapture --test-threads=1 > ../paid.log 2>&1
+          paid=$?
+          echo PAID_RAW node=${{ matrix.node }} mutation=${{ matrix.mutation }} exit=$paid | tee -a ../paid.log
+          cat ../paid.log
+          if [ '${{ matrix.mutation }}' = no ]; then test $paid = 0; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paid-${{ matrix.node }}-${{ matrix.mutation }}
+          path: paid.log
