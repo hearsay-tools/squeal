@@ -1,0 +1,68 @@
+name: Env restart probe
+on:
+  push:
+    branches: ['cez/60735288-env-files-2-compare']
+  workflow_dispatch:
+    inputs:
+      phase:
+        default: pilot
+        type: choice
+        options: [pilot, A, A6only, Aextra, B, C, Ccore, Clast, CreaderOnly, W]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  cases:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [X10,X11,timing,Wsame,Wsetup,Wpull,WtemporaryRead,WslowRead,Wrestore,Wchange]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Fixtures
+        run: |
+          git fetch --depth 1 origin 497c06570ae419bfd75957f10627afefe50dda31 4703415611680ab8ea13142710cd52a595744a34
+          cp -r probe1096b /tmp/prb
+          for v in 5.0.3 4.1.10; do
+            mkdir /tmp/v$v
+            (cd /tmp/v$v && printf '{"type":"module","dependencies":{"vitest":"%s","vite":"8.4.0"}}' "$v" > package.json && pnpm install --no-frozen-lockfile --config.minimum-release-age=0)
+          done
+      - name: Compare exact commits
+        run: |
+          set -eu
+          if [[ "${{ matrix.trial }}" == C* ]]; then
+            git switch --detach 4703415611680ab8ea13142710cd52a595744a34
+            pnpm install --frozen-lockfile
+            CASE="${{ matrix.trial }}" python3 -u /tmp/prb/mutate.py "${{ matrix.trial }}" | tee /tmp/mutation.log
+            exit "${PIPESTATUS[0]}"
+          fi
+          for side in base head; do
+            if [[ "${{ matrix.trial }}" == W* && "$side" == base ]]; then continue; fi
+            case $side in
+              head) git switch --detach 4703415611680ab8ea13142710cd52a595744a34 ;;
+              base) git switch --detach 497c06570ae419bfd75957f10627afefe50dda31 ;;
+            esac
+            (cd rust && nice -n 10 cargo build --locked -j 4 -p squeal-cli -q)
+            python3 -u /tmp/prb/run.py "$side" "${{ matrix.trial }}"
+          done
