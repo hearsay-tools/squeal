@@ -364,12 +364,13 @@ if (kind === "quiet" || kind === "busy") {
   const busy = () => { const f = readFileSync("/proc/stat", "utf8").split("\n")[0].trim().split(/\s+/).slice(1).map(Number); return (f[0] + f[1] + f[2] + f[5] + f[6]) / 100; };
   /** Later passes of the same worktree, with the others at rest again: an edit of every file's import, twice. */
   async function second(s, trees, runners) {
-    for (const n of [1, 2]) {
+    for (const n of process.env.SECOND.split(",").map(Number)) {
       const t0 = now(); while (now() - t0 < 135000 || (runners() > 0 && now() - t0 < 240000)) await sleep(2000);
       await quiet();
       const rest = runners(), seen = traced().length, a = { t: now(), c: cpu(s), b: busy(), l: lines(s) };
-      const file = join(s.roots[0], "src/core.ts");
-      writeFileSync(file, `${readFileSync(file, "utf8")}\nexport const extra${n} = ${n};\n`);
+      if (n === 3) writeFileSync(join(s.roots[0], "test/brand-new.test.ts"), `import { expect, it } from "vitest";\nimport { core } from "../src/core.js";\nit("new", () => expect(core(8)).toBe(1));\n`);
+      else if (n === 4) writeFileSync(join(s.roots[0], "test/m3.test.ts"), `import { readFileSync } from "node:fs";\nimport { expect, it } from "vitest";\nit("reads", () => expect(readFileSync("package.json", "utf8")).toContain("name"));\n`);
+      else { const file = join(s.roots[0], "src/core.ts"); writeFileSync(file, `${readFileSync(file, "utf8")}\nexport const extra${n} = ${n};\n`); }
       await sleep(1000);
       const r = await go(s.bin, ["run", "--all", "--wait", "600000"], s.roots[0], s.env);
       await sleep(15000);
