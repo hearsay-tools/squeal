@@ -106,9 +106,20 @@ the findings will compare stable failure and recovery episodes individually.
 Limits of this first probe: no macOS, remote execution, low descriptor limit,
 unreadable directory, simulated processor count above 32, rollback or real
 used-store upgrade. Source review and targeted checks must report those
-separately. Each settle gets 120 seconds; a timeout records every missing
+separately. Each settle gets 180 seconds (the background catch-up pause is 120 seconds); a timeout records every missing
 name and its state as a result, not a setup failure. Sentence checks pair
 each hook packet with the nearest status before and after it: absent while
 open news is told, present with nothing open, or N exceeding what is open.
 The base has no sentence. Timing includes probe load delay and does not stand for a product
 benchmark. A pending benchmark remains pending.
+
+The parent approved a fixture-only 5 ms delay in Vite test-file graph lookups,
+only in the runner host. Cached transforms otherwise bypass the load hook.
+Of the 33 wide A shards, 17 use this delay and 16 keep the natural window
+with second changes drawn from 0.2 to 1.8 seconds. Default-setting and fast
+boundary shards retain the zero-to-six-second distribution. All 24 helper
+crash rounds per version use delayed lookups; the 16 branch-switch rounds
+use the faster fixture. The extra 12 wide A shards allow for job-budget
+shortfalls: 270 A rounds per version are planned; actual completed counts
+are the evidence. The 80-module shared-chain pilot is retained as a failed
+attempt to lengthen the window; counted fixtures use no extra chain.
