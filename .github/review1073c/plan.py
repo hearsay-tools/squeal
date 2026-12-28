@@ -25,5 +25,19 @@ elif mode=='stop2':
     # the cell in which it was seen, base and head on machines of the same kind, four rows side by side as then
     for i in range(10):
         for x in ('head','base'): add(f'T-{x}-{i}',f'b.py 20 {x} parentlink/held/here/look,link/held/here/look,parentlink/later/here/look,moved/held/here/look',PAR=4)
+elif mode in('re','repilot'):
+    # the re-review. base: before the change; old: 5b2c63ae83 with the wrong pass (the control: the window must show there); head: the commit in new-sha
+    k=mode=='re';add('A','a.py 2 base head',PAR=4)
+    for i in range(4 if k else 1):
+        for x in('base','old','head'): add(f'Blip-{x}-{i}',f'b.py {20 if k else 2} {x} '+','.join(f'{f}/blip/guest/both' for f in('top','file','ignored','inignored')),PAR=4,VITEST_V='5.0.3')
+    for i in range(6 if k else 1):
+        add(f'Y-guest-{i}',f'y.py {4 if k else 1} guest base,old,head '+('110,125,140,155,170,190' if i%2 else '100,118,132,147,162,180'),PAR=4)
+    for i,ms in enumerate(('60,100,150','220,400,600')): add(f'Y-here-{i}',f'y.py {3 if k else 1} here base,old,head {ms}',PAR=4,NAMES='x.mjs,src/x.mjs,g/deep/x.mjs')
+    add('Y-known',f'y.py {4 if k else 1} guest,here base,old,head 125,140,155',PAR=4,KNOWN='old')
+    for w in('here','guest'):
+        add(f'P-{w}',f'p.py {4 if k else 1} {w} base,old,head 60,100,140,300',PAR=4);add(f'N-{w}',f'n.py {3 if k else 1} {w} base,old,head',PAR=4)
+    if k:
+        for i in range(20): add(f'B-{i}','b.py 20 head all',PART=f'{i}/20',PAR=4,VITEST_V='5.0.3')
+        for i in range(7): add(f'W-{i}','w.py 20 head all',PART=f'{i}/7',PAR=4,VITEST_V='5.0.3')
 else: raise SystemExit(f'no mode {mode}')
 print(json.dumps(dict(include=J)))

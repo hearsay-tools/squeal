@@ -10,14 +10,35 @@ jobs:
   plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
-    outputs: {matrix: '${{ steps.p.outputs.matrix }}'}
+    outputs: {matrix: '${{ steps.p.outputs.matrix }}', sha: '${{ steps.p.outputs.sha }}'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - id: p
-        run: echo "matrix=$(python3 .github/review1073c/plan.py "$(cat .github/review1073c/mode)")" >> "$GITHUB_OUTPUT"
-  cell:
+        run: |
+          set -euo pipefail
+          m=$(python3 .github/review1073c/plan.py "$(cat .github/review1073c/mode)"); s=$(cat .github/review1073c/new-sha)
+          [[ "$s" =~ ^[0-9a-f]{40}$ ]]
+          printf 'matrix=%s\nsha=%s\n' "$m" "$s" >> "$GITHUB_OUTPUT"
+  build:
     needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env: {GIT_NO_REPLACE_OBJECTS: '1'}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ needs.plan.outputs.sha }}', path: subject, persist-credentials: false}
+      - run: cargo build --locked --release -p squeal-cli
+        working-directory: subject/rust
+      - name: Package
+        run: |
+          set -euo pipefail
+          mkdir -p artifact/host; cp subject/rust/target/release/squeal artifact/; cp -a subject/plugins/claude-code/dist/. artifact/host/
+          git -C subject rev-parse HEAD > artifact/source-sha.txt
+      - uses: actions/upload-artifact@v4
+        with: {name: new-build, path: artifact, retention-days: 7}
+  cell:
+    needs: [plan, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -29,13 +50,16 @@ jobs:
         with: {persist-credentials: false}
       - uses: actions/download-artifact@v4
         with: {run-id: 52189011825, github-token: '${{ github.token }}', pattern: 'review-1073b-*', path: dl}
-      - name: Lay out the three versions and check their commits
+      - uses: actions/download-artifact@v4
+        with: {name: new-build, path: dl/new}
+      - name: Lay out the four versions and check their commits
         run: |
           mkdir -p art evidence; chmod 777 evidence
-          for s in base head stable; do mv "dl/review-1073b-$s" "art/$s"; done
-          chmod +x art/base/squeal art/head/squeal
+          mv dl/review-1073b-base art/base; mv dl/review-1073b-stable art/stable; mv dl/review-1073b-head art/old; mv dl/new art/head
+          chmod +x art/base/squeal art/old/squeal art/head/squeal
           [ "$(cat art/base/source-sha.txt)" = a72e0f0771afba3aafb3c5afb9d6a58ba78fcad0 ]
-          [ "$(cat art/head/source-sha.txt)" = 5b2c63ae8340fe2d37c639b9f649d5fdd98fb6b1 ]
+          [ "$(cat art/old/source-sha.txt)" = 5b2c63ae8340fe2d37c639b9f649d5fdd98fb6b1 ]
+          [ "$(cat art/head/source-sha.txt)" = "${{ needs.plan.outputs.sha }}" ]
           [ "$(cat art/stable/source-sha.txt)" = ace84ed8f3eb094a23aca0bf28fb20aa36366dfe ]
       - name: Image with the real sshd and its second user
         run: |
