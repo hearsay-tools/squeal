@@ -1,0 +1,62 @@
+name: Review 032-1099
+on:
+  push:
+    branches: ['cez/60735288-rev-1099-probes']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  exercise:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [pilot]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 32
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            rust/target
+          key: review1099-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Fixtures
+        run: |
+          cp -r probe1099 /tmp/pr1099
+          for v in 5.0.3 4.1.10; do
+            mkdir /tmp/v$v
+            (cd /tmp/v$v && printf '{"type":"module","dependencies":{"vitest":"%s","vite":"8.4.0"}}' "$v" > package.json && pnpm install --no-frozen-lockfile --config.minimum-release-age=0)
+          done
+      - name: Build and compare
+        run: |
+          set -eux
+          for side in base head; do
+            case $side in
+              head) git switch --detach fd1555d2d658da75bdaeeebcf31b6ad79bdba607 ;;
+              base) git switch --detach a14c3630e2d60e77e5dd14a69f45fed917d93be2 ;;
+            esac
+            (cd rust && cargo build --locked -p squeal-cli -q)
+            git status --short
+            python3 -u /tmp/pr1099/go.py "$side" "${{ matrix.trial }}"
+          done
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            rust/target
+          key: review1099-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
