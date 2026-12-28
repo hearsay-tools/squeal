@@ -243,7 +243,8 @@ fn a_result_of_another_content_lists_nothing() {
     fs::write(two.repo.root.join(X), format!("{}// other", PASS)).unwrap();
     arm.store(true, Ordering::SeqCst);
     two.run(X);
-    thread::sleep(Duration::from_secs(4));
+    // `Two` ends with a look, and 10 s of pause and 2 s of silence follow it.
+    thread::sleep(Duration::from_secs(14));
     assert_eq!(taken.load(Ordering::SeqCst), 0);
     assert!(file(&two.here, X).known.is_none());
     two.end();
