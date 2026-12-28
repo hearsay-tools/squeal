@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: { vitest: ["5.0.3", "4.1.10"], part: [1, 2, 3, 4] }
+      matrix: { vitest: ["5.0.3", "4.1.10"], part: [5, 6, 7, 8] }
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
@@ -32,3 +32,25 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "gen-${{ matrix.vitest }}-${{ matrix.part }}", path: out, retention-days: 14 }
+  share:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { of: [squeal, squawk] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: "26.13.0" }
+      - run: |
+          pnpm install --frozen-lockfile >/dev/null
+          node_modules/.bin/esbuild src/runners/vitest/index.ts --bundle --platform=node --format=esm --define:__SQUEAL_VERSION__='"probe"' --outfile=/tmp/adapter.mjs --log-level=warning --banner:js='import{createRequire as __cr}from"node:module";const require=__cr(import.meta.url);'
+      - if: matrix.of == 'squawk'
+        run: |
+          git clone -q --depth 1 https://github.com/hearsay-tools/squawk.git /tmp/other && cd /tmp/other && git log -1 --format=%H
+          npx --yes pnpm@12.11.2 install --frozen-lockfile 2>&1 | tail -3
+      - run: |
+          at=$PWD; [ ${{ matrix.of }} = squawk ] && at=/tmp/other
+          node --max-old-space-size=12000 .github/walk-gen/share.ts /tmp/adapter.mjs $at /tmp/share.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "share-${{ matrix.of }}", path: /tmp/share.json, retention-days: 14 }

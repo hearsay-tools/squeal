@@ -2,7 +2,7 @@
 // Is a walk stored in one worktree true in another one whose fingerprint is equal?
 // node gen.ts <adapter.mjs> <projects folder, vitest installed above it> <first seed> <bases> <out.jsonl> [changes per base]
 import { createHash } from "node:crypto";
-import { appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative } from "node:path";
 
 const [adapterFile, area, first, bases, OUT, per = "4"] = process.argv.slice(2) as string[];
@@ -39,7 +39,9 @@ const pieces: Record<string, (b: Build, i: number) => void> = {
   aliasFolder: (b) => { const n = b.pick(NAMES); b.cfg.alias.push('{ find: "@", replacement: join(d, "src") }'); b.t.give(`src/${n}${b.pick(CODE)}`, W("a")); b.imports.push(`@/${n}`); },
   aliasOne: (b, i) => { const f = b.pick(["src/plugin/index.ts", "packages/lib/a.ts", "src/x.ts"]); b.cfg.alias.push(`{ find: /^one${i}$/, replacement: join(d, "${f}") }`); b.targets.push(f); b.t.give(f, W("a")); b.imports.push(`one${i}`); },
   aliasOneString: (b, i) => { const f = b.pick(["src/plugin/index.ts", "src/x.ts"]); b.cfg.alias.push(`{ find: "str${i}", replacement: join(d, "${f}") }`); b.targets.push(f); b.t.give(f, W("a")); b.imports.push(`str${i}`); },
-  aliasGroup: (b, i) => { b.walked.push("alias group"); b.cfg.alias.push(`{ find: /^grp${i}-([a-z]+)$/, replacement: join(d, "packages/$1/src/index.ts") }`); b.t.give("packages/lib/src/index.ts", W("a")); b.imports.push(`grp${i}-lib`); },
+  aliasGroup: (b, i) => { b.cfg.alias.push(`{ find: /^grp${i}-([a-z]+)$/, replacement: join(d, "packages/$1/src/index.ts") }`); b.t.give("packages/lib/src/index.ts", W("a")); b.imports.push(`grp${i}-lib`); },
+  aliasGroupGone: (b, i) => { b.cfg.alias.push(`{ find: /^gone${i}-([a-z]+)$/, replacement: join(d, "packages/$1/src/index.ts") }`); b.t.give(`src/ag${i}.ts`, `import("gone${i}-nope").catch(() => 0);\n${W("g")}`); b.imports.push(`../src/ag${i}`); },
+  pnpm: (b) => { const at = "node_modules/.pnpm/pdep@1.0.0/node_modules/pdep"; b.t.give(`${at}/package.json`, '{"name":"pdep","version":"1.0.0","type":"module","main":"./a.js"}'); b.t.give(`${at}/a.js`, W("dep")); b.t.link(at, "node_modules/pdep"); b.t.give("src/pn.ts", `import "pdep";\n${W("a")}`); b.imports.push(b.pick(["pdep", "../src/pn"])); },
   aliasBare: (b, i) => { b.targets.push("src/x"); b.cfg.alias.push(`{ find: "bare${i}", replacement: join(d, "src/x") }`); b.t.give(`src/x${b.pick(CODE)}`, W("a")); b.imports.push(`bare${i}`); },
   hash: (b, i) => { (b.manifest.imports ??= {} as any)[`#h${i}`] = b.pick<unknown>(["./src/x.ts", { default: "./src/x.ts" }, ["./src/a.ts", "./src/x.ts"]]); b.t.give("src/x.ts", W("a")); b.imports.push(`#h${i}`); },
   hashStar: (b, i) => { const one = b.r() < 0.6; (b.manifest.imports ??= {} as any)[`#s${i}/*`] = one ? "./src/*.ts" : ["./one/*.ts", "./src/*.ts"]; b.t.give("src/x.ts", W("a")); b.imports.push(`#s${i}/x`); },
@@ -64,7 +66,7 @@ const pieces: Record<string, (b: Build, i: number) => void> = {
   plugin: (b) => { b.cfg.head.push('import { existsSync } from "node:fs";'); b.cfg.plugins.push('{ name: "mine", resolveId: (s) => s.startsWith("p/") ? [join(d, "one", s.slice(2) + ".ts"), join(d, "src", s.slice(2) + ".ts")].find((f) => existsSync(f)) : undefined }'); b.walked.push("plugin"); b.t.give("src/x.ts", W("a")); b.imports.push("p/x"); },
   conditions: (b) => { b.cfg.resolve.push('conditions: ["source"]'); b.t.give("packages/cond/package.json", '{"name":"cond","exports":{".":{"source":"./src/a.ts","default":"./dist/a.js"}}}'); b.t.give("packages/cond/src/a.ts", W("a")); b.t.link("packages/cond", "node_modules/cond"); b.imports.push("cond"); },
   mainFields: (b) => { b.cfg.resolve.push('mainFields: ["source", "main"]'); b.t.give("packages/mf/package.json", '{"name":"mf","source":"./src/a.ts","main":"./dist/a.js"}'); b.t.give("packages/mf/src/a.ts", W("a")); b.t.link("packages/mf", "node_modules/mf"); b.imports.push("mf"); },
-  keepLinks: (b) => { b.cfg.resolve.push("preserveSymlinks: true"); b.t.give("packages/kept/package.json", '{"name":"kept","exports":"./a.ts"}'); b.t.give("packages/kept/a.ts", `import "./near";\n${W("a")}`); b.t.give("packages/kept/near.ts", W("n")); b.t.link("packages/kept", "node_modules/kept"); b.imports.push("kept"); },
+  keepLinks: (b) => { b.walked.push("preserveSymlinks"); b.cfg.resolve.push("preserveSymlinks: true"); b.t.give("packages/kept/package.json", '{"name":"kept","exports":"./a.ts"}'); b.t.give("packages/kept/a.ts", `import "./near";\n${W("a")}`); b.t.give("packages/kept/near.ts", W("n")); b.t.link("packages/kept", "node_modules/kept"); b.imports.push("kept"); },
   dedupe: (b) => { b.cfg.resolve.push('dedupe: ["dep"]'); b.t.give("packages/dd/a.ts", 'import "dep";\n' + W("a")); b.t.give("node_modules/dep/package.json", '{"name":"dep","version":"1.0.0","type":"module","main":"./a.js"}'); b.t.give("node_modules/dep/a.js", W("dep")); b.imports.push("../packages/dd/a"); },
 };
 /** The change. Names come from what the walk lists most of the time, so that a change can matter. */
@@ -76,7 +78,7 @@ const changes: Record<string, (b: Build, list: string[]) => string | null> = {
   relink: (b) => { const links = b.t.all().filter((e) => e.link); if (!links.length) return null; const e = b.pick(links); const isDir = statSync(b.t.at(e.p), { throwIfNoEntry: false })?.isDirectory() ?? true; const to = b.pick(b.t.all().filter((x) => !x.link && x.dir === isDir && !e.p.startsWith(`${x.p}/`))); if (!to) return null; b.t.link(to.p, e.p); return `${e.p} -> ${to.p}`; },
   copyOfLink: (b) => { const links = b.t.all().filter((e) => e.link); if (!links.length) return null; const e = b.pick(links); const real = join(dirname(b.t.at(e.p)), readlinkSync(b.t.at(e.p))); rmSync(b.t.at(e.p)); cpSync(real, b.t.at(e.p), { recursive: true }); return `${e.p} is a copy`; },
   linkInstead: (b, l) => { const p = b.pick(l); if (!b.t.has(p) || p === TEST || p.startsWith("vitest.config") || installed(p)) return null; const to = b.pick(b.t.all().filter((e) => !e.dir && !e.link && e.p !== p)); b.t.link(to.p, p); return `${p} -> ${to.p}`; },
-  nearer: (b, l) => { const f = dirname(b.pick(l)); if (f === ".") return null; /* an install */ const n = b.pick(["lib", "@s/lib", "@s/con", "dep", "cond", "gone", "@s/gone", "kept", "mf", "one0", "me"]); const at = `${f === "." ? "" : `${f}/`}node_modules/${n}`; if (b.t.has(at)) return null; b.t.write(`${at}/package.json`, JSON.stringify({ name: n, version: "2.0.0", type: "module", main: "./a.js" })); b.t.write(`${at}/a.js`, W("near")); b.t.write(`${at}/work.js`, W("near")); return at; },
+  nearer: (b, l) => { const f = dirname(b.pick(l)); if (f === ".") return null; /* an install */ const n = b.pick(["lib", "@s/lib", "@s/con", "dep", "pdep", "cond", "gone", "@s/gone", "kept", "mf", "one0", "me"]); const at = `${f === "." ? "" : `${f}/`}node_modules/${n}`; if (b.t.has(at)) return null; b.t.write(`${at}/package.json`, JSON.stringify({ name: n, version: "2.0.0", type: "module", main: "./a.js" })); b.t.write(`${at}/a.js`, W("near")); b.t.write(`${at}/work.js`, W("near")); return at; },
   nearerLink: (b, l) => { const f = dirname(b.pick(l)); const n = b.pick(["lib", "dep", "@s/con"]); const at = `${f === "." ? "" : `${f}/`}node_modules/${n}`; const to = b.pick(b.t.all().filter((e) => e.dir && !at.startsWith(e.p) && !e.p.startsWith("node_modules"))); if (!to || b.t.has(at)) return null; b.t.link(to.p, at); return `${at} -> ${to.p}`; },
   publicFile: (b, l) => add(b, `public/${b.pick(["gone.js", "gone.svg", "seen", "seen.js", ...l.slice(0, 6)])}`),
   target: (b) => { const all = b.t.all().filter((e) => e.p.endsWith("package.json")); if (!all.length) return null; const e = b.pick(all); const text = readFileSync(b.t.at(e.p), "utf8"); const ts = [...text.matchAll(/"(\.\/[^"]*)"/g)].map((m) => m[1]!.replace("*", b.pick(["x", "work", "index"]))); if (!ts.length) return null; const q = join(dirname(e.p), b.pick(ts)); return add(b, q + b.pick(["", "", ".js", "/index.js", ".ts"])); },
@@ -87,7 +89,7 @@ const changes: Record<string, (b: Build, list: string[]) => string | null> = {
   moveTarget: (b, l) => { const p = b.pick(l); if (!b.t.has(p) || p === TEST || p.startsWith("vitest.config")) return null; const q = p.slice(0, p.length - extname(p).length) + b.pick(CODE); if (b.t.has(q) || installed(p)) return null; renameSync(b.t.at(p), b.t.at(q)); return `${p} is ${q}`; },
 };
 /** An installed package changed in place: an install, which the key does not promise to see. */
-const installed = (p: string) => p.startsWith("node_modules/dep/");
+const installed = (p: string) => p.startsWith("node_modules/dep/") || p.startsWith("node_modules/.pnpm/");
 function add(b: Build, p: string) { try { if (b.t.has(p) || installed(p) || p.startsWith("..") || p.startsWith("vitest.config")) return null; b.t.write(p, body(extname(p), "new")); return p; } catch { return null; } }
 const json = (f: string): Record<string, unknown> | null => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
 
@@ -139,7 +141,7 @@ function beside(root: string, list: readonly string[], targets: readonly string[
   out.links = deepLinks(root);
   for (const l of deepLinks(root)) look(l.split(" -> ")[0]!);
   const all = (d: string): string[] => names(join(root, d)).flatMap((e) => (e.isDirectory() ? all(`${d}/${e.name}`) : [`${d}/${e.name}`]));
-  out.public = all("public").sort();
+  out.public = [statSync(join(root, "public"), { throwIfNoEntry: false })?.isFile() ? "a file" : "", ...all("public")].sort();
   return { text: JSON.stringify(out), pattern };
 }
 
@@ -159,7 +161,7 @@ function lost(root: string, walk: any): string[] {
   for (const { from, name } of walk.packages?.imports ?? []) {
     let kind = "";
     for (let d = from; kind === ""; d = dirname(d)) {
-      try { kind = lstatSync(join(root, d, "node_modules", name)).isSymbolicLink() ? "link" : "folder"; } catch {}
+      try { const at = join(root, d, "node_modules", name); kind = lstatSync(at).isSymbolicLink() && !relative(realpathSync(root), realpathSync(at)).startsWith("node_modules/") ? "link" : "folder"; } catch {}
       if (d === "." || d === "" || d === "/") break;
     }
     if (kind === "" && existsSync(join(dirname(dirname(root)), "node_modules", name))) kind = "folder";
