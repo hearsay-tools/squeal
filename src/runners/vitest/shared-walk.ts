@@ -1,4 +1,6 @@
-import { isAbsolute } from "node:path";
+import { readFileSync } from "node:fs";
+import { findPackageJSON } from "node:module";
+import { isAbsolute, join } from "node:path";
 import type { Plugin } from "vite";
 import type { TestProject } from "vitest/node";
 import { compare } from "../../core/fs/compare.js";
@@ -112,9 +114,29 @@ const HARMLESS: ReadonlySet<string> = new Set([
   "buildEnd",
 ]);
 
-function leads(plugin: Plugin): boolean {
+function leads(plugin: Plugin, react6: boolean): boolean {
   if (KNOWN_PLUGINS.has(plugin.name)) return false;
-  return Object.entries(plugin).some(([key, v]) => v !== undefined && !HARMLESS.has(key));
+  // Its `options` does nothing inside Vite. In other major versions the plugin
+  // of this name can run the project's own Babel plugins.
+  const known = react6 && plugin.name === "vite:react-babel" ? "options" : null;
+  return Object.entries(plugin).some(
+    ([key, v]) => v !== undefined && !HARMLESS.has(key) && key !== known,
+  );
+}
+
+/** Whether the project's `@vitejs/plugin-react` is of the major version that was read. */
+function hasReact6(project: TestProject): boolean {
+  const { configFile, root } = project.vite.config;
+  const versions = [configFile, join(root, "x.js")].flatMap((from) => {
+    if (!from) return [];
+    try {
+      const file = findPackageJSON("@vitejs/plugin-react", from);
+      return file ? [JSON.parse(readFileSync(file, "utf8")).version] : [];
+    } catch {
+      return [];
+    }
+  });
+  return versions.length > 0 && versions.every((v) => /^6\./.test(String(v)));
 }
 
 /**
@@ -132,12 +154,13 @@ export function walkSettings(
     if (!paths.isProjectFile(file) && !file.includes("/node_modules/")) return;
   }
   const { config, environments } = project.vite;
+  const react6 = hasReact6(project);
   const targets = new Set<RelativePath>();
   const said: unknown[] = [];
   for (const each of [config, ...Object.values(environments).map((e) => e.config)]) {
     const { resolve, plugins } = each;
     if (resolve.tsconfigPaths === true || resolve.preserveSymlinks) return;
-    if (plugins.some(leads)) return;
+    if (plugins.some((p) => leads(p, react6))) return;
     const aliases: string[][] = [];
     for (const { find, replacement, customResolver } of resolve.alias) {
       if (customResolver !== undefined && customResolver !== null) return;
