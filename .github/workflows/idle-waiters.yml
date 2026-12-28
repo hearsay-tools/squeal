@@ -40,9 +40,30 @@ jobs:
           cat /proc/loadavg
           awk '$1>=12{exit 1}' /proc/loadavg
           nice -n 10 cargo test --locked -j 4 -p squeal-daemon --features daemon-allocator --lib -- pressure:: --include-ignored --nocapture --test-threads=1
-      - name: Parked sessions
-        if: always()
+      - name: Prove each pressure guard
         run: |
-          cat /proc/loadavg
-          awk '$1>=12{exit 1}' /proc/loadavg
-          nice -n 10 cargo test --locked -j 4 -p squeal-cli --test cli -- daemon::restart::waiter::resumed::pressure --nocapture
+          python3 - <<'PY'
+          import os, subprocess, pathlib
+          cuts = [
+          ('service/supervise.rs','Arc::strong_count(engine) != 1 || engine.answering()', 'engine.answering()', 'a_pinned_call'),
+          ('service/supervise.rs','Arc::strong_count(engine) != 1 || engine.answering()', 'Arc::strong_count(engine) != 1', 'a_slow_answer'),
+          ('registration/handle/mailbox.rs','!j.engine().has_unfinished_work()', 'true', 'a_queued_file'),
+          ('service/hooks/drive/idle.rs','!i.files.is_empty() || i.new_files', 'i.new_files', 'a_pending_key'),
+          ('service/hooks/drive/idle.rs','!i.files.is_empty() || i.new_files', '!i.files.is_empty()', 'new_files_keep'),
+          ('receipts/waits.rs','wait.may_yield = false;', 'let _ = wait;', 'a_new_end_with_an_untold_failure'),
+          ]
+          failures=[]
+          for file, old, new, case in cuts:
+              print('MUTANT',file,repr(old),'=>',repr(new),case,flush=True)
+              p=pathlib.Path('crates/squeal-daemon/src')/file
+              s=p.read_text()
+              assert s.count(old)==1
+              assert os.getloadavg()[0]<12
+              p.write_text(s.replace(old,new))
+              cmd='nice -n 10 cargo test --locked -j 4 -p squeal-daemon --features daemon-allocator --lib -- pressure::'+case+' --include-ignored --nocapture --test-threads=1'
+              c=subprocess.run(cmd.split(),stdout=subprocess.PIPE, stderr=subprocess.STDOUT,text=True)
+              print(c.stdout,flush=True)
+              if c.returncode!=101 or '0 passed; 1 failed' not in c.stdout or 'assertion' not in c.stdout: failures.append(case)
+              p.write_text(s)
+          assert not failures, failures
+          PY

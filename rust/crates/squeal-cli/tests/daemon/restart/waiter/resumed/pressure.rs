@@ -2,6 +2,8 @@
 use super::*;
 use crate::daemon::{call, saturation::CLONE};
 
+const WINDOW: &str = "3540000";
+
 fn empty_stop(repo: &Repo, key: &Key) {
     let idle = turn(repo, key).1.idle.expect("idle at Stop");
     assert!(idle.files.is_empty() && !idle.new_files);
@@ -9,36 +11,9 @@ fn empty_stop(repo: &Repo, key: &Key) {
 
 fn sibling_at(repo: &Fixture, n: usize) -> (PathBuf, Waiter) {
     let name = format!("tree-{n}");
-    let dir = repo.runtime.join(&name);
-    git(
-        repo,
-        &["worktree", "add", "--detach", "-q", dir.to_str().unwrap()],
-    );
-    fs::create_dir(dir.join("node_modules")).unwrap();
+    let dir = linked(repo, &name);
     repo.roots.borrow_mut().push(dir.clone());
-    let hook = |command: &str, event: &str| {
-        let mut child = repo
-            .cli()
-            .current_dir(&dir)
-            .env("CLAUDE_CODE_SESSION_ATTENDED", "1")
-            .args(["hook", "claude-code", command])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let payload = claude_payload(
-            event,
-            object! {"session_id" => name.as_str(), "stop_hook_active" => false},
-        );
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(payload.as_bytes())
-            .unwrap();
-        Waiter(Some(child))
-    };
+    let hook = |command, event| attended(repo, &dir, &name, command, event, WINDOW);
     let began = Instant::now();
     let out = hook("session-start", "SessionStart").output();
     let took = began.elapsed();
@@ -73,18 +48,10 @@ fn parked_waiters_leave_room_for_another_attended_session() {
     let (repo, layout, key) = session();
     end_turn(&repo);
     empty_stop(&repo, &key);
-    let mut first = Waiter::parked_for(&repo, "Stop", "3540000");
+    let mut first = Waiter::parked_for(&repo, "Stop", WINDOW);
     let initial = engine(&repo, &repo.root).unwrap();
     let mut peers: Vec<_> = (2..=32).map(|n| sibling_at(&repo, n)).collect();
-    {
-    let path=repo.runtime.join("counts");
-    let prior=fs::read(&path).unwrap().len();
-    let started=Instant::now();
-    thread::sleep(Duration::from_secs(10));
-    let now=fs::read(&path).unwrap();
-    let n=|b:u8| now[prior..].iter().filter(|&&c|c==b).count();
-    println!("sample {:?}: {} poll, {} locate, {} other request, {} socket opens",started.elapsed(),n(b'p'),n(b'l'),n(b'x'),n(b'o'));
-    }
+    thread::sleep(Duration::from_secs(1));
     assert!(alive(&mut first));
     assert_eq!(waiter_lock::state(&layout, &key).unwrap(), State::Held);
     assert!(peers.iter_mut().all(|(_, waiter)| alive(waiter)));
@@ -105,15 +72,7 @@ fn parked_waiters_leave_room_for_another_attended_session() {
     peers.push(sibling_at(&repo, 33));
     assert!(engine(&repo, &peers.last().unwrap().0).is_some());
     assert!(engine(&repo, &repo.root).is_none());
-    {
-    let path=repo.runtime.join("counts");
-    let prior=fs::read(&path).unwrap().len();
-    let started=Instant::now();
-    thread::sleep(Duration::from_secs(10));
-    let now=fs::read(&path).unwrap();
-    let n=|b:u8| now[prior..].iter().filter(|&&c|c==b).count();
-    println!("sample {:?}: {} poll, {} locate, {} other request, {} socket opens",started.elapsed(),n(b'p'),n(b'l'),n(b'x'),n(b'o'));
-    }
+    thread::sleep(Duration::from_secs(1));
     assert!(alive(&mut first));
     assert_eq!(waiter_lock::state(&layout, &key).unwrap(), State::Held);
     assert!(engine(&repo, &repo.root).is_none());

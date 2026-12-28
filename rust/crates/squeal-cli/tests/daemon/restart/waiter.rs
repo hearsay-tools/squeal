@@ -34,7 +34,6 @@ impl Waiter {
             .cli()
             .env("CLAUDE_CODE_SESSION_ATTENDED", "1")
             .env("SQUEAL_WAITER_TIMEOUT_MS", ms)
-            .env("SQUEAL_TRACE_1104",repo.runtime.join("counts"))
             .args(["hook", "claude-code", name])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

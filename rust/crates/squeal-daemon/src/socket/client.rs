@@ -57,7 +57,6 @@ fn open_or(
     check(deadline)?;
     let path = scratch.socket().map_err(io::Error::other)?;
     check(deadline)?;
-    trace1104(b'o');
     let mut stream = sys::connect(&path)?;
     if let Some(Ungreeted { at, ask }) = ungreeted {
         let mut fds = [sys::interest(&stream, libc::POLLIN)];
@@ -95,12 +94,6 @@ fn open_or(
     ))
 }
 
-fn trace1104(b:u8) {
-    use std::{fs::OpenOptions,io::Write};
-    if let Some(path)=std::env::var_os("SQUEAL_TRACE_1104"){
-        OpenOptions::new().append(true).create(true).open(path).unwrap().write_all(&[b]).unwrap();
-    }
-}
 /// Returns a validated greeting only. Timeout and malformed replies are not absence.
 /// A daemon of another version is an error that names it.
 pub fn ping(scratch: &Scratch, deadline: Instant) -> io::Result<Pong> {
@@ -196,7 +189,6 @@ pub fn intend(
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let data = request.packet(scratch.clone_id(), &owner.incarnation, deadline)?;
-    trace1104(match request { Request::Locate(_) => b'l', Request::Hook{hook,..} if matches!(hook.action,squeal_hooks::Action::Poll(_)) => b'p', _ => b'x' });
     let (stream, current) = open(scratch, deadline)?;
     if current.incarnation != owner.incarnation
         || current.version != owner.version
@@ -231,7 +223,6 @@ pub(super) fn checked_exchange(
     request: &Request,
     deadline: Instant,
 ) -> io::Result<Reply> {
-    trace1104(match request { Request::Locate(_) => b'l', Request::Hook{hook,..} if matches!(hook.action,squeal_hooks::Action::Poll(_)) => b'p', _ => b'x' });
     let (stream, current) = open(scratch, deadline)?;
     if current.incarnation != owner.incarnation
         || current.version != owner.version
