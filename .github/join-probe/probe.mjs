@@ -90,7 +90,7 @@ async function measure(s, roots, what, limit = 240000) {
 import { idOf } from "../../bench/evidence.mjs";
 const stop = (s, root) => run(s.bin, ["stop"], root, s.env, true);
 async function ready(tag) {
-  const both = ["beta", "stable"].map((x) => side(x, tag));
+  const both = ["old", "new", "stable"].map((x) => side(x, tag));
   for (const s of both) {
     run(s.bin, ["start"], s.roots[0], s.env);
     run(s.bin, ["run", "--all", "--wait", "600000"], s.roots[0], s.env);
