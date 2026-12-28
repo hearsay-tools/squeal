@@ -5,22 +5,10 @@ fn next(r: &mut u64) -> usize {
     (*r >> 32) as usize
 }
 
-fn advance(e: &mut WorktreeEngine, log: &mut Log, whole: bool, allow: bool) {
-    let mut saw = false;
+fn advance(e: &mut WorktreeEngine, log: &mut Log, whole: bool, _allow: bool) {
     until(|| {
-        if allow || whole || e.partial_inventory() {
-            saw = true;
-            log.step(e);
-        } else {
-            e.step_with(0, 1000, |_| None, |_| {}).unwrap();
-            if let Some((token, w)) = e.pending() {
-                if matches!(w, Write::Inventory(_)) { saw = true; }
-                e.ack(token).unwrap();
-            }
-        }
-        if allow { saw = true; }
-        (whole && e.control().ready && !e.partial_inventory())
-            || (!whole && saw && (e.partial_inventory() || e.control().ready))
+        log.step(e);
+        e.control().ready || (!whole && e.partial_inventory())
     });
 }
 
