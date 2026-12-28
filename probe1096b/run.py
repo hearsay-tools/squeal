@@ -31,7 +31,7 @@ export default async ({{mode}})=>{{
   write(p/'package.json',json.dumps({'name':'words','version':'1.0.0','type':'module','exports':{'./load':'./load.mjs'}}))
   write(p/'load.mjs',"import fs from 'node:fs';import {parseEnv} from 'node:util';Object.assign(process.env,parseEnv(fs.readFileSync('.env.local','utf8')));")
  for f in tests:
-  write(x.root/f,'''import fs from 'node:fs';import {it,afterAll} from 'vitest';
+  write(x.root/f,'''import fs from 'node:fs';import {it,afterAll} from 'vitest';import {x} from './source.mjs';
 const mark=s=>fs.appendFileSync(process.env.PROBE_MARK,s+'\\n');
 afterAll(()=>mark('test-end'));
 it('value',async()=>{mark('test-start:'+process.env.OPT);await new Promise(r=>setTimeout(r,280));if(process.env.OPT!=='goodSYNTHETIC_1096')throw Error('wrong env '+process.env.OPT);});
@@ -48,11 +48,13 @@ def rounds_a(shard,pilot=False):
  rng.shuffle(stages)
  for i,stage in enumerate(stages[:2] if pilot else stages):
   n=shard*8+i;v='5.0.3' if n%2==0 else '4.1.10'
-  op=['AB','ABA','writer-human','create','delete'][n%5]
+  op='writer-human' if stage in ['test-start','reuse'] else ['AB','ABA','create','delete'][n%4]
   x=fixture(v)
   try:
    config(x,package=n%4==0,isolate=n%7!=0)
    x.set(None if op=='create' else 'good')
+   if op=='writer-human':
+    p=x.root/tests[1];t=opt(p);t=t.replace("await new Promise(r=>setTimeout(r,280));",f"for(let i=0;i<200&&!fs.existsSync('{x.go}');i++)await new Promise(r=>setTimeout(r,5));if(fs.existsSync('{x.go}')){{fs.writeFileSync('.env.local','OPT=badWriter\\n');fs.writeFileSync('{x.home}/written','');fs.unlinkSync('{x.go}');}}");write(p,t)
    if op=='delete':
     # Deletion makes OPT undefined; final plain must fail.
     pass
@@ -75,8 +77,11 @@ def rounds_a(shard,pilot=False):
     # A test writes B, then the controller writes a distinct B value.
     # Modify only before launch would miss reuse; use an external go gate.
     # This operation's writer is an actual Node process, like a generator.
-    x.cmd('node','-e',"require('fs').writeFileSync('.env.local','OPT=badWriter\\n')")
-    sleep(.03);x.set('bad')
+    write(x.go,'')
+    for _ in range(200):
+     if (x.home/'written').exists():break
+     sleep(.005)
+    hit=hit and (x.home/'written').exists();sleep(.03);x.set('bad')
    elif op=='ABA':
     x.set('bad');sleep(.035);x.set('good')
    else:x.set(None if op=='delete' else 'bad')
@@ -131,3 +136,24 @@ def rounds_b(kind,pilot=False):
 if trial=='pilot':rounds_a(0,True);rounds_b('load',True)
 elif trial.startswith('A'):rounds_a(int(trial[1:]))
 elif trial.startswith('B'):rounds_b(trial[1:])
+
+def writers(kind):
+ active=[]
+ try:
+  for v in ['5.0.3','4.1.10']:
+   x=Fixture(v,kind)
+   if kind=='restore':write(x.root/'.env','TMP=0\n')
+   if kind in ['same','setup','pull']:write(x.root/'.env.local','GENERATED=1\n')
+   if kind=='pull':
+    write(x.root/'generate.cjs',"require('node:fs').writeFileSync('.env.local','GENERATED=1\\n')")
+    write(x.root/'setup.mjs',"import {execFileSync} from 'node:child_process';export default function(){execFileSync(process.execPath,['generate.cjs'])}")
+   x.launch();s=x.wait(limit=12000)
+   active.append((x,vector(s),opt(x.marker).count('\n')))
+  sleep(122)
+  for x,first,count in active:
+   last=x.status(*tests);after=opt(x.marker).count('\n')
+   emit('W',writer=kind,v=x.v,first=first,last=vector(last),entries=[count,after],plain=x.plain(),selection=last['selection'])
+ finally:
+  for x,_,_ in active:x.close()
+
+if trial.startswith('W'):writers(trial[1:])

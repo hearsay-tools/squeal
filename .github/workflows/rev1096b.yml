@@ -7,7 +7,7 @@ on:
       phase:
         default: pilot
         type: choice
-        options: [pilot, A, B, C]
+        options: [pilot, A, B, C, W]
 permissions:
   contents: read
 env:
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: ${{ fromJSON(inputs.phase == 'A' && '["A0","A1","A2","A3","A4","A5","A6","A7","A8","A9"]' || inputs.phase == 'B' && '["Bfs","Bonce","Bload","Bchild","Bglobal"]' || inputs.phase == 'C' && '["C"]' || '["pilot"]') }}
+        trial: ${{ fromJSON(inputs.phase == 'A' && '["A0","A1","A2","A3","A4","A5","A6","A7","A8","A9"]' || inputs.phase == 'B' && '["Bfs","Bonce","Bload","Bchild","Bglobal"]' || inputs.phase == 'C' && '["Cagrees","Cafter","Creuse","Creader","Cmissing","Cactive"]' || inputs.phase == 'W' && '["Wsame","Wsetup","Wpull","WtemporaryRead","WslowRead","Wrestore","Wchange"]' || '["pilot"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,6 +50,12 @@ jobs:
       - name: Compare exact commits
         run: |
           set -eu
+          if [[ "${{ matrix.trial }}" == C* ]]; then
+            git switch --detach 497c06570ae419bfd75957f10627afefe50dda31
+            pnpm install --frozen-lockfile
+            CASE="${{ matrix.trial }}" python3 -u /tmp/prb/mutate.py "${{ matrix.trial }}" | tee /tmp/mutation.log
+            exit "${PIPESTATUS[0]}"
+          fi
           for side in base head; do
             case $side in
               head) git switch --detach 497c06570ae419bfd75957f10627afefe50dda31 ;;
