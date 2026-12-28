@@ -24,6 +24,12 @@ jobs:
           git checkout --detach c1b946c3222049d9e1c80b81d4c1895e529759b7
           command -v strace
           command -v timeout
+          python3 - <<'PYSETUP'
+          from pathlib import Path
+          p = Path('rust/crates/squeal-cli/tests/lifecycle/mod.rs')
+          s = p.read_text().replace('self.cmd(env!("CARGO_BIN_EXE_squeal"))', 'let mut cmd = self.cmd(env!("CARGO_BIN_EXE_squeal")); cmd.env("SQUEAL_RUNNER_HOST", concat!(env!("CARGO_MANIFEST_DIR"), "/../../../plugins/claude-code/dist/cli/squeal.mjs")); cmd')
+          p.write_text(s)
+          PYSETUP
           printf '\n#[cfg(target_os = "linux")]\n#[path = "/tmp/review1072-endtoend.rs"]\nmod review1072_endtoend;\n' >> rust/crates/squeal-cli/tests/lifecycle/slow_copy.rs
       - name: Compile the focused test
         working-directory: rust
@@ -33,11 +39,12 @@ jobs:
       - name: One real-copy attempt, no timing retry
         working-directory: rust
         run: |
+          set -o pipefail
           nice -n 10 cargo test --locked -j 4 -p squeal-cli --test cli review1072_one_real_copy_killed_in_last_five_ms -- --nocapture --test-threads=1 2>&1 | tee /tmp/1072-e2e.log
       - name: Restore candidate
         if: always()
         run: |
-          git restore rust/crates/squeal-cli/tests/lifecycle/slow_copy.rs
+          git restore rust/crates/squeal-cli/tests/lifecycle/slow_copy.rs rust/crates/squeal-cli/tests/lifecycle/mod.rs
           git rev-parse HEAD
           git status --short
       - uses: actions/upload-artifact@v4
