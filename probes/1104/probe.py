@@ -247,6 +247,13 @@ def B():
 try:
  if CASE=='A':A()
  elif CASE=='B':B()
+ elif CASE=='N':
+  mk(2)
+  for i in (1,2):start(i)
+  before=served();time.sleep(2);after=served()
+  ok=before==after=={1,2} and all(p.poll() is None for p in W.values())
+  log(named_test='no_pressure_retains_empty_waiters',before=sorted(before),after=sorted(after),alive=sum(p.poll() is None for p in W.values()),passed=ok)
+  if not ok:sys.exit(1)
  else:raise ValueError(CASE)
 finally:
  log(summary=True,case=CASE,completed=completed,yielded=yielded,faults=faults,unfinished=unfinished)

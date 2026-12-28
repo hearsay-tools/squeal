@@ -1,8 +1,12 @@
 name: Independent 1104
 on:
-  push:
-    branches: [cez/60735288-rev-1104-probe]
   workflow_dispatch:
+    inputs:
+      case:
+        type: choice
+        options: [A, B, C]
+        required: true
+        default: C
 permissions:
   contents: read
 jobs:
@@ -10,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [A, B, C]
+        case: ["${{ inputs.case }}"]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:

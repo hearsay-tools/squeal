@@ -22,13 +22,31 @@ try:
  edit(pathlib.Path('src/service/hooks/drive/idle.rs'),'!i.files.is_empty() || i.new_files','!i.files.is_empty()')
  run('new-files-exception',cmd)
  for p,t in changed.items():p.write_text(t)
- # Restoring foreground use on idle polls must stop the integration scenario.
+ # Restoring foreground use on idle polls must stop this exact boundary test.
+ p=root/'tests/service/pressure.rs'
+ changed.setdefault(p,p.read_text())
+ p.write_text(p.read_text()+'''
+#[test]
+fn background_contact_does_not_refresh_pressure_grace() {
+    let f = Fixture::new();
+    let (mut r, call) = offered(&f);
+    let root = call.settings.root.clone();
+    let id = call.handle.incarnation().to_owned();
+    drop(r.background(&root, &id, end()).unwrap());
+    let Slot::Active { activity, .. } = r.roots.values().next().unwrap() else { panic!() };
+    assert!(activity.used.elapsed() >= Duration::from_secs(1));
+}
+''')
+ grace=cmd.copy();grace[grace.index(name)]='background_contact_does_not_refresh_pressure_grace'
+ run('grace-control',grace)
+
  edit(pathlib.Path('src/service/registry.rs'),'activity.contact(Instant::now());','activity.touch(Instant::now());')
- cli=['cargo','test','--manifest-path','rust/Cargo.toml','--locked','-j','2','-p','squeal-cli','--test','cli','daemon::restart::waiter::resumed::pressure::parked_waiters_leave_room_for_another_attended_session','--','--ignored','--nocapture','--test-threads=1']
- run('poll-renews-grace',cli)
+ cli=['cargo','test','--manifest-path','rust/Cargo.toml','--locked','-j','2','-p','squeal-cli','--test','cli','daemon::restart::waiter::resumed::pressure::parked_waiters_leave_room_for_another_attended_session','--','--nocapture','--test-threads=1']
+ run('poll-renews-grace',grace)
  for p,t in changed.items():p.write_text(t)
  # Under no pressure call the otherwise-pressure-only handoff each tick.
  edit(pathlib.Path('src/service/supervise.rs'),'self.reap_history(now);','self.reap_history(now);\n        self.registry.lock().unwrap().make_room();')
- run('without-pressure',cli)
+ run('build-without-pressure',['cargo','build','--manifest-path','rust/Cargo.toml','--locked','-j','2','-p','squeal-cli'])
+ run('without-pressure',['python3','probes/1104/probe.py','N','rust/target/debug/squeal','1','mutant'])
 finally:
  for p,t in changed.items():p.write_text(t)
