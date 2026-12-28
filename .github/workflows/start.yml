@@ -1,0 +1,70 @@
+name: 032-1108 diagnosis
+on:
+  push:
+    branches: ['cez/60735288-start-trace']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  exercise:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [original, restart]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 64
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            rust/target
+          key: review1106-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            review1099-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+            ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Fixtures
+        if: matrix.trial != 'P'
+        run: |
+          cp -r probe1106 /tmp/pr1106
+          for v in 5.0.3 4.1.10; do
+            mkdir /tmp/v$v
+            (cd /tmp/v$v && printf '{"type":"module","dependencies":{"vitest":"%s","vite":"8.4.0"}}' "$v" > package.json && pnpm install --no-frozen-lockfile --config.minimum-release-age=0)
+          done
+      - uses: actions/checkout@v4
+        if: matrix.trial == 'stable'
+        with:
+          ref: squeal--v0.1.812
+          persist-credentials: false
+          path: stable
+      - name: Compare
+        run: |
+          if [ '${{ matrix.trial }}' = stable ]; then
+            mkdir /tmp/stable
+            git -C stable archive squeal--v0.1.812 plugins/claude-code | tar -xf - -C /tmp/stable
+            printf '%s\n' '#!/bin/sh' 'exec node /tmp/stable/plugins/claude-code/dist/cli/squeal.mjs "$@"' >/tmp/stable-cli
+            chmod +x /tmp/stable-cli
+          else
+            if [ '${{ matrix.trial }}' = upgrade ]; then
+              git switch --detach a0d18f4d3d
+              (cd rust && cargo build --locked -p squeal-cli -q -j 4)
+              cp rust/target/debug/squeal /tmp/old
+            fi
+            git switch --detach 03d6cca17c
+            python3 /tmp/pr1106/instrument.py
+            (cd rust && cargo build --locked -p squeal-cli -q -j 4)
+          fi
+          python3 -u /tmp/pr1106/diagnose.py base ${{ matrix.trial }}
+          cat /tmp/sync-trace
