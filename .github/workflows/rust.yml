@@ -4,21 +4,24 @@ on:
     inputs:
       phase:
         type: choice
-        options: [pilot, counted, mutations, verify]
+        options: [pilot, counted, mutations, verify, repaired, mask-repair]
         default: pilot
+      head:
+        type: string
+        default: 4dd072ece311c6cbc4738de9f1322e7b526d2700
 permissions:
   contents: read
 jobs:
   probe:
-    if: inputs.phase == 'pilot' || inputs.phase == 'counted'
+    if: inputs.phase == 'pilot' || inputs.phase == 'counted' || inputs.phase == 'repaired'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       max-parallel: 8
       matrix:
-        version: [base, head]
-        lane: ${{ fromJSON(inputs.phase == 'pilot' && '["A0","B"]' || '["A0","A1","A2","B"]') }}
+        version: ${{ fromJSON(inputs.phase == 'repaired' && '["head"]' || '["base","head"]') }}
+        lane: ${{ fromJSON(inputs.phase == 'repaired' && '["B"]' || inputs.phase == 'pilot' && '["A0","B"]' || '["A0","A1","A2","B"]') }}
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_BUILD_JOBS: '2'
@@ -32,7 +35,7 @@ jobs:
           path: probe
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.version == 'base' && '859935cb75fd36b294e4153f161913445164bf83' || '4dd072ece311c6cbc4738de9f1322e7b526d2700' }}
+          ref: ${{ matrix.version == 'base' && '859935cb75fd36b294e4153f161913445164bf83' || inputs.head }}
           path: candidate
       - uses: actions/setup-node@v4
         with:
@@ -65,14 +68,14 @@ jobs:
           path: '*.log'
 
   mutation:
-    if: inputs.phase == 'mutations'
+    if: inputs.phase == 'mutations' || inputs.phase == 'mask-repair'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       max-parallel: 5
       matrix:
-        kind: [retry, deadline, auth, reason, mask]
+        kind: ${{ fromJSON(inputs.phase == 'mask-repair' && '["mask"]' || '["retry","deadline","auth","reason","mask"]') }}
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_BUILD_JOBS: '2'
@@ -83,7 +86,7 @@ jobs:
           path: probe
       - uses: actions/checkout@v4
         with:
-          ref: 4dd072ece311c6cbc4738de9f1322e7b526d2700
+          ref: ${{ inputs.head }}
           path: candidate
       - uses: actions/setup-node@v4
         with:
@@ -116,7 +119,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 4dd072ece311c6cbc4738de9f1322e7b526d2700
+          ref: ${{ inputs.head }}
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:

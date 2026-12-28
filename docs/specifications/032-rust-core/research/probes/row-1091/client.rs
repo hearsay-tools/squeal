@@ -1,7 +1,7 @@
 //! Independent client-path probe. Installed under daemon/remote_walk on both revisions.
 use super::*;
 
-fn setup(case: usize) -> (Repo, Gate, std::ffi::OsString) {
+fn setup(case: usize, round: usize, repair: bool) -> (Repo, Gate, std::ffi::OsString) {
     let repo=Repo::new(); seed(&repo.root,&repo.runtime);
     let marker=repo.runtime.join("executions");
     fs::write(repo.root.join("x.test.mjs"),format!("import test from 'node:test'; import fs from 'node:fs'; test('one',()=>fs.appendFileSync({:?},'run\\n'));",marker.to_str().unwrap())).unwrap();
@@ -10,8 +10,11 @@ fn setup(case: usize) -> (Repo, Gate, std::ffi::OsString) {
     commit(&repo);
     let config=repo.runtime.join(".config/squeal"); fs::create_dir_all(&config).unwrap();
     let pool=|target:&str| object!{"target"=>target,"maxLeases"=>2,"runners"=>array!["node-test"],"lanes"=>"all","planning"=>"remote","whenLost"=>"not-run","diskCheck"=>object!{"enabled"=>false}};
-    let settings=object!{"pools"=>object!{"box"=>pool(if case==4 {"node@123-worker.example.org"} else {"bad"}),"second"=>pool("good")},"repositories"=>object!{repo.root.to_str().unwrap()=>object!{"start"=>"on-demand","whenFull"=>if case==2 || case==4 {"wait"} else {"not-run"},"stack"=>if case==3 {array!["box","second"]} else {array!["box"]}}}};
+    let address=if repair {["node@123-worker.example.org","node@10.1.2.3","node@1box"][(round/5)%3]} else {"node@123-worker.example.org"};
+    let settings=object!{"pools"=>object!{"box"=>pool(if case==4 {address} else {"bad"}),"second"=>pool("good")},"repositories"=>object!{repo.root.to_str().unwrap()=>object!{"start"=>"on-demand","whenFull"=>if case==2 || case==4 {"wait"} else {"not-run"},"stack"=>if case==3 {array!["box","second"]} else {array!["box"]}}}};
     fs::write(config.join("pools.json"),to_string(&settings)).unwrap();
+    let failure=format!("{address}: Permission denied (publickey).{}",if repair {" tool node@22.19.0"} else {""});
+    fs::write(repo.runtime.join("failure"),failure).unwrap();
     if matches!(case,0|2|3|4) {fs::write(repo.runtime.join("offline"),"").unwrap();}
     let ssh=repo.runtime.join("ssh");
     fs::write(&ssh,r#"#!/bin/sh
@@ -22,7 +25,8 @@ for cmd; do :; done
 printf '%s\n' "$target" >> "$HOME/asks"
 while [ ! -f "$HOME/go" ] && [ -d "$HOME" ]; do /bin/sleep 0.02; done
 if [ "$target" = bad ] && [ -f "$HOME/offline" ]; then
-  echo 'node@123-worker.example.org: Permission denied (publickey).' >&2
+  cat "$HOME/failure" >&2
+  echo >&2
   exit 255
 fi
 HOME="$HOME/there"
@@ -42,11 +46,12 @@ fn executions(repo:&Repo)->usize {fs::read_to_string(repo.runtime.join("executio
 fn independent_client_rounds() {
     let base=std::env::var("REVIEW_VERSION").unwrap()=="base";
     let pilot=std::env::var("REVIEW_PHASE").unwrap()=="pilot";
+    let repair=std::env::var("REVIEW_PHASE").unwrap()=="repaired";
     let count=if pilot {2} else {25};
     let mut faults=0;
     for round in 0..count {
         let case=if pilot {if round==0 {0} else {4}} else {round%5};
-        let (repo,gate,path)=setup(case);
+        let (repo,gate,path)=setup(case,round,repair);
         let linked=sibling(&repo,&path);
         let opener=if case==1 {let p=repo.runtime.clone();Some(std::thread::spawn(move || {std::thread::sleep(Duration::from_secs(5));fs::write(p.join("go"),"").unwrap();}))} else {gate.open();None};
         let run=bounded(&repo,&["run","--all","--wait","15000"],Duration::from_secs(22));
@@ -64,14 +69,16 @@ fn independent_client_rounds() {
             recovered=Some(again.code==Some(0) && executions(&repo)==1);
         }
         let cause=text.contains("Permission denied");
-        let leaked_run=text.contains("node@123-worker.example.org");
-        let leaked_status=status.stdout.contains("node@123-worker.example.org");
-        let leaked_hook=hook.contains("node@123-worker.example.org");
+        let leaks=|s:&str| ["node@123-worker.example.org","node@10.1.2.3","node@1box"].iter().any(|a|s.contains(a));
+        let leaked_run=leaks(&text);
+        let leaked_status=leaks(&status.stdout);
+        let leaked_hook=leaks(&hook);
+        let keeps_version=!repair || matches!(case,1|3) || text.contains("node@22.19.0") && status.stdout.contains("node@22.19.0");
         let expected=if case==1 || case==3 {Some(0)} else {Some(3)};
-        let fault=run.code!=expected || !responsive || initially!=usize::from(case==1 || case==3) || recovered==Some(false) || (!matches!(case,1|3) && (!cause || leaked_run || leaked_status || leaked_hook));
+        let fault=run.code!=expected || !responsive || initially!=usize::from(case==1 || case==3) || recovered==Some(false) || !keeps_version || (!matches!(case,1|3) && (!cause || leaked_run || leaked_status || leaked_hook));
         faults+=usize::from(fault);
         let asks=fs::read_to_string(repo.runtime.join("asks")).unwrap_or_default();
-        eprintln!("REVIEW_B round={round} case={case} code={:?} ms={} executions={initially} cause={cause} leaked_run={leaked_run} leaked_status={leaked_status} leaked_hook={leaked_hook} sibling={responsive} recovered={recovered:?} asks={} fault={fault} text={text:?} status={:?}",run.code,run.took.as_millis(),asks.lines().count(),status.stdout);
+        eprintln!("REVIEW_B round={round} case={case} code={:?} ms={} executions={initially} cause={cause} leaked_run={leaked_run} leaked_status={leaked_status} leaked_hook={leaked_hook} keeps_version={keeps_version} sibling={responsive} recovered={recovered:?} asks={} fault={fault} text={text:?} status={:?}",run.code,run.took.as_millis(),asks.lines().count(),status.stdout);
     }
     eprintln!("REVIEW_B_SUMMARY version={} rounds={count} faults={faults}",if base {"base"} else {"head"});
     // Collect every round, including failures, before giving the verdict.
