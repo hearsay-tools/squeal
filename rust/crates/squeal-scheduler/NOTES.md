@@ -49,9 +49,11 @@ poll for jumps of the calendar. No sleep is needed in a test.
    runs, rests, or its run was lost. `number_after` takes it over for new
    settings, `unlist` for a file whose runner has failed (`kept.rs`).
    In the background that rank is good for one run (032-1076): a file whose
-   run was cut or refused waits among the transitive ones, shortest first, until
-   an edit gives it a new rank. Else the slowest importers of an edited file
-   led every run, each edit cut it, and the quick files never had a turn.
+   run was cut waits among the transitive ones, shortest first, until an edit
+   gives it a new rank. So does one that rests. A refusal in a run that no
+   edit cut leaves the rank: the next run knows what the file reads by then.
+   Else the slowest importers of an edited file led every run, each edit cut
+   it, and the quick files never had a turn.
    `Work.older` says that it changed before the daemon started. It waits
    behind newer work of its origin. While newer edits keep coming it takes part
    in the fair turn, one tier of five, and shares that with newer catch-up

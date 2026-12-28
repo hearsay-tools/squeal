@@ -252,23 +252,27 @@ impl Scheduler {
             .filter(|id| !results.contains_key(id))
             .count();
         let silent = f.silent(end);
+        let whole = f.cancelled.is_none() && end != End::Cancelled;
         for &id in &f.tier.files {
             let asked = (self.files.get(&id)).is_some_and(|e| self.asked_only(&e.work));
             let names = (self.files.get(&id)).and_then(|e| self.names_moved(&f, &e.work));
             let Some(entry) = self.files.get_mut(&id) else {
                 continue;
             };
-            if entry.phase != Phase::Running(run) {
-                continue;
-            }
-            let refused = results.get(&id) == Some(&Report::Unstable);
-            if refused && end != End::NotStarted {
+            let runs = entry.phase == Phase::Running(run);
+            let refused = results.get(&id) == Some(&Report::Unstable) && end != End::NotStarted;
+            if runs && refused {
                 entry.refuse(asked, names.as_ref());
             }
-            if end == End::NotStarted {
-                // It had no turn. A newer edit can have given it a better place.
+            // It had no turn, or needs another: no edit has cut that run. Its key
+            // can have moved already, and an edit given it a better place.
+            let again = refused && whole && entry.phase == Phase::Queued;
+            if again || runs && end == End::NotStarted {
                 let before = f.selected[&id].priority;
                 entry.work.priority = entry.work.priority.min(before);
+            }
+            if !runs {
+                continue;
             }
             entry.phase = match results.get(&id) {
                 _ if end == End::NotStarted => Phase::Queued,

@@ -190,3 +190,48 @@ fn a_front_place_comes_with_an_edit_and_only_a_run_uses_it_up() {
     assert_eq!(next.files[0].path, 1);
     assert_eq!(numbers(&next), [1, 3, 4]);
 }
+
+fn refused(t: &Tier) -> impl Iterator<Item = (FileId, Report)> {
+    t.files.iter().map(|&id| (id, Report::Unstable))
+}
+
+/// A test read a file that no key held yet, so its result is refused.
+#[test]
+fn a_refused_file_leads_the_next_run_unless_an_edit_cut_its_own() {
+    // Its key moves before the run is closed, or with it.
+    for (cut, moved) in [(false, false), (false, true), (true, false), (true, true)] {
+        let what = format!("cut {cut}, moved {moved}");
+        let mut s = slow_and_quick();
+        let run = start(&mut s, 0);
+        assert!(!cut || s.edit_comes(1, run.id, LANE));
+        if moved {
+            for n in 0..3 {
+                s.enqueue(1, ranked(n, 2), Origin::Backlog);
+            }
+        }
+        // A cut run can end by itself all the same.
+        assert!(s.finish(run.id, End::Completed, refused(&run)));
+        let next = start(&mut s, 60_000);
+        let first = if cut { [3, 4, 5] } else { [0, 1, 2] };
+        assert_eq!(numbers(&next), first, "{what}");
+    }
+}
+
+#[test]
+fn a_file_refused_again_and_again_rests_and_then_waits_behind() {
+    let mut s = slow_and_quick();
+    for now in 0..3 {
+        let run = start(&mut s, now);
+        assert_eq!(numbers(&run), [0, 1, 2], "{now}");
+        assert!(s.finish(run.id, End::Completed, refused(&run)));
+    }
+    assert!((0..3).all(|n| s.rests(ranked(n, 1).id)));
+    let run = start(&mut s, 3);
+    assert_eq!(numbers(&run), [3, 4, 5]);
+    complete(&mut s, &run);
+    assert_eq!(s.step(4, |_| None), Step::Idle(Some(30_003)));
+    for n in 3..6 {
+        s.enqueue(5, ranked(n, 2), Origin::CatchUp);
+    }
+    assert_eq!(numbers(&start(&mut s, 60_000)), [3, 4, 5]);
+}
