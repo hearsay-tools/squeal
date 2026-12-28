@@ -1,0 +1,55 @@
+name: Review 032-1110 repair targeted
+on:
+  push:
+    branches: ["cez/60735288-rev-1110-probes"]
+    paths: [".github/workflows/review-1110-r2-targeted.yml"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '4'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  targeted:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22.19.0", "26.13.0"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ddfc00df236c83b8623a5325391aeee8a1c790dc
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-review-1110
+          restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Pinned repair boundary tests
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          cd rust
+          cargo test --locked -j 4 -p squeal-engine --lib revision::disk::tests -- --nocapture --test-threads=1 2>&1 | tee ../disk.log
+          test ${PIPESTATUS[0]} = 0
+          cargo test --locked -j 4 -p squeal-engine --test assembly discovery::hint_cut -- --ignored --nocapture --test-threads=1 2>&1 | tee ../hints.log
+          test ${PIPESTATUS[0]} = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: targeted-${{ matrix.node }}
+          path: |
+            disk.log
+            hints.log
