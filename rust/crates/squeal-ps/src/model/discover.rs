@@ -343,7 +343,7 @@ fn lock_of_root(root: &str) -> Option<LockOf> {
 }
 
 /// `holds`: a held write lock of `pid` on its lock file; `None` when that cannot be told.
-pub(super) fn holds(
+fn holds(
     source: &dyn PsSource,
     pid: f64,
     lock_path: Option<&str>,

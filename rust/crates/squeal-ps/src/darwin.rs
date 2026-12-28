@@ -248,8 +248,16 @@ impl PsSource for DarwinSource {
         None
     }
 
-    fn open_paths(&self, pid: f64) -> Option<Vec<String>> {
-        Some(lifetime::paths(&self.open_files(pid)?))
+    /// No lock can be read here. The daemon closes a worktree lock that it does not get, so an
+    /// open one counts as held.
+    fn open_locks(
+        &self,
+        pid: f64,
+        wanted: &dyn Fn(&str) -> bool,
+    ) -> Option<Vec<(String, Option<bool>)>> {
+        let paths = lifetime::paths(&self.open_files(pid)?).into_iter();
+        let paths = paths.filter(|p| wanted(p));
+        Some(paths.map(|p| (p, Some(true))).collect())
     }
 
     fn lifetime_lock_path(&self, pid: f64) -> Option<std::path::PathBuf> {

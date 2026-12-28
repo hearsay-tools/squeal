@@ -184,6 +184,37 @@ impl PsSource for ProcSource {
         )
     }
 
+    /// By `fdinfo`, which the kernel writes under the file's own lock. `/proc/locks` is built in
+    /// pieces: while other processes take and drop locks, a read can skip one that is held.
+    fn open_locks(
+        &self,
+        pid: f64,
+        wanted: &dyn Fn(&str) -> bool,
+    ) -> Option<Vec<(String, Option<bool>)>> {
+        let pid = number_text(pid);
+        let mut found = Vec::new();
+        for name in self.proc.names(&format!("{pid}/fd"))? {
+            let Some(fd) = pid_of(&name) else { continue };
+            let fd = number_text(fd);
+            let link = || self.proc.link(&format!("{pid}/fd/{fd}"));
+            let Some(path) = link().filter(|p| wanted(p)) else {
+                continue;
+            };
+            let info = self.proc.text(&format!("{pid}/fdinfo/{fd}"));
+            // Closed meanwhile: the number can name another file now.
+            if link().as_ref() != Some(&path) {
+                continue;
+            }
+            let held = info.map(|info| {
+                info.lines()
+                    .filter_map(|line| lock_line(line.strip_prefix("lock:")?))
+                    .any(|l| l.kind == "POSIX" && !l.blocked && l.access == crate::Access::Write)
+            });
+            found.push((path, held));
+        }
+        Some(found)
+    }
+
     fn lifetime_lock_held(&self, pid: f64, path: &Path) -> Option<bool> {
         let key = self.file_key(path)?;
         let pid = number_text(pid);
