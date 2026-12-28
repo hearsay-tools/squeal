@@ -121,6 +121,9 @@ impl Scheduler {
         }
         f.hung = f.hung_at().is_some_and(|at| at <= now);
         f.cancelled = Some(reason);
+        if reason == Cancel::Backlog {
+            self.pardon(run);
+        }
     }
 
     fn preempt(&self, f: &Flight, now: u64, wake: &mut Wake) -> Option<Cancel> {
@@ -262,7 +265,8 @@ impl Scheduler {
             let runs = entry.phase == Phase::Running(run);
             let refused = results.get(&id) == Some(&Report::Unstable) && end != End::NotStarted;
             if runs && refused {
-                entry.refuse(asked, names.as_ref());
+                let cut = f.cancelled == Some(Cancel::Backlog);
+                entry.refuse(run, (asked, cut), names.as_ref());
             }
             // It had no turn, or needs another: no edit has cut that run. Its key
             // can have moved already, and an edit given it a better place.
