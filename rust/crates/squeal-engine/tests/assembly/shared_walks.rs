@@ -8,7 +8,7 @@ use squeal_engine::{
 use squeal_store::repos::TestFileRef;
 use squeal_wire::runner::Closure;
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     io,
     sync::{Arc, Mutex},
 };
@@ -566,6 +566,83 @@ fn a_result_whose_walk_turns_out_different_is_dropped() {
     let (dropped, wrong) = saved(&b, &store, &one);
     assert_eq!(wrong, Vec::<String>::new());
     assert_eq!(dropped.len(), 3, "{dropped:?}");
+}
+
+/// 032-1085: the other worktree stores its results after this one has listed.
+/// They count for the first keys as those of the first look do, and go with a
+/// walk that turns out different.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_result_stored_later_does_not_outlive_a_walk_that_turns_out_different() {
+    let (a, store) = (picks("later-one", "one"), Arc::new(Store::default()));
+    let (mut e, _) = start(&a, Some(&store));
+    let one = settled(&mut e);
+    let files = e.status().files.into_iter();
+    let results: HashMap<_, _> = files.map(|f| (f.file, f.known.unwrap())).collect();
+    until_in(10, || !store.is_empty());
+    e.shutdown().unwrap();
+
+    let b = picks("later-two", "two");
+    let (mut e, _) = start(&b, Some(&store));
+    let stored = Arc::new(Mutex::new(false));
+    let (there, known) = (stored.clone(), results.clone());
+    e.dormant_results(move |asked| {
+        let mut found = HashMap::new();
+        for (file, key) in asked.iter().filter(|_| *there.lock().unwrap()) {
+            let result = known.get(file);
+            let result = result.filter(|k| k.key.as_ref() == Some(key));
+            found.extend(result.map(|k| (file.clone(), k.clone())));
+        }
+        Ok(found)
+    });
+    // Nothing is confirmed while somebody waits, and nothing runs here.
+    e.set_asked(true);
+    let step = |e: &mut WorktreeEngine, now: u64| {
+        e.step_with(now, 1000 + now as i64, |_| None, |_| {})
+            .unwrap();
+        if let Some((token, write)) = e.pending() {
+            assert!(!matches!(write, Write::Results(_)));
+            e.ack(token).unwrap();
+        }
+    };
+    let current = |e: &WorktreeEngine| -> HashSet<String> {
+        let files = e.status().files.into_iter().filter(|f| f.current);
+        files.map(|f| f.file.path).collect()
+    };
+    until_in(30, || {
+        step(&mut e, 0);
+        e.status().ready
+    });
+    assert_eq!(e.unconfirmed(), TESTS);
+    assert_eq!(current(&e), HashSet::new());
+
+    *stored.lock().unwrap() = true;
+    let told: Vec<_> = results
+        .iter()
+        .map(|(f, k)| (f.clone(), k.key.clone().unwrap()))
+        .collect();
+    e.stored_elsewhere(0, Some(&told), false);
+    until_in(30, || {
+        step(&mut e, 3000);
+        e.take_later(3000);
+        e.status().ready && current(&e).len() == TESTS
+    });
+    assert_eq!(e.unconfirmed(), TESTS);
+
+    e.set_asked(false);
+    until_in(30, || {
+        step(&mut e, 3000);
+        e.unconfirmed() == 0 && e.status().ready
+    });
+    let same = (3..TESTS).map(|n| format!("t{n}.test.mjs"));
+    assert_eq!(current(&e), same.collect());
+    for f in e.status().files {
+        let differs = ["t0.", "t1.", "t2."]
+            .iter()
+            .any(|t| f.file.path.starts_with(t));
+        assert_eq!(f.key != one[&f.file.path], differs, "{}", f.file.path);
+    }
+    e.shutdown().unwrap();
 }
 
 /// A listing of more files than `over` has a first part with an edit's tests.
