@@ -1,0 +1,159 @@
+import json, os, random, shutil, signal, sqlite3, subprocess as sp, sys, tempfile, threading, time, traceback
+from pathlib import Path
+ROOT=Path('/tmp/drop-bins'); HEAD=ROOT/'drop-runtime/squeal'; OLD=ROOT/'drop-beta/bin/squeal'; STABLE=ROOT/'drop-stable/plugins/claude-code/dist/cli/squeal.mjs'
+CASE=sys.argv[1]; RNG=random.Random(1108114)
+def put(p,s): p.parent.mkdir(parents=True,exist_ok=True);p.write_text(s)
+def emit(**x):print(json.dumps(x,sort_keys=True),flush=True)
+class F:
+ def __init__(self,remote=True):
+  self.h=Path(tempfile.mkdtemp(prefix='drop-'));self.r=self.h/'repo';self.r.mkdir();self.roots=[self.r];self.bin=OLD;self.seen=self.h/'seen';self.errors=[]
+  self.env=dict(HOME=str(self.h),XDG_CONFIG_HOME=str(self.h/'.config'),XDG_RUNTIME_DIR=str(self.h/'runtime'),TMPDIR=str(self.h),PATH='/tmp/pyenv/bin:'+str(self.h)+':'+os.environ['PATH'],GIT_NO_REPLACE_OBJECTS='1')
+  (self.h/'runtime').mkdir(); self.cmd('git','init','-q')
+  for n in ['node_modules','package.json','pnpm-lock.yaml']:
+   p=Path('/tmp/v5.0.3')/n
+   if p.is_dir():shutil.copytree(p,self.r/n,symlinks=True)
+   else:shutil.copy(p,self.r/n)
+  put(self.r/'.gitignore','node_modules/\n__pycache__/\n.pytest_cache/\n')
+  put(self.r/'data/seed.mjs','good')
+  put(self.r/'squeal.config.json',json.dumps({'runner':{'tierSize':4},'coverage':{'enabled':False},'baseline':{'onStart':'lookup-only'},'pytest':[{'name':'py','include':['test_*.py'],'python':'/tmp/pyenv/bin/python'}]}))
+  put(self.r/'vitest.config.mjs',"export default {test:{include:['*.test.mjs'],setupFiles:['./setup.mjs'],maxWorkers:2}}")
+  put(self.r/'setup.mjs',"import fs from 'node:fs'; globalThis.bad=fs.readdirSync('data').some(n=>n.endsWith('.mjs')&&fs.readFileSync('data/'+n,'utf8').includes('bad'));globalThis.observed=Date.now();")
+  for name,body in [('a','if(globalThis.bad)throw Error("bad snapshot")'),('right',''),('red','throw Error("unchanged failure")')]:
+   put(self.r/(name+'.test.mjs'),"import {it} from 'vitest';import fs from 'node:fs';it('"+name+"',()=>{fs.appendFileSync("+json.dumps(str(self.seen))+",JSON.stringify({name:"+json.dumps(name)+",bad:globalThis.bad,at:globalThis.observed})+'\\n');"+body+"});")
+  put(self.r/'test_right.py',"def test_right():\n    assert True\n")
+  put(self.r/'test_red.py',"def test_red():\n    assert False, 'unchanged failure'\n")
+  self.commit('fixture')
+  shutil.copy(Path(__file__).with_name('ssh.py'),self.h/'ssh');(self.h/'ssh').chmod(0o700)
+  if remote:self.pool()
+ def pool(self):
+  put(self.h/'.config/squeal/pools.json',json.dumps({'pools':{'box':{'target':'fake','maxLeases':2,'runners':['vitest','pytest'],'lanes':'all','planning':'remote','whenLost':'not-run','diskCheck':{'enabled':False}}},'repositories':{str(self.roots[0]):{'start':'on-demand','whenFull':'wait','stack':['box']}}}))
+ def cmd(self,*args,limit=45):
+  return sp.run(args,cwd=self.r,env=self.env,text=True,capture_output=True,timeout=limit)
+ def commit(self,msg):
+  self.cmd('git','add','.');r=self.cmd('git','-c','user.name=probe','-c','user.email=probe@example.org','commit','--allow-empty','-qm',msg);assert r.returncode==0,r.stderr
+ def cli(self,*a):
+  prefix=['node',str(STABLE)] if self.bin==STABLE else [str(self.bin)]
+  r=self.cmd(*prefix,*a)
+  return r
+ def start(self):
+  r=self.cli('start');emit(event='start',bin=str(self.bin),rc=r.returncode,out=r.stdout,err=r.stderr);return r
+ def status(self,wait=0,paths=True):
+  args=['status','--json']+(['--wait='+str(wait)] if wait else [])+(['a.test.mjs','right.test.mjs','red.test.mjs','test_right.py','test_red.py'] if paths else [])
+  r=self.cli(*args)
+  try:return json.loads(r.stdout)
+  except Exception:return {'error':r.stderr,'output':r.stdout,'rc':r.returncode}
+ def values(self,s):
+  return {x['path']:(x.get('verdict') if x['state']=='current' else x['state']) for x in s.get('selection',{}).get('testFiles',[])}
+ def db(self):
+  p=self.roots[0]/'.git/squeal/store.sqlite'
+  if not p.exists():return {}
+  with sqlite3.connect(f'file:{p}?mode=ro',uri=True) as db:
+   return {'results':db.execute('select c.kind,c.test_path,r.key,r.outcome,r.run_id from results r join checks c on c.id=r.check_id order by c.test_path,r.key,c.kind').fetchall(),'keys':db.execute('select worktree_id,project,path,key,pending from test_file_keys order by worktree_id,project,path').fetchall(),'mark':db.execute("select value from meta where key='dev.upgrade.032-1108'").fetchall(),'remote':db.execute("select key from meta where key glob 'remote-machine:*'").fetchall()}
+ def wire(self):
+  p=self.h/'wire.jsonl';out=[]
+  for line in (p.read_text().splitlines() if p.exists() else []):
+   try:out.append(json.loads(line))
+   except ValueError:pass
+  return out
+ def await_values(self,seconds=28):
+  deadline=time.monotonic()+seconds;s={}
+  while time.monotonic()<deadline:
+   s=self.status(1200);v=self.values(s)
+   if len(v)==5 and all(x in ['pass','fail'] for x in v.values()):return s
+   time.sleep(.1)
+  return s
+ def run(self):return self.cli('run','--all','--force','--wait=10000')
+ def stop(self):
+  try:self.cli('stop')
+  except Exception as e:emit(event='stop-error',why=str(e))
+ def oracle(self):
+  out=self.h/'plain.json';r=self.cmd(str(self.r/'node_modules/.bin/vitest'),'run','--reporter=json','--outputFile='+str(out))
+  j=json.loads(out.read_text());v={Path(t['name']).name:('pass' if t['status']=='passed' else 'fail') for t in j['testResults']}
+  for name in ['test_right.py','test_red.py']:
+   r=self.cmd('/tmp/pyenv/bin/python','-m','pytest','-q',name);v[name]='pass' if r.returncode==0 else 'fail' if r.returncode==1 else 'ERROR:'+str(r.returncode)
+  return v
+ def linked(self):
+  r=self.h/'linked';a=self.cmd('git','worktree','add','-qb','linked',str(r));assert a.returncode==0,a.stderr
+  shutil.copytree(self.r/'node_modules',r/'node_modules',symlinks=True);self.roots.append(r);return r
+
+def seed(x,wrong=True):
+ # The old runner copies good source, then the fixture adds a bad file while
+ # the start reply is deliberately delayed. Observation logs prove what ran.
+ t=threading.Thread(target=x.start);t.start()
+ deadline=time.monotonic()+25;hit=False
+ while time.monotonic()<deadline:
+  if any(e.get('method')=='start' and e['event']=='request' for e in x.wire()):
+   if wrong:put(x.r/'data/bad.mjs','bad')
+   hit=True;break
+  time.sleep(.003)
+ t.join(35);assert not t.is_alive(),'start thread hung'
+ r=x.run();s=x.await_values();v=x.values(s);db=x.db();plain=x.oracle()
+ obs=x.seen.read_text().splitlines() if x.seen.exists() else []
+ proven=wrong and v.get('a.test.mjs')=='pass' and plain.get('a.test.mjs')=='fail'
+ emit(event='seed',hit=hit,wrong=proven,values=v,plain=plain,rows=db,observations=obs,demandRc=r.returncode,status=s if len(v)!=5 else None)
+ return proven
+
+def upgrade(n,mode):
+ x=F();ok=False
+ try:
+  proven=seed(x)
+  # Seed the linked worktree with the same bad tree and old shared pass.
+  linked=x.linked();put(linked/'data/bad.mjs','bad');root=x.r;x.r=linked;x.start();x.await_values();x.r=root;x.stop();x.bin=HEAD
+  before=x.status();export=x.cli('export');at=x.cli('status','--at','HEAD','--json')
+  reads=[{'when':'before','v':x.values(before),'exportRc':export.returncode,'exportErr':export.stderr,'at':at.stdout}]
+  def start_at(path,hook=False):
+   prefix=[str(HEAD)]
+   if hook:
+    r=sp.run(prefix+['hook','claude','session-start'],cwd=path,env=x.env,input=json.dumps({'session_id':'review','cwd':str(path)}),text=True,capture_output=True,timeout=30)
+   else:r=sp.run(prefix+['start'],cwd=path,env=x.env,text=True,capture_output=True,timeout=30)
+   emit(event='launch',mode=mode,root=str(path),rc=r.returncode,out=r.stdout,err=r.stderr)
+  ts=[threading.Thread(target=start_at,args=(root,mode=='hook'))]
+  if mode=='both':ts.append(threading.Thread(target=start_at,args=(linked,)))
+  for t in ts:t.start()
+  if mode=='kill':
+   delay=RNG.uniform(0,.95);time.sleep(delay)
+   # Kill only the fixture owner, found by its own runtime process metadata.
+   killed=[]
+   for p in Path('/proc').iterdir():
+    if not p.name.isdigit():continue
+    try:
+     cmd=(p/'cmdline').read_bytes().replace(b'\0',b' ')
+     if b'--serve-live' in cmd and str(root/'.git').encode() in cmd:
+      os.kill(int(p.name),signal.SIGKILL);killed.append(int(p.name))
+    except (OSError,ValueError):pass
+   emit(event='kill',round=n,delay=delay,pids=killed)
+  reads.append({'when':'during','v':x.values(x.status())})
+  for t in ts:t.join(35)
+  if mode=='kill':x.start()
+  final=x.await_values();after=x.db();oracle=x.oracle();v=x.values(final)
+  emit(event='upgrade-result',round=n,mode=mode,provenSeed=proven,reads=reads,values=v,plain=oracle,mismatch={p:[a,oracle.get(p)] for p,a in v.items() if a in ['pass','fail'] and a!=oracle.get(p)},unfinished=len(v)!=5 or any(a not in ['pass','fail'] for a in v.values()),db=after,status=final)
+  x.stop();saved=x.db();x.start();x.await_values();emit(event='second-start',round=n,mode=mode,unchangedRows=saved==x.db(),db=x.db());ok=True
+ finally:x.stop()
+ return ok
+
+def scope(n,kind):
+ x=F(remote=False)
+ try:
+  x.start();x.run();x.await_values();x.stop()
+  if kind in ['configured','broken']:x.pool()
+  if kind=='broken':put(x.h/'.config/squeal/pools.json','{broken')
+  before=x.db();x.bin=HEAD;status=x.status();x.start();after=x.db()
+  if kind=='late':x.pool()
+  if kind=='broken':x.pool()
+  x.stop();x.start();final=x.await_values();end=x.db()
+  emit(event='scope-result',round=n,kind=kind,before=before,afterFirst=after,afterSecond=end,values=x.values(final),rowsUnchanged=before['results']==end['results'],keysUnchanged=before['keys']==end['keys'],beforeStatus=status)
+ finally:x.stop()
+
+if CASE=='pilot':
+ for name,fn in [('upgrade',lambda:upgrade(0,'start')),('local',lambda:scope(0,'local')),('broken',lambda:scope(0,'broken'))]:
+  try:fn()
+  except Exception as e:emit(event='invalid',name=name,why=str(e));traceback.print_exc()
+elif CASE.startswith('A-'):
+ mode=CASE[2:]
+ for n in range(10):
+  try:upgrade(n,mode)
+  except Exception as e:emit(event='invalid',round=n,mode=mode,why=str(e));traceback.print_exc()
+elif CASE.startswith('B-'):
+ for n in range(10):
+  try:scope(n,CASE[2:])
+  except Exception as e:emit(event='invalid',round=n,kind=CASE,why=str(e));traceback.print_exc()
