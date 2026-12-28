@@ -30,8 +30,8 @@ elif mode in('re','repilot'):
     k=mode=='re';add('A','a.py 2 base head',PAR=4)
     for i in range(4 if k else 1):
         for x in('base','old','head'): add(f'Blip-{x}-{i}',f'b.py {20 if k else 2} {x} '+','.join(f'{f}/blip/guest/both' for f in('top','file','ignored','inignored')),PAR=4,VITEST_V='5.0.3')
-    for i in range(6 if k else 1):
-        add(f'Y-guest-{i}',f'y.py {4 if k else 1} guest base,old,head '+('110,125,140,155,170,190' if i%2 else '100,118,132,147,162,180'),PAR=4)
+    for i in range(8 if k else 1):
+        add(f'Y-guest-{i}',f'y.py {4 if k else 1} guest base,old,head '+('126,131,136,141,146' if i%2 else '100,115,155,170,190'),PAR=4)
     for i,ms in enumerate(('60,100,150','220,400,600')): add(f'Y-here-{i}',f'y.py {3 if k else 1} here base,old,head {ms}',PAR=4,NAMES='x.mjs,src/x.mjs,g/deep/x.mjs')
     add('Y-known',f'y.py {4 if k else 1} guest,here base,old,head 125,140,155',PAR=4,KNOWN='old')
     for w in('here','guest'):
