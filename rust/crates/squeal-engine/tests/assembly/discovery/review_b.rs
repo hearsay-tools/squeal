@@ -185,8 +185,8 @@ while(existsSync('../hold')) await new Promise(r=>setTimeout(r,10));} expect(n).
         true
     });
     if gap == Gap::Look { assert!(t.0.join("looked").exists(), "look injection missed"); }
-    let plain = Command::new(std::env::var("SQUEAL_NODE").unwrap()).args([concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest/vitest.mjs"), "run", "leaf.test.mjs", "--reporter=json"]).current_dir(t.0.join("repo")).output().unwrap();
-    let report = squeal_json::parse(String::from_utf8_lossy(&plain.stdout).trim()).unwrap();
+    let plain = Command::new(std::env::var("SQUEAL_NODE").unwrap()).args([concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest/vitest.mjs"), "run", "leaf.test.mjs", "--reporter=json", "--outputFile=../plain.json"]).current_dir(t.0.join("repo")).output().unwrap();
+    let report = squeal_json::parse(&fs::read_to_string(t.0.join("plain.json")).unwrap()).unwrap();
     assert!(!plain.status.success() && report["numFailedTests"].as_i64() == Some(1), "plain mismatch: {:?}", report);
     println!("B_RAW gap={gap:?} final=fail accepted=true");
     e.shutdown().unwrap();

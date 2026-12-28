@@ -55,3 +55,5 @@ jobs:
         with:
           name: c-${{ matrix.mutation }}
           path: c-*.log
+
+# Writer tests do not read their own output; Vitest 5 oracle uses a file.

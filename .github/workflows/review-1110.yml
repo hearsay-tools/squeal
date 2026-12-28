@@ -171,3 +171,5 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm run build
       - run: git status --short && git diff --exit-code
+
+# Writer tests do not read their own output; Vitest 5 oracle uses a file.

@@ -59,3 +59,5 @@ jobs:
         with:
           name: b2-${{ matrix.side }}
           path: b2.log
+
+# Writer tests do not read their own output; Vitest 5 oracle uses a file.
