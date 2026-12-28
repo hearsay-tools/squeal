@@ -82,7 +82,7 @@ jobs:
           python3 probes/1104/probe.py B /tmp/squeal-base1104 14 base | tee /tmp/B-base.jsonl
       - name: C, mutations on the candidate
         if: matrix.case == 'C'
-        run: python3 probes/1104/mutate.py | tee /tmp/C.txt
+        run: python3 probes/1104/grace.py | tee /tmp/C.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
