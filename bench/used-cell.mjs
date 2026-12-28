@@ -66,7 +66,7 @@ export function refused(text) {
 
 /** The made store at `made`, from the real run in wt0 and the generator. Returns made.json. */
 export async function makeUsed(ctx, made, scale, oddNames = true) {
-  const { cell, bridge, roots, dir, scope, meter } = ctx;
+  const { o, cell, bridge, roots, dir, scope, meter } = ctx;
   const begin = Date.now();
   cell.sampleMs = SAMPLE_MS;
   cell.startup = [];
