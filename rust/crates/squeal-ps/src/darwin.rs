@@ -248,6 +248,10 @@ impl PsSource for DarwinSource {
         None
     }
 
+    fn open_paths(&self, pid: f64) -> Option<Vec<String>> {
+        Some(lifetime::paths(&self.open_files(pid)?))
+    }
+
     fn lifetime_lock_path(&self, pid: f64) -> Option<std::path::PathBuf> {
         lifetime::lock_path(&self.open_files(pid)?)
     }

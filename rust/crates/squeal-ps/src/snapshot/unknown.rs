@@ -223,12 +223,10 @@ pub fn unknown_of(shape: &PsSnapshot, named: &[PsUnknown], costs: &[Entry<'_>]) 
 
 fn daemon_of(d: &PsDaemon, all: &mut Named) {
     let of = format!("daemon {}", squeal_json::number(d.pid));
-    if d.worktree_id.is_none() {
-        let why = if d.harness.as_deref() == Some("native") {
-            "a native clone daemon can serve multiple worktrees"
-        } else {
-            "its lock file is not open and its root cannot be read"
-        };
+    // `read_served` names what it could not read of a native daemon.
+    let native = d.worktrees.is_some();
+    if d.worktree_id.is_none() && !native {
+        let why = "its lock file is not open and its root cannot be read";
         all.name(format!("{of} worktreeId"), why);
     }
     if d.root.is_none() {
@@ -240,10 +238,11 @@ fn daemon_of(d: &PsDaemon, all: &mut Named) {
             "its script path names none, and its store records no daemon of its own",
         );
     }
+    if native {
+        return;
+    }
     if d.work.pending.is_none() {
-        let why = if d.harness.as_deref() == Some("native") {
-            "a clone daemon has no single worktree record"
-        } else if d.phase == "waiting" {
+        let why = if d.phase == "waiting" {
             "it waits for its lock, and its worktree's row is the holder's"
         } else {
             "its store cannot be found"

@@ -146,10 +146,17 @@ fn native_clone_servers() {
         assert_eq!(row["version"], "0.2.0-beta.3");
         assert_eq!(row["harness"], "native");
         assert_eq!(row["worktreeId"], Value::Null);
-        let what = format!("daemon {} worktreeId", daemon.0.id());
-        assert!(snapshot["unknown"].as_array().unwrap().iter().any(|entry| {
-            entry["what"] == what.as_str() && entry["why"].as_str().unwrap().contains("clone")
-        }));
+        // 032-1095: it serves no worktree yet, and that is known.
+        assert!(row["worktrees"].as_array().unwrap().is_empty());
+        assert_eq!(number(&row["work"]["pending"]), 0.0);
+        let own = format!("daemon {} ", daemon.0.id());
+        let unknown = snapshot["unknown"].as_array().unwrap();
+        assert!(
+            !unknown
+                .iter()
+                .any(|u| u["what"].as_str().unwrap().starts_with(&own)),
+            "{unknown:?}"
+        );
         assert!(number(&row["cpuPct"]) >= 0.0);
         assert!(number(&row["privateBytes"]) > 0.0);
         assert!(number(&row["startedAt"]) > 0.0);
@@ -165,7 +172,7 @@ fn native_clone_servers() {
     assert!(text.contains(&format!("{} (this repository) · 1 daemon", root.display())));
     assert!(
         text.lines()
-            .any(|l| l.contains("serving") && l.contains("0.2.0-beta.3 native"))
+            .any(|l| l.contains("serving") && l.contains(" none      0.2.0-beta.3 native"))
     );
 }
 
@@ -238,6 +245,12 @@ fn native_test_tree_alongside_a_legacy_daemon() {
     assert_eq!(old["harness"], "claude");
     let row = daemon_row(&snapshot, scratch.common_dir(), &server);
     assert_eq!(row["version"], "0.2.0-beta.3");
+    let [served] = row["worktrees"].as_array().unwrap().as_slice() else {
+        panic!("{row:?}")
+    };
+    assert_eq!(served["root"], root.to_str().unwrap());
+    assert!(number(&served["pending"]) + number(&served["running"]) >= 1.0);
+    assert!(old.as_object().unwrap().get("worktrees").is_none());
     assert!(
         row["hosts"]
             .as_array()

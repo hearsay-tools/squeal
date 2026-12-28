@@ -4,6 +4,7 @@
 use squeal_json::{Object, Value};
 
 use crate::model::types::{PsCheckpoint, PsTier};
+use crate::model::worktrees::ServedWorktree;
 
 use super::json::{flags, insert_cost, list, obj, opt_js, opt_text, skipped, text};
 use super::shape::{PsDaemon, PsDescendants, PsRepository, PsRunnerHost, PsTestProcess, PsWork};
@@ -99,6 +100,15 @@ fn runner_host(h: &PsRunnerHost) -> Value {
     Value::Object(o)
 }
 
+fn worktree(w: &ServedWorktree) -> Value {
+    obj([
+        ("worktreeId", text(&w.id)),
+        ("root", opt_text(w.root.as_ref())),
+        ("pending", w.pending.into()),
+        ("running", w.running.into()),
+    ])
+}
+
 fn daemon(d: &PsDaemon) -> Value {
     let mut o = Object::new();
     o.insert("pid", d.pid);
@@ -124,6 +134,10 @@ fn daemon(d: &PsDaemon) -> Value {
     o.insert("flags", flags(&d.flags));
     if let Some(hosts) = &d.hosts {
         o.insert("hosts", list(hosts, runner_host));
+    }
+    if let Some(served) = &d.worktrees {
+        let served = served.as_ref().map_or(Value::Null, |w| list(w, worktree));
+        o.insert("worktrees", served);
     }
     Value::Object(o)
 }
