@@ -1,0 +1,90 @@
+name: Review row 032-1095 descriptor identity
+on:
+  push:
+    branches: ["cez/60735288-rev-1095"]
+    paths: [".github/workflows/review-1095-r3.yml", "docs/specifications/032-rust-core/reviews/probes/row-1095-r3*"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_TARGET_DIR: /tmp/review-r3-target
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - uses: pnpm/action-setup@v4
+      - name: Pin final candidate and preserve the same probes
+        run: |
+          mkdir -p /tmp/review-r2
+          cp docs/specifications/032-rust-core/reviews/probes/row-1095-r2.py /tmp/review-r2/probe.py
+          cp docs/specifications/032-rust-core/reviews/probes/row-1095-r3-mutations.py /tmp/review-r2/mutations.py
+          cp docs/specifications/032-rust-core/reviews/probes/row-1095-r2-reuse.rs /tmp/review-r2/reuse.rs
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('/tmp/review-r2/probe.py')
+          s = p.read_text()
+          s = s.replace("binaries = {'original': BASE/'original-bin', 'failed': BASE/'failed-bin', 'head': exe}", "binaries = {'head': exe}")
+          s = s.replace("order = ['failed', 'head', 'original'] if pair % 2 == 0 else ['original', 'head', 'failed']", "order = ['head']")
+          marker = "    # Fresh clone: one permanently served sentinel plus one transitioning root."
+          assert s.count(marker) == 1
+          s = s.replace(marker, "    assert all(a['correct'] for a in answers), 'incorrect repaired B answer'\n    raise SystemExit(0)\n\n" + marker)
+          p.write_text(s)
+          p = Path('/tmp/review-r2/reuse.rs')
+          s = p.read_text()
+          # Same A/B/A case; require the explicitly promised unknown aggregate.
+          s = s.replace('    writer.join().unwrap();', '    writer.join().unwrap();\n    assert_eq!(row["worktrees"], Value::Null);\n    assert_eq!(row["work"]["pending"], Value::Null);\n    assert_eq!(row["work"]["running"], Value::Null);')
+          p.write_text(s)
+          PY
+          git fetch --depth=1 origin 2d848d0bac474aba6621060862f2ad39e65ba082
+          git checkout --detach 2d848d0bac474aba6621060862f2ad39e65ba082
+          git rev-parse HEAD
+      - name: Final candidate gates and native tests
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git diff --exit-code
+          cd rust
+          rustup toolchain install
+          nice -n 10 cargo test --locked -j 4 -p squeal-ps --test native
+          nice -n 10 cargo build --locked -j 4 -p squeal-cli
+          cp /tmp/review-r3-target/debug/squeal /tmp/review-r2/head-bin
+      - name: Repeat the same A B A witness
+        run: |
+          printf '\n#[cfg(target_os = "linux")]\n#[path = "/tmp/review-r2/reuse.rs"]\nmod review_reuse;\n' >> rust/crates/squeal-ps/tests/native/worktrees.rs
+          cd rust
+          set +e
+          timeout 40s nice -n 10 cargo test --locked -j 4 -p squeal-ps --test native review_reused_descriptor_must_not_name_an_unheld_worktree -- --nocapture > /tmp/review-r2/reuse.log 2>&1
+          code=$?
+          echo "$code" > /tmp/review-r2/reuse.exit
+          cat /tmp/review-r2/reuse.log
+          cd ..
+          git restore rust/crates/squeal-ps/tests/native/worktrees.rs
+          exit "$code"
+      - name: Five mutation witnesses
+        run: python3 /tmp/review-r2/mutations.py
+      - name: Fifty final-head answers under SIGSTOP and writer
+        run: |
+          set -o pipefail
+          timeout 300s python3 /tmp/review-r2/probe.py 2>&1 | tee /tmp/review-r2/probe.log
+      - name: Final candidate state
+        if: always()
+        run: |
+          git rev-parse HEAD
+          git status --short
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: row-1095-r3-evidence
+          path: |
+            /tmp/review-r2/*.json
+            /tmp/review-r2/*.log
+            /tmp/review-r2/*.exit
+            /tmp/review-r2/ps-r2-*/daemon.log
+          retention-days: 7
