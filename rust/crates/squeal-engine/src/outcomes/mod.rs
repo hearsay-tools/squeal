@@ -360,6 +360,9 @@ impl Outcomes {
             let own = s.own(ledger);
             let previous = self.known.get(&id).map_or(&[][..], |k| &k.states);
             let mut out = FileOutcome::new(&s, id.1);
+            let latest = self.running.get(&id) == Some(&seq);
+            let why = why(&s, now.as_ref(), &moved, flight.epoch, ledger, &own, latest)
+                + &reply.uncovered(&s, now.as_ref(), ledger);
             if self.running.get(&id) == Some(&seq) {
                 self.running.remove(&id);
                 // An absent file is an input, but no part of the key.
@@ -425,6 +428,12 @@ impl Outcomes {
             if outside && out.decision == Decision::Accepted {
                 out.decision = Decision::Seen;
             }
+            if reply.done(&s.file) || out.decision != Decision::Cancelled {
+                let good = matches!(out.decision, Decision::Accepted | Decision::Seen);
+                let why = if good { String::new() } else { why };
+                let (path, decision) = (&s.file.path, out.decision);
+                crate::trace::note(format!("  DECIDED {seq} {decision:?} {path}{why}"));
+            }
             files.push(out);
         }
         Ok(self.pending.insert(ResultBatch {
@@ -488,6 +497,52 @@ fn doubted(
         Unknown | Missing | TimedOut | Lost => starved,
         _ => false,
     }
+}
+
+/// Throwaway: what keeps this run from the key as it is now.
+fn why(
+    s: &Selection,
+    now: Option<&Current>,
+    moved: &HashSet<PathId>,
+    epoch: u64,
+    ledger: &Ledger,
+    own: &HashSet<PathId>,
+    latest: bool,
+) -> String {
+    let name = |p: PathId| {
+        let name = ledger.paths().require(p).unwrap_or(b"?");
+        String::from_utf8_lossy(name).into_owned()
+    };
+    let list = |what: &str, ids: Vec<PathId>| {
+        if ids.is_empty() {
+            return String::new();
+        }
+        let first: Vec<_> = ids.iter().take(4).map(|&p| name(p)).collect();
+        format!(" | {what} {}: {}", ids.len(), first.join(" "))
+    };
+    let mut text = String::new();
+    if !latest {
+        text += " | not the latest run";
+    }
+    let changed =
+        |p: &&PathId| moved.contains(p) || ledger.moved_at(**p).is_none_or(|at| at > epoch);
+    let inputs = s.inputs.iter().filter(|p| !own.contains(p));
+    text += &list("moved", inputs.filter(changed).copied().collect());
+    let Some(now) = now else {
+        return text + " | no key now";
+    };
+    text += if now.key == s.key {
+        " | same key"
+    } else {
+        " | other key"
+    };
+    let held: HashSet<_> = s.inputs.iter().collect();
+    let new = now.inputs.iter().filter(|p| !held.contains(p));
+    text += &list("new", new.copied().collect());
+    let holds: HashSet<_> = now.inputs.iter().collect();
+    let gone = s.inputs.iter().filter(|p| !holds.contains(p));
+    text += &list("gone", gone.copied().collect());
+    text + &s.differs(now, ledger)
 }
 
 /// The watcher may be late. Stage a single read of the union, but never
