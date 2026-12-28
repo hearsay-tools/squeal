@@ -1,0 +1,33 @@
+name: Try mac
+on: { push: { branches: ["cez/60735288-try-mac"] } }
+permissions: { contents: read }
+jobs:
+  repeat:
+    name: ${{ matrix.what }} ${{ matrix.ref }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { ref: ["12050b65096445345895676b3bbb86b85f2354ce", "859935cb75"], what: [slow_then_fast_saves_running_key, "control::slow::"] } }
+    defaults: { run: { working-directory: rust } }
+    env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: git checkout -q ${{ matrix.ref }}
+      - run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.19.0" }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: pnpm install --frozen-lockfile && pnpm run build
+        working-directory: .
+      - run: rustup toolchain install
+      - run: cargo test --locked -p squeal-daemon --lib --no-run
+      - run: |
+          n=20; [ '${{ matrix.what }}' = 'control::slow::' ] && n=6
+          for i in $(seq 1 $n); do
+            s=$(date +%s)
+            cargo test --locked -p squeal-daemon --lib "${{ matrix.what }}" > one.log 2>&1 && r=ok || r=FAILED
+            echo "repeat $i $r $(( $(date +%s) - s )) s"; [ $r = ok ] || grep -aE 'FAILED|panicked|timed out' one.log
+          done
