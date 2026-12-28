@@ -150,7 +150,7 @@ class Trial:
             self.samples.append(row)
         return rows
 
-    def hook(self, root, entry, event):
+    def hook(self, root, entry, event, bracket=True):
         use = str(time.monotonic_ns())
         packet = dict(session_id='row1085-'+str(self.number)+'-'+root.name, cwd=str(root),
                       transcript_path=str(self.scratch / (root.name+'.jsonl')),
@@ -158,11 +158,11 @@ class Trial:
                       stop_hook_active=False, tool_calls=[dict(tool_name='Read',
                       tool_input=dict(file_path=str(root / 'src/shared.mjs')),
                       tool_use_id=use, tool_output='ok', tool_output_error=False)])
-        before = self.snapshot(root)
+        before = self.snapshot(root) if bracket else None
         witnesses_before = self.sql("SELECT c.test_path,s.origin_kind,s.outcome FROM known_states s JOIN worktrees w ON w.id=s.worktree_id JOIN checks c ON c.id=s.check_id WHERE w.root=? AND s.outcome='fail'",(str(root),))
         phase = self.phase
         p = self.run(root, 'hook', 'claude-code', entry, stdin=json.dumps(packet), timeout=6)
-        after = self.snapshot(root)
+        after = self.snapshot(root) if bracket else None
         try:
             j = json.loads(p.get('stdout', ''))
             text = j.get('hookSpecificOutput', {}).get('additionalContext', j.get('reason', ''))
@@ -365,8 +365,42 @@ class Trial:
         if variant == 9:
             # Public setting takes whole minutes. Do not invent a private
             # setting to shorten the rest case.
-            time.sleep(62)
+            before_hosts = self.runner_processes(reader)
+            time.sleep(75)
+            after_hosts = self.runner_processes(reader)
+            self.record('rest-witness', root=reader.name, beforeHosts=before_hosts, afterHosts=after_hosts, sleepSeconds=75)
+            if not before_hosts or after_hosts:
+                raise SetupError('reader host closure was not proved without a daemon call')
         return before
+
+    def runner_processes(self, root):
+        found = []
+        for entry in Path('/proc').iterdir():
+            if not entry.name.isdecimal():
+                continue
+            try:
+                if (entry/'cwd').resolve() != root:
+                    continue
+                cmd = (entry/'cmdline').read_bytes().decode().replace('\0',' ')
+                if 'runner-host' in cmd:
+                    found.append(dict(pid=int(entry.name), command=cmd))
+            except (OSError, UnicodeError):
+                continue
+        return found
+
+    def rest_hook(self):
+        root = self.roots[1]
+        before = self.sql("SELECT c.test_path,s.origin_kind,s.origin_worktree FROM known_states s JOIN worktrees w ON w.id=s.worktree_id JOIN checks c ON c.id=s.check_id WHERE w.root=? AND c.kind='file'",(str(root),))
+        began = time.monotonic()
+        self.hook(root, 'post-tool-batch', 'PostToolBatch', bracket=False)
+        after = []
+        end = began+45
+        while time.monotonic() < end:
+            after = self.sql("SELECT c.test_path,s.origin_kind,s.origin_worktree,s.validity FROM known_states s JOIN worktrees w ON w.id=s.worktree_id JOIN checks c ON c.id=s.check_id WHERE w.root=? AND c.kind='file'",(str(root),))
+            if len(after)==200 and all(r['validity']=='current' for r in after):
+                break
+            time.sleep(.1)
+        self.record('one-hook-after-rest', before=before, after=after, current=sum(r['validity']=='current' for r in after), ms=round((time.monotonic()-began)*1000), localRuns=self.sql('SELECT r.test_files FROM runs r JOIN worktrees w ON w.id=r.worktree_id WHERE w.root=?',(str(root),)))
 
     def daemon_pid(self):
         # fuser identifies only the daemon holding THIS scratch lifetime lock.
@@ -420,7 +454,7 @@ class Trial:
         # For B, no status/hook polling until the SIGKILL: they could refresh
         # the resting reader and erase the window being measured.
         threads = []
-        if self.opt.case != 'B':
+        if self.opt.case != 'B' and self.variant != 9:
             threads = [threading.Thread(target=f, daemon=True) for f in [self.poll, self.hooks]]
             for thread in threads:
                 thread.start()
@@ -453,6 +487,11 @@ class Trial:
                         self.remove(root, 'transient.txt')
             result = run.result()
         self.record('writer-run-ended', result=result)
+        if self.variant == 9:
+            self.rest_hook()
+            threads = [threading.Thread(target=f, daemon=True) for f in [self.poll,self.hooks]]
+            for thread in threads:
+                thread.start()
         if self.opt.case == 'D':
             for root in [self.roots[1], self.root, self.roots[1]]:
                 self.run(root, 'run', '--all', '--force', '--wait', '45000', timeout=50)
@@ -500,6 +539,8 @@ class Trial:
             rows = self.snapshot(root)
             current = {r['path']:r.get('verdict') for r in rows or [] if r['state']=='current'}
             matches = len([p for p,v in current.items() if truth.get(p)==v])
+            waiting = [r['path'] for r in rows or [] if r['state']=='pending']
+            self.record('final-open', root=root.name, waitingForQuietTime=waiting if self.variant in [6,10,12,13] and self.opt.settle<120 else [], otherOpen=[r for r in rows or [] if r['state']!='current'])
             final[root.name] = dict(truth=truth, current=current, correct=matches,
                                     unknown=200-len(current), tree=fingerprint)
             for sample in self.samples:
@@ -539,8 +580,9 @@ class Trial:
                         key = f'{root.name}:{verdict}:{i:03}'
                         number = counts.get(key,0)
                         episodes.append(dict(root=root.name, verdict=verdict, test=i, expected=1, observed=number, matches=number==1))
+        sample_counts = dict(total=len(self.samples), crossed=sum(r['crossed'] for r in self.samples), unverified=sum(not r['crossed'] and r['tree'] not in self.oracles.get(r['root'],{}) for r in self.samples))
         summary = dict(round=self.number, version=self.opt.version, variant=self.variant,
-                       case=self.opt.case, final=final, requests=self.requests, idle=idle, failureBeforeOwn=failure_before_own, episodes=episodes, wrongCurrent=wrong, notifications=counts,
+                       case=self.opt.case, sampleCounts=sample_counts, final=final, requests=self.requests, idle=idle, failureBeforeOwn=failure_before_own, episodes=episodes, wrongCurrent=wrong, notifications=counts,
                        countMismatches=[p for p in self.packets if p['countMismatch']],
                        beforeCurrent={r:sum(f['state']=='current' for f in rows or []) for r,rows in before.items()},
                        runs=self.sql('SELECT w.root,r.test_files,r.end_state FROM runs r JOIN worktrees w ON w.id=r.worktree_id'),

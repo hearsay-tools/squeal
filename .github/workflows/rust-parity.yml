@@ -4,7 +4,7 @@ on:
     inputs:
       stage:
         type: choice
-        options: [build, pilot, count, crash, idle, mutations, verify]
+        options: [build, pilot, count, crash, idle, rest-pilot, long, mutations, verify]
         default: build
         required: true
       head_sha:
@@ -80,7 +80,7 @@ jobs:
             rust/target
           key: row1085-${{ matrix.version }}-${{ inputs.head_sha }}
   plan:
-    if: inputs.stage == 'pilot' || inputs.stage == 'count' || inputs.stage == 'crash' || inputs.stage == 'idle'
+    if: inputs.stage == 'pilot' || inputs.stage == 'count' || inputs.stage == 'crash' || inputs.stage == 'idle' || inputs.stage == 'rest-pilot' || inputs.stage == 'long'
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -94,12 +94,17 @@ jobs:
           stage=os.environ['STAGE']
           if stage=='pilot':
               rows=[dict(version=v,shard=i,rounds=1,variant=i,case='A') for v in ['base','head'] for i in range(14)]
+          elif stage=='rest-pilot':
+              rows=[dict(version=v,shard=9,rounds=1,variant=9,case='A') for v in ['base','head']]
+          elif stage=='long':
+              rows=[dict(version=v,shard=i,rounds=1,variant=i,case='A',settle=170) for v in ['base','head'] for i in [6,10,12,13]]
           elif stage=='count':
               rows=[dict(version=v,shard=i,rounds=5,variant=-1,case='A') for v in ['base','head'] for i in range(40)]
           elif stage=='idle':
               rows=[dict(version=v,shard=i,rounds=1,variant=0,case='D') for v in ['base','head'] for i in range(5)]
           else:
               rows=[dict(version=v,shard=i,rounds=5,variant=0,case='B') for v in ['base','head'] for i in range(8)]
+          for row in rows: row.setdefault('settle',45)
           with open(os.environ['GITHUB_OUTPUT'],'a') as f: f.write('matrix='+json.dumps(dict(include=rows))+'\n')
           PY
   rounds:
@@ -132,7 +137,7 @@ jobs:
           cp built/*txt "$RUNNER_TEMP/evidence/"
           variant=()
           if test '${{ matrix.variant }}' -ge 0; then variant=(--variant '${{ matrix.variant }}'); fi
-          python3 "$PROBES/probe.py" --source "$PWD" --binary "$PWD/built/squeal" --version '${{ matrix.version }}' --case '${{ matrix.case }}' --stage '${{ inputs.stage }}' --shard '${{ matrix.shard }}' --rounds '${{ matrix.rounds }}' "${variant[@]}" --out "$RUNNER_TEMP/evidence/rounds"
+          python3 "$PROBES/probe.py" --source "$PWD" --binary "$PWD/built/squeal" --version '${{ matrix.version }}' --case '${{ matrix.case }}' --stage '${{ inputs.stage }}' --shard '${{ matrix.shard }}' --rounds '${{ matrix.rounds }}' --settle '${{ matrix.settle }}' "${variant[@]}" --out "$RUNNER_TEMP/evidence/rounds"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
