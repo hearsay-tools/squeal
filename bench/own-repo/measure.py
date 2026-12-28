@@ -146,7 +146,7 @@ def verify(row):
 
 def ready():
     p = run([*cli, '--version'])
-    assert {'stable':'0.1.812','beta244':'0.2.0-beta.244','new':'0.2.0-beta.245'}[side] in p.stdout
+    assert {'stable':'0.1.812','beta245':'0.2.0-beta.245','new':'0.2.0-beta.247'}[side] in p.stdout
     if mode == 'warm':
         assert store('select id from worktrees where root=?', str(W))
     out('start', rc=run([*cli, 'start']).returncode)
@@ -222,7 +222,7 @@ def main():
     try:
         ready()
         import detail
-        reports = detail.observe(store, G, side, P(dest))
+        reports = detail.observe(store, G, side, P(dest)) if mode == 'short' else {}
         if mode == 'short': detail.sample_keys(store, P(dest), start)
         if mode in ('steady','short'): series()
         else: pairs()

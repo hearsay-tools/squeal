@@ -22,9 +22,9 @@ clean() {
     GIT_NO_REPLACE_OBJECTS=1 "$@"
 }
 case $(( (round - 1) % 3 )) in
-  0) order='stable beta244 new';;
-  1) order='beta244 new stable';;
-  2) order='new stable beta244';;
+  0) order='stable beta245 new';;
+  1) order='beta245 new stable';;
+  2) order='new stable beta245';;
 esac
 if [[ $store == steady ]]; then order=$group; fi
 rc=0
