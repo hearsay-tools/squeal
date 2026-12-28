@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [E, C]
+        trial: [Aextra, Bextra, E]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,7 +34,7 @@ jobs:
           key: review1099-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
       - name: Fixtures
-        if: matrix.trial == 'A' || matrix.trial == 'B' || matrix.trial == 'pilot' || matrix.trial == 'E'
+        if: matrix.trial != 'C' && matrix.trial != 'V'
         run: |
           cp -r probe1099 /tmp/pr1099
           for v in 5.0.3 4.1.10; do
@@ -42,7 +42,7 @@ jobs:
             (cd /tmp/v$v && printf '{"type":"module","dependencies":{"vitest":"%s","vite":"8.4.0"}}' "$v" > package.json && pnpm install --no-frozen-lockfile --config.minimum-release-age=0)
           done
       - name: Build and compare
-        if: matrix.trial == 'A' || matrix.trial == 'B' || matrix.trial == 'pilot' || matrix.trial == 'E'
+        if: matrix.trial != 'C' && matrix.trial != 'V'
         run: |
           set -eux
           for side in base head; do

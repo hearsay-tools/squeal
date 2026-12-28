@@ -23,7 +23,7 @@ class Fixture:
   put(self.r/'.gitignore','node_modules/\n')
   put(self.r/'squeal.config.json',js(dict(coverage=dict(enabled=False),baseline=dict(onStart='lookup-only'))))
   self.roots=['packages/app','packages/other'] if layout=='normal' else ['packages/app','packages/app/sub']
-  if layout=='special':self.roots=['packages/app space#%[]','packages/other']
+  if layout=='special':self.roots=['packages/app space','packages/other']
   if layout=='root':self.roots=['.']
   if layout=='link':
    self.roots=['linked'];(self.r/'packages/app').mkdir(parents=True);(self.r/'linked').symlink_to('packages/app')
@@ -39,13 +39,16 @@ class Fixture:
   for i,root in enumerate(self.roots):
    at=self.r/root
    cfg=at/'vitest.config.mjs';extra=''
+   directory=''
    if layout=='parent':
-    cfg=at/'config/vitest.config.mjs';extra="root:new URL('../',import.meta.url).pathname,"
+    cfg=at/'config/vitest.config.mjs';extra="root:'..',";directory="dir:new URL('../src',import.meta.url).pathname,"
    include="['src/*.test.mjs']"
-   if layout=='outside':extra="root:new URL('../../../',import.meta.url).pathname,";include="['repo/packages/app/src/*.test.mjs']"
-   put(cfg,f"export default {{{extra}test:{{name:'p{i}',cache:false,include:{include},maxWorkers:1}}}}")
+   if layout=='parent':include="['*.test.mjs']"
+   if layout=='outside':extra="root:new URL('../../../',import.meta.url).pathname,";directory="dir:new URL('./src',import.meta.url).pathname,";include="['*.test.mjs']"
+   put(cfg,f"export default {{{extra}test:{{{directory}name:'p{i}',cache:false,include:{include},maxWorkers:1}}}}")
    configs.append(str(cfg.relative_to(self.r)))
   if layout!='root':put(self.r/'vitest.config.mjs',f'export default {{test:{{projects:{js(configs)}}}}}')
+  if layout=='link':self.paths=[str((self.r/p).resolve().relative_to(self.r)) for p in self.paths]
   if tracked:
    put(self.r/self.roots[0]/(str(self.d).lstrip('/')+'.ts'),'export default 7;')
   self.cmd('git','add','.')
@@ -66,8 +69,10 @@ exec sh -c "$cmd"
   make=f'const d={js(d)};' if d else "const d=fs.mkdtempSync('/tmp/squeal1099-');"
   setup="fs.writeFileSync(d+'/index.mjs','export default 1');"
   imp="(await import(pathToFileURL(d+'/index.mjs').href)).default"
+  if d:imp="(await import(d+'/index.mjs')).default"
   if form=='two':setup+="fs.writeFileSync(d+'/second.mjs','export default 1');";imp="((await import(pathToFileURL(d+'/index.mjs').href)).default+(await import(pathToFileURL(d+'/second.mjs').href)).default)/2"
   if form=='query':imp="(await import(pathToFileURL(d+'/index.mjs').href+'?x=1')).default"
+  if form=='query' and d:imp="(await import(d+'/index.mjs?x=1')).default"
   if form=='nested':setup+="fs.writeFileSync(d+'/second.mjs','export default 1');fs.writeFileSync(d+'/index.mjs',\"export {default} from './second.mjs'\");"
   if form=='extension':imp="(await import(d+'/index')).default"
   if form=='folder':
@@ -119,9 +124,10 @@ def cold(n,pilot=False):
   return bool(records)
  finally:x.close()
 
-def wrong(n):
+def wrong(n,project_only=False):
  version='4.1.10' if n>=36 else '5.0.3'
  form=['one','extension','folder','query'][n%4];during=n%2==1;placement='worktree' if n%8==0 else 'other' if n%8==1 else 'project'
+ if project_only:placement='project'
  # Query at the project covers both exact-file and directory-end variants.
  x=Fixture(n,version,[form],stable=True,held=during,tracked=n%5==0)
  try:
@@ -179,7 +185,7 @@ if CASE=='keys':
  if SIDE=='base':saved.write_bytes(pickle.dumps(x.__dict__))
 
 def edge(n,layout):
- x=Fixture(n,'5.0.3',['one'],layout,stable=True)
+ x=Fixture(n,'5.0.3',['one'],layout)
  try:
   x.launch();s=x.status(7000);records=x.records();oracle=x.plain()
   emit(round=n,layout=layout,result=x.result(s),plain=oracle,records=records,db=x.db(),info=x.cli('status').stdout)
@@ -207,3 +213,7 @@ def transient(n):
 if CASE=='E':
  for n,layout in enumerate(['link','outside']):run(n,edge,layout)
  for n in range(3):run(n,transient)
+if CASE=='Aextra':
+ for n in [5,7]:run(n,cold)
+if CASE=='Bextra':
+ for n in range(40,60):run(n,wrong,True)
