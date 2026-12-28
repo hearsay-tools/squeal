@@ -39,6 +39,7 @@ pub(super) fn silent(e: &io::Error) -> bool {
 pub(super) fn gone(e: &io::Error) -> bool {
     use io::ErrorKind::*;
     matches!(e.kind(), NotFound | ConnectionRefused | NotConnected)
+        || serving::is_full(e)
         || socket::OtherVersion::of(e).is_some()
 }
 
@@ -70,6 +71,7 @@ impl Live {
         loop {
             let unanswered = match Self::connect(root, false, by) {
                 Ok((live, _)) => return Ok(live),
+                Err(e) if serving::is_full(&e) => return Err(e),
                 Err(e) => e,
             };
             // The socket answers before the writers and initial root
@@ -111,15 +113,18 @@ impl Live {
                     .map_err(|e| serving::lost(&layout, &owner, e, end))
             })
         };
-        let current = || serving::registration(&call(Request::Stats)?, &owner, &id);
-        let mut found = current()?;
+        let stats = call(Request::Stats)?;
+        let mut found = serving::registration(&stats, &owner, &id)?;
+        if !start && found.is_none() && stats["full"].as_bool() == Some(true) {
+            return Err(serving::refused(socket::Refusal::Full));
+        }
         let joined = found.is_some();
         if start && !joined {
             call(Request::Register {
                 settings: crate::daemon::settings(root)?,
                 replace: None,
             })?;
-            found = current()?;
+            found = serving::registration(&call(Request::Stats)?, &owner, &id)?;
         }
         // Settings that list no runner can end it as soon as it is registered.
         let registration = found.ok_or_else(|| serving::absent(start))?;

@@ -22,6 +22,14 @@ impl Registry {
         }
     }
 
+    pub(in crate::service) fn full(&self) -> bool {
+        self.roots
+            .values()
+            .filter(|s| !s.history() || matches!(s, Slot::ClosingHistory { starting: true }))
+            .count()
+            >= ROOTS
+    }
+
     pub(in crate::service) fn reserve_start(
         &mut self,
         root: &OsString,
@@ -30,14 +38,8 @@ impl Registry {
         if expected.is_some() {
             return Err(Refusal::NotRegistered);
         }
-        if self
-            .roots
-            .values()
-            .filter(|s| !s.history() || matches!(s, Slot::ClosingHistory { starting: true }))
-            .count()
-            >= ROOTS
-        {
-            return Err(Refusal::Busy);
+        if self.full() {
+            return Err(Refusal::Full);
         }
         self.empty_since = None;
         if let Some(Slot::History { binding, .. }) = self.roots.get(root) {

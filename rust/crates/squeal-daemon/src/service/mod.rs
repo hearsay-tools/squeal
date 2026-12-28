@@ -111,9 +111,13 @@ impl Service {
     fn stats(&self) -> Value {
         let c = self.controls;
         // Rows and pending intents from one registry snapshot (032-369).
-        let ((roots, failures, cleanup), intents) = {
+        let ((roots, failures, cleanup), intents, full) = {
             let registry = self.registry.lock().unwrap();
-            (registry.observations(), registry.intent_ids())
+            (
+                registry.observations(),
+                registry.intent_ids(),
+                registry.full(),
+            )
         };
         object! {
             "server"=>&self.server,"pid"=>i64::from(std::process::id()),
@@ -121,7 +125,7 @@ impl Service {
                 "purges"=>self.purges.load(Relaxed),"purgeFailures"=>self.purge_failures.load(Relaxed)},
             "writers"=>self.writer_stats(),
             "capacity"=>self.shared.stats(),
-            "roots"=>roots,"ownerFailures"=>failures,"cleanupFailures"=>cleanup.total(),
+            "roots"=>roots,"full"=>full,"ownerFailures"=>failures,"cleanupFailures"=>cleanup.total(),
             "cleanupFailureDetails"=>cleanup.details(),"intents"=>intents,
         }
     }

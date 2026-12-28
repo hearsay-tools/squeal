@@ -7,7 +7,7 @@ use squeal_hooks::{
 use squeal_json::{Value, array};
 use std::io;
 
-const REFUSALS: [Refusal; 7] = [
+const REFUSALS: [Refusal; 8] = [
     Refusal::Busy,
     Refusal::Unavailable,
     Refusal::Invalid,
@@ -15,6 +15,7 @@ const REFUSALS: [Refusal; 7] = [
     Refusal::Conflict,
     Refusal::TooLarge,
     Refusal::Failed,
+    Refusal::Full,
 ];
 
 pub(in crate::socket) fn response(inc: &str, reply: Reply) -> Value {
