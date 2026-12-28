@@ -7,50 +7,7 @@ env:
   GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_INCREMENTAL: "0"
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: head
-            commit: 3855007b8d1745f495637caf6c55b81737627758
-          - label: base
-            commit: 859935cb75fd36b294e4153f161913445164bf83
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ matrix.commit }}
-          persist-credentials: false
-      - name: Restore Rust build cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - name: Build exact binary
-        working-directory: rust
-        run: |
-          set +e
-          rustup toolchain install
-          cargo build --locked -p squeal-cli --features squeal-daemon/dev-harness
-          result=$?
-          mkdir -p ../built/plugins/claude-code
-          if [ "$result" = 0 ]; then cp target/debug/squeal ../built/squeal; fi
-          cp -R ../plugins/claude-code/dist ../built/plugins/claude-code/dist
-          git rev-parse HEAD > ../built/source-commit.txt
-          exit "$result"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: review1082-build-${{ matrix.label }}
-          path: built
-          if-no-files-found: error
   pilot:
-    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -59,7 +16,7 @@ jobs:
       matrix:
         label: [head, base]
         version: [4.1.10, 5.0.3]
-        case: [control, near-extension, plugin-name]
+        case: [control, near-extension, plugin-name, published-alias]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -72,6 +29,8 @@ jobs:
         with:
           name: review1082-build-${{ matrix.label }}
           path: built
+          run-id: 52269481412
+          github-token: ${{ github.token }}
       - name: Independent pilot (uncounted)
         run: |
           set +e
