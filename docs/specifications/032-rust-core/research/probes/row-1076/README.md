@@ -14,14 +14,17 @@ modes 1, 2 and 3 fail three different named tests each; the intermediary
 offset replaces that with three others. Ten tests create and import a module
 in a new temporary directory on every run, two among the helper readers.
 
-Case A plans 20 shards per binary, 10 rounds per shard: 200 rounds for base and
-200 for head. Every round has a helper edit, a seeded delay between 0 and 6 s,
+Case A plans 60 shards per binary: 18 default-setting shards of three rounds
+and 42 controlled-setting shards of four rounds, 222 planned per version.
+The target remains at least 200 completed rounds per version. The first pilot
+showed the existing 120-second catch-up hold, so ten rounds do not fit a
+ten-minute job. Every round has a helper edit, a seeded delay between 0 and 6 s,
 and a second change. Nine kinds cycle: original text, another helper edit,
 intermediary import edit, added test, deleted test, renamed test, forced branch
 switch in the disposable repository, two successive further edits, and a
 second worktree sharing results. The branch switch moves HEAD to a second
-commit with another helper mode and an added test. Six shards use the default
-isolate, coverage, tier and worker settings; fourteen use the explicit
+commit with another helper mode and an added test. Eighteen shards use the default
+isolate, coverage, tier and worker settings; forty-two use the explicit
 controlled settings. The groups are reported separately. Plain Vitest runs
 with `--no-isolate --maxWorkers=2` on the final files and on
 the fix. Status is sampled about every 100 ms, including directory waits of
@@ -34,8 +37,9 @@ bounded pending ring until the plain oracle returns. Wrong-current rows
 include the age since the edit. The base is measured in the same way. Reads crossing an
 edit boundary are excluded from wrong-current comparisons.
 
-Case B plans 8 shards per binary, 5 rounds per shard: 40 rounds for base and
-40 for head. Each waits for a witnessed open listing, chooses a seeded delay
+Case B plans 40 shards per binary, two attempts per shard. The target remains
+40 kills witnessed inside the listing window per version; attempts after that
+window are retained and counted separately. Each waits for a witnessed open listing, chooses a seeded delay
 across the whole listing duration measured by its pilot, and sends SIGKILL
 only to the exact supplied release binary whose argv
 names this scratch Git common directory. `start` and the normal hooks resume
@@ -45,6 +49,14 @@ as a crash round. The kill row says whether the listing remained open and
 whether the helper own test had already been told. Pre-kill observations
 remain available to reject attempts
 whose actual window was outside the requested boundary.
+
+A replacement listing is open when `runnerPartPending` is true or
+`testFilesListed` is false. The former explicitly means the current revision
+is ahead of the applied runner part (`src/core/types/status.ts`). The first
+pilot watched only the latter and correctly recorded zero qualifying kills.
+Both fields, the current revision and `refinedRevision` are now retained.
+Resets and fixes restore exact baseline bytes, allowing honest cached reuse
+instead of introducing an unrelated comment edit before each round.
 
 Case C (`mutations.py`) has one mutation for each of the eight product commits.
 It requires the named test to pass unchanged and then fail by assertion.
@@ -63,6 +75,17 @@ planned, attempted and completed counts separately. Missing rounds need a
 later explicitly reported shard; they are never filled with constant results.
 Source and runtime SHAs are recorded. The temporary workflow is not a product
 change and must not be integrated into the candidate.
+
+`performance.py` implements the parent's additional timing request: two jobs,
+one with 60 Vitest files and one with 400, both binaries sequentially on each
+machine, opposite version order between jobs. All settings are default and no
+artificial load delay is present. For each binary, 30 edits of a module read by
+one test and 30 edits of a module read by twenty tests are spaced ten seconds
+apart. The plain runner checks baseline, both failing inputs and final files.
+Actual status and hook responses determine first-readable and first-told
+latencies; missing observations remain null. These jobs need twenty minutes
+plus setup, and have a thirty-minute limit. Report medians and maxima by
+version, size and reader count, including every missing observation.
 
 Notification interpretation needs the raw packet chronology, not just totals:
 an edit reverted before a test ended need not have a failure notification,
