@@ -127,7 +127,13 @@ fn a_test_that_moves_its_own_key_ends_a_checkpoint_after_three_runs() {
         let r = repo("", CHANGES);
         r.cli(&["start"], 0);
         let text = r.cli(&[args, &["--wait", "20000"]].concat(), 3);
-        ends_after_three_runs(&r, &text, 0);
+        // `start` can finish its own three attempts before `--force` wakes
+        // the resting file. Count the two sets separately, even when the
+        // checkpoint joins a run that started before the request.
+        let sql = "SELECT count(*) FROM runs WHERE checkpoint_id IS NULL";
+        let baseline: i64 = r.db().query_row(sql, [], |row| row.get(0)).unwrap();
+        assert!(baseline <= 4, "{baseline} startup runs: {text}");
+        ends_after_three_runs(&r, &text, baseline);
         r.stop();
     }
 }
