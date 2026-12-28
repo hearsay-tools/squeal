@@ -18,6 +18,7 @@ early = int(early)
 os.umask(0o077)
 listener = socket.socket(socket.AF_UNIX)
 listener.bind(path)
+os.chmod(path, 0o600)
 listener.listen(16)
 hello = json.dumps([1, version, clone, token, 'ready'], separators=(',', ':')).encode()
 count = 0
