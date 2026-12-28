@@ -39,5 +39,12 @@ elif mode in('re','repilot'):
     if k:
         for i in range(20): add(f'B-{i}','b.py 20 head all',PART=f'{i}/20',PAR=4,VITEST_V='5.0.3')
         for i in range(7): add(f'W-{i}','w.py 20 head all',PART=f'{i}/7',PAR=4,VITEST_V='5.0.3')
+elif mode=='race':
+    # the name comes HERE between the edit and the guest's look, and stays (seen once: B-7 of run 52201877410)
+    for side,forms in(('base','shadow foldernew new known'),('head','shadow shadowown foldernew new known'),('old','shadowown')):
+        for fm in forms.split():
+            for i in range(3): add(f'R-{side}-{fm}-{i}',f'rr.py {i} 480 guest {side} {fm}',LO='.15',HI='.6',GAP='.02')
+    for side in('base','head'):
+        for fm in('new','shadow'): add(f'R-here-{side}-{fm}',f'rr.py 9 300 here {side} {fm}',LO='.15',HI='.6',GAP='.02')
 else: raise SystemExit(f'no mode {mode}')
 print(json.dumps(dict(include=J)))

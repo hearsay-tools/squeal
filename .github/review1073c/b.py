@@ -72,7 +72,7 @@ def cell(arg):
         quiet(f,FILES)
     except Exception as e:
         f.stop();f.clean();return [dict(cell=spec,side=side,vitest=v,error='setup '+repr(e)[:3000])]
-    seed=random.Random(f'{spec}{side}{v}')
+    seed=random.Random(f"{spec}{side}{v}{os.environ.get('SEED','')}");LO,HI=[float(x) for x in os.environ.get('RACE','0,.6').split(',')]
     for n in range(1,rounds+1):
         rec=dict(cell=spec,side=side,sha=f.sha,vitest=v,round=n)
         try:
@@ -90,7 +90,7 @@ def cell(arg):
             if form=='future': r=sh(['touch','-d','2035-01-01',str(f.root/f'em{n}'),str(f.root)]);assert r['code']==0,r;ev.append([0,'root time',os.stat(f.root).st_mtime])
             if moment=='pre': change(make(form,rel,root()));note('made before the sync')
             before=len(f.ran());tests(f,order,n,target);note('edited')
-            if moment=='race': time.sleep(seed.uniform(0,.6));change(make(form,rel,root()));note('made in the race')
+            if moment=='race': time.sleep(seed.uniform(LO,HI));change(make(form,rel,root()));note('made in the race')
             by=time.monotonic()+40;held=[]
             while not held:
                 held=[r for r in f.ran()[before:] if r['phase']=='waits' and r['round']==n]
@@ -138,6 +138,9 @@ def cell(arg):
             if wrong(got,rec['plain']):
                 time.sleep(3);got,p=quiet(f,FILES);rec['squeal3s']=got
             rec['wrongPass']=[x for x in wrong(got,rec['plain']) if got[x]['verdict']=='pass'];rec['wrongFail']=[x for x in wrong(got,rec['plain']) if got[x]['verdict']!='pass']
+            if rec['wrongPass']:
+                rec['log']=''.join(x.read_text(errors='replace') for x in (f.root/'.git/squeal').rglob('*.log'))[-6000:];rec['runs']=f.db('select * from runs order by started_at desc limit 3')
+                rec['inputs']=f.db("select * from test_file_keys");rec['tables']=f.db("select name,sql from sqlite_master where type='table'")
             rec['none']=[x for x in FILES if got[x]['state']!='current'];rec['why']=[got[x]['reason'] for x in rec['none']]
         except Exception as e: rec['error']=repr(e)[:3000]
         finally:
