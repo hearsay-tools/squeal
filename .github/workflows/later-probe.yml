@@ -7,7 +7,7 @@ permissions: { contents: read, actions: read }
 env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
 jobs:
   beta:
-    strategy: { matrix: { include: [{ name: new, ref: 32a50a940a6f407399ef66124cc3ae422566c96e }] } }
+    strategy: { matrix: { include: [{ name: new, ref:  }] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -38,11 +38,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { kind: passcrowd, joins: 2, part: 0 }
+          - { kind: passcrowd, joins: 2, part: 1 }
+          - { kind: passcrowd, joins: 2, part: 2 }
+          - { kind: passcrowd, joins: 2, part: 3 }
           - { kind: wake, joins: 1, part: 0 }
           - { kind: wake, joins: 1, part: 1 }
           - { kind: wake, joins: 1, part: 2 }
-          - { kind: moved, joins: 1, part: 0 }
           - { kind: firstpass, joins: 3, part: 1 }
+          - { kind: crowd, joins: 1, part: 1 }
     name: ${{ matrix.kind }}-${{ matrix.part }}
     steps:
       - uses: actions/checkout@v4
