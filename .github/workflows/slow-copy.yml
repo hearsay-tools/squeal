@@ -1,0 +1,62 @@
+name: Slow copy (032-1085), throwaway
+on:
+  push:
+    branches: ["cez/60735288-slow-copy"]
+permissions:
+  contents: read
+jobs:
+  repeat:
+    name: ${{ matrix.side.name }} ${{ matrix.part }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+        side:
+          - { name: base, sha: 859935cb75 }
+          - { name: head, sha: a009c534d0 }
+    defaults: { run: { working-directory: rust } }
+    env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: git checkout -f ${{ matrix.side.sha }}
+      - run: |
+          python3 - <<'P'
+          p='crates/squeal-cli/tests/lifecycle/slow_copy.rs'; s=open(p).read()
+          a='    assert!(out.status.success(), "after {seen} files: {out:?}");'
+          assert s.count(a)==1
+          s=s.replace(a,'''    if !out.status.success() {
+                  let logs = r.root.join(".git/squeal");
+                  let mut all = String::new();
+                  for e in std::fs::read_dir(&logs).unwrap().map(|e| e.unwrap().path()) {
+                      if e.extension().is_some_and(|x| x == "log") { all += &std::fs::read_to_string(&e).unwrap(); }
+                  }
+                  panic!("after {seen} files, {:?}: {out:?}\\nLOG {all}", began.elapsed());
+              }''')
+          open(p,'w').write(s)
+          P
+      - run: rustup toolchain install
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: slow-copy-arm-${{ matrix.side.name }}-${{ matrix.part }}
+          restore-keys: Linux-ARM64-cargo-
+      - run: cargo test --locked -p squeal-cli --test cli --no-run
+      - run: |
+          bin=$(cargo test --locked -p squeal-cli --test cli --no-run --message-format=json 2>/dev/null | python3 -c "import sys,json;print([m['executable'] for m in map(json.loads,sys.stdin) if m.get('executable') and m['target']['name']=='cli'][-1])")
+          cd crates/squeal-cli; mkdir -p /tmp/out; bad=0
+          for round in $(seq 1 12); do
+            pids=()
+            for n in $(seq 1 8); do ( $bin lifecycle::slow_copy::a_start_says > /tmp/out/$round-$n.txt 2>&1 ) & pids+=($!); done
+            for p in "${pids[@]}"; do wait $p && echo "repeat ok" || { echo "repeat FAILED"; bad=1; }; done
+          done
+          grep -lE "FAILED" /tmp/out/*.txt | head -5 | xargs -r cat | cut -c1-6000
+          exit $bad
