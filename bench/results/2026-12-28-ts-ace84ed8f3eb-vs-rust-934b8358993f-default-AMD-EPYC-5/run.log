@@ -1,0 +1,527 @@
+node-v26.13.0-linux-x64.tar.xz: OK
+info: syncing channel updates for 1.100.1-x86_64-unknown-linux-gnu
+info: latest update on 2026-11-27 for version 1.100.1 (20ddd0171 2026-11-25)
+info: downloading 3 components
+
+  1.100.1-x86_64-unknown-linux-gnu installed - rustc 1.100.1 (20ddd0171 2026-11-25)
+
+info: syncing channel updates for 1.100.1-x86_64-unknown-linux-gnu
+info: latest update on 2026-11-27 for version 1.100.1 (20ddd0171 2026-11-25)
+info: downloading component clippy
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded allocator-api2 v0.2.21
+  Downloaded bit-vec v0.8.0
+  Downloaded bitflags v2.13.2
+  Downloaded block-buffer v0.12.2
+  Downloaded cc v1.14.0
+  Downloaded cfg-if v1.0.5
+  Downloaded cow-utils v0.1.3
+  Downloaded cpufeatures v0.3.2
+  Downloaded compact_str v0.10.0
+  Downloaded oxc_parser v0.163.0
+  Downloaded phf_shared v0.14.0
+  Downloaded proc-macro2 v1.0.107
+  Downloaded oxc_ast_visit v0.163.0
+  Downloaded hashbrown v0.14.5
+  Downloaded oxc_ecmascript v0.163.0
+  Downloaded crossbeam-utils v0.8.23
+  Downloaded rusqlite v0.44.0
+  Downloaded equivalent v1.0.3
+  Downloaded potential_utf v0.1.6
+  Downloaded serde_json v1.0.157
+  Downloaded rustc-hash v2.1.4
+  Downloaded phf_generator v0.14.0
+  Downloaded seq-macro v0.3.6
+  Downloaded tree-sitter-language v0.1.9
+  Downloaded castaway v0.2.4
+  Downloaded sha1 v0.11.0
+  Downloaded subtle v2.6.1
+  Downloaded shlex v2.0.1
+  Downloaded smawk v0.3.3
+  Downloaded write16 v1.0.0
+  Downloaded zerofrom-derive v0.1.8
+  Downloaded untrusted v0.9.0
+  Downloaded utf16_iter v1.1.0
+  Downloaded pin-project-lite v0.2.19
+  Downloaded rustversion v1.0.23
+  Downloaded scopeguard v1.2.0
+  Downloaded self_cell v1.3.0
+  Downloaded simdutf8 v0.1.5
+  Downloaded stable_deref_trait v1.2.1
+  Downloaded thiserror-impl v2.0.21
+  Downloaded tikv-jemallocator v0.8.0
+  Downloaded tinystr v0.8.5
+  Downloaded unicode-ident v1.0.27
+  Downloaded utf8_iter v1.1.0
+  Downloaded yoke v0.8.4
+  Downloaded yoke-derive v0.8.4
+  Downloaded zerofrom v0.1.8
+  Downloaded zerovec-derive v0.11.7
+  Downloaded zmij v1.0.23
+  Downloaded bit-set v0.8.0
+  Downloaded crypto-common v0.2.2
+  Downloaded dashmap v6.2.1
+  Downloaded displaydoc v0.2.7
+  Downloaded float-cmp v0.10.0
+  Downloaded form_urlencoded v1.2.3
+  Downloaded itoa v1.0.19
+  Downloaded json-strip-comments v3.1.3
+  Downloaded nodejs-built-in-modules v1.0.0
+  Downloaded nonmax v0.5.5
+  Downloaded percent-encoding v2.3.2
+  Downloaded siphasher v1.0.5
+  Downloaded streaming-iterator v0.1.9
+  Downloaded synstructure v0.14.0
+  Downloaded thiserror v2.0.21
+  Downloaded tikv-jemalloc-ctl v0.8.0
+  Downloaded utf_types v1.0.0
+  Downloaded value-trait v0.12.3
+  Downloaded writeable v0.6.4
+  Downloaded zeroize v1.9.2
+  Downloaded zmij_ecma v1.0.23
+  Downloaded adler2 v2.0.1
+  Downloaded errno v0.3.15
+  Downloaded fallible-streaming-iterator v0.1.9
+  Downloaded fastrand v2.5.0
+  Downloaded icu_locale_fallback_data v2.4.0
+  Downloaded icu_provider v2.4.0
+  Downloaded idna_adapter v1.2.2
+  Downloaded num-integer v0.1.47
+  Downloaded oxc_ast_macros v0.163.0
+  Downloaded oxc_estree v0.163.0
+  Downloaded oxc_index v5.0.1
+  Downloaded oxc_span v0.163.0
+  Downloaded oxc_str v0.163.0
+  Downloaded phf_macros v0.14.0
+  Downloaded pkg-config v0.3.34
+  Downloaded quote v1.0.47
+  Downloaded regex-automata v0.4.19
+  Downloaded rustls-pemfile v2.2.0
+  Downloaded serde_derive v1.0.230
+  Downloaded sha2 v0.11.3
+  Downloaded static_assertions v1.1.0
+  Downloaded tempfile v3.27.0
+  Downloaded tracing-attributes v0.1.32
+  Downloaded unicode-id-start v1.5.0
+  Downloaded autocfg v1.5.2
+  Downloaded bytecount v0.6.9
+  Downloaded digest v0.11.3
+  Downloaded fallible-iterator v0.3.0
+  Downloaded icu_locale_fallback v2.4.0
+  Downloaded litemap v0.8.3
+  Downloaded lock_api v0.4.14
+  Downloaded once_cell v1.21.4
+  Downloaded oxc_diagnostics v0.163.0
+  Downloaded oxc_regular_expression v0.163.0
+  Downloaded oxc_resolver v11.25.0
+  Downloaded oxc_syntax v0.163.0
+  Downloaded parking_lot_core v0.9.12
+  Downloaded phf v0.14.0
+  Downloaded rustls-pki-types v1.16.0
+  Downloaded ryu v1.0.23
+  Downloaded serde_core v1.0.230
+  Downloaded textwrap v0.16.4
+  Downloaded find-msvc-tools v0.1.18
+  Downloaded foldhash v0.2.0
+  Downloaded getrandom v0.4.4
+  Downloaded halfbrown v0.4.0
+  Downloaded httparse v1.10.1
+  Downloaded hybrid-array v0.4.16
+  Downloaded miniz_oxide v0.8.9
+  Downloaded num-bigint v0.5.1
+  Downloaded num-traits v0.2.19
+  Downloaded oxc_data_structures v0.163.0
+  Downloaded smallvec v1.16.6
+  Downloaded tracing-core v0.1.37
+  Downloaded base64 v0.22.1
+  Downloaded getrandom v0.2.17
+  Downloaded icu_normalizer_data v2.4.0
+  Downloaded tracing v0.1.45
+  Downloaded typenum v1.20.1
+  Downloaded url v2.5.9
+  Downloaded zerotrie v0.2.5
+  Downloaded icu_locale_core v2.4.0
+  Downloaded rustls-webpki v0.103.17
+  Downloaded serde v1.0.230
+  Downloaded icu_collections v2.4.0
+  Downloaded idna v1.1.0
+  Downloaded indexmap v2.15.0
+  Downloaded memchr v2.8.4
+  Downloaded unicode-segmentation v1.14.0
+  Downloaded zerovec v0.11.9
+  Downloaded aho-corasick v1.1.5
+  Downloaded icu_properties v2.4.0
+  Downloaded regex v1.13.2
+  Downloaded hashbrown v0.16.1
+  Downloaded hashbrown v0.17.2
+  Downloaded oxc_allocator v0.163.0
+  Downloaded webpki-roots v1.0.12
+  Downloaded icu_properties_data v2.4.0
+  Downloaded simd-json v0.19.0
+  Downloaded syn v2.0.119
+  Downloaded oxc_ast v0.163.0
+  Downloaded tree-sitter v0.25.10
+  Downloaded tree-sitter-python v0.25.0
+  Downloaded unicode-width v0.2.3
+  Downloaded vcpkg v0.2.15
+  Downloaded fancy-regex v0.21.0
+  Downloaded syn v3.0.10
+  Downloaded regex-syntax v0.8.12
+  Downloaded rustls v0.23.49
+  Downloaded rustix v1.1.6
+  Downloaded icu_collator_data v2.4.0
+  Downloaded icu_normalizer v2.4.0
+  Downloaded libc v0.2.191
+  Downloaded tree-sitter-typescript v0.23.2
+  Downloaded tikv-jemalloc-sys v0.8.0+5.4.0-1-g27ab18cd0c6e61b78bd38b900d106509f257fd72
+  Downloaded ring v0.17.14
+  Downloaded icu_collator v2.4.1
+  Downloaded libsqlite3-sys v0.41.0
+  Downloaded linux-raw-sys v0.12.1
+  Downloaded icu_segmenter_data v2.4.0
+  Downloaded icu_segmenter v2.4.0
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling find-msvc-tools v0.1.18
+   Compiling shlex v2.0.1
+   Compiling cc v1.14.0
+   Compiling syn v3.0.10
+   Compiling serde_core v1.0.230
+   Compiling cfg-if v1.0.5
+   Compiling serde v1.0.230
+   Compiling synstructure v0.14.0
+   Compiling memchr v2.8.4
+   Compiling serde_derive v1.0.230
+   Compiling zerofrom-derive v0.1.8
+   Compiling zerofrom v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling stable_deref_trait v1.2.1
+   Compiling yoke v0.8.4
+   Compiling zerovec-derive v0.11.7
+   Compiling smallvec v1.16.6
+   Compiling displaydoc v0.2.7
+   Compiling zerovec v0.11.9
+   Compiling bitflags v2.13.2
+   Compiling libc v0.2.191
+   Compiling writeable v0.6.4
+   Compiling tinystr v0.8.5
+   Compiling litemap v0.8.3
+   Compiling utf_types v1.0.0
+   Compiling icu_locale_core v2.4.0
+   Compiling potential_utf v0.1.6
+   Compiling zerotrie v0.2.5
+   Compiling typenum v1.20.1
+   Compiling hybrid-array v0.4.16
+   Compiling icu_provider v2.4.0
+   Compiling utf8_iter v1.1.0
+   Compiling icu_collections v2.4.0
+   Compiling aho-corasick v1.1.5
+   Compiling regex-syntax v0.8.12
+   Compiling cpufeatures v0.3.2
+   Compiling regex-automata v0.4.19
+   Compiling crypto-common v0.2.2
+   Compiling block-buffer v0.12.2
+   Compiling digest v0.11.3
+   Compiling bit-vec v0.8.0
+   Compiling bit-set v0.8.0
+   Compiling squeal-json v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-json)
+   Compiling zmij v1.0.23
+   Compiling rustix v1.1.6
+   Compiling fancy-regex v0.21.0
+   Compiling sha1 v0.11.0
+   Compiling sha2 v0.11.3
+   Compiling icu_locale_fallback_data v2.4.0
+   Compiling linux-raw-sys v0.12.1
+   Compiling squeal-keys v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-keys)
+   Compiling pkg-config v0.3.34
+   Compiling allocator-api2 v0.2.21
+   Compiling vcpkg v0.2.15
+   Compiling libsqlite3-sys v0.41.0
+   Compiling icu_locale_fallback v2.4.0
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling icu_normalizer_data v2.4.0
+   Compiling fallible-iterator v0.3.0
+   Compiling icu_properties_data v2.4.0
+   Compiling adler2 v2.0.1
+   Compiling siphasher v1.0.5
+   Compiling phf_shared v0.14.0
+   Compiling miniz_oxide v0.8.9
+   Compiling hashbrown v0.17.2
+   Compiling squeal-policy v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-policy)
+   Compiling utf16_iter v1.1.0
+   Compiling itoa v1.0.19
+   Compiling write16 v1.0.0
+   Compiling icu_normalizer v2.4.0
+   Compiling icu_properties v2.4.0
+   Compiling rustversion v1.0.23
+   Compiling percent-encoding v2.3.2
+   Compiling autocfg v1.5.2
+   Compiling rustc-hash v2.1.4
+   Compiling num-traits v0.2.19
+   Compiling phf v0.14.0
+   Compiling icu_segmenter_data v2.4.0
+   Compiling tree-sitter-language v0.1.9
+   Compiling oxc_data_structures v0.163.0
+   Compiling serde_json v1.0.157
+   Compiling oxc_allocator v0.163.0
+   Compiling oxc_ast_macros v0.163.0
+   Compiling castaway v0.2.4
+   Compiling icu_collator_data v2.4.0
+   Compiling oxc_estree v0.163.0
+   Compiling fastrand v2.5.0
+   Compiling static_assertions v1.1.0
+   Compiling compact_str v0.10.0
+   Compiling phf_generator v0.14.0
+   Compiling oxc_span v0.163.0
+   Compiling syn v2.0.119
+   Compiling squeal-zone v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-zone)
+   Compiling phf_macros v0.14.0
+   Compiling icu_segmenter v2.4.0
+   Compiling cow-utils v0.1.3
+   Compiling once_cell v1.21.4
+   Compiling equivalent v1.0.3
+   Compiling smawk v0.3.3
+   Compiling zmij_ecma v1.0.23
+   Compiling unicode-width v0.2.3
+   Compiling textwrap v0.16.4
+   Compiling indexmap v2.15.0
+   Compiling icu_collator v2.4.1
+   Compiling oxc_str v0.163.0
+   Compiling squeal-wire v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-wire)
+   Compiling squeal-worktree v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-worktree)
+   Compiling squeal-exec v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-exec)
+   Compiling ring v0.17.14
+   Compiling unicode-id-start v1.5.0
+   Compiling bytecount v0.6.9
+   Compiling zeroize v1.9.2
+   Compiling nonmax v0.5.5
+   Compiling foldhash v0.2.0
+   Compiling unicode-segmentation v1.14.0
+   Compiling oxc_diagnostics v0.163.0
+   Compiling oxc_index v5.0.1
+   Compiling rustls-pki-types v1.16.0
+   Compiling rusqlite v0.44.0
+   Compiling oxc_syntax v0.163.0
+   Compiling squeal-store v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-store)
+   Compiling tree-sitter v0.25.10
+   Compiling squeal-code v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-code)
+   Compiling squeal-presence v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-presence)
+   Compiling oxc_regular_expression v0.163.0
+   Compiling hashbrown v0.16.1
+   Compiling squeal-text v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-text)
+   Compiling getrandom v0.2.17
+   Compiling tree-sitter-python v0.25.0
+   Compiling tikv-jemalloc-sys v0.8.0+5.4.0-1-g27ab18cd0c6e61b78bd38b900d106509f257fd72
+   Compiling untrusted v0.9.0
+   Compiling parking_lot_core v0.9.12
+   Compiling getrandom v0.4.4
+   Compiling crossbeam-utils v0.8.23
+   Compiling halfbrown v0.4.0
+   Compiling oxc_ast v0.163.0
+   Compiling float-cmp v0.10.0
+   Compiling num-integer v0.1.47
+   Compiling idna_adapter v1.2.2
+   Compiling regex v1.13.2
+   Compiling rustls v0.23.49
+   Compiling simdutf8 v0.1.5
+   Compiling streaming-iterator v0.1.9
+   Compiling thiserror v2.0.21
+   Compiling ryu v1.0.23
+   Compiling scopeguard v1.2.0
+   Compiling httparse v1.10.1
+   Compiling lock_api v0.4.14
+   Compiling value-trait v0.12.3
+   Compiling idna v1.1.0
+   Compiling num-bigint v0.5.1
+   Compiling oxc_ast_visit v0.163.0
+   Compiling rustls-webpki v0.103.17
+   Compiling squeal-hosts v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-hosts)
+   Compiling form_urlencoded v1.2.3
+   Compiling thiserror-impl v2.0.21
+   Compiling tracing-attributes v0.1.32
+   Compiling tree-sitter-typescript v0.23.2
+   Compiling tracing-core v0.1.37
+   Compiling hashbrown v0.14.5
+   Compiling subtle v2.6.1
+   Compiling pin-project-lite v0.2.19
+   Compiling tracing v0.1.45
+   Compiling dashmap v6.2.1
+   Compiling tempfile v3.27.0
+   Compiling url v2.5.9
+   Compiling oxc_ecmascript v0.163.0
+   Compiling simd-json v0.19.0
+   Compiling squeal-states v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-states)
+   Compiling squeal-sections v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-sections)
+   Compiling webpki-roots v1.0.12
+   Compiling rustls-pemfile v2.2.0
+   Compiling json-strip-comments v3.1.3
+   Compiling nodejs-built-in-modules v1.0.0
+   Compiling self_cell v1.3.0
+   Compiling seq-macro v0.3.6
+   Compiling base64 v0.22.1
+   Compiling squeal-remote v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-remote)
+   Compiling oxc_parser v0.163.0
+   Compiling oxc_resolver v11.25.0
+   Compiling squeal-status v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-status)
+   Compiling squeal-daemon v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-daemon)
+   Compiling squeal-watch v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-watch)
+   Compiling squeal-scheduler v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-scheduler)
+   Compiling squeal-code-pass v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-code-pass)
+   Compiling squeal-engine v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-engine)
+   Compiling squeal-graph v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-graph)
+   Compiling tikv-jemallocator v0.8.0
+   Compiling tikv-jemalloc-ctl v0.8.0
+   Compiling squeal-lint v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-lint)
+   Compiling squeal-hooks v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-hooks)
+   Compiling squeal-ps v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-ps)
+   Compiling squeal-cli v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-cli)
+   Compiling squeal-impact v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-impact)
+   Compiling squeal-ci v0.0.0 (/home/user/results-source-KoKGRG/rust/crates/squeal-ci)
+    Finished `release` profile [optimized] target(s) in 8m 52s
+[2026-12-28T03:06:32.019Z] machine AMD EPYC x4, sha256 1672/1650/1674 MiB/s
+[2026-12-28T03:06:32.020Z] template p2550-c17-f0-used
+[2026-12-28T03:06:35.869Z] making the store of used-store: a real full run, then its history
+[2026-12-28T03:19:44.883Z] store of used-store exit 0 in 13.2 min
+[2026-12-28T03:19:44.885Z] cell used-store@ts-ace84ed8f3eb: 2550 files, 2 worktrees, 0% load
+[2026-12-28T04:15:12.129Z] cell used-store@ts-ace84ed8f3eb exit 0 in 55.4 min, SHA-256 1552→1664 MiB/s, steal 16.8%
+[2026-12-28T04:15:12.130Z] cell used-store@rust-934b8358993f: 2550 files, 2 worktrees, 0% load
+[2026-12-28T05:07:51.727Z] cell used-store@rust-934b8358993f exit 0 in 52.6 min, SHA-256 1673→1734 MiB/s, steal 22.4%
+# Squeal paired benchmark (squeal-pair/1)
+
+ts-ace84ed8f3eb vs rust-934b8358993f · default · Node v26.13.0 · AMD EPYC
+Calibration SHA-256 (MiB/s): 1672/1650/1674. Installed: {"p2550-c17-f0-used":{"vitest":"5.0.3","vite":"8.4.0","@vitest/coverage-v8":"5.0.3"}}
+
+**Correctness: PASS, with 1967 coverage records lost by stable**
+
+- used-store@ts-ace84ed8f3eb outside healthy limits: hook.preToolUse.p95 1114 ms (healthy ≤ 80 ms); hook.postToolBatch.p95 1193 ms (healthy ≤ 80 ms); hook.sessionStart.max 923 ms (healthy ≤ 750 ms); cmd.status.p95 1478 ms (healthy ≤ 300 ms); cmd.statusJson.p95 1473 ms (healthy ≤ 300 ms); session.pushFail.p50 5077 ms (healthy ≤ 3000 ms); session.verdict.p50 8025 ms (healthy ≤ 3000 ms); session.verdict.p95 33176 ms (healthy ≤ 10000 ms); session.broad.verdict 1876 s (healthy ≤ 180 s); res.treeRss.max 1901 MiB (healthy ≤ 1200 MiB); store.longWrites 111 (healthy ≤ 0)
+- used-store@rust-934b8358993f outside healthy limits: hook.preToolUse.p95 812 ms (healthy ≤ 80 ms); hook.postToolBatch.p95 699 ms (healthy ≤ 80 ms); hook.sessionStart.max 1053 ms (healthy ≤ 750 ms); hook.stop.max 1817 ms (healthy ≤ 1500 ms); cmd.status.p95 319 ms (healthy ≤ 300 ms); cmd.statusJson.p95 313 ms (healthy ≤ 300 ms); cmd.start.main 20158 ms (healthy ≤ 2000 ms); cmd.start.others.max 3207 ms (healthy ≤ 2000 ms); session.pushFail.p50 4538 ms (healthy ≤ 3000 ms); session.verdict.p50 4657 ms (healthy ≤ 3000 ms); session.verdict.p95 20831 ms (healthy ≤ 10000 ms); session.broad.verdict 1401 s (healthy ≤ 180 s); res.treeRss.max 1251 MiB (healthy ≤ 1200 MiB); store.longWrites 127 (healthy ≤ 0)
+
+## Used store: used-store, run 1
+
+| | TS | Rust |
+|---|---|---|
+| Leg | **pass, with 1967 coverage records lost by stable** | correct |
+| Harness samples each process's memory | every 500 ms | every 500 ms |
+| store.sqlite before the start | 4.99 GB | 4.99 GB |
+| store.worktrees rows | 91 | 91 |
+| store.known_states rows | 3,474,630 | 3,474,630 |
+| store.state_born rows | 3,474,630 | 3,474,630 |
+| store.test_file_keys rows | 193,035 | 193,035 |
+| store.file_hashes rows | 487,602 | 487,602 |
+| store.results rows | 3,717,900 | 3,717,900 |
+| store.runs rows | 20,413 | 20,413 |
+| store.imports rows | 815 | 815 |
+| store.import_files rows | 921,060 | 921,060 |
+| store.import_rekeys rows | 717,764 | 717,764 |
+| code.sqlite before the start | 2.24 GB | 2.24 GB |
+| code.files rows | 471,915 | 471,915 |
+| code.coverage rows | 206,550 | 206,550 |
+| First session message, wt0 (known) | 5.37 s (ask 1) | 24 s (ask 2) |
+| First session message, wt1 (new) | 0.47 s (ask 1) | 3.32 s (ask 1) |
+| Test files listed, wt0 / wt1 | 9.05 s / 13 s | 24 s / 87 s |
+| Longest store lock (own count; seen in the kernel) | 160 s; 160 s | 22 s; 21 s |
+| Locks over 250 ms (own count; seen in the kernel) | 111; 111 | 127; 156 |
+| Writes behind the longest locks (own count) | 160 s store reconcileBatch < #pass < withBusySlice, 142,804 rows; 132 s store reconcileBatch < #pass < withBusySlice, 142,804 rows; 25 s store #write < #record, 14,803 rows | 22 s store results, 844,815 rows; 16 s store results, 824,181 rows; 15 s store results, 863,910 rows |
+| Failures the daemon counts itself (owner; cleanup) | not measured | 0; 0 |
+| Daemons started (TS: one for each worktree) | 2; lived 2738 s to 2869 s | 1; lived 2859 s to 2859 s |
+| Hooks silent where text is expected | 0 of 18 | 0 of 18 |
+| Hooks refused or failed | 0 of 126 | 0 of 126 |
+| Edit to result | p50 9.74 s, longest 127 s; 0 of 36 never | p50 4.66 s, longest 21 s; 0 of 36 never |
+| Limit for one edit | wt0 180 s; wt1 180 s | wt0 180 s; wt1 180 s |
+| Edits slower than 60 s | 1 of 36; wt1 benign 22: 127 s (store lock 132 s) | 0 of 36 |
+| Edit to alert | p50 5.00 s, longest 9.50 s; 0 of 16 never | p50 3.63 s, longest 6.17 s; 0 of 16 never |
+| Broad edit to the whole result | longest 1876 s; 0 of 2 never | longest 1401 s; 0 of 2 never |
+| Coverage records lost, wt0 / wt1 | 1,109 / 858 | 0 / 0 |
+| Test files run at the start, wt0 / wt1 | 13 / 0 | 26 / 0 |
+
+
+## Matched repetitions
+
+| Cell | Metric | ts-ace84ed8f3eb | rust-934b8358993f | Δ% |
+|---|---|---:|---:|---:|
+| used-store | hook.preToolUse.p50 | 177 | 32 | -82% |
+| used-store | hook.preToolUse.p95 | 1114 | 812 | -27% |
+| used-store | hook.preToolUse.p99 | 1185 | 926 | -22% |
+| used-store | hook.preToolUse.max | 1219 | 957 | -21% |
+| used-store | hook.postToolBatch.p50 | 408 | 89 | -78% |
+| used-store | hook.postToolBatch.p95 | 1193 | 699 | -41% |
+| used-store | hook.postToolBatch.p99 | 1374 | 842 | -39% |
+| used-store | hook.postToolBatch.max | 1377 | 862 | -37% |
+| used-store | hook.sessionStart.max | 923 | 1053 | +14% |
+| used-store | hook.stop.max | 1487 | 1817 | +22% |
+| used-store | hook.overTimeout | 0 | 0 |  |
+| used-store | cmd.status.p95 | 1478 | 319 | -78% |
+| used-store | cmd.statusJson.p95 | 1473 | 313 | -79% |
+| used-store | cmd.start.main | 1530 | 20158 | +1218% |
+| used-store | cmd.start.others.max | 347 | 3207 | +823% |
+| used-store | cmd.runAll.overhead | unknown | unknown |  |
+| used-store | cmd.runAll | 88 | 933 | +964% |
+| used-store | cold.analysisSettle ms | 94240 | 4196 | -96% |
+| used-store | session.pushFail.p50 | 5077 | 4538 | -11% |
+| used-store | session.pushFail.missed | 0 | 0 |  |
+| used-store | session.pushRecovery.missed | 0 | 0 |  |
+| used-store | session.verdict.p50 | 8025 | 4657 | -42% |
+| used-store | session.verdict.p95 | 33176 | 20831 | -37% |
+| used-store | session.verdict.within60s | 97 | 100 | +3% |
+| used-store | session.verdict.wrong | 0 | 0 |  |
+| used-store | session.broad.verdict | 1876 | 1401 | -25% |
+| used-store | notice.falseAlarm | 0 | 0 |  |
+| used-store | notice.unnamed | 0 | 0 |  |
+| used-store | notice.wrongTest | 0 | 0 |  |
+| used-store | notice.wrongSession | 0 | 0 |  |
+| used-store | cold.ready ms | 1530 | 20159 | +1217% |
+| used-store | cold.returned ms | 1530 | 20159 | +1217% |
+| used-store | cold.publication ms | 5320 | 4478 | -16% |
+| used-store | cold.firstResult ms | 5320 | 4478 | -16% |
+| used-store | cold.settled ms | 191005 | 960901 | +403% |
+| used-store | cold.quiet ms | 193006 | 964903 | +400% |
+| used-store | warm.ready ms | 348 | 3207 | +822% |
+| used-store | warm.returned ms | 348 | 3207 | +822% |
+| used-store | warm.publication ms | 12744 | 87572 | +587% |
+| used-store | warm.firstResult ms | 12744 | 87572 | +587% |
+| used-store | warm.settled ms | 25063 | 117913 | +370% |
+| used-store | warm.quiet ms | 93097 | 143925 | +55% |
+| used-store | peak.rss MiB | 3802 | 2502 | -34% |
+| used-store | peak.pss MiB | 3408 | 2181 | -36% |
+| used-store | peak.rssPerRoot MiB | 1901 | 1251 | -34% |
+| used-store | peak.pssPerRoot MiB | 1704 | 1090 | -36% |
+| used-store | idle.rss MiB | 1483 | 985 | -34% |
+| used-store | idle.pss MiB | 1326 | 949 | -28% |
+| used-store | idle.rssPerRoot MiB | 742 | 492 | -34% |
+| used-store | idle.pssPerRoot MiB | 663 | 475 | -28% |
+| used-store | foreground peak.rss MiB | 1365 | 60 | -96% |
+| used-store | foreground peak.pss MiB | 1266 | 41 | -97% |
+| used-store | foreground peak.rssPerRoot MiB | 1365 | 60 | -96% |
+| used-store | foreground peak.pssPerRoot MiB | 1266 | 41 | -97% |
+| used-store | Stop +0s.rss MiB | 2731 | 1865 | -32% |
+| used-store | Stop +0s.pss MiB | 2540 | 1777 | -30% |
+| used-store | Stop +0s.rssPerRoot MiB | 1366 | 933 | -32% |
+| used-store | Stop +0s.pssPerRoot MiB | 1270 | 889 | -30% |
+| used-store | Stop +0s.observed children | 1 | 2 | +100% |
+| used-store | Stop +0s.boundary PSS MiB | 2540 | 1777 | -30% |
+| used-store | Stop +0s.boundary RSS MiB | 2731 | 1865 | -32% |
+| used-store | Stop +0s.store bytes | 4994953216 | 5008830464 | +0% |
+| used-store | Stop +0s.store WAL bytes | 10959232 | 11622552 | +6% |
+| used-store | Stop +0s.code bytes | 2326155264 | 2373296128 | +2% |
+| used-store | Stop +0s.code WAL bytes | 67108864 | 0 | -100% |
+| used-store | Stop +0s.lint bytes | unknown | 49152 |  |
+| used-store | Stop +0s.lint WAL bytes | unknown | 0 |  |
+| used-store | wait.p95 ms | 357624 | 223348 | -38% |
+| used-store | session.pushRecovery.p50 ms | 4856 | 3090 | -36% |
+| used-store | clone.idle CPU % | 3.4 | 2.9 | -16% |
+| used-store | clone.session CPU s | 5060 | 3433 | -32% |
+| used-store | clone.session CPU s/root | 2530 | 1717 | -32% |
+| used-store | res.cpuPerEdit | 133 | 90 | -32% |
+| used-store | cmd.impact.s | 15 | 8.1 | -46% |
+| used-store | res.impact.rss | 928 | 309 | -67% |
+| used-store | store.longWrites | 111 | 127 | +14% |
+| used-store | store.longWrite.maxMs | 160297 | 22045 | -86% |
+| used-store | score | 36 | 33 | -8% |
+
+## Diagnostics (not compared)
+
+- used-store@ts-ace84ed8f3eb: {"lockFailures":0,"storeExecutionMs":123160,"hookWriteWait":{"seen":true,"taken":133,"p95MaxMs":1288,"maxMs":1288,"longWaitsMs":[886,1288,369,529,252]},"sqliteBusyUs":null}
+- used-store@rust-934b8358993f: {"windows":{"stop+0":{"main":{"commits":744,"committedChanges":1938399,"busyAttempts":0,"busyUs":0,"waitUs":7775013,"checkpointBusy":8,"holdsOver250ms":61,"writeHoldsOver250ms":61},"code":{"commits":2656,"committedChanges":2199940,"busyAttempts":0,"busyUs":0,"waitUs":852341,"checkpointBusy":16,"holdsOver250ms":32,"writeHoldsOver250ms":32},"lint":{"commits":1,"committedChanges":0,"busyAttempts":0,"busyUs":0,"waitUs":3041,"checkpointBusy":0,"holdsOver250ms":0,"writeHoldsOver250ms":0}},"preStop":{"main":{"commits":1,"committedChanges":898,"busyAttempts":0,"busyUs":0,"waitUs":92,"checkpointBusy":1,"holdsOver250ms":0,"writeHoldsOver250ms":0},"code":{"commits":1,"committedChanges":1118,"busyAttempts":0,"busyUs":0,"waitUs":291,"checkpointBusy":0,"holdsOver250ms":0,"writeHoldsOver250ms":0},"lint":{"commits":1,"committedChanges":0,"busyAttempts":0,"busyUs":0,"waitUs":168,"checkpointBusy":0,"holdsOver250ms":0,"writeHoldsOver250ms":0}}},"sqliteBusyUs":0,"busyAttempts":0,"checkpointBusy":27,"committedChanges":17016535,"waitUs":18273043,"holdsOver250ms":127,"recentHolds":{"main":[{"kind":"results","root":"6c4da1202b732c4b","mode":"immediate","holdUs":648395,"changes":6841,"rollback":false},{"kind":"results","root":"f4a5246219883f92","mode":"immediate","holdUs":383842,"changes":6841,"rollback":false},{"kind":"results","root":"6c4da1202b732c4b","mode":"immediate","holdUs":431042,"changes":6461,"rollback":false},{"kind":"results","root":"6c4da1202b732c4b","mode":"immediate","holdUs":694053,"changes":6157,"rollback":false},{"kind":"results","root":"f4a5246219883f92","mode":"immediate","holdUs":874014,"changes":6461,"rollback":false},{"kind":"results","root":"6c4da1202b732c4b","mode":"immediate","holdUs":517293,"changes":5853,"rollback":false},{"kind":"results","root":"f4a5246219883f92","mode":"immediate","holdUs":403082,"changes":6157,"rollback":false},{"kind":"results","root":"6c4da1202b732c4b","mode":"immediate","holdUs":538683,"changes":5549,"rollback":false},{"kind":"results","root":"f4a5246219883f92","mode":"immediate","holdUs":336247,"changes":5853,"rollback":false},{"kind":"results","root":"6c4da1202b732c4b","mode":"immediate","holdUs":423621,"changes":5169,"rollback":false},{"kind":"results","root":"f4a5246219883f92","mode":"immediate","holdUs":302063,"changes":5473,"rollback":false},{"kind":"results","root":"6c4da1202b732c4b","mode":"immediate","holdUs":332471,"changes":4713,"rollback":false},{"kind":"results","root":"f4a5246219883f92","mode":"immediate","holdUs":319004,"changes":5169,"rollback":false},{"kind":"results","root":"6c4da1202b732c4b","mode":"immediate","holdUs":377075,"changes":5093,"rollback":false},{"kind":"results","root":"f4a5246219883f92","mode":"immediate","holdUs":378295,"changes":4637,"rollback":false},{"kind":"results","root":"f4a5246219883f92","mode":"immediate","holdUs":579336,"changes":4637,"rollback":false}],"code":[{"kind":"ledger","root":"6c4da1202b732c4b","mode":"immediate","holdUs":430166,"changes":27235,"rollback":false},{"kind":"ledger","root":"f4a5246219883f92","mode":"immediate","holdUs":863017,"changes":27468,"rollback":false},{"kind":"ledger","root":"6c4da1202b732c4b","mode":"immediate","holdUs":557853,"changes":25890,"rollback":false},{"kind":"ledger","root":"f4a5246219883f92","mode":"immediate","holdUs":661405,"changes":26113,"rollback":false},{"kind":"ledger","root":"6c4da1202b732c4b","mode":"immediate","holdUs":801957,"changes":24729,"rollback":false},{"kind":"ledger","root":"f4a5246219883f92","mode":"immediate","holdUs":999247,"changes":24727,"rollback":false},{"kind":"ledger","root":"6c4da1202b732c4b","mode":"immediate","holdUs":725819,"changes":23598,"rollback":false},{"kind":"ledger","root":"f4a5246219883f92","mode":"immediate","holdUs":396278,"changes":23594,"rollback":false},{"kind":"ledger","root":"f4a5246219883f92","mode":"immediate","holdUs":582351,"changes":22674,"rollback":false},{"kind":"ledger","root":"6c4da1202b732c4b","mode":"immediate","holdUs":321165,"changes":21517,"rollback":false},{"kind":"ledger","root":"f4a5246219883f92","mode":"immediate","holdUs":275094,"changes":21519,"rollback":false},{"kind":"ledger","root":"f4a5246219883f92","mode":"immediate","holdUs":259823,"changes":20620,"rollback":false},{"kind":"ledger","root":"6c4da1202b732c4b","mode":"immediate","holdUs":326858,"changes":18551,"rollback":false},{"kind":"ledger","root":"6c4da1202b732c4b","mode":"immediate","holdUs":332154,"changes":17630,"rollback":false},{"kind":"ledger","root":"f4a5246219883f92","mode":"immediate","holdUs":326324,"changes":18551,"rollback":false},{"kind":"ledger","root":"f4a5246219883f92","mode":"immediate","holdUs":329304,"changes":17626,"rollback":false}],"lint":[]},"maxHoldUs":22045230}
+

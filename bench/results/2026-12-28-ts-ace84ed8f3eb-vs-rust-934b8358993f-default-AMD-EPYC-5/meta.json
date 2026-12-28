@@ -1,0 +1,81 @@
+{
+  "startedAt": "2026-12-28T03:06:23.013Z",
+  "format": "squeal-pair/1",
+  "profile": "default",
+  "steps": 24,
+  "squealVersion": "ts-ace84ed8f3eb vs rust-934b8358993f",
+  "plugins": [
+    {
+      "version": "0.1.812",
+      "label": "ts-ace84ed8f3eb",
+      "backend": "ts",
+      "sha": "ace84ed8f3eb094a23aca0bf28fb20aa36366dfe",
+      "bundleSha256": "a5922d525ecf968eb4dae2c34046779412aaec7badf22dfe9eab51bc83dadbb5",
+      "launcherSha256": "629b746b9cf1c984ac00b83aa1df65629a0b9e725cb6ec84ed00ec8aaeae0e7d"
+    },
+    {
+      "version": "0.2.0-beta.239",
+      "backend": "rust",
+      "label": "rust-934b8358993f",
+      "sha": "934b8358993f8c30a25be7e6d2ec06f7d7947223",
+      "target": "x86_64-unknown-linux-gnu",
+      "allocator": "jemalloc",
+      "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+      "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "archiveSha256": "113033e929885c4d7c2e67da31b84b8ef50fcd738878c840d07d85bc5a20e3c6",
+      "binSha256": "b8b6057cdbf638db133740587ca4a7311caf4fb97b474d84830ef6eb308807cd"
+    }
+  ],
+  "repeat": 1,
+  "node": "v26.13.0",
+  "cpuModel": "AMD EPYC",
+  "vcpus": 4,
+  "memGiB": 7.7,
+  "freeMemGiB": 6.6,
+  "sha256MiBPerS": [
+    1672,
+    1649.6666666666667,
+    1673.6666666666667
+  ],
+  "loadavgAtStart": "1.68 1.70 0.98 2/428 21609",
+  "cells": [
+    {
+      "name": "used-store@ts-ace84ed8f3eb",
+      "files": 2550,
+      "worktrees": 2,
+      "load": 0,
+      "cases": 17,
+      "used": "full",
+      "profile": "default",
+      "backend": "ts",
+      "base": "used-store",
+      "plugin": "ts-ace84ed8f3eb",
+      "rep": 1,
+      "postStop": false,
+      "exit": 0
+    },
+    {
+      "name": "used-store@rust-934b8358993f",
+      "files": 2550,
+      "worktrees": 2,
+      "load": 0,
+      "cases": 17,
+      "used": "full",
+      "profile": "default",
+      "backend": "rust",
+      "base": "used-store",
+      "plugin": "rust-934b8358993f",
+      "rep": 1,
+      "postStop": false,
+      "exit": 0
+    }
+  ],
+  "deps": {
+    "p2550-c17-f0-used": {
+      "vitest": "5.0.3",
+      "vite": "8.4.0",
+      "@vitest/coverage-v8": "5.0.3"
+    }
+  },
+  "endedAt": "2026-12-28T05:07:51.970Z"
+}
