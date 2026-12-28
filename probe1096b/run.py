@@ -24,7 +24,7 @@ export default async ({{mode}})=>{{
  mark('config-before');await new Promise(r=>setTimeout(r,90));
  const e=loadEnv(mode,process.cwd(),'');mark('config-loaded:'+e.OPT);
  await new Promise(r=>setTimeout(r,90));
- return {{plugins:[{{name:'moments',configResolved(){{mark('resolved')}}}}],test:{{cache:false,isolate:{str(isolate).lower()},include:['*.test.mjs'],env:{{OPT:{'process.env.OPT' if package else 'e.OPT'}}}}}}}}
+ return {{plugins:[{{name:'moments',configResolved(){{mark('resolved')}}}}],test:{{cache:false,isolate:{str(isolate).lower()},include:['*.test.mjs'],env:{{OPT:{'process.env.OPT' if package else 'e.OPT'}}}}}}}}}
 ''')
  if package:
   p=x.root/'node_modules/words';p.mkdir()
