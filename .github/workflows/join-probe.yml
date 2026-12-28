@@ -1,0 +1,78 @@
+name: Join probe (032-1082), throwaway
+on:
+  push:
+    branches: [cez/60735288-join-probe]
+    paths: [.github/join-probe/**, .github/workflows/join-probe.yml]
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
+jobs:
+  beta:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe }
+      - uses: actions/checkout@v4
+        with: { ref: 934b8358993f8c30a25be7e6d2ec06f7d7947223, path: src }
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\nsrc/rust/target", key: "join-probe-${{ hashFiles('probe/.github/join-probe/beta.patch') }}", restore-keys: join-probe- }
+      - run: |
+          cd src && git apply ../probe/.github/join-probe/beta.patch
+          cd rust && rustup toolchain install && cargo build --release --locked -p squeal-cli --bin squeal
+          mkdir -p ../../o && cp target/release/squeal ../../o/ && cp -a ../plugins/claude-code ../../o/plugin
+      - run: tar cf beta.tar -C o .
+      - uses: actions/upload-artifact@v4
+        with: { name: beta, path: beta.tar, retention-days: 7 }
+  stable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe }
+      - uses: actions/checkout@v4
+        with: { ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe, path: src }
+      - uses: pnpm/action-setup@v6.1.0
+        with: { package_json_file: src/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: "26.13.0" }
+      - run: |
+          cd src && git apply ../probe/.github/join-probe/stable.patch
+          pnpm install --frozen-lockfile && pnpm run build
+          mkdir -p ../o && cp -a plugins/claude-code ../o/plugin
+          grep -l join-marks -r ../o/plugin | head -5
+      - run: tar cf stable.tar -C o .
+      - uses: actions/upload-artifact@v4
+        with: { name: stable, path: stable.tar, retention-days: 7 }
+  probe:
+    needs: [beta, stable]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kind: quiet, joins: 6, part: 1 }
+          - { kind: busy, joins: 6, part: 1 }
+          - { kind: together, joins: 2, part: 1 }
+          - { kind: together, joins: 2, part: 2 }
+          - { kind: firstpass, joins: 3, part: 1 }
+          - { kind: firstpass, joins: 3, part: 2 }
+    name: ${{ matrix.kind }}-${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "26.13.0" }
+      - uses: actions/download-artifact@v4
+        with: { path: dl }
+      - run: |
+          mkdir -p b/beta b/stable && tar xf dl/beta/beta.tar -C b/beta && tar xf dl/stable/stable.tar -C b/stable
+          lscpu | grep 'Model name'
+          node bench/gen-project.mjs /tmp/template 500
+          cd /tmp/template && npm install --no-audit --no-fund >/dev/null 2>&1
+          git init -q -b main . && git add -A && git -c user.name=p -c user.email=p@example.test commit -qm base
+      - run: FILES=500 node .github/join-probe/probe.mjs ${{ matrix.kind }} ${{ matrix.joins }} "$PWD/b/beta" "$PWD/b/stable" /tmp/template "$PWD/out"
+      - if: always()
+        run: mkdir -p out && cp /tmp/join-marks/*.jsonl out/ || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "out-${{ matrix.kind }}-${{ matrix.part }}", path: out, retention-days: 14 }

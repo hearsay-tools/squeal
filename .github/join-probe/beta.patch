@@ -1,0 +1,171 @@
+diff --git a/rust/crates/squeal-daemon/src/registration/mod.rs b/rust/crates/squeal-daemon/src/registration/mod.rs
+index f4e006ba06..b0abe3ccd2 100644
+--- a/rust/crates/squeal-daemon/src/registration/mod.rs
++++ b/rust/crates/squeal-daemon/src/registration/mod.rs
+@@ -275,6 +275,7 @@ impl Owner {
+                     }
+                 }
+             }
++            squeal_engine::mark::say(&self.id, "worktree seen by its thread");
+             self.await_settings(&settings.root);
+             let mut start = Start::new(&self.pool.scratch, Some(&self.id));
+             if live {
+@@ -305,6 +306,7 @@ impl Owner {
+                 seat.admission.as_ref().unwrap().analysis(),
+             )?;
+             start.whole("the registration of the worktree, in all");
++            squeal_engine::mark::say(&self.id, "engine ready, first step next");
+             let ended = self.drive(&mut j, seat.admission.as_mut().unwrap(), analysis, commit);
+             self.mail.stop();
+             let began = self.mail.stopped_at().unwrap_or_else(Instant::now);
+diff --git a/rust/crates/squeal-engine/src/assembly/complete.rs b/rust/crates/squeal-engine/src/assembly/complete.rs
+index 7edefc957d..814f81cdf4 100644
+--- a/rust/crates/squeal-engine/src/assembly/complete.rs
++++ b/rust/crates/squeal-engine/src/assembly/complete.rs
+@@ -165,7 +165,9 @@ impl WorktreeEngine {
+                     let install = install.and_then(|a| a.local_selection());
+                     self.installs.note(&key.environment.hash, install);
+                 }
++                crate::mark::say(&self.worktree, &format!("keys made for {} files", self.scan.closures.len()));
+                 let (inherited, held) = self.peer_results(&index)?;
++                crate::mark::say(&self.worktree, &format!("results of others: {} stand, {} held", inherited.len(), held.len()));
+                 self.remote.lookup.inherited = inherited;
+                 self.look.clear();
+                 self.owe(held);
+diff --git a/rust/crates/squeal-engine/src/assembly/drive.rs b/rust/crates/squeal-engine/src/assembly/drive.rs
+index 770febfcd4..f06ff852c5 100644
+--- a/rust/crates/squeal-engine/src/assembly/drive.rs
++++ b/rust/crates/squeal-engine/src/assembly/drive.rs
+@@ -22,6 +22,39 @@ impl WorktreeEngine {
+     /// Sample the host once on the tier's launch turn. This evidence is not
+     /// the load estimate used to defer work, and polling never resamples it.
+     pub fn step_with_load(
++        &mut self,
++        now: u64,
++        at: i64,
++        grant: impl FnMut(Ask) -> Option<Grant>,
++        event: impl FnMut(Event),
++        sample: impl FnOnce() -> Option<f64>,
++    ) -> io::Result<u64> {
++        let began = std::time::Instant::now();
++        let wake = self.step_unmarked(now, at, grant, event, sample);
++        let label = self.mark_label();
++        crate::mark::step(&self.worktree, began, label, self.flights.len());
++        wake
++    }
++    pub(super) fn mark_label(&self) -> String {
++        let write = match self.pending() {
++            Some((_, Write::Revision(_))) => " +saving revision",
++            Some((_, Write::Inventory(_))) => " +saving inventory",
++            Some((_, Write::Results(_))) => " +saving results",
++            None => "",
++        };
++        let state = match self.state {
++            State::Dirty => "Dirty".to_owned(),
++            State::Discover if self.hosts.len() < self.config.hosts.len() => "Discover/host start".into(),
++            State::Discover => format!("Discover/{}", self.scan.mark_call()),
++            State::Fence => "Fence".into(),
++            State::Key => "Key".into(),
++            State::Publish => "Publish".into(),
++            State::Ready => "Ready".into(),
++            State::Quiet => "Quiet".into(),
++        };
++        format!("{state}{write}")
++    }
++    fn step_unmarked(
+         &mut self,
+         now: u64,
+         at: i64,
+diff --git a/rust/crates/squeal-engine/src/assembly/scan.rs b/rust/crates/squeal-engine/src/assembly/scan.rs
+index 5613f2ddf5..55ebbc1984 100644
+--- a/rust/crates/squeal-engine/src/assembly/scan.rs
++++ b/rust/crates/squeal-engine/src/assembly/scan.rs
+@@ -81,6 +81,19 @@ enum Call {
+     Closures,
+ }
+ impl Scan {
++    pub fn mark_call(&self) -> &'static str {
++        match self.call {
++            Call::Begin => "begin",
++            Call::Native(_) => "native",
++            Call::Routed(_) => "routed",
++            Call::Invalidate(_) => "invalidate",
++            Call::Recheck(_) => "recheck",
++            Call::Affected(_) => "affected",
++            Call::List(_) => "list",
++            Call::Environment(_) => "environment",
++            Call::Closures => "walks",
++        }
++    }
+     /// A valid scan must include exactly the returned environments plus the
+     /// required project of each remaining host. One open-ended host (e.g.
+     /// Vitest) makes absence unprovable until its environment arrives.
+diff --git a/rust/crates/squeal-engine/src/assembly/writer.rs b/rust/crates/squeal-engine/src/assembly/writer.rs
+index bda9cfbaea..7ee665d579 100644
+--- a/rust/crates/squeal-engine/src/assembly/writer.rs
++++ b/rust/crates/squeal-engine/src/assembly/writer.rs
+@@ -232,6 +232,7 @@ impl WorktreeEngine {
+             }
+             next.index.as_mut().unwrap().release_closures();
+             self.publish(next)?;
++            crate::mark::say(&self.worktree, &format!("inventory saved, partial {}", self.inventory.partial));
+             if !self.inventory.partial {
+                 self.before = None;
+                 self.compared.set(None);
+@@ -493,6 +494,9 @@ impl WorktreeEngine {
+         }
+         let rev = batch.pass.revision();
+         let changed = batch.changed();
++        crate::mark::say(&self.worktree, &format!("look accepted: revision {:?}, updates {}, moved {}, touched {}, first {}, state {}, restart hosts {}",
++            rev.number(), rev.updates().len(), batch.pass.moved().len(), rev.touched().len(), batch.first,
++            self.mark_label(), batch.impact.is_none() && changed && !self.hosts.is_empty()).replace('"', "'"));
+         if batch.withdraws(&self.ledger) {
+             self.regrown = false;
+             self.note_withdrawal()?;
+diff --git a/rust/crates/squeal-engine/src/lib.rs b/rust/crates/squeal-engine/src/lib.rs
+index f1447a6b4a..a2381ee114 100644
+--- a/rust/crates/squeal-engine/src/lib.rs
++++ b/rust/crates/squeal-engine/src/lib.rs
+@@ -5,6 +5,7 @@ pub mod folder;
+ pub mod install;
+ pub mod keying;
+ pub mod listing;
++pub mod mark;
+ pub mod outcomes;
+ pub mod paths;
+ pub mod revision;
+diff --git a/rust/crates/squeal-engine/src/mark.rs b/rust/crates/squeal-engine/src/mark.rs
+new file mode 100644
+index 0000000000..ab2deddcbc
+--- /dev/null
++++ b/rust/crates/squeal-engine/src/mark.rs
+@@ -0,0 +1,29 @@
++//! Probe only (032-1082), not to be merged: when a start reaches each stage.
++use std::{cell::RefCell, io::Write, time::{Instant, SystemTime, UNIX_EPOCH}};
++
++#[derive(Default)]
++struct Dwell { label: String, busy_us: u128, steps: u64, longest_us: u128, runs: usize }
++thread_local!(static DWELL: RefCell<Dwell> = RefCell::default());
++
++pub fn say(worktree: &str, what: &str) {
++    let dir = std::path::Path::new("/tmp/join-marks");
++    if !dir.is_dir() { return; }
++    let at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_micros() as f64 / 1000.;
++    let line = format!("{{\"at\":{at:.3},\"wt\":\"{worktree}\",\"mark\":\"{what}\"}}\n");
++    if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(dir.join("rust.jsonl")) {
++        let _ = f.write_all(line.as_bytes());
++    }
++}
++/// After each step: the stage it leaves the engine in, and what the last stage cost.
++pub fn step(worktree: &str, began: Instant, label: String, runs: usize) {
++    let took = began.elapsed().as_micros();
++    DWELL.with_borrow_mut(|d| {
++        d.busy_us += took; d.steps += 1; d.longest_us = d.longest_us.max(took);
++        if runs != d.runs { say(worktree, &format!("runs {} to {runs}", d.runs)); d.runs = runs; }
++        if label != d.label {
++            say(worktree, &format!("stage {label}; left {}: {} steps, busy {} ms, longest {} ms",
++                d.label, d.steps, d.busy_us / 1000, d.longest_us / 1000));
++            *d = Dwell { label, runs, ..Dwell::default() };
++        }
++    });
++}

@@ -1,0 +1,84 @@
+diff --git a/src/core/scheduler/bootstrap.ts b/src/core/scheduler/bootstrap.ts
+index b48982220d..79dd1cddb8 100644
+--- a/src/core/scheduler/bootstrap.ts
++++ b/src/core/scheduler/bootstrap.ts
+@@ -1,4 +1,5 @@
+ import { randomUUID } from "node:crypto";
++import { appendFileSync, existsSync } from "node:fs";
+ import { testFileId } from "../keys/reverse-index.js";
+ import { type BusyRetry, retryWhileBusy } from "../store/busy.js";
+ import { isBusy } from "../store/connection.js";
+@@ -89,12 +90,19 @@ import { walkViews } from "./walk-view.js";
+  * resumes a rest counts the paths it hashed for the first time as its
+  * `start` revision's (011 C9 as amended 2026-10-21, row 011-91).
+  */
++export function joinMark(wt: string, mark: string): void {
++  // Probe only (032-1082), not to be merged.
++  if (!existsSync("/tmp/join-marks")) return;
++  const at = performance.timeOrigin + performance.now();
++  appendFileSync("/tmp/join-marks/ts.jsonl", `${JSON.stringify({ at, wt, mark, pid: process.pid, cpu: process.cpuUsage() })}\n`);
++}
+ export async function scan(
+   context: SchedulerContext,
+   ledger: Ledger,
+   resumesRest = false,
+ ): Promise<UnseenChanges> {
+   const { store, keys, worktreeId } = context;
++  joinMark(worktreeId, `scan begins, process ${Math.round(performance.now())} ms old`);
+   const latest = store.revisions.latest(worktreeId);
+   const refined = readRefined(store, worktreeId) ?? latest?.number ?? 0;
+   // Row 025-65, repair 2: a touch this start finds deletes the stored records naming it; row
+@@ -150,14 +158,17 @@ export async function baseline(
+ ): Promise<void> {
+   const { store, keys, worktreeId, policy } = context;
+   const bound = runnerPartBound(context);
++  joinMark(worktreeId, "baseline begins");
+   const failures: Failures = new Map();
+   // Row 011-498 (spec 021 D2): each write before the last commit is tried again on a busy store.
+   const writes = retriedWrites(retry, "scheduler:baseline");
+   // The lookup below finds a file a heal left held as a miss (review wave 13i, B1).
+   await writes("the held files", () => takeHeldFiles(store, worktreeId));
+   await readEnvironments(context, failures, bound, writes);
++  joinMark(worktreeId, "environments read");
+   const listing = await tryRunner(context, "testFiles", () => listTestFilesOf(context, bound));
+   const listed = listing?.listed ?? null;
++  joinMark(worktreeId, `files listed: ${listed?.length}`);
+   ledger.listingFailed = listed === null;
+   const omitted = listing?.omitted ?? null;
+   // Row 011-498: after the call, so a busy store's refusal is no failed listing.
+@@ -192,7 +203,9 @@ export async function baseline(
+       unresolved.push(ref);
+     }
+   }
++  joinMark(worktreeId, `lists taken from the store: ${fromStore.size}, to walk: ${unresolved.length}`);
+   await resolveClosures(context, unresolved, failures, bound, writes);
++  joinMark(worktreeId, "first walks done");
+   if (failures.size > 0 || listed === null) {
+     keys.unverifyRuntime(listed === null ? [null] : [...failures.keys()]);
+     await writes("the untracked paths", () => keys.trackUntracked());
+@@ -218,7 +231,9 @@ export async function baseline(
+   const heldFails = new Set<string>();
+   const lookup = (files: Iterable<TestFileRef>) =>
+     ledger.settle(files, NOTHING_CHANGED, { checkpointId, queueMisses: false, heldFails });
++  joinMark(worktreeId, "lookup begins");
+   const first = lookup(refs);
++  joinMark(worktreeId, `lookup done: ${refs.length - first.length} stand, ${first.length} missed`);
+   const recheck = first.filter((file) => fromStore.has(file.id));
+   const lookupOnly = policy.baseline.onStart === "lookup-only";
+   // The handover reads the moves as the last daemon left them, before this ledger's first commit.
+@@ -230,6 +245,7 @@ export async function baseline(
+   if (lookupOnly && recheck.length > 0) {
+     await commitFirst(ledger, { refined: ledger.revision.number }, handedMisses);
+   }
++  joinMark(worktreeId, `first commit skipped or done, to recheck: ${recheck.length}`);
+   await resolveClosures(context, unprovenWalks(context, recheck), failures, bound, writes);
+   const misses = [
+     ...first.filter((file) => !fromStore.has(file.id)),
+@@ -306,6 +322,7 @@ export async function baseline(
+   if (failures.size > 0) block(ledger, failures);
+   const { number } = ledger.revision;
+   await commitLast(ledger, { refined: number }, retry);
++  joinMark(worktreeId, "all committed");
+   // Row 025-65: every listed file naming a touched path was walked or is left unknown; the
+   // stored records naming one went with the reconciliation that found it (`WorktreeKeys.reconcile`).
+   keys.startTouched.clear();
