@@ -7,13 +7,13 @@ jobs:
     name: ${{ matrix.ref }} ${{ matrix.part }}
     runs-on: macos-26
     timeout-minutes: 60
-    strategy: { fail-fast: false, matrix: { ref: ["12050b65096445345895676b3bbb86b85f2354ce", "859935cb75"], part: [1, 2] } }
+    strategy: { fail-fast: false, matrix: { ref: ["a009c534d0b96b523145e577d51c7707055682cf"], part: [1, 2, 3, 4] } }
     defaults: { run: { working-directory: rust } }
     env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - run: cp .github/probe.py /tmp/probe.py && git checkout -q ${{ matrix.ref }} && cd rust && python3 -I /tmp/probe.py
+      - run: cp .github/probe.py /tmp/probe.py && git checkout -q ${{ matrix.ref }}
         working-directory: .
       - run: sudo sysctl -w kern.timer.coalescing_enabled=0
       - uses: pnpm/action-setup@v6.1.0
