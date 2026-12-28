@@ -32,7 +32,7 @@ fn review_env_certificate_requires_hash_reader_and_presence() {
         if mode == "reader" {
             reply = with(reply, "observed", array![object! {
                 "testFile" => file().json(), "paths" => array!["helper"],
-                "packages" => array![], "rewritten" => array![], "modules" => array![]
+                "packages" => array![], "rewritten" => array![], "modules" => array![], "directories" => array![]
             }]);
         }
         let b = t.settle(1, Completion::Report(&reply), |_| {
