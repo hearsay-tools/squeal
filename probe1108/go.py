@@ -46,7 +46,7 @@ def finish(x,n,kind,action,marks,wait_start):
 def trial(n,kind='A'):
     version='4.1.10' if n%5==0 else '5.0.3'
     x=Fixture(version,['a.test.mjs']);configure(x)
-    action=['add','change','delete','rename','mixed','branch','revert'][n%7]
+    action=['add','change','delete','rename','mixed','branch','revert'][n%7] if kind=='A' else 'add'
     mode=['restart','first','reconnect'][n%3]
     adverse=(n//7)%2==1
     marks={};faults=[]
@@ -67,7 +67,7 @@ def trial(n,kind='A'):
             x.cmd('git','worktree','add','-qb','linked',str(linked))
             shutil.copytree(x.r/'node_modules',linked/'node_modules',symlinks=True)
             settings=x.h/'.config/squeal/pools.json'
-            pools=json.loads(settings.read_text());pools['repositories'][str(linked)]=pools['repositories'][str(x.r)].copy();put(settings,json.dumps(pools))
+            pools=json.loads(settings.read_text());pools['repositories'][str(linked)]=pools['repositories'][str(x.r)].copy();pools['pools']['box']['maxLeases']=2;put(settings,json.dumps(pools))
             x.r=linked;mode='first-linked'
         if mode not in ['first','first-linked']:
             x.start();x.status(12000)
@@ -115,7 +115,9 @@ def trial(n,kind='A'):
         worker=threading.Thread(target=mutate);worker.start()
         if mode!='reconnect':x.start()
         # A forced demand causes a new remote connection after simulated loss.
-        if mode in ['restart','reconnect']:x.cli('run','--force','--wait=1000','a.test.mjs')
+        if mode in ['restart','reconnect']:
+            demand=x.cli('run','--all','--force','--wait=1000');marks['demandCode']=demand.returncode
+            if demand.returncode not in [0,1,3]:faults.append('demand rejected: '+demand.stderr[-800:])
         else:x.status(1000)
         worker.join(28)
         if worker.is_alive():raise RuntimeError('mutation thread did not finish')

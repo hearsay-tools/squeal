@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [E]
+        trial: [A0, A1, A2, A3, B0, B1, B2, I0, I1, N0]
     steps:
       - uses: actions/checkout@v4
         with:
