@@ -7,21 +7,26 @@ fn review_a_self_writing_import() {
     let kind = std::env::var("PROBE_KIND").unwrap();
     let editing = std::env::var("PROBE_EDIT").unwrap() == "yes";
     let rounds: usize = std::env::var("PROBE_ROUNDS").unwrap_or("5".into()).parse().unwrap();
+    let shape = std::env::var("PROBE_SHAPE").unwrap_or("normal".into());
     for round in 0..rounds {
+        println!("A_BEGIN kind={kind} editing={editing} round={round} shape={shape}");
         let t = Scratch::new(&format!("review-a-{kind}-{editing}-{round}"));
         discovery::install(&t);
         fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
-        t.write("squeal.config.json", r#"{"baseline":{"onStart":"lookup-only"},"coverage":{"enabled":false},"runner":{"tierSize":60}}"#);
+        let tier = if shape == "one-1" { 1 } else { 60 };
+        t.write("squeal.config.json", &format!(r#"{{"baseline":{{"onStart":"lookup-only"}},"coverage":{{"enabled":false}},"runner":{{"tierSize":{tier}}}}}"#));
         t.write("vitest.config.mjs", "export default {test:{cache:false,include:['*.test.mjs'],maxWorkers:2,fileParallelism:true}};");
         t.write("shared.mjs", "export default 1;\n");
         for n in 0..60 {
-            let action = if n < 8 { match kind.as_str() {
+            let writer = match shape.as_str() { "one-1" | "one-60" => n == 0, "twenty" => n < 40 && n % 2 == 1, _ => n < 8 };
+            let delay = if writer && shape != "normal" { 20_000 } else if shape == "twenty" { 20 } else { 350 };
+            let action = if writer { match kind.as_str() {
                 "touch" => "const d=new Date();utimesSync('shared.mjs',d,d);",
                 "same" => "writeFileSync('shared.mjs',readFileSync('shared.mjs'));",
                 "restore" => "const b=readFileSync('shared.mjs');writeFileSync('shared.mjs','export default 2;');writeFileSync('shared.mjs',b);",
                 _ => panic!("kind"),
             }} else { "" };
-            t.write(&format!("t{n:02}.test.mjs"), &format!("import {{it,expect}} from 'vitest';import n from './shared.mjs';import {{readFileSync,writeFileSync,utimesSync}} from 'node:fs';it('t{n:02}',async()=>{{{action}await new Promise(r=>setTimeout(r,350));expect(n).toBe(1);}});"));
+            t.write(&format!("t{n:02}.test.mjs"), &format!("import {{it,expect}} from 'vitest';import n from './shared.mjs';import {{readFileSync,writeFileSync,utimesSync}} from 'node:fs';it('t{n:02}',{{timeout:60000}},async()=>{{{action}await new Promise(r=>setTimeout(r,{delay}));expect(n).toBe(1);}});"));
         }
         let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
         let start = Instant::now();
@@ -37,7 +42,7 @@ fn review_a_self_writing_import() {
         let mut edits = 0;
         let mut next_edit = 10_000;
         let mut finished = false;
-        while measured.elapsed() < Duration::from_secs(if editing {240} else {120}) {
+        while measured.elapsed() < Duration::from_secs(if shape == "twenty" {900} else if editing {240} else {120}) {
             if editing && measured.elapsed().as_millis() >= next_edit && edits < 12 {
                 edits += 1;
                 t.write("shared.mjs", &format!("export default 1; // edit {edits}\n"));
@@ -67,7 +72,7 @@ fn review_a_self_writing_import() {
         let text = String::from_utf8_lossy(&plain.stdout);
         let report = squeal_json::parse(text.trim()).unwrap();
         let plain_pass = report["numPassedTests"].as_i64().unwrap_or(0);
-        println!("A_RAW kind={kind} editing={editing} round={round} ms={ms} cuts={cuts} accepted={accepted} wrong={wrong} current={current} edits={edits} finished={finished} plain_pass={plain_pass} plain_ok={}",plain.status.success());
+        println!("A_RAW shape={shape} kind={kind} editing={editing} round={round} ms={ms} cuts={cuts} accepted={accepted} wrong={wrong} current={current} edits={edits} finished={finished} plain_pass={plain_pass} plain_ok={}",plain.status.success());
         assert!(finished && wrong == 0 && plain.status.success() && plain_pass == 60, "unfinished/wrong round");
     }
 }

@@ -21,11 +21,14 @@ jobs:
         side: [base, head]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - run: |
           if [ '${{ matrix.side }}' = base ]; then
             git show 4e58f49e0b97d236f71af82c1407d18412010a3b:rust/crates/squeal-engine/src/assembly/early.rs > rust/crates/squeal-engine/src/assembly/early.rs
             git show 4e58f49e0b97d236f71af82c1407d18412010a3b:rust/crates/squeal-engine/src/assembly/writer.rs > rust/crates/squeal-engine/src/assembly/writer.rs
           fi
+      - run: python3 scripts/review-1110-instrument.py
       - run: cd rust && rustup toolchain install
       - uses: actions/cache/restore@v4
         with:
@@ -54,7 +57,7 @@ jobs:
       matrix:
         side: [base, head]
         kind: [touch, same, restore]
-        edit: [no, yes]
+        edit: ["no", "yes"]
     env:
       PROBE_KIND: ${{ matrix.kind }}
       PROBE_EDIT: ${{ matrix.edit }}
@@ -80,6 +83,43 @@ jobs:
         if: always()
         with:
           name: a-${{ matrix.side }}-${{ matrix.kind }}-${{ matrix.edit }}
+          path: a.log
+  slow:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+        shape: [one-1, one-60, twenty]
+    env:
+      PROBE_KIND: touch
+      PROBE_EDIT: "no"
+      PROBE_ROUNDS: "1"
+      PROBE_SHAPE: ${{ matrix.shape }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-${{ matrix.side }}
+          path: rust
+      - name: A, five rounds and plain Vitest oracle
+        run: |
+          chmod +x rust/review-assembly
+          mkdir -p rust/target/tmp
+          export SQUEAL_NODE=$(command -v node)
+          rust/review-assembly review_a_self_writing_import --ignored --nocapture --test-threads=1 2>&1 | tee a.log
+          test ${PIPESTATUS[0]} = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: slow-${{ matrix.side }}-${{ matrix.shape }}
           path: a.log
   b:
     needs: build
