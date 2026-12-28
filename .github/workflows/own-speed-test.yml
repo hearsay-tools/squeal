@@ -18,11 +18,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ["22.19.0", "26.13.0"]
+        node: ["26.13.0"]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: d6c06360b21c66f0f030ec2e480da360054f3b7e
+          ref: 22fc265b72b282b4edb87a7671cfb235960ed7fa
           persist-credentials: false
       - run: cd rust && rustup toolchain install
       - uses: actions/cache@v4
@@ -43,48 +43,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      - name: Listing and settled views
-        working-directory: rust
+      - uses: actions/checkout@v4
+        with:
+          path: probe
+          sparse-checkout: bench/hint-red.rs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Unchanged imports must not consume a cut
         run: |
-          node -v
-          trap 'grep -E "^test |^ *(left|right):|^assertion.*failed" views.log; grep -A6 "^error" views.log | sed -E "s@/home/[^/]+/@~/@g" || true' EXIT
-          cargo test --locked -j 4 -p squeal-engine --lib listing:: >views.log 2>&1
-          cargo test --locked -j 4 -p squeal-engine --test listing >>views.log 2>&1
-          grep -q '^test .*a_settled_view_saves.*ok' views.log
-          grep -q '^test .*ignored_entries_and_replacements.*ok' views.log
-      - name: Edit, cut, save, second run, first part, long inventory
-        working-directory: rust
-        run: |
+          cp probe/bench/hint-red.rs rust/crates/squeal-engine/tests/assembly/discovery/hint_cut.rs
+          cd rust
           export SQUEAL_NODE=$(command -v node)
-          trap 'grep -E "^test |^error|^assertion.*failed|^late cut:|^still waiting|^thread .*panicked at [a-z]+/" engine.log' EXIT
-          cargo test --locked -j 4 -p squeal-engine --test assembly -- --include-ignored --test-threads=2 discovery::hint_cut:: discovery::early_cut:: discovery::busy:: discovery::cut_aside:: discovery::cut_wait:: discovery::busy_yield:: discovery::edit:: discovery::second_edit:: beside_hung:: walks_again::long:: > engine.log 2>&1
-          grep -q "^test .*watch_cuts_before_revision_ack_and_a_second_save_wins .*ok" engine.log
-          grep -q '^test .*a_declared_input_cuts_early_only_when_imported .*ok' engine.log
-      - name: fmt and clippy
-        if: always() && matrix.node == '26.13.0'
-        working-directory: rust
-        run: |
-          cargo fmt --all -- --check > fmt.log 2>&1 || { grep -E '^[-+]' fmt.log | head -30; exit 1; }
-          cargo clippy --locked -j 4 -p squeal-scheduler -p squeal-engine --all-targets -- -D warnings > clippy.log 2>&1 || { grep -A6 '^error' clippy.log | sed -E 's@/home/[^/]+/@~/@g'; exit 1; }
-          grep Finished clippy.log
-      - name: Remove each proof in isolation on the throwaway checkout
-        if: matrix.node == '26.13.0'
-        working-directory: rust
-        run: |
-          d=crates/squeal-engine/src/listing
-          cp "$d/views.rs" original-views
-          cp "$d/mod.rs" original-mod
-          function red() {
-            msg=$1; shift
-            if cargo test --locked -j 4 -p squeal-engine "$@" > mutation.log 2>&1; then echo 'mutation survived'; exit 1; fi
-            grep -E '^test .* FAILED|^assertion.*failed' mutation.log
-            grep -q "$msg" mutation.log
-          }
-          sed -i '/&& id.proof/d' "$d/views.rs"
-          red 'same tick must read' --lib a_settled_view_saves
-          sed '/&& id == Stamp/d' original-views > "$d/views.rs"
-          red 'missed directory change' --test listing ignored_entries_and_replacements
-          cp original-views "$d/views.rs"
-          sed -i 's/(hints.lost.is_none() \&\& !watch.needs_rearm() \&\& root.trusts_times())/root.trusts_times()/' "$d/mod.rs"
-          red 'loss must read' --lib a_settled_view_saves
-          cp original-mod "$d/mod.rs"
+          trap 'grep -E "^test |^error|^false hint cut|^assertion|^ *(left|right):|^thread .*panicked at [a-z]+/" red.log' EXIT
+          if cargo test --locked -j 4 -p squeal-engine --test assembly discovery::hint_cut::unchanged -- --ignored --test-threads=2 >red.log 2>&1; then exit 1; fi
+          for kind in same touch restore; do grep -q "false hint cut: $kind" red.log; done
