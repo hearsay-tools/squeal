@@ -1,5 +1,6 @@
 //! 026 D21.4: a run that was asked for while no pool was free starts once one
-//! is. The latest of each kind is kept, in memory.
+//! is. The latest of each kind is kept, in memory. A client that waits for the
+//! same lane at that moment makes the run of both.
 use super::*;
 use crate::socket::Kept;
 use squeal_remote::pool_router::WalkCut;
@@ -10,8 +11,17 @@ const KINDS: usize = 64;
 /// As for a request whose client waits.
 const PROMOTE_MS: u64 = 60_000;
 
+/// For a waiting client to ask, once the files are listed. One that was killed
+/// never does.
+const LEAD_MS: u64 = 15_000;
+
 #[derive(Default)]
-pub(super) struct Requests(Vec<Kept>);
+pub(super) struct Requests {
+    kept: Vec<Kept>,
+    /// The lane (`fast`) of each client that will ask for a full run, and when
+    /// it is no longer waited for.
+    coming: Vec<(bool, Option<u64>)>,
+}
 
 fn same_kind(a: &Kept, b: &Kept) -> bool {
     match (a, b) {
@@ -38,40 +48,105 @@ fn may_bind(e: &WorktreeEngine) -> bool {
 impl Requests {
     /// Whether it is kept, and whether a pool is bound by now.
     pub fn keep(&mut self, e: &WorktreeEngine, request: &Kept) -> io::Result<squeal_json::Value> {
-        self.0.retain(|r| !same_kind(r, request));
-        let kept = may_bind(e) && self.0.len() < KINDS;
-        if kept {
-            self.0.push(request.clone());
+        let kept = may_bind(e);
+        Ok(squeal_json::object! {"kept"=>kept && self.add(request), "bound"=>bound(e)})
+    }
+    /// Its client has left. A `--force` asked for before still counts.
+    fn add(&mut self, request: &Kept) -> bool {
+        let mut request = request.clone();
+        if let Kept::All { fast, force } = &mut request {
+            *force |= self.forced(*fast);
+            self.came(*fast);
         }
-        Ok(squeal_json::object! {"kept"=>kept, "bound"=>bound(e)})
+        self.kept.retain(|r| !same_kind(r, &request));
+        let room = self.kept.len() < KINDS;
+        if room {
+            self.kept.push(request);
+        }
+        room
+    }
+    fn forced(&self, fast: bool) -> bool {
+        self.kept.contains(&Kept::All { fast, force: true })
+    }
+    /// A client asks for this lane as soon as the files are listed.
+    pub fn comes(&mut self, fast: bool) {
+        if self.coming.len() < KINDS {
+            self.coming.push((fast, None));
+        }
+    }
+    fn came(&mut self, fast: bool) {
+        if let Some(at) = self.coming.iter().position(|c| c.0 == fast) {
+            self.coming.remove(at);
+        }
+    }
+    /// The first that no client is about to ask for itself, with the files
+    /// listed.
+    fn next(&mut self, now: u64) -> Option<usize> {
+        self.coming
+            .retain_mut(|c| *c.1.get_or_insert(now.saturating_add(LEAD_MS)) > now);
+        self.kept.iter().position(|r| match r {
+            Kept::All { fast, .. } => self.coming.iter().all(|c| c.0 != *fast),
+            Kept::Group(_) => true,
+        })
+    }
+    /// When a client is no longer waited for.
+    pub fn look_at(&self) -> u64 {
+        let waits = self.coming.iter().filter(|_| !self.kept.is_empty());
+        waits.filter_map(|c| c.1).min().unwrap_or(u64::MAX)
     }
     /// One waits for the listing only, so the worktree is in use.
     pub fn due(&self, e: &WorktreeEngine) -> bool {
-        !self.0.is_empty() && bound(e)
+        !self.kept.is_empty() && bound(e)
     }
 }
 
 impl Driver {
+    /// A client's own full run. It is also the kept one of its lane.
+    pub(super) fn start_full(&mut self, owner: &Owner, e: &WorktreeEngine, mut call: Call) {
+        let Command::Explicit(Explicit::Checkpoint { fast, force, .. }) = &mut call.command else {
+            unreachable!()
+        };
+        let fast = *fast;
+        *force |= self.kept.forced(fast);
+        // A refused one asks again.
+        for c in self.kept.coming.iter_mut().filter(|c| c.0 == fast) {
+            c.1 = None;
+        }
+        if self.checkpoint.start(owner, e, call) {
+            self.kept.came(fast);
+            self.kept
+                .kept
+                .retain(|r| !matches!(r, Kept::All { fast: f, .. } if *f == fast));
+        }
+    }
     pub(super) fn take_kept(&mut self, owner: &Owner, e: &mut WorktreeEngine) {
-        if self.kept.0.is_empty() {
+        if self.kept.kept.is_empty() && self.kept.coming.is_empty() {
+            return;
+        }
+        let c = e.control();
+        let listed = bound(e) && !c.quiet && c.ready && !c.conflict && !e.tentative_inventory();
+        let next = if listed {
+            self.kept.next(owner.pool.now())
+        } else {
+            self.kept.coming.iter_mut().for_each(|c| c.1 = None);
+            None
+        };
+        if self.kept.kept.is_empty() {
             return;
         }
         if !bound(e) {
             if !may_bind(e) {
-                self.kept.0.clear();
+                self.kept.kept.clear();
             }
             return;
         }
-        let c = e.control();
         if c.quiet {
             self.active(e);
             e.reconcile();
             return;
         }
-        if !c.ready || c.conflict || e.tentative_inventory() {
-            return;
-        }
-        let taken = match &self.kept.0[0] {
+        let Some(next) = next else { return };
+        let taken = match &self.kept.kept[next] {
             &Kept::All { fast, force } => self.checkpoint.start_kept(owner, e, fast, force),
             Kept::Group(name) => {
                 let view = e.status_view();
@@ -94,7 +169,7 @@ impl Driver {
             Ok(true) => (),
             Err(why) => eprintln!("a kept request did not start: {why}"),
         }
-        self.kept.0.remove(0);
+        self.kept.kept.remove(next);
         self.active(e);
     }
 }

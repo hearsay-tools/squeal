@@ -236,6 +236,7 @@ impl Owner {
                 // recv_timeout alone never parks under a continuous stream of input.
                 thread::sleep(Duration::from_millis(1));
             }
+            wake = wake.min(driver.kept.look_at());
             delay = driver.delay(self.pool.now(), wake);
         }
         driver.save_finished(self, j);
@@ -504,7 +505,7 @@ impl Driver {
             }
             Command::Explicit(Explicit::Checkpoint { .. }) => {
                 self.active(e);
-                self.checkpoint.start(owner, e, call);
+                self.start_full(owner, e, call);
                 return;
             }
             Command::Explicit(Explicit::Keep(request)) => {
@@ -542,12 +543,16 @@ impl Driver {
                 | Explicit::Stored => unreachable!(),
                 // Admission only: the walk's outcome reaches the client's own
                 // bounded poll, never by holding this owner (032-431).
-                Explicit::Wake if e.remote().is_some_and(|r| r.dormant()) => {
-                    e.admit_remote_wake();
-                    e.reconcile();
+                Explicit::Wake(full) => {
+                    if let Some(fast) = full {
+                        self.kept.comes(*fast);
+                    }
+                    if e.remote().is_some_and(|r| r.dormant()) {
+                        e.admit_remote_wake();
+                        e.reconcile();
+                    }
                     Ok(())
                 }
-                Explicit::Wake => Ok(()),
                 Explicit::Force(files) => e.request_live_forced(files),
                 Explicit::Again(files) => e.request_again(files, false),
                 Explicit::MoveUp {

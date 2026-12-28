@@ -245,14 +245,17 @@ impl Tracker {
             child.recheck();
         }
     }
-    pub fn start(&mut self, owner: &Owner, e: &WorktreeEngine, call: Call) {
+    /// Whether it was admitted.
+    pub fn start(&mut self, owner: &Owner, e: &WorktreeEngine, call: Call) -> bool {
         let reply = Some(call.reply.clone());
         let reply = match self.admit(owner, e, &call.command, reply) {
-            Ok(None) => return, // the opening write now owns the reply
+            Ok(None) => return true, // the opening write now owns the reply
             Ok(Some(receipt)) => Ok(receipt),
             Err(error) => Err(error),
         };
+        let admitted = reply.is_ok();
         let _ = call.reply.try_send(reply);
+        admitted
     }
     /// As `start`, for a request whose client has gone. False: not now.
     pub fn start_kept(

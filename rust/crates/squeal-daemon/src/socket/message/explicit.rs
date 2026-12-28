@@ -61,7 +61,8 @@ fn group(value: &Value) -> io::Result<String> {
 
 pub(super) fn encode(action: &Explicit) -> io::Result<Value> {
     Ok(match action {
-        Explicit::Wake => array!["wake"],
+        Explicit::Wake(None) => array!["wake"],
+        Explicit::Wake(Some(fast)) => array!["wake", *fast],
         Explicit::Keep(Kept::All { fast, force }) => array!["keep", *fast, *force],
         Explicit::Keep(Kept::Group(name)) => array!["keep-group", name],
         Explicit::Page { revision, offset } => array!["page", *revision, i64::from(*offset)],
@@ -108,7 +109,8 @@ pub(super) fn encode(action: &Explicit) -> io::Result<Value> {
 
 pub(super) fn decode(value: &Value) -> io::Result<Explicit> {
     match args(value)? {
-        [op] if *op == "wake" => Ok(Explicit::Wake),
+        [op] if *op == "wake" => Ok(Explicit::Wake(None)),
+        [op, fast] if *op == "wake" => Ok(Explicit::Wake(Some(super::flag(fast)?))),
         [op, fast, force] if *op == "keep" => Ok(Explicit::Keep(Kept::All {
             fast: super::flag(fast)?,
             force: super::flag(force)?,
