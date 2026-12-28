@@ -103,11 +103,18 @@ fn present(p: &Path) -> bool {
 }
 
 pub fn load_remote_settings(env: &WorktreeEnv) -> RemoteSettings {
-    load_remote_settings_at(pools_settings_path(env))
+    load_remote_settings_at(pools_settings_path(env), &mut Omitted::default())
 }
 
-/// The detached clone owner knows only the launching user's pools path.
-pub(crate) fn load_remote_settings_at(pools: PathBuf) -> RemoteSettings {
+/// A one-time upgrade must tell missing settings from entries lost to errors.
+/// Keep that fact at the rejection site, independent of diagnostic wording.
+#[derive(Default)]
+pub(crate) struct Omitted {
+    pub file_or_pool: bool,
+    pub repositories: Entries<()>,
+}
+
+pub(crate) fn load_remote_settings_at(pools: PathBuf, omitted: &mut Omitted) -> RemoteSettings {
     let legacy = pools.with_file_name(REMOTE_FILE);
     let primary = present(&pools);
     let fallback = present(&legacy);
@@ -116,8 +123,11 @@ pub(crate) fn load_remote_settings_at(pools: PathBuf) -> RemoteSettings {
     let read = fs::File::open(&path)
         .map_err(|e| (e, "open"))
         .and_then(|mut f| f.read_to_end(&mut bytes).map_err(|e| (e, "read")));
+    omitted.file_or_pool = read
+        .as_ref()
+        .is_err_and(|(e, _)| primary || fallback || !missing(e));
     let mut settings = match read {
-        Ok(_) => parse_settings(&String::from_utf8_lossy(&bytes)),
+        Ok(_) => parse(&String::from_utf8_lossy(&bytes), omitted),
         Err((e, _)) if missing(&e) => RemoteSettings::default(),
         Err((e, op)) => RemoteSettings {
             problems: vec![format!(
@@ -135,6 +145,10 @@ pub(crate) fn load_remote_settings_at(pools: PathBuf) -> RemoteSettings {
 }
 
 pub fn parse_settings(text: &str) -> RemoteSettings {
+    parse(text, &mut Omitted::default())
+}
+
+fn parse(text: &str, omitted: &mut Omitted) -> RemoteSettings {
     let mut out = RemoteSettings::default();
     let input = match squeal_json::parse(text) {
         Ok(Value::Object(c)) => c,
@@ -146,6 +160,7 @@ pub fn parse_settings(text: &str) -> RemoteSettings {
             };
             out.problems
                 .push(format!("must be a JSON object, got {got}"));
+            omitted.file_or_pool = true;
             return out;
         }
         Err(e) => {
@@ -153,6 +168,7 @@ pub fn parse_settings(text: &str) -> RemoteSettings {
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_else(|| e.to_string());
             out.problems.push(format!("not valid JSON ({why})"));
+            omitted.file_or_pool = true;
             return out;
         }
     };
@@ -169,6 +185,7 @@ pub fn parse_settings(text: &str) -> RemoteSettings {
             }
         };
         let Some(entries) = value.as_object() else {
+            omitted.file_or_pool = true;
             out.problems.push(format!(
                 "\"{key}\" must be {expected}, got {}",
                 squeal_json::to_string(value)
@@ -191,10 +208,12 @@ pub fn parse_settings(text: &str) -> RemoteSettings {
                     stacked.insert(root, c);
                     continue;
                 }
-                lane_of(v).map(|(lane, note)| {
-                    out.repositories.insert(root, lane);
-                    note
-                })
+                lane_of(v)
+                    .inspect_err(|_| omitted.repositories.insert(root.clone(), ()))
+                    .map(|(lane, note)| {
+                        out.repositories.insert(root, lane);
+                        note
+                    })
             };
             match made {
                 Ok(Some(note)) => out.problems.push(format!("{at} {note}")),
@@ -203,12 +222,15 @@ pub fn parse_settings(text: &str) -> RemoteSettings {
             }
         }
     }
+    omitted.file_or_pool |= !left_out.is_empty();
     for (key, c) in stacked.0 {
         match stack_of(c, &out.pools, &left_out) {
             Ok(stack) => out.stacks.insert(key, stack),
-            Err(why) => out
-                .problems
-                .push(format!("\"repositories[{key}]\" {why}; it is left out")),
+            Err(why) => {
+                out.problems
+                    .push(format!("\"repositories[{key}]\" {why}; it is left out"));
+                omitted.repositories.insert(key, ());
+            }
         }
     }
     out
