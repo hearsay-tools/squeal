@@ -1,7 +1,7 @@
 name: Own repository, traced (branch only)
 on:
   push:
-    branches: ["cez/60735288-own-repo-fair"]
+    branches: ["cez/60735288-own-repo-root"]
 permissions:
   contents: read
   actions: read
@@ -14,8 +14,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { side: A, ref: cez/60735288-own-repo-trace-order }
-          - { side: B, ref: 9a7b28eeb466d47be57f1dfb1825252799afa7d9 }
+          - { side: A, ref: b3c49fcd0fb34182025d2ff05ba7ce7d8590d06b }
           - { side: C, ref: '' }
     env:
       TARGET: x86_64-unknown-linux-musl
@@ -63,15 +62,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: group, round: 1, order: A B C }
-          - { name: group, round: 2, order: B C A }
-          - { name: group, round: 3, order: C A B }
-          - { name: group, round: 4, order: C B A }
-          - { name: group, round: 5, order: A C B }
-          - { name: group, round: 6, order: B A C }
-          - { name: calm, round: 1, order: A B C }
-          - { name: calm, round: 2, order: B C A }
-          - { name: calm, round: 3, order: C A B }
+          - { name: root, round: 1, order: A C }
+          - { name: root, round: 2, order: C A }
+          - { name: root, round: 3, order: A C }
+          - { name: root, round: 4, order: C A }
+          - { name: root, round: 5, order: A C }
+          - { name: root, round: 6, order: C A }
+          - { name: root, round: 7, order: A C }
+          - { name: root, round: 8, order: C A }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -93,7 +91,7 @@ jobs:
       - run: touch /home/user/trace.log && mkdir /home/user/all
       # Each side alone on the same machine, the first one by turns.
       - env:
-          CASES: ${{ matrix.name == 'group' && 'few-1:b:30,few-1:f:135,some-1:b:135,some-1:f:135,some-2:b:135' || 'few-1:b:30,few-1:f:30,some-1:b:30,some-1:f:30,few-2:b:30,few-2:f:30,some-2:b:30,some-2:f:30,many-1:b:30,many-1:f:30' }}
+          CASES: few-1:b:30,few-1:f:30,some-1:b:30,some-1:f:30
         run: |
           rc=0
           for s in ${{ matrix.order }}; do bash /home/user/in/one.sh $s || rc=1; done
