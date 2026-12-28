@@ -39,6 +39,19 @@ def main():
     root, out = Path(opt.source).resolve(), Path(opt.out).resolve()
     out.mkdir(parents=True, exist_ok=False)
     label, path, old, new, package, target, name, ignored = CASES[opt.case]
+    if opt.case == 0:
+        # Two::new has just inherited A, which starts a ten-second pause.
+        # Four seconds cannot distinguish a rejected post from a deferred look.
+        target_file = root/'rust/crates/squeal-daemon/tests/registration/later.rs'
+        original_tests = target_file.read_text()
+        prefix, middle = original_tests.split('fn '+name+'() {', 1)
+        body, suffix = middle.split('/// Its runners', 1)
+        old_wait = 'thread::sleep(Duration::from_secs(4));'
+        if body.count(old_wait) != 1:
+            raise RuntimeError('key-filter observation window is not unique')
+        target_file.write_text(prefix+'fn '+name+'() {'+
+                              body.replace(old_wait, 'thread::sleep(Duration::from_secs(14));')+
+                              '/// Its runners'+suffix)
     if opt.case == 1:
         target_file = root/'rust/crates/squeal-daemon/src/test_news/parity/witnesses.rs'
         original_tests = target_file.read_text()
@@ -77,7 +90,7 @@ def main():
             result['outcome'] = 'killed' if result['mutant']['failed'] else 'survived-or-unverified'
         finally:
             file.write_text(original)
-    if opt.case == 1:
+    if opt.case in [0,1]:
         target_file.write_text(original_tests)
     (out/'results.json').write_text(json.dumps(result,indent=2))
     print(json.dumps(result),flush=True)
