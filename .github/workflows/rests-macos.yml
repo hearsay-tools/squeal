@@ -50,7 +50,7 @@ jobs:
           test -x "$exe"
           failed=0
           for i in {1..20}; do
-            echo "TRIAL $i"
+            export TRIAL=$i; echo "TRIAL $i"
             "$exe" --exact run::rests::a_test_that_moves_its_own_key_ends_a_checkpoint_after_three_runs --ignored --nocapture --test-threads=1 || failed=$((failed+1))
           done
           echo "failed $failed of 20"

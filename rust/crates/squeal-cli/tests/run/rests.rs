@@ -300,6 +300,13 @@ fn inspect(r: &Repo, args: &[&str]) -> String {
         }
         steps
     });
+    let trial = std::env::var("TRIAL").unwrap().parse::<u64>().unwrap();
+    match trial {
+        1..=4 => until(|| rests(r)),
+        5..=8 => until(|| runs(r) >= 1),
+        9..=12 => until(|| runs(r) >= 2),
+        _ => thread::sleep(Duration::from_millis(100 + (trial-13)*65)),
+    }
     let text = r.cli(&[args, &["--wait", "20000"]].concat(), 3);
     tx.send(()).unwrap();
     let steps = monitor.join().unwrap();
