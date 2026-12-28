@@ -1,0 +1,91 @@
+name: 032-1108 start sync proof
+on:
+  push:
+    branches: ['cez/60735288-start-proof-final']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  exercise:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [R0, R1, R2, W0, W1, cost, mutation, crates]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 64
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            rust/target
+          key: review1106-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            review1099-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+            ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Fixtures
+        if: matrix.trial != 'mutation' && matrix.trial != 'crates'
+        run: |
+          cp -r probe1106 /tmp/pr1106
+          for v in 5.0.3 4.1.10; do
+            mkdir /tmp/v$v
+            (cd /tmp/v$v && printf '{"type":"module","dependencies":{"vitest":"%s","vite":"8.4.0"}}' "$v" > package.json && pnpm install --no-frozen-lockfile --config.minimum-release-age=0)
+          done
+      - name: Proof on exact revision
+        run: |
+          set -eu
+          head=$(git rev-parse HEAD^)
+          echo "Product $head"
+          case '${{ matrix.trial }}' in
+          crates)
+            git switch --detach "$head"
+            cd rust
+            cargo fmt --check
+            cargo clippy --locked -j 4 -p squeal-engine -p squeal-daemon -p squeal-remote -p squeal-cli --features squeal-daemon/dev-harness --all-targets -- -D warnings
+            cargo test --locked -j 4 --no-fail-fast -p squeal-engine -p squeal-daemon -p squeal-remote --features squeal-daemon/dev-harness ;;
+          mutation)
+            git switch --detach "$head"
+            cd rust
+            export SQUEAL_NODE=$(command -v node)
+            probe() { cargo test --locked -j 4 -p squeal-engine --test assembly edits_between_export -- --ignored --nocapture; }
+            probe
+            sed -i 's/Poll::Ready(false) => {/Poll::Ready(false) if false => {/;s/Poll::Ready(true) => ()/Poll::Ready(_) => ()/' crates/squeal-engine/src/assembly/drive.rs
+            if probe > /tmp/mutant 2>&1; then echo 'mutant survived'; exit 1; fi
+            grep -E '^test result: FAILED. 0 passed; 1 failed' /tmp/mutant
+            grep -q 'old,seed: old' /tmp/mutant
+            echo 'mutant caught old tree' ;;
+          cost)
+            git switch --detach 03d6cca17c
+            (cd rust && cargo build --locked -p squeal-cli -q -j 4)
+            cp rust/target/debug/squeal rust/target/debug/base
+            git switch --detach "$head"
+            (cd rust && cargo build --locked -p squeal-cli -q -j 4)
+            cp rust/target/debug/squeal rust/target/debug/head
+            python3 -u /tmp/pr1106/cost.py cost perf ;;
+          *)
+            git switch --detach "$head"
+            (cd rust && cargo build --locked -p squeal-cli -q -j 4)
+            python3 -u /tmp/pr1106/go.py head '${{ matrix.trial }}' | tee /tmp/results
+            python3 - <<'PY'
+          import json,collections
+          rows=[json.loads(line) for line in open('/tmp/results') if line.startswith('{')]
+          print('ORACLE',len(rows),collections.Counter(r.get('action') for r in rows))
+          assert len(rows)==10
+          for r in rows:
+            assert 'round' in r and not r['faults'] and not r['mismatch']
+            assert len(r['plain'])==2 and r['plain']==r['final'],r['round']
+          PY
+            ;;
+          esac
