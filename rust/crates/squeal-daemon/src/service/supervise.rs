@@ -202,3 +202,7 @@ impl Service {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/service/pressure.rs"]
+mod pressure;
