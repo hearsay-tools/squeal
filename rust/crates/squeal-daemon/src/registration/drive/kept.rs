@@ -89,6 +89,11 @@ impl Requests {
             Kept::Group(_) => true,
         })
     }
+    /// They are in memory only: while there is one, the worktree cannot give up
+    /// its place, also when it rests until a pool comes.
+    pub fn any(&self) -> bool {
+        !self.kept.is_empty() || !self.coming.is_empty()
+    }
     /// When a client is no longer waited for.
     pub fn look_at(&self) -> u64 {
         let waits = self.coming.iter().filter(|_| !self.kept.is_empty());
