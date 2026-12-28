@@ -5,10 +5,7 @@ use squeal_remote::{
     presence::machine_scope,
     prune::{PruneOptions, registry_path},
 };
-use std::{
-    ffi::OsStr,
-    sync::atomic::{AtomicBool, Ordering},
-};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 impl Owner {
     pub(in crate::registration) fn configure(
@@ -35,8 +32,6 @@ impl Owner {
                 crate::results::times::newest(tx, files)
             })
         });
-        // 032-1082. Tests and the nightly also walk each file and compare.
-        let mut check = cfg!(feature = "dev-harness");
         e.configure_remote(|o| {
             store.attach(o, !outages.is_empty());
             o.daemon_live = Some(Arc::new(move |path| {
@@ -52,11 +47,10 @@ impl Owner {
                     Liveness::Unknown
                 }
             }));
-            check &= o.env.vars().contains_key(OsStr::new("SQUEAL_CHECK_WALKS"));
             self.pool.prune.start(o.env.clone());
         })?;
         let walks = crate::walks::Walks::new(&self.pool.scratch)?;
-        e.share_walks(Arc::new(walks), check);
+        e.share_walks(Arc::new(walks));
         e.retry_outages(outages);
         Ok(())
     }

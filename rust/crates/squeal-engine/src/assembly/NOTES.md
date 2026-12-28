@@ -539,16 +539,25 @@ Only Vitest from version 4 on gives what is needed (`Environment::walks`,
   runner was asked for the walk, by the change time (`ctime`), which a restored
   file cannot keep.
 - **When the store is asked.** Before the runner, for a whole listing or for 32
-  files and more. An edit of a few files does not wait for it. A taken walk is
-  then one of this worktree's own, and an edit drops it as any other.
-- **To check it:** `share_walks(store, true)` walks each file as well, and a
-  difference is an error of the listing. In a build with `dev-harness` the
-  daemon does so where `SQUEAL_CHECK_WALKS` is set for the worktree.
+  files and more. An edit of a few files does not wait for it.
+- **A taken walk is confirmed** (`shared_walks/confirm.rs`). It gives the first
+  keys and results at once. Then this worktree makes its own walk, eight at a
+  time, and gives way to an edit's tests, to a question and to a run that
+  somebody asked for. The files that such a run names are walked first. If the
+  walks are the same, nothing happens. If not, the file gets a new key as after
+  an edit. So the comparison before only has to make a difference rare.
+  Until the walk of a file is confirmed:
+  - no result of a run here is saved for it (`awaits_walks`): others would take
+    it over at a key that may be wrong. If the walk differs, the run is barred.
+  - `squeal run` does not count its result. `status`, hooks and Stop do not wait.
+  - the walk is not stored for others. The next daemon takes it over again and
+    confirms it again.
+  - the worktree does not rest.
 - **What a source may hold.** Vite writes the imports of a glob from the files
   that are there, and no path of the walk names one that only another worktree
-  has. So the runner reads the syntax tree of each module, not its text: an
-  `import()` of anything but a plain string, `import.meta` in any use but a known
-  field, or a module that cannot be read, and the walk stays its own.
+  has. So the runner reads the syntax tree of each module, not its text. The
+  walk stays its own with a use of `import.meta.glob`, with an `import()` that
+  starts with a template, or with a module that cannot be read.
 - One line of the log for each listing: how many were taken over, refused, and
   always made here.
 

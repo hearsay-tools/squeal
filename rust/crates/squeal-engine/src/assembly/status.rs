@@ -275,6 +275,8 @@ pub struct FileView<'a> {
     /// Its new failure stands, and the file runs or waits to run once more to
     /// confirm it (032-904). `phase` does not say so.
     pub looks_again: bool,
+    /// Its key is of a walk that another worktree made, and this one not yet.
+    pub unconfirmed: bool,
 }
 
 /// Borrowed scheduling and key details. Ownership is unavailable during reload.
@@ -444,6 +446,8 @@ impl<'a> StatusView<'a> {
                     awaits_moment: e.scheduler.awaits_moment(id),
                     rests: e.scheduler.rests(id),
                     looks_again,
+                    unconfirmed: !e.walks.unconfirmed.is_empty()
+                        && e.has_unconfirmed(&TestFileRef::new(&name.0, path)),
                 },
             )
         })

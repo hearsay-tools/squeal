@@ -4,11 +4,13 @@
 //!
 //! A walk is taken only where everything that led its imports there is the same
 //! here, read from this worktree's own files (`print.rs`). Whatever cannot be
-//! compared is walked here, never trusted. From then on a taken walk is one of
-//! this worktree's own: an edit drops it by the way there is (`scan/cache.rs`).
+//! compared is walked here, never trusted. A taken walk is dropped by an edit as
+//! any other (`scan/cache.rs`), and this worktree makes its own afterwards, in
+//! the background (`confirm.rs`).
 //!
 //! Only Vitest from version 4 on says what leads its imports
 //! (`src/runners/vitest/shared-walk.ts`); any other runner walks.
+mod confirm;
 mod print;
 use super::*;
 use print::{Digest, Tree, texts};
@@ -273,8 +275,7 @@ pub(super) struct Walks {
     known: Scopes,
     /// When `before` was asked for.
     since: i128,
-    /// Walks that stand here, to compare with the runner's (`On::check`).
-    expected: HashMap<TestFileRef, Closure>,
+    pub unconfirmed: confirm::Unconfirmed,
     /// The last question to the store was for a whole listing.
     whole: bool,
     /// The same, until the listing is published.
@@ -291,13 +292,12 @@ pub(super) struct On {
     pub root: PathBuf,
     pub log: Log,
     pub ring: squeal_wire::Ring,
-    /// Every file is walked as well, and a difference is a fault.
-    pub check: bool,
 }
 
 impl Walks {
     /// The store may have some of these. None: walk them.
-    pub fn ask(&mut self, envs: &[&Environment], files: Vec<TestFileRef>) -> Option<Stored> {
+    pub fn ask(&mut self, envs: &[&Environment], mut files: Vec<TestFileRef>) -> Option<Stored> {
+        files.retain(|f| !self.unconfirmed.was_refuted(f));
         let on = self.on.clone()?;
         let projects: Vec<_> = envs.iter().copied().filter_map(Project::of).collect();
         if projects.is_empty() || files.is_empty() {
@@ -342,10 +342,8 @@ impl Walks {
         };
         self.refused = taken.refused;
         self.taken = taken.walks.len();
-        if self.on.as_ref().is_some_and(|on| on.check) {
-            let walks = taken.walks.into_iter();
-            self.expected = walks.map(|c| (c.test_file.clone(), c)).collect();
-            return Some(vec![]);
+        for walk in &taken.walks {
+            self.unconfirmed.take(&walk.test_file);
         }
         Some(taken.walks)
     }
@@ -382,18 +380,12 @@ impl Walks {
         true
     }
 
-    /// Its answer. An error if a walk that was taken over is another one.
-    pub fn walk(&mut self, walk: &Closure) -> Result<(), String> {
+    /// Its answer.
+    pub fn walk(&mut self, walk: &Closure) {
+        self.unconfirmed.drop(&walk.test_file);
         if walk.own_walk || walk.globs.is_some() || walk.imports.is_none() {
             self.always += 1;
             self.asked.remove(&walk.test_file);
-        }
-        match self.expected.remove(&walk.test_file) {
-            Some(taken) if !same(&taken, walk) => Err(format!(
-                "a shared walk of {} is not the one made here: {taken:?} {walk:?}",
-                walk.test_file.path
-            )),
-            _ => Ok(()),
         }
     }
 
@@ -414,13 +406,12 @@ impl Walks {
 
 impl WorktreeEngine {
     /// The other worktrees of the clone share these walks.
-    pub fn share_walks(&mut self, store: Arc<dyn WalkStore>, check: bool) {
+    pub fn share_walks(&mut self, store: Arc<dyn WalkStore>) {
         self.walks.on = Some(On {
             store,
             root: self.reg.env.root().into(),
             log: self.reg.log_host.clone(),
             ring: self.reg.ring.clone(),
-            check,
         });
     }
 

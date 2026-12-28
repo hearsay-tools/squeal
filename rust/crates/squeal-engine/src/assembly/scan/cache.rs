@@ -182,6 +182,7 @@ impl WorktreeEngine {
     pub(in crate::assembly) fn begin_scan(&mut self) {
         // A reconcile can also end a scan.
         self.interrupt_scan();
+        self.walks.unconfirmed.interrupt();
         for f in self.flights.iter_mut() {
             f.covered = !f.active();
         }

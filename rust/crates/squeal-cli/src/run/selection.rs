@@ -18,6 +18,8 @@ pub(super) struct File {
     /// Asked for at this key, and before that at another one.
     asked: bool,
     again: bool,
+    /// Its key is of a walk that another worktree made, and this one not yet.
+    confirms: bool,
 }
 pub(super) struct Receipt {
     pub id: String,
@@ -125,6 +127,7 @@ impl Selection {
                     prior: row["known"]["runId"].clone(),
                     asked: !current(row),
                     again: false,
+                    confirms: false,
                 });
             }
         }
@@ -164,13 +167,17 @@ impl Selection {
         }
         for f in &mut self.files {
             (f.result, f.failures, f.unsaved) = ("unknown", 0, false);
+            f.confirms = false;
             let Some(row) = map.get(&f.file) else {
                 continue;
             };
             if f.rests || row["key"] != f.key.as_str() {
                 continue;
             }
-            if current(row) && (!force || f.prior != row["known"]["runId"]) {
+            f.confirms = row["unconfirmed"].as_bool() == Some(true);
+            if f.confirms && current(row) && !force {
+                f.result = "not-finished";
+            } else if current(row) && (!force || f.prior != row["known"]["runId"]) {
                 f.failures = row["known"]["fail"]
                     .as_i64()
                     .ok_or(io::ErrorKind::InvalidData)? as usize;
@@ -298,6 +305,7 @@ impl Selection {
                 continue;
             }
             confirm = false;
+            self.confirm(live);
             if live.rest(since).is_err() {
                 break;
             }
@@ -461,6 +469,7 @@ mod tests {
             prior: Value::Null,
             asked: !rests,
             again: false,
+            confirms: false,
         };
         let mut s = Selection {
             revision: 1,

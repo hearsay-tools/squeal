@@ -67,7 +67,7 @@ impl Scan {
                     && let Some(reply) = call.try_take()
                 {
                     let walk = reply?;
-                    walks.walk(&walk).map_err(ClientError::Invalid)?;
+                    walks.walk(&walk);
                     *slot = Slot::Ready(walk);
                     progress = Poll::Progressed;
                 }
