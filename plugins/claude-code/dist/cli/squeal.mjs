@@ -68588,6 +68588,10 @@ var init_shared_walk = __esm({
       "config",
       "configEnvironment",
       "configResolved",
+      "configureVitest",
+      "transformIndexHtml",
+      "generateBundle",
+      "writeBundle",
       "closeBundle",
       "buildEnd"
     ]);
