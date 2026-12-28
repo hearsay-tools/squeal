@@ -61,7 +61,7 @@ fn drawn_sequences_review_1105() {
                     4 => advance(&mut e,&mut log,false,false),
                     5 => advance(&mut e,&mut log,true,false),
                     6 => { log.step(&mut e); },
-                    7 => { e.hold_until(Some(u64::MAX)); log.step(&mut e); e.hold_until(None); },
+                    7 => { log.step(&mut e); println!("CUT mode={mode} seq={seq} active={}",e.active_tiers().count()); e.cancel().unwrap(); },
                     _ => { t.write("other.txt", &format!("new {seq}-{i}")); edit(&t,&mut e,&format!("t{n:02}.mjs")); advance(&mut e,&mut log,false,false); },
                 }
             }
