@@ -1,0 +1,35 @@
+name: Review 1093 repair
+on:
+  push:
+    branches: ['cez/60735288-rev-1093-r*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 7ef695ad964fb15d83683dad579cb6b983a63ebd
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: candidate/.node-version
+      - working-directory: candidate/rust
+        run: |
+          git rev-parse HEAD
+          rustup toolchain install
+          rustc --version
+          python3 -u ../../review1093/again.py mask
+          python3 ../../review1093/one.py patch
+          cargo build --locked -p squeal-cli
+          cp target/debug/squeal target/debug/review-head
+          python3 -u ../../review1093/one.py run
