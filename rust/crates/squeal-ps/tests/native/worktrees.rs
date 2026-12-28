@@ -410,3 +410,32 @@ fn a_lock_that_cannot_be_told_gives_no_sum() {
     assert_eq!(cells(&text), pair("?", "work unknown"));
     assert!(text.contains("daemon 1 worktrees: "), "{text}");
 }
+
+/// Closed, reused for another lock file and reused for the first again: both links agree, and
+/// only the lock line names the file that was read.
+#[test]
+fn a_lock_of_another_file_is_not_this_worktrees() {
+    let clone = Clone::new("reused");
+    clone.serve("app", 12, 0);
+    let info = clone.open(&clone.worktree("trees/reused", 5, 0));
+    let other = clone.lock_unlisted(&clone.worktree("trees/other", 3, 0), "POSIX");
+    fs::remove_file(clone.base().join(format!("proc/1/fd/{}", clone.fds.get()))).unwrap();
+    fs::write(info, format!("pos:\t0\nlock:\t{other}")).unwrap();
+    let text = clone.text(&[]);
+    assert_eq!(cells(&text), pair("?", "work unknown"));
+}
+
+/// As on btrfs, where a lock line shows another device than `stat`.
+#[test]
+fn a_lock_line_with_another_device_is_still_served() {
+    let clone = Clone::new("device");
+    clone.serve("app", 12, 0);
+    let file = clone.worktree("trees/device", 5, 0);
+    let info = clone.open(&file);
+    let key = clone.source.file_key(&file).unwrap();
+    let (_, inode) = key.rsplit_once(':').unwrap();
+    let line = format!("1: POSIX  ADVISORY  WRITE 1 fff:ff:{inode} 0 EOF\n");
+    fs::write(info, format!("pos:\t0\nlock:\t{line}")).unwrap();
+    let text = clone.text(&[]);
+    assert_eq!(cells(&text), pair("2 worktrees", "17 pending"));
+}
