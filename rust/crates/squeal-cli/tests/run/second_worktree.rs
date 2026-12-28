@@ -157,11 +157,31 @@ fn a_forced_request_and_a_retry_take_nothing() {
     let two = Two::new(false).listed();
     two.first_passes();
     two.run(&two.b, &["--all", "--force"], 0, TESTS as i64);
-    let two = Two::new(false).listed();
-    two.first_passes();
+    // A pass that is here has no retry. So the second worktree has a failure of
+    // its own first, and then the first one passes at the same keys.
+    let two = Two::new(false);
+    let flag = two.r.root.with_file_name("red");
+    let test = format!(
+        "import test from 'node:test';import fs from 'node:fs';test('t',()=>{{if(fs.existsSync({flag:?}))throw Error('red')}});"
+    );
+    for at in [&two.r.root, &two.b] {
+        fs::write(at.join("t1.test.mjs"), &test).unwrap();
+    }
+    let two = two.listed();
+    fs::write(&flag, "").unwrap();
+    let (code, text) = two.cli(&two.b, &["run", "--all", "--wait", "30000"]);
+    assert_eq!(code, Some(1), "{text}");
+    // A new failure runs once more by itself (032-904).
+    until(|| two.ran(&two.b) == TESTS as i64 + 1);
+    fs::remove_file(&flag).unwrap();
+    // It can have run that failure too by now.
+    let args = ["run", "--all", "--force", "--wait", "30000"];
+    let (code, text) = two.cli(&two.r.root, &args);
+    assert_eq!(code, Some(0), "{text}");
+    let before = two.ran(&two.b);
     let (code, text) = two.cli(&two.b, &["retry", "t1.test.mjs", "--reason", "environment"]);
     assert_eq!(code, Some(0), "{text}");
-    until(|| two.ran(&two.b) == 1);
+    until(|| two.ran(&two.b) == before + 1);
 }
 
 /// The verdict is of the files that this worktree has on disk. The background can
@@ -204,12 +224,16 @@ fn another_worktrees_failure_runs_here() {
     let two = two.listed();
     let (code, text) = two.cli(&two.r.root, &["run", "--all", "--wait", "30000"]);
     assert_eq!(code, Some(1), "{text}");
-    let before = two.ran(&two.b);
     let (code, text) = two.cli(&two.b, &["run", "--all", "--wait", "30000"]);
     assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("2 already current, 1 run now"), "{text}");
+    // The background can have run it before the request asks for it (032-1085).
+    let ways = [
+        "2 already current, 1 run now",
+        "3 already current, 0 run now",
+    ];
+    assert!(ways.iter().any(|w| text.contains(w)), "{text}");
     // A new failure may be looked at once more. The passes are not run.
-    assert!((1..=2).contains(&(two.ran(&two.b) - before)), "{text}");
+    assert!((1..=2).contains(&two.ran(&two.b)), "{text}");
 }
 
 /// The first one goes on to a state that fails. Its pass of the files as they
@@ -306,4 +330,62 @@ fn a_retry_of_a_closed_worktree_ends_in_the_open_one() {
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("No daemon took the request now"), "{text}");
     until(|| two.cli(&two.r.root, &["status", "t1.test.mjs"]).0 == Some(0));
+}
+
+/// 032-1085. It rests a minute after its last work, and lists again only when
+/// someone asks, and only because the other one has stored something since.
+#[test]
+fn a_status_brings_what_was_stored_while_this_one_rests() {
+    use squeal_daemon::{scratch::Scratch, socket};
+    use std::time::{Duration, Instant};
+    let two = Two::new(false);
+    for at in [&two.r.root, &two.b] {
+        let config = at.join("squeal.config.json");
+        let text = fs::read_to_string(&config).unwrap();
+        let text = text.replacen('{', r#"{"runner":{"hostIdleMinutes":1},"#, 1);
+        fs::write(config, text).unwrap();
+    }
+    let two = two.listed();
+    let seen = |name: &str| {
+        let end = Instant::now() + Duration::from_secs(8);
+        let layout =
+            Scratch::open_live_in(&two.r.root, two.r.root.parent().map(Path::to_path_buf)).unwrap();
+        let owner = socket::ping(&layout, end).unwrap();
+        let stats = socket::call(&layout, &owner, &socket::Request::Stats, end);
+        let stats = stats.unwrap().unwrap();
+        let id = Two::id(&two.b);
+        let mut roots = stats["roots"].as_array().unwrap().iter();
+        let here = roots.find(|r| r["worktree"].as_str() == Some(&id));
+        here.unwrap()["observation"][name].as_bool() == Some(true)
+    };
+    let within = |name: &str, seconds| {
+        let end = Instant::now() + Duration::from_secs(seconds);
+        while !seen(name) {
+            assert!(Instant::now() < end, "never {name}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    // What a test reads is new to the clone once, and ends each rest. So it is
+    // told first, by runs of another content.
+    let edit = |more: &str| {
+        for n in 1..=TESTS {
+            let file = format!("t{n}.test.mjs");
+            let text = fs::read_to_string(two.b.join(&file)).unwrap();
+            two.r.put(&file, &format!("{text}{more}"));
+        }
+        let (code, text) = two.cli(&two.r.root, &["run", "--all", "--wait", "30000"]);
+        assert_eq!(code, Some(0), "{text}");
+    };
+    edit("// other");
+    within("quiet", 100);
+    let (_, text) = two.cli(&two.b, &["status"]);
+    assert!(!text.contains(&format!("all {TESTS} test files")), "{text}");
+    assert!(seen("quiet") && !seen("missed"), "{text}");
+    edit("");
+    within("missed", 12);
+    assert!(seen("quiet"));
+    let (code, text) = two.cli(&two.b, &["status"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains(&format!("all {TESTS} test files")), "{text}");
+    assert_eq!(two.ran(&two.b), 0);
 }

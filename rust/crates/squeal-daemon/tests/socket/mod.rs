@@ -64,6 +64,8 @@ impl Handler for Service {
                 Ok(object! {"forced"=>forced})
             }
             Request::Unregister { .. } => Err(Refusal::NotRegistered),
+            Request::Locate(_) => Ok(object! {"located"=>true}),
+            Request::Resume { .. } => Err(Refusal::Full),
             Request::Stats => Ok(object! {"writer"=>object!{"commits"=>5}}),
             Request::Hook { .. }
             | Request::Remote { .. }
@@ -189,6 +191,16 @@ fn a_blocked_registration_does_not_hold_other_calls_or_ping() {
             1
         );
         assert_eq!(ask(Request::Stats).unwrap()["writer"]["commits"], 5);
+        assert_eq!(
+            ask(Request::Locate("/peer".into())).unwrap()["located"],
+            squeal_json::Value::Bool(true)
+        );
+        assert_eq!(
+            ask(Request::Resume {
+                settings: settings_for("/peer")
+            }),
+            Err(Refusal::Full)
+        );
         assert_eq!(
             ask(Request::Unregister {
                 registration: "cd".repeat(16),

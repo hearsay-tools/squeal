@@ -25,6 +25,27 @@ pub enum Decision {
     Stopped { until_start: bool },
 }
 
+/// Unlike a hook, a status call never lifts a stop, even after an edit.
+#[cfg(feature = "daemon-allocator")]
+pub(crate) fn resumable(
+    scratch: &Scratch,
+    root: &Path,
+    now: i64,
+    end: Instant,
+) -> io::Result<bool> {
+    if Reading::validated(scratch, root, now, end)?.decision() != Decision::Open {
+        return Ok(false);
+    }
+    let key = squeal_store::repos::unlooked_meta_key(&squeal_store::layout::worktree_id_for(root)?);
+    crate::writer::snapshot_until(scratch, StoreKind::Main, end, |tx| {
+        tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM meta WHERE key=?)",
+            [key],
+            |r| r.get(0),
+        )
+    })
+}
+
 struct Mark {
     at: i64,
     tree: Option<String>,

@@ -10,6 +10,7 @@ use crate::model::held_commands::PsHeldCommand;
 use crate::model::host::{PsHost, PsPool};
 use crate::model::measure::{CostSum, ProcessCost, Skipped};
 use crate::model::types::{PsCheckpoint, PsTier, PsUnknown};
+use crate::model::worktrees::ServedWorktree;
 
 use super::machines::PsMachine;
 use super::model::{PsFileFlag, PsOrphan, PsUnflaggedFiles};
@@ -113,6 +114,9 @@ pub struct PsDaemon {
     pub flags: Vec<PsFlag>,
     /// `None` where the key is left out: it has no runner host.
     pub hosts: Option<Vec<PsRunnerHost>>,
+    /// Only a native clone daemon has the key `worktrees`: what it serves, `null` when that
+    /// cannot be read. Its `worktree_id` stays `None`, and its `work` is the sum.
+    pub worktrees: Option<Option<Vec<ServedWorktree>>>,
 }
 
 /// `PsWork`.

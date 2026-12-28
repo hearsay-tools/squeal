@@ -6,7 +6,9 @@ mod host_wait;
 #[cfg(test)]
 #[path = "../../tests/registration/idle.rs"]
 mod idle;
+mod kept;
 mod last;
+mod later;
 #[cfg(test)]
 #[path = "../../tests/registration/order.rs"]
 mod order;
@@ -32,6 +34,7 @@ struct Driver {
     remote: remote::Desk,
     retries: retries::Drain,
     checkpoint: checkpoint::Tracker,
+    kept: kept::Requests,
     claims: claims::Claims,
     failed: failed::Record,
     host: Option<host_wait::Desk>,
@@ -104,11 +107,12 @@ impl Owner {
             driver.checkpoint.load(self)?;
         }
         driver.remote.exiting = j.engine().remote().cloned();
+        let mut later = later::Later::new(&self.pool);
         let mut delay = Duration::ZERO;
         let mut changed = true;
         while !self.mail.stopped() {
             // Exactly one call between steps, including on an immediate wake.
-            let rest = if commit || delay.is_zero() {
+            let rest = if commit || delay.is_zero() || later.waits() {
                 None
             } else {
                 let still = analysis.still(j.engine().control().quiet);
@@ -117,7 +121,13 @@ impl Owner {
             #[cfg(test)]
             self.mail.turned();
             let input = match rest {
-                Some((inputs, at_most)) => self.mail.rest(&inputs, at_most),
+                Some((inputs, at_most)) => match self.mail.offer(&inputs, at_most, j) {
+                    Ok(call) => call,
+                    Err(()) => {
+                        j.owe_look()?;
+                        break;
+                    }
+                },
                 None => self.mail.next(delay),
             };
             let input = driver.next_asker(input);
@@ -133,6 +143,9 @@ impl Owner {
             if let Some(call) = input
                 && !self.mail.stopped()
             {
+                if call.command.hook() && j.engine().control().quiet {
+                    later.hook(self.pool.now());
+                }
                 driver.control(j.engine_mut(), self, call, &mut analysis);
             }
             if self.mail.stopped() {
@@ -140,8 +153,12 @@ impl Owner {
             }
             driver.remote.tick(self, j.engine_mut())?;
             driver.retries.tick(self, j.engine_mut());
+            driver.take_kept(self, j.engine_mut());
             driver.checkpoint.tick(self, j.engine_mut())?;
             driver.claims.tick(&self.pool, j.engine_mut())?;
+            if later.tick(&self.pool, j.engine_mut()) {
+                driver.active(j.engine_mut());
+            }
             driver.turns.expire(j.engine_mut(), self.pool.now());
             let mut wake = driver.step(j.engine_mut(), &self.pool, admission)?;
             if driver.turns.answer(self, j.engine_mut()) {
@@ -204,7 +221,11 @@ impl Owner {
             if driver.finish_refresh(j, &self.pool, &self.mail, &mut analysis)? {
                 wake = self.pool.now();
             }
-            if commit || analysis.preparing() || driver.checkpoint.busy() {
+            if commit
+                || analysis.preparing()
+                || driver.checkpoint.busy()
+                || driver.kept.due(j.engine())
+            {
                 // Quiet discards the inventory needed to finish this comparison.
                 driver.active(j.engine_mut());
             } else {
@@ -221,6 +242,7 @@ impl Owner {
                 // recv_timeout alone never parks under a continuous stream of input.
                 thread::sleep(Duration::from_millis(1));
             }
+            wake = wake.min(driver.kept.look_at());
             delay = driver.delay(self.pool.now(), wake);
         }
         driver.save_finished(self, j);
@@ -489,8 +511,11 @@ impl Driver {
             }
             Command::Explicit(Explicit::Checkpoint { .. }) => {
                 self.active(e);
-                self.checkpoint.start(owner, e, call);
+                self.start_full(owner, e, call);
                 return;
+            }
+            Command::Explicit(Explicit::Keep(request)) => {
+                self.kept.keep(e, request).map(Response::Checkpoint)
             }
             Command::Explicit(Explicit::Page { revision, offset }) => {
                 let view = e.status_view();
@@ -519,15 +544,21 @@ impl Driver {
             Command::Explicit(action) => match action {
                 Explicit::Page { .. }
                 | Explicit::Checkpoint { .. }
+                | Explicit::Keep(_)
                 | Explicit::Holding { .. }
                 | Explicit::Stored => unreachable!(),
                 // Admission only: the walk's outcome reaches the client's own
                 // bounded poll, never by holding this owner (032-431).
-                Explicit::Wake if e.remote().is_some_and(|r| r.dormant()) => e
-                    .admit_remote_wake()
-                    .map_err(io::Error::other)
-                    .map(|()| e.reconcile()),
-                Explicit::Wake => Ok(()),
+                Explicit::Wake(full) => {
+                    if let Some(fast) = full {
+                        self.kept.comes(*fast);
+                    }
+                    if e.remote().is_some_and(|r| r.dormant()) {
+                        e.admit_remote_wake();
+                        e.reconcile();
+                    }
+                    Ok(())
+                }
                 Explicit::Force(files) => e.request_live_forced(files),
                 Explicit::Again(files) => e.request_again(files, false),
                 Explicit::MoveUp {

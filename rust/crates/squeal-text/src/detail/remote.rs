@@ -34,8 +34,19 @@ pub fn remote_lines(remote: Option<&JsString>) -> Vec<JsString> {
     match remote {
         None => Vec::new(),
         Some(line) if starts_with(line, IDLE_RELEASED_PREFIX) => vec![line.clone()],
+        Some(line) if lease_wait_of(line).is_some() => vec![js![
+            "Remote: ",
+            line,
+            "; Squeal looks again by itself, at an unreachable pool once a minute"
+        ]],
         Some(line) => vec![js!["Remote: ", line]],
     }
+}
+
+/// The summary names the lane's own next try (`remote_summary_line`), so the machine is away.
+pub fn remote_lost(line: &JsString) -> bool {
+    line.to_string_lossy()
+        .contains("; Squeal tries again by itself from ")
 }
 
 /// `containerLines(s)`: `Containers: <line>` while the daemon keeps one.
@@ -62,6 +73,15 @@ pub fn lease_wait_of(line: &JsString) -> Option<JsString> {
     (!rest.iter().any(terminator)).then(|| JsString::from_utf16(rest.to_vec()))
 }
 
+/// Why no pool was free, from the line of a stack that does not wait for one.
+fn no_pool_free_unlisted(line: &JsString) -> Option<JsString> {
+    const UNTIL: &str = "not run until the next code edit or squeal run";
+    let line = line.to_string_lossy();
+    let (_, rest) = line.split_once(" dormant: no pool free (")?;
+    let (why, _) = rest.rsplit_once(&format!("); {UNTIL}"))?;
+    Some(format!("tests not listed: no pool free ({why}); {UNTIL}").into())
+}
+
 /// The snapshot fields `unlistedText` reads.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnlistedView {
@@ -84,7 +104,8 @@ impl UnlistedView {
 }
 
 /// `unlistedText(s, fallback)`: why the listing failed, that the remote is dormant (or waits for
-/// a lease, read from the remote's line as `summaryFacts` reads it), or `fallback`.
+/// a lease, read from the remote's line as `summaryFacts` reads it), or `fallback`. Unlike
+/// TypeScript, it also says why a walk found no pool (032-1091).
 pub fn unlisted_text(s: &UnlistedView, fallback: &JsString) -> JsString {
     if let Some(why) = &s.failed_runners {
         return js![
@@ -99,10 +120,58 @@ pub fn unlisted_text(s: &UnlistedView, fallback: &JsString) -> JsString {
             why,
             ". It lists them again at the next revision."
         ],
-        None if s.remote_dormant => match s.remote.as_ref().and_then(lease_wait_of) {
-            None => DORMANT_UNLISTED.into(),
-            Some(pools) => lease_wait_unlisted(&pools),
-        },
+        None if s.remote_dormant => {
+            let read = |of: fn(&JsString) -> Option<JsString>| s.remote.as_ref().and_then(of);
+            read(|line| lease_wait_of(line).map(|pools| lease_wait_unlisted(&pools)))
+                .or_else(|| read(no_pool_free_unlisted))
+                .unwrap_or_else(|| DORMANT_UNLISTED.into())
+        }
         None => fallback.clone(),
     }
+}
+
+#[test]
+fn an_unlisted_worktree_says_why_no_pool_was_free() {
+    let said = |line: &str| {
+        let view = UnlistedView {
+            listing_failed: None,
+            failed_runners: None,
+            remote_dormant: true,
+            remote: Some(line.into()),
+        };
+        let text = unlisted_text(&view, &"nothing".into());
+        text.to_string_lossy().into_owned()
+    };
+    let line = "stack dormant: no pool free (a unreachable (x (y); z)); not run until the next code edit or squeal run (whenFull \"not-run\")";
+    assert_eq!(
+        said(line),
+        "tests not listed: no pool free (a unreachable (x (y); z)); not run until the next code edit or squeal run"
+    );
+    let starts = "stack dormant: starts on first code edit or squeal run (a)";
+    assert_eq!(said(starts), DORMANT_UNLISTED);
+}
+
+#[test]
+fn a_lost_machine_is_one_that_its_lane_tries_again() {
+    let line = "pool a: ssh a: unreachable (x); Squeal tries again by itself from 2026-11-24T12:00:00.000Z; edit runs of node-test";
+    assert!(remote_lost(&line.into()));
+    assert!(!remote_lost(&"pool a: ssh a: awake".into()));
+}
+
+#[test]
+fn a_wait_for_a_pool_says_that_nobody_has_to_ask_again() {
+    let said = |line: &str| {
+        remote_lines(Some(&line.into()))[0]
+            .to_string_lossy()
+            .into_owned()
+    };
+    let line = "stack dormant: waiting for lease: a unreachable (x)";
+    assert_eq!(
+        said(line),
+        format!(
+            "Remote: {line}; Squeal looks again by itself, at an unreachable pool once a minute"
+        )
+    );
+    let line = "pool a: ssh a: awake";
+    assert_eq!(said(line), format!("Remote: {line}"));
 }

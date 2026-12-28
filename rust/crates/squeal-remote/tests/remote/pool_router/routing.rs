@@ -221,6 +221,9 @@ fn unavailable_pools_rest_one_minute_across_walks() {
     now.store(59999, Ordering::Release);
     r.wake();
     assert_eq!(calls.load(Ordering::Acquire), 1);
+    // The rest does not hide what it is for (032-1091).
+    let why = "bad unreachable (offline), tried less than a minute ago";
+    assert!(r.summary().contains(why), "{}", r.summary());
     now.store(60000, Ordering::Release);
     until(|| r.bound());
     assert_eq!(calls.load(Ordering::Acquire), 2);

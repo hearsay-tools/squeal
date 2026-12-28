@@ -22,6 +22,12 @@ fn names<'a>(files: &'a str, kind: &'a str) -> impl Iterator<Item = &'a Path> {
     })
 }
 
+pub(super) fn paths(files: &str) -> Vec<String> {
+    names(files, "REG")
+        .filter_map(|p| p.to_str().map(str::to_owned))
+        .collect()
+}
+
 pub(super) fn lock_path(files: &str) -> Option<PathBuf> {
     let path = names(files, "REG").find(|p| p.ends_with(".git/squeal/daemon-lifetime.lock"))?;
     Some(fs::canonicalize(path).unwrap_or_else(|_| path.to_owned()))

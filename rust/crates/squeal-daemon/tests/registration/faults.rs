@@ -10,9 +10,13 @@ mod first_part;
 pub(super) mod fixture;
 #[path = "held.rs"]
 mod held;
+#[path = "later.rs"]
+mod later;
 #[cfg(feature = "daemon-allocator")]
 #[path = "moves.rs"]
 mod moves;
+#[path = "panicked.rs"]
+mod panicked;
 #[path = "publication.rs"]
 mod publication;
 #[path = "remote_fixture.rs"]

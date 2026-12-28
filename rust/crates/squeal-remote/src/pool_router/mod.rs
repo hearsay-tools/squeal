@@ -5,6 +5,7 @@ mod options;
 mod timer;
 pub use options::*;
 mod exec;
+mod masked;
 mod slot;
 mod walk;
 use crate::{

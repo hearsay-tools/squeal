@@ -62,7 +62,7 @@ const UNANSWERED: Duration = Duration::from_secs(5);
 
 /// One bounded, read-only probe. Plain status must not wait for registration,
 /// reconcile edits or wake a dormant pool just to report presence.
-pub(super) fn daemon(cwd: &Path) -> Daemon {
+pub(super) fn daemon(cwd: &Path, io: &mut Io<'_>) -> Daemon {
     let end = Instant::now() + SETTLE;
     let Some(root) = squeal_store::layout::find_worktree_root(cwd) else {
         return Daemon::default();
@@ -75,8 +75,18 @@ pub(super) fn daemon(cwd: &Path) -> Daemon {
     });
     match read {
         Ok(reply) => snapshot::daemon(Some(&reply)),
-        Err(e) => snapshot::unanswered(&root, &e),
+        Err(e) => unanswered(&root, &e, io),
     }
+}
+
+fn unanswered(root: &Path, e: &std::io::Error, io: &mut Io<'_>) -> Daemon {
+    if serving::is_full(e) {
+        let _ = writeln!(
+            io.stderr,
+            "squeal status: not validating this worktree: {e}"
+        );
+    }
+    snapshot::unanswered(root, e)
 }
 
 fn list(v: &Value) -> &[Value] {
@@ -124,7 +134,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     // its queue.
     let (live, unasked) = match Live::discover(&root, end) {
         Ok(live) => (Some(live), snapshot::daemon(None)),
-        Err(e) => (None, snapshot::unanswered(&root, &e)),
+        Err(e) => (None, unanswered(&root, &e, io)),
     };
     let mut asks = ask::Wait::default();
     let mut refreshed = false;
@@ -419,7 +429,10 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             std::thread::sleep(rest);
             asks.unheard(io);
             // The read above was for the wait: it says current of what no look confirmed.
-            if !refreshed && !no_daemon && !look::confirmed(&root) {
+            if !refreshed && !look::confirmed(&root, no_daemon) {
+                if opts.paths.is_empty() {
+                    let _ = writeln!(io.stderr, "No verdict: {}.", look::UNSYNCED);
+                }
                 status = snapshot::read(io, opts, told);
                 if let Ok(read) = store.read(&readers, live.is_none(), &mut asks) {
                     selected = read;

@@ -13,6 +13,7 @@ use crate::model::pids::{PidMap, PidSet, sort_numeric};
 use crate::model::processes::attribute;
 use crate::model::types::{Attribution, ProcessOwner, PsPlaces, PsUnknown};
 use crate::model::work::{DaemonWork, read_work};
+use crate::model::worktrees::read_served;
 use crate::snapshot::installed::NodeVersion;
 use crate::types::TableError;
 use crate::{ProcessTable, PsSource};
@@ -101,6 +102,7 @@ fn read_window<'a>(o: &SnapshotOptions<'a>) -> Result<WindowRead<'a>, TableError
     let locks = source.locks();
     let found = discover(source, &first.table, places, locks.as_deref());
     let work = read_work(source, &first.table, &found.daemons);
+    let served = read_served(source, &found.daemons);
     let attribution = attribute(source, &first.table, &owners_of(&found.daemons, &work.work));
     // Spec 030 D6.1: the `squeal exec` and `squeal hold` commands that run now.
     let held = read_held_commands(source, places, &first.table, &found.daemons, now);
@@ -149,6 +151,7 @@ fn read_window<'a>(o: &SnapshotOptions<'a>) -> Result<WindowRead<'a>, TableError
     );
     let mut unknown = discovery.unknown.clone();
     unknown.extend(work.unknown);
+    unknown.extend(served.unknown);
     unknown.extend(held.unknown);
     unknown.extend(again.unknown);
     unknown.extend(blind(&first.table, &tree));
@@ -180,6 +183,7 @@ fn read_window<'a>(o: &SnapshotOptions<'a>) -> Result<WindowRead<'a>, TableError
         model,
         host,
         costs,
+        served: served.served,
         boot_time,
         unknown,
     })

@@ -361,6 +361,7 @@ impl WorktreeEngine {
                 if back && changed.contains(&entry.path) {
                     work.priority = work.priority.min(Priority::Edited);
                 }
+                let confirms = owed && self.later.confirmed(&file);
                 if owed {
                     owed::consume(&mut self.owed, &mut self.scheduler, id, &file, &key.key);
                 }
@@ -396,7 +397,10 @@ impl WorktreeEngine {
                     Origin::Edit
                 } else if let Some(&before) = self.reschedule.get(&id) {
                     before
-                } else if (baseline && !follows) || (self.changed.is_empty() && !owed && !back) {
+                } else if (baseline && !follows)
+                    || (self.changed.is_empty() && !owed && !back)
+                    || (confirms && !edited)
+                {
                     Origin::Backlog
                 } else {
                     Origin::Edit

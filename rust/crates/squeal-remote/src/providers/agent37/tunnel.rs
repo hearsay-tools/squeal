@@ -18,7 +18,7 @@ use std::{
     io::{self, Read, Write},
     net::{SocketAddr, TcpListener},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     thread::{self, JoinHandle},
@@ -29,6 +29,8 @@ mod bridge;
 
 pub const TUNNEL_FAILED: u8 = 255;
 const TICK: Duration = Duration::from_millis(2);
+/// Between two upgrades while the gateway does not reach the machine yet.
+const PAUSE: Duration = Duration::from_millis(500);
 /// All proxy/key variables refer to the supplied registration, never process env.
 pub struct TunnelOptions {
     pub host: String,
@@ -154,9 +156,45 @@ struct Opening<'a> {
     key: &'a str,
     start: Instant,
     abort: AtomicBool,
+    /// The last answer that said "not yet".
+    waits_on: Mutex<Option<String>>,
 }
 impl Opening<'_> {
-    fn upgrade(&self) -> Result<(Stream, Vec<u8>), LocalError> {
+    /// Agent37 says `running` before its gateway reaches the machine, and answers 502, 503 or 504
+    /// until then (032-1091). No byte of SSH has left by then, so the upgrade may be asked again.
+    /// `run_tunnel` ends it at `connect_timeout`, or at once when SSH leaves.
+    fn open(&self) -> Result<Option<(Stream, Vec<u8>)>, LocalError> {
+        let mut waited = false;
+        loop {
+            match self.upgrade() {
+                Ok(None) => waited = true,
+                Err(_) if waited && self.over() => return Err(self.late()),
+                done => return done,
+            }
+            let asked = Instant::now();
+            while asked.elapsed() < PAUSE {
+                if self.abort.load(Ordering::Acquire) {
+                    return Ok(None);
+                }
+                thread::sleep(TICK);
+            }
+        }
+    }
+    fn over(&self) -> bool {
+        self.start.elapsed() >= self.options.connect_timeout
+    }
+    /// Names the answer the wait was for: "no answer" would hide it.
+    fn late(&self) -> LocalError {
+        let host = &self.options.host;
+        match self.waits_on.lock().expect("the last answer").as_ref() {
+            Some(e) => local(format!(
+                "tunnel to {host}: refused: {e} until the time was up"
+            )),
+            None => local(format!("tunnel to {host}: no upgrade answer in time")),
+        }
+    }
+    /// None when the gateway does not reach the machine yet.
+    fn upgrade(&self) -> Result<Option<(Stream, Vec<u8>)>, LocalError> {
         let o = self.options;
         let host = &o.host;
         let stream = open_endpoint(
@@ -195,10 +233,14 @@ impl Opening<'_> {
                     if !head[from..].windows(4).any(|w| w == b"\r\n\r\n") && head.len() < 65536 {
                         continue;
                     }
-                    if let Some(rest) =
-                        upgrade_answer(&head, &key).map_err(|e| local(format!("refused: {e}")))?
-                    {
-                        return Ok((s, rest.to_vec()));
+                    match upgrade_answer(&head, &key) {
+                        Ok(Some(rest)) => return Ok(Some((s, rest.to_vec()))),
+                        Ok(None) => (),
+                        Err(e) if matches!(e.as_str(), "HTTP 502" | "HTTP 503" | "HTTP 504") => {
+                            *self.waits_on.lock().expect("the last answer") = Some(e);
+                            return Ok(None);
+                        }
+                        Err(e) => return Err(local(format!("refused: {e}"))),
                     }
                     if head.len() >= 65536 {
                         return Err(local("no end to the upgrade answer"));
@@ -230,13 +272,14 @@ pub fn run_tunnel(
         key,
         start: Instant::now(),
         abort: AtomicBool::new(false),
+        waits_on: Mutex::new(None),
     };
     let mut early = Vec::new();
     let opened = thread::scope(|scope| {
-        let worker = thread::Builder::new().spawn_scoped(scope, || opening.upgrade())?;
+        let worker = thread::Builder::new().spawn_scoped(scope, || opening.open())?;
         let mut buf = [0; 16384];
         while !worker.is_finished() {
-            let timeout = opening.start.elapsed() >= o.connect_timeout;
+            let timeout = opening.over();
             let mut ended = cancel.load(Ordering::Acquire);
             if !ended && !timeout && early.len() < 1 << 20 {
                 match input.read(&mut buf) {
@@ -254,17 +297,11 @@ pub fn run_tunnel(
                 if ended {
                     return Ok(None);
                 }
-                return Err(local(format!(
-                    "tunnel to {}: no upgrade answer in time",
-                    o.host
-                )));
+                return Err(opening.late());
             }
             thread::sleep(TICK);
         }
-        worker
-            .join()
-            .map_err(|_| local("tunnel opener stopped"))?
-            .map(Some)
+        worker.join().map_err(|_| local("tunnel opener stopped"))?
     })?;
     let Some((mut stream, rest)) = opened else {
         return Ok(None);

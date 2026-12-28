@@ -27,7 +27,7 @@ test('loads', async () => {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
-fn peer_growth_after_quiet_noop_commit_wakes_owner_at_ack() {
+fn peer_growth_after_quiet_noop_commit_defers_listing_at_ack() {
     let repo = Repo::live(DYNAMIC, true);
     let peer = repo.linked();
     let mut a = repo.start("quiet");
@@ -50,6 +50,10 @@ fn peer_growth_after_quiet_noop_commit_wakes_owner_at_ack() {
     assert!(stored_key(&repo, &a).is_none());
     assert!(a.engine().control().quiet);
     assert!(commit(&mut a).is_empty());
+    assert!(a.engine().control().quiet);
+    assert!(!a.engine().can_compare_asleep());
+    assert!(!a.engine_mut().confirm_inputs(31002).unwrap());
+    assert!(a.engine_mut().look_after_rest());
     assert!(!a.engine().control().quiet);
     assert!(!a.engine().control().ready);
     assert!(!a.refresh_shared().unwrap());
@@ -239,3 +243,6 @@ fn stored_key(repo: &Repo, j: &Journal) -> Option<String> {
 
 #[path = "visibility.rs"]
 mod visibility;
+
+#[path = "asleep.rs"]
+mod asleep;

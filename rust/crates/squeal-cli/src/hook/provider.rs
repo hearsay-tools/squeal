@@ -7,7 +7,7 @@ use super::hung;
 use crate::{
     daemon::settings,
     lifecycle::take_over,
-    serving::{AGAIN, when_free},
+    serving::{AGAIN, FULL, when_free},
 };
 use squeal_daemon::{
     invocation::{
@@ -230,8 +230,9 @@ impl Session {
         end: Instant,
     ) -> Result<Self> {
         let id = worktree_id_of_real_path(root);
+        let locate = Request::Locate(settings.root.clone());
         let engine = loop {
-            let stats = when_free(end, || socket::call(&scratch, &owner, &Request::Stats, end))
+            let stats = when_free(end, || socket::call(&scratch, &owner, &locate, end))
                 .map_err(|_| MISS)?
                 .map_err(|_| MISS)?;
             match launch::rows(&stats, &owner.incarnation, &id).map_err(|_| MISS)? {
@@ -240,7 +241,12 @@ impl Session {
                     break Some(engine);
                 }
                 // Another call registers it at this moment (032-996).
-                launch::Target::Starting if Instant::now() + AGAIN < end => thread::sleep(AGAIN),
+                launch::Target::Starting
+                | launch::Target::Settled(launch::Registration::Retiring(_))
+                    if Instant::now() + AGAIN < end =>
+                {
+                    thread::sleep(AGAIN)
+                }
                 _ => return Err(MISS),
             }
         };
@@ -289,7 +295,10 @@ impl Session {
         };
         let data = socket::call(&self.scratch, &self.owner, &request, by)
             .map_err(|_| MISS)?
-            .map_err(|_| MISS)?;
+            .map_err(|why| match why {
+                socket::Refusal::Full => Fault(FULL),
+                _ => MISS,
+            })?;
         let id = data["registration"]
             .as_str()
             .filter(|s| socket::lower_hex(s, 32))
@@ -390,7 +399,14 @@ impl Session {
                 }
                 (eligible, Prior::Expected(marked))
             }
-            Some(Plan::Direct(prior)) => (false, prior),
+            Some(Plan::Direct(prior)) => {
+                // A prompt or Before normally needs no engine. After giving
+                // up a watch it is also the first chance to see a missed edit.
+                let eligible = self.engine.is_none()
+                    && crate::status_wait::look::unlooked(&self.settings.root)
+                    && self.preflight(&request)?.0;
+                (eligible, prior)
+            }
             Some(Plan::CheckLaunch) => {
                 let (eligible, stamp) = self.preflight(&request)?;
                 (eligible, stamp.map_or(Prior::Missing, Prior::Expected))
@@ -432,7 +448,7 @@ impl Client<'_> {
                 None => session.prepare(request),
             };
             match step {
-                Err(e) if !self.engine => why = e,
+                Err(e) if !self.engine && e.0 != FULL => why = e,
                 done => return done,
             }
         }
@@ -485,8 +501,8 @@ impl Client<'_> {
                 }
                 let again = (!self.engine).then(|| request.clone());
                 return session.prepare(request).or_else(|why| match again {
-                    Some(request) => self.follow(request, why),
-                    None => Err(why),
+                    Some(request) if why.0 != FULL => self.follow(request, why),
+                    _ => Err(why),
                 });
             }
         };
@@ -542,7 +558,14 @@ impl Provider for Client<'_> {
             late_end::keep_going(call, &layout);
         }
         let Event::Wait { timeout_ms } = call.event else {
-            return self.enter(request, layout);
+            let answer = self.enter(request.clone(), layout.clone());
+            if matches!(answer, Err(Fault(FULL)))
+                && hung::speaks(call.event)
+                && waiter_lock::tell_full(&layout, &plan::key(call)?).unwrap_or(false)
+            {
+                self.other = Some(FULL.into());
+            }
+            return answer;
         };
         let wait = Duration::from_millis(u64::from(*timeout_ms));
         let until = request.by().min(self.origin + wait);
