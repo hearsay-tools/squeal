@@ -1,6 +1,6 @@
 // What Squeal says after an env file is edited while its daemon runs.
 // node probe.mjs <beta|stable> <package folder> <template with node_modules> <form> <rounds> <out.jsonl>
-// HEAL: the ways to heal, of all, force, source, restart, wait. DEFAULTS=1: Squeal's own settings. KEEP=1 keeps the folder.
+// HEAL: the ways to heal, of all, force, source, restart, restartforce, wait. DEFAULTS=1: Squeal's own settings. KEEP=1 keeps the folder.
 // Everything is in a new folder of its own: HOME, XDG_*, the repository and so its store.
 import { spawnSync, spawn } from 'node:child_process';
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -39,6 +39,10 @@ function states() {
     return db.prepare('SELECT c.test_path AS path,s.outcome,s.validity,s.pending_phase FROM known_states s JOIN checks c ON c.id=s.check_id ORDER BY c.test_path').all();
   } catch { return null; } finally { db.close(); }
 }
+function key() {
+  const db = new DatabaseSync(join(w, '.git/squeal/store.sqlite'), { readOnly: true });
+  try { return db.prepare("SELECT key FROM test_file_keys WHERE path='tests/form.test.ts'").get()?.key ?? null; } catch (e) { return String(e); } finally { db.close(); }
+}
 const said = () => { const s = (states() ?? []).filter(x => x.path === 'tests/form.test.ts'); return s.some(x => x.outcome === 'fail') ? `fail ${s[0].validity}` : s.length ? `${s[0].outcome} ${s[0].validity}` : 'nothing'; };
 const ready = s => s && s.length >= 2 && s.every(x => x.validity === 'current' && !x.pending_phase && x.outcome !== 'unknown');
 /** Current and the same for `quiet` ms, at least `least` ms after now. */
@@ -66,7 +70,7 @@ async function armed() {
   const s = squeal('start'); hook('SessionStart', 'session-start', { source: 'startup' });
   // With the default settings the daemon only looks results up at its start.
   if (process.env.DEFAULTS) squeal('run', '--all', '--wait');
-  const ms = await settle(0, 1500, 30000);
+  const ms = await settle(4000, 1500, 30000);
   if (ms < 0 || !said().startsWith('pass')) throw new Error(`not armed: ${ms} ${said()} ${s.out} ${JSON.stringify(states())}`);
   batch('Read', 'src/used.ts');
 }
@@ -94,6 +98,8 @@ const HEAL = {
     put('src/used.ts', `export const used = 1; // ${serial}\n`); batch('Edit', 'src/used.ts'); row.run = short(squeal('status', '--wait', '60000', 'src/used.ts')); await settle(4000);
   },
   async wait(row) { await sleep(180000); row.run = short(squeal('status')); },
+  /** A new daemon, and then every test again. */
+  async restartforce(row) { squeal('stop'); squeal('start'); await settle(2000); row.run = short(squeal('run', '--all', '--force', '--wait')); await settle(); },
   async restart(row) { squeal('stop'); row.run = short(squeal('start')); await settle(2000); },
 };
 try {
@@ -106,8 +112,8 @@ try {
   for (let k = 0; k < Number(roundsArg); k++) for (const heal of (process.env.HEAL || 'all,force,source,restart').split(',')) {
     const row = { label, form: formName, round: k, heal, at: Date.now() };
     try {
-      await armed(); await edited(row);
-      await HEAL[heal](row); row.after = said(); row.hookAfter = batch('Read', 'src/used.ts').slice(0, 800);
+      await armed(); row.keys = [key()]; await edited(row); row.keys.push(key());
+      await HEAL[heal](row); row.after = said(); row.keys.push(key()); row.last = short(squeal('status')); row.hookAfter = batch('Read', 'src/used.ts').slice(0, 800);
     } catch (e) { row.error = String(e?.stack ?? e).slice(0, 1500); }
     row.ms = Date.now() - row.at;
     appendFileSync(out, JSON.stringify(row) + '\n');
