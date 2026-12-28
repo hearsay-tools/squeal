@@ -1,4 +1,4 @@
-name: Own repo 032-1109, build with phase clocks
+name: Own repo 032-1110, build with phase clocks
 on:
   push:
     branches: ["cez/60735288-own-245-bench"]
@@ -15,7 +15,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { side: clocks, version: 0.2.0-beta.247, ref: 3c15c77bd702e970e3880f69fb3e5494caa7c705 }
+          - { side: clocks, version: 0.2.0-beta.247, ref: 22fc265b72b282b4edb87a7671cfb235960ed7fa }
     env:
       TARGET: x86_64-unknown-linux-musl
       CARGO_INCREMENTAL: "0"
