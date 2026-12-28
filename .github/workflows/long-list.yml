@@ -1,0 +1,55 @@
+name: Long list (throwaway branch)
+on: { push: { branches: ["cez/60735288-long-list"] } }
+permissions: { contents: read }
+concurrency: { group: long-list, cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: |
+          sed -i 's|long_listing: LONG_LISTING,|long_listing: std::fs::read_to_string("/tmp/long-listing").ok().and_then(\|s\| s.trim().parse().ok()).unwrap_or(LONG_LISTING),|' rust/crates/squeal-engine/src/assembly/mod.rs
+          git diff; ! git diff --quiet
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: long-list-${{ hashFiles('rust/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: long-list-${{ hashFiles('rust/Cargo.lock') }}-
+      - run: cd rust && cargo build --locked --release -p squeal-cli
+      - uses: actions/upload-artifact@v4
+        with: { name: squeal, path: rust/target/release/squeal }
+  long:
+    needs: build
+    name: ${{ matrix.files }} files, ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        files: [500, 1000, 2000]
+        n: [1, 2]
+        include:
+          - { n: 1, order: "off,on,on,off" }
+          - { n: 2, order: "on,off,off,on" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with: { name: squeal, path: built }
+      - run: |
+          chmod +x built/squeal; lscpu | grep 'Model name'
+          python3 bench/long-list/long.py --source "$PWD" --binary "$PWD/built/squeal" --files ${{ matrix.files }} --order ${{ matrix.order }} --edits 5 --out "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "long-${{ matrix.files }}-${{ matrix.n }}", path: "${{ runner.temp }}/out" }
