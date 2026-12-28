@@ -331,3 +331,61 @@ fn a_retry_of_a_closed_worktree_ends_in_the_open_one() {
     assert!(text.contains("No daemon took the request now"), "{text}");
     until(|| two.cli(&two.r.root, &["status", "t1.test.mjs"]).0 == Some(0));
 }
+
+/// 032-1085. It rests a minute after its last work, and lists again only when
+/// someone asks, and only because the other one has stored something since.
+#[test]
+fn a_status_brings_what_was_stored_while_this_one_rests() {
+    use squeal_daemon::{scratch::Scratch, socket};
+    use std::time::{Duration, Instant};
+    let two = Two::new(false);
+    for at in [&two.r.root, &two.b] {
+        let config = at.join("squeal.config.json");
+        let text = fs::read_to_string(&config).unwrap();
+        let text = text.replacen('{', r#"{"runner":{"hostIdleMinutes":1},"#, 1);
+        fs::write(config, text).unwrap();
+    }
+    let two = two.listed();
+    let seen = |name: &str| {
+        let end = Instant::now() + Duration::from_secs(8);
+        let layout =
+            Scratch::open_live_in(&two.r.root, two.r.root.parent().map(Path::to_path_buf)).unwrap();
+        let owner = socket::ping(&layout, end).unwrap();
+        let stats = socket::call(&layout, &owner, &socket::Request::Stats, end);
+        let stats = stats.unwrap().unwrap();
+        let id = Two::id(&two.b);
+        let mut roots = stats["roots"].as_array().unwrap().iter();
+        let here = roots.find(|r| r["worktree"].as_str() == Some(&id));
+        here.unwrap()["observation"][name].as_bool() == Some(true)
+    };
+    let within = |name: &str, seconds| {
+        let end = Instant::now() + Duration::from_secs(seconds);
+        while !seen(name) {
+            assert!(Instant::now() < end, "never {name}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    // What a test reads is new to the clone once, and ends each rest. So it is
+    // told first, by runs of another content.
+    let edit = |more: &str| {
+        for n in 1..=TESTS {
+            let file = format!("t{n}.test.mjs");
+            let text = fs::read_to_string(two.b.join(&file)).unwrap();
+            two.r.put(&file, &format!("{text}{more}"));
+        }
+        let (code, text) = two.cli(&two.r.root, &["run", "--all", "--wait", "30000"]);
+        assert_eq!(code, Some(0), "{text}");
+    };
+    edit("// other");
+    within("quiet", 100);
+    let (_, text) = two.cli(&two.b, &["status"]);
+    assert!(!text.contains(&format!("all {TESTS} test files")), "{text}");
+    assert!(seen("quiet") && !seen("missed"), "{text}");
+    edit("");
+    within("missed", 12);
+    assert!(seen("quiet"));
+    let (code, text) = two.cli(&two.b, &["status"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains(&format!("all {TESTS} test files")), "{text}");
+    assert_eq!(two.ran(&two.b), 0);
+}

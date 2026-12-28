@@ -28,7 +28,7 @@ pub(super) struct Later {
     /// Any file: this worktree was at rest, or was not told all.
     all: bool,
     /// At rest: one that this worktree lacks was stored.
-    missed: bool,
+    pub missed: bool,
     /// Those that the listing under way has looked for.
     asked: HashSet<TestFileRef>,
     /// Failures of other worktrees that came later. A run here confirms them,

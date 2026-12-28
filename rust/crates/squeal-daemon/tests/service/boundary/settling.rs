@@ -147,6 +147,8 @@ fn another_failure_is_told_beside_a_file_that_ran_again() {
 fn a_second_worktree_gets_its_own_news_only() {
     let (f, first) = start(peer_config());
     let second = first.second(&f);
+    // Another content: the first one takes no result of it over (032-1085).
+    fs::write(second.root.join("b.test.mjs"), format!("{PASS}// peer")).unwrap();
     first.edit(&f, "a.test.mjs", "broken", "fail");
     second.request(&f, "b.test.mjs");
     second.settled(&f, "b.test.mjs", "pass");

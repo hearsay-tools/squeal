@@ -778,5 +778,7 @@ file lacks a result here at that key. `quiet` asks for all files without a
 result, which the listing that ends the rest looks for. A hook does not end the
 rest (032-1018), so with the mark set one listing begins half a second after
 it: one hook looks twice and compares, and a listing in between would withdraw
-its first look. pytest and a container cannot keep their walks, so they get such
+its first look. A command that prints stored results asks the daemon first: with
+the mark set (`missed` in the observation) it refreshes and then reads the store
+(`status_wait/look.rs`). pytest and a container cannot keep their walks, so they get such
 results with their next listing, whatever its reason.
