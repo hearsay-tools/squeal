@@ -95,6 +95,32 @@ impl Bed {
         assert_eq!(told.is_some(), rests, "{how:?}");
         rests
     }
+    /// The run is cut and waits aside for the listing after the edit's own part,
+    /// which finds that the key has moved (032-1076).
+    fn run_aside(&mut self) -> bool {
+        self.s
+            .enqueue(self.now, work(1, self.version), Origin::Backlog);
+        let run = self.start();
+        assert!(run.files.contains(&work(TEST, 1).id) && run.files.len() == 2);
+        self.s.file_ended(self.now, run.id, work(1, 1).id);
+        self.version += 1;
+        assert!(self.s.edit_comes(self.now, run.id, Lane(0)));
+        self.s.wait_aside(run.id);
+        let edit = work(EDIT, self.version);
+        let aside = self.s.set_aside(|id| id == edit.id);
+        self.s.enqueue(self.now, edit, Origin::Edit);
+        let edit = self.start();
+        let done = [(work(EDIT, 1).id, Report::Accepted)];
+        assert!(self.s.finish(edit.id, End::Completed, done));
+        self.s.take_back(aside);
+        self.move_key();
+        let reports = [
+            (work(TEST, 1).id, Report::Unstable),
+            (work(1, 1).id, Report::Accepted),
+        ];
+        assert!(self.s.finish(run.id, End::Cancelled, reports));
+        self.s.rests(work(TEST, 1).id)
+    }
     /// After how many of these runs the test rests.
     fn until_rest(&mut self, how: impl Fn(usize) -> How) -> usize {
         1 + (0..20).position(|n| self.run(how(n))).expect("no rest")
@@ -116,6 +142,12 @@ fn a_run_that_an_edit_cut_does_not_count() {
         bed.move_key();
         assert_eq!(bed.until_rest(|_| how), 9, "{how:?}");
     }
+}
+
+#[test]
+fn a_cut_run_that_waited_aside_does_not_count_either() {
+    let mut bed = Bed::new();
+    assert_eq!((1..20).find(|_| bed.run_aside()), Some(9));
 }
 
 #[test]
