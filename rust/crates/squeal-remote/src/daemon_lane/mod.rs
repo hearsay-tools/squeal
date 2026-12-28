@@ -22,7 +22,7 @@ use crate::{
     settings::*,
     summary::*,
 };
-pub use factory::{create_daemon_remote, create_daemon_remote_deferred};
+pub use factory::{configured_remote, create_daemon_remote, create_daemon_remote_deferred};
 pub use pool::Pool;
 pub use runner::{LaneSpec, Runner};
 use squeal_json::{JsString, Value, array, object};
