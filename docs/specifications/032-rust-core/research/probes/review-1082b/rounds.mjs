@@ -4,6 +4,7 @@
 import { spawnSync, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, chmodSync, utimesSync, statSync, renameSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
+import { inflateRawSync } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 import { FEATURES, build, changeOf, drawable, put } from './fixture.mjs';
 if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('GitHub runner only');
@@ -14,7 +15,7 @@ const commit = readFileSync(join(built, 'source-commit.txt'), 'utf8').trim();
 const isHead = !commit.startsWith('859935cb75');
 /** `live:<name>`: mode `a` whose live change is always of this feature. */
 const liveOnly = mode.startsWith('live:') ? mode.slice(5) : '';
-const faults = mode === "b" ? ["castGlob"] : mode.startsWith('fault:') ? mode.slice(6).split(',') : [];
+const faults = ['b','source','timeout'].includes(mode) ? ["classPlugin"] : mode.startsWith('fault:') ? mode.slice(6).split(',') : [];
 mkdirSync(out, { recursive: true });
 const root = join(process.env.RUNNER_TEMP, `r-${process.pid}`);
 for (const p of ['', 'home', 'tmp', 'run', 'state', 'cache']) mkdirSync(join(root, p), { mode: 0o700 });
@@ -53,7 +54,10 @@ function snapshot(cwd, common) {
     const wt = db.prepare('SELECT id FROM worktrees WHERE root=?').get(cwd);
     if (!wt) return null;
     return { id: wt.id,
-      files: db.prepare('SELECT path,closure_paths FROM test_files WHERE updated_by=? ORDER BY path').all(wt.id),
+      files: db.prepare(`SELECT k.path,p.paths,t.closure_paths FROM test_file_keys k
+        LEFT JOIN test_file_closure_paths p ON p.worktree_id=k.worktree_id AND p.project=k.project AND p.path=k.path AND p.key=k.key
+        LEFT JOIN test_files t ON t.project=k.project AND t.path=k.path AND (t.updated_by=k.worktree_id OR EXISTS (SELECT 1 FROM test_file_keys j WHERE j.worktree_id=t.updated_by AND j.project=k.project AND j.path=k.path AND j.key=k.key))
+        WHERE k.worktree_id=? ORDER BY k.path`).all(wt.id).map(r=>({path:r.path,closure_paths:r.paths?inflateRawSync(r.paths).toString():r.closure_paths})).filter(r=>r.closure_paths),
       keys: db.prepare('SELECT path,key,pending FROM test_file_keys WHERE worktree_id=? ORDER BY path').all(wt.id),
       states: byFile(db.prepare("SELECT c.test_path AS path,s.outcome,s.validity,s.pending_phase FROM known_states s JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=? ORDER BY c.test_path").all(wt.id)) };
   } catch (e) { return { error: String(e), keys: [], states: [], files: [] }; } finally { db.close(); }
@@ -123,8 +127,8 @@ async function partial(k){
 
 const one = join(root, 'one'); mkdirSync(one);
 git(one, 'init', '-q');
-TESTS = build(one, version, { faults, per:mode==='a'||mode==='b'?1:mode==='partial'?9:7, projects: mode==='a' && seed%4===3 }).tests;
-if(mode==='b')gate(one);
+TESTS = build(one, version, { faults, per:['a','b','source','timeout'].includes(mode)?1:mode==='partial'?9:7, projects: mode==='a' && seed%4===3 }).tests;
+if(['b','source','timeout'].includes(mode))gate(one);
 if(mode==='partial'){put(one,redPath,redTest);TESTS++;}
 run('pnpm', ['install'], one);
 git(one, 'add', '-A'); git(one, 'commit', '-qm', 'fixture');
@@ -150,7 +154,7 @@ function compare(here, fresh) {
   const keys = new Map(fresh.keys.map(k => [k.path, k.key])), paths = new Map(fresh.files.map(f => [f.path, f.closure_paths]));
   const sorted = t => JSON.stringify(JSON.parse(t).sort());
   return { keys: here.keys.filter(k => k.key !== keys.get(k.path)).map(k => k.path),
-    inputs: here.files.filter(f => paths.has(f.path) && sorted(f.closure_paths) !== sorted(paths.get(f.path))).map(f => f.path), inputRows: here.files.length };
+    inputs: here.files.filter(f => paths.has(f.path) && sorted(f.closure_paths) !== sorted(paths.get(f.path))).map(f => f.path), inputRows: here.files.filter(f=>paths.has(f.path)).length };
 }
 function drop(w) { squeal(w, 'stop'); try { git(one, 'worktree', 'remove', '--force', w); } catch { rmSync(w, { recursive: true, force: true }); git(one, 'worktree', 'prune'); } }
 function draw(n) {
@@ -249,31 +253,34 @@ async function roundA(k) {
   return row;
 }
 
-// A real Vite resolution in the castGlob fault. Wait on a file excluded from
+// A real Vite resolution in the classPlugin fault. Wait on a file excluded from
 // the project until the driver has seen both the runner and the first answer.
 function gate(one){
   const config=join(one,'vitest.config.ts');
-  writeFileSync(config,readFileSync(config,'utf8').replace('export default defineConfig({', `
+  writeFileSync(config,readFileSync(config,'utf8').replace('plugins: [new Routes()],','').replace('export default defineConfig({', `
 import {writeFileSync} from 'node:fs';
 export default defineConfig({
   plugins:[{name:'observe',configResolved(c){
     const alias=c.plugins.find(p=>p.name==='alias'), old=alias.resolveId, next=old?.handler??old;
     alias.resolveId=async function(id,...rest){
-      if(id==='../src/cg/main' && existsSync(at('node_modules/.pause'))){
+      if(id==='routed' && existsSync(at('node_modules/.pause'))){
         writeFileSync(at('node_modules/.walking'),String(process.pid));
         while(existsSync(at('node_modules/.pause'))) await new Promise(done=>setTimeout(done,15));
       }
+      if(id==='routed')return new Routes().resolveId(id);
       return next?.call(this,id,...rest);
     };
   }}],`));
 }
 const KINDS=['edit','kill','branch','stop','pair','unloadable','runner','hang','named','all'];
 async function roundB(k){
-  const kind=KINDS[(k+seed)%KINDS.length], d=drawable(faults)[0], f=changeOf(d);
+  const kind=mode!=='b'?mode:KINDS[(k+seed)%KINDS.length], d=drawable(faults)[0], f=changeOf(d);
   const w=await tree(), row={round:k,kind,drawn:[d],at:Math.floor(random()*450)};
   active=row; const sibling=kind==='pair'?await tree():null;
   const prepare=(x,v)=>{
-    put(x,f.at,f.text(v)+`// ${seed} ${k} ${x===w}\n`);
+    put(x,'conf/route.txt','src/cp/b.ts');
+    const data=kind==='source'?"import {value as n} from '../idx/index'; export const value = n - 1;\n":f.text(v);
+    put(x,f.at,data+`// ${seed} ${k} ${x===w}\n`);
     put(x,'node_modules/.pause','1');
   };
   prepare(w,kind==='edit'?1:0);
@@ -290,7 +297,7 @@ async function roundB(k){
   await sleep(row.at);
   const s=snapshot(w,common); if(!s?.id||!existsSync(walking(w)))throw Error('gate not reached');
   sample(w,row,start,s); evidence(row,s.id); row.gated=row.open;
-  row.initial=row.samples[0].current.filter(x=>x.includes('-castGlob-'));
+  row.initial=row.samples[0].current.filter(x=>x.includes('-classPlugin-'));
   row.runner=Number(readFileSync(walking(w),'utf8'));
   let requested;
   if(kind==='edit')prepare(w,0);
@@ -300,11 +307,16 @@ async function roundB(k){
   if(kind==='stop')row.stop=squeal(w,'stop').status;
   if(kind==='unloadable')put(w,f.at,'export const value = ;\n');
   if(kind==='hang'){process.kill(row.runner,'SIGSTOP');await sleep(1800+row.at);process.kill(row.runner,'SIGCONT');}
-  if(kind==='named'||kind==='all'){
-    const target=readdirSync(join(w,'tests')).find(n=>n.includes('-castGlob-'));
-    const args=kind==='named'?['tests',`tests/${target}`]:['--all'];
+  if(kind==='named'||kind==='all'||kind==='source'){
+    const target=readdirSync(join(w,'tests')).find(n=>n.includes('-classPlugin-'));
+    const args=kind==='source'?['tests','src/idx/index.ts']:kind==='named'?['tests',`tests/${target}`]:['--all'];
     requested=new Promise(resolve=>{const p=spawn(join(built,'squeal'),['run',...args,'--wait','20000'],{cwd:w,env});let text='';for(const stream of [p.stdout,p.stderr])stream.on('data',b=>text+=b);p.on('close',code=>resolve({code,text,end:Date.now()-start}));});
-    await sleep(350);
+    await sleep(kind==='source'?1800:350);
+  }
+  if(kind==='timeout'){
+    const deadline=Date.now()+260000;
+    while(Date.now()<deadline && existsSync(`/proc/${row.runner}`))await sleep(200);
+    row.runnerLeft=!existsSync(`/proc/${row.runner}`);sample(w,row,start,snapshot(w,common));
   }
   row.release=Date.now()-start;release(w);if(sibling)release(sibling);
   if(kind==='kill'||kind==='stop')row.restart=squeal(w,'start').status;
@@ -328,7 +340,7 @@ try {
   for (let k = 0; k < count && Date.now() < end; k++) {
     active=null;const began = Date.now();
     try {
-      const row = await (mode === 'b' ? roundB : mode==='partial'?partial:roundA)(k);
+      const row = await (['b','source','timeout'].includes(mode) ? roundB : mode==='partial'?partial:roundA)(k);
       row.ms = Date.now() - began; note(row);
       add('rounds'); if (row.valid) add('valid');
       add('takenWalks', row.taken.reduce((n, t) => n + t[0], 0)); add('refusedWalks', row.taken.reduce((n, t) => n + t[1], 0));
