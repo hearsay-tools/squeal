@@ -105,7 +105,7 @@ for(let i=0;i<{names};i++)if(fs.existsSync({name}))throw Error('found')}});"
             if j.engine().pending().is_none() {
                 j.sync_shared().unwrap();
             }
-            j.engine_mut().step(now, 1000 + now as i64).unwrap();
+            j.engine_mut().step_granted(now, 1000 + now as i64).unwrap();
             j.poll(1000 + now as i64).unwrap();
             let status = j.engine().status();
             current &= status.ready && status.files.iter().all(|f| f.current);

@@ -137,7 +137,7 @@ impl Tree<'_> {
                 break;
             } else {
                 self.j.sync_shared().unwrap();
-                self.j.engine_mut().step(1, 1000).unwrap();
+                self.j.engine_mut().step_granted(1, 1000).unwrap();
             }
         }
         assert_eq!(&self.stored(), plain, "{when}");
@@ -223,7 +223,7 @@ fn no_old_pass_is_current_after_a_stop_or_an_edit_between_the_two_saves() {
             None
         } else {
             // Into the listing, whose look at the disk has to find the edit.
-            tree.j.engine_mut().step(1, 1000).unwrap();
+            tree.j.engine_mut().step_granted(1, 1000).unwrap();
             assert!(!tree.j.engine().control().ready);
             Some(tree.j)
         };
@@ -239,7 +239,7 @@ fn no_old_pass_is_current_after_a_stop_or_an_edit_between_the_two_saves() {
         // The first save after the second edit knows of it.
         while tree.j.engine().pending().is_none() {
             tree.j.sync_shared().unwrap();
-            tree.j.engine_mut().step(1, 1000).unwrap();
+            tree.j.engine_mut().step_granted(1, 1000).unwrap();
         }
         tree.current(&truth, &when);
         assert!(truth.values().any(|passes| !passes), "{when}");

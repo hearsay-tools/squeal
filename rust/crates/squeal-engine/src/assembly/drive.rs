@@ -4,10 +4,11 @@ use squeal_watch::Batch;
 use squeal_wire::Event;
 
 impl WorktreeEngine {
-    /// Absolute monotonic next wake. `at` is the epoch clock in ms for records and stats.
-    pub fn step(&mut self, now: u64, at: i64) -> io::Result<u64> {
+    /// For tests that ask no pool: each ask gets what it wants.
+    pub fn step_granted(&mut self, now: u64, at: i64) -> io::Result<u64> {
         self.step_with(now, at, |ask| Some(Grant::local(ask.want)), |_| {})
     }
+    /// Absolute monotonic next wake. `at` is the epoch clock in ms for records and stats.
     /// Poll rather than waiting on runner replies. Each root has an independent owner loop.
     pub fn step_with(
         &mut self,

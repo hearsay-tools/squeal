@@ -64,7 +64,7 @@ impl Tree {
         if j.engine().pending().is_none() {
             j.sync_shared().unwrap();
         }
-        j.engine_mut().step(now, epoch()).unwrap();
+        j.engine_mut().step_granted(now, epoch()).unwrap();
         let control = j.engine().control();
         assert!(
             control.problem.is_none() && control.last_loss.is_none(),

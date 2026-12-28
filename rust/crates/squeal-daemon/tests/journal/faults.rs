@@ -11,13 +11,13 @@ fn retire_drops_unsent_retry_before_replacement() {
     let repo = Repo::new();
     let mut a = repo.start("old");
     let id = a.engine().worktree().to_owned();
-    a.engine_mut().step(0, 1000).unwrap();
+    a.engine_mut().step_granted(0, 1000).unwrap();
     repo.rollback(&mut a);
     a.retire().unwrap();
     // There is no independent retry handle. No A writes survive teardown.
     let mut b = repo.start("new");
     assert!(repo.read(|tx| ledger::load(tx, &id)).rows.is_empty());
-    b.engine_mut().step(0, 2000).unwrap();
+    b.engine_mut().step_granted(0, 2000).unwrap();
     assert!(commit(&mut b).is_empty());
     b.retire().unwrap();
     assert_eq!(repo.writer.stats().commits, 3); // A and B register, B revision
@@ -28,7 +28,7 @@ fn retire_drops_unsent_retry_before_replacement() {
 fn committed_but_no_matching_ack_poison_until_reseed() {
     let repo = Repo::new();
     let mut a = repo.start("old");
-    a.engine_mut().step(0, 1000).unwrap();
+    a.engine_mut().step_granted(0, 1000).unwrap();
     assert!(matches!(a.poll(1000).unwrap(), Progress::Pending));
     until(|| repo.writer.stats().commits == 2);
     // Fault: someone else consumed the pending token behind the journal's back.
@@ -39,7 +39,7 @@ fn committed_but_no_matching_ack_poison_until_reseed() {
     a.retire().unwrap();
     let mut b = repo.start("reseeded");
     assert!(b.engine().ledger().paths().lookup(b"tracked").is_some());
-    b.engine_mut().step(0, 2000).unwrap();
+    b.engine_mut().step_granted(0, 2000).unwrap();
     assert!(commit(&mut b).is_empty());
     b.retire().unwrap();
 }
@@ -57,7 +57,7 @@ fn result_retry_keeps_logs_and_run_then_damaged_snapshot_cannot_be_a_hit() {
     let path = run.log_dir.to_path_buf();
     let id = run.batch.run.clone();
     repo.rollback(&mut a);
-    a.engine_mut().step(2, 2000).unwrap();
+    a.engine_mut().step_granted(2, 2000).unwrap();
     assert!(path.exists());
     assert!(a.engine().active_tier().is_some());
     assert!(repo.read(|tx| results::load(tx, &id.worktree)).is_empty());
@@ -172,7 +172,7 @@ fn a_full_queue_cannot_leave_late_writes_after_retirement() {
     let repo = Repo::new();
     let mut a = repo.start("full");
     let id = a.engine().worktree().to_owned();
-    a.engine_mut().step(0, 1000).unwrap();
+    a.engine_mut().step_granted(0, 1000).unwrap();
     let (release, gate) = mpsc::channel();
     // Test only. Block the active writer, then fill every waiting slot with fences.
     let _active = repo

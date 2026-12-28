@@ -7,7 +7,7 @@ use squeal_engine::assembly::Write;
 fn lost_first_reply_is_fenced_before_reusing_token_one() {
     let repo = Repo::new();
     let mut a = repo.start("alpha");
-    a.engine_mut().step(0, 100).unwrap();
+    a.engine_mut().step_granted(0, 100).unwrap();
     assert!(matches!(
         a.engine().pending(),
         Some((1, Write::Revision(_)))
@@ -19,7 +19,7 @@ fn lost_first_reply_is_fenced_before_reusing_token_one() {
     let mut b = repo.start("beta");
     assert!(repo.read(|tx| Ok(!ledger::load(tx, &id)?.rows.is_empty())));
     assert!(matches!(b.poll(101).unwrap(), Progress::Idle));
-    b.engine_mut().step(0, 101).unwrap();
+    b.engine_mut().step_granted(0, 101).unwrap();
     assert!(matches!(
         b.engine().pending(),
         Some((1, Write::Revision(_)))

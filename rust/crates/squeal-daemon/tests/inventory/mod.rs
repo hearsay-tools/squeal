@@ -16,7 +16,7 @@ use std::{
 fn pending(engine: &mut WorktreeEngine) -> u64 {
     let start = Instant::now();
     loop {
-        engine.step(0, 1000).unwrap();
+        engine.step_granted(0, 1000).unwrap();
         assert!(
             start.elapsed() < Duration::from_secs(15) && engine.control().problem.is_none(),
             "{:?}",

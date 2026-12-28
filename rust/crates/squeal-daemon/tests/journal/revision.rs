@@ -33,7 +33,7 @@ fn broken_config_cannot_keep_a_pass_current_without_inventory() {
     fs::write(repo.root.join("x.test.mjs"), "throw Error('broken');").unwrap();
     fs::write(&config, "{").unwrap();
     j.engine_mut().reconcile();
-    j.engine_mut().step(1, 1000).unwrap();
+    j.engine_mut().step_granted(1, 1000).unwrap();
     let (_, Write::Revision(stage)) = j.engine().pending().unwrap() else {
         panic!()
     };
@@ -45,7 +45,7 @@ fn broken_config_cannot_keep_a_pass_current_without_inventory() {
     assert!(commit(&mut j).is_empty());
     assert_eq!(repo.read(|tx| ledger::load(tx, &id)).revision, 1);
     reader(&repo, &id, old, "unknown");
-    j.engine_mut().step(1, 1000).unwrap();
+    j.engine_mut().step_granted(1, 1000).unwrap();
     assert!(j.engine().control().problem.is_some());
     assert!(!j.engine().status().files[0].current);
     assert!(j.engine().pending().is_none());
@@ -107,7 +107,7 @@ fn listing_only_pass_revokes_without_ledger_movement() {
     drop(db);
     fs::write(dir.join("entry"), "new").unwrap();
     j.engine_mut().reconcile();
-    j.engine_mut().step(1, 1000).unwrap();
+    j.engine_mut().step_granted(1, 1000).unwrap();
     let (_, Write::Revision(stage)) = j.engine().pending().unwrap() else {
         panic!()
     };
@@ -149,7 +149,7 @@ fn accepted_result_held_across_revocation_is_only_history() {
     fs::write(repo.root.join("x.test.mjs"), "throw Error('later');").unwrap();
     let mut next = repo.start("next");
     let id = next.engine().worktree().to_owned();
-    next.engine_mut().step(0, 1000).unwrap();
+    next.engine_mut().step_granted(0, 1000).unwrap();
     assert!(commit(&mut next).is_empty());
     assert_eq!(next.engine().control().revision, 1);
     // Fault injection: bypass the incarnation fence with an actual accepted
@@ -253,7 +253,7 @@ fn failure_after_state_update_rolls_back_the_whole_revision() {
     });
     fs::write(repo.root.join("x.test.mjs"), "throw Error('new');").unwrap();
     j.engine_mut().reconcile();
-    j.engine_mut().step(1, 1000).unwrap();
+    j.engine_mut().step_granted(1, 1000).unwrap();
     until(|| match j.poll(1000) {
         Ok(squeal_daemon::journal::Progress::Pending) => false,
         Err(e) if e.to_string().contains("revocation failed") => true,
@@ -289,7 +289,7 @@ fn quiet_install_wake_revokes_even_without_ledger_movement() {
     assert!(j.engine_mut().quiet().unwrap());
     let before = repo.read(|tx| ledger::load(tx, &id)).cursor;
     fs::write(patch, "new").unwrap();
-    j.engine_mut().step(30001, 31001).unwrap();
+    j.engine_mut().step_granted(30001, 31001).unwrap();
     assert!(!j.engine().control().quiet);
     assert!(commit(&mut j).is_empty());
     assert_eq!(repo.read(|tx| ledger::load(tx, &id)).cursor, before);
@@ -530,7 +530,7 @@ fn install_and_edit(install: Install, confirm: bool, break_discovery: bool) {
         assert!(!j.engine_mut().confirm_inputs(1000).unwrap());
     } else {
         j.engine_mut().reconcile();
-        j.engine_mut().step(1, 1000).unwrap();
+        j.engine_mut().step_granted(1, 1000).unwrap();
     }
     let subset = j.engine().pending_withdrawal();
     assert!(commit(&mut j).is_empty());
@@ -542,7 +542,7 @@ fn install_and_edit(install: Install, confirm: bool, break_discovery: bool) {
         let config = repo.root.join("squeal.config.json");
         let good = fs::read(&config).unwrap();
         fs::write(&config, "{").unwrap();
-        j.engine_mut().step(1, 1000).unwrap();
+        j.engine_mut().step_granted(1, 1000).unwrap();
         assert!(j.engine().control().problem.is_some());
         assert_eq!(durable(), (0, None, 0));
         j.retire().unwrap();

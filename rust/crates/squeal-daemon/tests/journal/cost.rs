@@ -56,7 +56,7 @@ fn publication(repo: &Repo, j: &mut Journal, label: &str) {
             j.sync_shared().unwrap();
             sync = (sync.0 + 1, sync.1 + cpu(None) - before);
         }
-        j.engine_mut().step(1, 1000).unwrap();
+        j.engine_mut().step_granted(1, 1000).unwrap();
         let problem = j.engine().control().problem;
         assert!(problem.is_none(), "{problem:?}");
         if !matches!(j.engine().pending(), Some((_, Write::Inventory(_)))) {

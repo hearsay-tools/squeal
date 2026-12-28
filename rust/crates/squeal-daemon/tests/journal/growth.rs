@@ -59,7 +59,7 @@ impl Tree<'_> {
             ended && e.control().ready && e.status().files.iter().all(|f| f.current || rests(f))
         });
         // This step starts the rest, which is over at the next one.
-        self.j.engine_mut().step(1, 1000).unwrap();
+        self.j.engine_mut().step_granted(1, 1000).unwrap();
         drive_at(&mut self.j, 1_000_000, |j| {
             j.engine().control().ready && j.engine().status().files.iter().all(|f| f.current)
         });
@@ -259,7 +259,7 @@ fn no_order_of_two_worktrees_saves_leaves_a_state_that_a_whole_look_changes() {
         for _ in 0..r.below(8) {
             if tree.j.engine().pending().is_none() {
                 tree.j.sync_shared().unwrap();
-                tree.j.engine_mut().step(1, 1000).unwrap();
+                tree.j.engine_mut().step_granted(1, 1000).unwrap();
             }
             thread::sleep(Duration::from_millis(1));
         }

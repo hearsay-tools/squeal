@@ -259,7 +259,8 @@ fn dormant_listing() {
             // Whether it is tried shows at once. What it finds takes a runner.
             let limit = Duration::from_secs(if lists { 30 } else { 1 });
             while !e.tentative_inventory() && start.elapsed() < limit {
-                e.step(start.elapsed().as_millis() as u64, 1).unwrap();
+                e.step_granted(start.elapsed().as_millis() as u64, 1)
+                    .unwrap();
                 if let Some((token, _)) = e.pending() {
                     e.ack(token).unwrap();
                 }

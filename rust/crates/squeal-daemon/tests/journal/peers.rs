@@ -33,7 +33,7 @@ fn peer_growth_after_quiet_noop_commit_wakes_owner_at_ack() {
     let mut a = repo.start("quiet");
     assert!(settle(&mut a).is_empty());
     assert!(a.engine_mut().quiet().unwrap());
-    a.engine_mut().step(30001, 31001).unwrap();
+    a.engine_mut().step_granted(30001, 31001).unwrap();
     assert!(matches!(
         a.engine().pending(),
         Some((_, Write::Revision(_)))

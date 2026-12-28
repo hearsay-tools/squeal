@@ -102,7 +102,7 @@ fn wake_globs() {
         let mut turns = |e: &mut WorktreeEngine| {
             for _ in 0..40 {
                 now += 100;
-                e.step(now, now as i64).unwrap();
+                e.step_granted(now, now as i64).unwrap();
                 if let Some((token, _)) = e.pending() {
                     e.ack(token).unwrap();
                 }

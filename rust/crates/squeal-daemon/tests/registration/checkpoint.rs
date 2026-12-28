@@ -84,7 +84,7 @@ impl Rig {
         if self.j.engine().pending().is_none() {
             self.j.sync_shared().unwrap();
         }
-        self.j.engine_mut().step(1, 1000).unwrap();
+        self.j.engine_mut().step_granted(1, 1000).unwrap();
         let slot = &mut self.slot;
         if let Progress::Committed(_) = self.j.poll_attributed(1000, |e| slot.capture(e)).unwrap() {
             self.slot.recheck();

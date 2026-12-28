@@ -33,7 +33,9 @@ fn watch_reconciliation_preserves_host_idle_but_an_edit_restarts_it() {
             let now = origin + Duration::from_secs(seconds);
             let mut scanned = false;
             wait(|| {
-                engine.step(seconds * 1000, seconds as i64 * 1000).unwrap();
+                engine
+                    .step_granted(seconds * 1000, seconds as i64 * 1000)
+                    .unwrap();
                 if let Some((token, _)) = engine.pending() {
                     scanned = true;
                     driver.idle(&mut engine, Duration::from_secs(120), now);

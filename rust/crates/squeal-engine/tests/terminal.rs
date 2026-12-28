@@ -18,14 +18,14 @@ fn report_under_merge_hold_settles_once() {
     let logs = t.logs();
     t.conflict();
     e.reconcile();
-    e.step(1, 2000).unwrap();
+    e.step_granted(1, 2000).unwrap();
     let Some((revision, Write::Revision(_))) = e.pending() else {
         panic!("expected conflict pass")
     };
     // While the conflict pass waits on its writer, the runner completes.
     t.release();
     until(|| {
-        e.step(1, 2001).unwrap();
+        e.step_granted(1, 2001).unwrap();
         !e.control().executing
     });
     e.ack(revision).unwrap();
@@ -95,7 +95,7 @@ fn report_under_merge_hold_settles_once() {
     e.set_idle(false);
     e.reconcile();
     until(|| {
-        e.step(4_200_004, 10_000).unwrap();
+        e.step_granted(4_200_004, 10_000).unwrap();
         if let Some((id, write)) = e.pending() {
             if let Write::Results(batch) = write {
                 assert_eq!(batch.run.run_id, "terminal-2");
@@ -135,7 +135,7 @@ fn retry_and_ack(e: &mut WorktreeEngine, logs: &Path, end: End) {
     let token = terminal(e);
     assert_run(e, logs, end);
     assert!(e.ack(token + 1).is_err());
-    e.step(3, 4000).unwrap();
+    e.step_granted(3, 4000).unwrap();
     assert_run(e, logs, end);
     assert_eq!(e.pending_run().unwrap().batch.at, 3000);
     let ended = e.active_tier().unwrap().id;
@@ -154,7 +154,7 @@ fn cancellation_retains_dispatch_facts() {
     let logs = t.logs();
     t.conflict();
     e.reconcile();
-    e.step(1, 2000).unwrap();
+    e.step_granted(1, 2000).unwrap();
     e.ack(e.pending().unwrap().0).unwrap();
     assert!(e.control().executing && e.control().conflict);
     e.cancel().unwrap();
@@ -179,7 +179,7 @@ fn missing_root_loss_retains_dispatch_facts() {
     std::fs::rename(t.0.join("repo"), t.0.join("missing")).unwrap();
     t.release();
     until(|| {
-        e.step(1, 2000).unwrap();
+        e.step_granted(1, 2000).unwrap();
         assert!(e.pending().is_none());
         e.control().last_loss.is_some()
     });
@@ -205,7 +205,7 @@ fn relisting_cannot_rewrite_the_selection() {
     t.release();
     // Change the inventory after the run but before verification and result ack.
     until(|| {
-        e.step(1, 2000).unwrap();
+        e.step_granted(1, 2000).unwrap();
         !e.control().executing
     });
     std::fs::rename(

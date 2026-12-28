@@ -61,7 +61,7 @@ impl Pair {
 impl Root {
     fn step(&mut self, now: u64, at: i64) -> u64 {
         let e = &mut self.engine;
-        let wake = e.step(now, at).unwrap();
+        let wake = e.step_granted(now, at).unwrap();
         let s = e.status();
         assert!(
             s.problem.is_none() && s.last_loss.is_none() && !s.conflict,

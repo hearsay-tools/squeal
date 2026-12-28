@@ -33,7 +33,7 @@ fn native_process_settles_and_retires_without_node() {
         if j.engine().pending().is_none() {
             j.sync_shared().unwrap();
         }
-        j.engine_mut().step(1, 1000).unwrap();
+        j.engine_mut().step_granted(1, 1000).unwrap();
         j.poll(1000).unwrap();
         let status = j.engine().status();
         assert!(status.problem.is_none(), "{status:?}");

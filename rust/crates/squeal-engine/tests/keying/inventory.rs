@@ -131,7 +131,7 @@ fn pending_inventory_retries_without_the_walk_or_the_worktree() {
     assert!(engine.inventory_globs().is_err());
     let start = Instant::now();
     loop {
-        engine.step(0, 1000).unwrap();
+        engine.step_granted(0, 1000).unwrap();
         assert!(
             start.elapsed() < Duration::from_secs(12) && engine.control().problem.is_none(),
             "{:?}",

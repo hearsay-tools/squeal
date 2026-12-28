@@ -94,7 +94,7 @@ fn drive(e: &mut WorktreeEngine, db: &mut Connection, cut: bool, allow_run: bool
             e.status()
         );
         let now = start.elapsed().as_millis() as u64;
-        let wake = e.step(now, 10_000 + now as i64).unwrap();
+        let wake = e.step_granted(now, 10_000 + now as i64).unwrap();
         assert!(e.control().problem.is_none(), "{:?}", e.status());
         assert!(allow_run || !e.control().running);
         if let Some((token, write)) = e.pending() {

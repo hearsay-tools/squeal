@@ -102,7 +102,7 @@ impl Scratch {
         let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
         let started = self.0.join("tmp/started");
         until(|| {
-            e.step(0, 1000).unwrap();
+            e.step_granted(0, 1000).unwrap();
             assert!(e.control().problem.is_none(), "{:?}", e.status());
             if let Some((token, write)) = e.pending() {
                 assert!(!matches!(write, Write::Results(_)));

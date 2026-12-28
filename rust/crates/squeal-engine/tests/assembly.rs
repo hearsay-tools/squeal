@@ -1,7 +1,10 @@
 use squeal_engine::assembly::{Registration, Saving, Seed, WorktreeEngine, Write};
+use squeal_scheduler::capacity::{Admission, Capacity};
 use squeal_worktree::WorktreeEnv;
 use std::{
-    fs,
+    cell::RefCell,
+    collections::HashMap,
+    fs, io,
     path::PathBuf,
     process::Command,
     time::{Duration, Instant},
@@ -129,6 +132,27 @@ use squeal_json::{array, object};
 use squeal_scheduler::Phase;
 
 // Keep the watch clock fixed unless a test advances it. The transport runs on real deadlines.
+/// A step as the daemon makes it: the pool has a place for each tier, and hears
+/// afterwards which of them hold one. It ends the test if one has none (032-1076).
+trait Step {
+    fn step(&mut self, now: u64, at: i64) -> io::Result<u64>;
+}
+impl Step for WorktreeEngine {
+    fn step(&mut self, now: u64, at: i64) -> io::Result<u64> {
+        thread_local!(static SEATS: RefCell<HashMap<String, Admission>> = RefCell::default());
+        SEATS.with_borrow_mut(|seats| {
+            let seat = seats.entry(self.worktree().to_owned()).or_insert_with(|| {
+                let pool = Capacity::new(64.try_into().unwrap(), 1.try_into().unwrap());
+                pool.register().unwrap()
+            });
+            let mut turn = seat.turn(now);
+            let next = self.step_with(now, at, |ask| turn.offer(ask), |_| {});
+            turn.finish(self.charged_tiers());
+            next
+        })
+    }
+}
+
 fn pump(e: &mut WorktreeEngine, now: u64) -> Option<ResultBatch> {
     let next = e.step(now, 1_000 + now as i64).unwrap();
     assert!(next >= now);

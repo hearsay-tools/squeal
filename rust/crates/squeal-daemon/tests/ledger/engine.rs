@@ -71,7 +71,7 @@ fn reach_inventory(db: &mut Connection, e: &mut WorktreeEngine, cursor: &mut Cur
             "{:?}",
             e.status()
         );
-        e.step(0, 1000).unwrap();
+        e.step_granted(0, 1000).unwrap();
         assert!(e.control().problem.is_none(), "{:?}", e.status());
         if e.pending().is_some() {
             acknowledge(db, e, cursor)?;
@@ -136,7 +136,7 @@ fn two_quiet_passes_then_stopped_ignored_add_reaches_revision_one() -> Result<()
     assert!(e.quiet().unwrap());
     for now in [30_000, 60_000] {
         let epoch = e.ledger().epoch();
-        e.step(now, 1_000 + now as i64).unwrap();
+        e.step_granted(now, 1_000 + now as i64).unwrap();
         assert!(matches!(e.pending(), Some((_, Write::Revision(_)))));
         acknowledge(&mut db, &mut e, &mut cursor)?;
         assert!(e.ledger().epoch() > epoch);

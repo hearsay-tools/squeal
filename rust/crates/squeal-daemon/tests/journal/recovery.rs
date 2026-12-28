@@ -37,16 +37,16 @@ fn noop_checks_the_cursor_at_its_fifo_position_and_never_acks_a_stale_pass() {
     use squeal_daemon::writer::{Completion, Job, Priority};
     let repo = Repo::new();
     let mut seed = repo.start("seed");
-    seed.engine_mut().step(0, 1000).unwrap();
+    seed.engine_mut().step_granted(0, 1000).unwrap();
     assert!(commit(&mut seed).is_empty());
     seed.retire().unwrap();
     let mut control = repo.start("unchanged");
-    control.engine_mut().step(0, 1000).unwrap();
+    control.engine_mut().step_granted(0, 1000).unwrap();
     commit_noop(&repo, &mut control);
     control.retire().unwrap();
 
     let mut j = repo.start("stale");
-    j.engine_mut().step(0, 1000).unwrap();
+    j.engine_mut().step_granted(0, 1000).unwrap();
     let (token, Write::Revision(stage)) = j.engine().pending().unwrap() else {
         panic!()
     };
@@ -164,7 +164,7 @@ fn stopped_ignored_add_survives_two_noops_but_not_incompatible_unnumbered_writes
     assert!(exact.names.iter().any(|name| name == LOCK.as_bytes()));
     assert!(a.engine_mut().quiet().unwrap());
     for t in [30001, 60001] {
-        a.engine_mut().step(t, t as i64 + 1000).unwrap();
+        a.engine_mut().step_granted(t, t as i64 + 1000).unwrap();
         commit_noop(&repo, &mut a);
         assert!(a.engine().control().quiet);
         assert_eq!(evidence().exact.as_ref(), Some(&exact));
@@ -193,7 +193,7 @@ fn stopped_ignored_add_survives_two_noops_but_not_incompatible_unnumbered_writes
     let stationary = evidence().cursor;
     assert!(b.engine_mut().quiet().unwrap());
     for t in [30001, 60001] {
-        b.engine_mut().step(t, t as i64 + 1000).unwrap();
+        b.engine_mut().step_granted(t, t as i64 + 1000).unwrap();
         commit_noop(&repo, &mut b);
         assert!(b.engine().control().quiet);
         assert_eq!(evidence().cursor, stationary);
@@ -208,13 +208,13 @@ fn stopped_ignored_add_survives_two_noops_but_not_incompatible_unnumbered_writes
     fs::rename(other, file).unwrap();
     let before = evidence().cursor;
     let mut interrupted = repo.start("before-stat");
-    interrupted.engine_mut().step(0, 1000).unwrap();
+    interrupted.engine_mut().step_granted(0, 1000).unwrap();
     assert!(interrupted.engine().pending().is_some());
     interrupted.retire().unwrap();
     assert_eq!(evidence().cursor, before);
     read("pass");
     let mut c = repo.start("stat");
-    c.engine_mut().step(0, 1000).unwrap();
+    c.engine_mut().step_granted(0, 1000).unwrap();
     assert!(
         matches!(c.engine().pending(), Some((_, Write::Revision(stage))) if stage.number().is_none())
     );

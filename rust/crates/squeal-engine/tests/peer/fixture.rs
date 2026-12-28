@@ -104,7 +104,7 @@ pub fn until(mut done: impl FnMut() -> bool) {
 }
 
 pub fn step(e: &mut WorktreeEngine) {
-    e.step(1, 1000).unwrap();
+    e.step_granted(1, 1000).unwrap();
     assert!(e.control().last_loss.is_none(), "{:?}", e.status());
 }
 
