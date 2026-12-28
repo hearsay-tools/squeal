@@ -71,6 +71,7 @@ describe("vitest adapter: the settings that lead imports", SLOW, () => {
   it.each([
     ["a plugin that resolves", plugin("mine", "resolveId: () => null")],
     ["one with the name of a kind that Vite has", plugin("vite:mine", "resolveId: () => null")],
+    ["one of the same name as one of Vite", plugin("alias", "resolveId: () => null")],
     ["a plugin that loads", plugin("mine", "load: () => null")],
     ["a plugin that transforms", plugin("mine", "transform: () => null")],
     ["a plugin with a hook not known here", plugin("mine", "applyToEnvironment: () => true")],

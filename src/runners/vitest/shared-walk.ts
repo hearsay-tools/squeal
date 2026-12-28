@@ -161,6 +161,8 @@ export function walkSettings(
     const { resolve, plugins } = each;
     if (resolve.tsconfigPaths === true || resolve.preserveSymlinks) return;
     if (plugins.some((p) => leads(p, react6))) return;
+    // Vite always adds its own; a project can add Rollup's, which has the same name.
+    if (plugins.filter((p) => p.name === "alias").length > 1) return;
     const aliases: string[][] = [];
     for (const { find, replacement, customResolver } of resolve.alias) {
       if (customResolver !== undefined && customResolver !== null) return;
