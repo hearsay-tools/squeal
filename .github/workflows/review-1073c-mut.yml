@@ -13,12 +13,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # as-is; none: the condition is taken out; always: every missed name counts as asked for (the pass is then lost)
-        change: [as-is, none, always]
+        # as-is; way: (1) every missed name counts; ending: only the exact name; listed: (2) no listing counts; held: (3) the key is not asked; never: no name of a guest counts, #393 is back
+        change: [as-is, way, ending, listed, held, never]
     name: missed names, ${{ matrix.change }}
     steps:
       - uses: actions/checkout@v4
-        with: {ref: 6bf21fe8799b158e40e5f4f1e35a15136d7920d5, persist-credentials: false}
+        with: {ref: d92e96cf2e14813bb6f8824721a09e02e65642f2, persist-credentials: false}
       - uses: pnpm/action-setup@v6.1.0
         with: {package_json_file: package.json}
       - uses: actions/setup-node@v4
@@ -27,10 +27,13 @@ jobs:
       - name: Change
         run: |
           set -euo pipefail
-          f=rust/crates/squeal-engine/src/outcomes/selection.rs
+          s=rust/crates/squeal-engine/src/listing/scratch.rs; o=rust/crates/squeal-engine/src/outcomes/selection.rs
           case ${{ matrix.change }} in
-            none) sed -i 's/self.folders.extend(own.input.filter(|_| !own.asked));/self.folders.extend(own.input.filter(|_| !own.asked || true));/' $f;;
-            always) sed -i 's/self.folders.extend(own.input.filter(|_| !own.asked));/self.folders.extend(own.input.filter(|_| !own.asked \&\& !own.missed));/' $f;;
+            way) sed -i 's/launch.there.is_none() || on_the_way(p, &outside);/launch.there.is_none() || on_the_way(p, \&outside) || true;/' $s;;
+            ending) sed -i "s/rest.is_empty() || rest.starts_with(\['.', '\/'\])/rest == Path::new(file).extension().map_or(String::new(), |e| format!(\".{}\", e.to_string_lossy()))/" $s;;
+            listed) sed -i 's/names.extend(listed(row, &absent));/names.extend(listed(row, \&absent).into_iter().take(0));/' $s;;
+            held) sed -i 's/if own.asked \&\& self.remote.is_some()/if false \&\& own.asked \&\& self.remote.is_some()/' $o;;
+            never) sed -i 's/launch.there.is_none() || on_the_way(p, &outside);/launch.there.is_none() || on_the_way(p, \&outside) \&\& false;/' $s;;
           esac
           git diff --stat; git diff | cat
           [ "$(git diff --name-only | wc -l)" = ${{ matrix.change == 'as-is' && '0' || '1' }} ]
@@ -40,3 +43,4 @@ jobs:
           export SQUEAL_NODE=$(command -v node)
           cargo test --locked -p squeal-engine --test assembly --no-run
           cargo test --locked -p squeal-engine --test assembly -- missed_found:: missed_there:: missed_names:: --ignored --test-threads=2
+          cargo test --locked -p squeal-engine --lib -- listing outcomes

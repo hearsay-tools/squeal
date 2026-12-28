@@ -35,6 +35,13 @@ FORMS={
  # the same file loads its own /tmp/<z>/x.mjs, the shape of #393, and misses <root>/tmp/<z>/x.mjs
  'both':('tmp/@Z@/x.mjs','tmp/@Z@/x.mjs','tmp/@Z@',"(await (async()=>{mkdirSync('/tmp/@Z@',{recursive:true});writeFileSync('/tmp/@Z@/x.mjs','export default 1');await load('/tmp/@Z@/x.mjs');rmSync('/tmp/@Z@',{recursive:true});return load(R+'/tmp/@Z@/x.mjs','?again')})()).default",{'tmp/keep.txt':'k\n'}),
  'bothls':('tmp/@Z@/x.mjs','tmp/@Z@/x.mjs','tmp/@Z@',"await (async()=>{mkdirSync('/tmp/@Z@',{recursive:true});writeFileSync('/tmp/@Z@/x.mjs','export default 1');await load('/tmp/@Z@/x.mjs');rmSync('/tmp/@Z@',{recursive:true});return Number(readdirSync(R+'/tmp').includes('@Z@'))})()",{'tmp/keep.txt':'k\n'}),
+ # the sharpest: the same, and the project tracks the folder tmp/<z>, so the topmost missing part is the file itself
+ 'inload':('tmp/@Z@/x.mjs','tmp/@Z@/x.mjs','tmp/@Z@/x.mjs',"await (async()=>{mkdirSync('/tmp/@Z@',{recursive:true});writeFileSync('/tmp/@Z@/x.mjs','export default 1');await load('/tmp/@Z@/x.mjs');rmSync('/tmp/@Z@',{recursive:true});return (await load(R+'/tmp/@Z@/x.mjs','?again')).default})()",{'tmp/@Z@/keep.txt':'k\n'}),
+ 'inls':('tmp/@Z@/x.mjs','tmp/@Z@/x.mjs','tmp/@Z@/x.mjs',"await (async()=>{mkdirSync('/tmp/@Z@',{recursive:true});writeFileSync('/tmp/@Z@/x.mjs','export default 1');await load('/tmp/@Z@/x.mjs');rmSync('/tmp/@Z@',{recursive:true});return Number(readdirSync(R+'/tmp/@Z@').includes('x.mjs'))})()",{'tmp/@Z@/keep.txt':'k\n'}),
+ 'inrec':('tmp/@Z@/x.mjs','tmp/@Z@/x.mjs','tmp/@Z@/x.mjs',"await (async()=>{mkdirSync('/tmp/@Z@',{recursive:true});writeFileSync('/tmp/@Z@/x.mjs','export default 1');await load('/tmp/@Z@/x.mjs');rmSync('/tmp/@Z@',{recursive:true});return Number(readdirSync(R,{recursive:true}).includes('tmp/@Z@/x.mjs'))})()",{'tmp/@Z@/keep.txt':'k\n'}),
+ 'inexists':('tmp/@Z@/x.mjs','tmp/@Z@/x.mjs','tmp/@Z@/x.mjs',"await (async()=>{mkdirSync('/tmp/@Z@',{recursive:true});writeFileSync('/tmp/@Z@/x.mjs','export default 1');await load('/tmp/@Z@/x.mjs');rmSync('/tmp/@Z@',{recursive:true});return Number(existsSync(R+'/tmp/@Z@/x.mjs'))})()",{'tmp/@Z@/keep.txt':'k\n'}),
+ 'incat':('tmp/@Z@/x.mjs','tmp/@Z@/x.mjs','tmp/@Z@/x.mjs',"await (async()=>{mkdirSync('/tmp/@Z@',{recursive:true});writeFileSync('/tmp/@Z@/x.mjs','export default 1');await load('/tmp/@Z@/x.mjs');rmSync('/tmp/@Z@',{recursive:true});return Number(execFileSync('/bin/cat',[R+'/tmp/@Z@/x.mjs'],{encoding:'utf8'}).trim().slice(-1))})()",{'tmp/@Z@/keep.txt':'k\n'}),
+ 'inchildnode':('tmp/@Z@/x.mjs','tmp/@Z@/x.mjs','tmp/@Z@/x.mjs',"await (async()=>{mkdirSync('/tmp/@Z@',{recursive:true});writeFileSync('/tmp/@Z@/x.mjs','export default 1');await load('/tmp/@Z@/x.mjs');rmSync('/tmp/@Z@',{recursive:true});return Number(execFileSync(process.execPath,['-e',\"import(process.cwd()+'/tmp/@Z@/x.mjs').then(m=>console.log(m.default))\"],{cwd:R,encoding:'utf8'}))})()",{'tmp/@Z@/keep.txt':'k\n'}),
  # only the own module of #393; an outsider makes <root>/tmp, and the test finds that by listing the root (use MS)
  'tmptop':(None,'tmp/x.mjs','tmp',"await (async()=>{mkdirSync('/tmp/@Z@',{recursive:true});writeFileSync('/tmp/@Z@/x.mjs','export default 1');await load('/tmp/@Z@/x.mjs');rmSync('/tmp/@Z@',{recursive:true});return Number(readdirSync(R).includes('tmp'))})()",{}),
  'readdirsrc':('src/x.mjs','src/x.mjs','src/x.mjs',"Number(readdirSync(R+'/src').includes('x.mjs'))",{'src/keep.mjs':'export {}\n'}),
@@ -58,7 +65,7 @@ return was}};q('node:module').syncBuiltinESMExports()}}
 export default {{test:{{include:['*.test.mjs'],testTimeout:60000}}}};
 """)
         f.write('lib/load.mjs',"import {pathToFileURL} from 'node:url';\nexport const load=(p,q='')=>import(pathToFileURL(p).href+q);\n")
-        for k,t in extra.items(): f.write(k,t)
+        for k,t in extra.items(): f.write(k.replace('@Z@',f.id),t)
         imp="import {test,expect} from 'vitest';import {appendFileSync,existsSync,readFileSync,readdirSync,globSync,mkdirSync,rmSync,statSync,writeFileSync} from 'node:fs';import {createRequire} from 'node:module';import {execFileSync} from 'node:child_process';import {userInfo} from 'node:os';import {load} from './lib/load.mjs';\n"
         nat="const nat=createRequire(process.cwd()+'/a.test.mjs')('./nat.cjs');\n" if form=='native' else ''
         f.write(FILES[0],imp+say(f,FILES[0])+f"const G={json.dumps(G)},R=process.cwd(),nap=ms=>new Promise(r=>setTimeout(r,ms));{nat}"
