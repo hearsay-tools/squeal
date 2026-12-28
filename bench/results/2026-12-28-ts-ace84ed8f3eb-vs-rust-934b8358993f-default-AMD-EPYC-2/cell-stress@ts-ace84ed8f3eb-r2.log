@@ -1,0 +1,14 @@
+file:///home/user/bench/paired-cell.mjs:259
+  if (cell.errors.length) throw Error(cell.errors.join("; "));
+                                ^
+
+Error: Error: lost daemon during idle
+    at boundary (file:///home/user/bench/paired-sessions.mjs:182:58)
+    at async sessions (file:///home/user/bench/paired-sessions.mjs:223:26)
+    at async measure (file:///home/user/bench/paired-cell.mjs:161:17)
+    at async pairedCell (file:///home/user/bench/paired-cell.mjs:230:5)
+    at async file:///home/user/bench/run-cell.mjs:156:3
+    at pairedCell (file:///home/user/bench/paired-cell.mjs:259:33)
+    at async file:///home/user/bench/run-cell.mjs:156:3
+
+Node.js v26.13.0

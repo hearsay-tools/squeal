@@ -29,6 +29,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export GIT_NO_REPLACE_OBJECTS=1
 RUST=""
+RUST_PLUGIN=""
 PROFILE=default
 POST_STOP=""
 STAGE=""
@@ -147,6 +148,14 @@ if [[ -n $RUST ]]; then
   cp rust/shims/client/socket.mjs "$HARNESS/clone-socket.mjs"
   RUST_SHA=$(bash bench/archive-rust.sh "$RUST" "$HARNESS/source.tar.gz")
   DIGEST=$(sha256sum "$HARNESS/source.tar.gz" | cut -d' ' -f1)
+  version_at() { git show "$1:plugins/claude-code/package.json" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).version'; }
+  if [[ $(version_at "$TS_SHA") != "$(version_at "$RUST_SHA")" ]]; then
+    dir=$(mktemp -d /tmp/squeal-bench-plugin.XXXXXX)/claude-code
+    mkdir -p "$dir"
+    git archive "$RUST_SHA" plugins/claude-code | tar x -C "$dir" --strip-components=2
+    PLUGINS+=("$dir")
+    RUST_PLUGIN=1
+  fi
 fi
 for try in $(seq "$TRIES"); do
   expires=$(( $(date +%s) + TTL ))
@@ -176,7 +185,11 @@ if [[ -n $RUST ]]; then
 fi
 for i in "${!PLUGINS[@]}"; do
   CHECK="$CHECK && test -f /home/user/plugin-$i/dist/cli/squeal.mjs"
-  ARGS="$ARGS --plugin /home/user/plugin-$i"
+  if [[ -n $RUST_PLUGIN && $i == 1 ]]; then
+    ARGS="$ARGS --rust-plugin /home/user/plugin-$i"
+  else
+    ARGS="$ARGS --plugin /home/user/plugin-$i"
+  fi
 done
 pushed() { boat ssh "$ID" -- "$CHECK" >/dev/null 2>&1; }
 for _ in 1 2 3 4 5; do

@@ -1,0 +1,12 @@
+2026-12-28T00:39:03.998Z [302496] squeal daemon: slow hook, session start, 314 ms: 194 before the daemon, HEAD 0, turn 0, reads 64 (CPU 28, 0 KB from the disk), engine 52, stored 0, other 3
+2026-12-28T00:40:05.684Z [302496] squeal daemon: slow hook, after a tool, 160 ms: 23 before the daemon, HEAD 0, turn 0, reads 70 (CPU 30, 0 KB from the disk), engine 64, stored 0, other 2
+2026-12-28T00:40:41.857Z [302496] squeal daemon: slow hook, before a tool, 227 ms: 21 before the daemon, HEAD 0, turn 0, reads 78 (CPU 56, 0 KB from the disk), engine 124, stored 0, other 1
+2026-12-28T00:40:46.346Z [302496] squeal daemon: slow hook, after a tool, 160 ms: 22 before the daemon, HEAD 0, turn 1, reads 82 (CPU 35, 0 KB from the disk), engine 52, stored 0, other 2
+2026-12-28T00:41:12.629Z [302496] squeal daemon: slow hook, after a tool, 684 ms: 28 before the daemon, HEAD 0, turn 0, reads 118 (CPU 48, 0 KB from the disk), engine 527, stored 0, other 10
+2026-12-28T00:41:44.632Z [302496] squeal daemon: slow hook, after a tool, 170 ms: 23 before the daemon, HEAD 0, turn 2, reads 84 (CPU 28, 0 KB from the disk), engine 54, stored 0, other 4
+2026-12-28T00:44:32.759Z [302496] squeal daemon: slow hook, after a tool, 166 ms: 25 before the daemon, HEAD 0, turn 0, reads 72 (CPU 29, 0 KB from the disk), engine 58, stored 0, other 9
+2026-12-28T00:45:04.390Z [302496] squeal daemon: slow hook, before a tool, 255 ms: 20 before the daemon, HEAD 0, turn 1, reads 132 (CPU 64, 0 KB from the disk), engine 99, stored 0, other 1
+2026-12-28T00:45:08.796Z [302496] squeal daemon: slow hook, after a tool, 167 ms: 17 before the daemon, HEAD 0, turn 4, reads 76 (CPU 36, 0 KB from the disk), engine 63, stored 0, other 5
+2026-12-28T00:51:01.630Z [302496] squeal daemon: slow hook, stop, 395 ms: 17 before the daemon, HEAD 0, turn 0, reads 251 (CPU 120, 0 KB from the disk), engine 106, stored 15, other 3
+2026-12-28T00:53:08.918Z [302496] squeal daemon: slow stop: saving what its runs had found 500 ms
+2026-12-28T00:53:09.284Z [302496] squeal daemon: slow stop: ending its test processes 365 ms
