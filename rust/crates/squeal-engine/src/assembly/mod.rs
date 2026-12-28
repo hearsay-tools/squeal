@@ -84,6 +84,9 @@ fn slot(n: usize) -> io::Result<u32> {
     n.try_into().map_err(io::Error::other)
 }
 
+/// To be set by the measurement of row 1076.
+const LONG_LISTING: usize = 1_000;
+
 pub struct Registration {
     pub env: WorktreeEnv,
     /// A verified private commit lease, not an editable registration.
@@ -107,6 +110,10 @@ pub struct Registration {
     /// first part of a longer listing costs a second round of its calls, about
     /// the time of so many walks (032-560).
     pub whole_listing: usize,
+    /// Beside a published listing an edit's own tests go first when that leaves
+    /// out more tests than this, even if all their walks are kept: every one of
+    /// them gets a new key and a new row before the edit's first run (032-1076).
+    pub long_listing: usize,
     /// How many threads one look at the files may use now, its own included. It
     /// is told how many workers of this worktree's runs have ended, but still
     /// hold their places.
@@ -154,6 +161,7 @@ impl Registration {
             background: Placement::Local,
             promoted: Placement::Local,
             whole_listing: 200,
+            long_listing: LONG_LISTING,
             threads: std::sync::Arc::new(|_| 1),
             vmstat: "/proc/vmstat".into(),
         }
