@@ -155,7 +155,9 @@ impl Flight {
             {
                 self.environment = Some(host.environment(timeout)?);
             }
-        } else if (self.needs_proof() && !self.completions().is_empty()
+        } else if (self.needs_proof()
+            // Without a finished file it still decides whether the walks stand.
+            && (!self.completions().is_empty() || self.stopped())
             || self.owned.is_none() && self.clean())
             && let Host::Js(host) = self.owned.as_mut().unwrap_or_else(|| &mut hosts[self.part])
         {

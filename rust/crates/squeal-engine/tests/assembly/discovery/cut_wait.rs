@@ -137,3 +137,45 @@ fn an_edit_beside_a_run_that_was_asked_for_is_listed_at_once() {
     fs::remove_file(t.0.join("held-end")).unwrap();
     e.shutdown().unwrap();
 }
+
+/// The cut run gave its session away and finished no file. The walks of the
+/// listing beside it are as true as before, so the edit asks for its own only.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_cut_run_that_finished_nothing_leaves_the_walks_of_the_other_files() {
+    let t = Scratch::new("cut-wait-walks");
+    let mut reg = t.reg();
+    reg.whole_listing = 30;
+    let mut e = start_with(&t, reg);
+    t.write("m.mjs", "export default 1;");
+    let own = "import {it} from 'vitest';import './m.mjs';it('own',()=>{});";
+    t.write("b1.test.mjs", own);
+    busy::ready(&mut e);
+    fs::write(t.0.join("gate"), "").unwrap();
+    let files = e.status().files.into_iter().map(|f| f.file);
+    let slow: Vec<_> = files.filter(|f| f.path == "a.test.mjs").collect();
+    e.request_backlog(&slow).unwrap();
+    until(|| {
+        pump(&mut e, now());
+        t.0.join("entered").exists()
+    });
+    let host = e.status().hosts[0];
+    let before = e.control().revision;
+    t.write("notes.txt", "no test reads this");
+    busy::settle(&mut e, before);
+    assert_ne!(e.status().hosts[0], host, "a session of its own");
+    assert!(e.control().executing);
+    calls(&t);
+    let before = e.control().revision;
+    t.write("m.mjs", "export default 2;");
+    busy::settle(&mut e, before);
+    until(|| {
+        pump(&mut e, now());
+        file(&e, "b1.test.mjs").current && e.control().ready
+    });
+    let calls = calls(&t);
+    assert!(calls.contains(&"b1.test.mjs".into()), "{calls:?}");
+    assert!(calls.iter().all(|c| c == "b1.test.mjs"), "{calls:?}");
+    fs::remove_file(t.0.join("gate")).unwrap();
+    kept_walks::assert_true(&t, e);
+}
