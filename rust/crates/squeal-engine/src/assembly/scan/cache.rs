@@ -329,6 +329,11 @@ impl Part {
         self.files.len().max(self.closures.len())
     }
 
+    /// For the trace only.
+    pub(in crate::assembly) fn walked(&self) -> usize {
+        self.closures.len()
+    }
+
     /// How many walks these edits leave. A moved folder ends none: only tests
     /// that list it have it in their keys. What can change where an import
     /// leads is a file that comes or goes, or a setting, and for these
