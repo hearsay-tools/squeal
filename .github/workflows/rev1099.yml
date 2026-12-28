@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [pilot]
+        trial: [pilot, C, V]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,6 +34,7 @@ jobs:
           key: review1099-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
       - name: Fixtures
+        if: matrix.trial == 'A' || matrix.trial == 'B'
         run: |
           cp -r probe1099 /tmp/pr1099
           for v in 5.0.3 4.1.10; do
@@ -41,6 +42,7 @@ jobs:
             (cd /tmp/v$v && printf '{"type":"module","dependencies":{"vitest":"%s","vite":"8.4.0"}}' "$v" > package.json && pnpm install --no-frozen-lockfile --config.minimum-release-age=0)
           done
       - name: Build and compare
+        if: matrix.trial == 'A' || matrix.trial == 'B'
         run: |
           set -eux
           for side in base head; do
@@ -51,9 +53,30 @@ jobs:
             (cd rust && cargo build --locked -p squeal-cli -q)
             git status --short
             python3 -u /tmp/pr1099/go.py "$side" "${{ matrix.trial }}"
+            if [ '${{ matrix.trial }}' = A ]; then python3 -u /tmp/pr1099/go.py "$side" keys; fi
           done
+      - name: Mutation controls and targeted tests
+        if: matrix.trial == 'C'
+        run: |
+          cp -r probe1099 /tmp/pr1099
+          git switch --detach fd1555d2d658da75bdaeeebcf31b6ad79bdba607
+          pnpm install --frozen-lockfile
+          python3 -u /tmp/pr1099/mutations.py
+          export SQUEAL_NODE=$(command -v node)
+          cd rust
+          cargo test --locked -p squeal-engine --test assembly missed_there::a_name_that_comes_here_during_a_remote_run_leaves_no_pass -- --ignored --nocapture --test-threads=1
+          cargo test --locked -p squeal-engine --test assembly missed_there::a_name_that_the_machine_had_during_the_run_leaves_no_pass -- --ignored --nocapture --test-threads=1
+          cargo test --locked -p squeal-engine --test assembly missed_there::a_pass_counts_here_and_there_until_the_topmost_name_comes -- --ignored --nocapture --test-threads=1
+          cargo test --locked -p squeal-engine --test assembly missed_there::a_name_that_goes_here_during_a_remote_run_leaves_no_pass -- --ignored --nocapture --test-threads=1
+          git status --short
+      - name: Exact candidate verification
+        if: matrix.trial == 'V'
+        run: |
+          cp -r probe1099 /tmp/pr1099
+          git switch --detach fd1555d2d658da75bdaeeebcf31b6ad79bdba607
+          bash /tmp/pr1099/verify.sh
       - uses: actions/cache/save@v4
-        if: always()
+        if: always() && matrix.trial != 'V'
         with:
           path: |
             ~/.cargo/registry

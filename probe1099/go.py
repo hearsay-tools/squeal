@@ -109,7 +109,7 @@ def cold(n,pilot=False):
  x=Fixture(n,v,['one','two','query','nested'],layout)
  try:
   x.launch();s=x.status(6500 if SIDE=='base' else 12000);before=x.db();records=x.records();oracle=x.plain()
-  emit(round=n,version=v,layout=layout,result=x.result(s),plain=oracle,executions={f:sum(r['form']==f for r in records) for f in x.forms},away=all(r['cwd']!=str(x.r) for r in records),ssh=len(text(x.h/'ssh.log').splitlines()),db=before,reason=s['selection']['reason'])
+  emit(round=n,version=v,layout=layout,result=x.result(s),plain=oracle,executions={f:sum(r['form']==f for r in records) for f in x.forms},away=all(r['cwd']!=str(x.r) for r in records),ssh=len(text(x.h/'ssh.log').splitlines()),db=before,reason=s['selection'].get('reason'))
   if pilot:emit(pilot=s,records=records,cli=x.stream[-1][-3000:])
   # Base/head reuse of an already accepted worktree is checked in a separate case.
   return bool(records)
@@ -117,7 +117,7 @@ def cold(n,pilot=False):
 
 def wrong(n):
  version='4.1.10' if n>=36 else '5.0.3'
- form=['one','extension','folder','query'][n%4];during=n%2==1;placement=['project','worktree','other','project'][n%4]
+ form=['one','extension','folder','query'][n%4];during=n%2==1;placement='worktree' if n%8==0 else 'other' if n%8==1 else 'project'
  # Query at the project covers both exact-file and directory-end variants.
  x=Fixture(n,version,[form],stable=True,held=during,tracked=n%5==0)
  try:
@@ -125,10 +125,11 @@ def wrong(n):
   x.launch()
   if during:
    # A path wait wakes remote planning, but returns before the held test completes.
-   x.status(250)
+   x.status(2000)
    by=time.monotonic()+12
    while not text(x.mark) and time.monotonic()<by:time.sleep(.01)
-   if not text(x.mark):emit(unfinished=n,why='remote test did not reach gate',cli=x.stream[-1][-2000:]);return False
+   if not text(x.mark):
+    x.gate.unlink(missing_ok=True);emit(unfinished=n,why='remote test did not reach gate',status=x.status(),plain=x.plain(),info=x.cli('status').stdout);return False
    before=x.status()
   else:before=x.status(10000)
   delay=RNG.randrange(5,160);time.sleep(delay/1000)
@@ -140,7 +141,8 @@ def wrong(n):
   # Settle watcher processing without using plain Vitest to stimulate Squeal.
   time.sleep(.25);final=x.status(1200);records=x.records();db=x.db();oracle=x.plain();observed=x.result(final)
   wrongpass=any(v=='pass' and oracle.get(p)=='fail' for p,v in observed.items())
-  emit(round=n,version=version,form=form,during=during,placement=placement,trackedStem=n%5==0,delayMs=delay,before=x.result(before),after=x.result(after),final=observed,plain=oracle,wrongPass=wrongpass,db=db,executions=len(records),away=all(r['cwd']!=str(x.r) for r in records),input=str(at.relative_to(x.r)),reason=final['selection']['reason'])
+  eligible=any(v=='fail' for v in oracle.values()) and (during or all(v=='pass' for v in x.result(before).values()))
+  emit(round=n,version=version,form=form,during=during,placement=placement,trackedStem=n%5==0,delayMs=delay,before=x.result(before),after=x.result(after),final=observed,plain=oracle,wrongPass=wrongpass,eligible=eligible,db=db,executions=len(records),away=all(r['cwd']!=str(x.r) for r in records),input=str(at.relative_to(x.r)),reason=final['selection'].get('reason'))
   if wrongpass:emit(fault=dict(input=text(at),test=text(x.r/x.paths[0]),status=final));return False
   if not records or 'error' in oracle:emit(unfinished=n,why='no test executions or oracle failed');return False
   return True
@@ -156,3 +158,15 @@ if CASE=='A':
  for n in range(10):run(n,cold)
 if CASE=='B':
  for n in range(40):run(n,wrong)
+if CASE=='keys':
+ import pickle
+ saved=Path('/tmp/r1099-used-fixture')
+ if SIDE=='base':
+  x=Fixture(0,'5.0.3',['one'],stable=True)
+ else:
+  x=Fixture.__new__(Fixture);x.__dict__.update(pickle.loads(saved.read_bytes()))
+ try:
+  x.launch();s=x.status(12000);before=x.db();time.sleep(.4);after=x.db()
+  emit(upgrade=x.result(s),db=before,after=after,executions=len(x.records()))
+ finally:x.close()
+ if SIDE=='base':saved.write_bytes(pickle.dumps(x.__dict__))
