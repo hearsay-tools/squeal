@@ -74,7 +74,7 @@ jobs:
       fail-fast: false
       max-parallel: 10
       matrix:
-        job: ${{ fromJSON(inputs.plan || '[{"mode": "A", "kinds": "edit", "seed": 1, "count": 1}, {"mode": "A", "kinds": "runner+edit", "seed": 2, "count": 1}, {"mode": "A", "kinds": "daemon", "seed": 3, "count": 1}, {"mode": "A", "kinds": "partial", "seed": 4, "count": 1}, {"mode": "A", "kinds": "added", "seed": 5, "count": 1}, {"mode": "B", "kinds": "hidden:plain,local:plain", "seed": 6, "count": 2}, {"mode": "B", "kinds": "hidden:late", "seed": 7, "count": 1}, {"mode": "B", "kinds": "above:kill,pkg:plain", "seed": 8, "count": 2}, {"mode": "B", "kinds": "pick:all", "seed": 9, "count": 1}]') }}
+        job: ${{ fromJSON(inputs.plan || '[{"mode":"A","kinds":"edit","seed":1,"count":1},{"mode":"A","kinds":"runner+edit","seed":2,"count":1},{"mode":"A","kinds":"daemon","seed":3,"count":1},{"mode":"A","kinds":"partial","seed":4,"count":1},{"mode":"A","kinds":"added","seed":5,"count":1},{"mode":"B","kinds":"hidden:plain,local:plain","seed":6,"count":2},{"mode":"B","kinds":"hidden:late","seed":7,"count":1},{"mode":"B","kinds":"above:kill,pkg:plain","seed":8,"count":2},{"mode":"B","kinds":"pick:all","seed":9,"count":1}]') }}
     steps:
       - uses: actions/checkout@v4
         with:
