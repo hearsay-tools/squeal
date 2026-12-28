@@ -448,3 +448,40 @@ fn a_guest_launch_holds_only_proven_views_of_its_own_epoch() {
         assert!(!delayed.held(id, hash));
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_settled_view_saves_both_descents_but_a_same_tick_or_lost_watch_does_not() {
+    use crate::revision::OPENS;
+    use squeal_watch::Loss;
+    use std::os::unix::fs::MetadataExt;
+
+    let mut t = Tree::new("view-reads", "", &["src/sub/input"]);
+    t.listing.name(&mut t.ledger, "src/sub/").unwrap();
+    let dir = t.root().join("src/sub");
+    let meta = fs::metadata(&dir).unwrap();
+    let tick = meta.ctime() * 1_000 + meta.ctime_nsec() / 1_000_000;
+    let later = tick + 10_000;
+    let mut measure = |at, lost| {
+        let batch = Batch {
+            paths: vec![],
+            reconcile: true,
+            lost,
+        };
+        let start = OPENS.get();
+        let pass = t
+            .listing
+            .stage(&mut t.ledger, &mut t.watch, &batch, 1, at)
+            .unwrap();
+        t.listing.accept(&mut t.ledger, pass).unwrap();
+        OPENS.get() - start
+    };
+    // Even when the next pass is much later, a read in the very tick of
+    // the change cannot prove it saw the last entry of that tick.
+    measure(tick, None);
+    let racy = measure(later, None);
+    let settled = measure(later, None);
+    let lost = measure(later, Some(Loss::Dropped));
+    assert_eq!(racy, lost);
+    assert_eq!(settled + 4, racy, "directory still reopened");
+}
