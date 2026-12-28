@@ -57,7 +57,7 @@ def tests(f,order,n,target):
     f.write('lib/load.mjs',f"import {{pathToFileURL}} from 'node:url';\nexport const load=(p,q='')=>import(q==='raw'?p:pathToFileURL(p).href+q); // {n}\n")
 
 def cell(arg):
-    side,spec,rounds,v=arg;form,moment,who,order=spec.split('/');f=Fx(side,f'/fx/{v}','b');rows=[]
+    side,spec,rounds,v=arg;form,moment,who,order=spec.split('/');rounds*=2 if moment in('race','end') else 1;f=Fx(side,f'/fx/{v}','b');rows=[]
     try:
         f.write('vitest.config.mjs',"export default {test:{include:['*.test.mjs'],testTimeout:60000}};\n")
         f.write('.gitignore','node_modules\nig[0-9]*/\nigd/\n');f.write('src/keep.mjs','export {};\n')
@@ -134,7 +134,7 @@ def cell(arg):
             if wrong(got,rec['plain']):
                 time.sleep(3);got,p=quiet(f,FILES);rec['squeal3s']=got
             rec['wrongPass']=[x for x in wrong(got,rec['plain']) if got[x]['verdict']=='pass'];rec['wrongFail']=[x for x in wrong(got,rec['plain']) if got[x]['verdict']!='pass']
-            rec['none']=[x for x in FILES if got[x]['state']!='current']
+            rec['none']=[x for x in FILES if got[x]['state']!='current'];rec['why']=[got[x]['reason'] for x in rec['none']]
         except Exception as e: rec['error']=repr(e)[:3000]
         finally:
             (f.gate/f'open-{n}').touch()

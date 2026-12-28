@@ -40,7 +40,7 @@ def one(arg):
         rec['plain']=plain(f,FILES);rec['final']=look(root,rel)
         wrong=lambda s:[x for x in FILES if s[x]['state']=='current' and s[x]['verdict']!=rec['plain'][x]]
         if wrong(got): time.sleep(3);got,p=quiet(f,FILES);rec['squeal3s']=got
-        rec['wrongPass']=[x for x in wrong(got) if got[x]['verdict']=='pass'];rec['wrongFail']=[x for x in wrong(got) if got[x]['verdict']!='pass'];rec['none']=[x for x in FILES if got[x]['state']!='current']
+        rec['wrongPass']=[x for x in wrong(got) if got[x]['verdict']=='pass'];rec['wrongFail']=[x for x in wrong(got) if got[x]['verdict']!='pass'];rec['none']=[x for x in FILES if got[x]['state']!='current'];rec['why']=[got[x]['reason'] for x in rec['none']];rec['naiveWouldBeWrong']=rec['first'][FILES[0]]['verdict']=='pass' and rec['plain'][FILES[0]]=='fail'
         if kind=='second': f.stop();f.root=first
     except Exception as e: rec['error']=repr(e)[:3000]
     finally: f.stop();f.clean()
