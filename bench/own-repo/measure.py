@@ -113,6 +113,7 @@ H = P(os.environ['HOME']); session = str(uuid.uuid4()); plugin = next(iter(H.glo
 def event(kind, file, tool='Read', old='', new=''):
     change = dict(file_path=str(W / file), old_string=old, new_string=new); data = dict(cwd=str(W), session_id=session, hook_event_name=kind, transcript_path='/dev/null')
     if kind == 'SessionStart': data['source'] = 'startup'
+    if kind == 'Stop': data['stop_hook_active'] = False
     if kind == 'PreToolUse': data.update(tool_name='Edit', tool_input=change)
     if kind == 'PostToolBatch': data['tool_calls'] = [dict(tool_name=tool, tool_use_id=str(uuid.uuid4()), tool_input=change if tool == 'Edit' else dict(file_path=str(W / file)))]
     env = {**os.environ, 'CLAUDE_PLUGIN_ROOT': str(plugin), 'CLAUDE_PROJECT_DIR': str(W)}; p = None; t = now()
@@ -190,8 +191,22 @@ def cases():
         n, how, pause = c.split(':'); time.sleep(float(pause))
         with trace.open('a') as f: f.write(f'{int(time.time() * 1000)} ==== {c}: file saved\n')
         edit(n, how == 'b', settle=0, limit=400)
+        if os.environ.get('WINDOW') and n.startswith('many'): window(c)
         with trace.open('a') as f: f.write(f'{int(time.time() * 1000)} ==== {c}: told\n')
     for f, x in keep.items(): (W / f).write_text(x)
+def window(tag):
+    """What each reader says between the early message and the end of the other tests."""
+    t = now(); others = ['test/store/paths.test.ts', 'test/store/keys-since.test.ts', 'test/daemon/bootstrapped.test.ts']
+    def one(what, **k): out('window', tag=tag, what=what, at_s=round(now() - t, 1), **k)
+    def counts():
+        s = status(); one('status', counts=s.get('testFileCounts'), phases=s.get('testFilesByPhase'), listed=s.get('testFilesListed'), notes=s.get('notes'), failures=len(s.get('knownFailures') or [])); return s
+    counts(); one('status text', text=cli('status').stdout[:700])
+    for f in others:
+        p = cli('status', '--wait', '1500', f); one('status --wait 1500 ' + f, rc=p.returncode, text=(p.stdout + p.stderr)[:900])
+    p = cli('status', '--wait', '1500', 'src/core/store/paths.ts'); one('status --wait 1500 src/core/store/paths.ts', rc=p.returncode, text=(p.stdout + p.stderr)[:900])
+    p = cli('status', '--wait', '1500'); one('status --wait 1500', rc=p.returncode, text=(p.stdout + p.stderr)[:900])
+    text, took = event('Stop', 'src/core/store/paths.ts'); one('stop hook', took=round(took, 1), text=text[:1500])
+    for _ in range(12): counts(); time.sleep(8)
 def series():
     """SERIES: name:b|f,... one edit each STEP seconds, whatever the last one still does. The work left before each, and at the end."""
     trace = P('/home/user/trace.log'); step = 170; begin = int(time.time() * 1000)

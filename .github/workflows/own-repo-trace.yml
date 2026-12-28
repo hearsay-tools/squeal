@@ -1,7 +1,7 @@
 name: Own repository, traced (branch only)
 on:
   push:
-    branches: ["cez/60735288-own-repo-trace"]
+    branches: ["cez/60735288-own-repo-window"]
 permissions:
   contents: read
   actions: read
@@ -14,7 +14,6 @@ jobs:
     strategy:
       matrix:
         include:
-          - { side: A, ref: 976d1ce90d5943c23a8f9a38791af156ef898590 }
           - { side: B, ref: '' }
     env:
       TARGET: x86_64-unknown-linux-musl
@@ -61,14 +60,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [calm, group]
-        round: [1, 2, 3]
+        name: [window]
+        round: [1]
         include:
-          - { name: calm, cases: "few-1:b:30,few-1:f:30,some-1:b:30,some-1:f:30,few-2:b:30,few-2:f:30,some-2:b:30,some-2:f:30,many-1:b:30,many-1:f:30" }
-          - { name: group, cases: "few-1:b:30,few-1:f:135,some-1:b:135,some-1:f:135,some-2:b:135" }
-          - { round: 1, order: S A B }
-          - { round: 2, order: A B S }
-          - { round: 3, order: B S A }
+          - { name: window, order: S B, cases: "few-1:b:20,many-1:b:30,many-1:f:30" }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -91,6 +86,7 @@ jobs:
       # Each side alone on the same machine, the first one by turns.
       - env:
           CASES: ${{ matrix.cases }}
+          WINDOW: '1'
         run: |
           rc=0
           for s in ${{ matrix.order }}; do bash /home/user/in/one.sh $s || rc=1; done
