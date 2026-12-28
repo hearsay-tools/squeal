@@ -1,5 +1,5 @@
 // Review 032-1082 (second reviewer): counted rounds A, B and the fault cases.
-// node rounds.mjs <built> <version> <mode: a|b|fault:<names>> <seed> <rounds> <out>
+// node rounds.mjs <built> <version> <mode: a|b|fault:<names>|live:<name>> <seed> <rounds> <out>
 // Only on a disposable GitHub runner.
 import { spawnSync, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, chmodSync, utimesSync, statSync, renameSync } from 'node:fs';
@@ -12,6 +12,8 @@ const built = resolve(builtArg), out = resolve(outArg), seed = Number(seedArg), 
 const end = Date.now() + Number(process.env.MINUTES ?? 8) * 60000;
 const commit = readFileSync(join(built, 'source-commit.txt'), 'utf8').trim();
 const isHead = !commit.startsWith('859935cb75');
+/** `live:<name>`: mode `a` whose live change is always of this feature. */
+const liveOnly = mode.startsWith('live:') ? mode.slice(5) : '';
 const faults = mode.startsWith('fault:') ? mode.slice(6).split(',') : [];
 mkdirSync(out, { recursive: true });
 const root = join(process.env.RUNNER_TEMP, `r-${process.pid}`);
@@ -131,7 +133,7 @@ function compare(here, fresh) {
 function drop(w) { squeal(w, 'stop'); try { git(one, 'worktree', 'remove', '--force', w); } catch { rmSync(w, { recursive: true, force: true }); git(one, 'worktree', 'prune'); } }
 function draw(n) {
   const all = drawable(faults), got = [];
-  while (got.length < Math.min(n, faults.length || n)) { const d = pick(all); if (!got.some(g => g.feature === d.feature)) got.push(d); }
+  while (got.length < Math.min(n, faults.length || n)) { const d = pick(all); if (!got.some(g => g.feature === d.feature) && d.feature !== liveOnly) got.push(d); }
   return got;
 }
 /** Settles, and gives a difference from plain Vitest more time before it counts. */
@@ -163,10 +165,11 @@ async function roundA(k) {
   row.compare = compare(first.s, fresh); row.earlyKeys = compare(early, fresh).keys.length;
   row.wrongNow = first.bad; row.freshWrong = wrong(fresh, truth);
   // A change of another feature, while the runner here has transformed next to nothing.
-  const others = drawable([]).filter(d => !row.drawn.some(g => g.feature === d.feature));
+  const others = drawable([]).filter(d => liveOnly ? d.feature === liveOnly : !row.drawn.some(g => g.feature === d.feature));
   row.live = pick(others); changeOf(row.live).make(w, 0);
   row.liveWait = squeal(w, 'status', '--wait', '60000', changeOf(row.live).at).status;
   const between = await plain(w, 'live'); row.wrongLive = (await judge(w, between, 'live')).bad;
+  row.liveTaken = taken(log(common, first.s.id));
   row.liveMoved = [...between].filter(([p, o]) => truth.get(p) !== o).length;
   for (const f of flips) put(w, f.at, f.text(1 - row.value));
   const wait = squeal(w, 'status', '--wait', '60000', ...flips.map(f => f.at)); row.wait = wait.status;

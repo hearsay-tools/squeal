@@ -12,6 +12,7 @@
   change of another feature, then after an edit of the files that the first changes made relevant.
   Mode `b`: an edit, a SIGKILL, a branch switch, a tsconfig that is another one for a moment, a late
   file name or damaged stored walks. Mode `fault:<name>,...`: like `a` with these fault cases.
+  Mode `live:<name>`: like `a`, and the live change is always this one.
   A round is `valid` on a head only where its log shows walks that were taken over.
 - `sum.py <folder of downloaded artifacts> [-r]`: totals, with `-r` a line for each round.
 - `walk.mts [cases]`: walks and settings of pairs of small projects, straight from the adapter.
