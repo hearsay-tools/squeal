@@ -66,7 +66,10 @@ receipt, side-store read or writes here. No consumer means no plan.
   bounded reservation and deadline in the caller.
 - Current requires a settled, keyed, complete match to the verified local
   result witness. Setup has no such proof here. Inherited/imported evidence
-  without that witness can supply history, not currentness. The shared
+  without that witness can supply history, not currentness. A set of passes
+  that this worktree took over has one, at its own key, as a run here has
+  (032-1087): before that, one such file made a session start count none of all
+  files as current, and a Stop fail. A set with a failure needs a run here. The shared
   `results` row can change independently. TS records `failure-keys` for stack
   lookup. The private Rust result writer records `dev.results` instead, so
   use its verified key and require the exact producer and run for the frame.

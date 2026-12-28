@@ -91,11 +91,6 @@ fn a_real_start_beside_a_publishing_peer_prints_one_message() {
     for root in [&peer, &repo.root] {
         settle(&layout, &owner, root);
     }
-    // The root can have taken over the peer's pass (032-1085). A pass of its own
-    // stays proven when the peer moves on.
-    let mut run = repo.cli();
-    run.args(["run", "--all", "--force", "--wait", "20000"]);
-    done(run);
 
     let file = |suffix: &str| repo.runtime.join(format!("bin/git{suffix}"));
     let db = Connection::open(repo.root.join(".git/squeal/store.sqlite")).unwrap();
