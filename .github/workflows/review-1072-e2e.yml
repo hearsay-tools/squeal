@@ -1,0 +1,48 @@
+name: Review row 032-1072 one real copy
+on:
+  push:
+    branches: ["cez/60735288-rev-1095-1072"]
+    paths: [".github/workflows/review-1072-e2e.yml", "docs/specifications/032-rust-core/reviews/probes/row-1072-endtoend.rs"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_TARGET_DIR: /tmp/review1072-e2e-target
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - name: Pin candidate and prepare one-shot test
+        run: |
+          cp docs/specifications/032-rust-core/reviews/probes/row-1072-endtoend.rs /tmp/review1072-endtoend.rs
+          git fetch --depth=1 origin c1b946c3222049d9e1c80b81d4c1895e529759b7
+          git checkout --detach c1b946c3222049d9e1c80b81d4c1895e529759b7
+          command -v strace
+          command -v timeout
+          printf '\n#[cfg(target_os = "linux")]\n#[path = "/tmp/review1072-endtoend.rs"]\nmod review1072_endtoend;\n' >> rust/crates/squeal-cli/tests/lifecycle/slow_copy.rs
+      - name: Compile the focused test
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          nice -n 10 cargo test --locked -j 4 -p squeal-cli --test cli review1072_one_real_copy_killed_in_last_five_ms --no-run
+      - name: One real-copy attempt, no timing retry
+        working-directory: rust
+        run: |
+          nice -n 10 cargo test --locked -j 4 -p squeal-cli --test cli review1072_one_real_copy_killed_in_last_five_ms -- --nocapture --test-threads=1 2>&1 | tee /tmp/1072-e2e.log
+      - name: Restore candidate
+        if: always()
+        run: |
+          git restore rust/crates/squeal-cli/tests/lifecycle/slow_copy.rs
+          git rev-parse HEAD
+          git status --short
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: row-1072-e2e-results
+          path: /tmp/1072-e2e.log
+          retention-days: 7
