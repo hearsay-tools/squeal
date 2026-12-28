@@ -170,6 +170,7 @@ impl WorktreeEngine {
         let listed = self.flights.first().is_some_and(|f| !f.active());
         let ended = self.poll_run(event)? && !listed;
         self.check_project_nodes();
+        self.send_cuts()?;
         let soon = now.saturating_add(5);
         // Continue servicing the native feed during a slow write, but do not
         // observe another pass against the same uncommitted ledger. Whoever writes
@@ -418,6 +419,7 @@ impl WorktreeEngine {
                             return Ok(self.retry_discovery());
                         }
                         scan::Poll::Progressed => {
+                            self.note_new_tests();
                             if self.scan.part() > part
                                 && let Some(gap) = self.gaps.get_mut(&part)
                                 && gap.unplanned

@@ -503,6 +503,7 @@ impl WorktreeEngine {
         let numbered = rev.number().is_some();
         if numbered {
             crate::trace::note(format!("revision {:?}: {:?}", rev.number(), rev.changes().iter().take(4).filter_map(|c| Some(String::from_utf8_lossy(self.ledger.paths().resolve(c.path)?).into_owned())).collect::<Vec<_>>()));
+            self.note_edit(rev);
             self.scheduler.note_revision(self.now);
             self.note_gap_edit();
             self.note_remote_edit(rev);

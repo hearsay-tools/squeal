@@ -49,12 +49,14 @@ jobs:
           path: bundles
   case:
     needs: build
-    name: ${{ matrix.name }}
+    name: ${{ matrix.name }} ${{ matrix.round }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
+        name: [calm, group, group-many]
+        round: [1, 2, 3]
         include:
           # Nothing in the background: the listing alone.
           - { name: calm, cases: "few-1:b:30,few-1:f:30,few-2:b:30,few-2:f:30,some-1:b:30,some-1:f:30,some-2:b:30,some-2:f:30,many-1:b:30" }
@@ -68,7 +70,7 @@ jobs:
       - run: |
           sudo mkdir -p /home/user && sudo chown "$USER" /home/user
           mkdir /home/user/in && cp bench/own-repo/* /home/user/in/
-          bash /home/user/in/setup.sh "$COMMIT" B
+          bash /home/user/in/setup.sh "$COMMIT" S B
       - uses: actions/download-artifact@v4
         with:
           name: bundle
@@ -85,16 +87,24 @@ jobs:
           tar tzf /home/user/bundle/squeal-linux-x64.tar.gz | head -n 3
           tar xzf /home/user/bundle/squeal-linux-x64.tar.gz -C "$v"
           ls "$v"
-          mkdir -p /home/user/B/w/.git/squeal && chmod 700 /home/user/B/w/.git/squeal
-          gunzip -c /home/user/pair/B/out/full.sqlite.gz > /home/user/B/w/.git/squeal/store.sqlite
-          chmod 600 /home/user/B/w/.git/squeal/store.sqlite
+          for s in S B; do
+            mkdir -p /home/user/$s/w/.git/squeal && chmod 700 /home/user/$s/w/.git/squeal
+            gunzip -c /home/user/pair/$s/out/full.sqlite.gz > /home/user/$s/w/.git/squeal/store.sqlite
+            chmod 600 /home/user/$s/w/.git/squeal/store.sqlite
+          done
           touch /home/user/trace.log
           . /home/user/in/env.sh B; cd /home/user/B/w; clean squeal --version
-      - run: CASES="${{ matrix.cases }}" bash /home/user/in/side.sh B
+      # Each side alone on the same machine, the first one by turns.
+      - env:
+          CASES: ${{ matrix.cases }}
+        run: |
+          rc=0
+          for s in ${{ matrix.round == 2 && 'B S' || 'S B' }}; do bash /home/user/in/side.sh $s || rc=1; done
+          exit $rc
       - if: always()
-        run: cp /home/user/trace.log /home/user/machine.txt /home/user/B/out/
+        run: mkdir /home/user/all && cp -r /home/user/trace.log /home/user/machine.txt /home/user/S/out /home/user/all/ && mv /home/user/all/out /home/user/all/S && cp -r /home/user/B/out /home/user/all/B
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: case-${{ matrix.name }}
-          path: /home/user/B/out
+          name: case-${{ matrix.name }}-${{ matrix.round }}
+          path: /home/user/all

@@ -330,6 +330,11 @@ impl Index {
                 .beyond(|id| self.beyond.contains(id))
         })
     }
+    /// The files whose published key rests on this path.
+    pub(crate) fn readers_of(&self, ledger: &Ledger, id: PathId) -> Vec<TestFileRef> {
+        let slots = self.readers.get(&id).into_iter().flatten().copied();
+        self.refs(ledger, slots.collect()).unwrap_or_default()
+    }
     fn refs(&self, ledger: &Ledger, slots: BTreeSet<u32>) -> io::Result<Vec<TestFileRef>> {
         let mut refs = vec![];
         for slot in slots {

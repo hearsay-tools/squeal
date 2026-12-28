@@ -5,6 +5,7 @@ mod config;
 mod confirm;
 mod drive;
 mod earlier;
+mod early;
 mod edit;
 mod executable;
 mod first;
@@ -236,6 +237,8 @@ pub struct WorktreeEngine {
     /// To look up in the store with the next keys, moved or not (`learn.rs`).
     look: HashSet<TestFileRef>,
     scheduler: Scheduler,
+    /// Background runs that an edit cuts at the next step (`early.rs`).
+    yields: Vec<squeal_scheduler::RunId>,
     planner_wake: Option<u64>,
     /// The last plan was refused a grant, and the last step made a plan.
     asking: bool,
@@ -393,6 +396,7 @@ impl WorktreeEngine {
             second: vec![],
             look: HashSet::new(),
             scheduler,
+            yields: vec![],
             planner_wake: None,
             asking: false,
             planned: false,

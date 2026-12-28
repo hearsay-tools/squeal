@@ -110,7 +110,7 @@ impl Scheduler {
         None
     }
 
-    fn record_cancel(&mut self, now: u64, run: RunId, reason: Cancel) {
+    pub(super) fn record_cancel(&mut self, now: u64, run: RunId, reason: Cancel) {
         let f = self.flights.get_mut(&run).unwrap();
         if f.tier.kind == Kind::Backlog
             && !f.tier.many
@@ -152,8 +152,12 @@ impl Scheduler {
         let looks = f.selected[&tier.files[0]].second;
         let after = |e: &Entry| (f.tier.many && e.work.many) || (looks && e.work.older);
         let edits = || due().any(|e| e.origin == Origin::Edit && !after(e));
+        let spared = tier.kind == Kind::Backlog && self.spares(f, now);
+        if let Some(at) = f.hung_at().filter(|_| spared) {
+            wake.at(at);
+        }
         if tier.kind == Kind::Backlog
-            && (left.clone().any(replaced) || edits() || self.makes_room(f, now))
+            && (!spared && (left.clone().any(replaced) || edits()) || self.makes_room(f, now))
         {
             return Some(Cancel::Backlog);
         }
@@ -169,7 +173,10 @@ impl Scheduler {
         }
         let waiting = due().any(|e| {
             e.batch.is_some_and(|b| b < rank)
-                || (tier.kind != Kind::Batch && e.origin == Origin::Edit && e.seq > f.seq)
+                || (tier.kind != Kind::Batch
+                    && !spared
+                    && e.origin == Origin::Edit
+                    && e.seq > f.seq)
         });
         if waiting {
             let end = tier.estimated_end;
@@ -235,6 +242,7 @@ impl Scheduler {
                 .and_modify(|r| *r = Report::Unknown)
                 .or_insert(report);
         }
+        self.note_end(&f, results.values().any(|r| *r == Report::Accepted));
         let incomplete = f
             .tier
             .files

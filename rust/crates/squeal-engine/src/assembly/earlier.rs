@@ -52,7 +52,7 @@ impl Earlier {
 }
 
 /// Counts what a key names, so not a document that no test reads.
-fn many(changes: &HashSet<PathId>, index: &Index) -> bool {
+pub(super) fn many(changes: &HashSet<PathId>, index: &Index) -> bool {
     if changes.len() < CATCH_UP_PATHS {
         return false;
     }
