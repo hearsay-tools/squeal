@@ -410,8 +410,12 @@ class Trial:
         if len(pids) != 1:
             raise SetupError('cannot identify scratch daemon pid')
         pid = pids[0]
-        cmdline = Path(f'/proc/{pid}/cmdline').read_bytes().decode().replace('\0',' ')
-        if 'squeal' not in cmdline or 'daemon' not in cmdline:
+        process = Path(f'/proc/{pid}')
+        argv = process.joinpath('cmdline').read_bytes().decode().split('\0')
+        self.record('daemon-identity', pid=pid, argv=argv, lifetimeLock=str(lock))
+        if (process.joinpath('exe').resolve() != self.binary
+                or not any(a in ['--serve-live','--serve-live-inherited'] for a in argv)
+                or str(self.root/'.git') not in argv):
             raise SetupError('pid is not scratch daemon')
         return pid
 
