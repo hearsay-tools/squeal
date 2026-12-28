@@ -101,7 +101,7 @@ def change(name, broken, idx):
 def edit(name, broken, idx):
     file, a, b, y = change(name, broken, idx)
     test, title, reach = PAIRS[name][3:]
-    snap = load(file, a, b, 0 if mode == 'steady' else 120)
+    snap = load(file, a, b, 0 if mode in ('steady','short') else 120)
     stamp = ms(); t = now(); P(file).write_text(y)
     row = dict(name=name, broken=broken, index=idx, reach=reach, write=stamp, **snap)
     out('write', **row)
@@ -142,7 +142,7 @@ def verify(row):
     out('plain', index=row['index'], expected=want, wrong=wrong, tests=len(checks),
         failures=sum(c['status']=='failed' for c in checks))
     live = row['waiting'] and row['open'] > 4 and row['overlap']
-    return not wrong and row['told'] and (mode == 'steady' or live)
+    return not wrong and row['told'] and (mode in ('steady','short') or live)
 
 def ready():
     p = run([*cli, '--version'])
@@ -193,10 +193,20 @@ def completions(begin):
 def series():
     # A steady stream must not slip later when answers are slow or nothing runs.
     zero = now()+30
-    for name in ['few-1','some-1','one','some-2','few-1','some-1']:
+    plan = ['few-1','some-1','one','some-2','few-1','some-1']
+    for name in (plan[:3] if mode == 'short' else plan):
         for broken in (True,False):
             time.sleep(max(0, zero+len(rows)*150-now()))
             edit(name,broken,len(rows))
+    if mode == 'short':
+        time.sleep(max(0, zero+900-now()))
+        # Same next source file as the 30-minute series, just a comment to
+        # end the last group. Exclude all work launched after this boundary.
+        p = P(PAIRS['some-2'][0]); p.write_text(p.read_text()+'// end interval\n')
+        out('boundary',begin=rows[0]['write'],end=ms())
+        event('PostToolBatch',str(p),'Edit','','// end interval')
+        time.sleep(37)
+        return
     time.sleep(max(0, zero+1800+10-now()))
     completions(rows[0]['write'])
 
@@ -213,7 +223,8 @@ def main():
         ready()
         import detail
         reports = detail.observe(store, G, side, P(dest))
-        if mode == 'steady': series()
+        if mode == 'short': detail.sample_keys(store, P(dest), start)
+        if mode in ('steady','short'): series()
         else: pairs()
         # A concurrent background group can still be open when the last hook returns.
         last = rows[-1]['write']
