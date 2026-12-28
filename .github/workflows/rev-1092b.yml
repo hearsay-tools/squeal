@@ -1,23 +1,70 @@
-name: Review 1092b independent faults
+name: Review 1092b repaired child
 on:
   push:
-    branches: [cez/60735288-rev-1092b-faults]
+    branches: [cez/60735288-rev-1092b-repair]
     paths: [.github/rev-1092/**, .github/workflows/rev-1092b.yml]
 permissions: { contents: read, actions: read }
 env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
 jobs:
-  probe:
+  build:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { kind: B, runner: node, use: slow, delay: 0, seed: 400, harness: claude-code, gap: 0 }
-          - { kind: B, runner: node, use: hang, delay: 0, seed: 401, harness: claude-code, gap: 0 }
-          - { kind: B, runner: node, use: kill, delay: 0, seed: 402, harness: claude-code, gap: 0 }
-          - { kind: B, runner: node, use: two, delay: 0, seed: 403, harness: claude-code, gap: 0 }
-          - { kind: B, runner: node, use: edit, delay: 0, seed: 404, harness: claude-code, gap: 0 }
-          - { kind: B, runner: node, use: daemon, delay: 0, seed: 405, harness: claude-code, gap: 0 }
-    name: ${{ matrix.kind }}-${{ matrix.runner }}-${{ matrix.use }}-${{ matrix.delay }}-${{ matrix.gap }}
+          - { name: head, ref: 9102a6f6c1b3ec59edec4d3c9490d1776f9b99a6 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe }
+      - uses: actions/checkout@v4
+        with: { path: src, ref: "${{ matrix.ref }}" }
+      - uses: pnpm/action-setup@v6.1.0
+        with: { package_json_file: src/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: src/.node-version }
+      - name: Required verification on clean source
+        working-directory: src
+        run: |
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git diff --exit-code
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src/rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('src/rust/rust-toolchain.toml', 'src/rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Instrument isolated probe builds
+        run: |
+          python3 -I probe/.github/rev-1092/trace.py src/rust/crates/squeal-engine/src
+          python3 -I probe/.github/rev-1092/fault.py src
+          cd src
+          pnpm run build
+          cd rust
+          rustup toolchain install
+          cargo build --locked -j 4 -p squeal-cli --bin squeal
+          mkdir -p ../../o
+          cp target/debug/squeal ../../o/
+          cp -a ../plugins/claude-code ../../o/plugin
+      - run: tar cf ${{ matrix.name }}.tar -C o .
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.name }}", path: "${{ matrix.name }}.tar", retention-days: 7 }
+  probe:
+    needs: [build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kind: A, runner: node, use: childstop, delay: 0, seed: 501 }
+          - { kind: A, runner: node, use: childstop, delay: 10000, seed: 502 }
+    name: ${{ matrix.kind }}-${{ matrix.runner }}-${{ matrix.use }}-${{ matrix.delay }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -25,22 +72,62 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "26.13.0" }
       - uses: actions/download-artifact@v4
-        with: { path: dl/head, name: head, run-id: "52309546214", github-token: "${{ github.token }}" }
+        with: { path: dl/head, name: head }
       - uses: actions/download-artifact@v4
         with: { path: dl/base, name: base, run-id: "52310099691", github-token: "${{ github.token }}" }
-      - uses: pnpm/action-setup@v6.1.0
       - name: Paired manual hook calls
         run: |
           for x in base head; do mkdir -p b/$x; tar xf dl/$x/$x.tar -C b/$x; done
           m=-
-          if [ "${{ matrix.runner }}" = vitest ]; then
-            mkdir -p /tmp/tpl
-            (cd /tmp/tpl && printf '{"type":"module"}\n' > package.json && pnpm add --ignore-scripts --save-dev vitest@5.0.3)
-            m=/tmp/tpl/node_modules
-          fi
-          ATTENDED=1 GAP=${{ matrix.gap }} HARNESS=${{ matrix.harness }} MODE=${{ matrix.use }} ONLY=${{ matrix.use }},${{ matrix.delay }} COUNT=1 WIDE=10 node .github/rev-1092/probe.mjs ${{ matrix.kind }} 5 "$PWD/b" ${{ matrix.seed }} $m "$PWD/out"
+          ATTENDED=1 ONLY=${{ matrix.use }},${{ matrix.delay }} WIDE=2 node .github/rev-1092/probe.mjs A 1 "$PWD/b" ${{ matrix.seed }} $m "$PWD/out"
       - if: always()
         run: mkdir -p out && cp /tmp/rv-trace out/ || true
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "out-${{ matrix.kind }}-${{ matrix.runner }}-${{ matrix.use }}-${{ matrix.delay }}-${{ matrix.gap }}", path: out, retention-days: 14 }
+        with: { name: "out-${{ matrix.kind }}-${{ matrix.runner }}-${{ matrix.use }}-${{ matrix.delay }}", path: out, retention-days: 14 }
+  mutation:
+    strategy: { fail-fast: false, matrix: { m: [none, child] } }
+    name: repair-C-${{ matrix.m }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe }
+      - uses: actions/checkout@v4
+        with: { path: src, ref: 9102a6f6c1b3ec59edec4d3c9490d1776f9b99a6 }
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src/rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('src/rust/rust-toolchain.toml', 'src/rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+        with: { package_json_file: src/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.19.0" }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: src/.node-version }
+      - working-directory: src
+        run: pnpm install --frozen-lockfile
+      - name: Apply only the child-call mutation
+        working-directory: src
+        run: python3 -I ../probe/.github/rev-1092/child-mutation.py ${{ matrix.m }} && git diff -- rust
+      - name: Child regression and its existing neighboring tests
+        working-directory: src/rust
+        run: |
+          rustup toolchain install
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
+          set +e
+          cargo test --locked -j 4 -p squeal-daemon --features dev-harness --lib -- asleep::missed:: --ignored --test-threads=1 > ../../mutation.log 2>&1
+          result=$?
+          cat ../../mutation.log
+          echo "TEST_EXIT=$result"
+          echo "$result" > ../../mutation.exit
+          if ! grep -Eq '^running [1-9][0-9]* tests' ../../mutation.log; then exit 2; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "repair-mutation-${{ matrix.m }}", path: "mutation.*", retention-days: 7 }
