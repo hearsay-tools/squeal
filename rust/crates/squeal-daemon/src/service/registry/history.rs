@@ -208,15 +208,20 @@ impl Service {
         &self,
         root: &OsString,
         end: Instant,
-        mut reserve: impl FnMut(&mut Registry) -> T,
-    ) -> T {
+        mut reserve: impl FnMut(&mut Registry) -> Result<T, Refusal>,
+    ) -> Result<T, Refusal> {
         const VOTES: Duration = Duration::from_millis(500);
         let by = end.min(Instant::now() + VOTES);
         loop {
             let mut r = self.registry.lock().unwrap();
             let owed = matches!(r.roots.get(root), Some(Slot::History { binding, .. }) if binding.book.owed());
             if !owed || Instant::now() >= by {
-                return reserve(&mut r);
+                match reserve(&mut r) {
+                    Err(Refusal::Full) if Instant::now() + Duration::from_millis(10) < by => {
+                        r.make_room();
+                    }
+                    done => return done,
+                }
             }
             drop(r);
             std::thread::sleep(Duration::from_millis(2));
