@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use crate::file_key::inode_of;
 use crate::js::{number_text, string_to_number};
 use crate::proc_parse::{
     ListenerLine, boot_time, cpu_time, kilobytes, listener_line, lock_line, pressure, stat_row,
@@ -205,10 +206,20 @@ impl PsSource for ProcSource {
             if link().as_ref() != Some(&path) {
                 continue;
             }
-            let held = info.map(|info| {
-                info.lines()
+            // It can have named another file between two equal links. By inode, as
+            // `lock_holders.rs`: btrfs shows another device there than `stat`.
+            let key = self.file_key(Path::new(&path));
+            let held = info.zip(key).and_then(|(info, key)| {
+                let locks: Vec<_> = info
+                    .lines()
                     .filter_map(|line| lock_line(line.strip_prefix("lock:")?))
-                    .any(|l| l.kind == "POSIX" && !l.blocked && l.access == crate::Access::Write)
+                    .collect();
+                let own = locks.iter().all(|l| inode_of(&l.file) == inode_of(&key));
+                own.then(|| {
+                    locks.iter().any(|l| {
+                        l.kind == "POSIX" && !l.blocked && l.access == crate::Access::Write
+                    })
+                })
             });
             found.push((path, held));
         }

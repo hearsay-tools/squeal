@@ -9,6 +9,7 @@ use std::path::Path;
 use squeal_json::JsString;
 use squeal_keys::js::{is_js_whitespace, js_trim};
 
+use crate::file_key::inode_of;
 use crate::js::basename;
 use crate::{LockEntry, PsSource};
 
@@ -65,11 +66,6 @@ fn on_write_lock<'l>(locks: &'l [LockEntry], key: &str) -> Vec<&'l LockEntry> {
         .collect();
     let exact: Vec<&LockEntry> = on_byte.iter().copied().filter(|e| e.file == key).collect();
     if exact.is_empty() { on_byte } else { exact }
-}
-
-/// `key.slice(key.lastIndexOf(":") + 1)`.
-fn inode_of(key: &str) -> &str {
-    key.rfind(':').map_or(key, |at| &key[at + 1..])
 }
 
 fn named(source: &dyn PsSource, entries: &[&LockEntry], waiting: bool) -> Vec<LockHolder> {
