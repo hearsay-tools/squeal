@@ -1,14 +1,15 @@
-import json, os, random, shutil, signal, sqlite3, subprocess as sp, sys, tempfile, threading, time, traceback
+import concurrent.futures, json, os, random, shutil, signal, sqlite3, subprocess as sp, sys, tempfile, threading, time, traceback
 from pathlib import Path
 ROOT=Path('/tmp/drop-bins'); HEAD=ROOT/'drop-runtime/squeal'; OLD=ROOT/'drop-beta/bin/squeal'; STABLE=ROOT/'drop-stable/plugins/claude-code/dist/cli/squeal.mjs'
 CASE=sys.argv[1]; RNG=random.Random(1108114)
 def put(p,s): p.parent.mkdir(parents=True,exist_ok=True);p.write_text(s)
 def emit(**x):print(json.dumps(x,sort_keys=True),flush=True)
 class F:
- def __init__(self,remote=True):
+ def __init__(self,remote=True,separate=False):
   self.h=Path(tempfile.mkdtemp(prefix='drop-'));self.r=self.h/'repo';self.r.mkdir();self.roots=[self.r];self.bin=OLD;self.seen=self.h/'seen';self.errors=[];self.paths=['a.test.mjs','right.test.mjs','red.test.mjs','test_right.py','test_red.py']
   self.env=dict(HOME=str(self.h),XDG_CONFIG_HOME=str(self.h/'.config'),XDG_RUNTIME_DIR=str(self.h/'runtime'),TMPDIR=str(self.h),PATH='/tmp/pyenv/bin:'+str(self.h)+':'+os.environ['PATH'],GIT_NO_REPLACE_OBJECTS='1')
-  (self.h/'runtime').mkdir(); self.cmd('git','init','-q')
+  (self.h/'runtime').mkdir();self.common=self.h/'metadata' if separate else self.r/'.git'
+  init=self.cmd('git','init','-q',*(['--separate-git-dir',str(self.common)] if separate else []));assert init.returncode==0,init.stderr
   for n in ['node_modules','package.json','pnpm-lock.yaml']:
    p=Path('/tmp/v5.0.3')/n
    if p.is_dir():shutil.copytree(p,self.r/n,symlinks=True)
@@ -56,10 +57,10 @@ class F:
  def values(self,s):
   return {x['path']:(x.get('verdict') if x['state']=='current' else x['state']) for x in s.get('selection',{}).get('testFiles',[])}
  def db(self):
-  p=self.roots[0]/'.git/squeal/store.sqlite'
+  p=self.common/'squeal/store.sqlite'
   if not p.exists():return {}
   with sqlite3.connect(f'file:{p}?mode=ro',uri=True) as db:
-   return {'results':db.execute('select c.kind,c.test_path,r.key,r.outcome,r.run_id from results r join checks c on c.id=r.check_id order by c.test_path,r.key,c.kind').fetchall(),'keys':db.execute('select worktree_id,project,path,key,pending from test_file_keys order by worktree_id,project,path').fetchall(),'mark':db.execute("select value from meta where key='dev.upgrade.032-1108'").fetchall(),'remote':db.execute("select key from meta where key glob 'remote-machine:*'").fetchall()}
+   return {'results':db.execute('select c.kind,c.test_path,r.key,r.outcome,r.run_id from results r join checks c on c.id=r.check_id order by c.test_path,r.key,c.kind').fetchall(),'keys':db.execute('select worktree_id,project,path,key,pending from test_file_keys order by worktree_id,project,path').fetchall(),'mark':db.execute("select value from meta where key='dev.upgrade.032-1108'").fetchall(),'remote':db.execute("select key from meta where key glob 'remote-machine:*'").fetchall(),'runs':db.execute('select id,test_files from runs order by started_at').fetchall()}
  def wire(self):
   p=self.h/'wire.jsonl';out=[]
   for line in (p.read_text().splitlines() if p.exists() else []):
@@ -109,7 +110,7 @@ def upgrade(n,mode):
  try:
   proven=seed(x)
   # Seed the linked worktree with the same bad tree and old shared pass.
-  old_hook=x.hook('SessionStart')+x.hook('PostToolUse');linked=x.linked();put(linked/'data/bad.mjs','bad');root=x.r;x.r=linked;x.start();linked_before=x.await_values();linked_proven=x.values(linked_before).get('a.test.mjs')=='pass' and x.oracle().get('a.test.mjs')=='fail';x.r=root
+  old_hook=x.hook('SessionStart')+x.hook('PostToolUse');linked=x.linked();put(linked/'data/bad.mjs','bad');root=x.r;x.r=linked;x.start();x.cli('run','--all','--wait=10000');linked_before=x.await_values();linked_proven=x.values(linked_before).get('a.test.mjs')=='pass' and x.oracle().get('a.test.mjs')=='fail';x.r=root
   if mode not in ['live','live-hook']:
    for path in x.roots:
     x.r=path;x.stop()
@@ -126,8 +127,11 @@ def upgrade(n,mode):
    emit(event='launch',mode=mode,root=str(path),rc=r.returncode,out=r.stdout,err=r.stderr)
   stop_poll=threading.Event()
   def poll():
-   while not stop_poll.is_set():
-    began=time.monotonic();s=x.status();reads.append({'when':'poll','at':time.time_ns()//1000000,'v':x.values(s),'reason':s.get('selection',{}).get('reason')});stop_poll.wait(max(0,.05-(time.monotonic()-began)))
+   def sample():
+    began=time.time_ns()//1000000;s=x.status();reads.append({'when':'poll','at':began,'doneAt':time.time_ns()//1000000,'v':x.values(s),'reason':s.get('selection',{}).get('reason')})
+   with concurrent.futures.ThreadPoolExecutor(max_workers=16) as executor:
+    while not stop_poll.is_set():
+     executor.submit(sample);stop_poll.wait(.05)
   sampler=threading.Thread(target=poll);sampler.start()
   ts=[threading.Thread(target=start_at,args=(root,mode in ['hook','live-hook']))]
   if mode=='both':ts.append(threading.Thread(target=start_at,args=(linked,)))
@@ -158,14 +162,14 @@ def upgrade(n,mode):
  return ok
 
 def scope(n,kind):
- x=F(remote=False)
+ x=F(remote=False,separate=kind=='separate')
  try:
   if kind=='stable-removed':
    x.bin=STABLE;x.pool();x.start();x.run();x.await_values();x.stop();(x.h/'.config/squeal/pools.json').unlink();x.bin=OLD
   x.start();x.run();x.await_values();x.stop()
   if kind=='removed':
    x.pool();x.start();x.run();x.await_values();x.stop();(x.h/'.config/squeal/pools.json').unlink()
-  if kind in ['configured','broken']:x.pool()
+  if kind in ['configured','broken','separate']:x.pool()
   if kind=='broken':put(x.h/'.config/squeal/pools.json','{broken')
   before=x.db();seen_before=x.seen.read_text() if x.seen.exists() else '';x.bin=HEAD;status=x.status();x.start();after=x.db()
   if kind=='late':x.pool()

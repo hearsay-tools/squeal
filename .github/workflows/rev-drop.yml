@@ -9,48 +9,12 @@ env:
   CARGO_PROFILE_DEV_DEBUG: '0'
   CARGO_INCREMENTAL: '0'
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-        with: {fetch-depth: 64}
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with: {node-version-file: .node-version}
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git/db
-            rust/target
-          key: review1108-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: |
-            review1106-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
-            ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - uses: actions/download-artifact@v4
-        with: {name: drop-runtime, path: /tmp/drop-bins, run-id: 52356861411, github-token: "${{ github.token }}"}
-      - name: Exact candidate build and verification
-        run: |
-          set -o pipefail
-          mkdir /tmp/drop-output
-          git switch --detach 2a1c1a26e0
-          git rev-parse HEAD | tee /tmp/drop-output/sha.txt
-          pnpm install --frozen-lockfile 2>&1 | tee /tmp/drop-output/install.log
-          pnpm run lint 2>&1 | tee /tmp/drop-output/lint.log
-          pnpm run typecheck 2>&1 | tee /tmp/drop-output/typecheck.log
-          pnpm run build 2>&1 | tee /tmp/drop-output/build.log
-          git status --short | tee /tmp/drop-output/tree.log
-          (cd rust && cargo build --locked -p squeal-cli -j 4) 2>&1 | tee /tmp/drop-output/cargo.log
-          cp rust/target/debug/squeal /tmp/drop-bins/drop-runtime/squeal
-          cp -r plugins/claude-code/dist/. /tmp/drop-bins/drop-runtime/dist/
-      - uses: actions/upload-artifact@v4
-        with: {name: drop-runtime-stamped, path: /tmp/drop-bins}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: drop-stamp-verify, path: /tmp/drop-output}
-  pilot:
-    needs: build
+  matrix:
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        case: [A-start, A-hook, A-both, A-kill, A-live, A-live-hook, B-local, B-late, B-configured, B-removed, B-broken, B-separate, B-stable-removed, C-stable, C-beta, P, lost]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -59,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version}
       - uses: actions/download-artifact@v4
-        with: {name: drop-runtime-stamped, path: /tmp/drop-bins}
+        with: {name: drop-runtime-stamped, path: /tmp/drop-bins, run-id: 52358648243, github-token: "${{ github.token }}"}
       - name: Fixtures and pilot
         run: |
           set -o pipefail
@@ -69,7 +33,10 @@ jobs:
           (cd /tmp/v5.0.3 && pnpm install --no-frozen-lockfile --config.minimum-release-age=0)
           python3 -m venv /tmp/pyenv
           /tmp/pyenv/bin/pip install pytest
-          python3 -u drop_probe/run.py pilot 2>&1 | tee /tmp/drop-output/pilot.jsonl
+          case '${{ matrix.case }}' in
+            C-*|P|lost) DROP_EXTRA='${{ matrix.case }}' python3 -u drop_probe/extra.py 2>&1 | tee /tmp/drop-output/values.jsonl ;;
+            *) python3 -u drop_probe/run.py '${{ matrix.case }}' 2>&1 | tee /tmp/drop-output/values.jsonl ;;
+          esac
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: drop-pilot, path: /tmp/drop-output}
+        with: {name: drop-${{ matrix.case }}, path: /tmp/drop-output}
