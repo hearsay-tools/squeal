@@ -81,6 +81,10 @@ poll for jumps of the calendar. No sleep is needed in a test.
    - `Cancel(id, cause)`: signal the host once. It still owns the lane.
      Bound host shutdown outside the scheduler. `file_ended(id,file)` is
      progress, not proof. Drain reports and call `finish` even on host loss.
+   - `end_spent(id)` is a cut that the engine decides, where `is_spent` says that
+     nothing is left to do (`spent.rs`, 032-1076). No edit came, so the
+     background has no quiet time after it, and its refused files count
+     towards no rest.
    - `Idle(wake)`: next absolute wake, `None` for events only. Take the
      minimum with watcher, host and reconciliation bounds. Repeat after any
      input, progress, completion or action, with a work limit per engine turn.

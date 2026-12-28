@@ -510,9 +510,11 @@ impl Scheduler {
             pool: next.pool,
             many: next.kind == Kind::Backlog && self.files[&first].work.many,
         };
+        let mut asked = false;
         let mut selected = BTreeMap::new();
         for file in &tier.files {
             let entry = self.files.get_mut(file).unwrap();
+            asked |= entry.is_asked();
             selected.insert(*file, entry.work.clone());
             entry.phase = Phase::Running(id);
             if matches!(next.kind, Kind::Backlog | Kind::Turn) {
@@ -551,6 +553,7 @@ impl Scheduler {
                 answered: false,
                 seq: self.seq,
                 cancelled: None,
+                asked,
                 hung: false,
                 ended: BTreeSet::new(),
                 names: self.names.clone(),

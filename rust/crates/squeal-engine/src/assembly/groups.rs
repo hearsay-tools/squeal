@@ -125,6 +125,15 @@ impl WorktreeEngine {
         Ok(())
     }
 
+    /// An open run of these files goes on, whatever turns up in the store.
+    fn note_awaited(&mut self, files: &[TestFileRef]) {
+        for file in files {
+            if let Some(id) = self.inventory.id(&self.ledger, file) {
+                self.scheduler.note_awaited(id);
+            }
+        }
+    }
+
     fn request_joined(
         &mut self,
         files: &[TestFileRef],
@@ -135,6 +144,7 @@ impl WorktreeEngine {
         if self.tentative_inventory() || !self.control().ready {
             return Err(io::ErrorKind::WouldBlock.into());
         }
+        self.note_awaited(files);
         if forced {
             self.answer_anew(files);
         }
@@ -175,6 +185,7 @@ impl WorktreeEngine {
                 .ok_or_else(|| io::Error::other(format!("not listed: {f:?}")))?;
             ids.push(id);
         }
+        self.note_awaited(files);
         for (&id, file) in ids.iter().zip(files) {
             if forced
                 || self

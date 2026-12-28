@@ -10,7 +10,7 @@ use std::{
     },
 };
 
-fn pass(key: &str) -> Known {
+pub(crate) fn pass(key: &str) -> Known {
     Known {
         key: Some(key.into()),
         run: Provenance {

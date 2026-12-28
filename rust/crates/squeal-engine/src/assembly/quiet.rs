@@ -289,6 +289,7 @@ impl WorktreeEngine {
             Cancel::Superseded => CancelCause::Supersession,
             Cancel::Backlog => CancelCause::Backlog,
             Cancel::Yield => CancelCause::Yield,
+            Cancel::Spent => CancelCause::Supersession,
             // The run's own deadline stops it (`Flight::advance`).
             Cancel::Timeout => return Ok(()),
         };

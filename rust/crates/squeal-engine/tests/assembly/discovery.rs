@@ -377,6 +377,8 @@ mod busy_yield;
 
 #[path = "discovery/cut_aside.rs"]
 mod cut_aside;
+#[path = "discovery/spent.rs"]
+mod spent;
 
 #[path = "discovery/cut_wait.rs"]
 mod cut_wait;
