@@ -572,6 +572,11 @@ class Trial:
                 first = self.compare(first_truth, "first-edit", first_start)
                 truth = self.truth("final")
                 settled = self.await_current(truth)
+                if self.opt.drain_news:
+                    time.sleep(2)
+                    for _ in range(4):
+                        self.hook("post-tool-batch", "PostToolBatch")
+                    self.snapshot()
                 final = self.compare(truth, "final", start)
                 self.phase = "fixing"
                 self.helper(0, 0)
@@ -582,6 +587,8 @@ class Trial:
                 fixed_start = time.monotonic() - self.start
                 fixed_truth = self.truth("fixed")
                 fixed_settled = self.await_current(fixed_truth)
+                if self.opt.drain_news:
+                    time.sleep(2)
                 # Four extra hooks check duplicate delivery after settlement.
                 for _ in range(4):
                     self.hook("post-tool-batch", "PostToolBatch")
@@ -648,6 +655,7 @@ def main():
     parser.add_argument("--lookup-delay-ms", type=int, default=0)
     parser.add_argument("--first-delay-min", type=float, default=0)
     parser.add_argument("--first-delay-max", type=float, default=6)
+    parser.add_argument("--drain-news", action="store_true")
     parser.add_argument("--variant", type=int, choices=range(9))
     opt = parser.parse_args()
     trial = Trial(opt)

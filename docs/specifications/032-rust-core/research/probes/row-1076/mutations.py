@@ -30,6 +30,12 @@ CASES = [
      "squeal-engine", "assembly", "a_setup_file_that_changes_during_a_run_makes_no_test_wait", True),
     ("d8b11f3e01", "crates/squeal-hooks/src/header/lines.rs", "if n.open > 0 {", "if false && n.open > 0 {",
      "squeal-hooks", "hooks", "tests_that_are_still_open_are_said_with_their_least_number", False),
+    ("859935cb75:kept", "crates/squeal-scheduler/src/kept.rs", "self.work.priority = self.work.priority.max(Priority::Transitive);", "self.work.priority = self.work.priority;",
+     "squeal-scheduler", "early", "slow_files_whose_run_was_cut_let_the_others_run", False),
+    ("859935cb75:plan", "crates/squeal-scheduler/src/plan.rs", "entry.takes_its_turn();", "// Deliberately keep the old front place.",
+     "squeal-scheduler", "early", "slow_files_whose_run_was_cut_let_the_others_run", False),
+    ("859935cb75:runs", "crates/squeal-scheduler/src/runs.rs", "entry.work.priority = entry.work.priority.min(before);", "entry.work.priority = entry.work.priority;",
+     "squeal-scheduler", "early", "a_front_place_comes_with_an_edit_and_only_a_run_uses_it_up", False),
 ]
 
 
