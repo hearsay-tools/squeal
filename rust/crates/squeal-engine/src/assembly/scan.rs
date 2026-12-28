@@ -3,7 +3,7 @@ mod cache;
 mod packed;
 mod proof;
 mod window;
-pub(super) use cache::{Cache, Part, edited, incremental, reach, same_environment};
+pub(super) use cache::{Cache, Part, bytes_alone, edited, incremental, reach, same_environment};
 
 use super::*;
 use crate::keying::{Identity, Producer};
@@ -49,6 +49,8 @@ pub(super) struct Scan {
     pub aside: Cache,
     /// `files` is this scan's answer, not a kept list.
     listed: bool,
+    /// The tests of new lists that an edit added, each with its part.
+    pub new_tests: Vec<(usize, TestFileRef)>,
     pub affected: HashMap<usize, Affected>,
     /// The same for the edits since the start, beside what changed before it.
     pub fresh: HashMap<usize, Affected>,
@@ -371,6 +373,8 @@ impl Scan {
                 }
                 Call::List(p) => {
                     let mut files = take!(p);
+                    let new = early::added(&files, changes).into_iter();
+                    self.new_tests.extend(new.map(|f| (self.part, f)));
                     if let Some(lanes) = &self.first {
                         lanes.listed(self.part, &files);
                     }

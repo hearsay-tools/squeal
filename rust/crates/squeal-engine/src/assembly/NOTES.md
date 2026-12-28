@@ -654,7 +654,10 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   capacity pool (tests only) they run at once.
 - **Cancel, withdrawal, stop.** Each run has its own cancel and its own
   reason. `cancel()` cuts all of them. An edit cuts only the runs whose tier
-  the planner supersedes.
+  the planner supersedes. New bytes in a file that a test reads by the last
+  publication cut a background run at once (`early.rs`, 032-1076), and so
+  does a new test when a runner lists it. A file that comes or goes waits for
+  the next publication: the tests of the run make and remove such files.
   A run cut for other work, or at its time limit, has 10 s to end: the
   Vitest host needs up to 6.5 s to kill workers. A stop has 2 s, also when
   the run was cut before. A run that takes longer costs its host and a

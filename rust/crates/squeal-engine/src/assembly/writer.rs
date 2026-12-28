@@ -500,6 +500,7 @@ impl WorktreeEngine {
         self.bare |= batch.force_withdrawal;
         let numbered = rev.number().is_some();
         if numbered {
+            self.note_edit(rev);
             self.scheduler.note_revision(self.now);
             self.note_gap_edit();
             self.note_remote_edit(rev);

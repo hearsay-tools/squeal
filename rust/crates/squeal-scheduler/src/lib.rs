@@ -10,6 +10,7 @@ mod aside;
 pub use aside::Aside;
 mod beside;
 mod broad;
+mod early;
 mod plan;
 mod queue;
 mod remote;
@@ -362,6 +363,8 @@ pub struct Scheduler {
     /// Files without an entry whose edit still has no result.
     unlisted: BTreeMap<FileId, Origin>,
     quiet: queue::Quiet,
+    /// Background runs cut in a row without a result of any file (`early.rs`).
+    fruitless: BTreeMap<Lane, u8>,
     groups: BTreeMap<u32, groups::GroupState>,
     hold: Option<u64>,
     idle: Option<bool>,
@@ -385,6 +388,7 @@ impl Scheduler {
             waits: BTreeMap::new(),
             unlisted: BTreeMap::new(),
             quiet: queue::Quiet::default(),
+            fruitless: BTreeMap::new(),
             groups: BTreeMap::new(),
             hold: None,
             idle: None,

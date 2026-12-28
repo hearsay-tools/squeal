@@ -311,7 +311,12 @@ impl WorktreeEngine {
     }
 
     /// Not only because the settings say that this file needs it.
-    fn reads(&self, key: &crate::keying::FileKey, file: &TestFileRef, path: PathId) -> bool {
+    pub(super) fn reads(
+        &self,
+        key: &crate::keying::FileKey,
+        file: &TestFileRef,
+        path: PathId,
+    ) -> bool {
         !key.declared.contains(&path) || self.keying.observed_path(&self.ledger, file, path)
     }
 

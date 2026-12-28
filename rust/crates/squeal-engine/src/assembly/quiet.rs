@@ -279,7 +279,7 @@ impl WorktreeEngine {
 
     /// Cut a tier for the work that waits for it (011 C4). Only a runner that
     /// can cancel gets here. A guest's lane knows one hard stop.
-    fn yield_tier(
+    pub(super) fn yield_tier(
         &mut self,
         id: squeal_scheduler::RunId,
         reason: squeal_scheduler::Cancel,

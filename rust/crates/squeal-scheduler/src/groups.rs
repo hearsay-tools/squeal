@@ -118,6 +118,7 @@ impl Scheduler {
     /// Every revision, even if no key changed, moves continuous quiet.
     pub fn note_revision(&mut self, at: u64) {
         self.revision_at = Some(at);
+        self.note_edit();
     }
 
     /// A narrow explicit ask. A re-key invalidates it.

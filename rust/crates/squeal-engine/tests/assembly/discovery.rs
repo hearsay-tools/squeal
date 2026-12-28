@@ -375,6 +375,9 @@ mod busy_controls;
 #[path = "discovery/busy_yield.rs"]
 mod busy_yield;
 
+#[path = "discovery/early_cut.rs"]
+mod early_cut;
+
 #[path = "discovery/busy_proving.rs"]
 mod busy_proving;
 

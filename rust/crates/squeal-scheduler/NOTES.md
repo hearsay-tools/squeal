@@ -249,3 +249,13 @@ special cases, token ranking and cross-worktree slot arbitration are not
 modeled. Width inputs are min/max clamps. Policy intervals and stored duration
 inputs are integral milliseconds. A new scheduler starts with no elapsed
 waits. There is no live launcher to benchmark in Wave 5.
+
+## Background runs and edits
+
+`edit_comes` cuts a background run when the engine has seen an edit, before
+the edit's work is queued (032-1076). A test that writes a file which others
+read looks like an edit in each run, so its group could be cut for good. After
+three cuts in a row without a result of any file, the next background run of
+the lane goes on until one of its files has ended or it hangs, also when an
+edit's work waits. A change while no background run is open is somebody's own
+edit and starts the count again.

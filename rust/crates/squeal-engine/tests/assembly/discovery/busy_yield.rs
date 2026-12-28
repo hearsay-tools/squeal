@@ -17,9 +17,12 @@ fn an_edit_cuts_the_backlog_tier_and_its_failure_arrives_first() {
     let t = Scratch::new("busy-yield");
     let mut e = busy(&t, t.reg());
     let f0 = backlog(&t, &mut e);
+    // On hold nothing cuts it at the edit itself (`early_cut.rs`).
+    e.hold_until(Some(u64::MAX));
     let rev = e.control().revision;
     t.write("leaf.mjs", "export default 2;");
     settle(&mut e, rev);
+    e.hold_until(None);
     let both = starts(&t);
     assert_eq!(both.len(), 2);
     // F0's own report: cut, while its slow file still blocks on the gate.

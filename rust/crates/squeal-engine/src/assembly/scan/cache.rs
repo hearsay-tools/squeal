@@ -213,9 +213,13 @@ pub(in crate::assembly) fn edited(changes: &[InvalidatedPath]) -> Vec<String> {
 }
 
 pub(in crate::assembly) fn incremental(change: &InvalidatedPath) -> bool {
-    let name = change.path.rsplit('/').next().unwrap();
-    matches!(change.kind, Change::Change | Change::Touch)
-        && !change.path.split('/').any(|p| p == "node_modules")
+    matches!(change.kind, Change::Change | Change::Touch) && bytes_alone(&change.path)
+}
+
+/// New bytes in it change what it says itself, and no file beside it.
+pub(in crate::assembly) fn bytes_alone(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap();
+    !path.split('/').any(|p| p == "node_modules")
         && !name.contains(".config.")
         && !name.starts_with("tsconfig")
         && !name.starts_with("jsconfig")
