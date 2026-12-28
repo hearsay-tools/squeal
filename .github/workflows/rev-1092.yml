@@ -6,25 +6,9 @@ on:
 permissions: { contents: read, actions: read }
 env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
 jobs:
-  build:
-    strategy: { matrix: { include: [{ name: head, ref: 0c6701c42af981f7e5532ce90f412f6a1c8d768c }, { name: base, ref: a009c534d0b96b523145e577d51c7707055682cf }] } }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-        with: { path: probe }
-      - uses: actions/checkout@v4
-        with: { path: src, ref: "${{ matrix.ref }}" }
-      - run: |
-          python3 -I probe/.github/rev-1092/trace.py src/rust/crates/squeal-engine/src
-          cd src/rust && rustup toolchain install && cargo build --release --locked -p squeal-cli --bin squeal
-          mkdir -p ../../o && cp target/release/squeal ../../o/ && cp -a ../plugins/claude-code ../../o/plugin
-      - run: tar cf ${{ matrix.name }}.tar -C o .
-      - uses: actions/upload-artifact@v4
-        with: { name: "${{ matrix.name }}", path: "${{ matrix.name }}.tar", retention-days: 7 }
   mutant:
-    strategy: { fail-fast: false, matrix: { m: [none, missed, withdrawal, invalidate, shared] } }
-    name: mutant ${{ matrix.m }}
+    strategy: { fail-fast: false, matrix: { m: [invalidate, shared], part: [registration, rest] } }
+    name: mutant ${{ matrix.m }} ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -54,20 +38,23 @@ jobs:
           export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
           cargo build --locked -p squeal-cli
           export SQUEAL_BIN=$PWD/target/debug/squeal
-          a=0; b=0; c=0
-          cargo test --locked --no-fail-fast -p squeal-engine -- --test-threads=1 2>&1 | grep -E '^test .*FAILED|^test result|error(\[|:)' || true
-          cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --test store_and_engine -- journal:: --ignored --test-threads=1 2>&1 | tee j.txt | grep -E '^test .*(FAILED|asleep|peers)|^test result|error(\[|:)' || true
-          cargo test --locked --no-fail-fast -p squeal-cli --test cli -- run::rests:: run::second_worktree:: --include-ignored --test-threads=1 2>&1 | grep -E '^test |error(\[|:)' || true
+          node ../scripts/check-rust-shards.mjs clone-daemon --run ${{ matrix.part }} 2>&1 | grep -E '^test .*FAILED|^test result|error(\[|:)' || true
   probe:
-    needs: [build]
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { kind: A, seed: 0, rounds: 1, runner: node }
-          - { kind: rest, seed: 0, rounds: 1, runner: vitest }
-          - { kind: wake, seed: 0, rounds: 1, runner: node }
-          - { kind: kill, seed: 0, rounds: 2, runner: node }
+          - { kind: A, seed: 1, rounds: 1, runner: node }
+          - { kind: A, seed: 2, rounds: 1, runner: vitest }
+          - { kind: A, seed: 3, rounds: 1, runner: node }
+          - { kind: A, seed: 4, rounds: 1, runner: vitest }
+          - { kind: rest, seed: 1, rounds: 2, runner: node }
+          - { kind: rest, seed: 2, rounds: 2, runner: vitest }
+          - { kind: wake, seed: 1, rounds: 2, runner: node }
+          - { kind: wake, seed: 2, rounds: 2, runner: vitest }
+          - { kind: kill, seed: 1, rounds: 8, runner: node }
+          - { kind: kill, seed: 2, rounds: 8, runner: vitest }
+          - { kind: kill, seed: 3, rounds: 8, runner: node }
     name: ${{ matrix.kind }}-${{ matrix.runner }}-${{ matrix.seed }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -76,13 +63,13 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "26.13.0" }
       - uses: actions/download-artifact@v4
-        with: { path: dl/head, name: head }
+        with: { path: dl/head, name: head, run-id: "52292484599", github-token: "${{ github.token }}" }
       - uses: actions/download-artifact@v4
-        with: { path: dl/base, name: base }
+        with: { path: dl/base, name: base, run-id: "52292484599", github-token: "${{ github.token }}" }
       - run: |
           for x in base head; do mkdir -p b/$x && tar xf dl/$x/$x.tar -C b/$x; done
           m=-
-          if [ "${{ matrix.runner }}" = vitest ]; then mkdir /tmp/tpl && cd /tmp/tpl && npm init -y >/dev/null && npm install --no-audit --no-fund vitest@3.2.4 >/dev/null; m=/tmp/tpl/node_modules; cd -; fi
+          if [ "${{ matrix.runner }}" = vitest ]; then mkdir /tmp/tpl && cd /tmp/tpl && npm init -y >/dev/null && npm install --no-audit --no-fund vitest@5.0.3 >/dev/null; m=/tmp/tpl/node_modules; cd -; fi
           node .github/rev-1092/probe.mjs ${{ matrix.kind }} ${{ matrix.rounds }} "$PWD/b" ${{ matrix.seed }} $m "$PWD/out"
       - if: always()
         run: mkdir -p out && cp /tmp/rv-trace out/ || true

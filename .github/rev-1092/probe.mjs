@@ -16,6 +16,7 @@ const rnd = () => { s0 = (s0 * 1103515245 + 12345) % 2147483648; return s0 / 214
 const between = (a, b) => a + rnd() * (b - a);
 const idOf = (root) => createHash("sha256").update(root).digest("hex").slice(0, 16);
 const trace = () => { try { return readFileSync("/tmp/rv-trace", "utf8").split("\n").filter(Boolean).map((l) => { const [at, id, what] = l.split("\t"); return { at: Number(at), id, what }; }); } catch { return []; } };
+const EXT = vitest ? "txt" : "mjs", val = (v) => (vitest ? v : `export default ${JSON.stringify(v)};`) + "\n";
 const T1 = "t1.test.mjs", F = "f.test.mjs", OK = "ok.test.mjs";
 
 const go = (cmd, args, cwd, env, input) => new Promise((ok) => {
@@ -32,14 +33,14 @@ function test(flag, body) {
   return `${head}
 import { existsSync, readFileSync } from "node:fs";
 const on = () => existsSync(${JSON.stringify(flag)});
-const read = (name) => readFileSync(new URL("./" + name + ".txt", import.meta.url), "utf8").trim();
-test("t", () => { ${body} });
+const read = async (name) => ${vitest ? `readFileSync(new URL("./" + name + ".txt", import.meta.url), "utf8").trim()` : `(await import("./" + name + ".mjs")).default`};
+test("t", async () => { ${body} });
 `;
 }
 
 /** wt0 learns, the others rest. In them, once the flag is there: t1 fails; f fails without it and, if `heals`, passes with it. */
 async function clone(side, tag, count, heals) {
-  const work = `/tmp/rv/${side}-${tag}`, plugin = join(builds, side, "plugin"), flag = join(work, "flag");
+  const work = `/tmp/rv/${side}-${kind}${SEED}-${tag}`, plugin = join(builds, side, "plugin"), flag = join(work, "flag");
   const env = { HOME: join(work, "home"), PATH: `${dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin`, XDG_RUNTIME_DIR: join(work, "run"),
     XDG_CACHE_HOME: join(work, "cache"), TMPDIR: join(work, "tmp"), GIT_NO_REPLACE_OBJECTS: "1", SQUEAL_RUNNER_HOST: join(plugin, "dist/cli/squeal.mjs") };
   for (const d of [env.HOME, env.XDG_RUNTIME_DIR, env.XDG_CACHE_HOME, env.TMPDIR]) mkdirSync(d, { recursive: true, mode: 0o700 });
@@ -50,15 +51,15 @@ async function clone(side, tag, count, heals) {
   put(root, "package.json", `{"type":"module"${vitest ? `,"devDependencies":{"vitest":"*"}` : ""}}`);
   if (vitest) put(root, "vitest.config.mjs", `export default { test: { include: ["*.test.mjs"] } };\n`);
   put(root, "squeal.config.json", JSON.stringify({ ...(vitest ? {} : { nodeTest: [{ name: "app", include: ["**/*.test.mjs"] }] }), coverage: { enabled: false }, runner: { hostIdleMinutes: 1 }, baseline: { onStart: "lookup-then-run-missing" } }));
-  put(root, T1, test(flag, `if (on() && read("peer") !== "good") throw Error("peer is bad");`));
-  put(root, F, test(flag, `const own = read("own"); if (own !== "good" && !(on() && read("second") === "heals")) throw Error("own is bad");`));
-  put(root, OK, test(flag, `if (read("own").length < 1) throw Error("empty");`));
-  for (const [k, v] of [["peer", "good"], ["own", "good"], ["second", "plain"]]) put(root, `${k}.txt`, v + "\n");
+  put(root, T1, test(flag, `if (on() && (await read("peer")) !== "good") throw Error("peer is bad");`));
+  put(root, F, test(flag, `const own = await read("own"), second = on() ? await read("second") : ""; if (own !== "good" && second !== "heals") throw Error("own is bad");`));
+  put(root, OK, test(flag, `if ((await read("own")).length < 1) throw Error("empty");`));
+  for (const [k, v] of [["peer", "good"], ["own", "good"], ["second", "plain"]]) put(root, `${k}.${EXT}`, val(v));
   await git(root, "init", "-q", "-b", "main"); await git(root, "add", "-A"); await git(root, "commit", "-qm", "base");
   const roots = [root];
   for (let i = 1; i <= count; i++) {
     const r = join(work, `wt${i}`); await git(root, "worktree", "add", "-q", "-b", `w${i}`, r);
-    put(r, "peer.txt", "bad\n"); if (i % 2 === 0) put(r, "own.txt", "bad\n"); if (heals) put(r, "second.txt", "heals\n");
+    put(r, `peer.${EXT}`, val("bad")); if (i % 2 === 0) put(r, `own.${EXT}`, val("bad")); if (heals) put(r, `second.${EXT}`, val("heals"));
     await git(r, "commit", "-qam", "own"); roots.push(r);
   }
   // As a symbolic link would be, but each worktree has its own.
@@ -83,7 +84,7 @@ async function clone(side, tag, count, heals) {
   /** In one snapshot: the growth stamp, and per worktree the key and the current result of each file. */
   c.look = () => c.read((d) => {
     const stamp = Number(d.prepare("SELECT value FROM meta WHERE key='dev.inventory.growth'").get()?.value ?? 0);
-    const q = d.prepare(`SELECT k.path, k.key, (SELECT s.outcome||':'||s.validity FROM checks c JOIN known_states s ON s.worktree_id=k.worktree_id AND s.check_id=c.id WHERE c.project=k.project AND c.test_path=k.path AND c.kind='file') state FROM test_file_keys k WHERE worktree_id=?`);
+    const q = d.prepare(`SELECT k.path, k.key, (SELECT CASE WHEN sum(s.outcome='fail') THEN 'fail' ELSE min(s.outcome) END||':'||CASE WHEN count(DISTINCT s.validity)=1 THEN min(s.validity) ELSE group_concat(DISTINCT s.validity) END FROM checks c JOIN known_states s ON s.worktree_id=k.worktree_id AND s.check_id=c.id WHERE c.project=k.project AND c.test_path=k.path) state FROM test_file_keys k WHERE worktree_id=?`);
     return { stamp, trees: roots.map((r) => Object.fromEntries(q.all(idOf(r)).map((x) => [x.path, { key: x.key, state: x.state }]))) };
   });
   return c;
@@ -126,7 +127,7 @@ function watch(c) {
   return w;
 }
 /** The new input of this file is in the shared list, so that a key which leaves it out is an old one. */
-function learnedOf(c) { c.learned = (_, f) => { const name = f === T1 ? "peer.txt" : "second.txt"; return c.read((d) => d.prepare("SELECT value FROM meta WHERE key GLOB 'observed*'").all().some((r) => { try { const j = JSON.parse(r.value); const row = j[f] ?? {}; return JSON.stringify(row).includes(name) || (Array.isArray(j) && JSON.stringify(j).includes(name)); } catch { return r.value.includes(name); } })); }; }
+function learnedOf(c) { c.learned = (_, f) => { const name = f === T1 ? `peer.${EXT}` : `second.${EXT}`; return c.read((d) => d.prepare("SELECT value FROM meta WHERE key GLOB 'observed*'").all().some((r) => { try { const j = JSON.parse(r.value); const row = j[f] ?? {}; return JSON.stringify(row).includes(name) || (Array.isArray(j) && JSON.stringify(j).includes(name)); } catch { return r.value.includes(name); } })); }; }
 async function learn(c, more = "") {
   writeFileSync(c.flag, "");
   for (const f of [T1, F]) appendFileSync(join(c.roots[0], f), `// ${more}${rnd()}\n`);
@@ -134,12 +135,13 @@ async function learn(c, more = "") {
 }
 const events = (c, from) => c.roots.map((r, i) => trace().filter((e) => e.id === idOf(r) && e.at >= from).map((e) => `${e.what}@${Math.round(e.at - from)}`));
 /** A text that calls the tests of a worktree good although t1 fails there. */
-const lies = (text) => [/all 3 test files (are|matched)/i, /3 of 3 test files (are|matched)/i, /PASS\s+\S*t1\.test/, /t1\.test\.mjs[^\n]*\b(passed|passes|pass)\b/i, /no known failures[^\n]*all/i, /3 passed/i].filter((r) => r.test(text)).map(String);
+const lies = (text) => (/all 3 test files (are |matched )?/i.test(text) && !/FAIL[^\n]*t1\.test/.test(text) || /PASS\s+\S*t1\.test|no known failures/i.test(text) ? ["calls t1 good"] : []);
 const close = async (c) => { for (const r of c.roots) await c.cli(r, "stop"); };
 
-const USES = ["tool", "session", "stop", "status", "wait", "run"];
+const USES = ["tool", "tools", "session", "stop", "status", "wait", "run"];
 async function use(c, r, what) {
   const t = now(); let x;
+  if (what === "tools") { const calls = []; for (let k = 0; k < 14; k++) { const y = await c.tool(r, "s"); calls.push([Math.round(now() - t), y.text.slice(0, 700)]); if (/FAIL[^\n]*t1\.test/.test(y.text)) break; await sleep(3000); } return { use: what, began: t, took: Math.round(now() - t), code: 0, calls, text: calls.map((y) => y[1]).join("\n--\n"), err: "" }; }
   if (what === "tool") x = await c.tool(r, "s"); else if (what === "session") x = await c.start(r, "new"); else if (what === "stop") x = await c.stop(r, "s");
   else if (what === "status") x = await c.cli(r, "status"); else if (what === "wait") x = await c.cli(r, "status", "--wait", "60000", T1, F); else x = await c.cli(r, "run", "tests", T1, F, "--wait", "60000");
   return { use: what, began: t, took: Math.round(now() - t), code: x.code, text: x.text.slice(0, 2500), err: x.err.slice(0, 300) };
@@ -155,8 +157,10 @@ async function roundA(side, tag, what, delay, heals) {
     if (!(await until(() => w.grown && trace().filter((e) => e.at >= from && ids(c).includes(e.id) && e.what.startsWith("grow quiet=true")).length >= (delay ? 2 : 0) , 60000, 5))) throw Error(`no learning: ${JSON.stringify(events(c, from))}`);
     if (delay) await sleep(delay);
     const atRest = c.look().trees.slice(1).map(states);
+    const began = now(); let firstRight = {}; const track = until(() => { const l = c.look(); for (const i of [1, 2]) if (right(c, i, l.trees[i])) firstRight[i] ??= Math.round(now() - began); return firstRight[1] !== undefined && firstRight[2] !== undefined; }, 50000);
     const uses = await Promise.all([1, 2].map((i) => use(c, c.roots[i], what)));
-    const l0 = await until(() => { const l = c.look(); return [1, 2].every((i) => right(c, i, l.trees[i])) && l; }, 45000);
+    await track;
+    const l0 = await until(() => { const l = c.look(); return [1, 2].every((i) => right(c, i, l.trees[i])) && l; }, 100);
     const rightAt = l0 ? Math.round(now() - uses[0].began) : null;
     const p = await pass;
     // Is all of it told, each once? The session of before goes on.
@@ -165,7 +169,7 @@ async function roundA(side, tag, what, delay, heals) {
     const end = c.look(); await w.end();
     const real = [await truth(c, 1), await truth(c, 2)];
     const agree = [1, 2].map((i) => Object.entries(real[i - 1]).every(([f, o]) => end.trees[i][f]?.state === `${o}:current`));
-    say({ ...row, learnCode: p.code, atRest, growQuiet: events(c, from).slice(1).map((e) => e.some((x) => x.startsWith("grow quiet=true"))), rightAt, wrong: w.wrong, seen: w.seen, samples: w.samples, error: w.error,
+    say({ ...row, learnCode: p.code, atRest, growQuiet: events(c, from).slice(1).map((e) => e.some((x) => x.startsWith("grow quiet=true"))), rightAt, firstRight, wrong: w.wrong, seen: w.seen, samples: w.samples, error: w.error,
       uses: uses.map(({ began, ...u }) => ({ ...u, lies: lies(u.text) })), later, end: end.trees.slice(1).map(states), real, agree, before: c.told, events: events(c, from) });
   } catch (e) { say({ ...row, unfinished: String(e).slice(0, 1500) }); } finally { if (c) await close(c).catch(() => {}); }
 }
@@ -183,9 +187,9 @@ async function roundB(side, tag, moment) {
     if (moment === "rest") {
       const touched = [];
       for (const t of trees) { touched.push(now()); await c.tool(t.r, "s"); await sleep(150); }
-      const mid = (touched[0] + touched.at(-1)) / 2 + 60000 + 400;
+      const mid = (touched[0] + touched.at(-1)) / 2 + 60000 + 100;
       await sleep(mid - now() - 12000); await c.tool(c.roots[0], "peer");
-      await sleep(mid + between(-300, 300) - L - now());
+      await sleep(mid + between(-500, 300) - L - now());
       from = now(); w = watch(c); pass = learn(c);
       await pass; await sleep(3000);
     } else {
@@ -193,14 +197,14 @@ async function roundB(side, tag, moment) {
       await c.tool(c.roots[0], "peer"); await sleep(1500);
       from = now(); w = watch(c); pass = learn(c);
       if (moment === "wake") did = await Promise.all(trees.map(async (t) => { const off = between(-700, 700); const what = ["tool", "status", "edit", "session"][Math.floor(rnd() * 4)]; await sleep(from + L + off - now()); const at = now();
-        if (what === "edit") appendFileSync(join(t.r, "peer.txt"), "worse\n"); else { const u = await use(c, t.r, what); if (lies(u.text).length && w.grown && at > w.grown) t.lie = u.text; } return { what, at }; }));
+        if (what === "edit") writeFileSync(join(t.r, `peer.${EXT}`), val(`worse ${rnd()}`)); else { const u = await use(c, t.r, what); if (lies(u.text).length && w.grown && at > w.grown) t.lie = u.text; } return { what, at }; }));
       else { await sleep(from + L + between(-300, 1200) - now()); const pids = daemonOf(c); did = [{ what: `kill ${pids.length}`, at: now() }]; if (!pids.length) throw Error("no daemon to kill"); for (const p of pids) process.kill(Number(p), "SIGKILL");
         await pass; for (const r of c.roots) await c.cli(r, "start"); await c.cli(c.roots[0], "run", "tests", T1, F, "--force", "--wait", "60000"); }
       await pass; await sleep(1000);
     }
     if (!w.grown) await until(() => w.grown, 20000);
     const grown = w.grown, ev = trace().filter((e) => e.at >= from - 8000);
-    const asked = now(), uses = await Promise.all(trees.map((t) => use(c, t.r, "tool")));
+    const asked = now(), uses = await Promise.all(trees.map((t) => use(c, t.r, "wait")));
     const good = await until(() => { const l = c.look(); return trees.every((t) => right(c, t.i, l.trees[t.i])) && l; }, 60000);
     const rightAt = good ? Math.round(now() - asked) : null;
     const status = await Promise.all(trees.map((t) => c.cli(t.r, "status", "--wait", "30000", T1, F)));
@@ -214,7 +218,9 @@ async function roundB(side, tag, moment) {
 }
 const sides = SEED % 2 ? ["head", "base"] : ["base", "head"];
 const jobs = [];
-if (kind === "A") { let k = 0; for (let r = 0; r < ROUNDS; r++) for (const what of USES) for (const delay of [0, 10000]) for (const side of sides) jobs.push(() => roundA(side, `a${k++}`, what, delay, (SEED + r + (delay ? 1 : 0)) % 2 === 1)); }
+const only = process.env.ONLY?.split(",");
+if (only) for (const side of sides) jobs.push(() => roundA(side, `x${jobs.length}`, only[0], Number(only[1]), SEED % 2 === 1));
+else if (kind === "A") { let k = 0; for (let r = 0; r < ROUNDS; r++) for (const what of USES) for (const delay of [0, 10000]) for (const side of sides) jobs.push(() => roundA(side, `a${k++}`, what, delay, (SEED + r + (delay ? 1 : 0)) % 2 === 1)); }
 else for (let r = 0; r < ROUNDS; r++) for (const side of sides) jobs.push(() => roundB(side, `${kind}${r}`, kind));
 const WIDE = Number(process.env.WIDE ?? 4);
 await Promise.all(Array.from({ length: WIDE }, async (_, k) => { await sleep(k * 3000); for (let j; (j = jobs.shift()); ) await j(); }));
