@@ -3,6 +3,7 @@ mod ahead;
 mod database;
 mod queue;
 pub(crate) mod reader;
+mod stored;
 mod transaction;
 
 pub(crate) use ahead::Ahead;
@@ -87,6 +88,8 @@ pub struct Job<T> {
     guard: Option<Box<Apply<T>>>,
     apply: Box<Mutation<T>>,
     signal: Option<Arc<AtomicU64>>,
+    /// The results that `apply` stores, for the other worktrees.
+    stores: Vec<(TestFileRef, String)>,
 }
 
 impl Effect {
@@ -212,12 +215,20 @@ impl<T> Job<T> {
             guard: None,
             apply,
             signal: None,
+            stores: vec![],
         }
     }
 
     pub(crate) fn result_commit(mut self, stamp: &Arc<std::sync::OnceLock<Instant>>) -> Self {
         self.kind = "results";
         self.result = Some(stamp.clone());
+        self
+    }
+
+    /// Tell the other worktrees of these results, each with its key, after the
+    /// commit (032-1085).
+    pub(crate) fn stores(mut self, files: Vec<(TestFileRef, String)>) -> Self {
+        self.stores = files;
         self
     }
 
@@ -408,6 +419,10 @@ impl Writer {
     /// Rings after each job of any worktree, for as long as the bell lives.
     pub(crate) fn attach(&self, bell: &Arc<crate::bell::Bell>) {
         self.0.attach(bell);
+    }
+
+    pub(crate) fn stored(&self) -> &stored::Board {
+        self.0.stored()
     }
 
     /// Moves with each job that gets the store and while a statement works.

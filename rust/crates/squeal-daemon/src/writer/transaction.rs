@@ -81,7 +81,7 @@ impl Worker<'_> {
         }
     }
 
-    fn run<T>(&mut self, job: Job<T>) -> Completion<T> {
+    fn run<T>(&mut self, mut job: Job<T>) -> Completion<T> {
         let db = self.db.as_mut().unwrap();
         if job.guard.is_some()
             && let Err(e) = db.authorizer(Some(authorize))
@@ -154,6 +154,8 @@ impl Worker<'_> {
                     if let Some(stamp) = &job.result {
                         let _ = stamp.set(committed);
                     }
+                    let stored = std::mem::take(&mut job.stores);
+                    self.queue.stored().post(&job.root, stored);
                     let (whole, rows) = (committed - start, db.total_changes() - before);
                     self.queue.record(&job, whole, rows, false);
                     if matches!(job.behavior, TransactionBehavior::Immediate) {

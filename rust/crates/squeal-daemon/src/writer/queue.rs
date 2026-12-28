@@ -1,4 +1,4 @@
-use super::{Completion, Priority, Rejected, transaction::Worker};
+use super::{Completion, Priority, Rejected, stored::Board, transaction::Worker};
 use crate::bell::Bell;
 use std::collections::{HashSet, VecDeque};
 use std::io;
@@ -92,6 +92,7 @@ pub(super) struct Queue {
     beats: Arc<AtomicU64>,
     /// Of the worktrees that look at this store after each job (032-591).
     bells: Mutex<Vec<Weak<Bell>>>,
+    stored: Board,
 }
 
 impl Queue {
@@ -125,6 +126,10 @@ impl Queue {
 
     pub fn beats(&self) -> Arc<AtomicU64> {
         self.beats.clone()
+    }
+
+    pub fn stored(&self) -> &Board {
+        &self.stored
     }
 
     pub fn attach(&self, bell: &Arc<Bell>) {

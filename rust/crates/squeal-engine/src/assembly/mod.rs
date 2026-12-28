@@ -20,6 +20,7 @@ mod host;
 use host::{Host, Spec};
 pub use host::{LocalCoverage, ProcessProject};
 pub mod kit;
+mod later;
 mod learn;
 mod logs;
 mod look;
@@ -234,6 +235,8 @@ pub struct WorktreeEngine {
     second: Vec<(TestFileRef, String)>,
     /// To look up in the store with the next keys, moved or not (`learn.rs`).
     look: HashSet<TestFileRef>,
+    /// The same, for what other worktrees stored meanwhile (`later.rs`).
+    later: later::Later,
     scheduler: Scheduler,
     planner_wake: Option<u64>,
     /// The last plan was refused a grant, and the last step made a plan.
@@ -390,6 +393,7 @@ impl WorktreeEngine {
             owed: HashMap::new(),
             second: vec![],
             look: HashSet::new(),
+            later: Default::default(),
             scheduler,
             planner_wake: None,
             asking: false,

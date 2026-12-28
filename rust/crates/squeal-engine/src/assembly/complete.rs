@@ -65,8 +65,9 @@ impl WorktreeEngine {
             let Some(key) = index.get(&self.ledger, f) else {
                 continue;
             };
-            // A runner that failed at start gets the same lookup when it returns.
-            let first = cold || self.returning(&f.project);
+            // A runner that failed at start gets the same lookup when it returns,
+            // and so does a file whose result came to the store later (032-1085).
+            let first = cold || self.returning(&f.project) || self.later.wants(f);
             let own = self.outcomes.known(&self.ledger, f);
             if own.is_some_and(|k| self.tentative_inventory() || k.key.as_ref() == Some(&key.key))
                 || !first
@@ -168,6 +169,9 @@ impl WorktreeEngine {
                 let (inherited, held) = self.peer_results(&index)?;
                 self.remote.lookup.inherited = inherited;
                 self.look.clear();
+                if !self.scan.left_out {
+                    self.later.looked();
+                }
                 self.owe(held);
             }
             let mut next = self.inventory.replace(

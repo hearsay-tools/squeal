@@ -746,3 +746,26 @@ as unleased. Requests may be superseded by a rekey. `engine.nudge_pending()`
 invalidates only the cached planner sleep. The next step still observes idle,
 hold, load, ordering and policy moments. No change to
 normal-priority special cases, unsupported runners or the service idle policy.
+
+## Results that other worktrees store later (032-1085)
+
+A listing reads the store once. What another worktree of the clone stores
+after that came in only with the next listing, so a worktree that joined
+during the first one's first pass kept the results of that moment. Now the
+writer posts the files and keys of each committed result in memory
+(`writer/stored.rs`), its bell wakes the owners as before, and each compares
+the new posts with its own keys (`later.rs`). No clock, no read of the store
+and no write for that.
+
+A post is only a reason to list once more, never a proof. That listing keeps
+all walks, makes the keys from the disk and takes results by `peer_results`,
+so an edit in between, another environment or a set that is not whole keeps
+the result out as ever. A failure is owed a run here, as at a first listing
+(001-170, 032-651). A second after the first post, and at most every ten.
+
+A post is dropped when its key is not the file's: a listing that moves a key
+looks in the store itself. One told while a listing goes on is kept, as that
+one can have read the store before it. At rest nothing is noted. `quiet` asks
+for all files without a result instead, which the listing that ends the rest
+looks for. pytest and a container cannot keep their walks, so they get such
+results with their next listing, whatever its reason.
