@@ -21,7 +21,7 @@ fn review_a_self_writing_import() {
         discovery::install(&t);
         fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
         let tier = if shape == "one-1" { 1 } else { 60 };
-        t.write("squeal.config.json", &format!(r#"{{"baseline":{{"onStart":"lookup-only"}},"coverage":{{"enabled":false}},"runner":{{"tierSize":{tier}}}}}"#));
+        t.write("squeal.config.json", &format!(r#"{{"baseline":{{"onStart":"lookup-only"}},"coverage":{{"enabled":false}},"runner":{{"tierSize":{tier},"backlogTierSize":{tier}}}}}"#));
         t.write("vitest.config.mjs", "class Order { async shard(f){return f;} async sort(f){return f.sort((a,b)=>a.moduleId.localeCompare(b.moduleId));} } export default {test:{cache:false,include:['*.test.mjs'],maxWorkers:2,fileParallelism:true,sequence:{sequencer:Order}}};");
         t.write("shared.mjs", "export default 1;\n");
         t.write("edit.mjs", "export default 1;\n");
@@ -80,7 +80,7 @@ fn review_a_self_writing_import() {
                 println!("A_EDIT_RESULT round={round} edit={edits} ms={} latency_ms={}", measured.elapsed().as_millis(), measured.elapsed().as_millis().saturating_sub((edits*10000) as u128));
                 reported = edits;
             }
-            if (!editing || edits == 12) && current == 60 && !status.running && status.ready { finished = true; break; }
+            if (!editing || (edits == 12 && reported == 12)) && current == 60 && !status.running && status.ready { finished = true; break; }
             std::thread::sleep(Duration::from_millis(4));
         }
         let ms = measured.elapsed().as_millis();
