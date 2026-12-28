@@ -4,12 +4,13 @@ on:
     inputs:
       phase:
         type: choice
-        options: [pilot, counted]
+        options: [pilot, counted, mutations]
         default: pilot
 permissions:
   contents: read
 jobs:
   probe:
+    if: inputs.phase != 'mutations'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -52,13 +53,76 @@ jobs:
       - name: Gateway rounds
         if: startsWith(matrix.lane, 'A')
         working-directory: candidate/rust
-        run: cargo test --locked -p squeal-remote --test review_1091 -- --nocapture --test-threads=1 2>&1 | tee ../../gateway.log
+        run: set -o pipefail; cargo test --locked -p squeal-remote --test review_1091 -- --nocapture --test-threads=1 2>&1 | tee ../../gateway.log
       - name: Client rounds
         if: matrix.lane == 'B'
         working-directory: candidate/rust
-        run: cargo test --locked -p squeal-cli --test cli independent_client_rounds -- --nocapture --test-threads=1 2>&1 | tee ../../client.log
+        run: set -o pipefail; cargo test --locked -p squeal-cli --test cli independent_client_rounds -- --nocapture --test-threads=1 2>&1 | tee ../../client.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: review-1091-${{ inputs.phase }}-${{ matrix.version }}-${{ matrix.lane }}
           path: '*.log'
+
+  mutation:
+    if: inputs.phase == 'mutations'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        kind: [retry, deadline, auth, reason, mask]
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: probe
+      - uses: actions/checkout@v4
+        with:
+          ref: 4dd072ece311c6cbc4738de9f1322e7b526d2700
+          path: candidate
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: candidate/.node-version
+      - name: Toolchain
+        working-directory: candidate/rust
+        run: rustup toolchain install
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            candidate/rust/target
+          key: review-1091-mutant-${{ matrix.kind }}-${{ hashFiles('candidate/rust/Cargo.lock') }}
+          restore-keys: review-1091-Linux-${{ hashFiles('candidate/rust/Cargo.lock') }}-
+      - name: Baseline then deliberate mutation
+        working-directory: candidate/rust
+        run: python3 ../../probe/docs/specifications/032-rust-core/research/probes/row-1091/mutate.py ${{ matrix.kind }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1091-mutation-${{ matrix.kind }}
+          path: '*.log'
+  verify:
+    if: inputs.phase == 'pilot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4dd072ece311c6cbc4738de9f1322e7b526d2700
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm run typecheck
+      - run: pnpm run build
+      - run: git diff --exit-code

@@ -17,11 +17,12 @@ fn independent_gateway_sequences() {
     let base = std::env::var("REVIEW_VERSION").unwrap() == "base";
     let pilot = std::env::var("REVIEW_PHASE").unwrap() == "pilot";
     let shard: usize = std::env::var("REVIEW_SHARD").unwrap_or("0".into()).parse().unwrap();
-    let count = if pilot { 4 } else { 40 };
+    let only = std::env::var("REVIEW_CASE").ok().map(|n| n.parse::<usize>().unwrap());
+    let count = if only.is_some() {1} else if pilot { 4 } else { 40 };
     let mut faults = 0;
     let mut seed = 1091 + shard as u64;
     for round in 0..count {
-        let case = if pilot { [1, 6, 16, 5][round] } else { (round + shard * 7) % 20 };
+        let case = only.unwrap_or_else(|| if pilot { [1, 6, 16, 5][round] } else { (round + shard * 7) % 20 });
         let retries = match case { 1|11|14|16|17 => 1, 2 => 3, 3 => 20, 4 => next(&mut seed)%21, 7 => 2, 8 => 1, 5 => 100, _ => 0 };
         let dir = tempfile::tempdir().unwrap();
         let ca = dir.path().join("ca");
@@ -35,6 +36,7 @@ fn independent_gateway_sequences() {
         let payloads = Arc::new(AtomicUsize::new(0));
         let (done, asked, sent) = (stop.clone(), requests.clone(), payloads.clone());
         let job = thread::spawn(move || {
+            if case == 19 { return; }
             let end = Instant::now()+Duration::from_secs(16);
             while !done.load(Ordering::Acquire) && Instant::now()<end {
                 let Ok((tcp,_)) = listener.accept() else { thread::sleep(Duration::from_millis(2)); continue; };
