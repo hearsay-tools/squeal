@@ -318,11 +318,16 @@ impl WorktreeEngine {
             let changed_selection = self.first.selection(&self.inventory, &file.project)
                 != next.selection(&file.project);
             let last = self.first.known(&self.inventory, &self.ledger, &file);
-            let moved = last.is_none_or(|last| last.key != key.key);
-            // The first part has queued it, or had it run or rest, at this key.
-            let decided = self.inventory.partial
-                && !moved
-                && (self.scheduler.state(id)).is_some_and(|(w, _)| w.key == key.key);
+            // A previous first part may have run this file and the latest
+            // one left it out. Then `last` is from the whole listing before
+            // both. Compare with the work we just took back, even if settled.
+            let scheduled = if self.inventory.partial {
+                self.scheduler.state(id).map(|(w, _)| &w.key)
+            } else {
+                None
+            };
+            let moved = scheduled.or_else(|| last.map(|k| &k.key)) != Some(&key.key);
+            let decided = scheduled.is_some() && !moved;
             let mut work = self.work(&next, id, &file);
             if self.hit(&next, id, &file, key) {
                 self.scheduler.cached(work);

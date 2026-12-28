@@ -12,6 +12,8 @@ mod asked;
 mod elsewhere;
 #[path = "walks_again/long.rs"]
 mod long;
+#[path = "walks_again/returned.rs"]
+mod returned;
 #[path = "walks_again/switch.rs"]
 mod switch;
 
