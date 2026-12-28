@@ -4,12 +4,15 @@ Candidate `d8b11f3e01a220b04ebb304a6d4e07456f47a51d`, base
 `00878f54a5175dcb77517b87057e75b0b67608be`. No counted run has happened
 when this script is first submitted to the coordinator.
 
-`probe.py` uses a generated Git repository, 420 Vitest files and a private HOME
-for each binary and shard. Exactly 210 files import one helper through two
-intermediaries. The helper has its own namesake test. Another 2,100 tracked
-files cross the production parallel-listing threshold. The Vitest load hook
-adds 15 ms per test module to expose listing and edit windows; it does not
-change assertions. A plain Vitest run must first pass all 420 files. Helper
+`probe.py` uses a generated Git repository and a private HOME per binary and
+shard. Fast/default shards have 420 Vitest files, 210 behind one helper through
+two intermediaries. Slow shards have 600 files, 400 behind the helper, safely
+above the production first-part threshold of 200. Three controlled shards
+have 400 files and respectively 199, 200 and 201 helper readers. The helper
+has its own namesake test. Another 2,100 tracked files cross the production
+parallel-listing threshold. A fixture plugin delays test-module loads under
+`runner-host` (15 ms fast, 300 ms slow); assertions and plain Vitest are
+unchanged. A plain Vitest run must first pass every generated file. Helper
 modes 1, 2 and 3 fail three different named tests each; the intermediary
 offset replaces that with three others. Ten tests create and import a module
 in a new temporary directory on every run, two among the helper readers.
@@ -25,7 +28,9 @@ switch in the disposable repository, two successive further edits, and a
 second worktree sharing results. The branch switch moves HEAD to a second
 commit with another helper mode and an added test. Eighteen shards use the default
 isolate, coverage, tier and worker settings; forty-two use the explicit
-controlled settings. The groups are reported separately. Plain Vitest runs
+controlled settings, half with the slower fixture. The groups are reported
+separately. Slow controlled shards use an edit tier of one to expose the
+namesake result before its peers are listed. Plain Vitest runs
 with `--no-isolate --maxWorkers=2` on the final files and on
 the fix. Status is sampled about every 100 ms, including directory waits of
 1 ms. The directory selection does not request missing runs. Hooks use
@@ -37,18 +42,16 @@ bounded pending ring until the plain oracle returns. Wrong-current rows
 include the age since the edit. The base is measured in the same way. Reads crossing an
 edit boundary are excluded from wrong-current comparisons.
 
-Case B plans 40 shards per binary, two attempts per shard. The target remains
-40 kills witnessed inside the listing window per version; attempts after that
-window are retained and counted separately. Each waits for a witnessed open listing, chooses a seeded delay
-across the whole listing duration measured by its pilot, and sends SIGKILL
+Case B plans 20 shards per binary, two rounds per shard: 24 helper edits in
+the slower fixture and 16 real branch switches. Each chooses a seeded delay
+from zero to the pilot listing duration plus one second, and sends SIGKILL
 only to the exact supplied release binary whose argv
 names this scratch Git common directory. `start` and the normal hooks resume
-work. No further edit occurs before comparison with plain Vitest. An attempt
-without an observed listing window is recorded as incomplete, never counted
-as a crash round. The kill row says whether the listing remained open and
-whether the helper own test had already been told. Pre-kill observations
-remain available to reject attempts
-whose actual window was outside the requested boundary.
+work. No further edit occurs before comparison with plain Vitest. Each kill
+counts even if the last status said the listing had ended. The kill row keeps
+that last status, its age, whether the own test was current or already told,
+and how many files remained open. Report the states separately; if fewer
+than 15 head kills have an open listing, add rounds.
 
 A replacement listing is open when `runnerPartPending` is true or
 `testFilesListed` is false. The former explicitly means the current revision
@@ -62,14 +65,21 @@ Case C (`mutations.py`) has one mutation for each of the eight product commits.
 It requires the named test to pass unchanged and then fail by assertion.
 Compilation errors, timeouts, skipped tests and zero matching tests do not
 kill a mutant. Changes are made only in the CI checkout and restored exactly.
+The first mutations for 5161737014 and eb60dd6fad survived their named tests;
+retain those results. Further mutants respectively remove the permission to
+start a first part beside cut runs, and make all outside modules request a
+listing. Their new results are separate evidence, not replacements.
 
 The probe workflow temporarily replaces `.github/workflows/rust-parity.yml`
 on the review branch only, because that existing workflow can be dispatched
 against a branch. Its `build` stage builds each exact binary with `--release`
 in jobs bounded to 30 minutes. Later stages reuse those artifacts by run ID.
-The `pilot` stage runs one A default, one A controlled and one B shard per
-version, plus the first mutation. Raw pilot rows must be read before `count`. At most
-40 case jobs run simultaneously. Test jobs have a ten-minute bound and use
+The `pilot` stage runs A defaults, A controlled, B helper and B branch per
+version. The focused `window` stage holds a first helper edit for six seconds
+to witness the own-test result while the rest is unlisted; counted A delays
+remain random from zero to six seconds. Raw pilot rows must be read before
+`count`. At most 38 case jobs run simultaneously, leaving room for the two
+timing jobs. Test jobs have a ten-minute bound and use
 `set +e`. A driver stops starting new rounds after 510 seconds. Its JSON reports
 planned, attempted and completed counts separately. Missing rounds need a
 later explicitly reported shard; they are never filled with constant results.
