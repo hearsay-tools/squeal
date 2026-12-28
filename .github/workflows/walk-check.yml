@@ -1,4 +1,4 @@
-name: Walk check (032-1082), React
+name: Walk check (032-1082), one name once
 on:
   push:
     branches: [cez/60735288-walk-check]
