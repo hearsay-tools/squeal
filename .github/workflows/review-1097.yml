@@ -1,0 +1,74 @@
+name: Review 1097
+on:
+  push:
+    branches: ['cez/60735288-rev-1097*']
+    paths: ['.github/review-1097/**', '.github/workflows/review-1097.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [base, head, no-keep, no-drop, no-free, hint-always]
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Save review helpers
+        run: cp -r .github/review-1097 "$RUNNER_TEMP/review-1097"
+      - name: Pin reviewed sources and mutate when requested
+        env:
+          BUILD: ${{ matrix.build }}
+        run: |
+          if [ "$BUILD" = base ]; then
+            git checkout --detach 2334af65c599483278418c115f25d1c44bc07a91
+          else
+            git checkout --detach 6ddb68d8bae685540dc139807b03434873017096
+          fi
+          python3 "$RUNNER_TEMP/review-1097/mutate.py" "$BUILD"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: Linux-X64-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: Linux-X64-cargo-
+      - name: Build pinned binary
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo build --locked -p squeal-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binary-${{ matrix.build }}
+          path: rust/target/debug/squeal
+  smoke:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: binaries
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: chmod +x binaries/binary-*/squeal
+      - run: python3 .github/review-1097/probe.py smoke binaries
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-evidence
+          path: review-output
