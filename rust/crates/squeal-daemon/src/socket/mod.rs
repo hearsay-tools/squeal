@@ -171,6 +171,10 @@ pub enum Explicit {
 
 /// One request per connection. `files` opts in to individual observations.
 pub enum Request {
+    /// A status call, only to the clone already running. Never lift a stop.
+    Resume {
+        settings: Settings,
+    },
     Register {
         settings: Settings,
         replace: Option<String>,
@@ -233,6 +237,8 @@ pub enum Request {
         query: Checkpoint,
     },
     Stats,
+    /// A caller about to use this root, not a clone-wide poll.
+    Locate(PathBuf),
     /// Clone-wide, whoever is registered.
     Shutdown,
     /// 032-592: ends an owner that is still Starting (tag 20). One that serves
@@ -315,6 +321,8 @@ pub enum Refusal {
     Conflict,
     TooLarge,
     Failed,
+    /// All engine slots in this clone are occupied. Not transient socket contention.
+    Full,
 }
 
 /// A service-owned, non-secret object or a closed error code. No error text on the wire.

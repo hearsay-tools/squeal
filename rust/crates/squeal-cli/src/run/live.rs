@@ -85,7 +85,7 @@ impl Live {
         let call = |request: &Request| {
             serving::answered(end, || ask(&layout, &owner, request, budget(end, SOCKET)))
         };
-        let stats = call(&Request::Stats)?;
+        let stats = call(&Request::Locate(root.into()))?;
         let joined = serving::registration(&stats, &owner, &id)?;
         let ours = joined.is_none();
         let registration = match joined {

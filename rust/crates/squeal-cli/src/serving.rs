@@ -114,8 +114,21 @@ pub(crate) fn busy() -> io::Error {
 pub(crate) fn is_busy(e: &io::Error) -> bool {
     e.get_ref().is_some_and(|e| e.is::<Busy>())
 }
+pub(crate) const FULL: &str = "this repository's daemon is at its limit of 32 worktrees. End a session or run `squeal stop` in a worktree you do not need, then try again.";
+#[derive(Debug)]
+struct Full;
+impl fmt::Display for Full {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(FULL)
+    }
+}
+impl std::error::Error for Full {}
+pub(crate) fn is_full(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|e| e.is::<Full>())
+}
 pub(crate) fn refused(why: Refusal) -> io::Error {
     match why {
+        Refusal::Full => io::Error::other(Full),
         Refusal::Busy => io::ErrorKind::WouldBlock.into(),
         Refusal::Unavailable | Refusal::NotRegistered => ended(
             io::ErrorKind::Other,

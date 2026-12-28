@@ -109,11 +109,21 @@ impl Service {
         object! {"main"=>main,"code"=>code,"lint"=>lint}
     }
     fn stats(&self) -> Value {
+        self.stats_for(None)
+    }
+    fn stats_for(&self, using: Option<&Path>) -> Value {
         let c = self.controls;
         // Rows and pending intents from one registry snapshot (032-369).
-        let ((roots, failures, cleanup), intents) = {
-            let registry = self.registry.lock().unwrap();
-            (registry.observations(), registry.intent_ids())
+        let ((roots, failures, cleanup), intents, full) = {
+            let mut registry = self.registry.lock().unwrap();
+            if let Some(root) = using {
+                registry.locate(root);
+            }
+            (
+                registry.observations(),
+                registry.intent_ids(),
+                registry.full(),
+            )
         };
         object! {
             "server"=>&self.server,"pid"=>i64::from(std::process::id()),
@@ -121,7 +131,7 @@ impl Service {
                 "purges"=>self.purges.load(Relaxed),"purgeFailures"=>self.purge_failures.load(Relaxed)},
             "writers"=>self.writer_stats(),
             "capacity"=>self.shared.stats(),
-            "roots"=>roots,"ownerFailures"=>failures,"cleanupFailures"=>cleanup.total(),
+            "roots"=>roots,"full"=>full,"ownerFailures"=>failures,"cleanupFailures"=>cleanup.total(),
             "cleanupFailureDetails"=>cleanup.details(),"intents"=>intents,
         }
     }
@@ -280,8 +290,10 @@ impl Service {
                 Ok(value)
             }),
             Request::Stats => Ok(self.stats()),
+            Request::Locate(root) => Ok(self.stats_for(Some(&root))),
             // The desk answers these itself, only while Starting.
             Request::Intend { .. } | Request::Abandon => Err(Refusal::Invalid),
+            Request::Resume { settings } => self.resume(settings, end),
             Request::Register { settings, replace } => in_turn(end, || {
                 self.register(settings.clone(), replace.clone(), end)
             }),

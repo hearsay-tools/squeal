@@ -178,6 +178,7 @@ fn serve_native(repo: &Repo, io: &mut Io<'_>, handoff: Option<&Handoff>) -> Resu
             cmd = command(io)
         )
         .into()),
+        Err(e) if e.downcast_ref().is_some_and(serving::is_full) => Err(e),
         Err(e) if e.downcast_ref().is_some_and(serving::is_busy) => Err(kept_busy(repo).into()),
         Err(e) if native::timed_out(e.as_ref()) => Err(unreachable(repo).into()),
         Err(e) => Err(format!(

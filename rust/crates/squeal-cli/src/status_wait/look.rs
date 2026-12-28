@@ -31,7 +31,7 @@ const AGAIN: Duration = Duration::from_millis(5);
 /// Why a named status without a verdict says so in JSON.
 pub(super) const REASON: &str = "unsynced";
 /// The same in its text.
-pub(super) const UNSYNCED: &str = "the daemon has not stored its pass over the latest edits";
+pub(super) const UNSYNCED: &str = "the daemon has not stored its pass over the latest edits; comparison with the files is pending";
 
 /// Whether the store has all edits, as far as a command can know it.
 #[derive(Clone, Copy)]
@@ -42,7 +42,13 @@ pub(crate) struct Look {
 
 /// Before a command reads the store.
 pub(crate) fn first(cwd: &Path) -> Look {
-    let synced = !unseen(cwd).unwrap_or(false);
+    check(cwd, false)
+}
+pub(crate) fn status(cwd: &Path) -> Look {
+    check(cwd, true)
+}
+fn check(cwd: &Path, resume: bool) -> Look {
+    let synced = !unseen(cwd, resume).unwrap_or(false);
     if !synced {
         squeal_store::unsynced();
     }
@@ -50,8 +56,8 @@ pub(crate) fn first(cwd: &Path) -> Look {
 }
 
 /// For a status whose own `Refresh` got no answer.
-pub(super) fn confirmed(root: &Path) -> bool {
-    let old = limited(root) || unlooked(root);
+pub(super) fn confirmed(root: &Path, no_daemon: bool) -> bool {
+    let old = unlooked(root) || (!no_daemon && limited(root));
     if old {
         squeal_store::unsynced();
     }
@@ -82,11 +88,11 @@ impl Look {
 }
 
 /// Whether the results can be older than the last edit.
-fn unseen(cwd: &Path) -> Option<bool> {
+fn unseen(cwd: &Path, resume: bool) -> Option<bool> {
     let root = squeal_store::layout::find_worktree_root(cwd)?;
     let end = Instant::now() + LOOK;
     let mut live = None;
-    if before_first_look(&root, end, &mut live) {
+    if before_first_look(&root, end, &mut live, resume) {
         return Some(true);
     }
     if !limited(&root) {
@@ -105,10 +111,15 @@ fn unseen(cwd: &Path) -> Option<bool> {
 
 /// Waits for the first look of a daemon that began just now. One that ended
 /// before it has left the mark, and nobody waits for that.
-fn before_first_look(root: &Path, end: Instant, found: &mut Option<Live>) -> bool {
+fn before_first_look(root: &Path, end: Instant, found: &mut Option<Live>, resume: bool) -> bool {
     loop {
         let by = end.min(Instant::now() + ANSWER);
-        let waits = match Live::connect(root, false, by) {
+        let answer = if resume {
+            Live::observe(root, by)
+        } else {
+            Live::connect(root, false, by)
+        };
+        let waits = match answer {
             Err(e) if gone(&e) => return unlooked(root),
             Err(e) if starting(&e) => true,
             // Also a daemon that is too busy to answer: the store tells.
