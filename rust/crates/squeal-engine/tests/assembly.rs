@@ -1,9 +1,10 @@
 use squeal_engine::assembly::{Registration, Saving, Seed, WorktreeEngine, Write};
 use squeal_scheduler::capacity::{Admission, Capacity};
+use squeal_scheduler::{Allocation, Ask, RunId};
 use squeal_worktree::WorktreeEnv;
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs, io,
     path::PathBuf,
     process::Command,
@@ -131,28 +132,65 @@ use squeal_engine::outcomes::{Decision, End, Outcome, ResultBatch};
 use squeal_json::{array, object};
 use squeal_scheduler::Phase;
 
-// Keep the watch clock fixed unless a test advances it. The transport runs on real deadlines.
-/// A step as the daemon makes it: the pool has a place for each tier, and hears
-/// afterwards which of them hold one. It ends the test if one has none (032-1076).
+/// A step as the daemon makes it: the pool offers a place for each tier, and
+/// hears afterwards which of them hold one. It ends the test if one was never
+/// offered (032-1076). A test that hands out places itself calls `step_with`.
 trait Step {
     fn step(&mut self, now: u64, at: i64) -> io::Result<u64>;
 }
 impl Step for WorktreeEngine {
     fn step(&mut self, now: u64, at: i64) -> io::Result<u64> {
-        thread_local!(static SEATS: RefCell<HashMap<String, Admission>> = RefCell::default());
+        thread_local!(static SEATS: RefCell<HashMap<String, Seat>> = RefCell::default());
         SEATS.with_borrow_mut(|seats| {
-            let seat = seats.entry(self.worktree().to_owned()).or_insert_with(|| {
-                let pool = Capacity::new(64.try_into().unwrap(), 1.try_into().unwrap());
-                pool.register().unwrap()
-            });
-            let mut turn = seat.turn(now);
+            let seat = seats.entry(self.worktree().to_owned()).or_default();
+            seat.take_over(now, self);
+            let mut turn = seat.admission.turn(now);
             let next = self.step_with(now, at, |ask| turn.offer(ask), |_| {});
             turn.finish(self.charged_tiers());
+            seat.seen.extend(self.charged_tiers().map(|t| t.id));
             next
         })
     }
 }
+/// A worktree's place in a pool of its own, and each tier that ever held one.
+struct Seat {
+    admission: Admission,
+    seen: HashSet<RunId>,
+}
+impl Default for Seat {
+    fn default() -> Self {
+        let pool = Capacity::new(64.try_into().unwrap(), 1.try_into().unwrap());
+        Self {
+            admission: pool.register().unwrap(),
+            seen: HashSet::new(),
+        }
+    }
+}
+impl Seat {
+    /// Gives a place to each tier that a step with places of the test's own
+    /// started. One that gave its place back gets none: that is a fault.
+    fn take_over(&mut self, now: u64, e: &WorktreeEngine) {
+        for new in e.charged_tiers() {
+            if self.seen.contains(&new.id) {
+                continue;
+            }
+            let mut turn = self.admission.turn(now);
+            if let Allocation::Local(want) = new.allocation {
+                turn.offer(Ask {
+                    lane: new.lane,
+                    kind: new.kind,
+                    want,
+                    least: want,
+                    pool: new.pool,
+                });
+            }
+            self.seen.insert(new.id);
+            turn.finish(e.charged_tiers().filter(|t| self.seen.contains(&t.id)));
+        }
+    }
+}
 
+// Keep the watch clock fixed unless a test advances it. The transport runs on real deadlines.
 fn pump(e: &mut WorktreeEngine, now: u64) -> Option<ResultBatch> {
     let next = e.step(now, 1_000 + now as i64).unwrap();
     assert!(next >= now);
