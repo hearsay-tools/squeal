@@ -108,28 +108,13 @@ pub(in crate::service) fn drive(ctx: &mut Live<'_>, hook: &Hook) -> Result<Reply
             if let Some(DirectIdle::Tentative { epoch }) = step.entry().direct_idle {
                 return ctx.confirm_idle(step, epoch);
             }
-            // Before the store-only paths, including a kept start and a silent
-            // tool batch. A parked waiter or a ping is not a new use.
-            if ctx.history.is_none()
-                && matches!(
-                    step.prepare().event,
-                    Event::Before { .. }
-                        | Event::Start { .. }
-                        | Event::SubagentStart { .. }
-                        | Event::Prompt { .. }
-                        | Event::PreInvocation { .. }
-                        | Event::PostToolBatch { .. }
-                        | Event::PostToolUse
-                        | Event::Run
-                        | Event::Boundary { .. }
-                        | Event::Register
-                        | Event::After { .. }
-                )
-            {
-                ctx.engine()?.look_if_missed();
-            }
             match step.prepare().event {
-                Event::Before { .. } => before::run(ctx, step),
+                Event::Before { .. } => {
+                    if ctx.history.is_none() {
+                        ctx.engine()?.look_if_missed();
+                    }
+                    before::run(ctx, step)
+                }
                 Event::Stop { guarded: false, .. } | Event::SubagentStop { .. } | Event::Settle => {
                     fast::run(ctx, step)
                 }

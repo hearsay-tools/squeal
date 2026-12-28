@@ -55,7 +55,10 @@ fn missed(harness: Harness, first: Option<Event>) {
     );
     let start = event(harness, "main", Some(g), Event::Start { source });
     let text = deliver(&p, start);
-    assert!(text.contains(CONFIRMED), "{text}");
+    assert!(
+        text.contains("registered") && text.contains("Known failures: 0"),
+        "{text}"
+    );
     let stop = || {
         event(
             harness,
