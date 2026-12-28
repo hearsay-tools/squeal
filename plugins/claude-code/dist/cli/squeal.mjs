@@ -1002,8 +1002,8 @@ function heartbeatLateBy(record2, now) {
 function heartbeatGraceEnd(record2) {
   return record2.heartbeatAt + heartbeatGraceMs(record2.heartbeatIntervalMs);
 }
-function beatBetween(first2, second) {
-  return second.heartbeatAt > first2.heartbeatAt;
+function beatBetween(first3, second) {
+  return second.heartbeatAt > first3.heartbeatAt;
 }
 function lastHeartbeat(row2) {
   return row2?.daemon?.heartbeatAt ?? row2?.lastHeartbeatAt ?? null;
@@ -1514,16 +1514,16 @@ function lifeOf(pid) {
   } catch {
     return null;
   }
-  const fields = text5.slice(text5.lastIndexOf(")") + 2).split(" ");
-  const zombie = fields[0] === "Z" || fields[0] === "X";
-  const dying = zombie || (Number(fields[6]) & PF_EXITING) !== 0;
+  const fields2 = text5.slice(text5.lastIndexOf(")") + 2).split(" ");
+  const zombie = fields2[0] === "Z" || fields2[0] === "X";
+  const dying = zombie || (Number(fields2[6]) & PF_EXITING) !== 0;
   const entry4 = {
     pid,
-    ppid: Number(fields[1]),
-    pgrp: Number(fields[2]),
-    start: Number(fields[19])
+    ppid: Number(fields2[1]),
+    pgrp: Number(fields2[2]),
+    start: Number(fields2[19])
   };
-  return { ...entry4, dying, zombie, stopped: fields[0] === "T" || fields[0] === "t" };
+  return { ...entry4, dying, zombie, stopped: fields2[0] === "T" || fields2[0] === "t" };
 }
 function exited(entry4) {
   const life = lifeOf(entry4.pid);
@@ -2180,7 +2180,7 @@ function* deleteByKey(conn, rule3) {
   const read8 = (from) => `SELECT ${columns} FROM ${rule3.table}
      WHERE ${from ? `(${columns}) > (${after3}) AND ` : ""}(${rule3.search})
      ORDER BY ${columns} LIMIT ${batch}`;
-  const first2 = read8(false);
+  const first3 = read8(false);
   const next = read8(true);
   const named5 = rule3.key.map((_, i3) => `value ->> ${i3}`).join(", ");
   const remove2 = `DELETE FROM ${rule3.table}
@@ -2191,7 +2191,7 @@ function* deleteByKey(conn, rule3) {
     let keys = [];
     yield () => {
       const rows = conn.read(
-        () => last === null ? conn.all(first2, ...searchParams) : conn.all(next, ...last, ...searchParams)
+        () => last === null ? conn.all(first3, ...searchParams) : conn.all(next, ...last, ...searchParams)
       );
       keys = rows.map((row2) => rule3.key.map((column) => row2[column]));
       return false;
@@ -4786,9 +4786,9 @@ function runGitBytes(cwd, args2, options = {}) {
   });
 }
 function splitNul(output) {
-  const fields = output.split("\0");
-  if (fields.at(-1) === "") fields.pop();
-  return fields;
+  const fields2 = output.split("\0");
+  if (fields2.at(-1) === "") fields2.pop();
+  return fields2;
 }
 var REPOSITORY_VARIABLES;
 var init_git = __esm({
@@ -5315,15 +5315,15 @@ function supersede(older, newer) {
   };
 }
 function mergeChanges(changes) {
-  const first2 = /* @__PURE__ */ new Map();
+  const first3 = /* @__PURE__ */ new Map();
   const last = /* @__PURE__ */ new Map();
   const held4 = /* @__PURE__ */ new Map();
   for (const change4 of changes) {
-    if (!first2.has(change4.path)) first2.set(change4.path, change4);
+    if (!first3.has(change4.path)) first3.set(change4.path, change4);
     last.set(change4.path, change4);
     if (change4.newHash !== null) held4.set(change4.path, change4.newHash);
   }
-  return [...first2.values()].map(({ path, oldHash }) => {
+  return [...first3.values()].map(({ path, oldHash }) => {
     const { newHash, ignored: ignored2 } = last.get(path);
     const before5 = oldHash === null && newHash === null ? held4.get(path) ?? null : oldHash;
     return { path, oldHash: before5, newHash, ...ignored2 === true ? { ignored: ignored2 } : {} };
@@ -5678,27 +5678,27 @@ function nodeTestProjects(value, path) {
 function withDefaults(entry4) {
   return { ...entry4, argv: entry4.argv ?? [], env: entry4.env ?? {} };
 }
-function projectEntries(value, path, fields, required, withDefaults5, check3) {
+function projectEntries(value, path, fields2, required, withDefaults5, check3) {
   if (!Array.isArray(value)) return "an array of projects";
   const kept6 = [];
   const problems = [];
   value.forEach((entry4, index) => {
     const at2 = `${path}[${index}]`;
-    const problem = entryProblem(entry4, at2, kept6, fields, required, check3);
+    const problem = entryProblem(entry4, at2, kept6, fields2, required, check3);
     if (problem === null) kept6.push(withDefaults5(entry4));
     else problems.push(problem);
   });
   return { kept: kept6, problems };
 }
-function entryProblem(entry4, at2, kept6, fields, required, check3) {
+function entryProblem(entry4, at2, kept6, fields2, required, check3) {
   if (!isRecord(entry4))
     return `"${at2}" must be an object, got ${JSON.stringify(entry4)}; it is skipped`;
   const named5 = nonEmptyString(entry4.name) === null ? entry4.name : null;
   const skipped3 = named5 === null ? "it is skipped" : `project ${JSON.stringify(named5)} is skipped`;
   for (const key5 of Object.keys(entry4)) {
-    if (!Object.hasOwn(fields, key5)) return `unknown key "${at2}.${key5}"; ${skipped3}`;
+    if (!Object.hasOwn(fields2, key5)) return `unknown key "${at2}.${key5}"; ${skipped3}`;
   }
-  for (const [key5, field] of Object.entries(fields)) {
+  for (const [key5, field] of Object.entries(fields2)) {
     const given3 = entry4[key5];
     if (given3 === void 0 && !required.has(key5)) continue;
     const expected = field(given3);
@@ -7716,23 +7716,23 @@ function where2(location2) {
   return location2 === null ? "?" : `${location2.path}:${location2.line}:${location2.column}`;
 }
 function describeFailure(errors, fallback2) {
-  const first2 = errors[0];
-  if (first2 === void 0) {
+  const first3 = errors[0];
+  if (first3 === void 0) {
     return { fingerprint: `fail @ ${where2(fallback2)}`, summary: "failed without an error message" };
   }
-  const line = firstLine(first2.message);
-  const location2 = first2.location ?? fallback2;
+  const line = firstLine(first3.message);
+  const location2 = first3.location ?? fallback2;
   const more2 = errors.length - 1;
   const text5 = withCauses(
-    `${PHASE_PREFIX[first2.phase ?? "load"]}${withCode(line === "" ? first2.name : line, first2.code)}`,
-    first2.causes ?? []
+    `${PHASE_PREFIX[first3.phase ?? "load"]}${withCode(line === "" ? first3.name : line, first3.code)}`,
+    first3.causes ?? []
   );
   const summary = more2 > 0 ? `${text5} (${more2} more error${more2 === 1 ? "" : "s"})` : text5;
   const recorder = errors.find((e) => e.recorder !== void 0)?.recorder;
   return {
-    fingerprint: `${first2.name}: ${normalize(line)} @ ${where2(location2)}`,
+    fingerprint: `${first3.name}: ${normalize(line)} @ ${where2(location2)}`,
     summary: withRecorder(
-      withDiff(summary, first2.diff === null ? null : diffText(first2.diff)),
+      withDiff(summary, first3.diff === null ? null : diffText(first3.diff)),
       recorder
     )
   };
@@ -8931,11 +8931,11 @@ var init_checkpoints = __esm({
        * from its own runs); with none open, they are the open checkpoint.
        */
       resume(records, testFiles3, strict) {
-        const [first2, ...rest2] = records;
-        if (first2 === void 0) return;
+        const [first3, ...rest2] = records;
+        if (first3 === void 0) return;
         if (this.#active === null) {
           this.#active = {
-            record: first2,
+            record: first3,
             joined: rest2,
             lanes: /* @__PURE__ */ new Map(),
             remaining: /* @__PURE__ */ new Map(),
@@ -10017,8 +10017,8 @@ var init_promotions = __esm({
         if (member2 !== void 0) return rankIn(member2, id);
         const open9 = this.#promotions.filter((p) => p.until > now && p.files.has(id));
         if (open9.length === 0) return null;
-        const first2 = open9.reduce((a, p) => p.rank < a.rank ? p : a);
-        return rankIn(first2, id);
+        const first3 = open9.reduce((a, p) => p.rank < a.rank ? p : a);
+        return rankIn(first3, id);
       }
       /** B2: takes `ids` out of every batch's members; whether one changed. */
       #release(ids) {
@@ -15338,17 +15338,17 @@ function appendRan(db, worktreeId, files7, at2) {
 }
 function partnerRuns(dir2, group, permits, own2, now = Date.now()) {
   const files7 = slotFiles(group);
-  const first2 = /* @__PURE__ */ new Map();
+  const first3 = /* @__PURE__ */ new Map();
   for (let i3 = 0; i3 < Math.max(1, permits); i3++) {
     const path = join17(dir2, files7.permit(i3));
     if (!existsSync4(path)) continue;
     for (const run8 of ranOf(path, own2, now - RAN_FRESH_MS)) {
       const id = `${run8.project}\0${run8.path}`;
-      const known4 = first2.get(id);
-      if (known4 === void 0 || run8.at < known4.at) first2.set(id, run8);
+      const known4 = first3.get(id);
+      if (known4 === void 0 || run8.at < known4.at) first3.set(id, run8);
     }
   }
-  return [...first2.values()].sort((a, b) => a.at - b.at);
+  return [...first3.values()].sort((a, b) => a.at - b.at);
 }
 function ranOf(path, own2, since) {
   let db;
@@ -15651,14 +15651,14 @@ var init_measure = __esm({
       const host = source2.host();
       return { atMs: (before5 + performance.now()) / 2, table, host };
     };
-    measure = (source2, first2, second, pids3) => {
-      const windowMs = second.atMs - first2.atMs;
+    measure = (source2, first3, second, pids3) => {
+      const windowMs = second.atMs - first3.atMs;
       const clockTicks = source2.clockTicks();
       const rows = new Set(pids3);
-      const tree = below(first2.table, pids3);
+      const tree = below(first3.table, pids3);
       const inTree = new Set(tree);
       const lived = (pid) => {
-        const before5 = first2.table.get(pid);
+        const before5 = first3.table.get(pid);
         return before5 !== void 0 && second.table.get(pid)?.startTicks === before5.startTicks;
       };
       const steps = inTree.size + second.table.size;
@@ -15666,7 +15666,7 @@ var init_measure = __esm({
         let p = pid;
         for (let n = 0; p !== void 0 && inTree.has(p) && n <= steps; n++) {
           if (rows.has(p) && lived(p)) return p;
-          p = first2.table.get(p)?.ppid;
+          p = first3.table.get(p)?.ppid;
         }
         return null;
       };
@@ -15676,7 +15676,7 @@ var init_measure = __esm({
           if (lived(p)) return homeOf(p);
           const row2 = second.table.get(p);
           if (row2 === void 0) return null;
-          if (rows.has(p) && !first2.table.has(p)) return p;
+          if (rows.has(p) && !first3.table.has(p)) return p;
           p = row2.ppid;
         }
         return null;
@@ -15687,7 +15687,7 @@ var init_measure = __esm({
       };
       const endedUnder = /* @__PURE__ */ new Map();
       for (const pid of tree) {
-        const before5 = first2.table.get(pid);
+        const before5 = first3.table.get(pid);
         if (before5 === void 0) continue;
         const after3 = second.table.get(pid);
         if (after3 !== void 0 && after3.startTicks === before5.startTicks) {
@@ -15701,7 +15701,7 @@ var init_measure = __esm({
       const reapedBy = /* @__PURE__ */ new Map();
       const unsure = /* @__PURE__ */ new Set();
       for (const [ppid, ended2] of endedUnder) {
-        const parent2 = first2.table.get(ppid);
+        const parent2 = first3.table.get(ppid);
         const home = homeOf(ppid);
         if (parent2 === void 0 || parent2.childTicks === null || home === null) continue;
         const had = ended2.reduce((n, p) => n + p.cpuTicks + (p.childTicks ?? 0), 0);
@@ -15715,12 +15715,12 @@ var init_measure = __esm({
         }
       }
       for (const [pid, after3] of second.table) {
-        if (first2.table.get(pid)?.startTicks === after3.startTicks) continue;
+        if (first3.table.get(pid)?.startTicks === after3.startTicks) continue;
         count4(homeAfter(pid), after3.cpuTicks + (after3.childTicks ?? 0));
       }
       const costs = /* @__PURE__ */ new Map();
       for (const pid of pids3) {
-        const before5 = first2.table.get(pid);
+        const before5 = first3.table.get(pid);
         const after3 = second.table.get(pid);
         const now = before5 === void 0 || after3?.startTicks === before5.startTicks ? after3 : void 0;
         const last = now ?? before5;
@@ -16014,14 +16014,14 @@ function procRow(pid) {
   } catch {
     return null;
   }
-  const fields = text5.slice(text5.lastIndexOf(")") + 2).split(" ");
-  if (fields[0] === "Z" || fields[0] === "X" || (Number(fields[6]) & PF_EXITING2) !== 0) return null;
+  const fields2 = text5.slice(text5.lastIndexOf(")") + 2).split(" ");
+  if (fields2[0] === "Z" || fields2[0] === "X" || (Number(fields2[6]) & PF_EXITING2) !== 0) return null;
   return {
     pid,
-    ppid: Number(fields[1]),
-    pgrp: Number(fields[2]),
-    session: Number(fields[3]),
-    start: Number(fields[19])
+    ppid: Number(fields2[1]),
+    pgrp: Number(fields2[2]),
+    session: Number(fields2[3]),
+    start: Number(fields2[19])
   };
 }
 function psLines(text5) {
@@ -16156,7 +16156,7 @@ function runsText(runs2) {
 }
 function afterEachRun(runner, children, note, table = HOST) {
   let inFlight2 = 0;
-  let first2 = 0;
+  let first3 = 0;
   let overlapped = [];
   const { traits } = runner;
   const releaseLane = runner.releaseLane?.bind(runner);
@@ -16181,7 +16181,7 @@ function afterEachRun(runner, children, note, table = HOST) {
       const mark = overlaps3 ? `${at2}#${options.runId}` : at2;
       const since = children.mark();
       if (inFlight2 === 0) {
-        first2 = since;
+        first3 = since;
         overlapped = [];
       }
       if (!overlapped.includes(options.runId)) overlapped.push(options.runId);
@@ -16193,7 +16193,7 @@ function afterEachRun(runner, children, note, table = HOST) {
         return await runner.run(testFiles3, { ...options, lane: at2, childEnv: childEnv2, beforeForce });
       } finally {
         inFlight2 -= 1;
-        const alone = inFlight2 === 0 ? first2 : null;
+        const alone = inFlight2 === 0 ? first3 : null;
         const runs2 = [...overlapped];
         const stop2 = await children.afterRun(mark, since, alone, options.runId, runs2).catch(() => null);
         if (stop2 !== null) note(stop2);
@@ -18168,8 +18168,8 @@ function nameAndVersion(dir2, path) {
   }
 }
 function example(paths) {
-  const [first2] = [...paths].sort(compare);
-  return paths.length === 1 ? `${first2}` : `${first2} and ${paths.length - 1} more`;
+  const [first3] = [...paths].sort(compare);
+  return paths.length === 1 ? `${first3}` : `${first3} and ${paths.length - 1} more`;
 }
 var HIDDEN_LOCKFILE, PACKAGE_FOLDERS_ENCODING;
 var init_hidden_lockfile = __esm({
@@ -18982,8 +18982,8 @@ function manifestOf(dir2, path) {
   }
 }
 function example2(paths) {
-  const [first2] = [...paths].sort(compare);
-  return paths.length === 1 ? `${first2}` : `${first2} and ${paths.length - 1} more`;
+  const [first3] = [...paths].sort(compare);
+  return paths.length === 1 ? `${first3}` : `${first3} and ${paths.length - 1} more`;
 }
 var PNPM_MODULES, PACKAGE_FOLDERS_ENCODING2;
 var init_pnpm_install = __esm({
@@ -19125,12 +19125,12 @@ function tagReportCore(report4, core) {
   return { ...rest2, executedCore: core };
 }
 function mergedExecutedCore(parts3) {
-  const first2 = parts3[0]?.executedCore;
-  if (first2 === void 0) return void 0;
+  const first3 = parts3[0]?.executedCore;
+  if (first3 === void 0) return void 0;
   const one = parts3.every(
-    (p) => p.fileCores === void 0 && p.executedCore !== void 0 && sameMachine(p.executedCore, first2)
+    (p) => p.fileCores === void 0 && p.executedCore !== void 0 && sameMachine(p.executedCore, first3)
   );
-  return one ? first2 : void 0;
+  return one ? first3 : void 0;
 }
 function mergedFileCores(parts3) {
   if (mergedExecutedCore(parts3) !== void 0) return void 0;
@@ -20437,11 +20437,11 @@ function readFocused2(context2, ledger, where3) {
 }
 function startFocusedTier(context2, ledger, picked, files7, at2) {
   const { store, worktreeId } = context2;
-  const first2 = files7[0];
-  if (first2 === void 0) return null;
+  const first3 = files7[0];
+  if (first3 === void 0) return null;
   const tier = store.transaction(() => {
     const started2 = {
-      ...newTier(context2, ledger, first2, files7, "focused"),
+      ...newTier(context2, ledger, first3, files7, "focused"),
       focus: picked.map(({ entry: entry4 }) => ({ testFile: entry4.ref, texts: entry4.texts }))
     };
     writeFocused(
@@ -21244,25 +21244,25 @@ var init_growth = __esm({
 
 // src/core/scheduler/store-results.ts
 function storeResults(context2, records, heals) {
-  const [first2] = records;
-  if (first2 === void 0) return [];
+  const [first3] = records;
+  if (first3 === void 0) return [];
   const { store, worktreeId, now } = context2;
   return store.transaction(() => {
-    const prior = store.results.byKey(first2.key, 0);
+    const prior = store.results.byKey(first3.key, 0);
     store.results.putMany(records);
-    if (unresolvedPreloads(context2, first2.check.project)) return prior;
+    if (unresolvedPreloads(context2, first3.check.project)) return prior;
     const flips = recordFlips(store, prior, records, now());
     if (!flips.some((note) => note.to === "pass")) return prior;
-    const { project, testPath } = first2.check;
+    const { project, testPath } = first3.check;
     const sink2 = createStateSink(store, { now });
-    const rows = store.results.byKey(first2.key, 0);
-    for (const row2 of store.testFileKeys.withKey(first2.key)) {
+    const rows = store.results.byKey(first3.key, 0);
+    for (const row2 of store.testFileKeys.withKey(first3.key)) {
       if (row2.worktreeId === worktreeId) continue;
       if (row2.testFile.project !== project || row2.testFile.path !== testPath) continue;
       const healed = heals(row2.worktreeId);
       if (!healed || heldFailure(store, row2.worktreeId, rows) !== void 0) {
         if (row2.pending === null) store.testFileKeys.upsertMany([{ ...row2, pending: "queued" }]);
-        addHeldFile(store, row2.worktreeId, { testFile: row2.testFile, key: first2.key });
+        addHeldFile(store, row2.worktreeId, { testFile: row2.testFile, key: first3.key });
       }
       if (!healed) continue;
       const revision = store.revisions.latest(row2.worktreeId)?.number ?? row2.revision;
@@ -21623,11 +21623,11 @@ function narrowerThanEdit(traits, tierSize, picked, grant, trimmed) {
   return widthOver(tierWidth2, refs2, grant) < edit;
 }
 function estimateMs(traits, files7, grant) {
-  const first2 = files7[0]?.file.ref;
-  if (first2 === void 0) return 0;
+  const first3 = files7[0]?.file.ref;
+  if (first3 === void 0) return 0;
   const durations2 = files7.map(({ file }) => file.durationMs ?? 0);
   const sum2 = durations2.reduce((total, ms2) => total + ms2, 0);
-  const width = Math.min(files7.length, traits.tierWidth(first2, grant));
+  const width = Math.min(files7.length, traits.tierWidth(first3, grant));
   return wallEstimate(sum2, Math.max(0, ...durations2), width);
 }
 var init_tier_width = __esm({
@@ -21652,14 +21652,14 @@ function startTier(context2, ledger, picked, kind, lease, {
   const { store } = context2;
   return store.transaction(() => {
     const files7 = picked.flatMap((p) => startable(ledger, p, at2));
-    const first2 = files7[0];
-    if (first2 === void 0) {
+    const first3 = files7[0];
+    if (first3 === void 0) {
       ledger.commit();
       return null;
     }
-    const slot2 = kind === "backlog" && backlogSlot(context2, first2.file.ref) !== null;
+    const slot2 = kind === "backlog" && backlogSlot(context2, first3.file.ref) !== null;
     const tier = {
-      ...newTier(context2, ledger, first2, files7, kind),
+      ...newTier(context2, ledger, first3, files7, kind),
       ...lease === void 0 ? {} : { lease },
       ...slot2 ? { slot: true } : {},
       ...promoted ? { promoted: true } : {},
@@ -21685,15 +21685,15 @@ function startTier(context2, ledger, picked, kind, lease, {
     return tier;
   });
 }
-function newTier(context2, ledger, first2, files7, kind) {
+function newTier(context2, ledger, first3, files7, kind) {
   const { keys } = context2;
   const runId = randomUUID3();
-  const cancellable = kind === "backlog" || kind !== "slow" && cancels(context2, first2.file.ref);
+  const cancellable = kind === "backlog" || kind !== "slow" && cancels(context2, first3.file.ref);
   const tier = {
     runId,
     logDir: join30(context2.runsDir, runId),
-    lane: laneOf(context2, first2.file.ref),
-    priority: groupView(context2.policy).of(first2.file.ref).limits.priority,
+    lane: laneOf(context2, first3.file.ref),
+    priority: groupView(context2.policy).of(first3.file.ref).limits.priority,
     run: keys.beginRun(),
     changes: /* @__PURE__ */ new Set(),
     revision: ledger.revision,
@@ -22744,8 +22744,8 @@ function reportedOverrunAt(context2, tier) {
   if (progress2 === null || tier.kind === "slow") return null;
   if (tier.cancel?.signal.aborted === true) return null;
   if (isGroupLane(tier.lane)) return null;
-  const first2 = tier.files[0]?.file.ref;
-  if (first2 === void 0 || !cancels(context2, first2)) return null;
+  const first3 = tier.files[0]?.file.ref;
+  if (first3 === void 0 || !cancels(context2, first3)) return null;
   const left = unfinished(tier);
   if (left.length === 0) return null;
   const after3 = Math.max(...left.map(({ file }) => overrunAfterMs(tier, file.durationMs)));
@@ -22978,9 +22978,9 @@ var init_yield_history = __esm({
       ended(now, tier) {
         this.#ended.delete(tier.runId);
         let changed2 = false;
-        const [first2] = tier.files;
-        if (!this.#lanes.has(tier.lane) && first2 !== void 0) {
-          this.#lanes.set(tier.lane, first2.file.ref);
+        const [first3] = tier.files;
+        if (!this.#lanes.has(tier.lane) && first3 !== void 0) {
+          this.#lanes.set(tier.lane, first3.file.ref);
           changed2 = true;
         }
         const last = this.#last;
@@ -23389,11 +23389,11 @@ function write2(context2, tier, startedAt, grant) {
   const revision = tier.revision.number;
   const createdAt = store.revisions.get(worktreeId, revision)?.createdAt;
   const firsts = was?.firsts ?? [];
-  const first2 = createdAt === void 0 || firsts.some((f) => f.revision === revision) ? [] : [{ revision, delayMs: Math.max(0, startedAt - createdAt) }];
+  const first3 = createdAt === void 0 || firsts.some((f) => f.revision === revision) ? [] : [{ revision, delayMs: Math.max(0, startedAt - createdAt) }];
   const next = {
     tierSize,
     widths,
-    firsts: [...first2, ...firsts].slice(0, TIMINGS_KEPT),
+    firsts: [...first3, ...firsts].slice(0, TIMINGS_KEPT),
     tiers: [
       { runId: tier.runId, estimateMs: estimateMs(traits, tier.files, grant) },
       ...was?.tiers ?? []
@@ -27692,18 +27692,18 @@ function decodeMappings(mappings) {
   let sourceLine = 0;
   let sourceColumn = 0;
   let column = 0;
-  const fields = [];
+  const fields2 = [];
   let value = 0;
   let shift = 0;
   const endSegment = () => {
-    if (fields.length >= 4) {
-      column += fields[0] ?? 0;
-      source2 += fields[1] ?? 0;
-      sourceLine += fields[2] ?? 0;
-      sourceColumn += fields[3] ?? 0;
+    if (fields2.length >= 4) {
+      column += fields2[0] ?? 0;
+      source2 += fields2[1] ?? 0;
+      sourceLine += fields2[2] ?? 0;
+      sourceColumn += fields2[3] ?? 0;
       line.push([column, source2, sourceLine, sourceColumn]);
-    } else if (fields.length > 0) column += fields[0] ?? 0;
-    fields.length = 0;
+    } else if (fields2.length > 0) column += fields2[0] ?? 0;
+    fields2.length = 0;
   };
   for (let i3 = 0; i3 < mappings.length; i3++) {
     const code = mappings.charCodeAt(i3);
@@ -27725,7 +27725,7 @@ function decodeMappings(mappings) {
       shift += 5;
       continue;
     }
-    fields.push(value & 1 ? -(value >>> 1) : value >>> 1);
+    fields2.push(value & 1 ? -(value >>> 1) : value >>> 1);
     value = 0;
     shift = 0;
   }
@@ -27918,17 +27918,17 @@ function mergeRecords(own2, others) {
   const sources = [];
   for (const [path, entries3] of byPath4) {
     if (unread.has(path)) continue;
-    const [first2] = entries3;
-    if (entries3.some((entry4) => entry4.blob !== first2.blob)) unread.add(path);
-    else sources.push(mergeSource(first2, entries3));
+    const [first3] = entries3;
+    if (entries3.some((entry4) => entry4.blob !== first3.blob)) unread.add(path);
+    else sources.push(mergeSource(first3, entries3));
   }
   return recordOf(sources, [...unread]);
 }
-function mergeSource(first2, entries3) {
-  if (entries3.length === 1) return first2;
+function mergeSource(first3, entries3) {
+  if (entries3.length === 1) return first3;
   return {
-    path: first2.path,
-    blob: first2.blob,
+    path: first3.path,
+    blob: first3.blob,
     lines: orBits(entries3.map((entry4) => entry4.lines)),
     covered: orBits(entries3.map((entry4) => entry4.covered)),
     functions: mergeFunctions(entries3)
@@ -31612,8 +31612,8 @@ function describeEnvironment(format, core, runner, files7, ci) {
   };
 }
 function configFields(config) {
-  const fields = Object.entries(config).sort(([a], [b]) => compare(a, b));
-  return Object.fromEntries(fields.map(([name3, value]) => [name3, configFieldHash(value)]));
+  const fields2 = Object.entries(config).sort(([a], [b]) => compare(a, b));
+  return Object.fromEntries(fields2.map(([name3, value]) => [name3, configFieldHash(value)]));
 }
 function configFieldHash(value) {
   return digest(JSON.stringify(value));
@@ -31653,18 +31653,18 @@ function describeDifferences(a, b) {
     differences2.push({ part: "installedDependencies", text: installedText(a, b) });
   }
   if (a.env.hash !== b.env.hash) differences2.push(envDifference(a.env.names, b.env.names));
-  const fields = differingNames(
+  const fields2 = differingNames(
     new Map(Object.entries(a.config)),
     new Map(Object.entries(b.config))
   );
   const files7 = differingNames(new Map(a.files), new Map(b.files));
-  if (fields.length > 0) {
+  if (fields2.length > 0) {
     const onlyFields = differences2.length === 0 && files7.length === 0;
     const ci = a.ci && !b.ci && onlyFields ? " (the export ran with CI set)" : "";
     differences2.push({
       part: "config",
-      names: fields,
-      text: `config fields ${listed6(fields)} differ${ci}`
+      names: fields2,
+      text: `config fields ${listed6(fields2)} differ${ci}`
     });
   }
   if (files7.length > 0) {
@@ -32288,12 +32288,12 @@ var init_width = __esm({
        * unknown project's run fails on its own: all of them.
        */
       atOnce(testFiles3) {
-        const first2 = testFiles3[0] === void 0 ? void 0 : this.#byName.get(testFiles3[0].project);
-        if (first2 === void 0) return testFiles3.length;
-        const width = tierWidth(testFiles3.length, first2.ceiling ?? void 0, first2.floor) ?? testFiles3.length;
+        const first3 = testFiles3[0] === void 0 ? void 0 : this.#byName.get(testFiles3[0].project);
+        if (first3 === void 0) return testFiles3.length;
+        const width = tierWidth(testFiles3.length, first3.ceiling ?? void 0, first3.floor) ?? testFiles3.length;
         let count4 = 0;
         for (const { project } of testFiles3) {
-          if (count4 >= width || this.#byName.get(project)?.group !== first2.group) break;
+          if (count4 >= width || this.#byName.get(project)?.group !== first3.group) break;
           count4++;
         }
         return Math.max(1, count4);
@@ -32859,8 +32859,8 @@ function runSummary(report4) {
     ...startedProjects2 === void 0 ? {} : { startedProjects: startedProjects2 }
   };
 }
-function runLogJson(fields, report4) {
-  return `${JSON.stringify({ ...fields, report: runSummary(report4) })}
+function runLogJson(fields2, report4) {
+  return `${JSON.stringify({ ...fields2, report: runSummary(report4) })}
 `;
 }
 var init_run_summary = __esm({
@@ -34068,7 +34068,7 @@ ${codeblock}`, options);
 function parseString(ctx) {
   let startPtr = ctx.p;
   let c = ctx.s.charCodeAt(ctx.p++);
-  let first2 = c;
+  let first3 = c;
   let isLiteral = c === 39;
   let isMultiline = c === ctx.s.charCodeAt(ctx.p) && c === ctx.s.charCodeAt(ctx.p + 1);
   if (isMultiline) {
@@ -34086,11 +34086,11 @@ function parseString(ctx) {
       state = state && 3;
     } else if (c < 32 && c !== 9 || c === 127) {
       TomlError.x("control characters are not allowed in strings", ctx);
-    } else if ((!state || state === 3) && c === first2 && (!isMultiline || ctx.s.charCodeAt(ctx.p + 1) === first2 && ctx.s.charCodeAt(ctx.p + 2) === first2)) {
+    } else if ((!state || state === 3) && c === first3 && (!isMultiline || ctx.s.charCodeAt(ctx.p + 1) === first3 && ctx.s.charCodeAt(ctx.p + 2) === first3)) {
       if (isMultiline) {
-        if (ctx.s.charCodeAt(ctx.p + 3) === first2)
+        if (ctx.s.charCodeAt(ctx.p + 3) === first3)
           ctx.p++;
-        if (ctx.s.charCodeAt(ctx.p + 3) === first2)
+        if (ctx.s.charCodeAt(ctx.p + 3) === first3)
           ctx.p++;
       }
       if (!state) {
@@ -34935,8 +34935,8 @@ function iniSections(text5) {
   let section2 = null;
   let last = null;
   for (const raw of text5.replace(/^\uFEFF/, "").split(/\r?\n/)) {
-    const first2 = raw.trimStart()[0];
-    if (first2 === void 0 || first2 === "#" || first2 === ";") continue;
+    const first3 = raw.trimStart()[0];
+    if (first3 === void 0 || first3 === "#" || first3 === ";") continue;
     const line = raw.trimEnd();
     if (line.startsWith("[")) {
       const header2 = line.split("#")[0]?.split(";")[0]?.trimEnd() ?? "";
@@ -35465,7 +35465,7 @@ function joinPhases(item, testFile, own2, rootdir, paths, scrubAll) {
   if (result.outcome === "pass" && own2.some((p) => p.outcome === "failed")) return null;
   if (complete.slice(1).some((other) => !isDeepStrictEqual2(result, answer4(other.reports))))
     return null;
-  const first2 = chosen.reports.find((p) => p.when === "setup") ?? chosen.reports[0];
+  const first3 = chosen.reports.find((p) => p.when === "setup") ?? chosen.reports[0];
   return {
     check: {
       kind: "test",
@@ -35475,7 +35475,7 @@ function joinPhases(item, testFile, own2, rootdir, paths, scrubAll) {
     },
     ...result,
     durationMs: chosen.timed.reduce((sum2, p) => sum2 + p.duration * 1e3, 0),
-    location: first2 === void 0 ? null : checkLocation(first2, testFile, rootdir, paths)
+    location: first3 === void 0 ? null : checkLocation(first3, testFile, rootdir, paths)
   };
 }
 function checkLocation(phase, testFile, rootdir, paths) {
@@ -36645,8 +36645,8 @@ function versionHere(need, env = process.env) {
   return firstLine4(ran.stdout, ran.stderr);
 }
 function firstLine4(stdout, stderr) {
-  const first2 = (text5) => text5.split(/\r?\n/).map((line) => line.trim()).find((line) => line !== "");
-  return first2(stdout) ?? first2(stderr) ?? "";
+  const first3 = (text5) => text5.split(/\r?\n/).map((line) => line.trim()).find((line) => line !== "");
+  return first3(stdout) ?? first3(stderr) ?? "";
 }
 function missingCommands(commands2, env = process.env) {
   const dirs = (env.PATH ?? "").split(delimiter8).filter((dir2) => dir2 !== "");
@@ -36913,9 +36913,9 @@ async function readCleanIndexHashes(root) {
   const attributes = await runGit(root, ["check-attr", "-z", "--stdin", ...CONVERTING_ATTRIBUTES], {
     input: `${[...candidates2.keys()].join("\0")}\0`
   });
-  const fields = splitNul(attributes);
-  for (let i3 = 0; i3 + 2 < fields.length; i3 += 3) {
-    if (fields[i3 + 2] !== "unspecified") candidates2.delete(fields[i3]);
+  const fields2 = splitNul(attributes);
+  for (let i3 = 0; i3 + 2 < fields2.length; i3 += 3) {
+    if (fields2[i3 + 2] !== "unspecified") candidates2.delete(fields2[i3]);
   }
   return candidates2;
 }
@@ -37036,9 +37036,9 @@ async function cleanIndexEntries(root) {
   const checked2 = await runGit(root, ["check-attr", "-z", "--stdin", ...CONVERTING_ATTRIBUTES2], {
     input: `${[...clean.keys()].join("\0")}\0`
   });
-  const fields = splitNul(checked2);
-  for (let i3 = 0; i3 + 2 < fields.length; i3 += 3) {
-    if (fields[i3 + 2] !== "unspecified") clean.delete(fields[i3] ?? "");
+  const fields2 = splitNul(checked2);
+  for (let i3 = 0; i3 + 2 < fields2.length; i3 += 3) {
+    if (fields2[i3 + 2] !== "unspecified") clean.delete(fields2[i3] ?? "");
   }
   return clean;
 }
@@ -37283,8 +37283,8 @@ async function installedManager(spec, env, place2) {
   const part2 = `${dir2}.${process.pid}-${randomBytes2(4).toString("hex")}.part`;
   try {
     await mkdir3(part2);
-    const [file, ...first2] = place2.tools.npm;
-    const args2 = [...first2, "install", "--no-audit", "--no-fund", "--prefix", part2, spec.spec];
+    const [file, ...first3] = place2.tools.npm;
+    const args2 = [...first3, "install", "--no-audit", "--no-fund", "--prefix", part2, spec.spec];
     await runOutput(file, args2, {
       cwd: part2,
       env,
@@ -38866,7 +38866,7 @@ var init_websocket = __esm({
         let at2 = 0;
         const buffer = this.#buffer;
         while (buffer.length - at2 >= 2) {
-          const first2 = buffer[at2] ?? 0;
+          const first3 = buffer[at2] ?? 0;
           const second = buffer[at2 + 1] ?? 0;
           let length = second & 127;
           let p = at2 + 2;
@@ -38891,7 +38891,7 @@ var init_websocket = __esm({
             for (let i3 = 0; i3 < payload.length; i3++)
               payload[i3] = (payload[i3] ?? 0) ^ (mask[i3 & 3] ?? 0);
           }
-          frames.push({ fin: (first2 & 128) !== 0, opcode: first2 & 15, payload });
+          frames.push({ fin: (first3 & 128) !== 0, opcode: first3 & 15, payload });
           at2 = p + length;
         }
         this.#buffer = at2 === 0 ? buffer : buffer.subarray(at2);
@@ -40788,19 +40788,19 @@ function createProxmoxApi(options) {
     try {
       const firstBudget = deadline - Date.now();
       if (firstBudget <= 0) return [LOG_TRUNCATED];
-      const first2 = await readLogPage(node2, upid, 0, LOG_PAGE, firstBudget);
-      tail2 = first2.lines.slice(-LOG_TAIL);
-      if (first2.total !== void 0) {
-        if (first2.total <= first2.lines.length) return tail2;
-        const tailStart = Math.max(0, first2.total - LOG_TAIL);
+      const first3 = await readLogPage(node2, upid, 0, LOG_PAGE, firstBudget);
+      tail2 = first3.lines.slice(-LOG_TAIL);
+      if (first3.total !== void 0) {
+        if (first3.total <= first3.lines.length) return tail2;
+        const tailStart = Math.max(0, first3.total - LOG_TAIL);
         const remaining = deadline - Date.now();
         if (remaining <= 0) return truncated();
         const end2 = await readLogPage(node2, upid, tailStart, LOG_PAGE, remaining);
         if (end2.lines.length === 0) return [...tail2.slice(-(LOG_TAIL - 1)), LOG_UNAVAILABLE];
         return end2.lines.slice(-LOG_TAIL);
       }
-      if (first2.lines.length < LOG_PAGE) return tail2;
-      let start2 = first2.lines.length;
+      if (first3.lines.length < LOG_PAGE) return tail2;
+      let start2 = first3.lines.length;
       while (true) {
         const remaining = deadline - Date.now();
         if (remaining <= 0) return truncated();
@@ -41323,11 +41323,11 @@ function fromQemu(list3) {
 function net0Of(config) {
   const net0 = config?.net0;
   if (typeof net0 !== "string") return {};
-  const fields = net0.split(",").map((f) => f.split("="));
-  const mac = fields.find(
+  const fields2 = net0.split(",").map((f) => f.split("="));
+  const mac = fields2.find(
     ([, value]) => value !== void 0 && /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(value)
   )?.[1];
-  const name3 = fields.find(([key5]) => key5 === "name")?.[1];
+  const name3 = fields2.find(([key5]) => key5 === "name")?.[1];
   return { ...mac === void 0 ? {} : { mac }, ...name3 === void 0 ? {} : { name: name3 } };
 }
 function pickIp(interfaces, ipFilter, net0 = {}) {
@@ -41380,11 +41380,11 @@ async function discoverIp(api, settings, state, timing, signal4, config) {
   const hint = await readNet0Hint(api, state, deadline, signal4, config);
   if (hint === null) throw expired3("the API did not answer in time");
   let why2 = "no address yet";
-  let first2 = true;
+  let first3 = true;
   for (let wait = timing.ipPoll.first; ; wait = Math.min(wait * 2, timing.ipPoll.max)) {
     signal4?.throwIfAborted();
     const left = deadline - Date.now();
-    if (left <= 0) throw expired3(first2 ? "the API did not answer in time" : why2);
+    if (left <= 0) throw expired3(first3 ? "the API did not answer in time" : why2);
     const { cut, combined: combined2 } = boundedSignal(left, signal4);
     try {
       const found4 = await interfacesOf(api, state, combined2);
@@ -41395,9 +41395,9 @@ async function discoverIp(api, settings, state, timing, signal4, config) {
       signal4?.throwIfAborted();
       if (error instanceof ProxmoxError && error.status === 401) throw error;
       if (!cut.aborted) why2 = error.message;
-      else if (first2) why2 = "the API did not answer in time";
+      else if (first3) why2 = "the API did not answer in time";
     }
-    first2 = false;
+    first3 = false;
     const remaining = deadline - Date.now();
     if (remaining <= 0) throw expired3(why2);
     const sleepMs = Math.min(wait, Math.floor(remaining / 2));
@@ -43344,8 +43344,8 @@ async function probeLocalContainer() {
   return { nodeVersion, platform, arch, ...parsePackages2(listed17) };
 }
 function parsePackages2(text5) {
-  const [first2 = "none", ...rest2] = text5.split("\n");
-  const manager = first2.trim();
+  const [first3 = "none", ...rest2] = text5.split("\n");
+  const manager = first3.trim();
   const packageManager = manager === "dpkg" || manager === "apk" ? manager : "none";
   const packages = rest2.map((line) => line.trim()).filter((line) => line !== "").sort(compare);
   return { packageManager, packages: packageManager === "none" ? [] : packages };
@@ -44326,29 +44326,29 @@ function validMappings(mappings, lengths, text5) {
   let segments3 = 0;
   let value = 0;
   let shift = 0;
-  const fields = [];
+  const fields2 = [];
   const mapped = () => {
-    source2 += fields[1] ?? 0;
-    sourceLine += fields[2] ?? 0;
-    sourceColumn += fields[3] ?? 0;
+    source2 += fields2[1] ?? 0;
+    sourceLine += fields2[2] ?? 0;
+    sourceColumn += fields2[3] ?? 0;
     return source2 === 0 && sourceLine >= 0 && sourceLine < original.length && sourceColumn >= 0 && sourceColumn <= (original[sourceLine]?.length ?? 0);
   };
   const end2 = () => {
-    if (shift !== 0 || fields.length !== 1 && fields.length !== 4 && fields.length !== 5)
+    if (shift !== 0 || fields2.length !== 1 && fields2.length !== 4 && fields2.length !== 5)
       return false;
     if (++segments3 > MAX_SEGMENTS) return false;
-    const delta = fields[0] ?? 0;
+    const delta = fields2[0] ?? 0;
     column += delta;
     if (delta < 0 || line >= lengths.length || column > (lengths[line] ?? 0)) return false;
-    if (fields.length > 1 && !mapped()) return false;
-    fields.length = 0;
+    if (fields2.length > 1 && !mapped()) return false;
+    fields2.length = 0;
     return true;
   };
   for (let at2 = 0; at2 <= mappings.length; at2++) {
     const char = mappings[at2];
     if (char === void 0 || char === "," || char === ";") {
-      if ((char === "," || mappings[at2 - 1] === ",") && fields.length === 0) return false;
-      if ((fields.length > 0 || shift !== 0) && !end2()) return false;
+      if ((char === "," || mappings[at2 - 1] === ",") && fields2.length === 0) return false;
+      if ((fields2.length > 0 || shift !== 0) && !end2()) return false;
       if (char === ";") {
         if (++line >= lengths.length) return false;
         column = 0;
@@ -44361,8 +44361,8 @@ function validMappings(mappings, lengths, text5) {
     if (value > 2147483647) return false;
     if ((digit & 32) !== 0) shift += 5;
     else {
-      fields.push(value % 2 === 1 ? -Math.floor(value / 2) : value / 2);
-      if (fields.length > 5) return false;
+      fields2.push(value % 2 === 1 ? -Math.floor(value / 2) : value / 2);
+      if (fields2.length > 5) return false;
       value = 0;
       shift = 0;
     }
@@ -44876,11 +44876,11 @@ function stderrError(stderr, paths) {
   if (text5 === "") return null;
   const lines = text5.split("\n");
   const at2 = lines.findIndex((line) => ERROR_LINE.test(line));
-  const first2 = lines[at2] ?? "";
+  const first3 = lines[at2] ?? "";
   const next = lines[at2 + 1]?.trim() ?? "";
-  const headline2 = at2 === -1 ? text5 : first2.endsWith(":") && next !== "" ? `${first2} ${next}` : first2;
+  const headline2 = at2 === -1 ? text5 : first3.endsWith(":") && next !== "" ? `${first3} ${next}` : first3;
   return {
-    name: ERROR_LINE.exec(first2)?.[1] ?? "Error",
+    name: ERROR_LINE.exec(first3)?.[1] ?? "Error",
     message: headline2,
     stack: text5,
     location: firstProjectLocation(stderr, paths),
@@ -45313,8 +45313,8 @@ function folderManifest(importer, specifier, target) {
 function builtinOf(specifier) {
   const path = specifier.split("?")[0] ?? specifier;
   if (path.startsWith("node:")) return path.slice("node:".length).split("/")[0] ?? null;
-  const first2 = path.split("/")[0] ?? path;
-  return BUILTINS.has(first2) && !path.includes(":") ? first2 : null;
+  const first3 = path.split("/")[0] ?? path;
+  return BUILTINS.has(first3) && !path.includes(":") ? first3 : null;
 }
 function packageName(specifier) {
   const path = specifier.split("?")[0] ?? specifier;
@@ -46884,9 +46884,9 @@ var init_lockfiles = __esm({
       /** The first read of a lockfile by this daemon skips a note an earlier one recorded. */
       #noteOnce(path, note) {
         if (this.#notes.get(path) === note) return;
-        const first2 = !this.#notes.has(path);
+        const first3 = !this.#notes.has(path);
         this.#notes.set(path, note);
-        if (note !== null && !(first2 && this.persisted(note))) this.note(note);
+        if (note !== null && !(first3 && this.persisted(note))) this.note(note);
       }
       /** Every project's lockfile path, once each. */
       paths() {
@@ -46972,9 +46972,9 @@ var init_refused_observed = __esm({
         const id = testFileId(ref3);
         const text5 = refused.length === 0 ? null : refusedNote(ref3, refused);
         if ((this.#noted.get(id) ?? null) === text5) return;
-        const first2 = !this.#noted.has(id);
+        const first3 = !this.#noted.has(id);
         this.#noted.set(id, text5);
-        if (text5 !== null && !(first2 && this.persisted(text5))) this.note(text5);
+        if (text5 !== null && !(first3 && this.persisted(text5))) this.note(text5);
       }
     };
   }
@@ -50545,16 +50545,16 @@ var init_acorn = __esm({
       return this.finishNode(node2, "ExportSpecifier");
     };
     pp$8.parseExportSpecifiers = function(exports$1) {
-      var nodes = [], first2 = true;
+      var nodes = [], first3 = true;
       this.expect(types$1.braceL);
       while (!this.eat(types$1.braceR)) {
-        if (!first2) {
+        if (!first3) {
           this.expect(types$1.comma);
           if (this.afterTrailingComma(types$1.braceR)) {
             break;
           }
         } else {
-          first2 = false;
+          first3 = false;
         }
         nodes.push(this.parseExportSpecifier(exports$1));
       }
@@ -50603,7 +50603,7 @@ var init_acorn = __esm({
       return this.finishNode(node2, "ImportNamespaceSpecifier");
     };
     pp$8.parseImportSpecifiers = function() {
-      var nodes = [], first2 = true;
+      var nodes = [], first3 = true;
       if (this.type === types$1.name) {
         nodes.push(this.parseImportDefaultSpecifier());
         if (!this.eat(types$1.comma)) {
@@ -50616,13 +50616,13 @@ var init_acorn = __esm({
       }
       this.expect(types$1.braceL);
       while (!this.eat(types$1.braceR)) {
-        if (!first2) {
+        if (!first3) {
           this.expect(types$1.comma);
           if (this.afterTrailingComma(types$1.braceR)) {
             break;
           }
         } else {
-          first2 = false;
+          first3 = false;
         }
         nodes.push(this.parseImportSpecifier());
       }
@@ -50635,15 +50635,15 @@ var init_acorn = __esm({
       }
       this.expect(types$1.braceL);
       var attributeKeys = {};
-      var first2 = true;
+      var first3 = true;
       while (!this.eat(types$1.braceR)) {
-        if (!first2) {
+        if (!first3) {
           this.expect(types$1.comma);
           if (this.afterTrailingComma(types$1.braceR)) {
             break;
           }
         } else {
-          first2 = false;
+          first3 = false;
         }
         var attr = this.parseImportAttribute();
         var keyName2 = attr.key.type === "Identifier" ? attr.key.name : attr.key.value;
@@ -50803,10 +50803,10 @@ var init_acorn = __esm({
       return this.parseIdent();
     };
     pp$7.parseBindingList = function(close, allowEmpty, allowTrailingComma, allowModifiers) {
-      var elts = [], first2 = true;
+      var elts = [], first3 = true;
       while (!this.eat(close)) {
-        if (first2) {
-          first2 = false;
+        if (first3) {
+          first3 = false;
         } else {
           this.expect(types$1.comma);
         }
@@ -51629,12 +51629,12 @@ var init_acorn = __esm({
       if (this.options.ecmaVersion >= 6) {
         this.next();
         var innerStartPos = this.start, innerStartLoc = this.startLoc;
-        var exprList = [], first2 = true, lastIsComma = false;
+        var exprList = [], first3 = true, lastIsComma = false;
         var refDestructuringErrors = new DestructuringErrors(), oldYieldPos = this.yieldPos, oldAwaitPos = this.awaitPos, spreadStart;
         this.yieldPos = 0;
         this.awaitPos = 0;
         while (this.type !== types$1.parenR) {
-          first2 ? first2 = false : this.expect(types$1.comma);
+          first3 ? first3 = false : this.expect(types$1.comma);
           if (allowTrailingComma && this.afterTrailingComma(types$1.parenR, true)) {
             lastIsComma = true;
             break;
@@ -51777,17 +51777,17 @@ var init_acorn = __esm({
       return !prop.computed && prop.key.type === "Identifier" && prop.key.name === "async" && (this.type === types$1.name || this.type === types$1.num || this.type === types$1.string || this.type === types$1.bracketL || this.type.keyword || this.options.ecmaVersion >= 9 && this.type === types$1.star) && !lineBreak.test(this.input.slice(this.lastTokEnd, this.start));
     };
     pp$5.parseObj = function(isPattern, refDestructuringErrors) {
-      var node2 = this.startNode(), first2 = true, propHash = {};
+      var node2 = this.startNode(), first3 = true, propHash = {};
       node2.properties = [];
       this.next();
       while (!this.eat(types$1.braceR)) {
-        if (!first2) {
+        if (!first3) {
           this.expect(types$1.comma);
           if (this.options.ecmaVersion >= 5 && this.afterTrailingComma(types$1.braceR)) {
             break;
           }
         } else {
-          first2 = false;
+          first3 = false;
         }
         var prop = this.parseProperty(isPattern, refDestructuringErrors);
         if (!isPattern) {
@@ -52007,15 +52007,15 @@ var init_acorn = __esm({
       }
     };
     pp$5.parseExprList = function(close, allowTrailingComma, allowEmpty, refDestructuringErrors) {
-      var elts = [], first2 = true;
+      var elts = [], first3 = true;
       while (!this.eat(close)) {
-        if (!first2) {
+        if (!first3) {
           this.expect(types$1.comma);
           if (allowTrailingComma && this.afterTrailingComma(close)) {
             break;
           }
         } else {
-          first2 = false;
+          first3 = false;
         }
         var elt = void 0;
         if (allowEmpty && this.type === types$1.comma) {
@@ -54341,7 +54341,7 @@ var init_acorn = __esm({
     };
     pp.readWord1 = function() {
       this.containsEsc = false;
-      var word2 = "", first2 = true, chunkStart = this.pos;
+      var word2 = "", first3 = true, chunkStart = this.pos;
       var astral = this.options.ecmaVersion >= 6;
       while (this.pos < this.input.length) {
         var ch = this.fullCharCodeAtPos();
@@ -54356,7 +54356,7 @@ var init_acorn = __esm({
           }
           ++this.pos;
           var esc = this.readCodePoint();
-          if (!(first2 ? isIdentifierStart : isIdentifierChar)(esc, astral)) {
+          if (!(first3 ? isIdentifierStart : isIdentifierChar)(esc, astral)) {
             this.invalidStringToken(escStart, "Invalid Unicode escape");
           }
           word2 += codePointToString(esc);
@@ -54364,7 +54364,7 @@ var init_acorn = __esm({
         } else {
           break;
         }
-        first2 = false;
+        first3 = false;
       }
       return word2 + this.input.slice(chunkStart, this.pos);
     };
@@ -54492,11 +54492,11 @@ function visit(node2, scope3, bindings, source2, found4) {
 function declare(call3, kind, scope3, bindings, source2, found4) {
   const start2 = call3.loc?.start ?? { line: 0, column: -1 };
   const position2 = { line: start2.line, column: start2.column + 1 };
-  const first2 = call3.arguments[0];
+  const first3 = call3.arguments[0];
   const callback2 = call3.arguments.findLast(isFunction);
-  const name3 = first2 ? declaredName(first2, callback2) : null;
+  const name3 = first3 ? declaredName(first3, callback2) : null;
   if (name3 === null) {
-    const template = first2 ? source2.slice(first2.start, first2.end) : "<anonymous>";
+    const template = first3 ? source2.slice(first3.start, first3.end) : "<anonymous>";
     found4.push({
       fullName: [...scope3.prefix, template].join(NAME_SEPARATOR2),
       templated: true,
@@ -54515,10 +54515,10 @@ function declare(call3, kind, scope3, bindings, source2, found4) {
 function isFunction(arg) {
   return arg.type === "ArrowFunctionExpression" || arg.type === "FunctionExpression";
 }
-function declaredName(first2, callback2) {
-  const literal2 = literalName(first2);
+function declaredName(first3, callback2) {
+  const literal2 = literalName(first3);
   if (literal2 !== null) return literal2;
-  if (first2 !== callback2 && first2.type !== "ObjectExpression") return null;
+  if (first3 !== callback2 && first3.type !== "ObjectExpression") return null;
   const fn = callback2?.type === "FunctionExpression" ? callback2.id : null;
   return fn?.name ?? "<anonymous>";
 }
@@ -66120,9 +66120,9 @@ function resolutionMoved(vitest, manifest) {
   return manifest.kind !== "change" || before5 === void 0 || before5 !== after3;
 }
 function resolutionFields(manifest) {
-  const fields = readManifest5(manifest);
-  if (fields === null) return null;
-  const kept6 = Object.keys(fields).filter((field) => !IGNORED_FIELDS.has(field)).sort().map((field) => [field, fields[field]]);
+  const fields2 = readManifest5(manifest);
+  if (fields2 === null) return null;
+  const kept6 = Object.keys(fields2).filter((field) => !IGNORED_FIELDS.has(field)).sort().map((field) => [field, fields2[field]]);
   return JSON.stringify(kept6);
 }
 function staleTransforms(vitest, added, deleted, manifests = []) {
@@ -66177,17 +66177,17 @@ function entryDirectories(path, bases5, root) {
   return found4;
 }
 function packageEntries(manifest) {
-  const fields = readManifest5(manifest);
-  if (fields === null) return [];
-  const dot = isRecord(fields.exports) ? fields.exports["."] : fields.exports;
-  return [fields.main, fields.module, dot].filter(
+  const fields2 = readManifest5(manifest);
+  if (fields2 === null) return [];
+  const dot = isRecord(fields2.exports) ? fields2.exports["."] : fields2.exports;
+  return [fields2.main, fields2.module, dot].filter(
     (entry4) => typeof entry4 === "string"
   );
 }
 function readManifest5(manifest) {
   try {
-    const fields = JSON.parse(readFileSync62(manifest, "utf8"));
-    return isRecord(fields) ? fields : null;
+    const fields2 = JSON.parse(readFileSync62(manifest, "utf8"));
+    return isRecord(fields2) ? fields2 : null;
   } catch {
     return null;
   }
@@ -66773,10 +66773,10 @@ async function execute(vitest, specs, timeoutMs, collector, signal4, beforeForce
     })
   );
   if (timeoutMs === null && signal4 === void 0) return run8;
-  const first2 = await settleOrStop(run8, timeoutMs, signal4);
-  if (first2 !== "timeout" && first2 !== "abort") return first2;
+  const first3 = await settleOrStop(run8, timeoutMs, signal4);
+  if (first3 !== "timeout" && first3 !== "abort") return first3;
   collector.cancelRequested = true;
-  const timedOut2 = first2 === "timeout";
+  const timedOut2 = first3 === "timeout";
   const reason3 = timedOut2 ? TIMEOUT_REASON : CANCEL_REASON;
   const failure2 = timedOut2 ? `run exceeded timeoutMs (${timeoutMs} ms)` : cancelled(signal4?.reason);
   if (!timedOut2) collector.note(failure2);
@@ -67091,12 +67091,12 @@ function recordProviderFailure(coverage, collector, paths) {
     ({ message: message4 = "" }) => message4.startsWith(LOAD_FAILED) && resolve28(message4.slice(LOAD_FAILED.length)) === resolve28(coverage.provider)
   );
   if (error === void 0) return null;
-  const first2 = !failed2.has(coverage);
+  const first3 = !failed2.has(coverage);
   failed2.add(coverage);
   const [cause] = toCheckError3(error, paths).causes ?? [];
   const why2 = cause === void 0 ? error.message : causeText(cause);
   const failure2 = `coverage is off until the daemon restarts: a test worker could not load Squeal's coverage provider: ${why2} (spec 015 D8)`;
-  return { failure: failure2, note: first2 ? failure2 : null };
+  return { failure: failure2, note: first3 ? failure2 : null };
 }
 async function inspectorFiles2(vitest, testFiles3, paths) {
   const setups = /* @__PURE__ */ new Map();
@@ -67521,8 +67521,8 @@ function isGlobCall(node2) {
   const property2 = callee?.property;
   return node2.type === "CallExpression" && callee?.type === "MemberExpression" && callee.computed !== true && property2?.name === "glob" && meta?.type === "MetaProperty" && meta.meta?.name === "import";
 }
-function globCall([first2, options]) {
-  const elements = first2?.type === "ArrayExpression" ? first2.elements : [first2];
+function globCall([first3, options]) {
+  const elements = first3?.type === "ArrayExpression" ? first3.elements : [first3];
   const properties = options?.type === "ObjectExpression" ? options.properties : [];
   const named5 = properties.find((p) => keyName(p) === "base");
   const base = literalText(named5?.value);
@@ -68068,15 +68068,19 @@ var init_packages3 = __esm({
 // src/runners/vitest/resolution-inputs.ts
 import { existsSync as existsSync49, realpathSync as realpathSync22, statSync as statSync33 } from "node:fs";
 import { dirname as dirname57, extname as extname8, join as join119 } from "node:path";
-function opens(node2, plain3) {
-  const { type, object: object2, property: property2, source: source2, meta } = node2;
+function opens(node2) {
   if (node2.type === "MemberExpression") {
-    if (node2.computed !== true && PLAIN_META.has(property2?.name)) plain3.add(object2);
-    return false;
+    const { name: name3 } = node2.property;
+    if (node2.computed === true || typeof name3 !== "string" || !name3.startsWith("glob"))
+      return false;
+    return first(node2.object).type === "MetaProperty";
   }
-  if (node2.type === "ImportExpression")
-    return source2?.type !== "Literal" || typeof source2.value !== "string";
-  return type === "MetaProperty" && meta?.name === "import" && !plain3.has(node2);
+  return node2.type === "ImportExpression" && first(node2.source).type === "TemplateLiteral";
+}
+function first(node2) {
+  const { expression, left, object: object2, callee } = node2;
+  const inner = expression ?? left ?? (node2.type === "MemberExpression" ? object2 : callee);
+  return inner === void 0 ? node2 : first(inner);
 }
 async function moduleSpecifiers(file, source2, parse17) {
   const lang = LANGS[extname8(file)];
@@ -68087,10 +68091,9 @@ async function moduleSpecifiers(file, source2, parse17) {
   if (program === null) return null;
   const subpaths = /* @__PURE__ */ new Set();
   const bare3 = /* @__PURE__ */ new Set();
-  const plain3 = /* @__PURE__ */ new Set();
   let open9 = false;
   walk(program, (node2) => {
-    open9 ||= opens(node2, plain3);
+    open9 ||= opens(node2);
     const specifier = specifierOf(node2);
     if (specifier === null) return;
     const path = specifier.split("?")[0] ?? specifier;
@@ -68218,7 +68221,7 @@ async function resolutionInputs(project, graph, paths, parse17) {
   }
   return { paths: out2, lost };
 }
-var NONE4, PLAIN_META, DATA, read6;
+var NONE4, DATA, read6;
 var init_resolution_inputs = __esm({
   "src/runners/vitest/resolution-inputs.ts"() {
     "use strict";
@@ -68227,14 +68230,6 @@ var init_resolution_inputs = __esm({
     init_glob_listing();
     init_graph();
     NONE4 = { subpaths: [], bare: [], open: true };
-    PLAIN_META = /* @__PURE__ */ new Set([
-      "url",
-      "env",
-      "vitest",
-      "dirname",
-      "filename",
-      "hot"
-    ]);
     DATA = /\.(?:json|css|less|s[ac]ss|styl(?:us)?|p(?:ost)?css|sss|apng|bmp|cur|png|jpe?g|jfif|pjpe?g|pjp|gif|svg|ico|webp|avif|jxl|mp4|webm|ogg|mp3|wav|flac|aac|opus|mov|m4a|vtt|woff2?|eot|[ot]tf|webmanifest|pdf|txt)$/i;
     read6 = /* @__PURE__ */ new WeakMap();
   }
@@ -68481,9 +68476,17 @@ import { isAbsolute as isAbsolute31, join as join121 } from "node:path";
 function leads(plugin, react6) {
   if (KNOWN_PLUGINS.has(plugin.name)) return false;
   const known4 = react6 && plugin.name === "vite:react-babel" ? "options" : null;
-  return Object.entries(plugin).some(
-    ([key5, v]) => v !== void 0 && !HARMLESS.has(key5) && key5 !== known4
+  return [...fields(plugin)].some(
+    (key5) => plugin[key5] !== void 0 && !HARMLESS.has(key5) && key5 !== known4
   );
+}
+function fields(plugin) {
+  const names9 = /* @__PURE__ */ new Set();
+  for (let at2 = plugin; at2 && at2 !== Object.prototype; at2 = Object.getPrototypeOf(at2)) {
+    for (const name3 of Object.getOwnPropertyNames(at2)) names9.add(name3);
+  }
+  names9.delete("constructor");
+  return names9;
 }
 function hasReact6(project) {
   const { configFile: configFile2, root } = project.vite.config;
@@ -68542,9 +68545,10 @@ function walkSettings(project, inputs2, paths) {
   };
 }
 function compilerOptions(config) {
-  const { tsconfig, define, oxc, esbuild } = config;
+  const { tsconfig, define, oxc, esbuild, build } = config;
   if (tsconfig) return void 0;
-  const options = { define, oxc, esbuild };
+  const { dynamicImportVarsOptions: imported } = build ?? {};
+  const options = { define, oxc, esbuild, imported };
   let imports2 = false;
   JSON.stringify(options, (_, v) => {
     imports2 ||= typeof v === "string" && /\bimport\b/.test(v);
@@ -68810,12 +68814,12 @@ var init_together = __esm({
        */
       async answer(work, stale3) {
         const again3 = /* @__PURE__ */ new Set();
-        const one = async (call3, first2) => {
+        const one = async (call3, first3) => {
           const tell2 = await work(call3.arg).then(
             (value) => () => call3.resolve(value),
             (error) => () => call3.reject(error)
           );
-          if (!first2 && await stale3()) again3.add(call3);
+          if (!first3 && await stale3()) again3.add(call3);
           else tell2();
         };
         await Promise.all(
@@ -75402,8 +75406,8 @@ function foreign(spans2, span, outer) {
   return spans2.some((other) => {
     if (contains(span, other)) return false;
     if (contains(outer, other)) return true;
-    const first2 = !before(other.startLine, other.startColumn, outer.startLine, outer.startColumn);
-    return first2 && contains(other, span);
+    const first3 = !before(other.startLine, other.startColumn, outer.startLine, outer.startColumn);
+    return first3 && contains(other, span);
   });
 }
 function matchEntries(spans2, entries3) {
@@ -76483,8 +76487,8 @@ async function openDaemon(rootArgument, now, awaitLockMs, vacantLockWaitMs = VAC
 async function takeLock(place2, awaitLockMs, waitMs, decideWithinMs) {
   const { root, commonDir, worktreeId, now } = place2;
   const path = lockFileFor(commonDir, worktreeId);
-  const first2 = acquireDaemonLock(path);
-  if (first2 !== null) return markStart(path, first2);
+  const first3 = acquireDaemonLock(path);
+  if (first3 !== null) return markStart(path, first3);
   if (waitMs <= 0) return null;
   const giveUp2 = awaitLockMs === void 0 ? servedElsewhere(root, commonDir, worktreeId, now) : takenOver2(root);
   const waited = await awaitDaemonLock(path, { timeoutMs: waitMs, giveUp: giveUp2 });
@@ -76529,14 +76533,14 @@ function openStoreFile(commonDir, now) {
 }
 function takenOver2(root) {
   const own2 = squealVersion();
-  let first2;
+  let first3;
   return () => {
     if (!existsSync63(root)) return true;
     const record2 = recordedDaemon(root);
     const startedAt = record2?.startedAt ?? null;
-    if (first2 === void 0) first2 = startedAt;
+    if (first3 === void 0) first3 = startedAt;
     if (record2 === null) return false;
-    return startedAt !== first2 || !isNewerVersion(own2, record2.squealVersion);
+    return startedAt !== first3 || !isNewerVersion(own2, record2.squealVersion);
   };
 }
 function servedElsewhere(root, commonDir, worktreeId, now) {
@@ -78387,9 +78391,9 @@ var init_admission = __esm({
        * work unless a request is open (task 004-60).
        */
       #waits(name3, load) {
-        for (const first2 of this.#group(name3)?.after ?? []) {
-          if (first2 !== TESTS_GROUP) {
-            if (this.#groupHolds(first2)) return { reason: "after-group", group: first2 };
+        for (const first3 of this.#group(name3)?.after ?? []) {
+          if (first3 !== TESTS_GROUP) {
+            if (this.#groupHolds(first3)) return { reason: "after-group", group: first3 };
           } else if (this.editPending || !load.requested && !this.fastIdle) {
             return { reason: "after-tests" };
           }
@@ -79292,8 +79296,8 @@ function besideFiles(context2, ledger, inFlight2, at2) {
   const lanes = /* @__PURE__ */ new Set();
   const running4 = /* @__PURE__ */ new Set();
   for (const tier of inFlight2) {
-    const first2 = tier.files[0]?.file.ref;
-    if (tier.promoted !== true || first2 === void 0 || !cancels(context2, first2)) continue;
+    const first3 = tier.files[0]?.file.ref;
+    if (tier.promoted !== true || first3 === void 0 || !cancels(context2, first3)) continue;
     lanes.add(tier.lane);
     for (const { file } of tier.files) running4.add(rankOf(file.ref));
   }
@@ -80003,11 +80007,11 @@ function handover(context2, ledger, previous, open9) {
     if (row2.pending === null || !ledger.files.has(id)) continue;
     ranges.set(id, open9.get(id) ?? [row2.revision, row2.revision]);
   }
-  const first2 = /* @__PURE__ */ new Set();
+  const first3 = /* @__PURE__ */ new Set();
   const catchUp = /* @__PURE__ */ new Set();
   const changed2 = /* @__PURE__ */ new Set();
   const catchUpChanged = /* @__PURE__ */ new Set();
-  if (ranges.size === 0) return { pending: /* @__PURE__ */ new Set(), first: first2, catchUp, changed: changed2, catchUpChanged };
+  if (ranges.size === 0) return { pending: /* @__PURE__ */ new Set(), first: first3, catchUp, changed: changed2, catchUpChanged };
   const from = Math.min(...[...ranges.values()].map(([earliest3]) => earliest3));
   const to = Math.max(...[...ranges.values()].map(([, latest]) => latest));
   for (const revision of store.revisions.range(worktreeId, from - 1, to)) {
@@ -80019,13 +80023,13 @@ function handover(context2, ledger, previous, open9) {
       if (range === void 0 || revision.number < range[0] || revision.number > range[1]) {
         continue;
       }
-      (large ? catchUp : first2).add(id);
+      (large ? catchUp : first3).add(id);
       reached2 = true;
     }
     if (reached2) for (const path of paths) (large ? catchUpChanged : changed2).add(path);
   }
-  for (const id of first2) catchUp.delete(id);
-  return { pending: new Set(ranges.keys()), first: first2, catchUp, changed: changed2, catchUpChanged };
+  for (const id of first3) catchUp.delete(id);
+  return { pending: new Set(ranges.keys()), first: first3, catchUp, changed: changed2, catchUpChanged };
 }
 async function catchUpDirect(context2, paths, bound) {
   const list3 = [...paths];
@@ -80563,11 +80567,11 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
   const checkpointId = randomUUID18();
   const heldFails = /* @__PURE__ */ new Set();
   const lookup = (files7) => ledger.settle(files7, NOTHING_CHANGED, { checkpointId, queueMisses: false, heldFails });
-  const first2 = lookup(refs2);
-  const recheck = first2.filter((file) => fromStore.has(file.id));
+  const first3 = lookup(refs2);
+  const recheck = first3.filter((file) => fromStore.has(file.id));
   const lookupOnly2 = policy.baseline.onStart === "lookup-only";
   const open9 = openMoves(store, worktreeId);
-  const handedMisses = first2.filter(
+  const handedMisses = first3.filter(
     (file) => (previousKeys.get(file.id)?.pending ?? null) !== null
   );
   if (lookupOnly2 && recheck.length > 0) {
@@ -80575,7 +80579,7 @@ async function baseline(context2, ledger, unseen = [], resumesRest2 = false, ret
   }
   await resolveClosures(context2, unprovenWalks(context2, recheck), failures, bound, writes);
   const misses = [
-    ...first2.filter((file) => !fromStore.has(file.id)),
+    ...first3.filter((file) => !fromStore.has(file.id)),
     ...lookup(recheck.map((file) => file.ref))
   ];
   for (const file of misses) {
@@ -83004,14 +83008,14 @@ var init_request_intake = __esm({
           }
         }
         const pending = "whenPending" in runnerWork ? runnerWork.whenPending : null;
-        const first2 = await this.#request(
+        const first3 = await this.#request(
           operation,
           () => host.lock.run(
             () => this.#stage(request, store, plan2, id, host.waiting(), null, pending !== null),
             operation
           )
         );
-        if (first2 !== DEFERRED || pending === null) return this.#staged(first2);
+        if (first3 !== DEFERRED || pending === null) return this.#staged(first3);
         if ("unlocked" in runnerWork && runnerWork.unlocked === true)
           return this.#unlocked(request, store, id, pending);
         return host.afterRunnerWork(async () => {
@@ -83711,9 +83715,9 @@ var init_slow_tier = __esm({
           group,
           triggered.filter((ref3) => claims2.get(ref3) === "free")
         );
-        const first2 = free[0];
-        if (first2 !== void 0) {
-          const runner = runnerOf3(context2, first2);
+        const first3 = free[0];
+        if (first3 !== void 0) {
+          const runner = runnerOf3(context2, first3);
           return free.filter((ref3) => runnerOf3(context2, ref3) === runner);
         }
         if ([...claims2.values()].includes("settled")) return this.#candidates(view);
@@ -83877,14 +83881,14 @@ var init_slow_tier = __esm({
       #start(context2, ledger, picked, since, lease, group, at2) {
         return context2.store.transaction(() => {
           const tier = startTier(context2, ledger, picked, tierKindOf(group), lease, { at: at2 });
-          const first2 = tier?.files[0];
-          if (tier === null || first2 === void 0) return null;
+          const first3 = tier?.files[0];
+          if (tier === null || first3 === void 0) return null;
           this.#flying = tier;
           const lastDurationMs = longest(tier.files.map(({ file }) => file.durationMs));
           const paths = tier.files.map(({ file }) => file.ref.path);
           this.#publish({
             kind: "running",
-            path: first2.file.ref.path,
+            path: first3.file.ref.path,
             ...paths.length > 1 ? { paths } : {},
             since,
             lastDurationMs
@@ -83970,9 +83974,9 @@ var init_slow_tier = __esm({
         this.#slotMissedSince ??= now;
         if (this.#slotNoted || now - this.#slotMissedSince < SLOT_HELD_NOTE_MS) return;
         this.#slotNoted = true;
-        const first2 = slotFiles(this.group).permit(0);
+        const first3 = slotFiles(this.group).permit(0);
         context2.note(
-          `the slow slot ${dir2}/${first2} has been held by another daemon of this user for over a minute; this worktree's slow files wait for it (spec 004 D2)`
+          `the slow slot ${dir2}/${first3} has been held by another daemon of this user for over a minute; this worktree's slow files wait for it (spec 004 D2)`
         );
       }
       /**
@@ -85128,13 +85132,13 @@ var init_runner_wake = __esm({
             throw new Error("request wake cannot run in-turn without a lock turn");
         }
       }
-      #requestRunner(req, first2) {
-        if (first2 === void 0) return () => this.#host.intake.take(req);
+      #requestRunner(req, first3) {
+        if (first3 === void 0) return () => this.#host.intake.take(req);
         return async () => {
           const context2 = this.#host.context();
           const ledger = this.#host.ledger();
           if (context2 !== null && ledger !== null) {
-            const before5 = first2(context2, ledger);
+            const before5 = first3(context2, ledger);
             if (before5 !== null) await this.#host.intake.take(before5);
           }
           return this.#host.intake.take(req);
@@ -86201,11 +86205,11 @@ var init_tier_live = __esm({
 // src/core/scheduler/tier-start.ts
 function startNext(context2, ledger, plan2, options = {}) {
   let step2 = plan2.first;
-  let first2 = null;
+  let first3 = null;
   let refused = false;
   for (; ; ) {
     if (step2 === null || isIdle(step2)) {
-      if (first2 !== null) return { tier: first2 };
+      if (first3 !== null) return { tier: first3 };
       if (step2 === null) throw new Error("squeal scheduler: a tier plan ended without an answer");
       if (!refused || waitsFirst(step2)) return { idle: step2 };
       return {
@@ -86215,8 +86219,8 @@ function startNext(context2, ledger, plan2, options = {}) {
     options.check?.(step2.lane);
     const done = act(context2, ledger, step2, options.at);
     if ("tier" in done) {
-      first2 ??= done.tier;
-      if (options.fly === void 0) return { tier: first2 };
+      first3 ??= done.tier;
+      if (options.fly === void 0) return { tier: first3 };
       options.fly(done.tier);
       recordEditTier(context2, done.tier, done.grant);
       step2 = plan2.afterStart(done.tier);
@@ -86277,12 +86281,12 @@ function grantOf2(lease, ask2, tier) {
   return lease?.grant ?? (ask2 === null ? tier.files.length : ask2.offer);
 }
 function batchStarted(context2, ledger, tier, grant, at2) {
-  const first2 = tier.files[0]?.file.ref;
-  if (first2 === void 0) return;
+  const first3 = tier.files[0]?.file.ref;
+  if (first3 === void 0) return;
   const estimate2 = estimateMs(context2.runner.traits, tier.files, grant);
   ledger.queue.batchSelected(at2);
   const end2 = (tier.startedAt ?? context2.now()) + estimate2;
-  ledger.queue.batchStarted(first2, end2, at2);
+  ledger.queue.batchStarted(first3, end2, at2);
 }
 var init_tier_start = __esm({
   "src/core/scheduler/tier-start.ts"() {
@@ -88384,8 +88388,8 @@ var init_scheduler2 = __esm({
       #fly(tier, installStamp, slow, admitted) {
         checkTurn(admitted, this.#lock.turn, tier.lane);
         const { context: context2 } = this.#started();
-        const first2 = tier.files[0]?.file.ref;
-        const cancellable = tier.slot !== true && first2 !== void 0 && cancels(context2, first2);
+        const first3 = tier.files[0]?.file.ref;
+        const cancellable = tier.slot !== true && first3 !== void 0 && cancels(context2, first3);
         const held4 = cancellable ? new AbortController() : null;
         const flight = { tier, done: Promise.resolve(), ran: false, held: held4 };
         this.#inFlight.set(tier.runId, flight);
@@ -92844,10 +92848,10 @@ function listedWhenFound(field) {
   };
 }
 function mergedRemote(parts3) {
-  const first2 = parts3[0]?.remote;
-  if (first2 === void 0) return void 0;
-  const one = parts3.every((p) => p.fileRemotes === void 0 && p.remote === first2);
-  return one ? first2 : void 0;
+  const first3 = parts3[0]?.remote;
+  if (first3 === void 0) return void 0;
+  const one = parts3.every((p) => p.fileRemotes === void 0 && p.remote === first3);
+  return one ? first3 : void 0;
 }
 function mergedFileRemotes(parts3) {
   if (mergedRemote(parts3) !== void 0) return void 0;
@@ -93083,8 +93087,8 @@ function createCompositeRunner(adapters, sets2 = [], gate2) {
   };
 }
 function merge3(parts3) {
-  const fields = Object.entries(MERGE_RULES).map(([field, rule3]) => [field, rule3(parts3)]).filter(([, value]) => value !== void 0);
-  return Object.fromEntries(fields);
+  const fields2 = Object.entries(MERGE_RULES).map(([field, rule3]) => [field, rule3(parts3)]).filter(([, value]) => value !== void 0);
+  return Object.fromEntries(fields2);
 }
 function compareRefs2(a, b) {
   return a.project === b.project ? compare(a.path, b.path) : compare(a.project, b.project);
@@ -93276,10 +93280,10 @@ function kindOf4(callee) {
 function declare2(call3, { kind, each }, ancestors2, source2, found4) {
   const start2 = call3.loc?.start ?? { line: 0, column: -1 };
   const location2 = { line: start2.line, column: start2.column + 1 };
-  const first2 = call3.arguments[0];
-  const title = first2 === void 0 ? null : literalName2(first2);
+  const first3 = call3.arguments[0];
+  const title = first3 === void 0 ? null : literalName2(first3);
   if (each || title === null) {
-    const template = title ?? (first2 === void 0 ? "<anonymous>" : source2.slice(first2.start, first2.end));
+    const template = title ?? (first3 === void 0 ? "<anonymous>" : source2.slice(first3.start, first3.end));
     found4.push({ ancestors: ancestors2, title: template, templated: true, location: location2 });
     return;
   }
@@ -94309,8 +94313,8 @@ var init_warm = __esm({
         if (!worker.gone) void this.#killLater(worker);
         const exit2 = await worker.exited;
         this.#note(batch.stderr, worker, message4);
-        const first2 = message4?.split("\n")[0] ?? null;
-        return first2 === null || exit2.error !== null ? exit2 : { ...exit2, error: first2 };
+        const first3 = message4?.split("\n")[0] ?? null;
+        return first3 === null || exit2.error !== null ? exit2 : { ...exit2, error: first3 };
       }
       #idle(worker) {
         worker.state = "idle";
@@ -96306,11 +96310,11 @@ function walk5(node2, roots) {
     members.add(path);
     if (pytestModule ? plugins.has(path) : visited.has(path)) continue;
     if (pytestModule) plugins.add(path);
-    const first2 = !visited.has(path);
+    const first3 = !visited.has(path);
     visited.add(path);
     const module2 = node2(path);
     if (module2 === void 0) continue;
-    if (first2) {
+    if (first3) {
       for (const dep of module2.deps) if (!visited.has(dep)) todo.push([dep, false]);
       for (const candidate2 of module2.candidates) members.add(candidate2);
       for (const reason3 of module2.incomplete) incomplete2.add(reason3);
@@ -96420,9 +96424,9 @@ function dynamicTarget(call3) {
   const fn = call3.childForFieldName("function");
   const name3 = fn?.type === "attribute" ? fn.childForFieldName("attribute")?.text : fn?.text;
   if (name3 !== "import_module" && name3 !== "__import__") return void 0;
-  const first2 = call3.childForFieldName("arguments")?.namedChildren[0];
-  if (first2 === void 0 || first2 === null) return void 0;
-  const text5 = stringLiteral(first2);
+  const first3 = call3.childForFieldName("arguments")?.namedChildren[0];
+  if (first3 === void 0 || first3 === null) return void 0;
+  const text5 = stringLiteral(first3);
   return text5 !== null && DOTTED.test(text5) ? text5 : null;
 }
 function stringLiteral(node2) {
@@ -99722,12 +99726,12 @@ import { join as join208 } from "node:path";
 async function compareRemoteEnvironment(host, options) {
   return resent(host, options, await reinstalled(host, options, await compared2(host, options)));
 }
-async function reinstalled(host, options, first2) {
-  const unequal = first2.differences;
-  if (!unequal.some((text5) => INSTALL_DIFFERS.includes(text5))) return first2;
+async function reinstalled(host, options, first3) {
+  const unequal = first3.differences;
+  if (!unequal.some((text5) => INSTALL_DIFFERS.includes(text5))) return first3;
   const done = await host.install().catch((error) => error);
-  if (done instanceof Error) return { ...first2, differences: [...unequal, done.message] };
-  if (!done.ran) return first2;
+  if (done instanceof Error) return { ...first3, differences: [...unequal, done.message] };
+  if (!done.ran) return first3;
   options.log(
     `remote ${options.target}: ${unequal.join("; ")}; installed again with ${done.command}`
   );
@@ -100152,9 +100156,9 @@ function provenPart(report4, coverage, unproved) {
   };
 }
 function joinParts(parts3, name3) {
-  const [first2] = parts3;
-  if (first2 === void 0) return null;
-  if (parts3.length === 1) return first2;
+  const [first3] = parts3;
+  if (first3 === void 0) return null;
+  if (parts3.length === 1) return first3;
   return {
     report: merge3(parts3.map((part2) => ({ adapter: { name: name3 }, report: part2.report }))),
     coverage: parts3.flatMap((part2) => part2.coverage)
@@ -100341,9 +100345,9 @@ function withRemoteLane(options) {
       options.status(
         remoteKey && remoteCore !== null ? remoteKeyStatusLine(target, remoteCore) : `remote ${target}: ${tiersName} runs ${remotePlans ? "and planning " : ""}of ${local3.name} go there (Node ${host.node}; environment equal)`
       );
-      const first2 = !wasReady;
+      const first3 = !wasReady;
       wasReady = true;
-      if (hadOutage || first2 && options.outageBefore?.() === true) {
+      if (hadOutage || first3 && options.outageBefore?.() === true) {
         hadOutage = false;
         options.onRecovered?.();
       }
@@ -103298,10 +103302,10 @@ function fileCondition(loaders, listed17, set = () => loaderSet(loaders)) {
   let waiting2 = 0;
   for (const { testFile, condition: c } of loaders) {
     if (c.kind === "ready") ready2.push({ testFile, key: c.key, storedAt: c.storedAt });
-    else if (c.kind === "unknown") cause = first(CAUSES5, c.cause, cause);
+    else if (c.kind === "unknown") cause = first2(CAUSES5, c.cause, cause);
     else {
       waiting2++;
-      reason3 = first(REASONS4, c.reason, reason3);
+      reason3 = first2(REASONS4, c.reason, reason3);
     }
   }
   const unknown3 = CAUSES5[cause];
@@ -103313,7 +103317,7 @@ function fileCondition(loaders, listed17, set = () => loaderSet(loaders)) {
   if (waiting2 > 0) return { state: "pending", reason: REASONS4[reason3] ?? "record", waiting: waiting2, ready: ready2 };
   return { state: "ready", loaders: ready2, set: set() };
 }
-function first(order2, value, at2) {
+function first2(order2, value, at2) {
   const i3 = order2.indexOf(value);
   return i3 === -1 || i3 > at2 ? at2 : i3;
 }
@@ -106775,8 +106779,8 @@ async function lintParts2(ctx, keyer) {
     writeQuiet(ctx.store.meta, scope3, quiet);
   }
 }
-async function partsOf3(ctx, keyer, first2, done, end2) {
-  let queue = first2;
+async function partsOf3(ctx, keyer, first3, done, end2) {
+  let queue = first3;
   for (; ; ) {
     const part2 = nextPart(ctx, queue);
     if (part2 === null) return end2(null);
@@ -107769,9 +107773,9 @@ function createLintPass(options) {
     if (store !== null) return store;
     const opened4 = share4.take(self, (connection3) => {
       const lintStore = () => openLintStore(options.commonDir, policy, connection3 === void 0 ? {} : { connection: connection3 });
-      const first2 = lintStore();
-      if (!isLintStoreOpenFailure(first2) || first2.reason !== "corrupt") return first2;
-      options.log(`lint: the lint store was corrupt (${first2.error}); linting again`);
+      const first3 = lintStore();
+      if (!isLintStoreOpenFailure(first3) || first3.reason !== "corrupt") return first3;
+      options.log(`lint: the lint store was corrupt (${first3.error}); linting again`);
       return withRecoveryLock(storePaths(options.commonDir), DEFAULT_BUSY_TIMEOUT_MS, () => {
         const reopened2 = lintStore();
         if (!isLintStoreOpenFailure(reopened2) || reopened2.reason !== "corrupt") return reopened2;
@@ -108033,8 +108037,8 @@ var init_look_again = __esm({
        * opens the window, a later one keeps it. Schedules the next look while
        * the window lasts; the last one is at its end.
        */
-      missed(key5, now, first2, policy) {
-        if (first2) {
+      missed(key5, now, first3, policy) {
+        if (first3) {
           this.stop();
           if (policy.forSeconds === 0) return "once";
           this.#key = key5;
@@ -108394,10 +108398,10 @@ var init_reader = __esm({
       }
       async #loop() {
         if (this.#first !== null) {
-          const first2 = this.#first;
+          const first3 = this.#first;
           await this.#live(
             (signal4) => untilAborted(
-              first2.catch(() => {
+              first3.catch(() => {
               }),
               signal4
             )
@@ -109823,9 +109827,9 @@ function notesLines(s, command, all2) {
     const at2 = new Date(n.at).toISOString();
     const text5 = n.revision === null ? `${at2}: ${n.text}` : `${at2}, revision ${n.revision}: ${n.text}`;
     const same5 = n.exitOf === void 0 ? [] : exits.get(n.text) ?? [];
-    const [first2] = same5;
-    if (same5.length < 2 || first2 === void 0) return text5;
-    const since = new Date(first2.at).toISOString();
+    const [first3] = same5;
+    if (same5.length < 2 || first3 === void 0) return text5;
+    const since = new Date(first3.at).toISOString();
     return `${text5} (${same5.length} notes since ${since}; \`${command} status --notes\` lists each)`;
   };
   const groups2 = /* @__PURE__ */ new Map();
@@ -109934,13 +109938,13 @@ function withYieldFacts(pending, lane, run8, { row: row2, startedAt, laneOf: lan
     return { ...pending, run: waited };
   }
   const tier = row2.tiers.get(run8.id);
-  const first2 = startedAt !== null && firstTier(row2, lane, run8, laneOf3);
+  const first3 = startedAt !== null && firstTier(row2, lane, run8, laneOf3);
   return {
     ...pending,
     ...tier === void 0 ? {} : { yields: tier },
     ...ended2 === void 0 ? {} : { ended: ended2 },
     ...last === void 0 ? {} : { lastYield: last },
-    ...first2 ? { yieldsSince: startedAt } : {}
+    ...first3 ? { yieldsSince: startedAt } : {}
   };
 }
 var UNREPORTED_SHOWN = 3;
@@ -110201,8 +110205,8 @@ function jestCommand(words, here2, split4) {
   if (here2.length !== 1) return null;
   const at2 = here2[0];
   if (Object.keys(at2.project.env).length > 0) return null;
-  const [first2, second] = words;
-  if ((first2 === "npm" || first2 === "pnpm") && second === "test" && words.length === 2) {
+  const [first3, second] = words;
+  if ((first3 === "npm" || first3 === "pnpm") && second === "test" && words.length === 2) {
     const { scripts } = at2;
     if (!Object.hasOwn(scripts, "test")) return null;
     if (Object.hasOwn(scripts, "pretest") || Object.hasOwn(scripts, "posttest")) return null;
@@ -110234,12 +110238,12 @@ function direct(words, at2) {
   };
 }
 function invocation(words, dir2) {
-  const [first2, second, third] = words;
-  if (first2 === "jest") return 1;
-  if (first2?.includes("/") === true && resolve6(dir2, first2) === join34(dir2, "node_modules/.bin/jest"))
+  const [first3, second, third] = words;
+  if (first3 === "jest") return 1;
+  if (first3?.includes("/") === true && resolve6(dir2, first3) === join34(dir2, "node_modules/.bin/jest"))
     return 1;
-  if (first2 === "npx" && second === "jest") return 2;
-  if (first2 === "pnpm" && second === "exec" && third === "jest") return 3;
+  if (first3 === "npx" && second === "jest") return 2;
+  if (first3 === "pnpm" && second === "exec" && third === "jest") return 3;
   return null;
 }
 function jestFiles(command, listing) {
@@ -110387,11 +110391,11 @@ function pytestCommand(words, here2) {
   return { runner: "pytest", project: project.name, paths: paths.length === 0 ? null : paths };
 }
 function invocation2(words, dir2, env) {
-  const [first2, second, third] = words;
-  const inEnv = (name3) => env !== null && first2?.includes("/") === true && resolve8(dir2, first2) === join36(env, "bin", name3);
-  if (first2 === "pytest" || inEnv("pytest")) return 1;
-  if (first2 === "uv" && second === "run" && third === "pytest") return 3;
-  if ((first2 === "python" || inEnv("python")) && second === "-m" && third === "pytest") return 3;
+  const [first3, second, third] = words;
+  const inEnv = (name3) => env !== null && first3?.includes("/") === true && resolve8(dir2, first3) === join36(env, "bin", name3);
+  if (first3 === "pytest" || inEnv("pytest")) return 1;
+  if (first3 === "uv" && second === "run" && third === "pytest") return 3;
+  if ((first3 === "python" || inEnv("python")) && second === "-m" && third === "pytest") return 3;
   return null;
 }
 function pytestFiles(command, listing) {
@@ -111129,13 +111133,13 @@ function ignoredConfigLines(result, command, own2 = squealVersion()) {
   ];
 }
 function unknownLine(rules, command) {
-  const [first2] = rules;
+  const [first3] = rules;
   const one = rules.length === 1;
   const it = one ? "it" : "them";
   const keys = listPaths(rules.map((r) => `"${r.key}"`));
-  const daemon = first2?.daemonVersion === void 0 ? "" : `; the daemon runs squeal ${first2.daemonVersion}, and whether it applies ${it} is not known`;
+  const daemon = first3?.daemonVersion === void 0 ? "" : `; the daemon runs squeal ${first3.daemonVersion}, and whether it applies ${it} is not known`;
   return [
-    `Not applied: ${POLICY_FILE} ${one ? "key" : "keys"} ${keys} ${one ? "is" : "are"} unknown to squeal ${first2?.version}, the version that read ${it} here:`,
+    `Not applied: ${POLICY_FILE} ${one ? "key" : "keys"} ${keys} ${one ? "is" : "are"} unknown to squeal ${first3?.version}, the version that read ${it} here:`,
     `${one ? "a typo, or a key" : "typos, or keys"} a newer Squeal added. Validation goes on without ${it}${daemon}.`,
     `\`${command} setup --check\` names each problem; \`${command} update\` installs the newest Squeal, and a session keeps the version it started on until it restarts.`
   ].join(" ");
@@ -111200,9 +111204,9 @@ function prefixOf(found4, location2) {
   return named5 === void 0 ? null : location2.path.slice(0, -named5.path.length);
 }
 function testFileFrame(check3, errors) {
-  const first2 = errors[0];
-  const location2 = first2?.location ?? null;
-  const stack = first2?.stack ?? null;
+  const first3 = errors[0];
+  const location2 = first3?.location ?? null;
+  const stack = first3?.stack ?? null;
   if (check3.kind === "setup" || check3.testPath === "" || location2 === null || stack === null) {
     return null;
   }
@@ -112908,12 +112912,12 @@ function flakyLine(why2) {
   ];
 }
 function rerunFirstLines(why2, s) {
-  const first2 = why2.rerunFirstFailure;
-  if (first2 === void 0) return [];
-  if (first2.failure === s?.summary || first2.failure === why2.flaky?.failure) return [];
+  const first3 = why2.rerunFirstFailure;
+  if (first3 === void 0) return [];
+  if (first3.failure === s?.summary || first3.failure === why2.flaky?.failure) return [];
   return [
-    `  First error, before its re-run (run ${first2.runId}, key ${first2.key.slice(0, 12)}): ${first2.failure}`,
-    `    Its log: ${first2.logDir ?? "run record pruned"}`
+    `  First error, before its re-run (run ${first3.runId}, key ${first3.key.slice(0, 12)}): ${first3.failure}`,
+    `    Its log: ${first3.logDir ?? "run record pruned"}`
   ];
 }
 function stateLines(why2, s) {
@@ -113237,15 +113241,15 @@ function pendingRetriesOf(store, keys, load = hostLoad, runs2 = []) {
   return { pendingRetries: { retries, loadAverage: oneMinute, cpus: cpus3 } };
 }
 function entry2(records) {
-  const first2 = records[0];
-  const testFile = first2.testFile;
+  const first3 = records[0];
+  const testFile = first3.testFile;
   const since = gateClosedSince(records);
   return {
     testFile,
     reason: records.some((r) => r.reason === "environment") ? "environment" : "load",
     // A run asked for a file with no result starts at once whatever its reason (011 C5, gh-36).
     ...records.some((r) => r.noResult === true) ? { noResult: true } : {},
-    askedAt: first2.askedAt,
+    askedAt: first3.askedAt,
     claimedBy: records.find((r) => r.claim !== null)?.claim?.worktreeId ?? null,
     requests: records.length,
     // Row 011-213: since when the load gate has been closed on it.
@@ -113478,8 +113482,8 @@ function readImportsOf(store, worktreeId, keys, counts, newest2 = false) {
     return records.flatMap((record2) => statusOf(record2, rows(record2.id), here2) ?? []);
   };
   if (!newest2) return listed17(imports2);
-  const [first2, ...older] = imports2;
-  const found4 = listed17([first2]);
+  const [first3, ...older] = imports2;
+  const found4 = listed17([first3]);
   if (found4.length > 0 || older.length === 0) return found4;
   const matchId = newestImportWithListedFiles(
     store,
@@ -114463,8 +114467,8 @@ function importsOf(store, worktreeId, keys, root, detail2) {
   const newest2 = detail2 === "newest" ? read8(true) : [];
   const nodeOfNewest = ref3 !== null && newest2[0]?.node !== void 0;
   const imports2 = detail2 === "all" || nodeOfNewest ? read8(false) : newest2;
-  const [first2] = imports2;
-  const listed17 = first2 === void 0 ? {} : detail2 === "all" ? { imports: imports2 } : { newestImport: first2 };
+  const [first3] = imports2;
+  const listed17 = first3 === void 0 ? {} : detail2 === "all" ? { imports: imports2 } : { newestImport: first3 };
   const { shared: shared2 } = sharedOf(ref3, imports2, () => pinnedNode(root));
   return {
     ...listed17,
@@ -114917,8 +114921,8 @@ function report({ store, root, commonDir }, check3, includeLogs, session2, kept6
   const replacedAtKey = replacement(store, knownState2, key5, all2, shown4);
   const frame = shown4?.outcome === "fail" ? testFileFrame(check3, shown4.errors) : null;
   const flaky = readFlakyNotes(store).get(checkIdentity(check3));
-  const first2 = readRerunFirstFailures(store).get(checkIdentity(check3));
-  const rerunFirstFailure = first2 !== void 0 && first2.key === key5 ? { ...first2, logDir: store.runs.get(first2.runId)?.logDir ?? null } : void 0;
+  const first3 = readRerunFirstFailures(store).get(checkIdentity(check3));
+  const rerunFirstFailure = first3 !== void 0 && first3.key === key5 ? { ...first3, logDir: store.runs.get(first3.runId)?.logDir ?? null } : void 0;
   const latest = store.revisions.latest(worktreeId);
   const revision = latest?.number ?? null;
   const commit = readRevisionCommit(store, worktreeId, latest);
@@ -117610,9 +117614,9 @@ function emptyRun(header2, paths, end2, noFiles) {
   };
 }
 function headerOf(text5) {
-  const first2 = text5.slice(0, text5.indexOf("\n"));
+  const first3 = text5.slice(0, text5.indexOf("\n"));
   try {
-    const header2 = JSON.parse(first2).header;
+    const header2 = JSON.parse(first3).header;
     if (typeof header2?.pid !== "number" || !Array.isArray(header2.execArgv)) return null;
     if (typeof header2.cwd !== "string" || typeof header2.version !== "string") return null;
     const { nodeOptions, hooks, ...rest2 } = header2;
@@ -118709,9 +118713,9 @@ var FileReuse = class {
     const [only2, ...more2] = this.#holders.get(testFileId(ref3)) ?? [];
     if (only2 === void 0) return null;
     if (more2.length > 0) {
-      const [first2, ...others] = [only2, ...more2].map((o) => o.name).sort(compare);
+      const [first3, ...others] = [only2, ...more2].map((o) => o.name).sort(compare);
       return {
-        part: first2 ?? only2.name,
+        part: first3 ?? only2.name,
         reason: "duplicate",
         detail: `also in ${others.join(", ")}`
       };
@@ -118745,11 +118749,11 @@ var FileReuse = class {
   async certify(holder, inputs2, here2) {
     const { name: name3, part: part2 } = holder;
     const { differ, endpoints } = await inputsHere(part2, inputs2, here2, await this.#tree(part2));
-    const [first2] = [...differ].sort((a, b) => compare(a.path, b.path));
-    if (first2 !== void 0) {
+    const [first3] = [...differ].sort((a, b) => compare(a.path, b.path));
+    if (first3 !== void 0) {
       const more2 = differ.length > 1 ? `; ${differ.length - 1} more inputs` : "";
-      const detail2 = `${INPUT_DIFFERS[first2.why]}${more2}`;
-      const refusal7 = { part: name3, reason: "input", input: first2.path, detail: detail2 };
+      const detail2 = `${INPUT_DIFFERS[first3.why]}${more2}`;
+      const refusal7 = { part: name3, reason: "input", input: first3.path, detail: detail2 };
       return { refused: { refusal: refusal7, uncertified: differ.map((d) => d.path) }, endpoints: [] };
     }
     if (this.#records === void 0) return { refused: null, endpoints };
@@ -118775,8 +118779,8 @@ function firstShared(parts3) {
   for (const { file: name3, part: part2 } of parts3) {
     for (const file of part2.testFiles) {
       const id = testFileId(file);
-      const first2 = seen2.get(id);
-      if (first2 !== void 0) return { file, first: first2, second: name3 };
+      const first3 = seen2.get(id);
+      if (first3 !== void 0) return { file, first: first3, second: name3 };
       seen2.set(id, name3);
     }
   }
@@ -118976,13 +118980,13 @@ function duplicateRefusal(parts3) {
   return { kind: "duplicate", text: text5 };
 }
 function environmentRefusal(parts3) {
-  const first2 = /* @__PURE__ */ new Map();
+  const first3 = /* @__PURE__ */ new Map();
   for (const { file, part: part2 } of parts3) {
     for (const run8 of part2.projects) {
       const { descriptor } = run8;
-      const held4 = first2.get(descriptor.project);
+      const held4 = first3.get(descriptor.project);
       if (held4 === void 0) {
-        first2.set(descriptor.project, { file, run: run8 });
+        first3.set(descriptor.project, { file, run: run8 });
         continue;
       }
       const differences2 = runDifferences(held4.run, run8);
@@ -119082,10 +119086,10 @@ function sharedFile(parts3) {
   const seen2 = /* @__PURE__ */ new Map();
   for (const named5 of parts3) {
     for (const { path } of named5.part.testFiles) {
-      const first2 = seen2.get(path);
+      const first3 = seen2.get(path);
       const shard = (p) => `${p.file} (shard ${p.part.header.shard.index}/${p.part.header.shard.count})`;
-      if (first2 !== void 0)
-        return `test file ${path} is in two parts: ${shard(first2)} and ${shard(named5)}`;
+      if (first3 !== void 0)
+        return `test file ${path} is in two parts: ${shard(first3)} and ${shard(named5)}`;
       seen2.set(path, named5);
     }
   }
@@ -119330,12 +119334,12 @@ async function withStartup(root, keys, environments3, assignment) {
   const refused = /* @__PURE__ */ new Map();
   for (const { file, part: part2 } of assignment.parts) {
     const preloads = part2.header.nodeTest?.preloads ?? [];
-    const [first2] = uncertifiedWhy(preloads, part2.evidence, here2);
-    if (first2 === void 0) continue;
+    const [first3] = uncertifiedWhy(preloads, part2.evidence, here2);
+    if (first3 === void 0) continue;
     for (const project of projectsOf3(part2)) {
       refused.set(
         project,
-        `project ${JSON.stringify(project)}: its node:test processes loaded ${first2.path} before their test files, and ${file} holds no evidence of its content here`
+        `project ${JSON.stringify(project)}: its node:test processes loaded ${first3.path} before their test files, and ${file} holds no evidence of its content here`
       );
     }
   }
@@ -120330,9 +120334,9 @@ var isArrayOf = (item) => (value) => Array.isArray(value) && value.every(item);
 var isStringOrNull = (value) => value === null || isString2(value);
 var isNumberOrNull = (value) => value === null || typeof value === "number";
 var isRelative3 = (value) => typeof value === "string" && value !== "" && !value.startsWith("/") && !/^[A-Za-z]:/.test(value) && !value.split(/[\\/]/).includes("..");
-function has(value, fields, optional = {}) {
+function has(value, fields2, optional = {}) {
   if (!isRecord(value)) return false;
-  for (const [name3, check3] of Object.entries(fields)) if (!check3(value[name3])) return false;
+  for (const [name3, check3] of Object.entries(fields2)) if (!check3(value[name3])) return false;
   for (const [name3, check3] of Object.entries(optional)) {
     if (value[name3] !== void 0 && !check3(value[name3])) return false;
   }
@@ -120618,8 +120622,8 @@ var CONFLICTS = /* @__PURE__ */ new Set(["ROLLBACK", "ABORT", "REPLACE", "FAIL",
 function refusedStatement(sql) {
   const tokens = tokenize(sql);
   if (tokens === null) return "a statement has an unterminated quote or comment";
-  const first2 = tokens[0];
-  if (first2?.kind !== "word" || !WRITES.has(first2.upper)) {
+  const first3 = tokens[0];
+  if (first3?.kind !== "word" || !WRITES.has(first3.upper)) {
     return `only INSERT, REPLACE, UPDATE and DELETE are written, not ${JSON.stringify(sql.trim().slice(0, 40))}`;
   }
   const end2 = tokens.findIndex((t) => t.kind === "end");
@@ -121165,10 +121169,10 @@ function failuresText(failures) {
 }
 function gapText2(status4) {
   const listed17 = status4.available ? status4.unknownTestFiles : void 0;
-  const [first2] = listed17?.files ?? [];
-  if (listed17 === void 0 || first2 === void 0) return "";
-  if (listed17.total === 1) return `. Without a result: ${unknownFileText(first2)}`;
-  return `. Without a result: ${listed17.total} test files, listed below; the first: ${unknownFileText(first2)}`;
+  const [first3] = listed17?.files ?? [];
+  if (listed17 === void 0 || first3 === void 0) return "";
+  if (listed17.total === 1) return `. Without a result: ${unknownFileText(first3)}`;
+  return `. Without a result: ${listed17.total} test files, listed below; the first: ${unknownFileText(first3)}`;
 }
 function holdOfWait(store, worktreeId, keys, now) {
   const worktree = store.worktrees.get(worktreeId);
@@ -121876,10 +121880,10 @@ function readerLines(edit, base) {
   return [`    ${what}: ${shown4.join(", ")}${more2}`];
 }
 function unseenVerdictText(unseen, base) {
-  const first2 = unseen[0];
-  if (first2 === void 0) return "";
+  const first3 = unseen[0];
+  if (first3 === void 0) return "";
   const paths = listPaths(unseen.map((edit) => fromBase(base, edit.path)));
-  return `${plural(unseen.length, "named file")} edited since revision ${first2.since}, not tested yet (${WHY[first2.why]}): ${paths}`;
+  return `${plural(unseen.length, "named file")} edited since revision ${first3.since}, not tested yet (${WHY[first3.why]}): ${paths}`;
 }
 function withoutUnseen(files7, unseen) {
   if (unseen === void 0 || unseen.length === 0) return files7;
@@ -121889,14 +121893,14 @@ function markUnseen(entries3, unseen) {
   if (unseen === void 0 || unseen.length === 0) return [...entries3];
   return entries3.map((entry4) => {
     const edits = editsOf2(entry4, unseen);
-    const first2 = edits.find((edit) => edit.path === entry4.path) ?? edits[0];
-    if (first2 === void 0) return entry4;
+    const first3 = edits.find((edit) => edit.path === entry4.path) ?? edits[0];
+    if (first3 === void 0) return entry4;
     const { verdict: _verdict, next: _next, command: _command, ...rest2 } = entry4;
     return {
       ...rest2,
       state: "unseen-edit",
-      reason: entryReason2(entry4, first2),
-      since: first2.since,
+      reason: entryReason2(entry4, first3),
+      since: first3.since,
       edited: edits.map((edit) => edit.path)
     };
   });
@@ -122109,10 +122113,10 @@ function storedOf(results3, texts2) {
   const selected2 = results3.filter(
     (r) => r.check.kind === "test" ? holdsCheckText(r.check.fullName, texts2) : r.outcome === "fail"
   );
-  const [first2] = results3;
+  const [first3] = results3;
   return {
-    revision: first2?.provenance.revision ?? 0,
-    runId: first2?.provenance.runId ?? "",
+    revision: first3?.provenance.revision ?? 0,
+    runId: first3?.provenance.runId ?? "",
     checks: selected2.map(focusedCheckOf),
     collected: results3.filter((r) => r.check.kind === "test").length
   };
@@ -122503,13 +122507,13 @@ function parseResults(value, worktreeId) {
     environmentFiles: environmentFiles2
   };
 }
-function otherFileOrRun(record2, first2) {
+function otherFileOrRun(record2, first3) {
   const { check: check3, provenance } = record2;
-  if (check3.project !== first2.check.project || check3.testPath !== first2.check.testPath) {
+  if (check3.project !== first3.check.project || check3.testPath !== first3.check.testPath) {
     return "another test file's";
   }
-  const fields = ["worktreeId", "revision", "commit", "dirty", "runId", "recordedAt"];
-  return fields.every((f) => provenance[f] === first2.provenance[f]) ? null : "another run's";
+  const fields2 = ["worktreeId", "revision", "commit", "dirty", "runId", "recordedAt"];
+  return fields2.every((f) => provenance[f] === first3.provenance[f]) ? null : "another run's";
 }
 function resultRecord(value, key5, worktreeId) {
   if (!isFields(value)) return "must be an object";
@@ -122547,7 +122551,7 @@ function checkError(value) {
 }
 function errorFields(value) {
   if (!isFields(value)) return "must be an object";
-  const fields = [
+  const fields2 = [
     "name",
     "message",
     "stack",
@@ -122561,7 +122565,7 @@ function errorFields(value) {
     "stage",
     "assertionEvidence"
   ];
-  const extra = unknownField(value, fields);
+  const extra = unknownField(value, fields2);
   if (extra !== null) return `has the unknown field "${extra}"`;
   const { name: name3, message: message4, stack, location: location2, diff, loadAverage, code, causes, phase, recorder } = value;
   if (typeof name3 !== "string" || typeof message4 !== "string")
@@ -122588,8 +122592,8 @@ function evidenceError(value) {
 }
 function gateProvenance(value, worktreeId) {
   if (!isFields(value)) return '"provenance" must be an object';
-  const fields = ["worktreeId", "revision", "commit", "dirty", "runId", "recordedAt"];
-  if (unknownField(value, fields) !== null) return '"provenance" has an unknown field';
+  const fields2 = ["worktreeId", "revision", "commit", "dirty", "runId", "recordedAt"];
+  if (unknownField(value, fields2) !== null) return '"provenance" has an unknown field';
   const { revision, commit, dirty, runId, recordedAt: recordedAt2 } = value;
   if (value.worktreeId !== worktreeId) return '"provenance.worktreeId" must be this worktree';
   if (!isCount5(revision, false)) return '"provenance.revision" must be a revision';
@@ -123412,9 +123416,9 @@ async function syncOnce(root, request, pollMs, stopped2, timeoutMs, signal4) {
   if (ended2()) return UNSUPPORTED;
   const socketPath = await daemonSocket(root, timeoutMs(), signal4).catch(() => null);
   if (socketPath === null || ended2()) return UNSUPPORTED;
-  const first2 = await askDaemon(socketPath, request, timeoutMs(), signal4).catch(() => null);
-  if (first2 === null || !first2.ok || first2.type !== "sync") return UNSUPPORTED;
-  let state = first2;
+  const first3 = await askDaemon(socketPath, request, timeoutMs(), signal4).catch(() => null);
+  if (first3 === null || !first3.ok || first3.type !== "sync") return UNSUPPORTED;
+  let state = first3;
   for (; ; ) {
     if (state.revision !== null) return syncedOf(state, state.revision);
     if (state.error !== null) return UNSUPPORTED;
@@ -123422,7 +123426,7 @@ async function syncOnce(root, request, pollMs, stopped2, timeoutMs, signal4) {
     if (ended2()) return UNSUPPORTED;
     const next = await askDaemon(
       socketPath,
-      { type: "sync-status", requestId: first2.requestId },
+      { type: "sync-status", requestId: first3.requestId },
       timeoutMs(),
       signal4
     ).catch(() => void 0);
@@ -123692,7 +123696,7 @@ var FIELD_OF = {
   "nothing to lint": "counts",
   "daemon down": "daemon"
 };
-var rule2 = (when, then2, ...fields) => ({ when, then: then2, with: fields });
+var rule2 = (when, then2, ...fields2) => ({ when, then: then2, with: fields2 });
 var GONE = rule2(["daemon down"], "stopped", "daemon");
 var STORE = [
   rule2(["store unopened"], "unopened", "unavailable"),
@@ -123821,12 +123825,12 @@ function decideStatusWait(row2, record2) {
   return rule3.then === "go on" ? GO_ON : { kind: "end", outcome: rule3.then, reason: rule3.when };
 }
 function outcomeOf(rule3, record2) {
-  const fields = {};
+  const fields2 = {};
   for (const field of rule3.with) {
     const value = record2[field];
-    if (value !== null) fields[field] = value;
+    if (value !== null) fields2[field] = value;
   }
-  return { kind: rule3.then, ...fields };
+  return { kind: rule3.then, ...fields2 };
 }
 function decideRequest(loop, row2, record2) {
   const end2 = (outcome2) => ({ kind: "end", outcome: outcome2 });
@@ -124611,10 +124615,10 @@ function gitStatusPaths(root) {
     { cwd: root, env, encoding: "utf8", timeout: STALE_GIT_TIMEOUT_MS }
   );
   if (result.status !== 0 || typeof result.stdout !== "string") return null;
-  const fields = splitNul(result.stdout);
+  const fields2 = splitNul(result.stdout);
   const paths = [];
-  for (let i3 = 0; i3 < fields.length; i3++) {
-    const field = fields[i3] ?? "";
+  for (let i3 = 0; i3 < fields2.length; i3++) {
+    const field = fields2[i3] ?? "";
     paths.push(field.slice(3));
     if (field[0] === "R" || field[0] === "C") i3++;
   }
@@ -125928,7 +125932,7 @@ function editWindow(store, worktreeId, heard, revision, rekeyed) {
     rekeyed.filter((file) => file.revision <= heard && isSlow?.(file.testFile) !== true).map((file) => file.revision)
   );
   const kept6 = rekeyed.filter((file) => file.revision > heard || unseen.has(file.revision));
-  const first2 = kept6.reduce((least, file) => Math.min(least, file.revision), heard + 1);
+  const first3 = kept6.reduce((least, file) => Math.min(least, file.revision), heard + 1);
   const refs2 = kept6.map((file) => file.testFile);
   const owed2 = new Set(
     kept6.filter((file) => file.resolved !== true).map((file) => testFileId(file.testFile))
@@ -125936,7 +125940,7 @@ function editWindow(store, worktreeId, heard, revision, rekeyed) {
   const files7 = new Map(refs2.map((ref3) => [testFileId(ref3), ref3]));
   const ids = new Set(files7.keys());
   return {
-    since: kept6.length === 0 ? heard : first2,
+    since: kept6.length === 0 ? heard : first3,
     revision,
     ids,
     files: [...files7.values()],
@@ -126337,7 +126341,7 @@ function worktreeRead(row2, ask2, given3, reads2, ports) {
 async function untilTaken(ask2, ports = REAL_PORTS) {
   const row2 = REQUEST_LOOPS[ask2.loop];
   let record2 = { answer: ask2.first, before: null };
-  let first2 = null;
+  let first3 = null;
   for (; ; ) {
     let step2 = decideRequest(ask2.loop, row2, record2);
     if (step2.kind === "read late") {
@@ -126345,13 +126349,13 @@ async function untilTaken(ask2, ports = REAL_PORTS) {
     }
     if (step2.kind === "end") return step2.outcome;
     if (step2.kind !== "ask") throw new Error("request loop: the clock was read once");
-    first2 ??= step2.answer;
+    first3 ??= step2.answer;
     await ports.pause(
       row2.pause === "fixed" ? REQUEST_POLL_MS : Math.max(0, Math.min(REQUEST_POLL_MS, ask2.deadline - ports.now()))
     );
     const request = statusRequest(
       ask2.loop,
-      (row2.askBy === "first" ? first2 : step2.answer).requestId
+      (row2.askBy === "first" ? first3 : step2.answer).requestId
     );
     const answer4 = await askWithin(ask2.socketPath, request, ask2.deadline, ports);
     record2 = { answer: answer4, before: step2.answer };
@@ -126403,8 +126407,8 @@ async function pollStatus(cwd, timeoutMs, pollMs, poll) {
         (context2) => poll.read(context2, final, elapsed2)
       );
       if (read8 !== null && "available" in read8) {
-        const first2 = poll.first?.() ?? !wentOn;
-        const step2 = decideStatusWait(row2, { store: "unread", first: first2, late: final });
+        const first3 = poll.first?.() ?? !wentOn;
+        const step2 = decideStatusWait(row2, { store: "unread", first: first3, late: final });
         if (step2.kind === "end")
           return { outcome: "unavailable", waitedMs: elapsed2(), result: read8 };
       } else if (read8 !== null && "act" in read8) {
@@ -128573,14 +128577,14 @@ function planProject(ctx) {
       select3(path, codeOf3(reasons[0]));
       continue;
     }
-    let first2 = null;
+    let first3 = null;
     const keeper3 = usable2.find((p) => {
       const why2 = notKept(p, project, path, ctx.toRules);
-      first2 ??= why2;
+      first3 ??= why2;
       return why2 === null;
     });
     if (keeper3 !== void 0) kept6.push(path);
-    else select3(path, first2 ?? "missing-from-export");
+    else select3(path, first3 ?? "missing-from-export");
   }
   const cwd = cwdOf(ctx);
   const unsafe = selected2.find((f) => unsafeArgument(ctx.runner, f.path, cwd));
@@ -129460,8 +129464,8 @@ function unmeasuredOf(summary, path, m) {
 }
 function withEvidence(states, fn) {
   if (fn === void 0) return states;
-  const [lines, covered, testFiles3, ...first2] = fn;
-  return { ...states, lines, covered, testFiles: testFiles3, first: first2 };
+  const [lines, covered, testFiles3, ...first3] = fn;
+  return { ...states, lines, covered, testFiles: testFiles3, first: first3 };
 }
 function beforeFirstStep(code, worktreeId, paths, { checks, command }) {
   const out2 = /* @__PURE__ */ new Map();
@@ -129791,7 +129795,7 @@ function withFailedTests(fn, failed7) {
 init_compare();
 init_git();
 async function omittedFunctions(skipped3, ctx) {
-  const first2 = firstByBody(ctx.bases);
+  const first3 = firstByBody(ctx.bases);
   const omitted = [];
   for (const [path, counts] of skipped3) {
     if (counts.length === 0) continue;
@@ -129801,7 +129805,7 @@ async function omittedFunctions(skipped3, ctx) {
       if (hunks !== null && !hunks.some((h) => touches(h, count4.range))) continue;
       const at2 = { path, qualifiedName: count4.qualifiedName, occurrence: count4.occurrence };
       const line = count4.range.startLine;
-      const base = same5.has(sameKey(count4)) ? void 0 : first2.get(count4.bodyHash);
+      const base = same5.has(sameKey(count4)) ? void 0 : first3.get(count4.bodyHash);
       omitted.push(
         base === void 0 ? { ...at2, line, reason: "unchanged" } : { ...at2, line, reason: "moved", base }
       );
@@ -129827,9 +129831,9 @@ function firstByBody(bases5) {
   all2.sort(
     (a, b) => compare(a.path, b.path) || compare(a.qualifiedName, b.qualifiedName) || a.occurrence - b.occurrence
   );
-  const first2 = /* @__PURE__ */ new Map();
-  for (const { bodyHash: bodyHash2, ...at2 } of all2) if (!first2.has(bodyHash2)) first2.set(bodyHash2, at2);
-  return first2;
+  const first3 = /* @__PURE__ */ new Map();
+  for (const { bodyHash: bodyHash2, ...at2 } of all2) if (!first3.has(bodyHash2)) first3.set(bodyHash2, at2);
+  return first3;
 }
 function touches({ start: start2, count: count4 }, range) {
   if (count4 === 0) return range.startLine <= start2 && start2 < range.endLine;
@@ -129913,12 +129917,12 @@ function afterRetry(files7, ran, overloaded, rerun) {
   const again3 = new Map(overloaded.files.map((ref3, i3) => [testFileId(ref3), rerun[i3]]));
   const { oneMinute, cpus: cpus3 } = overloaded.load;
   const load = Math.round(oneMinute * 100) / 100;
-  return ran.map((first2, i3) => {
-    const id = testFileId(files7[i3] ?? { project: "", path: first2.path });
-    if (!again3.has(id)) return first2;
+  return ran.map((first3, i3) => {
+    const id = testFileId(files7[i3] ?? { project: "", path: first3.path });
+    if (!again3.has(id)) return first3;
     const second = again3.get(id);
     if (second?.completed !== true) {
-      return { ...first2, retried: { load, cpus: cpus3, outcome: "not-finished" } };
+      return { ...first3, retried: { load, cpus: cpus3, outcome: "not-finished" } };
     }
     const outcome2 = second.failed.length > 0 ? "failed" : "passed";
     return { ...second, retried: { load, cpus: cpus3, outcome: outcome2 } };
@@ -130832,13 +130836,13 @@ function chunksOf(files7, size) {
 function joinedLogs(chunks2, into) {
   const offered = chunks2.filter(offersLog2);
   if (offered.length <= 1) return [...chunks2];
-  const [first2] = offered;
-  if (first2 === void 0) return [];
+  const [first3] = offered;
+  if (first3 === void 0) return [];
   for (const run8 of offered) joinDir(run8.logDir, into);
   const reports = offered.flatMap((run8) => run8.report === null ? [] : [run8.report]);
   return [
     {
-      runner: first2.runner,
+      runner: first3.runner,
       files: offered.flatMap((run8) => run8.files),
       logDir: into,
       report: joinedReport(reports),
@@ -131439,15 +131443,15 @@ async function runLanes2(runs2, context2) {
     const stored4 = storedToRerun(chosen, context2.known);
     if (stored4.length > 0) storedRuns.push({ planned, files: stored4 });
   }
-  const first2 = await Promise.all(toRun2.map((run8) => runChunks(run8.planned, run8.files, context2)));
+  const first3 = await Promise.all(toRun2.map((run8) => runChunks(run8.planned, run8.files, context2)));
   const reruns = await Promise.all(
     toRun2.map(({ planned }, i3) => {
-      const files7 = (first2[i3] ?? []).flatMap((chunk) => chunk.overloaded?.files ?? []);
+      const files7 = (first3[i3] ?? []).flatMap((chunk) => chunk.overloaded?.files ?? []);
       return files7.length === 0 ? null : runOne(planned, files7, context2, RERUN);
     })
   );
   const ended2 = [];
-  first2.forEach((chunks2, i3) => {
+  first3.forEach((chunks2, i3) => {
     const rerun = reruns[i3] ?? null;
     const again4 = rerun?.report == null ? null : rerun.ran;
     let at2 = 0;
@@ -132414,8 +132418,8 @@ function partsEvidence(options) {
   }
   for (const [reason3, names9] of why2) {
     const count4 = names9.length === 1 ? "1 part gives" : `${names9.length} parts give`;
-    const first2 = `${names9[0]}${names9.length > 1 ? ", \u2026" : ""}`;
-    options.note?.(`${count4} no evidence, so its test files run: ${reason3} (${first2})`);
+    const first3 = `${names9[0]}${names9.length > 1 ? ", \u2026" : ""}`;
+    options.note?.(`${count4} no evidence, so its test files run: ${reason3} (${first3})`);
   }
   let here2 = null;
   const told2 = /* @__PURE__ */ new Set();
@@ -132731,11 +132735,11 @@ async function sliced(attempt2, paused2) {
   }
 }
 function perhapsKept(left, why2) {
-  const first2 = `whether the daemon kept the first of them is not known (${why2})`;
+  const first3 = `whether the daemon kept the first of them is not known (${why2})`;
   if (left === 1) {
     return `1 completed test file may not be kept in the stores: whether the daemon kept it is not known (${why2}); the next run reads it if it was kept, else runs it again`;
   }
-  return `${completed(left)} may not be kept in the stores: ${first2}, and the other ${left - 1} were not written; the next run reads what was kept and runs the rest again`;
+  return `${completed(left)} may not be kept in the stores: ${first3}, and the other ${left - 1} were not written; the next run reads what was kept and runs the rest again`;
 }
 function notKept2(count4) {
   return `${completed(count4)} ${count4 === 1 ? "was" : "were"} not kept in the stores`;
@@ -135082,8 +135086,8 @@ function outsideOf2(f) {
   return failed7.some((t) => t.loader) ? null : failed7;
 }
 function causeText2(failed7) {
-  const first2 = failed7[0];
-  const named5 = first2 === void 0 ? "" : `${first2.path} \u203A ${first2.tests[0] ?? ""}`;
+  const first3 = failed7[0];
+  const named5 = first3 === void 0 ? "" : `${first3.path} \u203A ${first3.tests[0] ?? ""}`;
   const more2 = failed7.reduce((sum2, t) => sum2 + t.tests.length, 0) - 1;
   return more2 > 0 ? `${named5} and ${plural(more2, "more failed test")}` : named5;
 }
@@ -135093,10 +135097,10 @@ function outsideWords(f) {
 }
 var causeKey = (failed7) => JSON.stringify(failed7.map((t) => [t.path, t.tests]));
 function foldedLine(group) {
-  const [first2] = group;
-  if (first2 === void 0) return "";
-  const where3 = `${first2.path}:${first2.line} ${functionName({ kind: "code", ...first2 })}`;
-  const cause = causeText2(outsideOf2(first2) ?? []);
+  const [first3] = group;
+  if (first3 === void 0) return "";
+  const where3 = `${first3.path}:${first3.line} ${functionName({ kind: "code", ...first3 })}`;
+  const cause = causeText2(outsideOf2(first3) ?? []);
   return `  ${plural(group.length, "changed function")}: incomplete: a selected test failed outside their loaders: ${cause} (first: ${where3}; --json lists them all)`;
 }
 function foldOutside(functions) {
@@ -135787,12 +135791,12 @@ Usage: ${CODE_USAGE}
     command: statusCommand(env)
   };
   const read8 = () => withStatusStore(cwd, { busyRetryMs: CLI_READ_RETRY_MS }, (context2) => answer(context2, request));
-  const first2 = read8();
-  if (!("report" in first2) || first2.live === null || !hasPending(first2.report)) {
-    const notice = json3 || !("report" in first2) || first2.live !== null ? null : noDaemonNotice(cwd, request.now(), request.command);
-    return print(first2, json3, io, notice);
+  const first3 = read8();
+  if (!("report" in first3) || first3.live === null || !hasPending(first3.report)) {
+    const notice = json3 || !("report" in first3) || first3.live !== null ? null : noDaemonNotice(cwd, request.now(), request.command);
+    return print(first3, json3, io, notice);
   }
-  return waitForPass(first2.live, read8, options).then((last) => print(last, json3, io));
+  return waitForPass(first3.live, read8, options).then((last) => print(last, json3, io));
 }
 async function waitForPass(root, read8, options) {
   const started2 = performance.now();
@@ -138121,8 +138125,8 @@ async function waitGone(proc, found4, ms2) {
 function alive3(proc, f) {
   const stat11 = read7(proc, `${f.pid}/stat`);
   if (stat11 === null) return false;
-  const fields = stat11.slice(stat11.lastIndexOf(")") + 2).split(" ");
-  return fields[19] === f.start && fields[0] !== "Z";
+  const fields2 = stat11.slice(stat11.lastIndexOf(")") + 2).split(" ");
+  return fields2[19] === f.start && fields2[0] !== "Z";
 }
 function signal3(pid, name3) {
   try {
@@ -138152,8 +138156,8 @@ function ancestors(proc, pid) {
 function startOf3(proc, pid) {
   const stat11 = read7(proc, `${pid}/stat`);
   if (stat11 === null) return null;
-  const fields = stat11.slice(stat11.lastIndexOf(")") + 2).split(" ");
-  return fields[0] === "Z" ? null : fields[19] ?? null;
+  const fields2 = stat11.slice(stat11.lastIndexOf(")") + 2).split(" ");
+  return fields2[0] === "Z" ? null : fields2[19] ?? null;
 }
 function ownerOf(proc, pid) {
   try {
@@ -138183,8 +138187,8 @@ function argvOf(proc, pid) {
 var INTERPRETERS = /^(node|nodejs|bun|deno|python[\d.]*|ruby|perl|sh|bash|dash|zsh)$/;
 var LAUNCHERS = /* @__PURE__ */ new Set(["index", "cli", "main", "bin", "dist", "src", "lib", "build", ".bin"]);
 function nameOf3(proc, pid, argv) {
-  const first2 = (argv[0] ?? "").split(" -")[0] ?? "";
-  const command = basename26(first2) || (read7(proc, `${pid}/comm`) ?? "").trim() || `pid ${pid}`;
+  const first3 = (argv[0] ?? "").split(" -")[0] ?? "";
+  const command = basename26(first3) || (read7(proc, `${pid}/comm`) ?? "").trim() || `pid ${pid}`;
   if (!INTERPRETERS.test(command)) return command;
   const at2 = scriptAt(argv);
   const script2 = argv[at2];
@@ -138647,8 +138651,8 @@ async function checkoutChange(root, tree, commit, skip = /* @__PURE__ */ new Set
     const same5 = await Promise.all(
       batch.map(([path, entry4]) => matches3(join154(tree, path), entry4, format))
     );
-    const first2 = same5.indexOf(false);
-    if (first2 >= 0) return batch[first2][0];
+    const first3 = same5.indexOf(false);
+    if (first3 >= 0) return batch[first3][0];
   }
   return null;
 }
@@ -139086,14 +139090,14 @@ async function removeCommitWorktree(tree, options = {}) {
     options.note?.(`squeal: could not read ${tree}: it may still be there`);
     return before5;
   }
-  const first2 = commitIdentity(tree);
-  if (first2 === null) return pathState(tree);
+  const first3 = commitIdentity(tree);
+  if (first3 === null) return pathState(tree);
   try {
     return await withCheckoutLock(
-      first2.marker.commonDir,
+      first3.marker.commonDir,
       async () => {
         const identity5 = commitIdentity(tree);
-        if (identity5 === null || identity5.folder !== first2.folder) return pathState(tree);
+        if (identity5 === null || identity5.folder !== first3.folder) return pathState(tree);
         const owner2 = ownerOf2(identity5.marker);
         if (owner2.pid !== process.pid && leaseProcessAlive(owner2) === true) {
           options.note?.(`squeal: kept ${tree}: pid ${owner2.pid} owns it now`);
@@ -139574,7 +139578,7 @@ async function choose(request, ports) {
   const selectedCount = rows.filter(
     (r) => r.key === null || selected2.has(testFileId(r.testFile))
   ).length;
-  const first2 = [];
+  const first3 = [];
   const rest2 = [];
   const withResult = [];
   const stored4 = [];
@@ -139587,12 +139591,12 @@ async function choose(request, ports) {
       if (runs3) withResult.push(testFile);
       continue;
     }
-    if (own2.has(testFile.path)) first2.push(testFile);
+    if (own2.has(testFile.path)) first3.push(testFile);
     else if (runs3) rest2.push(testFile);
   }
   const needs = await ports.needs(request);
-  const refused = refusals([...first2, ...rest2], needs);
-  const chosen = [...first2, ...rest2, ...stored4.map(({ ref: ref3 }) => ref3)];
+  const refused = refusals([...first3, ...rest2], needs);
+  const chosen = [...first3, ...rest2, ...stored4.map(({ ref: ref3 }) => ref3)];
   const listed17 = await ports.listings?.(chosen) ?? /* @__PURE__ */ new Map();
   const wrote = (at2) => ports.ownResult?.(at2.ref, at2.key) ?? false;
   for (const refusal6 of storedRefusals(stored4, needs, listed17, wrote))
@@ -139603,7 +139607,7 @@ async function choose(request, ports) {
     return listing === void 0 ? [] : [{ ref: ref3, reason: storedReason(listing) }];
   });
   return {
-    named: first2.filter(runs2),
+    named: first3.filter(runs2),
     rest: rest2.filter(runs2),
     readers,
     refused: [...refused.values()],
@@ -142337,11 +142341,11 @@ function startTimers(context2) {
     setInterval(prune8, pruneMs / PRUNE_ASKS),
     ...observedKeys.length > 0 && context2.observedChanged ? [setInterval(observed3, timings.observedMs ?? 5e3)] : []
   ];
-  const first2 = setTimeout(prune8, timings.firstPruneMs ?? 6e4);
-  for (const timer of [...timers, first2]) timer.unref();
+  const first3 = setTimeout(prune8, timings.firstPruneMs ?? 6e4);
+  for (const timer of [...timers, first3]) timer.unref();
   return () => {
     for (const timer of timers) clearInterval(timer);
-    clearTimeout(first2);
+    clearTimeout(first3);
     clearGrace();
     retries.stop();
     pruning.stop();
@@ -145299,8 +145303,8 @@ var Provider = class {
       return false;
     });
     if (asked.length === 0) return answers2;
-    const first2 = await debugFiles(ctx, asked);
-    const debug = "failure" in first2 && first2.timedOut ? await debugFiles(ctx, asked) : first2;
+    const first3 = await debugFiles(ctx, asked);
+    const debug = "failure" in first3 && first3.timedOut ? await debugFiles(ctx, asked) : first3;
     if ("failure" in debug) {
       throw new Error(
         debug.timedOut ? debug.failure : this.failed(debug.failure)?.off ?? debug.failure
@@ -145472,11 +145476,11 @@ function execEnd(session2) {
   );
 }
 async function remembered2(session2, request, status4, type, signal4, waiting2) {
-  const first2 = await askOnce(session2, request, type);
-  if (!("answer" in first2)) return first2;
+  const first3 = await askOnce(session2, request, type);
+  if (!("answer" in first3)) return first3;
   const told2 = performance.now() + EXEC_BEGIN_TELL_MS;
   let saidWaiting = false;
-  for (let state = first2.answer; ; ) {
+  for (let state = first3.answer; ; ) {
     if (state.settled) {
       if (state.outcome !== null) return { outcome: state.outcome };
       return { daemon: "failed", why: state.error ?? `${type} settled without an outcome` };
@@ -146472,10 +146476,10 @@ function planOf3(root, env) {
   if (!readPolicy(root).remote.allowed) {
     return { kind: "local", why: "remote lanes are forbidden here (remote.allowed: false)" };
   }
-  const first2 = found4.stack.pools[0];
+  const first3 = found4.stack.pools[0];
   return {
     kind: "remote",
-    whenLost: first2 !== void 0 && isLocalPool(first2) ? "local" : remote.whenLost
+    whenLost: first3 !== void 0 && isLocalPool(first3) ? "local" : remote.whenLost
   };
 }
 async function placedRun(session2, outcome2, told2, deps) {
@@ -150398,10 +150402,10 @@ async function treePrint(root, timeoutMs) {
   }
 }
 function listedPaths(status4) {
-  const fields = splitNul(status4);
+  const fields2 = splitNul(status4);
   const paths = [];
-  for (let i3 = 0; i3 < fields.length; i3++) {
-    const field = fields[i3] ?? "";
+  for (let i3 = 0; i3 < fields2.length; i3++) {
+    const field = fields2[i3] ?? "";
     paths.push(field.slice(3));
     if (field[0] === "R" || field[0] === "C") i3++;
   }
@@ -151220,15 +151224,15 @@ async function requestNarrow({
   const deadline = Date.now() + (waitMs ?? RECORD_WAIT_MS2);
   const socketPath = await daemonSocket(root, socketBound(deadline));
   const request = { type: "run-group-paths", group: name3, paths };
-  const first2 = await askWithin(socketPath, request, deadline);
-  if (first2 === null)
+  const first3 = await askWithin(socketPath, request, deadline);
+  if (first3 === null)
     return { problem: `no daemon running for ${root}; start one with squeal start` };
-  if ("unanswered" in first2) {
+  if ("unanswered" in first3) {
     return {
-      problem: `the daemon did not answer the request to run group ${name3} for these paths${first2.unanswered}; it may still take it once its current work allows`
+      problem: `the daemon did not answer the request to run group ${name3} for these paths${first3.unanswered}; it may still take it once its current work allows`
     };
   }
-  const taken2 = await takenRequest(socketPath, first2, deadline, name3, NARROW_NOT_SUPPORTED);
+  const taken2 = await takenRequest(socketPath, first3, deadline, name3, NARROW_NOT_SUPPORTED);
   if (typeof taken2 === "string") return { problem: taken2 };
   if ("pending" in taken2) return { root, pending: taken2.pending };
   if (taken2.narrow === void 0) return { problem: NARROW_NOT_SUPPORTED };
@@ -151414,12 +151418,12 @@ function lintWaitFiles(group, paths) {
 }
 async function requestLintGroup(root, socketPath, group, deadline, paths) {
   const request = paths === void 0 ? { type: "run-group", group } : { type: "run-group-paths", group, paths };
-  const first2 = await askWithin(socketPath, request, deadline);
-  if (first2 === null) return "no daemon is running; start one with squeal start";
-  if ("unanswered" in first2) {
-    return `the daemon did not answer the request to run group ${group}${first2.unanswered}; it may still take it once its current work allows`;
+  const first3 = await askWithin(socketPath, request, deadline);
+  if (first3 === null) return "no daemon is running; start one with squeal start";
+  if ("unanswered" in first3) {
+    return `the daemon did not answer the request to run group ${group}${first3.unanswered}; it may still take it once its current work allows`;
   }
-  const outcome2 = await untilTaken({ loop: "run-group", socketPath, first: first2, deadline });
+  const outcome2 = await untilTaken({ loop: "run-group", socketPath, first: first3, deadline });
   switch (outcome2.kind) {
     case "taken":
       return outcome2.answer.requested;
@@ -151713,15 +151717,15 @@ ${usage4}${GROUP_USAGE}`);
   };
   const deadline = Date.now() + (wait ?? RECORD_WAIT_MS5);
   const socketPath = await daemonSocket(root, socketBound(deadline));
-  const first2 = await askWithin(socketPath, { type: "run-group", group: name3 }, deadline);
-  if (first2 === null)
+  const first3 = await askWithin(socketPath, { type: "run-group", group: name3 }, deadline);
+  if (first3 === null)
     return noVerdict(`no daemon running for ${root}; start one with squeal start`);
-  if ("unanswered" in first2) {
+  if ("unanswered" in first3) {
     return noVerdict(
-      `the daemon did not answer the request to run group ${name3}${first2.unanswered}; it may still take it once its current work allows`
+      `the daemon did not answer the request to run group ${name3}${first3.unanswered}; it may still take it once its current work allows`
     );
   }
-  const taken2 = await takenRequest(socketPath, first2, deadline, name3);
+  const taken2 = await takenRequest(socketPath, first3, deadline, name3);
   if (typeof taken2 === "string") return noVerdict(taken2);
   if ("pending" in taken2) {
     io.stdout(pendingText3(root, taken2.pending, wait !== null));
@@ -151760,8 +151764,8 @@ function pendingText3(root, answer4, waited) {
 ` : `Group ${group} requested (request ${requestId}); the daemon takes it once its current work allows
 `;
 }
-async function takenRequest(socketPath, first2, deadline, group, unsupported = GROUP_NOT_SUPPORTED) {
-  const outcome2 = await untilTaken({ loop: "run-group", socketPath, first: first2, deadline });
+async function takenRequest(socketPath, first3, deadline, group, unsupported = GROUP_NOT_SUPPORTED) {
+  const outcome2 = await untilTaken({ loop: "run-group", socketPath, first: first3, deadline });
   switch (outcome2.kind) {
     case "taken":
       return outcome2.answer;
@@ -151875,18 +151879,18 @@ async function queueSide(input) {
   return { root, files: files7, pending, problems, groupOf: groupOf6, ...lateness };
 }
 async function worktreeTwice(input, root, later) {
-  const first2 = await worktreeQueue({ ...input, waits: false }, root);
+  const first3 = await worktreeQueue({ ...input, waits: false }, root);
   const ids = new Set(input.files.map(testFileId));
   const extra = (await later).filter((ref3) => !ids.has(testFileId(ref3)));
   const second = extra.length === 0 ? NOTHING3 : await worktreeQueue({ ...input, files: extra, waits: false }, root);
-  const files7 = [...first2.files, ...second.files];
-  const reached2 = first2.root ?? second.root;
-  const problems = [...first2.problems, ...second.problems];
-  const late = first2.late === true || second.late === true;
+  const files7 = [...first3.files, ...second.files];
+  const reached2 = first3.root ?? second.root;
+  const problems = [...first3.problems, ...second.problems];
+  const late = first3.late === true || second.late === true;
   if (reached2 === null)
     return files7.length === 0 ? NOTHING3 : unreached(files7, problems.join("; "), late);
-  const pending = /* @__PURE__ */ new Set([...first2.pending, ...second.pending]);
-  const taken2 = [...first2.taken ?? [], ...second.taken ?? []];
+  const pending = /* @__PURE__ */ new Set([...first3.pending, ...second.pending]);
+  const taken2 = [...first3.taken ?? [], ...second.taken ?? []];
   if (taken2.length > 0) {
     const ended2 = await input.daemons.wait(reached2, taken2, input.deadline).catch((error) => String(error));
     if (ended2 !== null) problems.push(ended2);
@@ -151944,17 +151948,17 @@ async function recordedAt(socketPath, deadline) {
 }
 async function joinRequestAt(socketPath, request, deadline) {
   const ask2 = { type: "run-group-status", requestId: request.requestId };
-  const first2 = await askWithin(
+  const first3 = await askWithin(
     socketPath,
     ask2,
     deadline
   );
-  if (first2 === null) return { problem: "no daemon answered" };
-  if ("unanswered" in first2) return { problem: `the daemon did not answer${first2.unanswered}` };
-  if (!first2.ok) return "taken";
+  if (first3 === null) return { problem: "no daemon answered" };
+  if ("unanswered" in first3) return { problem: `the daemon did not answer${first3.unanswered}` };
+  if (!first3.ok) return "taken";
   const taken2 = await takenRequest(
     socketPath,
-    first2,
+    first3,
     deadline,
     request.group,
     NARROW_NOT_SUPPORTED
@@ -152140,9 +152144,9 @@ function wholeSeconds(all2, known4, width, at2) {
 }
 var sum = (list3) => list3.reduce((a, s) => a + s, 0);
 function namedRunText(run8, time) {
-  const [first2] = run8.named;
+  const [first3] = run8.named;
   const more2 = run8.named.length - 1;
-  const who = more2 === 0 ? first2?.path ?? "" : `${first2?.path ?? ""} and ${more2} more named test files`;
+  const who = more2 === 0 ? first3?.path ?? "" : `${first3?.path ?? ""} and ${more2} more named test files`;
   const verb = more2 === 0 ? "runs" : "run";
   const its = more2 === 0 ? "its result comes" : "their results come";
   if (run8.alone === true) {
@@ -152264,14 +152268,14 @@ function slotHolder(group, commonDir, own2, now, env = process.env) {
     return null;
   }
   const records = held4.map(({ record: record2 }) => record2);
-  const first2 = records[0];
-  if (first2 === void 0 || !records.every((r) => sameHolder(r, first2))) return null;
-  if (first2.kind !== "holder" || first2.files === void 0 || first2.files.length === 0) return null;
-  if (first2.worktreeId === own2 || !pidRuns(first2.pid)) return null;
+  const first3 = records[0];
+  if (first3 === void 0 || !records.every((r) => sameHolder(r, first3))) return null;
+  if (first3.kind !== "holder" || first3.files === void 0 || first3.files.length === 0) return null;
+  if (first3.worktreeId === own2 || !pidRuns(first3.pid)) return null;
   return {
-    worktreeId: first2.worktreeId,
-    files: first2.files,
-    heldMs: Math.max(0, now - first2.since)
+    worktreeId: first3.worktreeId,
+    files: first3.files,
+    heldMs: Math.max(0, now - first3.since)
   };
 }
 function sameHolder(a, b) {
@@ -153392,9 +153396,9 @@ async function worktreeNow(place2, bound, start2) {
   if (asked.kind !== "read") return notRead(place2, asked, asked.kind === "setting up");
   return { side: await readSide(place2, asked), asked, late: false };
 }
-async function nowAgain(place2, first2) {
-  if (first2.asked.kind !== "read") return first2.side;
-  return readSide(place2, first2.asked);
+async function nowAgain(place2, first3) {
+  if (first3.asked.kind !== "read") return first3.side;
+  return readSide(place2, first3.asked);
 }
 async function readSide(place2, asked) {
   const { root, worktreeId, paths } = place2;
@@ -153741,9 +153745,9 @@ async function stopsOf(main2, root) {
   const held4 = readCommandHolds(main2, id).filter(
     (entry4) => entry4.until > now && !holderGone(entry4, namespace2)
   );
-  const first2 = held4[0];
-  if (first2 === void 0) return null;
-  return `the daemon is held (squeal hold ${holdName(first2)}); it validates again when the command ends`;
+  const first3 = held4[0];
+  if (first3 === void 0) return null;
+  return `the daemon is held (squeal hold ${holdName(first3)}); it validates again when the command ends`;
 }
 async function quietStart(root, note, bound = Number.POSITIVE_INFINITY) {
   const errors = [];
@@ -153796,10 +153800,10 @@ function realDaemons(starts = {}) {
         at: true,
         ...call3.lead ? { lead: true } : {}
       };
-      const first2 = await askWithin(socketPath, request, bound);
-      if (first2 === null) return { problem: "no daemon answered" };
-      if ("unanswered" in first2) return { problem: `the daemon did not answer${first2.unanswered}` };
-      const taken2 = await takenRequest(socketPath, first2, bound, group, NARROW_NOT_SUPPORTED);
+      const first3 = await askWithin(socketPath, request, bound);
+      if (first3 === null) return { problem: "no daemon answered" };
+      if ("unanswered" in first3) return { problem: `the daemon did not answer${first3.unanswered}` };
+      const taken2 = await takenRequest(socketPath, first3, bound, group, NARROW_NOT_SUPPORTED);
       if (typeof taken2 === "string") return { problem: taken2 };
       return "pending" in taken2 ? "pending" : "taken";
     },
@@ -154958,14 +154962,14 @@ function notKeptWhy(notKept3, ref3, coverage, undecided) {
   return coverage ? "the gate did not keep it and gave no reason" : "the gate keeps a result only with coverage on";
 }
 function fromGate(key5, runs2, commit, why2) {
-  const [first2] = runs2;
-  if (first2 === void 0) return { state: "not determined", reason: "the run gave it no outcome" };
+  const [first3] = runs2;
+  if (first3 === void 0) return { state: "not determined", reason: "the run gave it no outcome" };
   const shape = (r) => JSON.stringify([
     r.outcome,
     r.reason ?? null,
     [...new Set(r.failed.map((f) => f.test))].sort(compare)
   ]);
-  if (runs2.some((r) => shape(r) !== shape(first2))) {
+  if (runs2.some((r) => shape(r) !== shape(first3))) {
     const reason3 = `its ${runs2.length} projects ended differently, and no result was stored to tell them apart`;
     return { state: "not determined", reason: reason3 };
   }
@@ -154976,12 +154980,12 @@ function fromGate(key5, runs2, commit, why2) {
     stored: false,
     ...why2 === void 0 ? {} : { notStored: why2 }
   };
-  if (first2.outcome === "passed") return { state: "pass", key: key5, origin };
-  if (first2.outcome === "failed") {
-    const failed7 = [...new Set(first2.failed.map((f) => f.test))].sort(compare);
+  if (first3.outcome === "passed") return { state: "pass", key: key5, origin };
+  if (first3.outcome === "failed") {
+    const failed7 = [...new Set(first3.failed.map((f) => f.test))].sort(compare);
     return { state: "fail", key: key5, origin, failed: failed7 };
   }
-  return { state: "not run", reason: first2.reason === "prepare" ? "prepare" : "budget" };
+  return { state: "not run", reason: first3.reason === "prepare" ? "prepare" : "budget" };
 }
 
 // src/cli/proof-run.ts
@@ -155157,12 +155161,12 @@ function unstored(notStored) {
   };
 }
 function sharedFailures(runs2) {
-  const [first2] = runs2;
-  if (first2 === void 0 || runs2.some((r) => r.outcome !== "failed")) return null;
+  const [first3] = runs2;
+  if (first3 === void 0 || runs2.some((r) => r.outcome !== "failed")) return null;
   const evidence = (r) => JSON.stringify(
     r.failed.map((f) => [f.test, f.errors.map(({ loadAverage: _load, ...error }) => error)])
   );
-  return runs2.every((r) => evidence(r) === evidence(first2)) ? first2.failed : null;
+  return runs2.every((r) => evidence(r) === evidence(first3)) ? first3.failed : null;
 }
 
 // src/cli/proof-side-words.ts
@@ -155354,11 +155358,11 @@ async function readyTree(input, by, ports = REAL_PORTS) {
 }
 async function wokenListing(s) {
   const read8 = () => withStores(s.commonDir, async (main2) => daemonListing(main2, s.treeId, s.input.named));
-  const first2 = await read8();
-  const keyed = new Set(first2.keyed.filter((f) => "key" in f.at).map((f) => f.ref.path));
+  const first3 = await read8();
+  const keyed = new Set(first3.keyed.filter((f) => "key" in f.at).map((f) => f.ref.path));
   const missing2 = [...s.input.named].filter((path) => !keyed.has(path)).sort(compare);
-  if (first2.done || missing2.length === 0) return first2;
-  return await wakeCommit(s.input.daemons, s.tree, s.by) ? await read8() : first2;
+  if (first3.done || missing2.length === 0) return first3;
+  return await wakeCommit(s.input.daemons, s.tree, s.by) ? await read8() : first3;
 }
 async function greenNeeds(s) {
   const within4 = () => s.by - Date.now();
@@ -155816,18 +155820,18 @@ async function queueBoth(input, side) {
     const withoutNow = now.refs.filter((ref3) => now.state(ref3).state === "no result");
     const named5 = (ref3) => paths !== null && selects3(paths, ref3.path);
     const ordered = (refs2) => atOrder(paths ?? [], refs2);
-    const first2 = ordered(
+    const first3 = ordered(
       side.run.allMissing ? withoutNow : withoutNow.filter((ref3) => changed2.includes(ref3.path) || named5(ref3))
     );
     if (read8.asked.kind === "read") {
       const chosen = later.then((files8) => ordered(withoutNow.filter(takenBy(files8))));
-      return worktreeTwice({ ...queue, files: first2 }, root, chosen);
+      return worktreeTwice({ ...queue, files: first3 }, root, chosen);
     }
-    const ids = new Set(first2.map(testFileId));
+    const ids = new Set(first3.map(testFileId));
     const extra = (await later).filter(
       (ref3) => !ids.has(testFileId(ref3)) && existsSync99(join246(root, ref3.path))
     );
-    const files7 = [...first2, ...extra];
+    const files7 = [...first3, ...extra];
     const problem = read8.asked.kind === "unserved" ? read8.asked.problem : SETTING_UP;
     return files7.length === 0 ? NOTHING3 : unreached(files7, problem, read8.late);
   };
@@ -156079,9 +156083,9 @@ function estimateOf2(input, { sides, measured: measured3, ahead, waits: waits2 }
   }
 }
 function groupBatch(find, doneIn, measured3) {
-  const [first2] = find(null)?.named ?? [];
-  if (first2 === void 0) return null;
-  const own2 = doneIn?.(first2) ?? null;
+  const [first3] = find(null)?.named ?? [];
+  if (first3 === void 0) return null;
+  const own2 = doneIn?.(first3) ?? null;
   return find(own2 === null || measured3 === null ? measured3 : { done: own2, ms: measured3.ms });
 }
 function withBatch(e, batch) {
@@ -156174,11 +156178,11 @@ function latePendingOf(canReadLate, isQueued, queuePending, lateRow) {
 function setupOf2(asked) {
   const { setup: setup2 } = asked;
   if (setup2 === null) {
-    const first2 = asked.problems[0];
-    if (first2 === void 0) return { phase: "unreached", why: { kind: "none" } };
+    const first3 = asked.problems[0];
+    if (first3 === void 0) return { phase: "unreached", why: { kind: "none" } };
     return {
       phase: "unreached",
-      why: asked.late === true ? { kind: "problem", text: first2, late: true } : { kind: "problem", text: first2 }
+      why: asked.late === true ? { kind: "problem", text: first3, late: true } : { kind: "problem", text: first3 }
     };
   }
   switch (setup2.phase) {
@@ -156472,8 +156476,8 @@ async function daemonCall(input) {
       ({ side }) => joinNow({ daemons, root, refs: side.refs, now: side.state, deadline: bound })
     )
   ]) : await queueBoth(input, { daemons, commit: commitInput, now: nowRead, bound, askBy, run: run8 });
-  const first2 = await nowRead;
-  const after3 = await readAfter(input, atQueue, nowQueue, run8 !== null, nowPlace, first2);
+  const first3 = await nowRead;
+  const after3 = await readAfter(input, atQueue, nowQueue, run8 !== null, nowPlace, first3);
   const report4 = await assembleReport({
     root,
     commit,
@@ -156494,11 +156498,11 @@ async function daemonCall(input) {
   const answered2 = after3.current.source.kind !== "setting up" && after3.current.source.kind !== "unserved";
   return after3.unmatched.length === 0 && answered2 ? exitCode(report4.files) : 3;
 }
-async function readAfter(input, atQueue, nowQueue, selection, nowPlace, first2) {
+async function readAfter(input, atQueue, nowQueue, selection, nowPlace, first3) {
   const { place: place2 } = input;
   const { root, commit, paths, worktreeId } = place2;
-  const fresh2 = await nowAgain(nowPlace, first2);
-  const unread = first2.asked.kind !== "read";
+  const fresh2 = await nowAgain(nowPlace, first3);
+  const unread = first3.asked.kind !== "read";
   return withStores(place2.commonDir, async (main2) => {
     const chose = selection || joinSelects(atQueue);
     const rows = { root, commit, paths, own: worktreeId, asked: atQueue, selection: chose };
@@ -156519,12 +156523,12 @@ async function readAfter(input, atQueue, nowQueue, selection, nowPlace, first2) 
       commit: restOf2(main2, atRoot, narrowed2 ? refs2 : atQueue.files),
       now: restOf2(main2, worktreeId, narrowed2 ? refs2 : nowQueue.files)
     };
-    const began = selection ? {} : { began: beganOf(atQueue, first2) };
+    const began = selection ? {} : { began: beganOf(atQueue, first3) };
     return { at: at2, current: { ...fresh2, state }, refs: refs2, unmatched: unmatched2, rest: rest2, ...began };
   });
 }
-function beganOf(atQueue, first2) {
-  const { side } = first2;
+function beganOf(atQueue, first3) {
+  const { side } = first3;
   const now = side.refs.filter((ref3) => {
     const s = side.state(ref3);
     return s.state === "no result" && s.pending !== void 0 && s.pending !== "setting up";
@@ -158222,9 +158226,9 @@ var discover2 = (source2, table, places, locks = source2.locks()) => {
   const sockets = socketFiles(source2, places, daemons);
   return { daemons, sockets, unknown: unknown3, ...stores.length === 0 ? {} : { storeProcesses: stores } };
 };
-function lockedAgain(source2, discovery, [first2, second]) {
-  const both = first2 !== null && second !== null;
-  if (first2 === null && second === null) return discovery;
+function lockedAgain(source2, discovery, [first3, second]) {
+  const both = first3 !== null && second !== null;
+  if (first3 === null && second === null) return discovery;
   if (both && discovery.daemons.every((d) => d.holdsLock !== false)) return discovery;
   const daemons = discovery.daemons.map((d) => {
     const shown4 = d.holdsLock === true || second !== null && holds5(source2, d.row.pid, d.lockPath, second) === true;
@@ -158235,7 +158239,7 @@ function lockedAgain(source2, discovery, [first2, second]) {
     (s) => s.daemonPid === null ? { ...s, daemonPid: holderOf5(daemons, s.worktreeId) } : s
   );
   if (both) return { ...discovery, daemons, sockets };
-  const [lost, read8] = first2 === null ? ["first", "second"] : ["second", "first"];
+  const [lost, read8] = first3 === null ? ["first", "second"] : ["second", "first"];
   const why2 = `the window's ${lost} /proc/locks reading cannot be read, so a lock the ${read8} misses is unknown, not absent: a phase is serving by its heartbeat, or unknown`;
   const unknown3 = discovery.unknown.filter((u) => u.what !== HOLDERS);
   return { daemons, sockets, unknown: [...unknown3, { what: HOLDERS, why: why2 }] };
@@ -159355,10 +159359,10 @@ function lifeOf2(c, pid, work, intervalMs) {
   return { flag: { flag: "past-unused", reason: reason3 }, state: null };
 }
 function deadConsumers(c, pid) {
-  const first2 = c.model.first.work.get(pid) ?? null;
+  const first3 = c.model.first.work.get(pid) ?? null;
   const second = c.model.second.work.get(pid) ?? null;
-  if (first2?.record == null || second?.record == null) return [];
-  const beat2 = beatBetween(first2.record, second.record);
+  if (first3?.record == null || second?.record == null) return [];
+  const beat2 = beatBetween(first3.record, second.record);
   const reasons = [];
   for (const x of second.consumers) {
     if (x.harness === null) continue;
@@ -159367,7 +159371,7 @@ function deadConsumers(c, pid) {
       c.name(`daemon ${pid} flag dead-consumer`, why2);
       continue;
     }
-    const before5 = first2.consumers.find(
+    const before5 = first3.consumers.find(
       (y) => y.sessionId === x.sessionId && y.agentId === x.agentId
     );
     if (x.alive || before5?.alive !== false || !beat2) continue;
@@ -159824,8 +159828,8 @@ init_user_config();
 init_slot_files();
 import { join as join258 } from "node:path";
 init_source();
-var hostTotals = (first2, second) => {
-  const a = first2.cpuTime;
+var hostTotals = (first3, second) => {
+  const a = first3.cpuTime;
   const b = second.cpuTime;
   const total = a === null || b === null ? 0 : b.total - a.total;
   return {
@@ -159840,9 +159844,9 @@ var hostTotals = (first2, second) => {
     busyCpuPct: a === null || b === null || total <= 0 ? null : (b.busy - a.busy) / total * 100
   };
 };
-function cpuShare(cpuPct, first2, second, clockTicks) {
-  const windowMs = second.atMs - first2.atMs;
-  const a = first2.host?.cpuTime ?? null;
+function cpuShare(cpuPct, first3, second, clockTicks) {
+  const windowMs = second.atMs - first3.atMs;
+  const a = first3.host?.cpuTime ?? null;
   const b = second.host?.cpuTime ?? null;
   if (cpuPct === null || a === null || b === null || windowMs <= 0) return null;
   const busyPct = ticksToMs(b.busy - a.busy, clockTicks) / windowMs * 100;
@@ -160179,11 +160183,11 @@ function pids2(entries3) {
 init_source();
 function shapeOf3(r, findings, o) {
   const { model, costs } = r;
-  const { first: first2, second } = model;
+  const { first: first3, second } = model;
   const ticks = model.source.clockTicks();
   const startOf4 = (startTicks) => r.bootTime === null ? null : r.bootTime + ticksToMs(startTicks, ticks);
   const phase = phaseOn(model.source);
-  const table = first2.sample.table;
+  const table = first3.sample.table;
   let tracked = null;
   const machines = () => {
     const path = model.places.remoteMachines;
@@ -160218,7 +160222,7 @@ function shapeOf3(r, findings, o) {
   };
   const daemonOf4 = (d) => {
     const pid = d.row.pid;
-    const work = first2.work.get(pid) ?? second.work.get(pid) ?? null;
+    const work = first3.work.get(pid) ?? second.work.get(pid) ?? null;
     const own2 = phase(d, work, model.now);
     const state = findings.states.get(pid) ?? own2;
     return {
@@ -160239,13 +160243,13 @@ function shapeOf3(r, findings, o) {
         alive: c.alive,
         version: c.version
       })),
-      processes: first2.attribution.processes.filter((p) => p.daemonPid === pid).map(processOf2),
+      processes: first3.attribution.processes.filter((p) => p.daemonPid === pid).map(processOf2),
       flags: findings.daemons.get(pid) ?? [],
       ...hostsOf(pid, d.worktreeId)
     };
   };
   const hostsOf = (pid, worktreeId) => {
-    const hosts = (first2.attribution.hosts ?? []).filter((h) => h.daemonPid === pid);
+    const hosts = (first3.attribution.hosts ?? []).filter((h) => h.daemonPid === pid);
     if (hosts.length === 0) return {};
     return {
       hosts: hosts.map((h) => {
@@ -160261,7 +160265,7 @@ function shapeOf3(r, findings, o) {
       })
     };
   };
-  const below2 = new Map(first2.attribution.processes.map((p) => [p.pid, p.descendants]));
+  const below2 = new Map(first3.attribution.processes.map((p) => [p.pid, p.descendants]));
   const pidsOf = (daemons2) => [
     ...daemons2.map((d) => d.pid),
     ...daemons2.flatMap((d) => d.processes).flatMap((p) => [p.pid, ...below2.get(p.pid) ?? []]),
@@ -160300,7 +160304,7 @@ function shapeOf3(r, findings, o) {
   const shape = {
     v: PS_SHAPE_VERSION,
     at: model.now,
-    sampleMs: Math.round(second.sample.atMs - first2.sample.atMs),
+    sampleMs: Math.round(second.sample.atMs - first3.sample.atMs),
     platform: model.source.platform,
     memory: model.source.memoryKind,
     host: r.host,
@@ -160308,7 +160312,7 @@ function shapeOf3(r, findings, o) {
       daemons: daemons.length,
       testProcesses: processes4.length,
       cpuPct: total.cpuPct,
-      cpuShare: cpuShare(total.cpuPct, first2.sample, second.sample, ticks),
+      cpuShare: cpuShare(total.cpuPct, first3.sample, second.sample, ticks),
       privateBytes: total.privateBytes,
       memoryShare: memoryShare(total.privateBytes, r.host),
       swapBytes: total.swapBytes,
@@ -160393,24 +160397,24 @@ async function takeSnapshot(options) {
 }
 async function readWindow2(o) {
   const { source: source2, places } = o;
-  const first2 = takeSample(source2);
+  const first3 = takeSample(source2);
   const now = o.now();
   const locks = source2.locks();
-  const found4 = discover2(source2, first2.table, places, locks);
-  const work = readWork(source2, first2.table, found4.daemons);
-  const attribution = attribute(source2, first2.table, ownersOf(found4.daemons, work.work));
-  const held4 = readHeldCommands(source2, places, first2.table, found4.daemons, now);
+  const found4 = discover2(source2, first3.table, places, locks);
+  const work = readWork(source2, first3.table, found4.daemons);
+  const attribution = attribute(source2, first3.table, ownersOf(found4.daemons, work.work));
+  const held4 = readHeldCommands(source2, places, first3.table, found4.daemons, now);
   const bootTime = source2.bootTime();
-  await o.wait(Math.max(0, o.sampleMs - (performance.now() - first2.atMs)));
+  await o.wait(Math.max(0, o.sampleMs - (performance.now() - first3.atMs)));
   const own2 = measured2(found4, attribution, held4.held);
   const pids3 = followed(own2, work.work, attribution);
-  const tree = below(first2.table, own2);
+  const tree = below(first3.table, own2);
   const read8 = takeSample(
     source2,
     [.../* @__PURE__ */ new Set([...pids3, ...tree])],
-    tree.length > 0 ? first2.table : void 0
+    tree.length > 0 ? first3.table : void 0
   );
-  const costs = measure(source2, first2, read8, own2);
+  const costs = measure(source2, first3, read8, own2);
   const locksAgain = source2.locks();
   const discovery = lockedAgain(source2, found4, [locks, locksAgain]);
   const readable4 = [locks, locksAgain].filter((l) => l !== null).length;
@@ -160427,7 +160431,7 @@ async function readWindow2(o) {
     source: source2,
     locksRead: readable4 === 2 ? "both" : readable4 === 1 ? "one" : "none",
     discovery,
-    first: { sample: first2, work: work.work, attribution },
+    first: { sample: first3, work: work.work, attribution },
     second: {
       sample: second,
       work: again3.work,
@@ -160438,7 +160442,7 @@ async function readWindow2(o) {
   };
   return {
     model,
-    host: hostTotals(first2.host, second.host),
+    host: hostTotals(first3.host, second.host),
     costs,
     bootTime,
     unknown: [
@@ -160446,7 +160450,7 @@ async function readWindow2(o) {
       ...work.unknown,
       ...held4.unknown,
       ...again3.unknown,
-      ...blind(first2.table, tree)
+      ...blind(first3.table, tree)
     ]
   };
 }
@@ -162389,9 +162393,9 @@ function head(report4, command) {
 }
 function fileLines5(file, at2, edits) {
   const reach2 = `${plural(file.testFiles, "test file")}, ${secs(file.seconds)}, ${pct2(file.share)} of the suite`;
-  const first2 = edits ? `  ${at2}. ${file.path}: ${plural(file.edits, "edit")} re-ran ${secs(file.editSeconds)}, ${pct2(file.editShare)} of the window's re-run seconds; one edit re-runs ${reach2}` : `  ${at2}. ${file.path}: one edit re-runs ${reach2}`;
+  const first3 = edits ? `  ${at2}. ${file.path}: ${plural(file.edits, "edit")} re-ran ${secs(file.editSeconds)}, ${pct2(file.editShare)} of the window's re-run seconds; one edit re-runs ${reach2}` : `  ${at2}. ${file.path}: one edit re-runs ${reach2}`;
   return [
-    first2,
+    first3,
     `     routes: ${mechanismText(file.mechanisms, file.exclusive)}; coverage: ${coverageText(file.coverage)}`
   ];
 }
@@ -163433,13 +163437,13 @@ ${usage4}`);
 `);
     return 3;
   };
-  const first2 = await askWithin(socketPath, { type: "run-slow" }, deadline);
-  if (first2 !== null && "unanswered" in first2) {
+  const first3 = await askWithin(socketPath, { type: "run-slow" }, deadline);
+  if (first3 !== null && "unanswered" in first3) {
     return noVerdict(
-      `the daemon did not answer the run --slow request${first2.unanswered}; it may still take it once its current work allows`
+      `the daemon did not answer the run --slow request${first3.unanswered}; it may still take it once its current work allows`
     );
   }
-  const requested = await taken(socketPath, first2, io, deadline);
+  const requested = await taken(socketPath, first3, io, deadline);
   if (requested === "no-daemon") {
     io.stderr(`squeal: no daemon running for ${root}; start one with squeal start
 `);
@@ -163476,9 +163480,9 @@ function pendingText4({ pending: requestId, unanswered: unanswered2 }, waitedMs)
   return `${ended2}; the request is pending and this command has no verdict for it. The daemon takes it once its current work allows; \`squeal status --wait 60000 <slow test file>\` then waits for that file's result.
 `;
 }
-async function taken(socketPath, first2, io, deadline) {
-  if (first2 === null) return "no-daemon";
-  const outcome2 = await untilTaken({ loop: "run-slow", socketPath, first: first2, deadline });
+async function taken(socketPath, first3, io, deadline) {
+  if (first3 === null) return "no-daemon";
+  const outcome2 = await untilTaken({ loop: "run-slow", socketPath, first: first3, deadline });
   const failed7 = (text5) => {
     io.stderr(`squeal: ${text5}
 `);
@@ -163660,8 +163664,8 @@ function checkpointVerdictLine(root, checkpoint2, outcome2, joined3, command, de
     }
   }
 }
-async function recorded(socketPath, first2, deadline) {
-  return recordedOf2(await untilTaken({ loop: "run-all", socketPath, first: first2, deadline }));
+async function recorded(socketPath, first3, deadline) {
+  return recordedOf2(await untilTaken({ loop: "run-all", socketPath, first: first3, deadline }));
 }
 function recordedOf2(outcome2) {
   if (outcome2.kind === "taken" && outcome2.answer.checkpoint !== null) {
@@ -164894,9 +164898,9 @@ function processOptions(start2) {
   return data2;
 }
 function perRun(start2, hooks) {
-  const first2 = start2.policy.tierSize;
-  if (first2 === void 0) return {};
-  return { concurrency: () => hooks.policy().tierSize ?? first2 };
+  const first3 = start2.policy.tierSize;
+  if (first3 === void 0) return {};
+  return { concurrency: () => hooks.policy().tierSize ?? first3 };
 }
 var PYTEST_RUNTIME_PREFIX = "squeal-pytest-runtime-";
 function reapStalePytestRuntime(parent2) {
@@ -167591,19 +167595,19 @@ var COMMANDS = {
 var HELP_OF = { reach: "impact", remote: "pools" };
 var MORE_USAGE = { setup: SETUP_USAGE };
 function main(argv, io) {
-  const [first2, ...rest2] = argv;
-  if (first2 === "--version" || first2 === "-v") {
+  const [first3, ...rest2] = argv;
+  if (first3 === "--version" || first3 === "-v") {
     io.stdout(`${squealVersion()}
 `);
     return 0;
   }
-  if (first2 === void 0 || first2 === "--help" || first2 === "-h" || first2 === "help") {
+  if (first3 === void 0 || first3 === "--help" || first3 === "-h" || first3 === "help") {
     io.stdout(HELP);
     return 0;
   }
-  const command = Object.hasOwn(COMMANDS, first2) ? COMMANDS[first2] : void 0;
+  const command = Object.hasOwn(COMMANDS, first3) ? COMMANDS[first3] : void 0;
   if (command === void 0) {
-    io.stderr(`squeal: unknown command "${first2}"
+    io.stderr(`squeal: unknown command "${first3}"
 
 ${HELP}`);
     return 2;
@@ -167611,7 +167615,7 @@ ${HELP}`);
   const end2 = rest2.indexOf("--");
   const own2 = end2 === -1 ? rest2 : rest2.slice(0, end2);
   if (own2.includes("--help") || own2.includes("-h")) {
-    io.stdout(commandHelp(HELP_OF[first2] ?? first2));
+    io.stdout(commandHelp(HELP_OF[first3] ?? first3));
     return 0;
   }
   return command(rest2, withTestClock(io));

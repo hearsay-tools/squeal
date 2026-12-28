@@ -108,6 +108,10 @@ describe("vitest adapter: the settings that lead imports", SLOW, () => {
     ],
     ["a plugin that loads", plugin("mine", "load: () => null")],
     ["a plugin that transforms", plugin("mine", "transform: () => null")],
+    [
+      "a plugin of a class with a hook",
+      "plugins: [new (class { name = 'mine'; resolveId() { return null; } })()], test: { include }",
+    ],
     ["a plugin with a hook not known here", plugin("mine", "applyToEnvironment: () => true")],
     ["paths of a tsconfig", "resolve: { tsconfigPaths: true }, test: { include }"],
     ["links kept as they are", "resolve: { preserveSymlinks: true }, test: { include }"],
@@ -143,15 +147,22 @@ describe("vitest adapter: a walk that no other worktree may take over", SLOW, ()
     // Whatever can list a folder: a file that comes there is in no list of the walk.
     ["a glob behind a type", 'void (import.meta as any).glob("./x/*.ts");\n', true],
     ["a glob on lines of its own", 'void import.meta\n  // all\n  .glob("./x/*.ts");\n', true],
-    ["a glob by a computed name", 'void import.meta["glob"]("./x/*.ts");\n', true],
-    ["the whole of import.meta", "const { glob } = import.meta as any;\nvoid glob;\n", true],
+    ["a glob in brackets", 'void ((import.meta as any)!).glob("./x/*.ts");\n', true],
+    // Vite looks for neither of these.
+    ["a glob by a computed name", 'void import.meta["glob"];\n', undefined],
+    ["an import of a sum", "const n = 'a';\nvoid import('./x/' + n + '.ts');\n", undefined],
+    ["an import of a constant", 'const n = "./near.ts";\nvoid import(n);\n', undefined],
     ["an import of a pattern", `const n = 'a';\nvoid import(\`./x/$\{n}.ts\`);\n`, true],
     [
       "an import of a pattern after a comment",
       `const n = 'a';\nvoid import(/* webpackChunkName: "x" */ \`./x/$\{n}.ts\`);\n`,
       true,
     ],
-    ["an import of a sum", "const n = 'a';\nvoid import('./x/' + n + '.ts');\n", true],
+    [
+      "an import of a sum with a pattern first",
+      `const n = 'a';\nvoid import((\`./x/$\{n}\` as string) + '.ts');\n`,
+      true,
+    ],
     ["an import of a star", "void import(`./x/*.ts`).catch(() => 0);\n", true],
     ["a module that lists", 'import "./lists.ts";\n', true],
     ["a module that cannot be read", 'import("./broken.ts").catch(() => 0);\n', true],

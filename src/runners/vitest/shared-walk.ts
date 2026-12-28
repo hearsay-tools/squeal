@@ -119,9 +119,22 @@ function leads(plugin: Plugin, react6: boolean): boolean {
   // Its `options` does nothing inside Vite. In other major versions the plugin
   // of this name can run the project's own Babel plugins.
   const known = react6 && plugin.name === "vite:react-babel" ? "options" : null;
-  return Object.entries(plugin).some(
-    ([key, v]) => v !== undefined && !HARMLESS.has(key) && key !== known,
+  return [...fields(plugin)].some(
+    (key) =>
+      (plugin as unknown as Record<string, unknown>)[key] !== undefined &&
+      !HARMLESS.has(key) &&
+      key !== known,
   );
+}
+
+/** Its own names and those of its class: Vite finds a hook at either. */
+function fields(plugin: object): Set<string> {
+  const names = new Set<string>();
+  for (let at = plugin; at && at !== Object.prototype; at = Object.getPrototypeOf(at)) {
+    for (const name of Object.getOwnPropertyNames(at)) names.add(name);
+  }
+  names.delete("constructor");
+  return names;
 }
 
 /** Whether the project's `@vitejs/plugin-react` is of the major version that was read. */
@@ -203,9 +216,10 @@ export function walkSettings(
  * into a module whose source does not have it.
  */
 function compilerOptions(config: object): Record<string, unknown> | undefined {
-  const { tsconfig, define, oxc, esbuild } = config as Record<string, unknown>;
+  const { tsconfig, define, oxc, esbuild, build } = config as Record<string, unknown>;
   if (tsconfig) return undefined;
-  const options = { define, oxc, esbuild };
+  const { dynamicImportVarsOptions: imported } = (build ?? {}) as Record<string, unknown>;
+  const options = { define, oxc, esbuild, imported };
   let imports = false;
   JSON.stringify(options, (_, v) => {
     imports ||= typeof v === "string" && /\bimport\b/.test(v);

@@ -46,16 +46,6 @@ export interface ModuleSpecifiers {
 
 const NONE: ModuleSpecifiers = { subpaths: [], bare: [], open: true };
 
-/** The fields of `import.meta` that lead no import. Its `glob` lists a folder. */
-const PLAIN_META: ReadonlySet<unknown> = new Set([
-  "url",
-  "env",
-  "vitest",
-  "dirname",
-  "filename",
-  "hot",
-]);
-
 /**
  * Files that Vite gives as data whatever they hold: JSON, styles, and its
  * `KNOWN_ASSET_TYPES`. Any other that is no script may be read as one.
@@ -64,21 +54,25 @@ const DATA =
   /\.(?:json|css|less|s[ac]ss|styl(?:us)?|p(?:ost)?css|sss|apng|bmp|cur|png|jpe?g|jfif|pjpe?g|pjp|gif|svg|ico|webp|avif|jxl|mp4|webm|ogg|mp3|wav|flac|aac|opus|mov|m4a|vtt|woff2?|eot|[ot]tf|webmanifest|pdf|txt)$/i;
 
 /**
- * Whether a node can import what a folder holds, which no path of a walk names:
- * an `import()` of anything but a plain string, and `import.meta` in any use but
- * a known field by its name. Not a search for the ways to write a glob: Vite
- * looks for them after types and constants are gone, so one more is always
- * possible. `plain` collects the `import.meta` of such fields, from the parent.
+ * Whether Vite may write imports in the place of a node, from what a folder
+ * holds, which no path of a walk names. It looks for `import.meta.glob` and for
+ * an `import()` whose name starts with a template, after types are gone.
  */
-function opens(node: Node, plain: Set<unknown>): boolean {
-  const { type, object, property, source, meta } = node as Record<string, Node | undefined>;
+function opens(node: Node): boolean {
   if (node.type === "MemberExpression") {
-    if (node.computed !== true && PLAIN_META.has(property?.name)) plain.add(object);
-    return false;
+    const { name } = node.property as { name?: unknown };
+    if (node.computed === true || typeof name !== "string" || !name.startsWith("glob"))
+      return false;
+    return first(node.object as Node).type === "MetaProperty";
   }
-  if (node.type === "ImportExpression")
-    return source?.type !== "Literal" || typeof source.value !== "string";
-  return (type as unknown) === "MetaProperty" && meta?.name === "import" && !plain.has(node);
+  return node.type === "ImportExpression" && first(node.source as Node).type === "TemplateLiteral";
+}
+
+/** What the text of an expression starts with, without its types. */
+function first(node: Node): Node {
+  const { expression, left, object, callee } = node as Record<string, Node | undefined>;
+  const inner = expression ?? left ?? (node.type === "MemberExpression" ? object : callee);
+  return inner === undefined ? node : first(inner);
 }
 
 /**
@@ -101,10 +95,9 @@ export async function moduleSpecifiers(
   if (program === null) return null;
   const subpaths = new Set<string>();
   const bare = new Set<string>();
-  const plain = new Set<unknown>();
   let open = false;
   walk(program, (node) => {
-    open ||= opens(node, plain);
+    open ||= opens(node);
     const specifier = specifierOf(node);
     if (specifier === null) return;
     const path = specifier.split("?")[0] ?? specifier;
