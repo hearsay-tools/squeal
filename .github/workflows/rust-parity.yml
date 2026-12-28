@@ -5,7 +5,7 @@ on:
     inputs:
       stage:
         type: choice
-        options: [build, build-final, pilot, window, count, supplement, delivery, data, order, mutations, verify, performance]
+        options: [build, build-final, pilot, window, count, supplement, delivery, data, order, count-proof, mutations, verify, performance]
         required: true
         default: build
       build_run:
@@ -391,5 +391,42 @@ jobs:
         if: always()
         with:
           name: order-proof
+          path: ${{ runner.temp }}/evidence
+          retention-days: 7
+
+  count-proof:
+    if: inputs.stage == 'count-proof'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: a8f7c1c1f0dc0a2af0ccdb3f6e26eea22a5a7ff8
+          path: candidate
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: row1076-v2-head-${{ hashFiles('candidate/rust/Cargo.lock') }}
+      - name: Check complete and partial caches
+        shell: bash
+        run: |
+          set +e
+          mkdir -p "$RUNNER_TEMP/evidence"
+          if test -d rust/target; then mv rust/target candidate/rust/target; fi
+          cat "$PROBES/walk-count.rs" >> candidate/rust/crates/squeal-engine/src/assembly/scan/cache.rs
+          cd candidate/rust
+          rustup toolchain install
+          cargo test --locked -j 6 -p squeal-engine --lib -- review_conservative_affected_ends_201_walks_after_a_small_count --nocapture > "$RUNNER_TEMP/evidence/count-probe.log" 2>&1
+          code=$?
+          cat "$RUNNER_TEMP/evidence/count-probe.log"
+          exit "$code"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: count-proof
           path: ${{ runner.temp }}/evidence
           retention-days: 7
