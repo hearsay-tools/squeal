@@ -97,6 +97,7 @@ impl WorktreeEngine {
                 continue;
             }
             let kept = f.clean() || f.stopped();
+            crate::trace::note(format!("RUN {} ended: {} files done, clean {} walks kept {}", f.sequence, f.completions().len(), f.clean(), kept));
             if !kept || f.bar_all || f.needs_proof() && f.observed_env.is_none() {
                 self.cache.remove(&f.part);
             } else if !f.clean()

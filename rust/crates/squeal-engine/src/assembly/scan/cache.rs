@@ -45,7 +45,11 @@ impl WorktreeEngine {
     /// this one did not reach. `begin_scan` applies every edit since the last
     /// complete scan, and drops the walks when one of them is more than new
     /// bytes in a file.
+    #[track_caller]
     pub(in crate::assembly) fn interrupt_scan(&mut self) {
+        if !self.scan.parts.is_empty() || !self.scan.closures.is_empty() {
+            crate::trace::note(format!("listing thrown away with {} walks by {}", self.scan.closures.len(), std::panic::Location::caller()));
+        }
         let mut scan = std::mem::take(&mut self.scan);
         self.first.keep(&mut scan);
         self.cache.extend(std::mem::take(&mut scan.cache));
