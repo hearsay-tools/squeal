@@ -20,6 +20,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(which node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
           node-version-file: .node-version
       - run: rustup toolchain install && rustc --version
       - uses: actions/cache/restore@v4
@@ -30,8 +34,9 @@ jobs:
             ~/.cargo/git/db
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - name: Parked sessions
+      - run: echo "SQUEAL_NODE=$(which node)" >> "$GITHUB_ENV"
+      - name: Pressure guards
         run: |
           cat /proc/loadavg
           awk '$1>=12{exit 1}' /proc/loadavg
-          nice -n 10 cargo test --locked -j 4 -p squeal-cli --test cli -- daemon::restart::waiter::resumed::pressure --nocapture
+          nice -n 10 cargo test --locked -j 4 -p squeal-daemon --features daemon-allocator --lib -- pressure:: --include-ignored --nocapture --test-threads=1
