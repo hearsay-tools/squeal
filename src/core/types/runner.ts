@@ -217,6 +217,14 @@ export interface RunnerEnvironment {
    */
   readonly files: readonly RelativePath[];
   /**
+   * Row 032-1096: files that change every result of the project while they
+   * are there, by name, present or not: Vitest's env files. `files` holds the
+   * present ones. The core watches each, ignored by Git or not, and starts
+   * the runner's process anew when one comes, goes or changes. The list
+   * itself enters no environment hash.
+   */
+  readonly optionalFiles?: readonly RelativePath[];
+  /**
    * Installed packages every test file of the project can load: the runner
    * itself, and what the setup and `globalSetup` closures and the config
    * files import (D3, task 001-105). Absent when the runner does not report
@@ -600,6 +608,8 @@ export interface FileRemote {
 }
 
 export interface RunReport {
+  /** 032-1096: local Vitest process startup proof only. Git blob or proven absence. */
+  readonly envLoaded?: Readonly<Record<RelativePath, string | null>>;
   readonly end: RunEnd;
   readonly durationMs: number;
   /**

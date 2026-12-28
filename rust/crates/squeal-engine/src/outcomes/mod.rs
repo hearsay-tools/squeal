@@ -217,6 +217,10 @@ impl Outcomes {
         }
     }
 
+    pub(crate) fn launches(&mut self) -> impl Iterator<Item = &mut Launch> {
+        self.active.values_mut().filter_map(|f| f.launch.as_mut())
+    }
+
     /// Only after the listing proved these paths absent at launch. `finish`
     /// looks if the run has left any of them behind, and if the folders it
     /// listed for the first time are as they were at `launch`.
@@ -337,7 +341,7 @@ impl Outcomes {
         // Nobody looks at the disk while a run is on. What it did not find, or
         // the names in a folder, the folders themselves vouch for. For a missing
         // name the watch can too: other names come and go there (032-1013).
-        let mut kept = |new: &Grown, own: &HashSet<PathId>, s: &Selection, same_key: bool| {
+        let mut kept = |new: &Grown, own: &HashSet<PathId>, s: &Selection, now: &Current| {
             let absent = |id: &&PathId| {
                 ledger.hash(**id) == Content::Absent && !own.contains(id) && !s.never.contains(id)
             };
@@ -347,9 +351,23 @@ impl Outcomes {
             }
             match folders.get_or_insert_with(|| flight.launch.as_ref()?.folders(ledger)) {
                 Some(f) => {
-                    new.folders.iter().all(|dir| f.stood(*dir)) && absent.all(|id| f.absent(*id))
+                    new.folders.iter().all(|(dir, _)| f.stood(*dir))
+                        && absent.all(|id| f.absent(*id))
                 }
-                None => !same_key && new.folders.is_empty(),
+                None if new.folders.is_empty() => now.key != s.key,
+                None => {
+                    // A listing alone must not excuse a new absence. With the
+                    // listing already keyed, only a present file grows the key.
+                    let present = |id: &PathId| matches!(ledger.hash(*id), Content::Present(_));
+                    now.key != s.key
+                        && now.remote.is_some()
+                        && (absent.peek().is_none() || new.files.iter().any(present))
+                        && flight.launch.as_ref().is_some_and(|launch| {
+                            new.folders
+                                .iter()
+                                .all(|(dir, hash)| dir.is_some_and(|id| launch.held(id, hash)))
+                        })
+                }
             }
         };
         let mut files = Vec::new();
@@ -364,11 +382,11 @@ impl Outcomes {
                 self.running.remove(&id);
                 // An absent file is an input, but no part of the key.
                 let grown = now.as_ref().is_some_and(|now| {
-                    (now.key != s.key || now.inputs.len() != s.inputs.len())
+                    now.loaded.is_empty()
+                        && (now.key != s.key || now.inputs.len() != s.inputs.len())
                         && stood(&now.inputs, &s.absent(ledger), &own)
                         && s.grown(now).is_some_and(|new| {
-                            reply.names(&s, now, ledger, &new.files)
-                                && kept(&new, &own, &s, now.key == s.key)
+                            reply.names(&s, now, ledger, &new) && kept(&new, &own, &s, now)
                         })
                 });
                 if let Some(now) = &now
@@ -391,7 +409,14 @@ impl Outcomes {
                     if grown {
                         s.grow(&now);
                     }
-                    out.decision = if stood(&s.inputs, &s.absent(ledger), &own) {
+                    // Only at the very same key, never for a grown one. A
+                    // later disk movement than the ledger still vetoes it.
+                    let mut stable = own;
+                    let certified = now.loaded.iter().all(|&p| {
+                        !moved.contains(&p) && reply.loaded(ledger, &s.file, p) == Some(true)
+                    });
+                    stable.extend(&now.loaded);
+                    out.decision = if certified && stood(&s.inputs, &s.absent(ledger), &stable) {
                         reply.decide(&mut out, &s, &now, ledger, previous, &self.roots)
                     } else {
                         Decision::Unstable

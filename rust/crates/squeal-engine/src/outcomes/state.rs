@@ -87,10 +87,14 @@ pub struct Transition {
 /// When a file that rests runs again.
 #[derive(Debug, Clone)]
 pub enum Next {
+    Env,
     /// Epoch milliseconds.
     At(i64),
     /// When somebody runs its group, or, if so said, at a commit.
-    Group { name: String, commit: bool },
+    Group {
+        name: String,
+        commit: bool,
+    },
     /// When something other than names in the worktree itself moves, when
     /// others stand there, or when somebody asks.
     Names,

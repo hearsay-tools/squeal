@@ -45,3 +45,112 @@ fn a_change_in_an_unnamed_directory_during_a_routed_run_is_refused() {
         refuses(&t, listing(&t, array!["data"]), dir, edit);
     }
 }
+
+// 032-1106. B's first run is held after A has taught the engine the folder.
+fn held_reader(t: &Scratch, recursive: Value) -> WorktreeEngine {
+    fs::create_dir(t.0.join("repo/data")).unwrap();
+    t.write("data/file", "seed");
+    t.write("b.test.mjs", "// b");
+    t.write("squeal.config.json",r#"{"runner":{"tierSize":1,"backlogTierSize":1},"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
+    fs::write(t.0.join("hold-run-b.test.mjs"), "").unwrap();
+    let mut e = setup(
+        t,
+        lane("box", "not-run"),
+        object! {"files"=>array!["a.test.mjs","b.test.mjs"],"list"=>object!{"directories"=>array!["data"],"recursive"=>recursive}},
+    );
+    e.wake_remote(true).unwrap();
+    let first = result(&mut e, 0);
+    assert_eq!(first.files[0].decision, Decision::Stale);
+    until(|| {
+        if let Some(b) = pump(&mut e, 0) {
+            assert_eq!(b.files[0].file.path, "a.test.mjs");
+        }
+        !lanes::held(t).is_empty()
+    });
+    e
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_grown_listing_must_stand_through_every_pass() {
+    for (n, case) in ["stood", "reverted", "between", "recursive"]
+        .into_iter()
+        .enumerate()
+    {
+        let t = Scratch::new(&format!("held{n}"));
+        let recursive = if case == "recursive" {
+            array!["data"]
+        } else {
+            array![]
+        };
+        let mut e = held_reader(&t, recursive);
+        let file = "b.test.mjs";
+        let sent = e
+            .status()
+            .files
+            .into_iter()
+            .find(|f| f.file.path == file)
+            .unwrap()
+            .key;
+        if matches!(case, "reverted" | "between") {
+            t.write("data/new", "new");
+            if case == "between" {
+                let before = e.ledger().epoch();
+                e.reconcile();
+                until(|| {
+                    pump(&mut e, 0);
+                    e.ledger().epoch() > before
+                });
+            }
+            fs::remove_file(t.0.join("repo/data/new")).unwrap();
+        }
+        lanes::release(&t, file);
+        let mut b = result(&mut e, 0);
+        while b.files[0].file.path != file {
+            b = result(&mut e, 0);
+        }
+        let f = &b.files[0];
+        assert_eq!(
+            f.decision == Decision::Accepted,
+            case == "stood",
+            "{case}: {f:?}"
+        );
+        if case == "stood" {
+            assert_ne!(sent, f.key);
+        }
+        e.shutdown().unwrap();
+    }
+}
+
+/// Lose the machine while B runs. Only a fresh execution on the reconnected
+/// peer may count, not the result of the lost run.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_lost_guest_must_prove_the_grown_reader_again() {
+    let t = Scratch::new("guest-lost");
+    let mut e = held_reader(&t, array![]);
+    let file = "b.test.mjs";
+    let first = lanes::held(&t);
+    fs::write(t.0.join("fails"), file).unwrap();
+    lanes::kill(&first[0].0);
+    until(|| {
+        if let Some(b) = pump(&mut e, 0) {
+            assert!(
+                b.files
+                    .iter()
+                    .all(|f| f.file.path != file || f.decision != Decision::Accepted),
+                "{b:?}"
+            );
+        }
+        lanes::held(&t)
+            .iter()
+            .any(|(pid, p)| p == file && *pid != first[0].0)
+    });
+    lanes::release(&t, file);
+    let b = result(&mut e, 0);
+    let f = &b.files[0];
+    assert_eq!(f.file.path, file);
+    assert_eq!(f.decision, Decision::Accepted, "{b:?}");
+    assert_eq!(f.states[0].outcome, Outcome::Fail);
+    e.shutdown().unwrap();
+}

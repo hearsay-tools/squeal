@@ -234,6 +234,33 @@ catch-up. Without kept walks the lane is asked after its listing. As in
 TypeScript, no answer leaves the edit uncut, and no answer for the sources
 without a namesake keeps every direct importer.
 
+## Env files (032-1096)
+
+Vite reads `.env`, `.env.local` and the two forms of the mode once, as it
+starts, and a configuration can load them into its own process. The adapter
+names them in `optionalFiles`, there or not. `build` puts those that are there
+into the environment with the hash of the ledger, not by what the runner saw. So
+a project without any has the keys of before.
+
+- A change or touch starts new host processes (`Index::starts_with`) once
+  active runs have finished. Even before discovery indexes the file, the
+  adapter signals `HostValues.restartHost` if its config stamps show a race.
+  The engine discards the listing and retires that process. An in-place
+  Vitest restart cannot reload a package like `dotenv/config`. The host never
+  restores variables the package set. Only an embedded adapter shares its
+  caller's environment and must undo assignments made by Vitest 4.
+- When only these settings move, a local Vitest `RunReport.envLoaded` can
+  vouch for a root file's Git blob or its absence (`null`). It must agree
+  across the process's starts and with the ledger at the original key.
+  A test that reads, imports or declares the file gets no such exception.
+  Neither does a run without proof. After three refused runs for these
+  writes, the next run waits for an edit or a request, not a timer.
+- One that Git ignores is not sent to another machine. The project's hash of it
+  is then `unsent:<hash>`, so no result from there answers for a worktree that
+  runs its tests with the file, nor the other way round. The lane does not
+  compare it (`squeal-remote/src/lane/env_files.rs`).
+- Not followed: a link that leads outside the worktree. Its key names the link.
+
 ## A directory where a read found nothing (032-609)
 
 The ledger holds files, so a directory at an input's path is `Absent` like

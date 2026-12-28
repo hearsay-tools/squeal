@@ -84,7 +84,7 @@ export async function sortTouched(
   if (vitest.projects.some((project) => project.isBrowserEnabled())) {
     return { ...NONE, inputs: [...touched] };
   }
-  const once = new Set([...(await recreateTriggers(vitest)), ...lockfiles]);
+  const once = new Set([...(await recreateTriggers(vitest, paths.root)), ...lockfiles]);
   const byName = (file: AbsolutePath) =>
     paths.toRelative(file) !== null && READ_BY_NAME.test(basename(file));
   const index = new ModuleIndex(vitest, paths);

@@ -10,6 +10,7 @@
 //! The publication of such a first part is `Inventory::partial`. To every
 //! reader outside the engine it is a listing that still goes on. What it left
 //! out waits here for the whole publication.
+mod aside;
 mod lanes;
 mod needed;
 pub(super) use lanes::Lanes;
@@ -179,7 +180,7 @@ impl WorktreeEngine {
         if !(due || self.first.open) || self.kit.is_some() || self.reg.commit_tree {
             return;
         }
-        if !unlisted && !self.walks_again() {
+        if !unlisted && !self.may_go_first() {
             return;
         }
         // Changes that the start found are an edit too, but not beside a new one.
@@ -206,7 +207,7 @@ impl WorktreeEngine {
             over: self.reg.whole_listing,
             most: self.config.policy["tierSize"].as_i64().unwrap_or(1) as usize,
         };
-        if !unlisted && (!self.may_pick(&pick) || !self.give_up_cut_runs(due)) {
+        if !unlisted && (!self.is_worth(&pick) || !self.set_cut_runs_aside(due)) {
             return;
         }
         if due && self.first.left_out {
@@ -292,6 +293,9 @@ impl WorktreeEngine {
         if self.scan.closures.is_empty() || self.scan.closures.len() > pick.most {
             self.close_first();
             return false;
+        }
+        for f in self.flights.iter_mut().filter(|f| f.aside) {
+            f.covered = false;
         }
         self.first.keep(&mut self.scan);
         // The next listing tells the hosts again and asks what is affected.

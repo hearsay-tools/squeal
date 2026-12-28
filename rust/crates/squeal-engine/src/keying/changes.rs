@@ -73,11 +73,13 @@ impl Keying {
         let Some(name) = name.and_then(|n| str::from_utf8(n).ok()) else {
             return false;
         };
-        let environment = &index.projects[&file.project].environment.descriptor;
+        let project = &index.projects[&file.project];
+        let environment = &project.environment.descriptor;
+        let known = || environment.files.iter().any(|f| f.0 == name);
         let walked = |i: &super::Imports| {
             i.path == p || i.static_paths.contains(&p) || i.dynamic.contains(&p)
         };
-        (crate::install::lockfile(name) || environment.files.iter().any(|f| f.0 == name))
+        (crate::install::lockfile(name) || known() || project.optional.contains(&p))
             && name != file.path
             && !key.declared.contains(&p)
             && !self.observed_path(ledger, file, p)
@@ -86,6 +88,7 @@ impl Keying {
 
     /// The test file, a module it loads or its configuration, not data that it
     /// reads or that the settings declare. The two can be one file: then code.
+    /// An env file is data too: a test that writes one with every run rests.
     pub(crate) fn is_code(
         &self,
         ledger: &Ledger,
@@ -111,7 +114,10 @@ impl Keying {
                 let runner = &index.projects[&file.project].environment.descriptor;
                 loads(&runner.runner_name, ledger.paths().resolve(path))
             }
-            _ => !key.declared.contains(&path),
+            _ => {
+                let env = &index.projects[&file.project].optional;
+                !key.declared.contains(&path) && !env.contains(&path)
+            }
         }
     }
 }

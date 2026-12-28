@@ -10,6 +10,8 @@ use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 pub(super) struct PendingPass {
     pass: Pass,
     impact: Option<Impact>,
+    /// What it reaches of the runs aside. None: nobody can tell.
+    reached_aside: Option<Vec<TestFileRef>>,
     lost: bool,
     /// Some listings were looked at for the first time, and nothing else.
     first: bool,
@@ -446,6 +448,7 @@ impl WorktreeEngine {
         let force_withdrawal =
             pass.unseen().iter().any(unproven) || self.absent_input_appeared(&pass)?;
         Ok(PendingPass {
+            reached_aside: self.reaches_aside(&pass),
             first,
             pass,
             impact,
@@ -508,6 +511,23 @@ impl WorktreeEngine {
             self.note_withdrawal()?;
         }
         self.bare |= batch.force_withdrawal;
+        let index = self.inventory.index.as_ref();
+        // Delay the decision on a writer until the report tells what the
+        // executing process loaded. A listing, patch or other input still bars.
+        let env: Vec<_> = rev
+            .changes()
+            .iter()
+            .map(|c| c.path)
+            .chain(rev.touched().iter().copied())
+            .collect();
+        // Even a touch may have crossed a package import. Wait for the
+        // current run as for a byte change, then replace the entire host.
+        let anew = index.is_some_and(|i| env.iter().any(|&p| i.starts_with(p)));
+        let settings = !batch.lost
+            && !batch.force_withdrawal
+            && !env.is_empty()
+            && batch.pass.redeclared().is_empty()
+            && index.is_some_and(|i| env.iter().all(|&p| i.starts_with(p)));
         let numbered = rev.number().is_some();
         if numbered {
             self.note_edit(rev);
@@ -520,6 +540,19 @@ impl WorktreeEngine {
             let first = self.ledger.head().is_none();
             self.earlier.note(first, changes());
             self.moves.note(changes());
+        }
+        self.bar_aside(batch.reached_aside);
+        // A new reader isn't in impact. Remember even a move that a later
+        // pass undoes, before or after learning handed the launch to outcomes.
+        if !batch.pass.moved().is_empty() {
+            for launch in self
+                .flights
+                .iter_mut()
+                .filter_map(|f| f.launch.as_mut())
+                .chain(self.outcomes.launches())
+            {
+                launch.moved(&self.ledger, batch.pass.moved());
+            }
         }
         self.listing.accept(&mut self.ledger, batch.pass)?;
         if numbered {
@@ -534,16 +567,32 @@ impl WorktreeEngine {
             self.restart = true;
         }
         if let Some(impact) = batch.impact {
-            for file in &impact.affected {
-                if let Some(id) = self.inventory.id(&self.ledger, file) {
-                    self.affected.insert(id);
+            let affected: HashSet<_> = impact
+                .affected
+                .iter()
+                .filter_map(|file| self.inventory.id(&self.ledger, file))
+                .collect();
+            self.affected.extend(&affected);
+            for f in &mut self.flights {
+                for (&id, file) in f.tier.files.iter().zip(&f.files) {
+                    if !affected.contains(&id) {
+                        continue;
+                    }
+                    if settings
+                        && !f.routed
+                        && !impact.patches
+                        && !impact.listing_readers.contains(file)
+                        && self.inventory.index.as_ref().is_some_and(|i| {
+                            i.projects
+                                .get(&file.project)
+                                .is_some_and(|k| env.iter().all(|p| k.optional.contains(p)))
+                        })
+                    {
+                        f.env.entry(id).or_default().extend(&env);
+                    } else {
+                        f.barred.insert(id);
+                    }
                 }
-            }
-            for f in self.flights.iter_mut() {
-                // Publication clears affected. Keep this tier's impacts even if a
-                // revert restores the selected key and the run was never cancelled.
-                f.barred
-                    .extend(f.tier.files.iter().filter(|id| self.affected.contains(id)));
             }
             if !impact.invalidations.is_empty() {
                 // The next scan tells the hosts every edit since the last
@@ -561,6 +610,7 @@ impl WorktreeEngine {
         } else if changed && !self.hosts.is_empty() {
             self.restart = true;
         }
+        self.restart |= anew && !self.hosts.is_empty();
         if changed || self.held() {
             // A published dormant inventory is re-keyed on non-code changes.
             // The wake gate discards this scan before any real discovery.

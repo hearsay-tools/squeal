@@ -74,6 +74,8 @@ pub struct HostValues {
     pub omitted_test_files: i64,
     pub left_out: Option<LeftOut>,
     pub widths: Value,
+    /// A process-scoped input moved while the host loaded it.
+    pub restart_host: bool,
 }
 
 /// How many of the omitted files are left out for a reason, by reason.
@@ -121,20 +123,26 @@ impl TryFrom<&Value> for HostValues {
                 }),
             },
             widths: v.get("widths").ok_or(Invalid("values.widths"))?.clone(),
+            restart_host: v["restartHost"] == Value::Bool(true),
         })
     }
 }
 
 impl From<HostValues> for Value {
     fn from(v: HostValues) -> Self {
-        let Some(l) = v.left_out else {
-            return object! {"omittedTestFiles" => v.omitted_test_files, "widths" => v.widths};
-        };
-        object! {
-            "omittedTestFiles" => v.omitted_test_files,
-            "leftOut" => object! {"excluded" => l.excluded, "typecheck" => l.typecheck},
-            "widths" => v.widths,
+        let mut out = Object::new();
+        out.insert("omittedTestFiles", v.omitted_test_files);
+        if let Some(l) = v.left_out {
+            out.insert(
+                "leftOut",
+                object! {"excluded" => l.excluded, "typecheck" => l.typecheck},
+            );
         }
+        out.insert("widths", v.widths);
+        if v.restart_host {
+            out.insert("restartHost", true);
+        }
+        out.into()
     }
 }
 

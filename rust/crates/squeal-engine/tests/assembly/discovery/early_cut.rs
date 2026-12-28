@@ -162,6 +162,153 @@ while(existsSync('../gate')) await new Promise(r=>setTimeout(r,10));});";
     kept_walks::assert_true(&t, e);
 }
 
+/// Many tests list a folder that git ignores, and others write into it all the
+/// time. That ends no walk, so a small edit beside it is a small one, and what
+/// the run that it cut had finished counts.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_folder_that_tests_write_into_costs_a_cut_run_nothing() {
+    let t = Scratch::new("early-folder");
+    let mut e = many(
+        &t,
+        "import {readdirSync} from 'node:fs';readdirSync('shared/.tmp');",
+    );
+    fs::create_dir_all(t.0.join("repo/shared/.tmp")).unwrap();
+    t.write("shared/.tmp/one", "1");
+    settled(&mut e);
+    gated_run(&t, &mut e);
+    t.write("shared/.tmp/two", "2");
+    t.write("leaf.mjs", "export default 2;");
+    let seen = follow(&mut e);
+    assert_eq!(seen.lists.first(), Some(&false), "{seen:?}");
+    assert_eq!(seen.kept, ["other.test.mjs"], "{seen:?}");
+    // The folder's names are in the keys of the seven, so these run again.
+    assert_eq!(seen.ran.len(), 9, "{seen:?}");
+    assert!(!seen.ran.contains(&"other.test.mjs".into()), "{seen:?}");
+    e.shutdown().unwrap();
+}
+
+/// A file beside the edit that comes or goes can change where any import leads:
+/// `./near` is another file now. So each test is walked again, and the edit's
+/// own one goes first.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn after_a_cut_a_file_that_comes_is_a_wide_edit() {
+    nearer_file(true);
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn after_a_cut_a_file_that_goes_is_a_wide_edit() {
+    nearer_file(false);
+}
+fn nearer_file(comes: bool) {
+    let t = Scratch::new(&format!("early-near-{comes}"));
+    t.write("near.js", "export default 1;");
+    if !comes {
+        t.write("near.mjs", "export default 1;");
+    }
+    let mut e = many(&t, "import './near';");
+    settled(&mut e);
+    gated_run(&t, &mut e);
+    if comes {
+        t.write("near.mjs", "export default 1;");
+    } else {
+        fs::remove_file(t.0.join("repo/near.mjs")).unwrap();
+    }
+    t.write("leaf.mjs", "export default 2;");
+    let seen = follow(&mut e);
+    assert_eq!(seen.lists.first(), Some(&true), "{seen:?}");
+    assert!(seen.ran.contains(&"leaf.test.mjs".into()), "{seen:?}");
+    // All that import it run at the file that the import means now.
+    let many = seen.ran.iter().filter(|f| f.starts_with("many"));
+    assert_eq!(many.count(), 7, "{seen:?}");
+    kept_walks::assert_true(&t, e);
+}
+
+/// Seven tests with this code, where a first part needs more than five walks.
+fn many(t: &Scratch, code: &str) -> WorktreeEngine {
+    let mut reg = t.reg();
+    reg.whole_listing = 5;
+    let e = busy(t, reg);
+    t.write(".gitignore", ".tmp\nnode_modules\n");
+    for i in 0..7 {
+        let text = format!("import {{it}} from 'vitest';{code}it('m',()=>{{}});");
+        t.write(&format!("many{i}.test.mjs"), &text);
+    }
+    e
+}
+
+/// All but these two have a result, with what their runs have read in the keys.
+fn settled(e: &mut WorktreeEngine) {
+    busy::ready(e);
+    let files = e.status().files.into_iter().map(|f| f.file);
+    let files: Vec<_> = files.filter(|f| !gated(f)).collect();
+    e.request_backlog(&files).unwrap();
+    until_in(45, || {
+        pump(e, now());
+        let files = e.status().files;
+        e.control().ready && files.iter().all(|f| f.current || gated(&f.file))
+    });
+}
+
+fn gated(f: &TestFileRef) -> bool {
+    ["slow.test.mjs", "other.test.mjs"].contains(&f.path.as_str())
+}
+
+/// These two run in the background: `other` has ended, and `slow` waits.
+fn gated_run(t: &Scratch, e: &mut WorktreeEngine) {
+    let files = e.status().files.into_iter().map(|f| f.file);
+    let files: Vec<_> = files.filter(gated).collect();
+    e.request_backlog(&files).unwrap();
+    until(|| {
+        pump(e, now());
+        e.active_tier().is_some() && t.0.join("entered").exists()
+    });
+}
+
+#[derive(Debug, Default)]
+struct Seen {
+    /// Whether each list is a first part.
+    lists: Vec<bool>,
+    /// What the cut run had finished and counts.
+    kept: Vec<String>,
+    /// What else ran, and what of this before the first whole list.
+    ran: Vec<String>,
+    early: Vec<String>,
+}
+
+/// What an edit brings, until every test has a result. The background rests
+/// for 20 s after a cut.
+fn follow(e: &mut WorktreeEngine) -> Seen {
+    let mut seen = Seen::default();
+    until_in(45, || {
+        e.step(now(), 1_000 + now() as i64).unwrap();
+        assert!(e.status().problem.is_none(), "{:?}", e.status());
+        if let Some((token, write)) = e.pending() {
+            match write {
+                Write::Inventory(_) => seen.lists.push(e.partial_inventory()),
+                Write::Results(batch) => {
+                    let files = passed(batch).into_iter().map(str::to_owned);
+                    if batch.end == End::Cancelled {
+                        seen.kept.extend(files);
+                    } else {
+                        seen.ran.extend(files);
+                    }
+                    if !seen.lists.contains(&false) {
+                        seen.early.clone_from(&seen.ran);
+                    }
+                }
+                Write::Revision(_) => (),
+            }
+            e.ack(token).unwrap();
+        }
+        let s = e.status();
+        seen.lists.contains(&false) && !s.running && s.files.iter().all(|f| f.current)
+    });
+    seen.ran.sort();
+    seen
+}
+
 /// Most tests load the edited file, and the run that it cut waits for its save.
 /// The edit's own test does not wait for all the walks because of that.
 #[test]
@@ -178,43 +325,16 @@ fn after_a_cut_a_widely_loaded_file_still_runs_its_own_test_first() {
         t.write(&format!("wide{i}.test.mjs"), text);
     }
     busy::ready(&mut e);
-    let files = e.status().files.into_iter().map(|f| f.file);
-    let slow = |f: &TestFileRef| ["slow.test.mjs", "other.test.mjs"].contains(&f.path.as_str());
-    let files: Vec<_> = files.filter(slow).collect();
-    e.request_backlog(&files).unwrap();
-    until(|| {
-        pump(&mut e, now());
-        e.active_tier().is_some() && t.0.join("entered").exists()
-    });
+    gated_run(&t, &mut e);
     t.write("leaf.mjs", "export default 2;");
     // The first list after the edit, and what ran before the whole one.
-    // The background rests for 20 s after a cut.
-    let (mut lists, mut early, mut ran) = (vec![], vec![], vec![]);
-    until_in(45, || {
-        e.step(now(), 1_000 + now() as i64).unwrap();
-        assert!(e.status().problem.is_none(), "{:?}", e.status());
-        if let Some((token, write)) = e.pending() {
-            match write {
-                Write::Inventory(_) => lists.push(e.partial_inventory()),
-                Write::Results(batch) => {
-                    let files = passed(batch).into_iter().map(str::to_owned);
-                    ran.extend(files);
-                    if !lists.contains(&false) {
-                        early.clone_from(&ran);
-                    }
-                }
-                Write::Revision(_) => (),
-            }
-            e.ack(token).unwrap();
-        }
-        let s = e.status();
-        lists.contains(&false) && !s.running && s.files.iter().all(|f| f.current)
-    });
-    assert!(lists[0], "{lists:?}");
-    assert!(early.contains(&"leaf.test.mjs".into()), "{early:?} {ran:?}");
-    // What the cut run had finished runs once more, and nothing is lost.
-    let runs = |name: &str| ran.iter().filter(|f| *f == name).count();
-    assert_eq!((runs("other.test.mjs"), runs("slow.test.mjs")), (1, 1));
+    let seen = follow(&mut e);
+    assert!(seen.lists[0], "{seen:?}");
+    assert!(seen.early.contains(&"leaf.test.mjs".into()), "{seen:?}");
+    // What the cut run had finished is saved after that, and nothing is lost.
+    assert_eq!(seen.kept, ["other.test.mjs"], "{seen:?}");
+    let runs = |name: &str| seen.ran.iter().filter(|f| *f == name).count();
+    assert_eq!((runs("other.test.mjs"), runs("slow.test.mjs")), (0, 1));
     assert_eq!(runs("leaf.test.mjs"), 1);
     kept_walks::assert_true(&t, e);
 }

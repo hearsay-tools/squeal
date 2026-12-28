@@ -166,6 +166,8 @@ fn listed_by(runner: &str) -> Environment {
         imports: None,
         roots: None,
         filters_from: None,
+        optional_files: vec![],
+        elsewhere: false,
         walks: None,
     }
 }

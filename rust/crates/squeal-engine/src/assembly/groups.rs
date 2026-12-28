@@ -135,13 +135,18 @@ impl WorktreeEngine {
         if self.tentative_inventory() || !self.control().ready {
             return Err(io::ErrorKind::WouldBlock.into());
         }
+        if forced {
+            self.answer_anew(files);
+        }
         let requested: Vec<_> = files
             .iter()
             .filter(|file| {
                 !self.inventory.id(&self.ledger, file).is_some_and(|id| {
                     // A second look began before this ask, so it is no answer.
-                    let looks = forced && self.scheduler.looks_again(id);
-                    !looks && matches!(self.scheduler.state(id), Some((_, Phase::Running(_))))
+                    // So did a run that waited aside.
+                    let looks = self.scheduler.looks_again(id) || self.waited_aside(id);
+                    !(forced && looks)
+                        && matches!(self.scheduler.state(id), Some((_, Phase::Running(_))))
                 })
             })
             .cloned()

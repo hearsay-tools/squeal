@@ -31,6 +31,7 @@ export async function affectedTestFiles(
   vitest: Vitest,
   specs: readonly TestSpecification[],
   changed: readonly AbsolutePath[],
+  worktree: AbsolutePath,
 ): Promise<AffectedSpecifications> {
   if (changed.length === 0) return { direct: [], transitive: [] };
   const known = new Map(specs.map((s) => [specKey(s), s]));
@@ -60,7 +61,7 @@ export async function affectedTestFiles(
   const snapshots = changed.filter((p) => p.endsWith(".snap"));
   for (const project of vitest.projects) {
     const projectSpecs = specs.filter((s) => s.project === project);
-    const inputs = await projectInputs(vitest, project);
+    const inputs = await projectInputs(vitest, project, worktree);
     if (changed.some((p) => isProjectInput(inputs, p))) {
       for (const spec of projectSpecs) add(spec, "environment");
     }

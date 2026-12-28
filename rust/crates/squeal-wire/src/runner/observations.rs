@@ -15,6 +15,11 @@ pub struct Environment {
     /// The folder that a filter of a typed `vitest run` is matched from
     /// (032-899). Never a hash input.
     pub filters_from: Option<String>,
+    /// Vitest's env files, there or not (032-1096). Only one that is there is a
+    /// hash input. When one comes, goes or changes, the host starts anew.
+    pub optional_files: Vec<String>,
+    /// Another machine may run the tests, and it gets no file that git ignores.
+    pub elsewhere: bool,
     pub packages: Option<RunnerPackages>,
     pub imports: Option<Vec<Arc<FileImports>>>,
     pub roots: Option<Vec<String>>,
@@ -153,6 +158,12 @@ pub fn environment_entry(item: &Value, shared: &Shared) -> Result<Environment, W
             .get("filtersFrom")
             .map(|f| string(f, "environment.filtersFrom"))
             .transpose()?,
+        optional_files: item
+            .get("optionalFiles")
+            .map(|f| strings(f, "environment.optionalFiles"))
+            .transpose()?
+            .unwrap_or_default(),
+        elsewhere: false,
         roots: item
             .get("roots")
             .map(|r| strings(r, "environment.roots"))

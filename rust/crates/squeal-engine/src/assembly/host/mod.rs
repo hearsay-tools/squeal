@@ -181,6 +181,8 @@ impl Discovery {
                 root: None,
                 observed_loads: true,
                 filters_from: None,
+                optional_files: vec![],
+                elsewhere: false,
                 walks: None,
                 packages: None,
                 imports: None,

@@ -9,6 +9,8 @@ use super::{
 use squeal_json::Value;
 use std::{fs, time::Duration};
 
+mod env_files;
+
 // The edit cut needs a runner that answers `affected`: Vitest, as in the
 // engine's `discovery/edit.rs`. node:test reaches every reader uncut.
 fn readers(r: &Repo, direct: usize, through: usize) {

@@ -285,6 +285,8 @@ mod cancel;
 mod edit_first;
 #[path = "assembly/empty_files.rs"]
 mod empty_files;
+#[path = "assembly/env_files.rs"]
+mod env_files;
 #[path = "assembly/failed_runner.rs"]
 mod failed_runner;
 #[path = "assembly/first_folders.rs"]
@@ -305,6 +307,8 @@ mod git_entry;
 mod globs;
 #[path = "assembly/groups.rs"]
 mod groups;
+#[path = "assembly/guest_listing.rs"]
+mod guest_listing;
 #[path = "assembly/harmless_reads.rs"]
 mod harmless_reads;
 #[path = "assembly/ignored_seed.rs"]

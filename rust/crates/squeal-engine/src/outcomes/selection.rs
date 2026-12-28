@@ -9,12 +9,14 @@ use std::{
     path::Path,
 };
 
+type ListingRead = (Option<PathId>, String);
+
 /// Supplied only by the key index, never by a runner report. None names root.
 #[derive(Default)]
 pub(super) struct Listings {
     epoch: u64,
     unmoved: bool,
-    reads: Vec<(Option<PathId>, String)>,
+    reads: Vec<ListingRead>,
     trees: Vec<Option<PathId>>,
     /// The names in the worktree itself, whether or not the key has them.
     pub top: Stamp,
@@ -49,11 +51,11 @@ impl Listings {
 
     /// The directories that only `now` holds, if it holds all of these as they
     /// were. None if it does not.
-    fn added(&self, now: &Self) -> Option<Vec<Option<PathId>>> {
+    fn added<'a>(&'a self, now: &'a Self) -> Option<Vec<&'a ListingRead>> {
         let old: HashSet<_> = self.reads.iter().collect();
         let new: HashSet<_> = now.reads.iter().collect();
         let held = self.trees.iter().all(|dir| now.trees.contains(dir));
-        (held && old.is_subset(&new)).then(|| new.difference(&old).map(|(dir, _)| *dir).collect())
+        (held && old.is_subset(&new)).then(|| new.difference(&old).copied().collect())
     }
 
     /// `covers`, for a recursive read: each directory it can reach was
@@ -99,10 +101,10 @@ fn facts(environment: &str, key: &FileKey) -> Facts {
 }
 
 /// What a run read that its key did not hold.
-pub(super) struct Grown {
+pub(super) struct Grown<'a> {
     pub files: Vec<PathId>,
     /// None names the root.
-    pub folders: Vec<Option<PathId>>,
+    pub folders: Vec<&'a ListingRead>,
 }
 
 pub struct Selection {
@@ -181,11 +183,16 @@ impl Selection {
     /// What `now` holds beyond this selection, if the two keys can differ only
     /// in the files and folders they name. That can be nothing: a file of the
     /// project is an input of each test, and a test that reads it names it too.
-    pub(super) fn grown(&self, now: &Current) -> Option<Grown> {
+    pub(super) fn grown<'a>(&'a self, now: &'a Current) -> Option<Grown<'a>> {
         let same = self.facts.is_some()
             && self.facts == now.facts
             && (!now.listings.topped || self.listings.same_top(&now.listings));
         let folders = self.listings.added(&now.listings)?;
+        // A guest can gain a flat listing, never a new recursive walk.
+        if now.remote.is_some() && !folders.is_empty() && self.listings.trees != now.listings.trees
+        {
+            return None;
+        }
         let inputs: HashSet<_> = now.inputs.iter().collect();
         if !same || !self.inputs.iter().all(|p| inputs.contains(p)) {
             return None;
@@ -257,6 +264,7 @@ impl Selection {
 
 /// The independently revalidated key. None at the call site means no proof.
 pub struct Current {
+    pub(crate) loaded: Vec<PathId>,
     pub(super) key: String,
     pub(super) inputs: Vec<PathId>,
     facts: Facts,
@@ -272,6 +280,7 @@ pub struct Current {
 impl Current {
     pub fn local(key: impl Into<String>) -> Self {
         Self {
+            loaded: vec![],
             key: key.into(),
             inputs: vec![],
             facts: None,

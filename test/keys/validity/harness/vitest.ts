@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -300,6 +308,15 @@ async function affectedOf(
   return { affected };
 }
 
+async function startHost(input: VitestInput, root: string) {
+  if (input.hostWithDeniedEnv) {
+    chmodSync(join(root, input.hostWithDeniedEnv), 0);
+    // Outside the filesystem tick, so that the host can prove the initial bytes.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return VitestAdapter.host?.(Date.now());
+  }
+}
+
 /** Runs `input`'s runs in turn on one adapter over its fixture, under `scratch`. */
 export async function vitestCase(input: VitestInput, scratch: string): Promise<CaseOutput> {
   const markers = join(scratch, "markers");
@@ -322,6 +339,7 @@ export async function vitestCase(input: VitestInput, scratch: string): Promise<C
   const heard = new Set<string>();
   const hook = fileStartedOf(input);
   const teardown = teardownOf(input);
+  const host = await startHost(input, root);
   const adapter = new VitestAdapter(
     new WorktreePaths(root),
     witnessed(await loadVitest(root), heard),
@@ -336,6 +354,7 @@ export async function vitestCase(input: VitestInput, scratch: string): Promise<C
     undefined,
     hook.started,
     teardown.listener,
+    host,
   );
   const reports: RunReport[] = [];
   const rechecks: unknown[] = [];

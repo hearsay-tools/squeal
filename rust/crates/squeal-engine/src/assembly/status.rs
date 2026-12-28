@@ -122,7 +122,7 @@ impl WorktreeEngine {
         self.flights.iter().map(|f| &f.tier)
     }
     /// Those that hold a place in the pool: not a slot whose run has ended,
-    /// which is active up to its save (032-602).
+    /// which is active up to its save (032-602), and none that was set aside.
     pub fn charged_tiers(&self) -> impl Iterator<Item = &squeal_scheduler::Tier> {
         let charged = self.flights.iter().filter(|f| !f.left_place);
         charged.map(|f| &f.tier)
@@ -370,6 +370,16 @@ impl<'a> StatusView<'a> {
         e.hosts
             .iter()
             .try_fold(0usize, |n, h| n.checked_add(h.omitted()?))
+    }
+    /// Whether the runner of this project reads the file as it starts, so that
+    /// it is an input of all its tests: an env file, there or not (032-1096).
+    pub fn starts_with(&self, project: &str, path: &str) -> bool {
+        let e = self.engine;
+        let id = e.ledger.paths().lookup(path.as_bytes());
+        let index = e.inventory.index.as_ref();
+        let project = index.and_then(|index| index.projects.get(project));
+        id.zip(project)
+            .is_some_and(|(id, p)| p.optional.contains(&id))
     }
     /// Of each project that says so, the folder from which its runner matches
     /// the filters of a typed command (032-899). By name.

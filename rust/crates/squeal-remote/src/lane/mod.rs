@@ -2,6 +2,7 @@
 //! of its first host. Reports and calls retain ordered protocol-1 JSON.
 mod attempt;
 mod compare;
+mod env_files;
 mod lifecycle;
 mod outcome;
 mod placement;
@@ -339,6 +340,8 @@ pub struct Lane {
     blobs: Mutex<BlobCache>,
     installed: Mutex<InstalledFingerprintCache>,
     send: Mutex<()>,
+    /// The env files that the log has named already (`env_files.rs`).
+    unsent: Mutex<std::collections::HashSet<JsString>>,
 }
 fn shown(paths: &[JsString]) -> String {
     paths

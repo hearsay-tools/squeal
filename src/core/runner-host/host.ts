@@ -47,6 +47,7 @@ import type { RunAround } from "./workers.js";
 
 /** An adapter a host serves: a Vitest adapter also tells its widths, and why it left files out. */
 export interface HostedAdapter extends RunnerAdapter {
+  readonly restartHost?: boolean;
   widthValues?(): unknown;
   leftOutFiles?(): LeftOutFiles;
 }
@@ -124,6 +125,7 @@ export async function serveRunnerHost(options: ServeOptions): Promise<void> {
     omittedTestFiles: current.traits.omittedTestFiles(),
     ...(current.leftOutFiles === undefined ? {} : { leftOut: current.leftOutFiles() }),
     widths: current.widthValues?.() ?? null,
+    ...(current.restartHost ? { restartHost: true } : {}),
   });
   /** A `values` event when they differ from the last sent. */
   const tellValues = () => {

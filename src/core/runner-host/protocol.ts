@@ -172,6 +172,8 @@ export interface LeftOutFiles {
  * they differ, such as after an instance restart.
  */
 export interface HostValues {
+  /** A config input moved during startup. This process cannot safely read it again. */
+  readonly restartHost?: true;
   /** `omittedTestFiles()`. */
   readonly omittedTestFiles: number;
   /** Row 032-583: how many of them are left out for a reason. The Rust daemon reads the rest as gaps. */

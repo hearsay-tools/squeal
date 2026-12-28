@@ -54,6 +54,8 @@ pub struct ProjectKey {
     pub(crate) vitest_root: Option<String>,
     pub(super) walk_files: Option<Box<[ClosurePath]>>,
     pub(crate) installed_inputs: Vec<String>,
+    /// `Environment::optional_files`. The runner reads them once, as it starts.
+    pub(crate) optional: Box<[PathId]>,
     pub installed: String,
     /// The folders outside the worktree that `installed` follows (032-613).
     pub(crate) folders: crate::install::Folders,
@@ -331,6 +333,12 @@ impl Index {
                 .with_key(self.epoch, environment, key)
                 .beyond(|id| self.beyond.contains(id))
         })
+    }
+    /// A runner keeps what it read of this file as it started, and so does its
+    /// process: Vitest 4 copies the values of an env file into its variables, and
+    /// a configuration that loads them does so once (032-1096).
+    pub(crate) fn starts_with(&self, id: PathId) -> bool {
+        self.projects.values().any(|p| p.optional.contains(&id))
     }
     /// The files whose published key rests on this path.
     pub(crate) fn readers_of(&self, ledger: &Ledger, id: PathId) -> Vec<TestFileRef> {

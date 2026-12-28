@@ -57,6 +57,8 @@ use squeal_status::Daemon;
 use std::{path::Path, time::Instant};
 
 const SETTLE: Duration = Duration::from_millis(750);
+/// So long a wait asks again which tests a path selects.
+const UNANSWERED: Duration = Duration::from_secs(5);
 
 /// One bounded, read-only probe. Plain status must not wait for registration,
 /// reconcile edits or wake a dormant pool just to report presence.
@@ -160,6 +162,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     } else {
         None
     };
+    let mut unanswered = None;
     loop {
         let pass = Instant::now();
         // Reserve time to recheck dormancy once at startup. A routed Refresh
@@ -372,7 +375,14 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 } else if reread {
                     continue;
                 } else if selected.files.is_empty() {
-                    outcome = Some("unmatched");
+                    // The daemon alone knows the tests of an env file, and just
+                    // after a listing it can have no answer for a moment (032-1096).
+                    let asked = |(p, dir): &(String, bool)| *dir || readers.contains_key(p);
+                    let answered = selected.failed || store.names.iter().all(asked);
+                    let since = *unanswered.get_or_insert_with(Instant::now);
+                    if opts.wait.is_none() || answered || since.elapsed() >= UNANSWERED {
+                        outcome = Some("unmatched");
+                    }
                 } else if !selected.files.iter().any(|f| asks.holds(f)) {
                     outcome = Some("settled");
                 } else if opts.wait.is_none() {

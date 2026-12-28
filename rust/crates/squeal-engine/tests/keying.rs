@@ -129,6 +129,8 @@ fn imports_need_the_sha1_of_the_same_bytes_not_a_blob_id() {
 mod accept;
 #[path = "keying/contracts.rs"]
 mod contracts;
+#[path = "keying/env_files.rs"]
+mod env_files;
 #[path = "keying/globs.rs"]
 mod globs;
 #[path = "keying/graphs.rs"]

@@ -25,6 +25,13 @@ impl Aside {
 }
 
 impl Scheduler {
+    /// This run has ended, and only the listing after `take_back` can judge it.
+    /// It holds no lane until then. Call it before `set_aside`: its files stay
+    /// with it, but for those that the first part runs anew.
+    pub fn wait_aside(&mut self, run: RunId) {
+        self.waiting.extend(self.flights.remove_entry(&run));
+    }
+
     /// Only these files may run until `take_back`. The others keep their place,
     /// their wait and their rest there. An open run of one of them counts for
     /// nothing here, so the file waits for its next run, as it waited for this.
@@ -33,11 +40,16 @@ impl Scheduler {
             .into_iter()
             .partition::<BTreeMap<_, _>, _>(|(id, _)| !stays(*id));
         for entry in aside.values_mut() {
-            if matches!(entry.phase, Phase::Running(_)) {
+            if matches!(entry.phase, Phase::Running(run) if !self.waiting.contains_key(&run)) {
                 entry.phase = Phase::Queued;
             }
         }
         self.files = files;
+        for entry in self.files.values_mut() {
+            if matches!(entry.phase, Phase::Running(run) if self.waiting.contains_key(&run)) {
+                entry.phase = Phase::Queued;
+            }
+        }
         let (waits, left) = std::mem::take(&mut self.waits)
             .into_iter()
             .partition(|(id, _)| self.files.contains_key(id));
@@ -52,7 +64,12 @@ impl Scheduler {
     /// What was decided for a file meanwhile stays. If that has no result yet,
     /// it is still the work of the edit that waited here (032-760).
     pub fn take_back(&mut self, aside: Aside) {
-        for (id, old) in aside.files {
+        self.flights.append(&mut self.waiting);
+        for (id, mut old) in aside.files {
+            // Its run was lost or given up meanwhile.
+            if matches!(old.phase, Phase::Running(run) if !self.flights.contains_key(&run)) {
+                old.phase = Phase::Queued;
+            }
             let wait = aside.waits.get(&id);
             match self.files.entry(id) {
                 btree_map::Entry::Vacant(e) => {

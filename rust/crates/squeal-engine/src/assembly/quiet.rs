@@ -155,7 +155,7 @@ impl WorktreeEngine {
             }
             return Ok(wake.min(self.planner_wake.unwrap_or(wake)));
         }
-        let next = if self.flights.is_empty() {
+        let next = if self.flights.iter().all(|f| f.aside) {
             self.plan(grant)
         } else if let Some(next) = self.plan_beside(grant) {
             next

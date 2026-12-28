@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 pub(super) struct Report<'a> {
     pub end: End,
+    loaded: Option<&'a Value>,
     pub outage: bool,
     splits: bool,
     epoch: u64,
@@ -56,6 +57,7 @@ impl<'a> Report<'a> {
         };
         let mut reply = Self {
             end,
+            loaded: report.and_then(|r| r.get("envLoaded")),
             outage: false,
             splits: false,
             epoch: flight.epoch,
@@ -221,6 +223,29 @@ impl<'a> Report<'a> {
         }
     }
 
+    /// `is_setting` checks previous observations; the report also knows
+    /// first reads, including those a test rewrote and then removed.
+    pub fn loaded(&self, ledger: &Ledger, file: &TestFileRef, p: PathId) -> Option<bool> {
+        let name = str::from_utf8(ledger.paths().resolve(p)?).ok()?;
+        let hash = self.loaded?.get(name)?;
+        let matches = match ledger.hash(p) {
+            Content::Present(h) => hash.as_str() == Some(h),
+            Content::Absent => *hash == Value::Null,
+            Content::Unknown => false,
+        };
+        if let Some(row) = self.files.get(file)?.observed {
+            for field in ["paths", "rewritten", "modules"] {
+                if optional(row, field)?
+                    .iter()
+                    .any(|v| v.as_str() == Some(name))
+                {
+                    return Some(false);
+                }
+            }
+        }
+        Some(matches)
+    }
+
     pub fn has_results(&self) -> bool {
         self.files.values().any(|e| e.completed)
     }
@@ -306,6 +331,7 @@ impl<'a> Report<'a> {
                 let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
                 format!("next run not before {h:02}:{m:02}:{s:02} UTC")
             }
+            Next::Env => "check whether a test or setup writes this file; it runs again after an edit, or when you ask".to_owned(),
             Next::Names => "it runs again after an edit, or when you ask".to_owned(),
             Next::Group { name, commit } => {
                 let moment = if *commit {
@@ -319,20 +345,27 @@ impl<'a> Report<'a> {
         format!("{reason}{named}; {next}")
     }
 
-    /// A guest's proof holds the selected files and those the run named, and
-    /// says nothing of a file that only another run has read.
-    pub fn names(&self, s: &Selection, now: &Current, ledger: &Ledger, new: &[PathId]) -> bool {
+    /// The guest proves its files, not its listings. In both cases the run
+    /// must itself have named the addition, not only another run of this file.
+    pub fn names(&self, s: &Selection, now: &Current, ledger: &Ledger, new: &Grown) -> bool {
         if now.remote.is_none() {
             return true;
         }
         let row = self.files.get(&s.file).and_then(|row| row.observed);
-        let read: HashSet<_> = row
-            .and_then(|row| row["paths"].as_array())
-            .into_iter()
-            .flatten()
-            .filter_map(|p| ledger.paths().lookup(p.as_str()?.as_bytes()))
-            .collect();
-        new.iter().all(|p| read.contains(p))
+        let read = |key: &str| -> HashSet<_> {
+            row.and_then(|row| row[key].as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|p| ledger.paths().lookup(p.as_str()?.as_bytes()))
+                .collect()
+        };
+        let files = read("paths");
+        let dirs = read("directories");
+        new.files.iter().all(|p| files.contains(p))
+            && new
+                .folders
+                .iter()
+                .all(|(dir, _)| dir.is_some_and(|id| dirs.contains(&id)))
     }
 
     /// The names that this file asked for and that never came while the run

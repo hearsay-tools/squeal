@@ -189,6 +189,7 @@ impl WorktreeEngine {
         self.walks.unconfirmed.interrupt();
         for f in self.flights.iter_mut() {
             f.covered = !f.active();
+            f.waits_again();
         }
         let regrown = std::mem::take(&mut self.regrown);
         let changes = &self.invalidations;
@@ -213,6 +214,15 @@ impl WorktreeEngine {
     }
 }
 
+fn names(changes: &[InvalidatedPath]) -> HashSet<&str> {
+    changes.iter().map(|c| c.path.as_str()).collect()
+}
+
+/// The walk names one of these paths, or is of one.
+fn ends(file: &TestFileRef, walk: &Closure, paths: &HashSet<&str>) -> bool {
+    paths.contains(file.path.as_str()) || walk.paths.iter().any(|p| paths.contains(&**p))
+}
+
 /// The paths to ask a runner's graph about. A touched file is the bytes it
 /// was (001-159), so it reaches nothing new.
 pub(in crate::assembly) fn edited(changes: &[InvalidatedPath]) -> Vec<String> {
@@ -231,6 +241,7 @@ pub(in crate::assembly) fn bytes_alone(path: &str) -> bool {
         && !name.contains(".config.")
         && !name.starts_with("tsconfig")
         && !name.starts_with("jsconfig")
+        && !name.starts_with(".env")
         && !matches!(
             name,
             "squeal.config.json"
@@ -261,7 +272,7 @@ pub(in crate::assembly) fn reach<'a>(
     let names = |paths: &[Arc<str>]| paths.iter().any(|p| edits.contains(&**p));
     // A project's settings and setup files reach each of its tests.
     let moved = environments.iter().filter(|e| {
-        let mut files = e.runner.files.iter();
+        let mut files = e.runner.files.iter().chain(&e.optional_files);
         files.any(|p| edits.contains(p.as_str()))
     });
     let moved: HashSet<_> = moved.map(|e| e.runner.project.as_str()).collect();
@@ -323,9 +334,23 @@ impl Part {
         self.files.len().max(self.closures.len())
     }
 
-    /// How many of them need no new walk.
-    pub(in crate::assembly) fn walked(&self) -> usize {
-        self.closures.len()
+    /// How many walks these edits leave. A moved folder ends none: only tests
+    /// that list it have it in their keys. What can change where an import
+    /// leads is a file that comes or goes, or a setting, and for these
+    /// `begin_scan` has dropped every walk.
+    pub(in crate::assembly) fn holds(&self, changes: &[InvalidatedPath]) -> usize {
+        let paths = names(changes);
+        if self.settings_moved(&paths) {
+            return 0;
+        }
+        let left = self.closures.iter().filter(|(f, c)| !ends(f, c, &paths));
+        left.count()
+    }
+
+    /// A setup file or a setting that every walk of this part depends on.
+    fn settings_moved(&self, paths: &HashSet<&str>) -> bool {
+        let mut files = self.environments.iter().flat_map(|e| &e.runner.files);
+        files.any(|p| paths.contains(p.as_str()))
     }
 
     fn unpack(&mut self) {
@@ -348,18 +373,11 @@ impl Part {
         changes: &[InvalidatedPath],
         affected: &Affected,
     ) {
-        let paths: HashSet<_> = changes.iter().map(|c| c.path.as_str()).collect();
+        let paths = names(changes);
         let files: HashSet<_> = affected.direct.iter().chain(&affected.transitive).collect();
-        self.closures.retain(|file, c| {
-            !files.contains(file)
-                && !paths.contains(file.path.as_str())
-                && !c.paths.iter().any(|p| paths.contains(&**p))
-        });
-        if self
-            .environments
-            .iter()
-            .any(|e| e.runner.files.iter().any(|p| paths.contains(p.as_str())))
-        {
+        self.closures
+            .retain(|file, c| !files.contains(file) && !ends(file, c, &paths));
+        if self.settings_moved(&paths) {
             self.closures.clear();
         }
     }
@@ -425,6 +443,8 @@ pub(in crate::assembly) fn same_environment(a: &Environment, b: &Environment) ->
         && a.roots == b.roots
         && a.observed_loads == b.observed_loads
         && a.filters_from == b.filters_from
+        && a.optional_files == b.optional_files
+        && a.elsewhere == b.elsewhere
         && same_packages(a.packages.as_ref(), b.packages.as_ref())
         && same_imports(a.imports.as_deref(), b.imports.as_deref())
 }

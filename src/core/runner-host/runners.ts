@@ -31,10 +31,16 @@ type AdapterBuilder = (
 /** Per-kind adapter builders, each keeping its own lazy import. */
 const BUILD: Record<RunnerKind, AdapterBuilder> = {
   vitest: async (root, start, hooks) => {
+    const { VitestAdapter } = await import("../../runners/vitest/adapter.js");
+    // A preload may have read a setting before the first project import.
+    const args = [process.env.NODE_OPTIONS, ...process.execArgv].join(" ");
+    const preload = /--(?:import|require|(?:experimental-)?loader)|-r\b/.test(args);
+    const host = VitestAdapter.host(preload ? performance.timeOrigin : Date.now());
     const { createVitestAdapter } = await import("../../runners/vitest/index.js");
     const { childEnv, maxWorkers } = start.options;
     const coverage = vitestCoverage(start, hooks);
     return createVitestAdapter({
+      host,
       root,
       note: hooks.note,
       optimizer: hooks.optimizer,

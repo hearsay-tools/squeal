@@ -1,5 +1,5 @@
 //! What stood in the worktree when a run was sent, read from the disk.
-use super::super::git;
+use super::super::{git, views::bare};
 use super::*;
 use rustix::fs::{self, Dir, FileType, Mode};
 use squeal_watch::Watch;
@@ -41,6 +41,8 @@ pub(crate) struct Launch {
     pub(crate) git: Option<Stamp>,
     /// See `Launch::watched`.
     pub(super) never: HashSet<String>,
+    /// Flat listings from the selected revision still held through every pass.
+    views: HashMap<PathId, String>,
     /// When it began, for a run on a remote machine (`Listing::launch_there`).
     pub(in crate::listing) there: Option<Duration>,
 }
@@ -135,6 +137,21 @@ impl Launch {
         let read = self.read.iter();
         read.filter_map(|f| Some((f.rel.as_path(), f.stamp?)))
             .collect()
+    }
+
+    /// A later pass may restore the digest, but not the proof.
+    pub(crate) fn moved(&mut self, ledger: &Ledger, moved: &[String]) {
+        for name in moved {
+            if let Some(dir) = name.strip_suffix('/')
+                && let Some(id) = ledger.paths().lookup(dir.as_bytes())
+            {
+                self.views.remove(&id);
+            }
+        }
+    }
+
+    pub(crate) fn held(&self, dir: PathId, digest: &str) -> bool {
+        self.views.get(&dir).is_some_and(|h| h == digest)
     }
 
     #[cfg(test)]
@@ -275,10 +292,10 @@ impl Listing {
         self.read_launch(TOTAL, Some(watch)).ok().flatten()
     }
 
-    /// The same for a run on a remote machine (032-1073). What stood here says
-    /// nothing of what its tests write and read there, so it serves only for the
-    /// names that a load missed (`Stood::missing_there`), and reads no disk.
-    pub(crate) fn launch_there(&self) -> Option<Launch> {
+    /// A guest still needs its own file proof. For a listing we can give a new
+    /// reader the same local view a keyed reader had (032-1106), never a look
+    /// from a later revision, even if a writer delayed the send.
+    pub(crate) fn launch_there(&self, ledger: &Ledger, epoch: u64) -> Option<Launch> {
         Some(Launch {
             root: self.repo.root.clone(),
             names: self.names.clone()?,
@@ -286,8 +303,39 @@ impl Listing {
             shared: BTreeSet::new(),
             git: None,
             never: HashSet::new(),
+            views: if epoch == ledger.epoch() {
+                self.guest_views(ledger).unwrap_or_default()
+            } else {
+                HashMap::new()
+            },
             there: Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?),
         })
+    }
+
+    /// Unknown, linked, absent, nested and ignored directories prove nothing.
+    /// A failure of this extra check costs the same retry as a cold listing.
+    fn guest_views(&self, ledger: &Ledger) -> io::Result<HashMap<PathId, String>> {
+        let mut input = Vec::new();
+        let mut views = HashMap::new();
+        for &id in self.named.iter().flatten() {
+            let Some(Some(read)) = self.views.get(&Some(id)) else {
+                continue;
+            };
+            if read.absent() || read.nested() {
+                continue;
+            }
+            let name = bare(ledger, Some(id))?;
+            if let Some(hash) = self.hash(ledger, &format!("{name}/")) {
+                input.extend_from_slice(b"./");
+                input.extend_from_slice(name.as_bytes());
+                input.push(0);
+                views.insert(id, hash.to_owned());
+            }
+        }
+        for id in git::ignored(&self.repo.tree()?, ledger, &input)? {
+            views.remove(&id);
+        }
+        Ok(views)
     }
 
     pub(super) fn read_launch(
@@ -316,6 +364,7 @@ impl Listing {
             shared: BTreeSet::new(),
             git,
             never: HashSet::new(),
+            views: HashMap::new(),
             there: None,
         }))
     }
