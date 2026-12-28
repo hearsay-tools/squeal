@@ -32,14 +32,18 @@ async function round(n) { const DOWN = n % 3 === 0 ? 75000 : DOWN0;
       if (how === "run") ask();
       if (scenario === "control") { ev("no loss"); } else await loseWhen(() => ran() >= 3, "lost");
     }
+    const again = () => { V = 2; put(b.root, "core.mjs", "export const V = 2;\n"); ev("second edit"); r.edit2 = at(); };
+    // Odd rounds edit while the machine is away, even ones 3 s after it is back.
+    if (scenario.startsWith("after") && (how === "edit" || scenario === "after-second")) { await sleep(3000); again(); await sleep(2000); await text("after the edit"); }
     if (scenario !== "control") {
-      if (scenario === "second") { ev("one stays away"); }
+      if (scenario.endsWith("second")) { ev("one stays away"); }
       else { await sleep(DOWN); await text("before back"); back(b, "one"); ev("back"); }
       if (scenario === "twice") {
         const had = tests(b).length; const again = await until(20, LIMIT, () => tests(b).length > had);
         ev("runs again", again); if (again) { lose(b, "one"); ev("lost again", { ran: ran() }); await sleep(DOWN); back(b, "one"); ev("back again"); }
       }
       r.back = at();
+      if (scenario === "after" && how === "run") { await sleep(3000); again(); }
     }
     await sleep(3000); await text("3 s later"); if (asked) await asked;
     const ok = await until(300, LIMIT, whole);

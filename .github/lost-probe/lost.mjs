@@ -19,7 +19,7 @@ function bed(round) {
   const env = { PATH: `${join(work, "bin")}:${dirname(process.execPath)}:/usr/bin:/bin`, HOME: join(work, "home"), XDG_RUNTIME_DIR: join(work, "run"),
     LANG: "C.UTF-8", USER: "me", LOST_BED: machines, LOST_PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, TMPDIR: join(work, "run") };
   const pool = (target) => ({ target, maxLeases: 1, runners: ["node-test"], lanes: "all", planning: "remote", whenLost: "not-run", diskCheck: { enabled: false } });
-  const pools = { one: pool("one") }; if (scenario === "second") pools.two = pool("two");
+  const pools = { one: pool("one") }; if (scenario.endsWith("second")) pools.two = pool("two");
   const settings = { pools, repositories: { [root]: { stack: Object.keys(pools), start: "on-demand", whenFull } } };
   put(env.HOME, ".config/squeal/remote.json", JSON.stringify(settings));
   put(root, "squeal.config.json", JSON.stringify({ nodeTest: [{ name: "app", include: ["t/*.test.mjs"] }], baseline: { onStart: "lookup-only" } }));

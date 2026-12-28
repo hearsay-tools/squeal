@@ -6,14 +6,90 @@ on:
 permissions: { contents: read }
 env: { GIT_NO_REPLACE_OBJECTS: "1" }
 jobs:
-  lost:
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    env: { TARGET: x86_64-unknown-linux-musl, PLATFORM: linux-x64, CARGO_INCREMENTAL: "0", BINARY: rust/target/x86_64-unknown-linux-musl/release/squeal }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: cez/60735288-lost-machine, persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install pinned toolchain and target
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-release-x86_64-unknown-linux-musl-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock', '.github/workflows/rust-release.yml') }}
+      - name: Use native musl for Rust and bundled C libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          {
+            echo 'RUSTFLAGS=-C target-feature=+crt-static'
+            case "$TARGET" in
+              x86_64-unknown-linux-musl)
+                echo 'CC_x86_64_unknown_linux_musl=musl-gcc'
+                echo 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc'
+                ;;
+              aarch64-unknown-linux-musl)
+                echo 'CC_aarch64_unknown_linux_musl=musl-gcc'
+                echo 'CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc'
+                echo 'JEMALLOC_SYS_WITH_LG_PAGE=16'
+                ;;
+              *) exit 1 ;;
+            esac
+          } >> "$GITHUB_ENV"
+      - name: Build only the shipping binary
+        working-directory: rust
+        run: |
+          cargo build --locked --release --target "$TARGET" -p squeal-cli
+          test -x "target/$TARGET/release/squeal"
+          test ! -e "target/$TARGET/release/squeal-dev"
+      - name: Package, verify and extract the exact archive for smoke testing
+        env:
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          # Dispatch inputs may pin provenance but must never relabel a different binary.
+          version=$(node -p 'require("./package.json").version')
+          commit=$(git --no-replace-objects rev-parse HEAD)
+          if [[ ${VERSION:-$version} != "$version" || ${COMMIT:-$commit} != "$commit" ]]; then
+            echo "Expected inputs do not match checkout $commit, version $version" >&2
+            exit 1
+          fi
+          pack() { pnpm exec tsx scripts/package-rust-bundle.ts "$@"; }
+          pack --target "$TARGET" --binary "$BINARY" --out bundles --version "$version" --commit "$commit"
+          assets=(--archive "bundles/squeal-$PLATFORM.tar.gz" --descriptor "bundles/squeal-$PLATFORM.sha256.json")
+          pack --verify "${assets[@]}"
+          pack --extract "$RUNNER_TEMP/unpacked" "${assets[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: squeal-linux-x64
+          path: |
+            bundles/squeal-linux-x64.tar.gz
+            bundles/squeal-linux-x64.sha256.json
+          if-no-files-found: error
+  edit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         kind: [beta, stable]
-        scenario: [listing, run, twice, second]
+        scenario: [after, after-second]
         full: [wait, not-run]
     name: ${{ matrix.kind }}-${{ matrix.scenario }}-${{ matrix.full }}
     steps:
@@ -22,14 +98,51 @@ jobs:
         with: { ref: squeal--v0.1.812, path: stable }
       - uses: actions/setup-node@v4
         with: { node-version: "26.13.0" }
+      - if: matrix.kind == 'fixed'
+        uses: actions/download-artifact@v4
+        with: { name: squeal-linux-x64, path: dl }
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          mkdir beta && gh release download squeal--v0.2.0-beta.242 -p squeal-linux-x64.tar.gz -D dl && tar xzf dl/squeal-linux-x64.tar.gz -C beta
-          I=$PWD/beta; [ ${{ matrix.kind }} = stable ] && I=$PWD/stable/plugins/claude-code
+          mkdir beta; [ ${{ matrix.kind }} = fixed ] || gh release download squeal--v0.2.0-beta.242 -p squeal-linux-x64.tar.gz -D dl
+          tar xzf dl/squeal-linux-x64.tar.gz -C beta
+          I=$PWD/beta K=beta; [ ${{ matrix.kind }} = stable ] && I=$PWD/stable/plugins/claude-code K=stable
           mkdir o; cp -r .github/lost-probe $RUNNER_TEMP/p
           # Rounds mostly wait: five at a time.
           for part in 1 3 5 7 9; do
-            LIMIT_MS=420000 FROM=$part node $RUNNER_TEMP/p/go.mjs ${{ matrix.kind }} $I ${{ matrix.scenario }} 2 o/${{ matrix.kind }}-${{ matrix.scenario }}-${{ matrix.full }}-$part.json ${{ matrix.full }} &
+            LIMIT_MS=240000 FROM=$part node $RUNNER_TEMP/p/go.mjs $K $I ${{ matrix.scenario }} 2 o/${{ matrix.kind }}-${{ matrix.scenario }}-${{ matrix.full }}-$part.json ${{ matrix.full }} &
+          done; wait
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.kind }}-${{ matrix.scenario }}-${{ matrix.full }}", path: o, retention-days: 7 }
+  fixed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [fixed]
+        scenario: [listing, run, after, after-second]
+        full: [wait, not-run]
+    name: ${{ matrix.kind }}-${{ matrix.scenario }}-${{ matrix.full }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: squeal--v0.1.812, path: stable }
+      - uses: actions/setup-node@v4
+        with: { node-version: "26.13.0" }
+      - if: matrix.kind == 'fixed'
+        uses: actions/download-artifact@v4
+        with: { name: squeal-linux-x64, path: dl }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir beta; [ ${{ matrix.kind }} = fixed ] || gh release download squeal--v0.2.0-beta.242 -p squeal-linux-x64.tar.gz -D dl
+          tar xzf dl/squeal-linux-x64.tar.gz -C beta
+          I=$PWD/beta K=beta; [ ${{ matrix.kind }} = stable ] && I=$PWD/stable/plugins/claude-code K=stable
+          mkdir o; cp -r .github/lost-probe $RUNNER_TEMP/p
+          # Rounds mostly wait: five at a time.
+          for part in 1 3 5 7 9; do
+            LIMIT_MS=240000 FROM=$part node $RUNNER_TEMP/p/go.mjs $K $I ${{ matrix.scenario }} 2 o/${{ matrix.kind }}-${{ matrix.scenario }}-${{ matrix.full }}-$part.json ${{ matrix.full }} &
           done; wait
       - if: always()
         uses: actions/upload-artifact@v4
