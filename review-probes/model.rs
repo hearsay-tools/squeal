@@ -13,6 +13,7 @@ fn review_disk_model() {
     }
     let mut seed = 0xa57ac395086b1234_u64;
     let mut ops = [0_u64; 16];
+    let mut actual = [0_u64;16];
     let mut looks = 0;
     let mut reused = 0;
     let mut reads = 0;
@@ -49,13 +50,13 @@ fn review_disk_model() {
         seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17;
         let which = ((seed >> 12) % 16) as usize;
         let dir = root.join(format!("d{which}"));
-        let p = dir.join(format!("n{}", seed % 12));
+        let p = dir.join(format!("n{}", (seed >> 24) % 12));
         let op = (seed % 16) as usize;
         ops[op] += 1;
         match op {
-            0 => fs::write(&p, b"a").unwrap_or(()),
-            1 => { if p.is_file() || p.is_symlink() { fs::remove_file(&p).unwrap(); } else if p.is_dir() { fs::remove_dir_all(&p).unwrap(); } }
-            2 => { if p.exists() { let q = dir.join(format!("renamed{}", seed % 7)); if !q.exists() { fs::rename(&p, q).unwrap(); } } }
+            0 => { if fs::write(&p, b"a").is_ok() { actual[op]+=1; } },
+            1 => { if p.is_file() || p.is_symlink() { fs::remove_file(&p).unwrap(); actual[op]+=1; } else if p.is_dir() { fs::remove_dir_all(&p).unwrap(); actual[op]+=1; } }
+            2 => { if p.exists() { let q = dir.join(format!("renamed{}", seed % 7)); if !q.exists() { fs::rename(&p, q).unwrap(); actual[op]+=1; } } }
             3 => { let q = dir.join("kind"); if q.is_dir() { fs::remove_dir(&q).unwrap(); fs::write(q, "file").unwrap(); } else { let _ = fs::remove_file(&q); fs::create_dir(q).unwrap(); } }
             4 => { let q = dir.join("link"); if q.is_symlink() { fs::remove_file(q).unwrap(); } else { std::os::unix::fs::symlink("input", q).unwrap(); } }
             5 => { let q = dir.join(format!("n{}.ignored", seed % 7)); if q.exists() { fs::remove_file(q).unwrap(); } else { fs::write(q, "ignored").unwrap(); } }
@@ -92,6 +93,6 @@ fn review_disk_model() {
     }
     check(&mut t, 0, false);
     drop(check);
-    eprintln!("MODEL FINAL steps=20000 looks={looks} reused={reused} read={reads} oracle={oracle} refused={errors} mounts={mounts} ops={ops:?}");
+    eprintln!("MODEL FINAL steps=20000 looks={looks} reused={reused} read={reads} oracle={oracle} refused={errors} mounts={mounts} ops={ops:?} actual_create_remove_rename={actual:?}");
     assert!(reused > 0, "zero reuse proves nothing");
 }

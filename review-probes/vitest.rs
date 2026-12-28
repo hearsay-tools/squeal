@@ -39,6 +39,13 @@ fn review_real_vitest_200_rounds() {
         if add { if kind==1 { fs::create_dir(&p).unwrap(); } else { fs::write(&p,"added").unwrap(); } }
         else if kind==1 { fs::remove_dir(&p).unwrap(); } else { fs::remove_file(&p).unwrap(); }
         changed=Instant::now();
+        let report=r.home.join("plain.json");
+        let plain=r.cmd("node").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest/vitest.mjs")).args(["run","--reporter=json","--outputFile"]).arg(&report).output().unwrap();
+        let raw=fs::read_to_string(&report).unwrap_or_else(|e|panic!("plain round {round}: {e}: {plain:?}"));
+        let plain_json=parse(&raw).unwrap();
+        let want:BTreeMap<String,String>=plain_json["testResults"].as_array().unwrap().iter().map(|f| {
+            (std::path::Path::new(f["name"].as_str().unwrap()).file_name().unwrap().to_str().unwrap().to_string(),if f["status"]=="passed" {"pass".to_string()} else {"fail".to_string()})
+        }).collect();
         let out = r.cmd(env!("CARGO_BIN_EXE_squeal")).args(["status","--json","--wait=60000","."]).output().unwrap();
         let json=String::from_utf8_lossy(&out.stdout);
         let value=parse(&json).unwrap_or_else(|e|panic!("round {round}: {e}: {json}"));
@@ -52,17 +59,10 @@ fn review_real_vitest_200_rounds() {
             assert_eq!(f["state"], "current", "round={round} {f}");
             (f["path"].as_str().unwrap().into(),f["verdict"].as_str().unwrap().into())
         }).collect();
-        saved=Instant::now();
-        let report=r.home.join("plain.json");
-        let plain=r.cmd("node").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest/vitest.mjs")).args(["run","--reporter=json","--outputFile"]).arg(&report).output().unwrap();
-        let raw=fs::read_to_string(&report).unwrap_or_else(|e|panic!("plain round {round}: {e}: {plain:?}"));
-        let plain_json=parse(&raw).unwrap();
-        let want:BTreeMap<String,String>=plain_json["testResults"].as_array().unwrap().iter().map(|f| {
-            (std::path::Path::new(f["name"].as_str().unwrap()).file_name().unwrap().to_str().unwrap().to_string(),if f["status"]=="passed" {"pass".to_string()} else {"fail".to_string()})
-        }).collect();
         eprintln!("VITEST round={round} add={add} kind={name} requested_ms={delay} since_save_ms={age_saved} since_change_ms={age_change} squeal={got:?} plain={want:?} code={:?}",out.status.code());
         if got!=want { mismatch.push(round); }
         finished+=1;
+        saved=Instant::now();
     }
     r.stop();
     child.wait().unwrap();
