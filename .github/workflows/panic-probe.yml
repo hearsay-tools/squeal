@@ -1,0 +1,31 @@
+name: Panic message (1093), throwaway
+on:
+  push:
+    branches: [cez/60735288-lost-probe]
+    paths: [.github/workflows/panic-probe.yml]
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
+jobs:
+  panics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 7ef695ad964fb15d83683dad579cb6b983a63ebd, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - working-directory: rust
+        run: |
+          cargo clippy --locked -p squeal-daemon -p squeal-cli --features squeal-daemon/dev-harness --all-targets -- -D warnings
+          cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness -- panic a_line_names_no_folder
+          cargo test --locked -p squeal-cli --test cli -- startup::panicked
