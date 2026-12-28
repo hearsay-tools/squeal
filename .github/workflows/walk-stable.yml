@@ -1,7 +1,7 @@
-name: Walk window (032-1082), throwaway
+name: Walks beside stable (032-1082), throwaway
 on:
   push:
-    branches: [cez/60735288-walk-window]
+    branches: [cez/60735288-walk-stable]
 permissions: { contents: read, actions: read }
 env: { GIT_NO_REPLACE_OBJECTS: "1" }
 jobs:
@@ -11,8 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        of: [squeal]
-        case: [{ kind: window, n: 2 }, { kind: window-only, n: 2 }]
+        of: [squeal, squawk]
+        case: [{ kind: stable, n: 3 }]
     name: ${{ matrix.of }}-${{ matrix.case.kind }}
     steps:
       - uses: actions/checkout@v4
@@ -22,8 +22,10 @@ jobs:
         with: { path: dl/new, name: new, run-id: "52281255201", github-token: "${{ github.token }}" }
       - uses: actions/download-artifact@v4
         with: { path: dl/old, name: old, run-id: "52281255201", github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { path: dl/stable, name: stable, run-id: "52245641369", github-token: "${{ github.token }}" }
       - run: |
-          for x in old new; do mkdir -p b/$x && tar xf dl/$x/$x.tar -C b/$x; done
+          for x in old new stable; do mkdir -p b/$x && tar xf dl/$x/$x.tar -C b/$x; done
           lscpu | grep 'Model name'; npm install -g pnpm@12.15.0 >/dev/null
           git clone -q --depth 1 https://github.com/hearsay-tools/${{ matrix.of }}.git /tmp/p; cd /tmp/p; git config user.name p; git config user.email p@example.test; git checkout -q -b at
           if [ -f pnpm-lock.yaml ]; then echo 'pnpm install --frozen-lockfile --prefer-offline' > /tmp/install; elif [ -f package-lock.json ]; then echo 'npm ci --no-audit --no-fund' > /tmp/install; else echo 'npm install --no-audit --no-fund' > /tmp/install; fi

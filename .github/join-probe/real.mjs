@@ -19,9 +19,11 @@ const keyed = (s, root) => { try { return visibility(s.store, [root])[0].invento
 async function until(f, seconds, what) { const end = now() + seconds * 1000; while (!f()) { if (now() > end) throw Error(`not in time: ${what}`); await sleep(100); } }
 async function side(name) {
   const work = join("/tmp/rw", name), dir = join(builds, name);
-  const env = { HOME: join(work, "home"), PATH: process.env.PATH, XDG_RUNTIME_DIR: join(work, "run"), XDG_CACHE_HOME: join(work, "cache"), TMPDIR: join(work, "tmp"), GIT_NO_REPLACE_OBJECTS: "1", SQUEAL_RUNNER_HOST: join(dir, "plugin/dist/cli/squeal.mjs") };
+  const plugin = join(dir, "plugin");
+  const env = { HOME: join(work, "home"), PATH: process.env.PATH, XDG_RUNTIME_DIR: join(work, "run"), XDG_CACHE_HOME: join(work, "cache"), TMPDIR: join(work, "tmp"), GIT_NO_REPLACE_OBJECTS: "1", };
+  if (name !== "stable") env.SQUEAL_RUNNER_HOST = join(plugin, "dist/cli/squeal.mjs");
   for (const d of [env.HOME, env.XDG_RUNTIME_DIR, env.XDG_CACHE_HOME, env.TMPDIR]) mkdirSync(d, { recursive: true, mode: 0o700 });
-  const s = { name, work, env, bin: join(dir, "squeal"), roots: [join(work, "wt0")] };
+  const s = { name, work, env, bin: name === "stable" ? join(plugin, "bin/squeal") : join(dir, "squeal"), roots: [join(work, "wt0")] };
   s.store = join(s.roots[0], ".git/squeal");
   run(s, "cp", ["-a", project, s.roots[0]], work);
   const t = now(), a = stat();
@@ -35,10 +37,11 @@ async function side(name) {
   return s;
 }
 function tree(s) { const root = join(s.work, `wt${s.roots.length}`); run(s, "git", ["worktree", "add", "-q", "-b", `wt${s.roots.length}`, root], s.roots[0]); run(s, "sh", ["-c", install], root); s.roots.push(root); return root; }
-const confirmed = (s, root) => s.name === "old" || has(s, root, "all confirmed here") || log(s, root).some((l) => / 0 taken over/.test(l));
+const confirmed = (s, root) => s.name !== "new" || has(s, root, "all confirmed here") || log(s, root).some((l) => / 0 taken over/.test(l));
 // Listings so far, of every daemon (the builds here write a byte for each).
 const marks = () => { try { return readdirSync("/tmp/join-marks").reduce((n, f) => n + statSync(join("/tmp/join-marks", f)).size, 0); } catch { return 0; } };
-const sides = [await side("old"), await side("new")];
+const sides = [];
+for (const x of ["old", "new", ...(kind === "stable" ? ["stable"] : [])]) sides.push(await side(x));
 if (kind.startsWith("window")) {
   // The same three minutes for both, with the first worktree there ("window") or stopped ("window-only").
   for (let i = 0; i < Number(n); i++) for (const s of i % 2 ? [...sides].reverse() : sides) {
@@ -60,6 +63,8 @@ const tests = run(sides[0], "git", ["ls-files", "-s", "--", "*.test.ts"], sides[
 const picked = Array.from({ length: 6 }, (_, i) => tests[Math.floor((i + 0.5) * tests.length / 6)]);
 if (kind === "edit") say({ kind, what: "edited", of: tests.length, picked });
 for (let i = 0; i < Number(n); i++) for (const s of i % 2 ? [...sides].reverse() : sides) {
+  // Alone means alone: the first worktrees rest.
+  if (kind === "stable") for (const o of sides) run(o, o.bin, ["stop"], o.roots[0], true);
   const roots = Array.from({ length: kind === "five" ? 5 : 1 }, () => tree(s));
   await quiet();
   const a = stat(), t = now(), r = await Promise.all(roots.map((root) => go(s, ["start"], root)));
