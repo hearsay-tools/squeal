@@ -5,7 +5,7 @@ on:
     inputs:
       stage:
         type: choice
-        options: [build, pilot, count, mutations, verify]
+        options: [build, pilot, count, mutations, verify, performance]
         required: true
         default: build
       build_run:
@@ -241,3 +241,44 @@ jobs:
         with:
           name: named-${{ matrix.group }}
           path: ${{ runner.temp }}/named.log
+
+  performance:
+    if: inputs.stage == 'performance'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        files: [60, 400]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: binary-base
+          path: base
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: binary-head
+          path: head
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
+      - name: Time paired small edits at defaults
+        shell: bash
+        run: |
+          set +e
+          chmod +x base/squeal head/squeal
+          python3 "$PROBES/performance.py" --source "$PWD" --base-binary "$PWD/base/squeal" --head-binary "$PWD/head/squeal" --files '${{ matrix.files }}' --out "$RUNNER_TEMP/evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: performance-${{ matrix.files }}
+          path: ${{ runner.temp }}/evidence
+          retention-days: 7
