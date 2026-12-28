@@ -73,6 +73,13 @@ pub(super) fn loopback_with(
     planning: &str,
     seed: Seed,
 ) -> WorktreeEngine {
+    let settings = object! {"repositories"=>object!{t.0.join("repo").to_str().unwrap()=>object!{
+        "target"=>"fake", "runners"=>array![runner], "lanes"=>"all", "start"=>"on-demand", "planning"=>planning, "environmentMode"=>"remote-key", "whenLost"=>"not-run", "diskCheck"=>object!{"enabled"=>false}
+    }}};
+    loopback_pool(t, seed, settings)
+}
+
+fn loopback_pool(t: &Scratch, seed: Seed, settings: squeal_json::Value) -> WorktreeEngine {
     use std::{io::Write, process::Stdio};
     let ssh = t.0.join("ssh");
     let _ = fs::remove_file(&ssh);
@@ -102,9 +109,6 @@ sh -c "$cmd" | LC_ALL=C sed -u -f "$HOME/../frames.sed"
         .unwrap();
     assert!(child.wait().unwrap().success());
     fs::create_dir_all(t.0.join(".config/squeal")).unwrap();
-    let settings = object! {"repositories"=>object!{t.0.join("repo").to_str().unwrap()=>object!{
-        "target"=>"fake", "runners"=>array![runner], "lanes"=>"all", "start"=>"on-demand", "planning"=>planning, "environmentMode"=>"remote-key", "whenLost"=>"not-run", "diskCheck"=>object!{"enabled"=>false}
-    }}};
     fs::write(
         t.0.join(".config/squeal/pools.json"),
         squeal_json::to_string(&settings),
@@ -162,4 +166,67 @@ fn live_pytest_peer_withdraws_before_quiet_when_only_its_install_changes() {
     assert_eq!(after.files[0].remote.as_deref(), Some("fake"));
     assert_eq!(after.files[0].states[0].outcome, Outcome::Fail);
     e.shutdown().unwrap();
+}
+
+// 032-1108. Stop the owner before it takes the prepared host. The pool binds
+// only after the guest has received its tree. No watch delivery is needed.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn edits_between_export_and_first_discovery_reach_the_guest() {
+    use squeal_remote::pool_router::WalkCut;
+    for first in [false, true] {
+        let t = Scratch::new("export");
+        let root = t.0.join("repo");
+        fs::create_dir(root.join("data")).unwrap();
+        t.write("data/old", "gone");
+        t.write("data/seed", "old");
+        t.write(
+            "a.test.mjs",
+            r#"import test from 'node:test';import fs from 'node:fs';
+test('export',()=>{
+  const names=fs.readdirSync('data').sort().join(',');
+  const seed=fs.readFileSync('data/seed','utf8');
+  if(names!=='added,seed'||seed!=='new')throw Error(`${names}: ${seed}`);
+});"#,
+        );
+        scratch::git(&t, &["add", "."]);
+        let seed = if first {
+            Seed::default()
+        } else {
+            let mut original = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+            pump(&mut original, 0);
+            let seed = owed::seed_of(&original, false);
+            original.shutdown().unwrap();
+            seed
+        };
+        let pool = object! {"target"=>"fake","maxLeases"=>1,"runners"=>array!["node-test"],"lanes"=>"all","planning"=>"remote","environmentMode"=>"remote-key","whenLost"=>"not-run","diskCheck"=>object!{"enabled"=>false}};
+        let entry = object! {"stack"=>array!["box"],"start"=>"on-demand","whenFull"=>"wait"};
+        let settings = object! {"repositories"=>object!{root.to_str().unwrap()=>entry},"pools"=>object!{"box"=>pool}};
+        let mut e = loopback_pool(&t, seed, settings);
+        if !first {
+            pump(&mut e, 0);
+            assert!(e.ledger().head().is_some());
+        }
+        e.admit_remote_wake();
+        let remote = e.remote().unwrap();
+        assert!(
+            matches!(remote.settled_cut(), Some(WalkCut::Bound)),
+            "{}",
+            remote.summary()
+        );
+        t.write("data/added", "added");
+        t.write("data/seed", "new");
+        fs::remove_file(root.join("data/old")).unwrap();
+        e.reconcile();
+        let batch = result(&mut e, 0);
+        let f = &batch.files[0];
+        assert_eq!(f.remote.as_deref(), Some("fake"));
+        assert_eq!(f.decision, Decision::Accepted, "{batch:?}");
+        assert_eq!(
+            f.states[0].outcome,
+            Outcome::Pass,
+            "first={first} {batch:?}"
+        );
+        e.shutdown().unwrap();
+    }
 }
