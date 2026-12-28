@@ -11,6 +11,7 @@
 //! reader outside the engine it is a listing that still goes on. What it left
 //! out waits here for the whole publication.
 mod lanes;
+mod needed;
 pub(super) use lanes::Lanes;
 
 use super::*;
@@ -215,29 +216,6 @@ impl WorktreeEngine {
         self.first.open = true;
         self.scan.left_out = self.first.left_out;
         self.scan.pick = Some(pick);
-    }
-
-    /// The scan that begins has to walk a long listing, though one is
-    /// published. An open run belongs to that one and is judged by it.
-    fn walks_again(&self) -> bool {
-        self.flights.is_empty()
-            && !self.tentative_inventory()
-            && self.inventory.sizes().into_iter().any(|(part, listed)| {
-                let kept = self.scan.cache.get(&part).map_or(0, scan::Part::walked);
-                listed.saturating_sub(kept) > self.reg.whole_listing
-            })
-    }
-
-    /// Whether the last listing names a test for the edit, or a new file may
-    /// be one. Without this, a new document costs a listing for nothing.
-    fn may_pick(&self, pick: &Pick) -> bool {
-        let files: Vec<_> = self.inventory.files(&self.ledger).map(|(_, f)| f).collect();
-        let added = |c: &InvalidatedPath| {
-            c.kind == squeal_wire::runner::Change::Add
-                && edit::is_source(&c.path)
-                && pick.paths.contains(&c.path)
-        };
-        self.invalidations.iter().any(added) || !pick.of(&files).is_empty()
     }
 
     fn last_whole(&self) -> Option<&Inventory> {

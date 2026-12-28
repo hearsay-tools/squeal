@@ -169,6 +169,56 @@ fn a_test_that_named_the_source_is_in_the_first_part() {
     assert_as_fresh(&t, e);
 }
 
+/// Only new bytes in one file, but most tests load it. Their walks are not
+/// all asked for before the first of them runs (032-1076).
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_that_most_tests_load_runs_its_own_test_first() {
+    let run = |over: usize| {
+        let (t, mut e, mut log) = listed_over(&format!("wide-{over}"), over, |t| {
+            t.write("via.mjs", "import './t05.mjs';");
+            for n in 7..12 {
+                let text = "import test from 'node:test';import './via.mjs';test('x',()=>{});";
+                t.write(&test(n), text);
+            }
+            t.write("late.js", "export default 1;");
+        });
+        t.write("t05.mjs", "import './late.js';export default 2;");
+        e.reconcile();
+        log.until(&mut e, |log, _| !log.runs.is_empty());
+        if over == 3 {
+            assert_eq!(log.lists.last().map(|l| l.0), Some(true), "{:?}", log.lists);
+            assert!(log.runs[0].contains(&test(5)), "{:?}", log.runs);
+        }
+        log.rest(&mut e);
+        let wide = names(&set([5, 7, 8, 9, 10, 11])).len();
+        assert_eq!(log.ran(), names(&set([5, 7, 8, 9, 10, 11])));
+        assert_eq!(log.runs.iter().flatten().count(), wide, "{:?}", log.runs);
+        // The walks that were put aside do not outlive the edit either.
+        log.runs.clear();
+        t.write("late.js", "export default 2;");
+        e.reconcile();
+        log.until(&mut e, |log, _| !log.runs.is_empty());
+        log.rest(&mut e);
+        assert_eq!(log.ran(), names(&set([5, 7, 8, 9, 10, 11])));
+        assert_as_fresh(&t, e);
+    };
+    run(3);
+    run(99);
+}
+
+/// An edit that few tests load needs few walks, so one listing is enough.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_that_few_tests_load_is_no_first_part() {
+    let (t, mut e, mut log) = listed("narrow");
+    edit(&t, &mut e, "t05.mjs");
+    log.rest(&mut e);
+    assert!(log.first_parts().is_empty());
+    assert_eq!(log.runs, [[test(5)]]);
+    assert_as_fresh(&t, e);
+}
+
 /// No test names what changed: one listing, as before.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]

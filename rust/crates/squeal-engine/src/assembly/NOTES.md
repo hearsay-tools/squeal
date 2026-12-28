@@ -470,7 +470,9 @@ does not know that wait.
 **After a whole inventory (032-696).** A file that came, went or was renamed
 and a new configuration make every kept walk doubtful, and a pause ends the
 runner that could tell. An edit beside it gets a first part too, when a runner
-has more than `whole_listing` tests to walk again. Differences to the above:
+has more than `whole_listing` tests to walk again. The tests that an edit
+reaches count among them: new bytes in a file that most tests load are a long
+listing too (032-1076). Differences to the above:
 
 - It also takes tests that named an edited file in the last whole inventory, up
   to `tierSize`: first those that import it directly, then the shortest. This is
