@@ -543,7 +543,7 @@ Only Vitest from version 4 on gives what is needed (`Environment::walks`,
   then one of this worktree's own, and an edit drops it as any other.
 - **To check it:** `share_walks(store, true)` walks each file as well, and a
   difference is an error of the listing. In a build with `dev-harness` the
-  daemon does so with `SQUEAL_CHECK_WALKS` set.
+  daemon does so where `SQUEAL_CHECK_WALKS` is set for the worktree.
 - One line of the log for each listing: how many were taken over, refused, and
   always made here.
 
