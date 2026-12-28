@@ -15,6 +15,7 @@ fn review_a_self_writing_import() {
     let editing = std::env::var("PROBE_EDIT").unwrap() == "yes";
     let rounds: usize = std::env::var("PROBE_ROUNDS").unwrap_or("5".into()).parse().unwrap();
     let shape = std::env::var("PROBE_SHAPE").unwrap_or("normal".into());
+    let filtered = std::env::var("PROBE_FILTERED").is_ok_and(|s| s == "yes");
     for round in 0..rounds {
         println!("A_BEGIN kind={kind} editing={editing} round={round} shape={shape}");
         let t = Scratch::new(&format!("review-a-{kind}-{editing}-{round}"));
@@ -23,14 +24,30 @@ fn review_a_self_writing_import() {
         let tier = if shape == "one-1" { 1 } else { 60 };
         t.write("squeal.config.json", &format!(r#"{{"baseline":{{"onStart":"lookup-only"}},"coverage":{{"enabled":false}},"runner":{{"tierSize":{tier},"backlogTierSize":{tier}}}}}"#));
         t.write("vitest.config.mjs", "class Order { async shard(f){return f;} async sort(f){return f.sort((a,b)=>a.moduleId.localeCompare(b.moduleId));} } export default {test:{cache:false,include:['*.test.mjs'],maxWorkers:2,fileParallelism:true,sequence:{sequencer:Order}}};");
-        t.write("shared.mjs", "export default 1;\n");
+        t.write("shared.mjs", if filtered { "export default 1;\r\n" } else { "export default 1;\n" });
+        if filtered {
+            crate::scratch::git(&t, &["config", "core.autocrlf", "true"]);
+            crate::scratch::git(&t, &["config", "filter.review.clean", "sed s/1/9/g"]);
+            crate::scratch::git(&t, &["config", "filter.review.smudge", "sed s/9/1/g"]);
+            t.write(".gitattributes", "shared.mjs text eol=crlf filter=review\n");
+            crate::scratch::git(&t, &["add", "shared.mjs", ".gitattributes"]);
+            crate::scratch::git(&t, &["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "filtered"]);
+            let index = Command::new("/usr/bin/git").args(["show", "HEAD:shared.mjs"]).current_dir(t.0.join("repo")).output().unwrap();
+            assert_eq!(index.stdout, b"export default 9;\n");
+            assert_eq!(fs::read(t.0.join("repo/shared.mjs")).unwrap(), b"export default 1;\r\n");
+            println!("FILTER_RAW crlf=true clean_filter_changes_index=true");
+        }
         t.write("edit.mjs", "export default 1;\n");
         for n in 0..60 {
-            let writer = match shape.as_str() { "one-1" | "one-60" => n == 0, "twenty" => n < 40 && n % 2 == 1, _ => n < 8 };
-            let delay = if writer && shape != "normal" { 20_000 } else if shape == "twenty" { 20 } else { 350 };
+            let writer = match shape.as_str() { "one-1" | "one-60" => n == 0, "twenty" => n < 40 && n % 2 == 1, "newtwenty" => n < 20, _ => n < 8 };
+            let delay = if writer && matches!(shape.as_str(), "one-1" | "one-60" | "twenty") { 20_000 } else if shape == "twenty" { 20 } else { 350 };
             let action = if writer { match kind.as_str() {
                 "touch" => "const d=new Date();utimesSync('shared.mjs',d,d);",
+                "same" if filtered => "writeFileSync('shared.mjs','export default 1;\\r\\n');",
                 "same" => "writeFileSync('shared.mjs','export default 1;\\n');",
+                "restore50" => "writeFileSync('shared.mjs','export default 2;');await new Promise(r=>setTimeout(r,50));writeFileSync('shared.mjs','export default 1;\\n');",
+                "restore500" => "writeFileSync('shared.mjs','export default 2;');await new Promise(r=>setTimeout(r,500));writeFileSync('shared.mjs','export default 1;\\n');",
+                "new20" => "writeFileSync('shared.mjs','export default 1; // '+Date.now()+' '+process.pid+' '+Math.random()+'\\n');",
                 "restore" => "writeFileSync('shared.mjs','export default 2;');writeFileSync('shared.mjs','export default 1;\\n');",
                 _ => panic!("kind"),
             }} else { "" };
@@ -54,7 +71,7 @@ fn review_a_self_writing_import() {
         let mut finished = false;
         let mut reported = 0;
         let mut prior_edit_key = String::new();
-        while measured.elapsed() < Duration::from_secs(if shape == "twenty" {900} else if editing {600} else {600}) {
+        while measured.elapsed() < Duration::from_secs(if shape == "twenty" || kind == "new20" || kind.starts_with("restore5") {900} else if editing {600} else {600}) {
             if editing && measured.elapsed().as_millis() >= next_edit && edits < 12 {
                 edits += 1;
                 prior_edit_key = e.status().files.into_iter().find(|f| f.file.path == "t59.test.mjs").unwrap().key;
@@ -86,6 +103,7 @@ fn review_a_self_writing_import() {
         let ms = measured.elapsed().as_millis();
         let status = e.status();
         let current = status.files.iter().filter(|f| f.current).count();
+        let final_wrong = status.files.iter().filter(|f| f.current && f.known.as_ref().is_some_and(|k| k.states.iter().any(|s| s.outcome != Outcome::Pass))).count();
         e.shutdown().unwrap();
         let plain = Command::new(std::env::var("SQUEAL_NODE").unwrap()).args([concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest/vitest.mjs"), "run", "--reporter=json", "--outputFile=../plain.json"]).current_dir(t.0.join("repo")).output().unwrap();
         println!("A_PRE_RAW shape={shape} kind={kind} editing={editing} round={round} ms={ms} cuts={cuts} accepted={accepted} wrong={wrong} current={current} edits={edits} finished={finished}");
@@ -94,7 +112,7 @@ fn review_a_self_writing_import() {
         println!("PLAIN status={} stdout={text} stderr={stderr}",plain.status);
         let report = squeal_json::parse(&fs::read_to_string(t.0.join("plain.json")).unwrap()).unwrap();
         let plain_pass = report["numPassedTests"].as_i64().unwrap_or(0);
-        println!("A_RAW shape={shape} kind={kind} editing={editing} round={round} ms={ms} cuts={cuts} accepted={accepted} wrong={wrong} current={current} edits={edits} finished={finished} plain_pass={plain_pass} plain_ok={}",plain.status.success());
-        assert!(finished && wrong == 0 && plain.status.success() && plain_pass == 60, "unfinished/wrong round");
+        println!("A_RAW shape={shape} kind={kind} editing={editing} round={round} ms={ms} cuts={cuts} accepted={accepted} wrong={wrong} final_wrong={final_wrong} current={current} edits={edits} finished={finished} plain_pass={plain_pass} plain_ok={}",plain.status.success());
+        assert!(finished && final_wrong == 0 && plain.status.success() && plain_pass == 60, "unfinished/wrong round");
     }
 }

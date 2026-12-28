@@ -77,6 +77,15 @@ fn branch(t: &Scratch) {
     }
 }
 
+fn wait_for_hint(e: &mut WorktreeEngine) {
+    let before = e.kit_watch_due();
+    let frozen = now();
+    until(|| {
+        e.step(frozen, 1_000 + frozen as i64).unwrap();
+        assert!(e.pending().is_none());
+        e.kit_watch_due() < before
+    });
+}
 fn race(gap: Gap) {
     let t = Scratch::new(&format!("hint-{gap:?}"));
     let reg = if gap == Gap::Look {
@@ -126,6 +135,7 @@ while(existsSync('../hold')) await new Promise(r=>setTimeout(r,10));} expect(n).
     );
     if gap == Gap::Look { fs::write(t.0.join("arm"), "").unwrap(); }
     if gap == Gap::Confirm {
+        wait_for_hint(&mut e);
         assert!(!e.confirm_inputs(1_000 + now() as i64).unwrap());
     } else {
         until(|| {

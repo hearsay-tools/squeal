@@ -1,0 +1,297 @@
+name: Review 032-1110 repair A B
+on:
+  push:
+    branches: ["cez/60735288-rev-1110-probes"]
+    paths: [".github/workflows/review-1110-r2.yml"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '4'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          if [ '${{ matrix.side }}' = base ]; then
+            git show 4e58f49e0b97d236f71af82c1407d18412010a3b:rust/crates/squeal-engine/src/assembly/early.rs > rust/crates/squeal-engine/src/assembly/early.rs
+            git show 4e58f49e0b97d236f71af82c1407d18412010a3b:rust/crates/squeal-engine/src/assembly/writer.rs > rust/crates/squeal-engine/src/assembly/writer.rs
+          fi
+      - run: python3 scripts/review-1110-instrument.py
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-review-1110
+          restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
+      - name: Compile the real engine and probes
+        run: |
+          cd rust
+          cargo test --locked -j 4 -p squeal-engine --test assembly --no-run --message-format=json > compile.json
+          python3 -c 'import json,shutil; a=[json.loads(l) for l in open("compile.json")]; p=[x["executable"] for x in a if x.get("executable") and x.get("target",{}).get("name")=="assembly"][0]; shutil.copy2(p,"review-assembly")'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-${{ matrix.side }}
+          path: rust/review-assembly
+  a:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+        kind: [touch, same, restore]
+        edit: ["no", "yes"]
+        round: [1, 2, 3, 4, 5]
+    env:
+      PROBE_ROUNDS: "1"
+      PROBE_KIND: ${{ matrix.kind }}
+      PROBE_EDIT: ${{ matrix.edit }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-${{ matrix.side }}
+          path: rust
+      - name: A, one isolated round and plain Vitest oracle
+        run: |
+          chmod +x rust/review-assembly
+          mkdir -p rust/target/tmp
+          export SQUEAL_NODE=$(command -v node)
+          rust/review-assembly review_a_self_writing_import --ignored --nocapture --test-threads=1 2>&1 | tee a.log
+          test ${PIPESTATUS[0]} = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a-${{ matrix.side }}-${{ matrix.kind }}-${{ matrix.edit }}-${{ matrix.round }}
+          path: a.log
+  slow:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+        shape: [one-1, one-60, twenty]
+    env:
+      PROBE_KIND: touch
+      PROBE_EDIT: "no"
+      PROBE_ROUNDS: "1"
+      PROBE_SHAPE: ${{ matrix.shape }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-${{ matrix.side }}
+          path: rust
+      - name: A, five rounds and plain Vitest oracle
+        run: |
+          chmod +x rust/review-assembly
+          mkdir -p rust/target/tmp
+          export SQUEAL_NODE=$(command -v node)
+          rust/review-assembly review_a_self_writing_import --ignored --nocapture --test-threads=1 2>&1 | tee a.log
+          test ${PIPESTATUS[0]} = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: slow-${{ matrix.side }}-${{ matrix.shape }}
+          path: a.log
+  b:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-${{ matrix.side }}
+          path: rust
+      - name: B, 40 cases and plain oracle
+        run: |
+          chmod +x rust/review-assembly
+          mkdir -p rust/target/tmp
+          export SQUEAL_NODE=$(command -v node)
+          for round in 1 2 3 4 5; do
+            echo B_ROUND=$round
+            rust/review-assembly discovery::review_b --ignored --nocapture --test-threads=1 || exit
+          done 2>&1 | tee b.log
+          test ${PIPESTATUS[0]} = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: b-${{ matrix.side }}
+          path: b.log
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ddfc00df236c83b8623a5325391aeee8a1c790dc
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm run typecheck
+      - run: pnpm run build
+      - run: git status --short && git diff --exit-code
+
+
+  transient:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 23
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+        kind: [restore50, restore500, new20]
+        round: [1, 2, 3, 4, 5]
+    env:
+      PROBE_ROUNDS: "1"
+      PROBE_KIND: ${{ matrix.kind }}
+      PROBE_EDIT: "no"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-${{ matrix.side }}
+          path: rust
+      - name: Transient and genuinely new bytes
+        run: |
+          chmod +x rust/review-assembly
+          mkdir -p rust/target/tmp
+          export SQUEAL_NODE=$(command -v node)
+          if [ "$PROBE_KIND" = new20 ]; then export PROBE_SHAPE=newtwenty; fi
+          rust/review-assembly review_a_self_writing_import --ignored --nocapture --test-threads=1 2>&1 | tee transient.log
+          test ${PIPESTATUS[0]} = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: transient-${{ matrix.side }}-${{ matrix.kind }}-${{ matrix.round }}
+          path: transient.log
+  filtered:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+    env:
+      PROBE_ROUNDS: "1"
+      PROBE_KIND: same
+      PROBE_EDIT: "no"
+      PROBE_FILTERED: "yes"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-${{ matrix.side }}
+          path: rust
+      - run: |
+          chmod +x rust/review-assembly
+          mkdir -p rust/target/tmp
+          export SQUEAL_NODE=$(command -v node)
+          rust/review-assembly review_a_self_writing_import --ignored --nocapture --test-threads=1 2>&1 | tee filtered.log
+          test ${PIPESTATUS[0]} = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: filtered-${{ matrix.side }}
+          path: filtered.log
+  paid:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { node: "22.19.0", mutation: "no" }
+          - { node: "26.13.0", mutation: "no" }
+          - { node: "26.13.0", mutation: "none" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 scripts/review-1110-instrument.py
+          if [ '${{ matrix.mutation }}' = none ]; then
+            python3 -c 'from pathlib import Path; p=Path("rust/crates/squeal-engine/src/assembly/early.rs"); s=p.read_text(); assert "hash.is_some_and(|new| new != old)" in s; p.write_text(s.replace("hash.is_some_and(|new| new != old)","hash.is_none_or(|new| new != old)"))'
+          fi
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-review-1110
+          restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Deleted test debt and None mutation
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          cd rust
+          set +e
+          cargo test --locked -j 4 -p squeal-daemon --test store_and_engine registration::other_runners::paid::the_owed_run_of_vitest_is_paid_by_its_failure -- --ignored --nocapture --test-threads=1 > ../paid.log 2>&1
+          paid=$?
+          echo PAID_RAW node=${{ matrix.node }} mutation=${{ matrix.mutation }} exit=$paid | tee -a ../paid.log
+          cat ../paid.log
+          if [ '${{ matrix.mutation }}' = no ]; then test $paid = 0; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paid-${{ matrix.node }}-${{ matrix.mutation }}
+          path: paid.log
