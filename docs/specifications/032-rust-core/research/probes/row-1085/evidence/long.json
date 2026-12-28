@@ -1,0 +1,876 @@
+[
+  {
+    "wrong": [],
+    "countMismatches": [],
+    "failureBeforeOwn": [],
+    "calibration": [
+      {
+        "variant": 13,
+        "differences": 0,
+        "writerKeyed": 200,
+        "readerKeyed": 200
+      }
+    ],
+    "settled": [
+      {
+        "phase": "later-store",
+        "ms": 4434,
+        "allCurrent": true,
+        "states": {
+          "writer": {
+            "current": 200
+          },
+          "reader": {
+            "current": 200
+          },
+          "third": {
+            "current": 200
+          }
+        }
+      }
+    ],
+    "rest": [],
+    "crashes": [],
+    "idle": [],
+    "round": 13,
+    "version": "head",
+    "case": "A",
+    "variant": 13,
+    "completed": true,
+    "final": {
+      "writer": {
+        "correct": 200,
+        "unknown": 0
+      },
+      "reader": {
+        "correct": 200,
+        "unknown": 0
+      },
+      "third": {
+        "correct": 200,
+        "unknown": 0
+      }
+    },
+    "requests": [],
+    "episodes": [],
+    "summarySampleCounts": {
+      "total": 582,
+      "crossed": 2,
+      "unverified": 0
+    },
+    "summaryWrongCount": 0,
+    "metrics": {
+      "samples": 582,
+      "refused": 49,
+      "verified": 580,
+      "currentFileSamples": 28940,
+      "hooks": 126,
+      "hooksWithCounts": 3,
+      "hooksWithStableCounts": 125,
+      "failureDuringCall": 0,
+      "crossed": 2
+    },
+    "notifications": {},
+    "notificationsByEvent": {},
+    "run": 52270092452,
+    "artifact": "rounds-head-13",
+    "member": "rounds/13/observations.jsonl"
+  },
+  {
+    "wrong": [],
+    "countMismatches": [],
+    "failureBeforeOwn": [],
+    "calibration": [
+      {
+        "variant": 13,
+        "differences": 0,
+        "writerKeyed": 200,
+        "readerKeyed": 200
+      }
+    ],
+    "settled": [
+      {
+        "phase": "later-store",
+        "ms": 170496,
+        "allCurrent": false,
+        "states": {
+          "writer": {
+            "current": 200
+          },
+          "reader": {
+            "current": 100,
+            "unknown": 100
+          },
+          "third": {
+            "unknown": 200
+          }
+        }
+      }
+    ],
+    "rest": [],
+    "crashes": [],
+    "idle": [],
+    "round": 13,
+    "version": "base",
+    "case": "A",
+    "variant": 13,
+    "completed": true,
+    "final": {
+      "writer": {
+        "correct": 200,
+        "unknown": 0
+      },
+      "reader": {
+        "correct": 100,
+        "unknown": 100
+      },
+      "third": {
+        "correct": 0,
+        "unknown": 200
+      }
+    },
+    "requests": [],
+    "episodes": [],
+    "summarySampleCounts": {
+      "total": 3282,
+      "crossed": 5,
+      "unverified": 0
+    },
+    "summaryWrongCount": 0,
+    "metrics": {
+      "samples": 3282,
+      "refused": 194,
+      "verified": 3277,
+      "currentFileSamples": 251500,
+      "crossed": 5,
+      "hooks": 562,
+      "hooksWithCounts": 3,
+      "hooksWithStableCounts": 560,
+      "failureDuringCall": 0
+    },
+    "notifications": {},
+    "notificationsByEvent": {},
+    "run": 52270092452,
+    "artifact": "rounds-base-13",
+    "member": "rounds/13/observations.jsonl"
+  },
+  {
+    "wrong": [],
+    "countMismatches": [],
+    "failureBeforeOwn": [],
+    "calibration": [
+      {
+        "variant": 6,
+        "differences": 0,
+        "writerKeyed": 200,
+        "readerKeyed": 200
+      }
+    ],
+    "settled": [
+      {
+        "phase": "later-store",
+        "ms": 170301,
+        "allCurrent": false,
+        "states": {
+          "writer": {
+            "current": 200
+          },
+          "reader": {
+            "current": 100,
+            "unknown": 100
+          }
+        }
+      }
+    ],
+    "rest": [],
+    "crashes": [],
+    "idle": [],
+    "round": 6,
+    "version": "base",
+    "case": "A",
+    "variant": 6,
+    "completed": true,
+    "final": {
+      "writer": {
+        "correct": 200,
+        "unknown": 0
+      },
+      "reader": {
+        "correct": 100,
+        "unknown": 100
+      }
+    },
+    "requests": [],
+    "episodes": [],
+    "summarySampleCounts": {
+      "total": 1817,
+      "crossed": 0,
+      "unverified": 0
+    },
+    "summaryWrongCount": 0,
+    "metrics": {
+      "samples": 1817,
+      "refused": 73,
+      "verified": 1817,
+      "currentFileSamples": 221120,
+      "hooks": 305,
+      "hooksWithCounts": 3,
+      "hooksWithStableCounts": 304,
+      "failureDuringCall": 0
+    },
+    "notifications": {
+      "reader:FAIL:000": 1,
+      "reader:FAIL:001": 1,
+      "reader:FAIL:002": 1
+    },
+    "notificationsByEvent": {
+      "reader:Stop:FAIL:000": 1,
+      "reader:Stop:FAIL:001": 1,
+      "reader:Stop:FAIL:002": 1
+    },
+    "run": 52270092452,
+    "artifact": "rounds-base-6",
+    "member": "rounds/6/observations.jsonl"
+  },
+  {
+    "wrong": [],
+    "countMismatches": [],
+    "failureBeforeOwn": [],
+    "calibration": [
+      {
+        "variant": 12,
+        "differences": 0,
+        "writerKeyed": 200,
+        "readerKeyed": 200
+      }
+    ],
+    "settled": [
+      {
+        "phase": "later-store",
+        "ms": 170199,
+        "allCurrent": false,
+        "states": {
+          "writer": {
+            "current": 200
+          },
+          "reader": {
+            "unknown": 200
+          }
+        }
+      },
+      {
+        "phase": "fix",
+        "ms": 170171,
+        "allCurrent": false,
+        "states": {
+          "writer": {
+            "current": 200
+          },
+          "reader": {
+            "current": 100,
+            "unknown": 100
+          }
+        }
+      }
+    ],
+    "rest": [],
+    "crashes": [],
+    "idle": [],
+    "round": 12,
+    "version": "base",
+    "case": "A",
+    "variant": 12,
+    "completed": true,
+    "final": {
+      "writer": {
+        "correct": 200,
+        "unknown": 0
+      },
+      "reader": {
+        "correct": 100,
+        "unknown": 100
+      }
+    },
+    "requests": [],
+    "episodes": [
+      {
+        "root": "writer",
+        "verdict": "FAIL",
+        "test": 0,
+        "expected": 1,
+        "observed": 2,
+        "matches": false
+      },
+      {
+        "root": "writer",
+        "verdict": "FAIL",
+        "test": 1,
+        "expected": 1,
+        "observed": 2,
+        "matches": false
+      },
+      {
+        "root": "writer",
+        "verdict": "FAIL",
+        "test": 2,
+        "expected": 1,
+        "observed": 2,
+        "matches": false
+      },
+      {
+        "root": "writer",
+        "verdict": "PASS",
+        "test": 0,
+        "expected": 1,
+        "observed": 1,
+        "matches": true
+      },
+      {
+        "root": "writer",
+        "verdict": "PASS",
+        "test": 1,
+        "expected": 1,
+        "observed": 1,
+        "matches": true
+      },
+      {
+        "root": "writer",
+        "verdict": "PASS",
+        "test": 2,
+        "expected": 1,
+        "observed": 1,
+        "matches": true
+      },
+      {
+        "root": "reader",
+        "verdict": "FAIL",
+        "test": 0,
+        "expected": 1,
+        "observed": 0,
+        "matches": false
+      },
+      {
+        "root": "reader",
+        "verdict": "FAIL",
+        "test": 1,
+        "expected": 1,
+        "observed": 0,
+        "matches": false
+      },
+      {
+        "root": "reader",
+        "verdict": "FAIL",
+        "test": 2,
+        "expected": 1,
+        "observed": 0,
+        "matches": false
+      },
+      {
+        "root": "reader",
+        "verdict": "PASS",
+        "test": 0,
+        "expected": 1,
+        "observed": 0,
+        "matches": false
+      },
+      {
+        "root": "reader",
+        "verdict": "PASS",
+        "test": 1,
+        "expected": 1,
+        "observed": 0,
+        "matches": false
+      },
+      {
+        "root": "reader",
+        "verdict": "PASS",
+        "test": 2,
+        "expected": 1,
+        "observed": 0,
+        "matches": false
+      }
+    ],
+    "summarySampleCounts": {
+      "total": 5864,
+      "crossed": 0,
+      "unverified": 0
+    },
+    "summaryWrongCount": 0,
+    "metrics": {
+      "samples": 5864,
+      "refused": 319,
+      "verified": 5864,
+      "currentFileSamples": 587200,
+      "hooks": 1004,
+      "hooksWithCounts": 5,
+      "hooksWithStableCounts": 1004,
+      "failureDuringCall": 0
+    },
+    "notifications": {
+      "writer:FAIL:000": 2,
+      "writer:FAIL:001": 2,
+      "writer:FAIL:002": 2,
+      "writer:PASS:000": 1,
+      "writer:PASS:001": 1,
+      "writer:PASS:002": 1
+    },
+    "notificationsByEvent": {
+      "writer:Stop:FAIL:000": 1,
+      "writer:Stop:FAIL:001": 1,
+      "writer:Stop:FAIL:002": 1,
+      "writer:SessionStart:FAIL:000": 1,
+      "writer:SessionStart:FAIL:001": 1,
+      "writer:SessionStart:FAIL:002": 1,
+      "writer:PostToolBatch:PASS:000": 1,
+      "writer:PostToolBatch:PASS:001": 1,
+      "writer:PostToolBatch:PASS:002": 1
+    },
+    "run": 52270092452,
+    "artifact": "rounds-base-12",
+    "member": "rounds/12/observations.jsonl"
+  },
+  {
+    "wrong": [],
+    "countMismatches": [],
+    "failureBeforeOwn": [],
+    "calibration": [
+      {
+        "variant": 12,
+        "differences": 0,
+        "writerKeyed": 200,
+        "readerKeyed": 200
+      }
+    ],
+    "settled": [
+      {
+        "phase": "later-store",
+        "ms": 2393,
+        "allCurrent": true,
+        "states": {
+          "writer": {
+            "current": 200
+          },
+          "reader": {
+            "current": 200
+          }
+        }
+      },
+      {
+        "phase": "fix",
+        "ms": 120853,
+        "allCurrent": true,
+        "states": {
+          "writer": {
+            "current": 200
+          },
+          "reader": {
+            "current": 200
+          }
+        }
+      }
+    ],
+    "rest": [],
+    "crashes": [],
+    "idle": [],
+    "round": 12,
+    "version": "head",
+    "case": "A",
+    "variant": 12,
+    "completed": true,
+    "final": {
+      "writer": {
+        "correct": 200,
+        "unknown": 0
+      },
+      "reader": {
+        "correct": 200,
+        "unknown": 0
+      }
+    },
+    "requests": [],
+    "episodes": [
+      {
+        "root": "writer",
+        "verdict": "FAIL",
+        "test": 0,
+        "expected": 1,
+        "observed": 2,
+        "matches": false
+      },
+      {
+        "root": "writer",
+        "verdict": "FAIL",
+        "test": 1,
+        "expected": 1,
+        "observed": 2,
+        "matches": false
+      },
+      {
+        "root": "writer",
+        "verdict": "FAIL",
+        "test": 2,
+        "expected": 1,
+        "observed": 2,
+        "matches": false
+      },
+      {
+        "root": "writer",
+        "verdict": "PASS",
+        "test": 0,
+        "expected": 1,
+        "observed": 1,
+        "matches": true
+      },
+      {
+        "root": "writer",
+        "verdict": "PASS",
+        "test": 1,
+        "expected": 1,
+        "observed": 1,
+        "matches": true
+      },
+      {
+        "root": "writer",
+        "verdict": "PASS",
+        "test": 2,
+        "expected": 1,
+        "observed": 1,
+        "matches": true
+      },
+      {
+        "root": "reader",
+        "verdict": "FAIL",
+        "test": 0,
+        "expected": 1,
+        "observed": 1,
+        "matches": true
+      },
+      {
+        "root": "reader",
+        "verdict": "FAIL",
+        "test": 1,
+        "expected": 1,
+        "observed": 1,
+        "matches": true
+      },
+      {
+        "root": "reader",
+        "verdict": "FAIL",
+        "test": 2,
+        "expected": 1,
+        "observed": 1,
+        "matches": true
+      },
+      {
+        "root": "reader",
+        "verdict": "PASS",
+        "test": 0,
+        "expected": 1,
+        "observed": 1,
+        "matches": true
+      },
+      {
+        "root": "reader",
+        "verdict": "PASS",
+        "test": 1,
+        "expected": 1,
+        "observed": 1,
+        "matches": true
+      },
+      {
+        "root": "reader",
+        "verdict": "PASS",
+        "test": 2,
+        "expected": 1,
+        "observed": 1,
+        "matches": true
+      }
+    ],
+    "summarySampleCounts": {
+      "total": 2222,
+      "crossed": 1,
+      "unverified": 0
+    },
+    "summaryWrongCount": 0,
+    "metrics": {
+      "samples": 2222,
+      "refused": 172,
+      "verified": 2221,
+      "currentFileSamples": 309591,
+      "hooks": 382,
+      "hooksWithCounts": 7,
+      "hooksWithStableCounts": 381,
+      "failureDuringCall": 0,
+      "crossed": 1
+    },
+    "notifications": {
+      "writer:FAIL:000": 2,
+      "writer:FAIL:001": 2,
+      "writer:FAIL:002": 2,
+      "reader:FAIL:000": 1,
+      "reader:FAIL:001": 1,
+      "reader:FAIL:002": 1,
+      "writer:PASS:000": 1,
+      "writer:PASS:001": 1,
+      "writer:PASS:002": 1,
+      "reader:PASS:000": 1,
+      "reader:PASS:001": 1,
+      "reader:PASS:002": 1
+    },
+    "notificationsByEvent": {
+      "writer:Stop:FAIL:000": 1,
+      "writer:Stop:FAIL:001": 1,
+      "writer:Stop:FAIL:002": 1,
+      "writer:SessionStart:FAIL:000": 1,
+      "writer:SessionStart:FAIL:001": 1,
+      "writer:SessionStart:FAIL:002": 1,
+      "reader:PostToolBatch:FAIL:000": 1,
+      "reader:PostToolBatch:FAIL:001": 1,
+      "reader:PostToolBatch:FAIL:002": 1,
+      "writer:Stop:PASS:000": 1,
+      "writer:Stop:PASS:001": 1,
+      "writer:Stop:PASS:002": 1,
+      "reader:Stop:PASS:000": 1,
+      "reader:Stop:PASS:001": 1,
+      "reader:Stop:PASS:002": 1
+    },
+    "run": 52270092452,
+    "artifact": "rounds-head-12",
+    "member": "rounds/12/observations.jsonl"
+  },
+  {
+    "wrong": [],
+    "countMismatches": [],
+    "failureBeforeOwn": [],
+    "calibration": [
+      {
+        "variant": 6,
+        "differences": 0,
+        "writerKeyed": 200,
+        "readerKeyed": 200
+      }
+    ],
+    "settled": [
+      {
+        "phase": "later-store",
+        "ms": 119409,
+        "allCurrent": true,
+        "states": {
+          "writer": {
+            "current": 200
+          },
+          "reader": {
+            "current": 200
+          }
+        }
+      }
+    ],
+    "rest": [],
+    "crashes": [],
+    "idle": [],
+    "round": 6,
+    "version": "head",
+    "case": "A",
+    "variant": 6,
+    "completed": true,
+    "final": {
+      "writer": {
+        "correct": 200,
+        "unknown": 0
+      },
+      "reader": {
+        "correct": 200,
+        "unknown": 0
+      }
+    },
+    "requests": [],
+    "episodes": [],
+    "summarySampleCounts": {
+      "total": 1996,
+      "crossed": 1,
+      "unverified": 0
+    },
+    "summaryWrongCount": 0,
+    "metrics": {
+      "samples": 1996,
+      "refused": 79,
+      "verified": 1995,
+      "currentFileSamples": 316580,
+      "crossed": 1,
+      "hooks": 336,
+      "hooksWithCounts": 2,
+      "hooksWithStableCounts": 335,
+      "failureDuringCall": 0
+    },
+    "notifications": {
+      "reader:FAIL:000": 1,
+      "reader:FAIL:001": 1,
+      "reader:FAIL:002": 1
+    },
+    "notificationsByEvent": {
+      "reader:PostToolBatch:FAIL:000": 1,
+      "reader:PostToolBatch:FAIL:001": 1,
+      "reader:PostToolBatch:FAIL:002": 1
+    },
+    "run": 52270092452,
+    "artifact": "rounds-head-6",
+    "member": "rounds/6/observations.jsonl"
+  },
+  {
+    "wrong": [],
+    "countMismatches": [],
+    "failureBeforeOwn": [],
+    "calibration": [
+      {
+        "variant": 10,
+        "differences": 0,
+        "writerKeyed": 200,
+        "readerKeyed": 200
+      }
+    ],
+    "settled": [
+      {
+        "phase": "later-store",
+        "ms": 170386,
+        "allCurrent": false,
+        "states": {
+          "writer": {
+            "current": 200
+          },
+          "reader": {
+            "unknown": 200
+          }
+        }
+      }
+    ],
+    "rest": [],
+    "crashes": [],
+    "idle": [],
+    "round": 10,
+    "version": "base",
+    "case": "A",
+    "variant": 10,
+    "completed": true,
+    "final": {
+      "writer": {
+        "correct": 200,
+        "unknown": 0
+      },
+      "reader": {
+        "correct": 0,
+        "unknown": 200
+      }
+    },
+    "requests": [],
+    "episodes": [],
+    "summarySampleCounts": {
+      "total": 3128,
+      "crossed": 0,
+      "unverified": 0
+    },
+    "summaryWrongCount": 0,
+    "metrics": {
+      "samples": 3128,
+      "refused": 145,
+      "verified": 3128,
+      "currentFileSamples": 288568,
+      "hooks": 542,
+      "hooksWithCounts": 5,
+      "hooksWithStableCounts": 541,
+      "failureDuringCall": 0
+    },
+    "notifications": {
+      "writer:FAIL:102": 2,
+      "writer:FAIL:100": 1,
+      "writer:FAIL:101": 1
+    },
+    "notificationsByEvent": {
+      "writer:Stop:FAIL:102": 1,
+      "writer:SessionStart:FAIL:100": 1,
+      "writer:SessionStart:FAIL:101": 1,
+      "writer:SessionStart:FAIL:102": 1
+    },
+    "run": 52270092452,
+    "artifact": "rounds-base-10",
+    "member": "rounds/10/observations.jsonl"
+  },
+  {
+    "wrong": [],
+    "countMismatches": [],
+    "failureBeforeOwn": [],
+    "calibration": [
+      {
+        "variant": 10,
+        "differences": 0,
+        "writerKeyed": 200,
+        "readerKeyed": 200
+      }
+    ],
+    "settled": [
+      {
+        "phase": "later-store",
+        "ms": 170140,
+        "allCurrent": false,
+        "states": {
+          "writer": {
+            "current": 200
+          },
+          "reader": {
+            "current": 100,
+            "unknown": 100
+          }
+        }
+      }
+    ],
+    "rest": [],
+    "crashes": [],
+    "idle": [],
+    "round": 10,
+    "version": "head",
+    "case": "A",
+    "variant": 10,
+    "completed": true,
+    "final": {
+      "writer": {
+        "correct": 200,
+        "unknown": 0
+      },
+      "reader": {
+        "correct": 100,
+        "unknown": 100
+      }
+    },
+    "requests": [],
+    "episodes": [],
+    "summarySampleCounts": {
+      "total": 2558,
+      "crossed": 0,
+      "unverified": 0
+    },
+    "summaryWrongCount": 0,
+    "metrics": {
+      "samples": 2558,
+      "refused": 119,
+      "verified": 2558,
+      "currentFileSamples": 347056,
+      "hooks": 446,
+      "hooksWithCounts": 4,
+      "hooksWithStableCounts": 445,
+      "failureDuringCall": 0
+    },
+    "notifications": {
+      "writer:FAIL:102": 2,
+      "writer:FAIL:100": 1,
+      "writer:FAIL:101": 1
+    },
+    "notificationsByEvent": {
+      "writer:Stop:FAIL:102": 1,
+      "writer:SessionStart:FAIL:100": 1,
+      "writer:SessionStart:FAIL:101": 1,
+      "writer:SessionStart:FAIL:102": 1
+    },
+    "run": 52270092452,
+    "artifact": "rounds-head-10",
+    "member": "rounds/10/observations.jsonl"
+  }
+]

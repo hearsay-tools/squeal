@@ -1,0 +1,494 @@
+[
+  {
+    "kind": "hook",
+    "round": 12,
+    "phase": "later-store",
+    "t": 10.690415,
+    "root": "writer",
+    "event": "Stop",
+    "response": {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"Stop\",\"additionalContext\":\"SQUEAL \u00b7 3 checks changed (3 tests) at revision 0\\n\\nFAIL  test/t000.test.mjs > probe-000\\n      first observed: FAIL; it also failed before your edits (<scratch>/writer at commit fbd706502ea4); seen by Squeal's run at revision 0\\n      expected 1 to be +0 // Object.is equality; diff (- Expected, + Received): - 0 | + 1\\n      at test/t000.test.mjs:1:448\\n\\nFAIL  test/t001.test.mjs > probe-001\\n      first observed: FAIL; it also failed before your edits (<scratch>/writer at commit fbd706502ea4); seen by Squeal's run at revision 0\\n      expected 1 to be +0 // Object.is equality; diff (- Expected, + Received): - 0 | + 1\\n      at test/t001.test.mjs:1:448\\n\\nFAIL  test/t002.test.mjs > probe-002\\n      first observed: FAIL; it also failed before your edits (<scratch>/writer at commit fbd706502ea4); seen by Squeal's run at revision 0\\n      expected 1 to be +0 // Object.is equality; diff (- Expected, + Received): - 0 | + 1\\n      at test/t002.test.mjs:1:448\\n\\nFull output: squeal why 'test/t000.test.mjs > probe-000'\\nKnown failures: 3 (test/t000.test.mjs > probe-000, test/t001.test.mjs > probe-001, test/t002.test.mjs > probe-002); all 200 test files are current (run on the files as they are now).\"}}",
+      "stderr": "",
+      "ms": 64.029
+    },
+    "failureOwn": true,
+    "failureAbsentAfter": false,
+    "failureDuringCall": false,
+    "failureWitness": [
+      {
+        "test_path": "test/t002.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      },
+      {
+        "test_path": "test/t001.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      },
+      {
+        "test_path": "test/t000.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      }
+    ],
+    "failureWitnessBefore": [
+      {
+        "test_path": "test/t002.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      },
+      {
+        "test_path": "test/t001.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      },
+      {
+        "test_path": "test/t000.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      }
+    ],
+    "phaseAtCall": "later-store",
+    "stated": 200,
+    "actual": [
+      200,
+      200
+    ],
+    "countMismatch": false,
+    "told": [
+      [
+        "FAIL",
+        "000"
+      ],
+      [
+        "FAIL",
+        "001"
+      ],
+      [
+        "FAIL",
+        "002"
+      ]
+    ]
+  },
+  {
+    "kind": "hook",
+    "round": 12,
+    "phase": "later-store",
+    "t": 10.732261,
+    "root": "writer",
+    "event": "SessionStart",
+    "response": {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"SQUEAL \u00b7 registered at revision 0\\nKnown failures: 3 (3 tests); all 200 test files are current (run on the files as they are now).\\nComplexity: 0 functions over 20; squeal code lists them.\\n\\nFAIL  test/t000.test.mjs > probe-000\\n      expected 1 to be +0 // Object.is equality; diff (- Expected, + Received): - 0 | + 1\\n      at test/t000.test.mjs:1:448\\n      Recorded just now in this worktree at revision 0, load 0.26 per CPU when it ran; no pass at these inputs is on record before it; no retry asked at these inputs\\n\\nFAIL  test/t001.test.mjs > probe-001\\n      expected 1 to be +0 // Object.is equality; diff (- Expected, + Received): - 0 | + 1\\n      at test/t001.test.mjs:1:448\\n      Recorded just now in this worktree at revision 0, load 0.26 per CPU when it ran; no pass at these inputs is on record before it; no retry asked at these inputs\\n\\nFAIL  test/t002.test.mjs > probe-002\\n      expected 1 to be +0 // Object.is equality; diff (- Expected, + Received): - 0 | + 1\\n      at test/t002.test.mjs:1:448\\n      Recorded just now in this worktree at revision 0, load 0.26 per CPU when it ran; no pass at these inputs is on record before it; no retry asked at these inputs\\n\\nWhere no pass at these inputs is on record before a failure, look first at the changed files it reads\\n\\nFull output: squeal why 'test/t000.test.mjs > probe-000'\\n\\nSqueal runs this repository's checks in the background and tells you with your next tool call when one changes; a pass is silent. Read the squeal skill before you run or judge tests: it says what to do instead of a hand run, and with a failure you did not cause. `squeal checks` lists this repository's checks and when each runs; `squeal status` gives the current results.\"}}",
+      "stderr": "",
+      "ms": 50.624
+    },
+    "failureOwn": true,
+    "failureAbsentAfter": false,
+    "failureDuringCall": false,
+    "failureWitness": [
+      {
+        "test_path": "test/t002.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      },
+      {
+        "test_path": "test/t001.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      },
+      {
+        "test_path": "test/t000.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      }
+    ],
+    "failureWitnessBefore": [
+      {
+        "test_path": "test/t002.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      },
+      {
+        "test_path": "test/t001.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      },
+      {
+        "test_path": "test/t000.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      }
+    ],
+    "phaseAtCall": "later-store",
+    "stated": 200,
+    "actual": [
+      200,
+      200
+    ],
+    "countMismatch": false,
+    "told": [
+      [
+        "FAIL",
+        "000"
+      ],
+      [
+        "FAIL",
+        "001"
+      ],
+      [
+        "FAIL",
+        "002"
+      ]
+    ]
+  },
+  {
+    "kind": "hook",
+    "round": 12,
+    "phase": "later-store",
+    "t": 13.688184,
+    "root": "reader",
+    "event": "PostToolBatch",
+    "response": {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolBatch\",\"additionalContext\":\"SQUEAL \u00b7 3 checks changed (3 tests) at revision 0\\nRevision 0.\\n\\nFAIL  test/t000.test.mjs > probe-000\\n      first observed: FAIL; it also failed before your edits (<scratch>/reader at commit fbd706502ea4); seen by Squeal's run at revision 0\\n      expected 1 to be +0 // Object.is equality; diff (- Expected, + Received): - 0 | + 1\\n      at test/t000.test.mjs:1:448\\n\\nFAIL  test/t001.test.mjs > probe-001\\n      first observed: FAIL; it also failed before your edits (<scratch>/reader at commit fbd706502ea4); seen by Squeal's run at revision 0\\n      expected 1 to be +0 // Object.is equality; diff (- Expected, + Received): - 0 | + 1\\n      at test/t001.test.mjs:1:448\\n\\nFAIL  test/t002.test.mjs > probe-002\\n      first observed: FAIL; it also failed before your edits (<scratch>/reader at commit fbd706502ea4); seen by Squeal's run at revision 0\\n      expected 1 to be +0 // Object.is equality; diff (- Expected, + Received): - 0 | + 1\\n      at test/t002.test.mjs:1:448\\n\\nFull output: squeal why 'test/t000.test.mjs > probe-000'\"}}",
+      "stderr": "",
+      "ms": 35.301
+    },
+    "failureOwn": true,
+    "failureAbsentAfter": false,
+    "failureDuringCall": false,
+    "failureWitness": [
+      {
+        "test_path": "test/t002.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      },
+      {
+        "test_path": "test/t001.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      },
+      {
+        "test_path": "test/t000.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      }
+    ],
+    "failureWitnessBefore": [
+      {
+        "test_path": "test/t002.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      },
+      {
+        "test_path": "test/t001.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      },
+      {
+        "test_path": "test/t000.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      }
+    ],
+    "phaseAtCall": "later-store",
+    "stated": null,
+    "actual": [
+      200,
+      200
+    ],
+    "countMismatch": false,
+    "told": [
+      [
+        "FAIL",
+        "000"
+      ],
+      [
+        "FAIL",
+        "001"
+      ],
+      [
+        "FAIL",
+        "002"
+      ]
+    ]
+  },
+  {
+    "kind": "hook",
+    "round": 12,
+    "phase": "fix",
+    "t": 136.341582,
+    "root": "writer",
+    "event": "Stop",
+    "response": {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"Stop\",\"additionalContext\":\"SQUEAL \u00b7 3 checks changed (3 tests) at revision 1\\nRevision 1 (changed src/shared.mjs).\\n\\nPASS  test/t000.test.mjs > probe-000\\n      FAIL -> PASS\\n      at test/t000.test.mjs:1:343\\n\\nPASS  test/t001.test.mjs > probe-001\\n      FAIL -> PASS\\n      at test/t001.test.mjs:1:343\\n\\nPASS  test/t002.test.mjs > probe-002\\n      FAIL -> PASS\\n      at test/t002.test.mjs:1:343\\nKnown failures: 0; all 200 test files are current (run on the files as they are now).\"}}",
+      "stderr": "",
+      "ms": 38.123
+    },
+    "failureOwn": true,
+    "failureAbsentAfter": false,
+    "failureDuringCall": false,
+    "failureWitness": [],
+    "failureWitnessBefore": [],
+    "phaseAtCall": "fix",
+    "stated": 200,
+    "actual": [
+      200,
+      200
+    ],
+    "countMismatch": false,
+    "told": [
+      [
+        "PASS",
+        "000"
+      ],
+      [
+        "PASS",
+        "001"
+      ],
+      [
+        "PASS",
+        "002"
+      ]
+    ]
+  },
+  {
+    "kind": "hook",
+    "round": 12,
+    "phase": "fix",
+    "t": 136.522553,
+    "root": "reader",
+    "event": "Stop",
+    "response": {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"Stop\",\"additionalContext\":\"SQUEAL \u00b7 3 checks changed (3 tests) at revision 1\\nRevision 1 (changed src/shared.mjs).\\n\\nPASS  test/t000.test.mjs > probe-000\\n      FAIL -> PASS\\n      at test/t000.test.mjs:1:343\\n\\nPASS  test/t001.test.mjs > probe-001\\n      FAIL -> PASS\\n      at test/t001.test.mjs:1:343\\n\\nPASS  test/t002.test.mjs > probe-002\\n      FAIL -> PASS\\n      at test/t002.test.mjs:1:343\\nKnown failures: 0; all 200 test files are current (run on the files as they are now).\"}}",
+      "stderr": "",
+      "ms": 50.014
+    },
+    "failureOwn": true,
+    "failureAbsentAfter": false,
+    "failureDuringCall": false,
+    "failureWitness": [],
+    "failureWitnessBefore": [],
+    "phaseAtCall": "fix",
+    "stated": 200,
+    "actual": [
+      200,
+      200
+    ],
+    "countMismatch": false,
+    "told": [
+      [
+        "PASS",
+        "000"
+      ],
+      [
+        "PASS",
+        "001"
+      ],
+      [
+        "PASS",
+        "002"
+      ]
+    ]
+  },
+  {
+    "kind": "hook",
+    "round": 125,
+    "phase": "later-store",
+    "t": 17.207224,
+    "root": "writer",
+    "event": "Stop",
+    "response": {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"Stop\",\"additionalContext\":\"SQUEAL \u00b7 1 check changed (1 test) at revision 1\\nRevision 1 (changed src/shared.mjs).\\n\\nFAIL  test/t002.test.mjs > probe-002\\n      first observed: FAIL; Squeal has no earlier result for this test, so it cannot tell whether your edits caused it; seen by Squeal's run at revision 1\\n      expected 1 to be +0 // Object.is equality; diff (- Expected, + Received): - 0 | + 1\\n      at test/t002.test.mjs:1:448\\n      its imports include files changed here since this session started: src/shared.mjs\\n\\nFull output: squeal why 'test/t002.test.mjs > probe-002'\\nKnown failures: 1 (test/t002.test.mjs > probe-002); 66 of 200 test files are current (run on the files as they are now), and `squeal status` counts the rest.\"}}",
+      "stderr": "",
+      "ms": 31.953
+    },
+    "failureOwn": true,
+    "failureAbsentAfter": false,
+    "failureDuringCall": false,
+    "failureWitness": [
+      {
+        "test_path": "test/t002.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      }
+    ],
+    "failureWitnessBefore": [
+      {
+        "test_path": "test/t002.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      }
+    ],
+    "phaseAtCall": "later-store",
+    "stated": 66,
+    "actual": [
+      66,
+      66
+    ],
+    "countMismatch": false,
+    "told": [
+      [
+        "FAIL",
+        "002"
+      ]
+    ]
+  },
+  {
+    "kind": "hook",
+    "round": 125,
+    "phase": "later-store",
+    "t": 17.361195,
+    "root": "reader",
+    "event": "Stop",
+    "response": {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"Stop\",\"additionalContext\":\"SQUEAL \u00b7 1 check changed (1 test) at revision 1\\nRevision 1 (changed src/shared.mjs).\\n\\nFAIL  test/t002.test.mjs > probe-002\\n      first observed: FAIL; Squeal has no earlier result for this test, so it cannot tell whether your edits caused it; seen by Squeal's run at revision 1\\n      expected 1 to be +0 // Object.is equality; diff (- Expected, + Received): - 0 | + 1\\n      at test/t002.test.mjs:1:448\\n      its imports include files changed here since this session started: src/shared.mjs\\n\\nFull output: squeal why 'test/t002.test.mjs > probe-002'\\nKnown failures: 1 (test/t002.test.mjs > probe-002); 20 of 200 test files are current (run on the files as they are now), and `squeal status` counts the rest.\"}}",
+      "stderr": "",
+      "ms": 40.995
+    },
+    "failureOwn": true,
+    "failureAbsentAfter": false,
+    "failureDuringCall": false,
+    "failureWitness": [
+      {
+        "test_path": "test/t002.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      }
+    ],
+    "failureWitnessBefore": [
+      {
+        "test_path": "test/t002.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      }
+    ],
+    "phaseAtCall": "later-store",
+    "stated": 20,
+    "actual": [
+      20,
+      20
+    ],
+    "countMismatch": false,
+    "told": [
+      [
+        "FAIL",
+        "002"
+      ]
+    ]
+  },
+  {
+    "kind": "hook",
+    "round": 125,
+    "phase": "later-store",
+    "t": 39.579082,
+    "root": "writer",
+    "event": "Stop",
+    "response": {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"Stop\",\"additionalContext\":\"SQUEAL \u00b7 1 check changed (1 test) at revision 3\\nRevision 3 (changed src/shared.mjs, transient.txt).\\n\\nPASS  test/t002.test.mjs > probe-002\\n      FAIL -> PASS\\n      at test/t002.test.mjs:1:343\\nKnown failures: 0; all 200 test files are current (run on the files as they are now).\"}}",
+      "stderr": "",
+      "ms": 46.148
+    },
+    "failureOwn": true,
+    "failureAbsentAfter": false,
+    "failureDuringCall": false,
+    "failureWitness": [],
+    "failureWitnessBefore": [],
+    "phaseAtCall": "later-store",
+    "stated": 200,
+    "actual": [
+      200,
+      200
+    ],
+    "countMismatch": false,
+    "told": [
+      [
+        "PASS",
+        "002"
+      ]
+    ]
+  },
+  {
+    "kind": "hook",
+    "round": 125,
+    "phase": "later-store",
+    "t": 39.838685,
+    "root": "reader",
+    "event": "SessionStart",
+    "response": {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"SQUEAL \u00b7 registered at revision 3\\nRecorded at revision 3; workspace not confirmed.\\nRevision 3 (changed transient.txt).\\nKnown failures: 0; 67 of 200 test files matched recorded inputs, and `squeal status` counts the rest.\\nEarlier failures: 0 pending rerun, 1 stale (not counted until a rerun fails)\\nComplexity: 0 functions over 20; squeal code lists them.\\n\\nFAIL  test/t002.test.mjs > probe-002\\n      expected 1 to be +0 // Object.is equality; diff (- Expected, + Received): - 0 | + 1\\n      at test/t002.test.mjs:1:448\\n      stale, observed at revision 1\\n      No pass at these inputs is on record before this failure: look first at the changed files it reads; recorded just now in this worktree at revision 1, load 0.28 per CPU when it ran; no retry asked at these inputs\\n      its imports include files changed here since this session started: src/shared.mjs\\n\\nFull output: squeal why 'test/t002.test.mjs > probe-002'\\n\\nSqueal runs this repository's checks in the background and tells you with your next tool call when one changes; a pass is silent. Read the squeal skill before you run or judge tests: it says what to do instead of a hand run, and with a failure you did not cause. `squeal checks` lists this repository's checks and when each runs; `squeal status` gives the current results.\"}}",
+      "stderr": "",
+      "ms": 47.651
+    },
+    "failureOwn": true,
+    "failureAbsentAfter": false,
+    "failureDuringCall": false,
+    "failureWitness": [
+      {
+        "test_path": "test/t002.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      }
+    ],
+    "failureWitnessBefore": [
+      {
+        "test_path": "test/t002.test.mjs",
+        "origin_kind": "own",
+        "outcome": "fail"
+      }
+    ],
+    "phaseAtCall": "later-store",
+    "stated": null,
+    "actual": [
+      67,
+      67
+    ],
+    "countMismatch": false,
+    "told": [
+      [
+        "FAIL",
+        "002"
+      ]
+    ]
+  },
+  {
+    "kind": "hook",
+    "round": 125,
+    "phase": "later-store",
+    "t": 44.80835,
+    "root": "reader",
+    "event": "Stop",
+    "response": {
+      "code": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"Stop\",\"additionalContext\":\"SQUEAL \u00b7 1 check changed (1 test) at revision 3\\nRevision 3 (changed transient.txt).\\n\\nPASS  test/t002.test.mjs > probe-002\\n      FAIL -> PASS\\n      at test/t002.test.mjs:1:343\\n      inherited from <scratch>/writer at commit be7af38a1e09\\nKnown failures: 0; all 200 test files are current (run on the files as they are now).\"}}",
+      "stderr": "",
+      "ms": 47.218
+    },
+    "failureOwn": true,
+    "failureAbsentAfter": false,
+    "failureDuringCall": false,
+    "failureWitness": [],
+    "failureWitnessBefore": [],
+    "phaseAtCall": "later-store",
+    "stated": 200,
+    "actual": [
+      200,
+      200
+    ],
+    "countMismatch": false,
+    "told": [
+      [
+        "PASS",
+        "002"
+      ]
+    ]
+  }
+]

@@ -1,0 +1,1259 @@
+[
+  {
+    "kind": "rest-witness",
+    "round": 9,
+    "phase": "prepare",
+    "t": 82.594671,
+    "root": "reader",
+    "beforeHosts": [
+      {
+        "pid": 2719,
+        "command": "/opt/hostedtoolcache/node/26.13.0/x64/bin/node --disable-warning=ExperimentalWarning <source>/plugins/claude-code/dist/cli/squeal.mjs runner-host <scratch>/reader --runner vitest --nice 10 "
+      }
+    ],
+    "afterHosts": [],
+    "sleepSeconds": 75,
+    "version": "head"
+  },
+  {
+    "kind": "one-hook-after-rest",
+    "round": 9,
+    "phase": "later-store",
+    "t": 84.801735,
+    "before": [],
+    "after": [
+      {
+        "test_path": "test/t000.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t001.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t002.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t003.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t004.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t005.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t006.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t007.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t008.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t009.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t010.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t011.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t012.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t013.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t014.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t015.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t016.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t017.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t018.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t019.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t020.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t021.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t022.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t023.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t024.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t025.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t026.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t027.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t028.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t029.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t030.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t031.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t032.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t033.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t034.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t035.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t036.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t037.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t038.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t039.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t040.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t041.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t042.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t043.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t044.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t045.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t046.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t047.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t048.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t049.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t050.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t051.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t052.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t053.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t054.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t055.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t056.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t057.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t058.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t059.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t060.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t061.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t062.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t063.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t064.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t065.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t066.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t067.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t068.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t069.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t070.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t071.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t072.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t073.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t074.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t075.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t076.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t077.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t078.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t079.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t080.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t081.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t082.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t083.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t084.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t085.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t086.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t087.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t088.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t089.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t090.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t091.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t092.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t093.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t094.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t095.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t096.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t097.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t098.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t099.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t100.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t101.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t102.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t103.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t104.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t105.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t106.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t107.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t108.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t109.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t110.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t111.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t112.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t113.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t114.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t115.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t116.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t117.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t118.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t119.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t120.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t121.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t122.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t123.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t124.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t125.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t126.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t127.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t128.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t129.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t130.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t131.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t132.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t133.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t134.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t135.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t136.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t137.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t138.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t139.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t140.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t141.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t142.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t143.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t144.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t145.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t146.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t147.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t148.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t149.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t150.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t151.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t152.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t153.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t154.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t155.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t156.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t157.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t158.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t159.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t160.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t161.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t162.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t163.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t164.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t165.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t166.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t167.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t168.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t169.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t170.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t171.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t172.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t173.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t174.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t175.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t176.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t177.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t178.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t179.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t180.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t181.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t182.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t183.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t184.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t185.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t186.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t187.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t188.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t189.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t190.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t191.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t192.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t193.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t194.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t195.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t196.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t197.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t198.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      },
+      {
+        "test_path": "test/t199.test.mjs",
+        "origin_kind": "inherited",
+        "origin_worktree": "e9a2266d4f70154b",
+        "validity": "current"
+      }
+    ],
+    "current": 200,
+    "ms": 938,
+    "localRuns": [],
+    "version": "head"
+  },
+  {
+    "kind": "rest-witness",
+    "round": 9,
+    "phase": "prepare",
+    "t": 82.546958,
+    "root": "reader",
+    "beforeHosts": [
+      {
+        "pid": 2733,
+        "command": "/opt/hostedtoolcache/node/26.13.0/x64/bin/node --disable-warning=ExperimentalWarning <source>/plugins/claude-code/dist/cli/squeal.mjs runner-host <scratch>/reader --runner vitest --nice 10 "
+      }
+    ],
+    "afterHosts": [],
+    "sleepSeconds": 75,
+    "version": "base"
+  },
+  {
+    "kind": "one-hook-after-rest",
+    "round": 9,
+    "phase": "later-store",
+    "t": 128.824528,
+    "before": [],
+    "after": [],
+    "current": 0,
+    "ms": 45026,
+    "localRuns": [],
+    "version": "base"
+  }
+]
