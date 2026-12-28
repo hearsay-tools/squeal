@@ -1,0 +1,113 @@
+name: Review 1105
+on:
+  push:
+    branches: [cez/60735288-rev-1105-probe]
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: probe}
+      - uses: actions/checkout@v4
+        with: {ref: d3097d8270276367b69d1e49f4bd7a9df3649ccc, path: src, fetch-depth: 0}
+      - run: cd src/rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src/rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('src/rust/rust-toolchain.toml', 'src/rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: src/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: src/.node-version}
+      - name: Required verification at clean pinned head
+        run: |
+          cd src
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --porcelain
+      - name: Generator base and head
+        run: |
+          mkdir -p evidence
+          cd src
+          cp ../probe/review-1105/generator_body.rs rust/crates/squeal-engine/tests/assembly/walks_again/review_1105.rs
+          printf '\n#[path = "walks_again/review_1105.rs"]\nmod review_1105;\n' >> rust/crates/squeal-engine/tests/assembly/walks_again.rs
+          export SQUEAL_NODE=$(command -v node)
+          cd rust
+          cargo test --locked -j 4 -p squeal-engine --test assembly drawn_sequences_review_1105 -- --ignored --nocapture --test-threads=1 > ../../evidence/head.txt 2>&1
+          git show 1d08b9ae42:rust/crates/squeal-engine/src/assembly/plan.rs > crates/squeal-engine/src/assembly/plan.rs
+          cargo test --locked -j 4 -p squeal-engine --test assembly drawn_sequences_review_1105 -- --ignored --nocapture --test-threads=1 > ../../evidence/base.txt 2>&1
+      - name: Mutations
+        if: always()
+        run: |
+          cd src
+          for m in none whole decided; do
+            git restore rust/crates/squeal-engine/src/assembly/plan.rs
+            python3 ../probe/review-1105/mutate.py "$m"
+            (cd rust; SQUEAL_NODE=$(command -v node) cargo test --locked -j 4 -p squeal-engine --test assembly -- walks_again:: first_part:: --ignored --nocapture --test-threads=2) > "../evidence/mutation-$m.txt" 2>&1 || true
+            rg 'FAILED|test result:|^error' "../evidence/mutation-$m.txt" || true
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: engine-evidence, path: evidence}
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: |
+          mkdir binaries
+          git checkout d3097d8270276367b69d1e49f4bd7a9df3649ccc
+          cd rust
+          cargo build --locked -j 4 -p squeal-cli
+          cp target/debug/squeal ../binaries/head
+          git checkout 1d08b9ae42
+          cargo build --locked -j 4 -p squeal-cli
+          cp target/debug/squeal ../binaries/base
+          sha256sum ../binaries/*
+      - uses: actions/upload-artifact@v4
+        with: {name: binaries, path: binaries}
+  binary:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with: {name: binaries, path: binaries}
+      - name: Twenty overlapping edit-undo rounds per start mode; each sampled after 60 seconds
+        run: |
+          chmod +x binaries/base binaries/head
+          for mode in lookup-only lookup-then-run-missing; do
+            python3 review-1105/binary.py --source "$PWD" --base binaries/base --head binaries/head --out "evidence/$mode" --case A --files 320 --readers 40 --repeat --lookup 3 --settle 90 --mode "$mode" > "$mode.txt" 2>&1
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: binary-evidence, path: 'evidence'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: binary-logs, path: '*.txt'}
