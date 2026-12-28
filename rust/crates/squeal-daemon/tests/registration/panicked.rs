@@ -62,7 +62,7 @@ fn a_write_that_panics_names_it_to_its_engine() {
     let writers = crate::writer::Writers::open(&scratch).unwrap();
     let writer = writers.writer(StoreKind::Main);
     let job = Job::new("w", Priority::Edit, |_| -> rusqlite::Result<()> {
-        panic!("on purpose at /home/me/a.rs")
+        panic!("on purpose at /srv/me/a.rs")
     });
     let Completion::RolledBack { error: e, .. } = writer.submit(job).unwrap().wait_until(end())
     else {

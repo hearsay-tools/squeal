@@ -129,14 +129,14 @@ fn a_line_names_no_folder_of_a_computer() {
     let sources = [
         ("crates/a/src/b.rs", "crates/a/src/b.rs"),
         (
-            "/home/me/.cargo/registry/src/index-1/x-1.2/src/y/z.rs",
+            "/srv/me/.cargo/registry/src/index-1/x-1.2/src/y/z.rs",
             "x-1.2/src/y/z.rs",
         ),
         (
             "/rustc/abc/library/core/src/option.rs",
             "core/src/option.rs",
         ),
-        ("/home/me/build.rs", "build.rs"),
+        ("/srv/me/build.rs", "build.rs"),
     ];
     for (file, short) in sources {
         assert_eq!(source(file), short);

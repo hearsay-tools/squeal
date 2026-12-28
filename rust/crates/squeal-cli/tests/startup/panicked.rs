@@ -70,7 +70,7 @@ fn a_daemon_that_a_panic_ends_names_its_message_and_place_once() {
     let line = line!() + 3;
     // As the message of a failed read of a file.
     let ended = clone.serve(|| {
-        panic!("no such file:\n\"/home/some one/secret.rs\"");
+        panic!("no such file:\n\"/srv/some one/secret.rs\"");
     });
     assert!(ended.join().is_err());
     let ends = clone.ends();

@@ -17,7 +17,11 @@ fn invoke(repo: &Repo, n: usize, args: &[&str]) -> (i32, String) {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let payload = squeal_json::object! {"cwd"=>".","session_id"=>format!("tree-{n}"),"hook_event_name"=>*event,"source"=>"startup"};
+        let session = format!("tree-{n}");
+        let payload = squeal_json::object! {
+            "cwd"=>".","hook_event_name"=>*event,"source"=>"startup",
+            "session_id"=>session
+        };
         child
             .stdin
             .take()
