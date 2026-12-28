@@ -41,7 +41,10 @@ impl Relay {
     }
     /// The next client meets the daemon as it is. The tag of its request.
     fn passes(&self) -> Option<u8> {
-        let (mut client, mut daemon) = self.next();
+        let (client, daemon) = self.next();
+        Self::pass(client, daemon)
+    }
+    fn pass(mut client: UnixStream, mut daemon: UnixStream) -> Option<u8> {
         let (mut asks, mut asked) = (client.try_clone().unwrap(), daemon.try_clone().unwrap());
         let request = thread::spawn(move || {
             let mut request = vec![];
@@ -68,8 +71,15 @@ impl Relay {
         thread::sleep(STALLED);
         leaving::send(&mut client, &hello.replace(r#""ready""#, r#""starting""#));
     }
+    /// A client that came before the daemon is back in its place still waits
+    /// here, and would be cut off with the listener.
     fn leaves(self) {
         fs::rename(&self.real, &self.front).unwrap();
+        self.listener.set_nonblocking(true).unwrap();
+        while let Ok((client, _)) = self.listener.accept() {
+            client.set_nonblocking(false).unwrap();
+            Self::pass(client, UnixStream::connect(&self.front).unwrap());
+        }
     }
 }
 
