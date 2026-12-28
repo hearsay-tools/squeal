@@ -154,7 +154,8 @@ class Trial:
         (self.root / "node_modules").symlink_to(self.source / "node_modules", target_is_directory=True)
         controlled = self.opt.settings_group == "controlled"
         settings = "cache:false,isolate:false,maxWorkers:2,fileParallelism:true," if controlled else ""
-        self.write("vitest.config.mjs", "const probeDelay=process.argv.includes('runner-host')?" + str(self.opt.load_delay_ms) + ":0;export default {test:{include:['test/*.test.mjs']," + settings + "},plugins:[{name:'probe-window',async load(id){if(id.includes('/test/')&&id.endsWith('.mjs'))await new Promise(r=>setTimeout(r,probeDelay));}}]};\n")
+        lookup_delay = getattr(self.opt, "lookup_delay_ms", 0)
+        self.write("vitest.config.mjs", "const host=process.argv.includes('runner-host');const probeDelay=host?" + str(self.opt.load_delay_ms) + ":0;const lookupDelay=host?" + str(lookup_delay) + ":0;export default {test:{include:['test/*.test.mjs']," + settings + "},plugins:[{name:'probe-window',configureServer(server){if(!lookupDelay)return;const graph=server.environments.ssr.moduleGraph;const get=graph.getModuleById.bind(graph);const sleeper=new Int32Array(new SharedArrayBuffer(4));graph.getModuleById=id=>{if(id.includes('/test/')&&id.endsWith('.mjs'))Atomics.wait(sleeper,0,0,lookupDelay);return get(id);};},async load(id){if(id.includes('/test/')&&id.endsWith('.mjs'))await new Promise(r=>setTimeout(r,probeDelay));}}]};\n")
         policy = {} if not controlled else dict(
             baseline=dict(onStart="lookup-only"), coverage=dict(enabled=False),
             runner=dict(tierSize=1 if self.opt.load_delay_ms >= 100 else 4, backlogTierSize=210, timeoutMs=120000, nice=0),
@@ -318,7 +319,7 @@ class Trial:
             i += 1
             self.stop.wait(.3)
 
-    def await_current(self, truth, seconds=120):
+    def await_current(self, truth, seconds=180):
         end = time.monotonic() + seconds
         matched = 0
         rows = None
@@ -537,7 +538,7 @@ class Trial:
                 else:
                     self.helper(1, stamp + 1)
                 self.phase = "first-edit"
-                delay = self.rand.uniform(0, 6) if self.opt.first_delay is None else self.opt.first_delay
+                delay = self.rand.uniform(self.opt.first_delay_min, self.opt.first_delay_max) if self.opt.first_delay is None else self.opt.first_delay
                 kill_window = None
                 if self.opt.case == "B":
                     delay = self.rand.uniform(0, self.listing_ms / 1000 + 1)
@@ -618,6 +619,7 @@ class Trial:
                        loadDelayMs=self.opt.load_delay_ms, killEdit=self.opt.kill_edit,
                        fixtureFiles=self.n, helperReaders=self.half,
                        walkDepth=getattr(self.opt, "walk_depth", 0),
+                       lookupDelayMs=getattr(self.opt, "lookup_delay_ms", 0),
                        listingWindowMs=self.listing_ms, attempted=len(self.results),
                        completed=sum("final" in r for r in self.results), results=self.results)
         (self.out / "results.json").write_text(json.dumps(summary, indent=2))
@@ -640,6 +642,9 @@ def main():
     parser.add_argument("--files", type=int, default=N)
     parser.add_argument("--helper-readers", type=int, default=HALF)
     parser.add_argument("--walk-depth", type=int, default=0)
+    parser.add_argument("--lookup-delay-ms", type=int, default=0)
+    parser.add_argument("--first-delay-min", type=float, default=0)
+    parser.add_argument("--first-delay-max", type=float, default=6)
     parser.add_argument("--variant", type=int, choices=range(9))
     opt = parser.parse_args()
     trial = Trial(opt)
