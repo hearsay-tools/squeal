@@ -634,12 +634,15 @@ fn a_comparison_that_does_not_end_costs_no_failure() {
         let (report, _) = told(call(&p.f, &p.id, hook.clone()).unwrap());
         vote(&p.f, &p.id, &hook, report, true);
         run(&p.f, &p.id, FAIL);
-        let (first, took) = cut(&p, edited, !edited);
+        let (first, took, stuck) = cut(&p, edited, !edited);
         assert!(took < BUDGET, "{took:?}");
         let first = first.expect("an answer");
         // Not delivered, so the next hook owes it again. That one does not wait.
         let hook = after_a_tool(edited);
+        // Keep Git stuck. A ready engine could prove the news by name
+        // after the read (032-926), rightly dropping the recorded label.
         let (second, next) = p.run(&hook, &[], |_| ());
+        fs::remove_file(stuck).unwrap();
         assert!(next < Duration::from_millis(900), "{next:?}");
         let second = second.unwrap();
         p.undelivered(&hook, &second);
@@ -664,7 +667,8 @@ fn a_comparison_that_does_not_end_calls_no_fix_current() {
     for slow in [false, true] {
         let p = Pair::new();
         fixed(&p);
-        let (reply, took) = cut(&p, false, slow);
+        let (reply, took, stuck) = cut(&p, false, slow);
+        fs::remove_file(stuck).unwrap();
         assert!(took < BUDGET, "{took:?}");
         // On a slow host there may be no time for its own proof, or for a vote.
         if let Some(text) = reply.ok().and_then(news) {
@@ -681,7 +685,8 @@ fn a_comparison_that_does_not_end_calls_no_fix_current() {
 /// With an edit it makes one before that ends. After a slow read there is no
 /// time for another one, and the comparison has all that is left (032-691).
 /// What is recorded takes a while to read, as in a large store.
-fn cut(p: &Pair, edited: bool, slow: bool) -> (Result<Reply, Refusal>, Duration) {
+/// The caller removes the returned file when Git may answer again.
+fn cut(p: &Pair, edited: bool, slow: bool) -> (Result<Reply, Refusal>, Duration, PathBuf) {
     fs::write(p.file(".slow"), "").unwrap();
     p.compared();
     fs::remove_file(p.file(".slow")).unwrap();
@@ -702,11 +707,10 @@ fn cut(p: &Pair, edited: bool, slow: bool) -> (Result<Reply, Refusal>, Duration)
     let began = Instant::now();
     let reply = p.here(&hook);
     let took = began.elapsed();
-    fs::remove_file(stuck).unwrap();
     if let Ok(reply) = &reply {
         p.undelivered(&hook, reply);
     }
-    (reply, took)
+    (reply, took, stuck)
 }
 
 fn after_a_tool(edited: bool) -> Hook {
