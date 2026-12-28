@@ -92,6 +92,7 @@ impl WorktreeEngine {
         let beside = self.scheduler.is_beside(tier.id);
         let pair = self.flights.iter().position(|f| {
             f.part == part
+                && !f.aside
                 && f.tier.kind != Kind::Slow
                 && tier.kind != Kind::Slow
                 && self.config.hosts[part].at().separate_pass()
@@ -207,7 +208,8 @@ impl WorktreeEngine {
         if let Some(other) = pair {
             self.flights[other].paired_batch = paired_batch;
         }
-        self.flights.push(Flight {
+        let place = self.flights.iter().position(|f| f.aside);
+        let flight = Flight {
             owned,
             detached: false,
             covered: false,
@@ -237,6 +239,8 @@ impl WorktreeEngine {
             timed_out: false,
             not_started: false,
             given_up: false,
+            aside: false,
+            waited: 0,
             remote,
             routed,
             machines: HashMap::new(),
@@ -256,7 +260,9 @@ impl WorktreeEngine {
             moved: Default::default(),
             open,
             before,
-        });
+        };
+        self.flights
+            .insert(place.unwrap_or(self.flights.len()), flight);
         if !self.claim_before_send {
             self.send_prepared(seq, true)?;
         }

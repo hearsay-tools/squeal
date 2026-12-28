@@ -121,7 +121,7 @@ impl WorktreeEngine {
         // Only a terminal flight can own a staged write. Never rotate one
         // out when the other worker answers during discovery or writer retry.
         if self.flights.first().is_some_and(Flight::active)
-            && let Some(n) = self.flights.iter().position(|f| !f.active())
+            && let Some(n) = self.flights.iter().position(|f| !f.active() && !f.aside)
         {
             self.flights[..=n].rotate_right(1);
         }
@@ -155,7 +155,9 @@ impl Flight {
             {
                 self.environment = Some(host.environment(timeout)?);
             }
-        } else if (self.needs_proof() && !self.completions().is_empty()
+        } else if (self.needs_proof()
+            // Without a finished file it still decides whether the walks stand.
+            && (!self.completions().is_empty() || self.stopped())
             || self.owned.is_none() && self.clean())
             && let Host::Js(host) = self.owned.as_mut().unwrap_or_else(|| &mut hosts[self.part])
         {

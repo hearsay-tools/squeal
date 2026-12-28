@@ -15,6 +15,9 @@ pub(super) struct Names {
 
 /// So many refused runs in a row follow each other at once.
 const AT_ONCE: u32 = 3;
+/// So many refused runs of a file that an edit had cut do not count. More can
+/// be the file's own: what its test writes looks like an edit too.
+const SPARED: u8 = 6;
 const FIRST_MS: u64 = 30_000;
 const LONGEST_MS: u64 = 600_000;
 
@@ -50,10 +53,22 @@ fn wait_ms(refused: u32) -> u64 {
 impl Entry {
     /// One more refused run. The next one follows at once or after a rest, and
     /// does not follow a rest by itself if it was `asked` for. `names`: only
-    /// those moved during the run, which began at these.
-    pub(super) fn refuse(&mut self, asked: bool, names: Option<&Arc<str>>) {
-        self.refused = self.refused.saturating_add(1);
+    /// those moved during the run, which began at these. If an edit had `cut`
+    /// the run, it was the edit that moved the inputs (032-1079).
+    pub(super) fn refuse(
+        &mut self,
+        run: RunId,
+        (asked, cut): (bool, bool),
+        names: Option<&Arc<str>>,
+    ) {
         self.by_names = names.is_some();
+        if cut && self.can_spare() {
+            self.spared += 1;
+            self.phase = Phase::Queued;
+            return;
+        }
+        self.refused = self.refused.saturating_add(1);
+        self.counted = Some(run);
         if let Some(names) = names.filter(|n| !self.tried.contains(n)) {
             self.tried.push(names.clone());
         }
@@ -62,6 +77,24 @@ impl Entry {
             self.rest = Some(if asked { Rest::Asked } else { Rest::Due });
             self.batch = None;
         } else {
+            self.phase = Phase::Queued;
+        }
+    }
+
+    /// Names that come and go have a rule of their own (032-910).
+    fn can_spare(&self) -> bool {
+        self.spared < SPARED && !self.by_names
+    }
+
+    /// An edit cuts this run, which was counted when the key moved.
+    fn pardon(&mut self, run: RunId) {
+        if self.counted != Some(run) || !self.can_spare() {
+            return;
+        }
+        self.counted = None;
+        self.refused = self.refused.saturating_sub(1);
+        self.spared += 1;
+        if self.rest.take().is_some() {
             self.phase = Phase::Queued;
         }
     }
@@ -85,13 +118,18 @@ impl Entry {
     /// Somebody asks for a run: the file starts anew.
     pub(super) fn wake(&mut self) {
         self.end_rest();
-        self.refused = 0;
+        self.forgive();
         self.by_names = false;
         self.tried.clear();
     }
 
+    fn forgive(&mut self) {
+        (self.refused, self.spared, self.counted) = (0, 0, None);
+    }
+
     pub(super) fn count_on(&mut self, old: &Entry) {
         self.refused = old.refused;
+        (self.spared, self.counted) = (old.spared, old.counted);
         self.by_names = old.by_names;
         self.tried.clone_from(&old.tried);
     }
@@ -102,15 +140,15 @@ impl Entry {
     pub(super) fn carry(
         &mut self,
         old: &Entry,
-        asked: bool,
+        (asked, cut): (bool, bool),
         outside: bool,
         names: Option<&Arc<str>>,
     ) {
         self.count_on(old);
         self.rest = old.rest;
         match old.phase {
-            Phase::Running(_) => self.refuse(asked, names),
-            Phase::Settled => self.refused = 0,
+            Phase::Running(run) => self.refuse(run, (asked, cut), names),
+            Phase::Settled => self.forgive(),
             Phase::Unknown if old.rest.is_some() => self.phase = Phase::Unknown,
             _ => (),
         }
@@ -140,6 +178,23 @@ impl Scheduler {
         if self.names.moved != moved {
             let text = text.cloned().unwrap_or_default();
             self.names = Names { text, moved };
+        }
+    }
+
+    /// Has an edit cut the run of this file that is open?
+    pub(super) fn open_run_is_cut(&self, id: FileId) -> bool {
+        let Some(Phase::Running(run)) = self.files.get(&id).map(|e| e.phase) else {
+            return false;
+        };
+        (self.flights.get(&run)).is_some_and(|f| f.cancelled == Some(Cancel::Backlog))
+    }
+
+    /// The files of a run that an edit cuts now, after their keys moved.
+    pub(super) fn pardon(&mut self, run: RunId) {
+        for id in &self.flights[&run].tier.files {
+            if let Some(entry) = self.files.get_mut(id) {
+                entry.pardon(run);
+            }
         }
     }
 
@@ -181,6 +236,11 @@ impl Scheduler {
             Phase::Running(_) => self.names_moved(flight, &entry.work).is_some(),
             _ => entry.by_names,
         };
+        let cut = flight.cancelled == Some(Cancel::Backlog);
+        let running = matches!(entry.phase, Phase::Running(_));
+        if running && cut && !names && entry.spared < SPARED {
+            return None;
+        }
         (runs >= AT_ONCE).then(|| Resting {
             runs,
             names,

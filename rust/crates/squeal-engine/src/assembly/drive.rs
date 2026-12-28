@@ -171,7 +171,7 @@ impl WorktreeEngine {
         }
         // A listing for a run that ended before goes on. Another one that ends
         // meanwhile waits for its own, or no result would ever arrive.
-        let listed = self.flights.first().is_some_and(|f| !f.active());
+        let listed = self.ended().next().is_some();
         let ended = self.poll_run(event)? && !listed;
         self.check_project_nodes();
         self.send_cuts()?;
@@ -217,7 +217,7 @@ impl WorktreeEngine {
         }
         if now < self.looks.again {
             // The runs are polled meanwhile. Nothing starts on an old look.
-            let idle = self.flights.is_empty();
+            let idle = self.flights.iter().all(|f| f.aside);
             return Ok(if idle { self.looks.again } else { soon });
         }
         if self.watch_check_pending()? {
@@ -237,7 +237,8 @@ impl WorktreeEngine {
         let mut wake = wake;
         let edited =
             !self.changed.is_empty() || !self.invalidations.is_empty() || !self.affected.is_empty();
-        let alone = self.flights.len() == 1 && self.config.hosts.len() == 1;
+        let runs = self.flights.iter().filter(|f| !f.aside).count();
+        let alone = runs == 1 && self.config.hosts.len() == 1;
         let mut busy = false;
         let mut replaced = vec![];
         for f in self.flights.iter_mut().filter(|f| f.active()) {
@@ -263,6 +264,11 @@ impl WorktreeEngine {
                 .min(soon)
                 .min(f.tier.deadline.filter(|d| *d > now).unwrap_or(u64::MAX));
             if f.owned.is_some() || self.state == State::Ready {
+                // The runner that lists is another one, but the end of this run
+                // begins a long listing anew (032-1076). A short one is faster.
+                busy |= self.state == State::Dirty
+                    && f.cut_ends_soon(now)
+                    && self.inventory.is_long(self.reg.whole_listing);
                 continue;
             }
             // Discovery beside a run, on the session that runs it, as in the
@@ -473,7 +479,7 @@ impl WorktreeEngine {
             }
             State::Key => self.key()?,
             State::Publish => unreachable!("waiting for inventory ack"),
-            State::Ready if self.flights.first().is_some_and(|f| !f.active()) => {
+            State::Ready if self.first_has_ended() => {
                 if self.start_before_saving(at, grant, sample)? {
                     return Ok(now);
                 }
@@ -509,7 +515,7 @@ impl WorktreeEngine {
             State::Ready | State::Quiet => {
                 let wake = self.schedule(wake, grant, at, sample)?;
                 self.listed.offer();
-                if self.inventory.partial && self.flights.is_empty() {
+                if self.inventory.partial && self.flights.iter().all(|f| f.aside) {
                     self.close_first();
                     return Ok(now);
                 }

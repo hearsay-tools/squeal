@@ -36,8 +36,12 @@ pub(in crate::assembly) struct Flight {
     pub(super) cut: Option<Cut>,
     pub(super) timed_out: bool,
     pub(super) not_started: bool,
-    /// Cut, and what it finished is run again: see `give_up_cut_runs`.
+    /// What it finished is run again: it waited for too many listings.
     pub(in crate::assembly) given_up: bool,
+    /// An edit cut it, and it waits for the whole listing (`first/aside.rs`).
+    pub(in crate::assembly) aside: bool,
+    /// Listings that began while it did.
+    pub(in crate::assembly) waited: u8,
     pub remote: Option<String>,
     pub routed: bool,
     pub(super) machines: HashMap<TestFileRef, String>,
@@ -62,17 +66,21 @@ pub(in crate::assembly) struct Flight {
     pub bar_all: bool,
     /// An edit moved the keys of all its files.
     pub overtaken: bool,
-    /// It ran in a slot and ended cleanly, so its place in the pool is free
-    /// before the save. Known here and not only by the scheduler: settings
-    /// that change replace that one meanwhile (032-602).
+    /// It ran in a slot and ended cleanly, or was set aside, so its place in
+    /// the pool is free before the save. Known here and not only by the
+    /// scheduler: settings that change replace that one meanwhile (032-602).
     pub left_place: bool,
     /// It ended well and can wait for others (`gather.rs`).
     pub waits: bool,
     /// How many bytes it keeps from its end to its save.
     pub keeps: usize,
 }
+/// Most cut runs end within 1.7 s, also on a slow machine (032-1076).
+const CUT_ENDS_MS: u64 = 2_000;
+
 pub(super) struct Cut {
     cause: CancelCause,
+    since: u64,
     deadline: u64,
     delivery: Option<CancelDelivery>,
     delivered: bool,
@@ -127,7 +135,7 @@ impl WorktreeEngine {
         let Some(id) = self
             .flights
             .iter()
-            .max_by_key(|f| f.beside)
+            .max_by_key(|f| (!f.aside, f.beside))
             .map(|f| f.tier.id)
         else {
             return Ok(false);
@@ -170,6 +178,12 @@ impl Flight {
     }
     pub fn cutting(&self) -> bool {
         self.cut.is_some()
+    }
+    /// Its end begins every listing anew that began before it. One that does
+    /// not end soon holds up nobody.
+    pub fn cut_ends_soon(&self, now: u64) -> bool {
+        let soon = |cut: &Cut| now < cut.since.saturating_add(CUT_ENDS_MS);
+        self.cut.as_ref().is_some_and(soon)
     }
     pub fn delivered(&self) -> Option<CancelCause> {
         self.cut
@@ -214,6 +228,7 @@ impl Flight {
         let delivery = call.cancel(host, cause, budget)?;
         self.cut = Some(Cut {
             cause,
+            since: now,
             deadline,
             // Only a direct native worker receives the cut synchronously.
             delivered: delivery.is_none() && !self.routed,
@@ -361,6 +376,7 @@ mod tests {
     fn only_a_delivered_cut_and_incomplete_clean_report_count() {
         let mut cut = Cut {
             cause: CancelCause::Stop,
+            since: 0,
             deadline: 0,
             delivery: None,
             delivered: false,

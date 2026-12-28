@@ -227,7 +227,7 @@ impl WorktreeEngine {
     // way. The caller must withdraw readiness before staging the result.
     pub(super) fn can_record_empty_crash(&self) -> bool {
         self.published()
-            && self.flights.len() == 1
+            && self.flights.iter().filter(|f| !f.aside).count() == 1
             && self.flights.first().is_some_and(|f| {
                 !f.active()
                     && f.empty_crash()
@@ -360,7 +360,7 @@ impl WorktreeEngine {
     }
 
     pub(super) fn proves(&self, f: &Flight) -> bool {
-        !f.active() && f.proven == Some((self.ledger.epoch(), self.withdrawals))
+        !f.active() && !f.aside && f.proven == Some((self.ledger.epoch(), self.withdrawals))
     }
 
     /// The question to the producers and the look at the files came after the

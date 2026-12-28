@@ -2,7 +2,7 @@
 //! doubtful. An edit's own tests are then walked, keyed and run ahead of the
 //! rest, and nothing of the rest is lost or run twice for it.
 use super::edit_first::{edit, test};
-use super::first_part::{Log, blocked, names, release, restart, restart_over, set, stopped};
+use super::first_part::{Log, blocked, names, release, restart, set, stopped};
 use super::*;
 use squeal_engine::assembly::FileStatus;
 
@@ -10,6 +10,8 @@ use squeal_engine::assembly::FileStatus;
 mod asked;
 #[path = "walks_again/elsewhere.rs"]
 mod elsewhere;
+#[path = "walks_again/long.rs"]
+mod long;
 #[path = "walks_again/returned.rs"]
 mod returned;
 #[path = "walks_again/switch.rs"]
@@ -23,11 +25,22 @@ fn listed_with(name: &str, before: fn(&Scratch)) -> (Scratch, WorktreeEngine, Lo
     listed_over(name, 3, before)
 }
 fn listed_over(name: &str, over: usize, before: fn(&Scratch)) -> (Scratch, WorktreeEngine, Log) {
+    listed_as(name, (over, usize::MAX), before)
+}
+/// `whole_listing` and `long_listing`.
+fn listed_as(
+    name: &str,
+    (over, long): (usize, usize),
+    before: fn(&Scratch),
+) -> (Scratch, WorktreeEngine, Log) {
     let (t, seed) = stopped(name, 0);
     t.write("package.json", r#"{"name":"x"}"#);
     t.write("old.mjs", "export default 1;");
     before(&t);
-    let mut e = restart_over(&t, seed, over);
+    let mut reg = t.reg();
+    reg.incarnation = "restart".into();
+    (reg.whole_listing, reg.long_listing) = (over, long);
+    let mut e = WorktreeEngine::start(reg, seed, 0).unwrap();
     let mut log = Log::default();
     log.rest(&mut e);
     (t, e, Log::default())

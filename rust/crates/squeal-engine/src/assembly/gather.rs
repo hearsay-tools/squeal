@@ -80,8 +80,7 @@ impl WorktreeEngine {
     /// waits for others. Nobody has seen the end of that one, so it is like a
     /// run that takes a little longer.
     pub(super) fn judges(&self) -> bool {
-        let mut ended = self.flights.iter().filter(|f| !f.active()).peekable();
-        ended.peek().is_some() && (self.gather.began.is_some() || !self.all_wait())
+        self.ended().next().is_some() && (self.gather.began.is_some() || !self.all_wait())
     }
     /// The files that waits have asked for in these last seconds.
     pub(super) fn awaited(&self) -> impl Iterator<Item = &TestFileRef> {
@@ -127,8 +126,7 @@ impl WorktreeEngine {
 
     fn can_gather(&mut self) -> bool {
         let limit = self.scheduler.unsaved_limit();
-        let ended = || self.flights.iter().filter(|f| !f.active());
-        let runs = ended().count();
+        let runs = self.ended().count();
         if self.gather.asked
             || self.stopping
             || runs >= limit
@@ -152,7 +150,7 @@ impl WorktreeEngine {
     /// Somebody waits for an answer that needs all runs judged that ended. If
     /// others went on to start and end, that moment would seldom come.
     pub(super) fn saves_first(&self) -> bool {
-        let ended = self.flights.iter().filter(|f| !f.active()).count();
+        let ended = self.ended().count();
         self.gather.asked
             && ended >= self.scheduler.slots()
             && !self.scheduler.edit_is_due(self.now)
@@ -172,8 +170,7 @@ impl WorktreeEngine {
 
     /// The same, asked of these runs only. The others count as ended.
     fn can_wait(&self, asked: impl Fn(&Flight) -> bool) -> bool {
-        let ended = || self.flights.iter().filter(|f| !f.active());
-        let ids: Vec<_> = ended().map(|f| f.tier.id).collect();
+        let ids: Vec<_> = self.ended().map(|f| f.tier.id).collect();
         if ids.is_empty() {
             return true;
         }
@@ -187,7 +184,7 @@ impl WorktreeEngine {
             .filter(|(files, end)| *end > self.now && !files.iter().any(goes_on))
             .flat_map(|(files, _)| files)
             .collect();
-        ended().filter(|f| asked(f)).all(|f| {
+        self.ended().filter(|f| asked(f)).all(|f| {
             let id = f.tier.id;
             f.waits
                 && !f.routed
