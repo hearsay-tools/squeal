@@ -84,7 +84,7 @@ export default defineConfig({
     { find: 'flavor', replacement: at('src/flavor/main') }, { find: 'thing', replacement: '@s/ui' },
     { find: 'pickcfg', replacement: at(existsSync(at('src/cfg/alt.ts')) ? 'src/cfg/alt.ts' : 'src/cfg/def.ts') },
     { find: 'envpick', replacement: at(\`src/env/\${flavor}.ts\`) } ] },
-  test: { pool: 'threads', maxWorkers: 4, setupFiles: ['./tests/setup.ts'], include: ['tests/**/*.test.ts'],
+  test: { pool: 'threads', maxWorkers: 4, setupFiles: ['./tests/setup.ts'],${projects ? '' : " include: ['tests/**/*.test.ts'],"}
 ${projects ? "    projects: [{ extends: true, test: { name: 'left', include: ['tests/l-*.test.ts'] } }, { extends: true, test: { name: 'right', include: ['tests/r-*.test.ts'] } }]," : ''}
   },
 });\n`);

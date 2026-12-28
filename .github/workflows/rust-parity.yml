@@ -97,3 +97,49 @@ jobs:
         with:
           name: rounds-${{ strategy.job-index }}
           path: evidence
+  mutations:
+    if: inputs.mutations != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        names: ${{ fromJSON(inputs.mutations) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7df650ddab1d276811e80965fbf929960e4cb204
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: probe
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - name: Mutations
+        run: |
+          set +e
+          (cd rust && rustup toolchain install)
+          export SQUEAL_NODE=$(command -v node)
+          python3 probe/docs/specifications/032-rust-core/research/probes/review-1082b/mutate.py . evidence ${{ matrix.names }}
+          exit $?
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutations-${{ strategy.job-index }}
+          path: evidence
