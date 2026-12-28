@@ -23,6 +23,27 @@ it("has the word", () => expect(import.meta.env.VITE_WORD ?? "none").toBeTruthy(
 export const VITEST_ENV_FILES: readonly Case[] = [
   {
     kind: "adapter:vitest",
+    name: "a hosted project with an unreadable production file (032-1096)",
+    why: "The inactive file cannot prevent a run. Only the settings the host loaded and nobody read separately can stand through a write.",
+    input: {
+      ...input({
+        ".env.production.local": "OTHER=1\n",
+        ".env": "VITE_WORD=one\n",
+        ".env.test": "TEST=1\n",
+        "vitest.config.ts":
+          'export default {test:{include:["*.test.ts"],globalSetup:"./setup.ts"}};',
+        "setup.ts": `import {existsSync} from "node:fs";
+export default function() { existsSync(".env.local"); }`,
+        [TEST.path]: `import { expect, it } from "vitest";
+import text from "./.env.test?raw";
+it("loads the setting and the file", () => expect(text).toContain("TEST=1"));`,
+      }),
+      hostWithDeniedEnv: ".env.production.local",
+      observe: true,
+    },
+  },
+  {
+    kind: "adapter:vitest",
     name: "a project without env files (row 032-1096)",
     why: "032-1096: the env files that could be there are named beside the environment and in no hash, so the key stays",
     input: input({}),

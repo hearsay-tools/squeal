@@ -115,6 +115,7 @@ fn changes_each_time() {
                     .is_some_and(|s| s.to_string_lossy().contains("3 runs in a row"))
             })
         });
+        live.step(); // Let a timed rest, if any, set its deadline.
         live.1 -= Duration::from_secs(120);
         assert_eq!(live.rest(), 0, "{body}");
         let status = live.0.status();
@@ -127,6 +128,8 @@ fn changes_each_time() {
                 "{why}"
             );
         }
+        t.write("a.spec.mjs", &spec(FORMS[0].2));
+        live.ends(&Outcome::Pass);
         live.0.shutdown().unwrap();
     }
 }

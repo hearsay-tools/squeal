@@ -55,7 +55,7 @@ import {
 } from "./coverage.js";
 import { closeEmptied } from "./empty-closed.js";
 import { everyEnvFile, GivenVariables } from "./env-files.js";
-import { type Loaded, observingSetup, starting } from "./env-loaded.js";
+import { type Loaded, observeSetup, observingSetup, starting } from "./env-loaded.js";
 import { environmentGraph, projectEnvironment } from "./environment.js";
 import { exclusion } from "./exclude.js";
 import { Gate, type Hold } from "./gate.js";
@@ -124,6 +124,8 @@ const NO_HINTS: VitestHints = { started: () => {}, size: () => {} };
  * adapter (`index.ts`) states them (spec 011 C14, row 011-329).
  */
 export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
+  /** Once, in a dedicated runner host before loading any project code. */
+  static readonly host = observeSetup;
   readonly name = "vitest";
   readonly adapterVersion = VITEST_ADAPTER_VERSION;
 

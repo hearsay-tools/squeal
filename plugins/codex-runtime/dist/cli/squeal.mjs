@@ -67373,12 +67373,6 @@ var init_coverage5 = __esm({
 });
 
 // src/runners/vitest/env-loaded.ts
-var env_loaded_exports = {};
-__export(env_loaded_exports, {
-  observeSetup: () => observeSetup,
-  observingSetup: () => observingSetup,
-  starting: () => starting
-});
 import { AsyncLocalStorage as AsyncLocalStorage2 } from "node:async_hooks";
 import { createRequire as createRequire3, syncBuiltinESMExports } from "node:module";
 import { join as join117, resolve as resolve29 } from "node:path";
@@ -67391,6 +67385,7 @@ function starting() {
 function observeSetup() {
   const recorder = observeRecorder();
   if (firstRead !== void 0 || !recorder) return;
+  prior = void 0;
   firstRead = /--(?:import|require|loader)|-r\b/.test(
     [process.env.NODE_OPTIONS, ...process.execArgv].join(" ")
   ) ? performance.timeOrigin : Date.now();
@@ -68930,6 +68925,10 @@ var init_virtual_reads = __esm({
 });
 
 // src/runners/vitest/adapter.ts
+var adapter_exports2 = {};
+__export(adapter_exports2, {
+  VitestAdapter: () => VitestAdapter
+});
 async function testSpecifications(vitest) {
   return supported(await vitest.globTestSpecifications());
 }
@@ -69046,6 +69045,8 @@ var init_adapter2 = __esm({
         this.#runtimeImports = new RuntimeImports(paths, this.#outside);
       }
       paths;
+      /** Once, in a dedicated runner host before loading any project code. */
+      static host = observeSetup;
       name = "vitest";
       adapterVersion = VITEST_ADAPTER_VERSION;
       #vitest = null;
@@ -97299,8 +97300,8 @@ var init_version5 = __esm({
 });
 
 // src/runners/pytest/adapter.ts
-var adapter_exports2 = {};
-__export(adapter_exports2, {
+var adapter_exports3 = {};
+__export(adapter_exports3, {
   PYTEST_ADAPTER_VERSION: () => PYTEST_ADAPTER_VERSION,
   createPytestAdapter: () => createPytestAdapter
 });
@@ -164723,8 +164724,8 @@ init_runtime2();
 init_tree_wire();
 var BUILD = {
   vitest: async (root, start2, hooks) => {
-    const { observeSetup: observeSetup2 } = await Promise.resolve().then(() => (init_env_loaded(), env_loaded_exports));
-    observeSetup2();
+    const { VitestAdapter: VitestAdapter2 } = await Promise.resolve().then(() => (init_adapter2(), adapter_exports2));
+    VitestAdapter2.host();
     const { createVitestAdapter: createVitestAdapter2 } = await Promise.resolve().then(() => (init_vitest(), vitest_exports));
     const { childEnv: childEnv2, maxWorkers } = start2.options;
     const coverage = vitestCoverage(start2, hooks);
@@ -164768,7 +164769,7 @@ var BUILD = {
     });
   },
   pytest: async (root, start2, hooks) => {
-    const { createPytestAdapter: createPytestAdapter2 } = await Promise.resolve().then(() => (init_adapter4(), adapter_exports2));
+    const { createPytestAdapter: createPytestAdapter2 } = await Promise.resolve().then(() => (init_adapter4(), adapter_exports3));
     const data2 = processOptions(start2);
     const project = data2.project;
     const { batchSize } = project;

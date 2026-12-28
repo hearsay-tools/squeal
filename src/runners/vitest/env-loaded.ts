@@ -23,6 +23,7 @@ export function starting() {
 export function observeSetup(): void {
   const recorder = observeRecorder();
   if (firstRead !== undefined || !recorder) return;
+  prior = undefined;
   firstRead = /--(?:import|require|loader)|-r\b/.test(
     [process.env.NODE_OPTIONS, ...process.execArgv].join(" "),
   )
