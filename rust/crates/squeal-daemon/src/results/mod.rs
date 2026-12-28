@@ -10,6 +10,8 @@ pub(crate) mod remote;
 mod stored;
 pub(crate) mod times;
 pub(crate) mod unresolved;
+#[cfg(feature = "daemon-allocator")]
+pub(crate) mod upgrade;
 mod write;
 
 pub use history::load;

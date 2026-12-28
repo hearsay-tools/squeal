@@ -1,0 +1,165 @@
+//! 032-1108. A remote host could have run an older tree under today's key.
+//! Remove the proof, not the observation: an unchanged failure is not news.
+use super::*;
+use crate::{
+    journal::queue::Request,
+    scratch::Scratch,
+    writer::{self, Job, Priority, Writer},
+};
+use squeal_json::parse;
+use squeal_store::StoreKind;
+
+const MARK: &str = "dev.upgrade.032-1108";
+
+/// The detached owner has no session environment. Look at the launching
+/// user's pool file only on first open, outside the writer transaction.
+pub(crate) fn before_ready(scratch: &Scratch, writer: &Writer, inherited: bool) -> io::Result<()> {
+    if !scratch.is_live()
+        || writer::snapshot(scratch, StoreKind::Main, |tx| {
+            tx.prepare("SELECT 1 FROM meta WHERE key=?")?.exists([MARK])
+        })?
+    {
+        return Ok(());
+    }
+    let common = scratch.common_dir();
+    let path = if inherited {
+        std::env::var_os(crate::launch::POOLS_PATH).map(std::path::PathBuf::from)
+    } else {
+        None
+    }
+    .unwrap_or_else(crate::launch::pools_path);
+    let configured = squeal_remote::settings::load_remote_settings_at(path)
+        .stack_for(common.parent().unwrap_or(common), common)
+        .is_some_and(|(_, stack)| stack.pools.iter().any(|p| p.lane().is_some()));
+    Request::new(Job::new("upgrade", Priority::Ledger, move |tx| {
+        apply(tx, configured)
+    }))
+    .wait(writer)
+}
+
+// Rust registration token followed by the run sequence. The stable bridge
+// keeps its UUID. Imports have no such producer either.
+fn rust(id: &str) -> bool {
+    id.split_once('-').is_some_and(|(token, seq)| {
+        crate::primitives::valid_token(token)
+            && !seq.is_empty()
+            && seq.bytes().all(|b| b.is_ascii_digit())
+    })
+}
+
+fn used_remote(tx: &Transaction<'_>) -> Result<bool> {
+    if tx
+        .prepare("SELECT 1 FROM meta WHERE key GLOB 'remote-machine:*'")?
+        .exists([])?
+    {
+        return Ok(true);
+    }
+    if let Some(Value::Object(runs)) = remote::read(tx, "failed-run-remotes")?
+        && runs.iter().any(|(id, files)| {
+            id.as_str().is_some_and(rust)
+                && files
+                    .as_object()
+                    .is_some_and(|o| o.iter().any(|(_, machine)| machine.as_str().is_some()))
+        })
+    {
+        return Ok(true);
+    }
+    let mut stmt = tx.prepare("SELECT value FROM meta WHERE key GLOB 'dev.results.*'")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        if let Some((_, body)) = row.get_ref(0)?.as_str()?.split_once(':')
+            && let Ok(v) = parse(body)
+            && v["remote"].as_str().is_some()
+            && v["run"].as_str().is_some_and(rust)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub(crate) fn apply(tx: &Transaction<'_>, configured: bool) -> Result<()> {
+    // Record a negative decision too. Adding the first pool later is not an upgrade.
+    if tx.execute(
+        "INSERT OR IGNORE INTO meta(key,value) VALUES (?, '1')",
+        [MARK],
+    )? == 0
+        || !(configured || used_remote(tx)?)
+    {
+        return Ok(());
+    }
+    // Results by key, including older sets and the actual-machine key of a
+    // routed run. runs.test_files.sets alone cannot supply any outcome.
+    tx.execute(
+        "DELETE FROM results WHERE substr(run_id,33,1)='-'
+        AND length(run_id)>33 AND substr(run_id,1,32) NOT GLOB '*[^a-f0-9]*'
+        AND substr(run_id,34) NOT GLOB '*[^0-9]*'
+        AND check_id IN (SELECT id FROM checks WHERE kind IN ('file','test'))",
+        [],
+    )?;
+    let names = tx
+        .prepare("SELECT key FROM meta WHERE key GLOB 'dev.results.*'")?
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<Result<Vec<_>>>()?;
+    let mut evidence = history::Evidence::new(tx)?;
+    let mut get = tx.prepare("SELECT value FROM meta WHERE key=?")?;
+    let mut put = tx.prepare("UPDATE meta SET value=?2 WHERE key=?1")?;
+    let mut owe = tx.prepare(
+        "UPDATE test_file_keys SET key=NULL,pending='queued'
+        WHERE worktree_id=? AND project=? AND path=?",
+    )?;
+    let mut pending = tx.prepare(
+        "UPDATE known_states SET validity='pending',pending_phase='queued'
+        WHERE worktree_id=? AND check_id IN (SELECT id FROM checks
+        WHERE project=? AND test_path=? AND kind IN ('test','file'))",
+    )?;
+    for key in names {
+        let Ok(name) = parse(&key["dev.results.".len()..]) else {
+            continue;
+        };
+        let (Some(wt), Some(project), Some(path)) =
+            (name[0].as_str(), name[1].as_str(), name[2].as_str())
+        else {
+            continue;
+        };
+        let file = TestFileRef::new(project, path);
+        let raw: String = get.query_row([&key], |r| r.get(0))?;
+        let mut count = 0;
+        // Never re-sign corrupt evidence or stable's changes on a rollback.
+        let Some(record) = evidence.verify_value(wt, &file, &key, Some(&raw), |_| {
+            count += 1;
+            Ok(())
+        })?
+        else {
+            continue;
+        };
+        let Some(run) = record["run"].as_str().filter(|id| rust(id)) else {
+            continue;
+        };
+        if record["key"].as_str().is_none() {
+            continue;
+        }
+        // Omit rather than null: null would assert a run that could not be saved.
+        let body = Value::Object(
+            record
+                .as_object()
+                .unwrap()
+                .iter()
+                .filter(|(k, _)| *k != "key")
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+        );
+        history::witness(
+            &mut evidence,
+            &mut put,
+            wt,
+            &file,
+            run,
+            &to_string(&body),
+            count,
+        )?;
+        owe.execute([wt, project, path])?;
+        pending.execute([wt, project, path])?;
+    }
+    Ok(())
+}

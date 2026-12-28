@@ -103,8 +103,12 @@ fn present(p: &Path) -> bool {
 }
 
 pub fn load_remote_settings(env: &WorktreeEnv) -> RemoteSettings {
-    let pools = pools_settings_path(env);
-    let legacy = legacy_remote_settings_path(env);
+    load_remote_settings_at(pools_settings_path(env))
+}
+
+/// The detached clone owner knows only the launching user's pools path.
+pub fn load_remote_settings_at(pools: PathBuf) -> RemoteSettings {
+    let legacy = pools.with_file_name(REMOTE_FILE);
     let primary = present(&pools);
     let fallback = present(&legacy);
     let path = if !primary && fallback { legacy } else { pools };

@@ -34,6 +34,16 @@ pub struct Launch {
 const SCOPES: [&[&str]; 2] = [&["-p", "OOMPolicy=continue"], &[]];
 
 impl Launch {
+    fn startup(&self, cmd: &mut Command) {
+        if self
+            .args
+            .first()
+            .is_some_and(|arg| arg == "--serve-live-inherited")
+        {
+            cmd.env(super::POOLS_PATH, super::pools_path());
+        }
+    }
+
     pub fn new(program: &Path) -> Self {
         Self {
             program: program.into(),
@@ -110,6 +120,7 @@ impl Launch {
         if let Some(settings) = self.usable(&SCOPES, deadline)? {
             let mut cmd = self.scope(settings);
             cmd.arg(&self.program).args(&self.args).stdin(lifetime);
+            self.startup(&mut cmd);
             return run(cmd, deadline, Mode::Scope);
         }
         let mut cmd = Command::new(&self.program);
@@ -117,6 +128,7 @@ impl Launch {
         if let Some(dir) = &self.runtime_dir {
             cmd.env("XDG_RUNTIME_DIR", dir);
         }
+        self.startup(&mut cmd);
         run(cmd, deadline, Mode::Setsid)
     }
 }
