@@ -13,6 +13,8 @@ pub struct RouterOptions {
     /// Resolve live policy with `dormant::runners_used` at each walk.
     pub used: Arc<dyn Fn() -> Vec<RemoteRunner> + Send + Sync>,
     pub log: Log,
+    /// Why a pool was passed that a walk really asked.
+    pub failed: Log,
     pub say: Say,
     pub on_bound: Arc<dyn Fn() + Send + Sync>,
     pub heartbeat: Duration,
@@ -33,6 +35,7 @@ impl RouterOptions {
             allowed: Arc::new(|| true),
             used: Arc::new(|| vec![RemoteRunner::Vitest]),
             log: Arc::new(|_| {}),
+            failed: Arc::new(|_| {}),
             say: Arc::new(|_, _| {}),
             on_bound: Arc::new(|| {}),
             heartbeat: Duration::from_millis(HEARTBEAT_MS as u64),

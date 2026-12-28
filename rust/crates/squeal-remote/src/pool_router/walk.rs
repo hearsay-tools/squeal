@@ -11,11 +11,18 @@ impl Passes {
         self.waits.push(wait)
     }
     fn unavailable(&mut self, watch: &mut LeaseWatch, name: &str, why: String, tried: bool) {
-        self.pass(format!("{name} {why}"), format!("{name} unreachable"));
+        let why = format!("{name} {why}");
+        self.pass(why.clone(), why);
         watch.unavailable(name, tried);
     }
 }
 impl<R: PoolRemote> Core<R> {
+    /// A pool that was really asked. The log keeps its reason, which the next walk's line replaces.
+    fn failed(&self, passes: &mut Passes, watch: &mut LeaseWatch, name: &str, why: &str) {
+        let why = masked::masked(why);
+        (self.o.failed)(&format!("remote pool {name} {why}"));
+        passes.unavailable(watch, name, why, true);
+    }
     pub(super) fn unbind(&self) {
         let (remote, slot) = {
             let mut s = self.state.lock().unwrap();
@@ -92,7 +99,7 @@ impl<R: PoolRemote> Core<R> {
             self.state.lock().unwrap().slot = Some(slot.clone());
             match slot.claim(Some(&self.exiting)) {
                 Err(e) => {
-                    passes.unavailable(watch, name, format!("unavailable ({e})"), true);
+                    self.failed(&mut passes, watch, name, &format!("unavailable ({e})"));
                     self.unbind();
                     continue;
                 }
@@ -142,7 +149,7 @@ impl<R: PoolRemote> Core<R> {
                     let why = outcome
                         .reason
                         .map_or_else(|| "unreachable".into(), |s| format!("unreachable ({s})"));
-                    passes.unavailable(watch, name, why, true);
+                    self.failed(&mut passes, watch, name, &why);
                 }
             }
         }

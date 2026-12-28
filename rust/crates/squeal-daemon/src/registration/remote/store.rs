@@ -105,6 +105,8 @@ impl Store {
         let s = self.clone();
         o.set_meta = Arc::new(move |key, value| report(s.write(move |tx| set(tx, &key, &value))));
         o.log = Arc::new(|text| eprintln!("remote: {text}"));
+        let s = self.clone();
+        o.failed = Arc::new(move |text| s.scratch.log(&s.id, text));
         let once = std::sync::atomic::AtomicBool::new(outage);
         o.hooks.outage_before =
             Arc::new(move || once.swap(false, std::sync::atomic::Ordering::AcqRel));

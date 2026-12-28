@@ -523,10 +523,11 @@ impl Driver {
                 | Explicit::Stored => unreachable!(),
                 // Admission only: the walk's outcome reaches the client's own
                 // bounded poll, never by holding this owner (032-431).
-                Explicit::Wake if e.remote().is_some_and(|r| r.dormant()) => e
-                    .admit_remote_wake()
-                    .map_err(io::Error::other)
-                    .map(|()| e.reconcile()),
+                Explicit::Wake if e.remote().is_some_and(|r| r.dormant()) => {
+                    e.admit_remote_wake();
+                    e.reconcile();
+                    Ok(())
+                }
                 Explicit::Wake => Ok(()),
                 Explicit::Force(files) => e.request_live_forced(files),
                 Explicit::Again(files) => e.request_again(files, false),

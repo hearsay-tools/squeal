@@ -249,7 +249,7 @@ fn clean_revert_waits_for_explicit_wake_with_or_without_listing() {
             assert!(!t.0.join("local").exists());
         }
         check_dormant(&e);
-        e.admit_remote_wake().unwrap();
+        e.admit_remote_wake();
         bind(&e, gate);
         verdict(&t, &mut e);
         e.shutdown().unwrap();
