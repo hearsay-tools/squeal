@@ -68,8 +68,12 @@ fn drawn_sequences_review_1105() {
             log.rest(&mut e);
             let mut rows=e.status().files; rows.sort_by(|a,b|a.file.path.cmp(&b.file.path));
             for f in rows {
+                let verdict=f.known.as_ref().and_then(|k|k.states.first()).map(|s|format!("{:?}",s.outcome)).unwrap_or_else(||"none".into());
+                let n=f.file.path[1..3].parse::<usize>().unwrap();
+                let want=if values[n]==2 { "Fail" } else { "Pass" };
+                if f.current { assert_eq!(verdict,want,"mode={mode} seq={seq} path={}",f.file.path); }
                 let count=log.runs.iter().flatten().filter(|p|**p==f.file.path).count();
-                println!("COMPARE mode={mode} seq={seq} path={} key={} current={} queued={} phase={:?} runs={count}",f.file.path,f.key,f.current,f.phase==Some(Phase::Queued),f.phase);
+                println!("COMPARE mode={mode} seq={seq} path={} key={} current={} queued={} phase={:?} runs={count} verdict={verdict} want={want}",f.file.path,f.key,f.current,f.phase==Some(Phase::Queued),f.phase);
             }
         }
         e.shutdown().unwrap();

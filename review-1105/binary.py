@@ -401,39 +401,86 @@ class Side:
             self.sh(self.bin, "stop")
 
 
-def capture(s, k, due, wall):
-    time.sleep(max(0,due-time.monotonic()))
-    q=s.status()
+TARGET=name(N-1)
+def prepare(s):
+    for a in (["init","-q"],["config","user.name","Probe"],["config","user.email","probe@example.invalid"]):s.sh("git",*a,check=True)
+    s.write(".gitignore","node_modules/\n.vite/\n")
+    s.write("package.json",json.dumps(dict(name="review-1105",private=True,type="module")))
+    (s.root/"node_modules").symlink_to(SRC/"node_modules",target_is_directory=True)
+    s.write("vitest.config.mjs","const ms=process.argv.includes('runner-host')?%d:0;const t=id=>id.includes('/test/')&&id.endsWith('.mjs');export default {cacheDir:'.vite',test:{include:['test/*.test.mjs'],isolate:false,maxWorkers:2},plugins:[{name:'slow-listing',configureServer(s){if(!ms)return;const g=s.environments.ssr.moduleGraph,get=g.getModuleById.bind(g),z=new Int32Array(new SharedArrayBuffer(4));g.getModuleById=id=>{if(t(id))Atomics.wait(z,0,0,ms);return get(id);};}}]};" % O.lookup)
+    s.write("squeal.config.json",json.dumps(dict(baseline=dict(onStart=O.mode),coverage=dict(enabled=False),runner=dict(tierSize=2,backlogTierSize=210,nice=0),stop=dict(waitMs=0,blockOnKnownFailures=False,requireFullSuite=False))))
+    s.write("src/wide.mjs","export const wide=0; // 0\n")
+    s.write("src/shared.mjs","export const value=0;\n")
+    s.write("src/via.mjs","export {wide} from './wide.mjs';\n")
+    for i in range(N):
+        s.write(f"src/t{i:03}.mjs","export default 0;\n")
+        target=i==N-1
+        imports="import {wide} from '../src/via.mjs';import {value} from '../src/shared.mjs';" if target else "import {wide} from '../src/wide.mjs';const value=0;"
+        s.write(name(i),"import {it,expect} from 'vitest';"+imports+f"import '../src/t{i:03}.mjs';it('probe-{i:03}',async()=>{{await new Promise(r=>setTimeout(r,process.env.PROBE_PLAIN?1:{400 if target else 35}));expect(value+wide).toBe(0);}});\n")
+    s.sh("git","add",".",check=True);s.sh("git","commit","-qm","fixture",check=True)
+    s.hook("session-start","SessionStart");s.sh(s.bin,"start")
+    s.sh(s.bin,"run","--all","--wait","90000",timeout=95)
+    expected={name(i):"pass" for i in range(N)}
+    if not s.settle(expected):raise RuntimeError("initial baseline did not settle")
+    return expected
+
+def run_count(s,wall):
     db=sqlite3.connect(f"file:{s.store()}?mode=ro",uri=True,timeout=20)
-    runs=db.execute("select test_files from runs where started_at>=?",(wall,)).fetchall()
-    counts=collections.Counter(p for (row,) in runs for p in json.loads(row))
-    db.close()
-    row=dict(side=s.side,mode=O.mode,round=k,status=q,keys=s.keys(),runs=dict(counts),withoutResult=None if not q else N-len(q["cur"]))
-    s.rows.append(row)
-    print(json.dumps(row),flush=True)
+    rows=db.execute("select test_files from runs where started_at>=?",(wall,)).fetchall();db.close()
+    return dict(collections.Counter(p for (row,) in rows for p in json.loads(row)))
 
 def go(s):
-    pending=[]
+    poll=None
     try:
-        s.prepare()
-        for k in range(20):
-            wall=time.time()*1000
-            s.wide(k+1)
-            time.sleep([0,.2,.7,1.5,3][k%5])
-            s.wide(0)
-            s.write(f"unrelated-{k}.txt",str(k))
-            due=time.monotonic()+60
-            t=threading.Thread(target=capture,args=(s,k,due,wall));t.start();pending.append(t)
-        for t in pending:t.join()
+        expected=prepare(s)
+        poll=threading.Thread(target=s.poll,daemon=True);poll.start()
+        for k in range(O.rounds):
+            round_id=O.shard*O.rounds+k
+            s.samples.clear();wall=time.time()*1000;start=s.now()
+            s.wide(round_id+1)
+            deadline=time.monotonic()+15;prelude=False
+            while time.monotonic()<deadline:
+                q=s.status()
+                if q and not q["part"] and q["running"]>=8 and TARGET not in q["cur"]:prelude=True;break
+                time.sleep(.04)
+            q=s.status();before=q
+            s.write(f"notes-{round_id}.txt","new walks\n")
+            s.write("src/shared.mjs","export const value=1;\n")
+            broken=s.now()
+            delay=[.1,.8,1.3,1.8,2.6][(k+O.shard)%5]
+            time.sleep(delay)
+            before_undo=s.status();undone=s.now()
+            s.write("src/shared.mjs","export const value=0;\n")
+            s.write("src/t005.mjs",f"export default {round_id+1};\n")
+            s.write("src/t006.mjs",f"export default {round_id+1};\n")
+            s.write(f"unrelated-{round_id}.txt","unrelated new file\n")
+            deadline=time.monotonic()+60;finished=False
+            while time.monotonic()<deadline:
+                q=s.status()
+                if q and s.now()-undone>.75 and not q["part"] and q["cur"]==expected and q["rev"]!=(before_undo or {}).get("rev"):
+                    finished=True;break
+                time.sleep(.06)
+            q=s.status();samples=list(s.samples)
+            first=[x for x in samples if broken<x["t"]<undone and x["part"] and x["cur"].get(TARGET)=="fail"]
+            second=[x for x in samples if x["t"]>undone and x["part"] and x["rev"]!=(before_undo or {}).get("rev")]
+            row=dict(side=s.side,mode=O.mode,shard=O.shard,round=round_id,delay=delay,prelude=prelude,undoBetweenFirstParts=bool(first and second),firstSamples=first,secondSamples=second,settled=finished,seconds=round(s.now()-undone,2),status=q,keys=s.keys(),runs=run_count(s,wall),missing=None if not q else sorted(set(expected)-set(q["cur"])),wrong=None if not q else {p:[v,expected[p]] for p,v in q["cur"].items() if v!=expected[p]})
+            s.rows.append(row)
+            with (OUT/f"{s.side}.jsonl").open("a") as f:f.write(json.dumps(row)+"\n")
+            print(json.dumps({a:b for a,b in row.items() if a not in ("keys","status","firstSamples","secondSamples")}),flush=True)
+            if not finished:
+                s.sh(s.bin,"run","--all","--force","--wait","90000",timeout=95)
+                if not s.settle(expected):raise RuntimeError(f"forced reset after round {round_id} failed")
+        truth=s.truth()
+        print(json.dumps(dict(side=s.side,plainTruth=collections.Counter(truth.values()),matches=truth==expected)),flush=True)
+    except BaseException as e:print(json.dumps(dict(side=s.side,unfinished=repr(e))),flush=True)
+    finally:
+        s.stop.set()
+        if poll:poll.join(20)
         for p in s.logs():(OUT/f"{s.side}-{p.name}").write_bytes(p.read_bytes()[-2000000:])
-        (OUT/f"{s.side}.json").write_text(json.dumps(s.rows))
-    except BaseException as e:
-        print(json.dumps(dict(side=s.side,unfinished=repr(e))),flush=True)
-    finally:s.sh(s.bin,"stop")
+        s.sh(s.bin,"stop")
 sides={x:Side(x) for x in ["base","head"]}
 threads=[threading.Thread(target=go,args=(s,)) for s in sides.values()]
 for t in threads:t.start()
 for t in threads:t.join()
-for k in range(20):
-    rows=[next((r for r in sides[x].rows if r["round"]==k),None) for x in ["base","head"]]
-    print(json.dumps(dict(compare=k,mode=O.mode,unfinished=any(r is None for r in rows),values=[None if r is None else dict(withoutResult=r["withoutResult"],runs=sum(r["runs"].values()),filesRun=len(r["runs"]),part=(r["status"] or {}).get("part")) for r in rows])),flush=True)
+for a,b in zip(sides["base"].rows,sides["head"].rows):
+    print(json.dumps(dict(compare=a["round"],mode=O.mode,missing=[a["missing"],b["missing"]],between=[a["undoBetweenFirstParts"],b["undoBetweenFirstParts"]],runs=[sum(a["runs"].values()),sum(b["runs"].values())])),flush=True)
