@@ -34,6 +34,7 @@ def recount(rows):
     details = dict(wrong=[], countMismatches=[], failureBeforeOwn=[],
                    calibration=[], settled=[], rest=[], crashes=[], idle=[])
     hook_names = Counter()
+    hook_events = Counter()
     for row in rows:
         kind = row['kind']
         if kind in ['write','unlink']:
@@ -93,6 +94,7 @@ def recount(rows):
             metrics['failureDuringCall'] += bool(row.get('failureDuringCall'))
             for verdict, name in row['told']:
                 hook_names[f"{row['root']}:{verdict}:{name}"] += 1
+                hook_events[f"{row['root']}:{row['event']}:{verdict}:{name}"] += 1
         elif kind == 'key-calibration':
             details['calibration'].append(dict(variant=row['variant'],
                 differences=len(row['differences']), writerKeyed=row['writerKeyed'], readerKeyed=row['readerKeyed']))
@@ -129,6 +131,7 @@ def recount(rows):
             details['summaryWrongCount'] = len(summary['wrongCurrent'])
     details['metrics'] = dict(metrics)
     details['notifications'] = dict(hook_names)
+    details['notificationsByEvent'] = dict(hook_events)
     return details
 
 
