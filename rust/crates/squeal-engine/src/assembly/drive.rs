@@ -592,6 +592,13 @@ impl WorktreeEngine {
             self.project_nodes = nodes;
             self.invalidate_hosts();
         }
+        // The walk has settled. Retire a stale speculative copy just like an
+        // active one, and wait for its worker before starting a replacement.
+        if std::mem::take(&mut self.remote.stale_tree) {
+            for host in std::mem::take(&mut self.remote.prepared).into_values() {
+                self.retire_pass(host, None)?;
+            }
+        }
         if self.restart {
             if self.flights.iter().any(|f| f.active() && f.owned.is_none()) {
                 return Ok(());

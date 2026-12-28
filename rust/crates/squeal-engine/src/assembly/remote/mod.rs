@@ -42,6 +42,9 @@ pub(super) struct Remote {
     pub machine: MachineCore,
     pub identity: Option<crate::keying::Identity>,
     pub prepared: HashMap<usize, Host>,
+    /// A lane can export the tree while the owner still waits for the pool.
+    pub exporting: Arc<AtomicBool>,
+    pub stale_tree: bool,
 }
 
 fn start_background(remote: &DaemonRemote) {
@@ -128,6 +131,12 @@ impl WorktreeEngine {
         if let Some((key, stack)) = &stack {
             self.remote.lookup.configure(&options, key, stack);
         }
+        let exporting = self.remote.exporting.clone();
+        let start = options.start_host;
+        options.start_host = Arc::new(move |opts| {
+            exporting.store(true, Ordering::Release);
+            start(opts)
+        });
         let bound = options.on_bound.clone();
         let flag = self.remote.resume.clone();
         options.on_bound = Arc::new(move || {

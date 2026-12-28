@@ -506,6 +506,15 @@ impl WorktreeEngine {
         }
         let rev = batch.pass.revision();
         let changed = batch.changed();
+        // Until discovery takes the prepared hosts, an edit that requires a
+        // restart would retire nobody. Even an unchanged first pass cannot
+        // prove a tree exported before it: the baseline is not an edit log.
+        if !self.remote.prepared.is_empty()
+            && (self.ledger.head().is_none() || changed && batch.impact.is_none())
+            && self.remote.exporting.load(std::sync::atomic::Ordering::Acquire)
+        {
+            self.remote.stale_tree = true;
+        }
         if batch.withdraws(&self.ledger) {
             self.regrown = false;
             self.note_withdrawal()?;
