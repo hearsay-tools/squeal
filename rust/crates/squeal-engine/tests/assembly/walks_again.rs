@@ -8,6 +8,7 @@ use squeal_engine::assembly::FileStatus;
 
 #[path = "walks_again/asked.rs"]
 mod asked;
+pub(crate) use asked::pass;
 #[path = "walks_again/elsewhere.rs"]
 mod elsewhere;
 #[path = "walks_again/long.rs"]

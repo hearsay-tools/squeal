@@ -186,7 +186,7 @@ impl Scheduler {
         let Some(Phase::Running(run)) = self.files.get(&id).map(|e| e.phase) else {
             return false;
         };
-        (self.flights.get(&run)).is_some_and(|f| f.cancelled == Some(Cancel::Backlog))
+        (self.flights.get(&run)).is_some_and(Flight::is_cut_short)
     }
 
     /// The files of a run that an edit cuts now, after their keys moved.
@@ -236,7 +236,7 @@ impl Scheduler {
             Phase::Running(_) => self.names_moved(flight, &entry.work).is_some(),
             _ => entry.by_names,
         };
-        let cut = flight.cancelled == Some(Cancel::Backlog);
+        let cut = flight.is_cut_short();
         let running = matches!(entry.phase, Phase::Running(_));
         if running && cut && !names && entry.spared < SPARED {
             return None;

@@ -18,6 +18,7 @@ pub use remote::{RemoteUnbound, heals_on_recovery};
 mod rest;
 pub use rest::Resting;
 mod runs;
+mod spent;
 pub use runs::{Cancel, End, Report};
 mod width;
 
@@ -336,6 +337,8 @@ struct Flight {
     answered: bool,
     seq: u64,
     cancelled: Option<Cancel>,
+    /// Somebody waits for a file of it, or an edit has queued one.
+    asked: bool,
     /// It hung when it was cancelled.
     hung: bool,
     ended: BTreeSet<FileId>,

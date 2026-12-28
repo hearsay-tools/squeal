@@ -250,7 +250,7 @@ pub struct WorktreeEngine {
     look: HashSet<TestFileRef>,
     scheduler: Scheduler,
     /// Background runs that an edit cuts at the next step (`early.rs`).
-    yields: Vec<squeal_scheduler::RunId>,
+    yields: Vec<(squeal_scheduler::RunId, squeal_scheduler::Cancel)>,
     planner_wake: Option<u64>,
     /// The last plan was refused a grant, and the last step made a plan.
     asking: bool,

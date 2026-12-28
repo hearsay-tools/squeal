@@ -435,6 +435,7 @@ impl WorktreeEngine {
         if ahead {
             self.first.before.get_or_insert(last);
         }
+        self.end_spent_runs();
         Ok(())
     }
 }

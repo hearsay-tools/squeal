@@ -7,6 +7,8 @@ pub enum Cancel {
     Backlog,
     Timeout,
     Yield,
+    /// Each file it had left has a stored pass by now.
+    Spent,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -56,6 +58,14 @@ impl Flight {
         } else {
             Silent::Unknown
         }
+    }
+}
+
+impl Flight {
+    /// It was ended early for no fault of its files, so a refused one of them
+    /// does not count towards a rest.
+    pub(super) fn is_cut_short(&self) -> bool {
+        matches!(self.cancelled, Some(Cancel::Backlog | Cancel::Spent))
     }
 }
 
@@ -265,7 +275,7 @@ impl Scheduler {
             let runs = entry.phase == Phase::Running(run);
             let refused = results.get(&id) == Some(&Report::Unstable) && end != End::NotStarted;
             if runs && refused {
-                let cut = f.cancelled == Some(Cancel::Backlog);
+                let cut = f.is_cut_short();
                 entry.refuse(run, (asked, cut), names.as_ref());
             }
             // It had no turn, or needs another: no edit has cut that run. Its key

@@ -679,6 +679,11 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   the next publication: the tests of the run make and remove such files. So do
   a runner's settings: no test of theirs is an edit's, and after a cut the
   background waits 20 s.
+  A background run also ends, with each publication, once all files it has left
+  have a stored pass at their present keys (`end_spent_runs`, 032-1076). In a
+  new worktree the first tests make folders that the keys of many others name,
+  and at the keys after that another worktree has passes. One file without such
+  a pass keeps the run, and so does somebody who asks for one of its files.
   A run cut for other work, or at its time limit, has 10 s to end: the
   Vitest host needs up to 6.5 s to kill workers. A stop has 2 s, also when
   the run was cut before. A run that takes longer costs its host and a

@@ -90,15 +90,36 @@ impl WorktreeEngine {
         for run in runs {
             let now = self.now;
             if (lanes.iter()).any(|&lane| self.scheduler.edit_comes(now, run, lane)) {
-                self.yields.push(run);
+                self.yields.push((run, Cancel::Backlog));
             }
+        }
+    }
+
+    /// After a publication: what a background run has left to do can have turned
+    /// up in the store since it began (`Scheduler::is_spent`).
+    pub(super) fn end_spent_runs(&mut self) {
+        let Some(index) = &self.inventory.index else {
+            return;
+        };
+        let passed = |id| {
+            let file = self.inventory.file(&self.ledger, id);
+            let key = index.get(&self.ledger, &file);
+            let hit = key.is_some_and(|key| self.hit(&self.inventory, id, &file, key));
+            let known = self.outcomes.known(&self.ledger, &file);
+            hit && known.is_some_and(|k| k.states.iter().all(|s| s.outcome != Outcome::Fail))
+        };
+        let spent = |&run: &RunId| self.scheduler.is_spent(run, passed);
+        let runs: Vec<_> = self.background().filter(spent).collect();
+        for run in runs {
+            self.scheduler.end_spent(run);
+            self.yields.push((run, Cancel::Spent));
         }
     }
 
     /// The next step sends the cuts, before it looks or lists again.
     pub(super) fn send_cuts(&mut self) -> io::Result<()> {
-        for run in std::mem::take(&mut self.yields) {
-            self.yield_tier(run, Cancel::Backlog)?;
+        for (run, reason) in std::mem::take(&mut self.yields) {
+            self.yield_tier(run, reason)?;
         }
         Ok(())
     }
