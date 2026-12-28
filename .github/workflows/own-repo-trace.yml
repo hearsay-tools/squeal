@@ -15,7 +15,7 @@ jobs:
       matrix:
         include:
           - { side: A, ref: cez/60735288-own-repo-trace-order }
-          - { side: B, ref: 257c6560d33518c7756c565e4b0415e1efdadec4 }
+          - { side: B, ref: 9a7b28eeb466d47be57f1dfb1825252799afa7d9 }
           - { side: C, ref: '' }
     env:
       TARGET: x86_64-unknown-linux-musl
