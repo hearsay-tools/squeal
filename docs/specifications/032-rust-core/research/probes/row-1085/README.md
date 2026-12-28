@@ -31,11 +31,30 @@ file to become current; its duration and remaining states are recorded.
 `crash` schedules eight shards of five B rounds for each version, 40 each.
 `idle` schedules five D rounds per version, with six worktrees, alternating
 writers, then 30 seconds without status or hooks; daemon CPU and run counts
-are recorded. Each job has a ten-minute bound and at most 38 jobs run at once. B records the
+are recorded. Each job has a ten-minute bound. A uses at most 30 jobs and the
+other stages at most ten; dispatches are staggered to keep their combined
+concurrency at or below 40. B records the
 writer's committed results and receiver states, waits a seeded random
 0 to 2.5 seconds and records them again, then SIGKILLs only
 the daemon holding that scratch clone's lifetime lock, restarts both worktrees,
-and checks correctness without another edit. A missed window is unverified.
+and checks correctness without another edit. Adoption before the kill is a
+recorded stratum of this case, not a setup error.
+
+Variant 9 proves reader rest by observing its runner host close during 75
+seconds without any reader command. Only after the writer finishes does one
+reader hook run. Read-only SQLite observations record adoption and origins
+before normal status sampling starts. `rest-pilot` calibrates this on both
+versions. `long` repeats variants 6, 10, 12 and 13 once per version with a
+170-second settlement bound: default background execution starts after 120
+seconds without edits. Short-round queued files in these cases are waiting
+for that quiet time.
+
+`recount.py` streams raw observations from downloaded artifact directories or
+ZIPs, independently compares uncrossed samples with their state oracle, and
+records crossed, unverified and unreadable counts separately. It also retains
+notification episodes, run requests, rest witnesses, crash strata and idle
+measurements. It runs no tests. Driver errors are excluded from completed
+rounds and must be replaced so both versions have equal per-variant counts.
 
 `mutations.py` requires a named test to pass at control and fail by assertion
 with one deliberate change to each of key filtering, the inherited-pass rule,
