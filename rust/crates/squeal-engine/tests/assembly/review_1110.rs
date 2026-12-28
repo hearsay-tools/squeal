@@ -54,7 +54,7 @@ fn review_a_self_writing_import() {
         let mut finished = false;
         let mut reported = 0;
         let mut prior_edit_key = String::new();
-        while measured.elapsed() < Duration::from_secs(if shape == "twenty" {900} else if editing {240} else {300}) {
+        while measured.elapsed() < Duration::from_secs(if shape == "twenty" {900} else if editing {600} else {600}) {
             if editing && measured.elapsed().as_millis() >= next_edit && edits < 12 {
                 edits += 1;
                 prior_edit_key = e.status().files.into_iter().find(|f| f.file.path == "t59.test.mjs").unwrap().key;

@@ -58,7 +58,9 @@ jobs:
         side: [base, head]
         kind: [touch, same, restore]
         edit: ["no", "yes"]
+        round: [1, 2, 3, 4, 5]
     env:
+      PROBE_ROUNDS: "1"
       PROBE_KIND: ${{ matrix.kind }}
       PROBE_EDIT: ${{ matrix.edit }}
     steps:
@@ -72,7 +74,7 @@ jobs:
         with:
           name: engine-${{ matrix.side }}
           path: rust
-      - name: A, five rounds and plain Vitest oracle
+      - name: A, one isolated round and plain Vitest oracle
         run: |
           chmod +x rust/review-assembly
           mkdir -p rust/target/tmp
@@ -82,7 +84,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: a-${{ matrix.side }}-${{ matrix.kind }}-${{ matrix.edit }}
+          name: a-${{ matrix.side }}-${{ matrix.kind }}-${{ matrix.edit }}-${{ matrix.round }}
           path: a.log
   slow:
     needs: build
