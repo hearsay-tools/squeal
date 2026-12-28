@@ -18,5 +18,8 @@ elif mode=='full':
     for i in range(3):
         for c in('plain','new','fixed'): add(f'C-{c}-{i}',f'c.py 2 2000 {c}')
     for i in range(2): add(f'D-{i}','d.py 5',PAR=3)
+elif mode=='stop':
+    # "run cancelled: squeal stop" came on 4-core machines only: base and head in turn in one job
+    for i in range(12): add(f'S-{i}','s.py 12 base,head '+('parentlink' if i%2 else 'parentlink,link'),PAR=4)
 else: raise SystemExit(f'no mode {mode}')
 print(json.dumps(dict(include=J)))
