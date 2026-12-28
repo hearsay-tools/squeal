@@ -1,0 +1,150 @@
+name: Review 1097 second round
+on:
+  push:
+    branches: ['cez/60735288-rev-1097*']
+    paths: ['.github/review-1097-r2.py', '.github/workflows/review-1097-r2.yml']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52295383976
+          github-token: ${{ github.token }}
+          path: binaries
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: |
+          chmod +x binaries/binary-*/squeal
+          ln -s binary-r2-base binaries/binary-base
+          ln -s binary-r2-head binaries/binary-head
+      - run: python3 .github/review-1097-r2.py smoke binaries
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-smoke
+          path: review-output
+  cases:
+    needs: smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: plain-force-kept-first, mode: race, args: 'plain force kept-first' }
+          - { name: plain-force-live-first, mode: race, args: 'plain force live-first' }
+          - { name: force-plain-kept-first, mode: race, args: 'force plain kept-first' }
+          - { name: force-plain-live-first, mode: race, args: 'force plain live-first' }
+          - { name: dies, mode: announce, args: dies }
+          - { name: suspended, mode: announce, args: suspended }
+          - { name: never-asks, mode: announce, args: never-asks }
+          - { name: timeout-again, mode: announce, args: timeout-again }
+          - { name: daemon-stop, mode: announce, args: daemon-stop }
+          - { name: two-announce, mode: announce, args: two-announce }
+          - { name: two-live, mode: announce, args: two-live }
+          - { name: one-dies-one-timeout, mode: announce, args: one-dies-one-timeout }
+          - { name: expiry-refresh, mode: announce, args: expiry-refresh }
+          - { name: A-before-wait, mode: A, args: 'before-listing wait' }
+          - { name: A-before-not-run, mode: A, args: 'before-listing not-run' }
+          - { name: A-bind-wait, mode: A, args: 'at-bind wait' }
+          - { name: A-bind-not-run, mode: A, args: 'at-bind not-run' }
+          - { name: A-listing-wait, mode: A, args: 'during-listing wait' }
+          - { name: A-listing-not-run, mode: A, args: 'during-listing not-run' }
+          - { name: A-run-wait, mode: A, args: 'during-run wait' }
+          - { name: A-run-not-run, mode: A, args: 'during-run not-run' }
+          - { name: C-announce, mode: mutation, args: 'r2-no-announce announcement-prevents-duplicate' }
+          - { name: C-settle, mode: mutation, args: 'r2-no-settle admission-settles-kept' }
+          - { name: C-force, mode: mutation, args: 'r2-no-force kept-force-is-preserved' }
+          - { name: C-expiry, mode: mutation, args: 'r2-no-expiry announcement-expires-in-15s' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52295383976
+          github-token: ${{ github.token }}
+          path: binaries
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: |
+          chmod +x binaries/binary-*/squeal
+          ln -s binary-r2-base binaries/binary-base
+          ln -s binary-r2-head binaries/binary-head
+      - name: Observe and print each round
+        env:
+          MODE: ${{ matrix.mode }}
+          ARGS: ${{ matrix.args }}
+        run: python3 .github/review-1097-r2.py "$MODE" binaries $ARGS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-${{ matrix.name }}
+          path: review-output
+  listing-long:
+    needs: smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { build: base, run: 52291265300 }
+          - { build: head, run: 52291265300 }
+          - { build: r2-base, run: 52295383976 }
+          - { build: r2-head, run: 52295383976 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+          path: binaries
+          pattern: binary-*
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: chmod +x binaries/binary-*/squeal
+      - name: Three observations, four minutes each, no further request
+        env:
+          BUILD: ${{ matrix.build }}
+        run: python3 .github/review-1097-r2.py listing240 binaries "$BUILD"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-listing240-${{ matrix.build }}
+          path: review-output
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fc28971a77bd1a1c808ff5e98dd6d8f93b974a52
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: Linux-X64-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: Linux-X64-cargo-
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - name: Exact repaired-head focused tests
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo fmt --check
+          cargo test --locked -p squeal-cli --test cli daemon::remote_walk -- --test-threads=1
