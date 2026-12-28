@@ -1,4 +1,4 @@
-name: Own speed focused (032-1109 review)
+name: Own speed focused (032-1110 views red)
 on:
   push:
     branches: ["cez/60735288-own-245-bench"]
@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ca7f70a6b33754628fa5d2bad4e83871a3b62487
+          ref: a8c997d3c21281f501e6c7f19e3f01e18571e10e
           persist-credentials: false
       - run: cd rust && rustup toolchain install
       - uses: actions/cache@v4
@@ -30,11 +30,10 @@ jobs:
             rust/target
           key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-rotation-${{ github.sha }}
           restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
-      - name: Scheduler rotation and neighbours
+      - name: Show the two redundant descents
         working-directory: rust
         run: |
-          cargo fmt -p squeal-scheduler -- --check
-          trap 'grep -E "^test |^  (left|right):|^error" scheduler.log' EXIT
-          cargo test --locked -j 4 -p squeal-scheduler --test backlog_cancellation --test early --test aside --test cut_rests --test second --test requested_choice --test requested_group --test runs --test plan --test lanes --test many --test kept_edits --test names > scheduler.log 2>&1
-          grep -q '^test an_uncut_return_does_not_rotate .*ok' scheduler.log
-          grep -q '^test a_many_edit_keeps_its_front_after_a_cut .*ok' scheduler.log
+          trap 'grep -E "^test |^  (left|right):|^error|^assertion.*failed" views.log' EXIT
+          if cargo test --locked -j 4 -p squeal-engine --lib a_settled_view_saves >views.log 2>&1; then exit 1; fi
+          grep 'directory still reopened' views.log
+          cargo test --locked -j 4 -p squeal-engine --test listing ignored_entries_and_replacements >>views.log 2>&1
