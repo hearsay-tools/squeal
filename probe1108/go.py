@@ -43,6 +43,22 @@ def finish(x,n,kind,action,marks,wait_start):
         details=dict(selection=final.get('selection'),logs=[dict(path=str(p.relative_to(x.h)),tail=p.read_text(errors='replace')[-2500:]) for p in x.h.rglob('*.log') if p.stat().st_size<1000000][:4])
     observed_times=[json.loads(line)['at'] for line in before_plain if line.startswith('{') and json.loads(line).get('at',0)>=marks['begin']]
     emit(round=n,kind=kind,action=action,version=x.v,marks=marks,treeTimes=trees,startReplyTimes=starts,runTimes=runs,hitWindow=hit,starts=len(starts),firstExecutionMs=min(observed_times)-marks['begin'] if observed_times else None,firstCurrentAfterEditMs=first,final=observed,plain=oracle,mismatch=mismatch,unfinished=bool(absent),unfinishedDetails=details,observations=before_plain,db=x.db())
+def configure_nested(x,n,marks):
+    if os.environ.get('REVIEW_R2') and n < 6:
+        # Track in the outer repository before establishing the boundary.
+        put(x.r/'vendor/data','good')
+        x.commit('outer tracked nested member')
+        x.cmd('git','init','-q','vendor')
+        marks['nestedRepository']=True
+        marks['readsNestedDuringStart']=n in [1,2]
+        if n in [1,2]:
+            setup=x.r/'setup.mjs'
+            put(setup,setup.read_text()+"globalThis.snapshot.vendor=fs.readFileSync('vendor/data','utf8');globalThis.bad ||= globalThis.snapshot.vendor.includes('bad');")
+
+def mutate_nested(x,marks):
+    if marks.get('readsNestedDuringStart'):
+        put(x.r/'vendor/data','bad')
+
 def trial(n,kind='A'):
     version='4.1.10' if n%5==0 else '5.0.3'
     x=Fixture(version,['a.test.mjs']);configure(x)
@@ -60,6 +76,7 @@ def trial(n,kind='A'):
         if kind=='ignored':
             # Tracked under an ignore rule, thus carried by the actual sync.
             put(x.r/'data/ignored.mjs','good');x.commit('tracked');put(x.r/'.gitignore','node_modules/\ndata/ignored.mjs\n');action='ignored'
+        configure_nested(x,n,marks)
         x.commit('initial tree')
         if mode=='first' and n%9==7:
             x.start();x.status(12000)
@@ -96,6 +113,7 @@ def trial(n,kind='A'):
                     faults.append('no new export/start observed');return
                 delay=rng.randrange(0,601);marks['drawMs']=delay;marks['trigger']=trigger
                 time.sleep(delay/1000);marks['mutationAt']=time.time_ns()//1000000
+                mutate_nested(x,marks)
                 if kind=='unchanged':return
                 elif kind=='stream':
                     for i in range(100):put(x.r/f'data/new{i:03}.mjs','bad');time.sleep(.1)
@@ -127,6 +145,7 @@ def trial(n,kind='A'):
     finally:x.close()
 
 if CASE=='pilot': rounds=[(0,'A'),(1,'A'),(2,'A')]
+elif CASE.startswith('R'):rounds=[(n,'A') for n in range(int(CASE[1:])*5,int(CASE[1:])*5+5)]
 elif CASE.startswith('A'):rounds=[(n,'A') for n in range(int(CASE[1:])*10,int(CASE[1:])*10+10)]
 elif CASE.startswith('B'):rounds=[(n,'stream') for n in range(int(CASE[1:])*5,int(CASE[1:])*5+5)]
 elif CASE.startswith('I'):rounds=[(n,'ignored') for n in range(int(CASE[1:])*5,int(CASE[1:])*5+5)]
