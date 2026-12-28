@@ -260,6 +260,22 @@ fn the_same_files_elsewhere_are_the_same() {
     assert_ne!(a.parts().unwrap(), b.parts().unwrap());
 }
 
+/// The main checkout has a folder `.git`, a linked worktree a file.
+#[test]
+fn a_linked_worktree_is_the_same_as_the_main_checkout() {
+    let (main, linked) = (Repo::new("main"), Repo::new("linked"));
+    main.write(".git/HEAD", "ref: refs/heads/main");
+    linked.write(".git", "gitdir: elsewhere");
+    for r in [&main, &linked] {
+        r.write(".hidden/skills/readme.md", "");
+        r.link(".hidden/skills/x", "../../apart");
+        r.link(".shown", "apart");
+    }
+    assert_eq!(main.parts().unwrap(), linked.parts().unwrap());
+    linked.write(".shown.ts", "");
+    assert_ne!(main.parts().unwrap(), linked.parts().unwrap());
+}
+
 #[test]
 fn what_cannot_be_compared_is_undecided() {
     type Case = (&'static str, fn(&Repo));

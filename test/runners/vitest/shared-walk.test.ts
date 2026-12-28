@@ -31,9 +31,23 @@ describe("vitest adapter: the settings that lead imports", SLOW, () => {
     expect(w?.settings).toContain("packages/$1/a.ts");
   });
 
-  it("allows a plugin that only gives settings", async () => {
-    const { walks: w } = await walks(plugin("mine", "config: () => ({})"));
-    expect(w).toBeDefined();
+  it.each([
+    ["only gives settings", "config: () => ({})"],
+    ["adds a reporter", "configureVitest: () => {}"],
+    ["changes a page", "transformIndexHtml: (html) => html"],
+    ["marks a build", 'apply: "build", generateBundle() {}'],
+  ])("allows a plugin that %s", async (_, more) => {
+    expect((await walks(plugin("mine", more))).walks).toBeDefined();
+  });
+
+  it("compares the settings as a plugin of Vitest leaves them", async () => {
+    const { walks: w } = await walks(
+      plugin(
+        "mine",
+        'configureVitest: ({ project }) => { project.vite.config.resolve.alias.push({ find: "late", replacement: join(d, "src/late.ts") }); }',
+      ),
+    );
+    expect(w?.targets).toEqual(["src/late.ts"]);
   });
 
   it.each([
