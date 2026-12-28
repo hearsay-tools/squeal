@@ -26,6 +26,15 @@ impl Entry {
         // to the edit that it runs for.
         self.by_edit |= old.by_edit && !matches!(old.phase, Phase::Running(_));
     }
+
+    /// It starts in the background, where a place near the edited file is good
+    /// for one run (TS `requeueFile`). Edits cut such runs, and the slowest
+    /// files would lead each one, so that the quick ones behind never ran.
+    pub(super) fn takes_its_turn(&mut self) {
+        if self.origin != Origin::Edit && self.work.priority != Priority::Failing {
+            self.work.priority = self.work.priority.max(Priority::Transitive);
+        }
+    }
 }
 
 impl Scheduler {

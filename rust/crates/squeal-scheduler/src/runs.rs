@@ -263,6 +263,9 @@ impl Scheduler {
             if refused && end != End::NotStarted {
                 entry.refuse(asked, names.as_ref());
             }
+            if end == End::NotStarted {
+                entry.work.priority = f.selected[&id].priority;
+            }
             entry.phase = match results.get(&id) {
                 _ if end == End::NotStarted => Phase::Queued,
                 Some(Report::Accepted) => Phase::Settled,
