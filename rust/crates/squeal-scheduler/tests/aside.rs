@@ -151,3 +151,45 @@ fn a_group_that_was_put_off_is_not_put_off_anew() {
     assert_eq!(step(&mut s, 45), Step::Idle(Some(55)));
     assert_eq!(paths(&start(&mut s, 55)), [0]);
 }
+
+/// A run that has ended and that a first part cannot judge.
+#[test]
+fn a_run_that_waits_aside_holds_no_lane_and_keeps_its_files() {
+    let mut s = Scheduler::new(Policy::new(1, 10, None));
+    for n in 0..3 {
+        s.enqueue(0, file(n), Origin::Backlog);
+    }
+    let run = start(&mut s, 0);
+    assert_eq!(paths(&run), [0, 1, 2]);
+    s.enqueue(1, file(9), Origin::Edit);
+    assert_eq!(step(&mut s, 1), Step::Cancel(run.id, Cancel::Backlog));
+    s.wait_aside(run.id);
+    let aside = s.set_aside(|id| [1, 9].contains(&id.path));
+    // One of its files is in the first part and runs there again.
+    assert_eq!(queued(&s), [1, 9]);
+    let edit = start(&mut s, 2);
+    assert_eq!(paths(&edit), [9]);
+    s.finish(edit.id, End::Completed, [(file(9).id, Report::Accepted)]);
+    assert!(s.selected(run.id, file(0).id).is_some());
+    s.take_back(aside);
+    assert_eq!(queued(&s), [1]);
+    let done = [0, 1].map(|n| (file(n).id, Report::Accepted));
+    assert!(s.finish(run.id, End::Cancelled, done));
+    let phase = |n: u32| s.state(file(n).id).unwrap().1;
+    assert_eq!(
+        [0, 1, 2].map(phase),
+        [Phase::Settled, Phase::Queued, Phase::Queued]
+    );
+}
+
+#[test]
+fn a_run_that_is_lost_while_it_waits_leaves_no_file_behind() {
+    let mut s = Scheduler::new(Policy::new(1, 10, None));
+    s.enqueue(0, file(0), Origin::Backlog);
+    let run = start(&mut s, 0);
+    s.wait_aside(run.id);
+    let aside = s.set_aside(|_| false);
+    assert!(s.finish(run.id, End::Cancelled, []));
+    s.take_back(aside);
+    assert_eq!(queued(&s), [0]);
+}

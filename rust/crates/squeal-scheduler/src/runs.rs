@@ -62,7 +62,8 @@ impl Flight {
 impl Scheduler {
     /// Frozen key/revision and routing facts, even after re-key or deletion.
     pub fn selected(&self, run: RunId, id: FileId) -> Option<&Work> {
-        self.flights.get(&run)?.selected.get(&id)
+        let f = self.flights.get(&run).or_else(|| self.waiting.get(&run))?;
+        f.selected.get(&id)
     }
 
     /// Progress only. The final report, not this event, settles a file.
@@ -222,7 +223,8 @@ impl Scheduler {
         end: End,
         reports: impl IntoIterator<Item = (FileId, Report)>,
     ) -> bool {
-        let Some(f) = self.flights.remove(&run) else {
+        let f = self.flights.remove(&run);
+        let Some(f) = f.or_else(|| self.waiting.remove(&run)) else {
             return false;
         };
         // An offer is not an acquisition. Undo the immediate launch if the

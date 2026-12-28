@@ -212,7 +212,7 @@ fn after_a_cut_a_widely_loaded_file_still_runs_its_own_test_first() {
     });
     assert!(lists[0], "{lists:?}");
     assert!(early.contains(&"leaf.test.mjs".into()), "{early:?} {ran:?}");
-    // What the cut run had finished runs once more, and nothing is lost.
+    // What the cut run had finished is saved after that, and nothing is lost.
     let runs = |name: &str| ran.iter().filter(|f| *f == name).count();
     assert_eq!((runs("other.test.mjs"), runs("slow.test.mjs")), (1, 1));
     assert_eq!(runs("leaf.test.mjs"), 1);

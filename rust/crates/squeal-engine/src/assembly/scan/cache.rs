@@ -181,6 +181,7 @@ impl WorktreeEngine {
         self.interrupt_scan();
         for f in self.flights.iter_mut() {
             f.covered = !f.active();
+            f.waits_again();
         }
         let regrown = std::mem::take(&mut self.regrown);
         let changes = &self.invalidations;

@@ -484,12 +484,18 @@ listing too (032-1076). Differences to the above:
   new: a new document alone would cost a listing for nothing. Not beside an open
   run either: that one is judged by the whole inventory, and the rest would wait
   for its end.
-- Except background runs that the edit cut (`give_up_cut_runs`, 032-1076). Once
-  they have ended, the first part begins and nothing of them is saved: they end
-  as cancelled without a report, and all their files are queued again. The edit
-  reaches most tests there, so few of their results would have been of a present
-  key. In the scheduler such a cut counts as one without a result, so three in a
-  row let the next background run go on (`early.rs`).
+- Except background runs that the edit cut (`first/aside.rs`, 032-1076). Once
+  they have ended, the first part begins and they wait aside. The first whole
+  listing that begins after their end judges them, file by file, as if there had
+  been no first part. A first part cannot: it has no key of their files.
+  - They stay in `flights`, behind the others, so what bars an open run bars them
+    too. In the scheduler they hold no lane (`Scheduler::wait_aside`).
+  - What a change reaches is asked of `First::before` as well, since the
+    published first part knows only its own files.
+  - A file that the first part takes, or that somebody asks to run anew, is
+    barred there: an older result must not follow a newer one.
+  - After six more listings, about three edits, the run is given up and all its
+    files are queued again.
 - `First::before` keeps the whole inventory until the next one. Keys, Python
   selections and settled evidence are compared with it, so the rest runs only
   what moved. `First::queue` keeps the others' queue, rests and waits

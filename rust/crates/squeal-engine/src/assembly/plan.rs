@@ -291,6 +291,7 @@ impl WorktreeEngine {
         }
         self.seeded = kept;
         if ahead {
+            self.part_from_cut_runs(&next);
             self.first.queue = self.scheduler.set_aside(|id| next.contains(id));
         }
         let warm = self.config.facts.baseline_on_start() == "lookup-then-run-missing";
@@ -428,6 +429,7 @@ impl WorktreeEngine {
             self.reschedule.clear();
             self.affected.clear();
             self.first.before = None;
+            self.flights.iter_mut().for_each(|f| f.aside = false);
         }
         let last = std::mem::replace(&mut self.inventory, next);
         if ahead {

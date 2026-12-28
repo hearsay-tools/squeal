@@ -121,7 +121,7 @@ impl WorktreeEngine {
         // Only a terminal flight can own a staged write. Never rotate one
         // out when the other worker answers during discovery or writer retry.
         if self.flights.first().is_some_and(Flight::active)
-            && let Some(n) = self.flights.iter().position(|f| !f.active())
+            && let Some(n) = self.flights.iter().position(|f| !f.active() && !f.aside)
         {
             self.flights[..=n].rotate_right(1);
         }

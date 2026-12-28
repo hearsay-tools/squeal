@@ -122,7 +122,7 @@ impl WorktreeEngine {
     /// Those that hold a place in the pool: not a slot whose run has ended,
     /// which is active up to its save (032-602).
     pub fn charged_tiers(&self) -> impl Iterator<Item = &squeal_scheduler::Tier> {
-        let charged = self.flights.iter().filter(|f| !f.left_place);
+        let charged = self.flights.iter().filter(|f| !f.left_place && !f.aside);
         charged.map(|f| &f.tier)
     }
     /// Those with fewer files that still run than workers they started with,

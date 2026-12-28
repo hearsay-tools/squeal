@@ -355,6 +355,8 @@ pub struct Scheduler {
     seq: u64,
     files: BTreeMap<FileId, Entry>,
     flights: BTreeMap<RunId, Flight>,
+    /// Those that have ended and wait for another listing (`aside.rs`).
+    waiting: BTreeMap<RunId, Flight>,
     turns: Turns,
     /// The longest file of the runs since very many wait for an edit.
     shown: BTreeMap<Lane, u64>,
@@ -382,6 +384,7 @@ impl Scheduler {
             files: BTreeMap::new(),
             names: Default::default(),
             flights: BTreeMap::new(),
+            waiting: BTreeMap::new(),
             turns: Turns::default(),
             shown: BTreeMap::new(),
             before_start: None,

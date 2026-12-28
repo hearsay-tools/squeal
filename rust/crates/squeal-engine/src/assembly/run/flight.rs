@@ -36,8 +36,12 @@ pub(in crate::assembly) struct Flight {
     pub(super) cut: Option<Cut>,
     pub(super) timed_out: bool,
     pub(super) not_started: bool,
-    /// Cut, and what it finished is run again: see `give_up_cut_runs`.
+    /// What it finished is run again: it waited for too many listings.
     pub(in crate::assembly) given_up: bool,
+    /// An edit cut it, and it waits for the whole listing (`first/aside.rs`).
+    pub(in crate::assembly) aside: bool,
+    /// Listings that began while it did.
+    pub(in crate::assembly) waited: u8,
     pub remote: Option<String>,
     pub routed: bool,
     pub(super) machines: HashMap<TestFileRef, String>,
@@ -125,7 +129,7 @@ impl WorktreeEngine {
         let Some(id) = self
             .flights
             .iter()
-            .max_by_key(|f| f.beside)
+            .max_by_key(|f| (!f.aside, f.beside))
             .map(|f| f.tier.id)
         else {
             return Ok(false);
