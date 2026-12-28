@@ -1,0 +1,14 @@
+name: Glob forms on stable (032-1094), throwaway
+on: { push: { branches: ["cez/60735288-glob-stable"] } }
+permissions: { contents: read }
+jobs:
+  forms:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy: { fail-fast: false, matrix: { vitest: ["5.0.3", "4.1.10"] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: "26.13.0" }
+      - run: mkdir /tmp/stable && git archive squeal--v0.1.812 plugins/claude-code | tar x -C /tmp/stable && cp glob.mjs /tmp/ && node /tmp/glob.mjs /tmp/stable/plugins/claude-code ${{ matrix.vitest }}
