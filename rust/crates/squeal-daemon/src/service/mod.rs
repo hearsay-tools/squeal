@@ -286,6 +286,7 @@ impl Service {
             Request::Stats => Ok(self.stats()),
             // The desk answers these itself, only while Starting.
             Request::Intend { .. } | Request::Abandon => Err(Refusal::Invalid),
+            Request::Resume { settings } => self.resume(settings, end),
             Request::Register { settings, replace } => in_turn(end, || {
                 self.register(settings.clone(), replace.clone(), end)
             }),

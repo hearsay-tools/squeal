@@ -159,6 +159,10 @@ pub enum Explicit {
 
 /// One request per connection. `files` opts in to individual observations.
 pub enum Request {
+    /// A status call, only to the clone already running. Never lift a stop.
+    Resume {
+        settings: Settings,
+    },
     Register {
         settings: Settings,
         replace: Option<String>,

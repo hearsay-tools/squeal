@@ -240,7 +240,12 @@ impl Session {
                     break Some(engine);
                 }
                 // Another call registers it at this moment (032-996).
-                launch::Target::Starting if Instant::now() + AGAIN < end => thread::sleep(AGAIN),
+                launch::Target::Starting
+                | launch::Target::Settled(launch::Registration::Retiring(_))
+                    if Instant::now() + AGAIN < end =>
+                {
+                    thread::sleep(AGAIN)
+                }
                 _ => return Err(MISS),
             }
         };
@@ -393,7 +398,14 @@ impl Session {
                 }
                 (eligible, Prior::Expected(marked))
             }
-            Some(Plan::Direct(prior)) => (false, prior),
+            Some(Plan::Direct(prior)) => {
+                // A prompt or Before normally needs no engine. After giving
+                // up a watch it is also the first chance to see a missed edit.
+                let eligible = self.engine.is_none()
+                    && crate::status_wait::look::unlooked(&self.settings.root)
+                    && self.preflight(&request)?.0;
+                (eligible, prior)
+            }
             Some(Plan::CheckLaunch) => {
                 let (eligible, stamp) = self.preflight(&request)?;
                 (eligible, stamp.map_or(Prior::Missing, Prior::Expected))

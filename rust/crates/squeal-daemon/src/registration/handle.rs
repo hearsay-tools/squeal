@@ -115,7 +115,20 @@ impl Published {
 pub(crate) const SLOW: std::ops::Range<Duration> =
     Duration::from_millis(200)..Duration::from_millis(800);
 
+/// Only the owner can prove that its sleep has no queued checks behind it.
+/// Ask only under pressure: that proof visits the scheduler's inventory.
+#[derive(Default, PartialEq)]
+enum Rest {
+    #[default]
+    Awake,
+    Sleeping,
+    Asked,
+    Offered,
+    Taken,
+}
+
 struct Shared {
+    rest: Mutex<Rest>,
     bell: Arc<Bell>,
     seen: Arc<Published>,
     /// Since when.
@@ -183,6 +196,7 @@ impl Handle {
         let (bell, sleeper) = Bell::new()?;
         let shared = Arc::new(Shared {
             bell,
+            rest: Default::default(),
             seen: Default::default(),
             unwatched: AtomicBool::new(false),
             stopped: Default::default(),
@@ -523,6 +537,25 @@ impl Handle {
     }
     pub fn stop(&self) {
         self.0.shared.stop();
+    }
+    /// Called under the registry lock. None: not resting. False: ask again
+    /// after the owner's next step. True: the owner cannot take another step.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn take_rest(&self) -> Option<bool> {
+        let mut state = self.0.shared.rest.lock().unwrap();
+        match *state {
+            Rest::Sleeping => {
+                *state = Rest::Asked;
+                self.0.shared.bell.ring();
+                Some(false)
+            }
+            Rest::Asked => Some(false),
+            Rest::Offered => {
+                *state = Rest::Taken;
+                Some(true)
+            }
+            _ => None,
+        }
     }
     pub fn finished(&self) -> bool {
         match &*self.0.thread.lock().unwrap() {

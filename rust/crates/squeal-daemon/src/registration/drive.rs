@@ -119,7 +119,13 @@ impl Owner {
             #[cfg(test)]
             self.mail.turned();
             let input = match rest {
-                Some((inputs, at_most)) => self.mail.rest(&inputs, at_most),
+                Some((inputs, at_most)) => match self.mail.offer(&inputs, at_most, j) {
+                    Ok(call) => call,
+                    Err(()) => {
+                        j.owe_look()?;
+                        break;
+                    }
+                },
                 None => self.mail.next(delay),
             };
             let input = driver.next_asker(input);

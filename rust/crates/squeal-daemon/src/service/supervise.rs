@@ -9,6 +9,7 @@ const STUCK: Duration = Duration::from_secs(1800);
 
 pub(super) struct Activity {
     since: Instant,
+    used: Instant,
     progress: Option<(i64, u64, u64)>,
     /// A session is registered in the worktree, at the last look.
     pub(super) held: bool,
@@ -17,11 +18,13 @@ impl Activity {
     pub(super) fn new() -> Self {
         Self {
             since: Instant::now(),
+            used: Instant::now(),
             progress: None,
             held: false,
         }
     }
     pub(super) fn touch(&mut self, now: Instant) {
+        self.used = self.used.max(now);
         self.since = self.since.max(now)
     }
 
@@ -42,7 +45,7 @@ impl Activity {
         // As with the TS daemon: a session has its results at once after any
         // pause (032-680). An engine that is stuck still goes.
         if healthy && self.held {
-            self.touch(now);
+            self.since = self.since.max(now);
         }
         now.duration_since(self.since) >= if healthy { UNUSED } else { STUCK }
     }
@@ -72,6 +75,42 @@ impl Registry {
                 Slot::Active { engine, .. } => engine.handle.last().is_ok_and(still),
                 _ => false,
             })
+    }
+
+    /// On pressure give up one watch, through the ordinary idle drain. Do
+    /// not count a supervisor's session check as use. A short grace covers
+    /// the gaps between a hook's calls and a returning owner's first steps.
+    pub(super) fn make_room(&mut self) {
+        const GRACE: Duration = Duration::from_millis(500);
+        let mut possible = vec![];
+        for slot in self.roots.values_mut() {
+            match slot {
+                Slot::Draining(_) | Slot::Retiring(_) => return,
+                Slot::Active { activity, .. } if activity.used.elapsed() >= GRACE => {
+                    possible.push((activity.used, slot));
+                }
+                _ => (),
+            }
+        }
+        possible.sort_by_key(|(used, _)| *used);
+        for (_, slot) in possible {
+            let Slot::Active { engine, .. } = slot else {
+                continue;
+            };
+            // No call has the owner, and no new one can pin it under this lock.
+            if Arc::strong_count(engine) != 1 || engine.answering() {
+                continue;
+            }
+            match engine.handle.take_rest() {
+                None => continue,
+                Some(false) => return,
+                Some(true) => {
+                    engine.stop();
+                    *slot = Slot::Draining(engine.clone());
+                    return;
+                }
+            }
+        }
     }
 
     fn candidates(&mut self, now: Instant) -> Vec<(OsString, Arc<Engine>)> {
