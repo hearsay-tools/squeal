@@ -48,7 +48,7 @@ function addTree(s) {
   s.roots.push(root);
   return root;
 }
-const stat = () => { const f = readFileSync("/proc/stat", "utf8").split("\n")[0].trim().split(/\s+/).slice(1).map(Number); return { idle: f[3] + f[4], steal: f[7], all: f.slice(0, 8).reduce((a, b) => a + b, 0) }; };
+const stat = () => { const f = readFileSync("/proc/stat", "utf8").split("\n")[0].trim().split(/\s+/).slice(1).map(Number); return { busy: f[0] + f[1] + f[2] + f[5] + f[6], idle: f[3] + f[4], steal: f[7], all: f.slice(0, 8).reduce((a, b) => a + b, 0) }; };
 async function quiet() {
   for (let calm = 0, i = 0; calm < 3 && i < 120; i++) { const a = stat(); await sleep(1000); const b = stat(); calm = 1 - (b.idle - a.idle) / (b.all - a.all) < 0.08 ? calm + 1 : 0; }
 }
@@ -79,11 +79,14 @@ async function measure(s, roots, what, limit = 240000) {
   }
   t.end = now() + limit;
   await poll; more = false;
+  // The new one confirms the walks that it took over.
+  if (s.name === "new") for (const stop = now() + 90000; now() < stop && t.some((x) => !x.sure); await sleep(100)) for (const [i, root] of roots.entries()) if (!t[i].sure && /all confirmed here| 0 taken over/.test(readFileSync(join(s.store, "logs", `daemon-${idOf(root)}.log`), "utf8"))) t[i].sure = now();
+  if (kind === "five" || kind === "quiet") await quiet();
   const end = stat();
   for (const [i, x] of t.entries()) {
     const d = (k) => (x[k] ? Math.round(x[k] - x.spawn) : null);
     say({ kind, side: s.name, what, wt: roots[i].split("/").pop(), root: roots[i], id: idOf(roots[i]), spawn: x.spawn, code: x.code, text: x.text,
-      started: d("started"), keys: d("keys"), first: d("first"), firstCount: x.firstCount, all: d("all"), last: x.last, error: t.error,
+      started: d("started"), keys: d("keys"), first: d("first"), firstCount: x.firstCount, all: d("all"), sure: d("sure"), cpu: +((end.busy - load.busy) / 100).toFixed(1), last: x.last, error: t.error,
       busy: +(1 - (end.idle - load.idle) / (end.all - load.all)).toFixed(2), steal: +((end.steal - load.steal) / (end.all - load.all)).toFixed(3) });
   }
 }
@@ -132,16 +135,16 @@ if (kind === "quiet" || kind === "busy") {
   }
   end();
   for (const s of both) stop(s, s.roots[0]);
-} else if (kind === "together") {
+} else if (kind === "together" || kind === "five") {
   // The benchmark's six worktrees: five joins at once, with a busy loop for each processor.
   const both = await ready("a");
   for (let i = 0; i < joins; i++) for (const s of order(i, both)) {
     const roots = [0, 1, 2, 3, 4].map(() => addTree(s));
     await quiet();
-    const load = spawn(process.execPath, [new URL("../../bench/load.mjs", import.meta.url).pathname, "100"], { stdio: "ignore" });
+    const load = kind === "five" ? null : spawn(process.execPath, [new URL("../../bench/load.mjs", import.meta.url).pathname, "100"], { stdio: "ignore" });
     await sleep(3000);
     await measure(s, roots, `five at once ${i}`);
-    load.kill("SIGTERM");
+    load?.kill("SIGTERM");
     for (const r of roots) stop(s, r);
   }
   for (const s of both) stop(s, s.roots[0]);
