@@ -65,8 +65,17 @@ mod routing;
 
 /// A `frames.sed` beside the repository edits what the real guest host sends.
 pub(super) fn loopback(t: &Scratch, runner: &str, planning: &str) -> WorktreeEngine {
+    loopback_with(t, runner, planning, Seed::default())
+}
+pub(super) fn loopback_with(
+    t: &Scratch,
+    runner: &str,
+    planning: &str,
+    seed: Seed,
+) -> WorktreeEngine {
     use std::{io::Write, process::Stdio};
     let ssh = t.0.join("ssh");
+    let _ = fs::remove_file(&ssh);
     let mut child = Command::new("/bin/sh")
         .args(["-c", r#"cat > "$1" && chmod 755 "$1""#, "script"])
         .arg(&ssh)
@@ -101,7 +110,7 @@ sh -c "$cmd" | LC_ALL=C sed -u -f "$HOME/../frames.sed"
         squeal_json::to_string(&settings),
     )
     .unwrap();
-    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    let mut e = WorktreeEngine::start(t.reg(), seed, 0).unwrap();
     e.configure_remote(|o| {
         o.start_host = Arc::new(move |mut opts| {
             opts.launch.target.ssh = Some(ssh.clone());

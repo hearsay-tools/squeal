@@ -9,6 +9,9 @@ impl Launch {
     /// Call when the run has ended, before its result is judged. A name counts
     /// if nothing had it at launch and it never came. An error is no proof.
     pub fn watched(&mut self, ledger: &Ledger, rows: &[Value], watch: &mut Watch) {
+        if self.there.is_some() {
+            return; // the watch is not told of the names there
+        }
         let absent = |p: &&str| {
             let id = ledger.paths().lookup(p.as_bytes());
             id.is_none_or(|id| matches!(ledger.hash(id), Content::Absent | Content::Unknown))

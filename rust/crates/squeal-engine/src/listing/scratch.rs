@@ -140,14 +140,18 @@ impl Listing {
                 }
             }
         }
-        if claims.is_empty() && asked.is_empty() {
-            return Ok(Scratch::default());
-        }
         let mut writers = HashMap::new();
         for (_, p, kind) in &claims {
             if !matches!(kind, Kind::Missed { .. }) {
                 *writers.entry(fold(Path::new(p))).or_insert(0) += 1;
             }
+        }
+        if launch.there.is_some() {
+            claims.retain(|(_, _, kind)| matches!(kind, Kind::Missed { .. }));
+            asked.clear();
+        }
+        if claims.is_empty() && asked.is_empty() {
+            return Ok(Scratch::default());
         }
         let stood = Stood::new(ledger, launch)?;
         let root = Root::open(&self.repo.root)?;
@@ -173,7 +177,11 @@ impl Listing {
             if writers > 1 || matches!(root.inspect(rel)?, Entry::Outside) {
                 continue;
             }
-            let Some(top) = stood.missing(rel) else {
+            let top = match launch.there {
+                Some(at) => stood.missing_there(&root, rel, at),
+                None => stood.missing(rel),
+            };
+            let Some(top) = top else {
                 continue;
             };
             if matches!(kind, Kind::Below { .. }) {

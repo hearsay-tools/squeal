@@ -3,7 +3,11 @@ use super::super::git;
 use super::*;
 use rustix::fs::{self, Dir, FileType, Mode};
 use squeal_watch::Watch;
-use std::{collections::BTreeSet, sync::Arc};
+use std::{
+    collections::BTreeSet,
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 /// Git's names in the last pass. They never prove absence: git is silent about
 /// an empty directory, a pipe or a socket.
@@ -37,6 +41,8 @@ pub(crate) struct Launch {
     pub(crate) git: Option<Stamp>,
     /// See `Launch::watched`.
     pub(super) never: HashSet<String>,
+    /// When it began, for a run on a remote machine (`Listing::launch_there`).
+    pub(in crate::listing) there: Option<Duration>,
 }
 
 /// Bounds of one launch: entries of one directory, entries in all, and depth.
@@ -131,6 +137,11 @@ impl Launch {
             .collect()
     }
 
+    #[cfg(test)]
+    pub fn elsewhere(&self) -> bool {
+        self.there.is_some()
+    }
+
     /// The run overlapped another that says it wrote `scratch`.
     pub fn share(&mut self, scratch: &Scratch) {
         let own = scratch.files.values().flatten();
@@ -145,6 +156,7 @@ pub(super) struct Stood<'a> {
     read: HashMap<PathBuf, HashSet<PathBuf>>,
     members: HashSet<PathBuf>,
     above: HashSet<PathBuf>,
+    opaque: BTreeSet<PathBuf>,
 }
 
 impl<'a> Stood<'a> {
@@ -184,6 +196,7 @@ impl<'a> Stood<'a> {
             read,
             members,
             above,
+            opaque: launch.names.opaque.iter().map(|p| fold(p)).collect(),
         })
     }
 
@@ -191,6 +204,47 @@ impl<'a> Stood<'a> {
     pub fn folder(&self, name: &Path) -> bool {
         let rel = fold(name);
         self.read.contains_key(&rel) && !self.members.contains(&rel)
+    }
+
+    /// Git's own, or another run's. A deleted tracked file is absent, but git
+    /// still tracks it.
+    fn claimed(&self, rel: &PathBuf) -> bool {
+        let shared = self.shared.range(rel.clone()..).next();
+        let mut above = rel.ancestors();
+        self.above.contains(rel)
+            || above.any(|p| self.members.contains(p) || self.shared.contains(p))
+            || shared.is_some_and(|p| p.starts_with(rel))
+    }
+
+    /// The topmost part of this name that nothing has now, for a run elsewhere
+    /// that began at `at`. The lane proves that the machine lacks the name, and
+    /// what comes here from now on is found when the run is judged. A part above
+    /// it must be a folder that was there at the launch: git named it, or the
+    /// names beside it are older.
+    pub fn missing_there(&self, root: &Root, name: &Path, at: Duration) -> Option<PathBuf> {
+        if cfg!(target_os = "macos") && !name.as_os_str().is_ascii() || self.claimed(&fold(name)) {
+            return None;
+        }
+        let mut dir = PathBuf::new();
+        for part in name {
+            let next = dir.join(part);
+            let rel = fold(&next);
+            match root.inspect(&next).ok()? {
+                // What git ignored there has gone meanwhile.
+                Entry::Missing if self.opaque.iter().any(|p| p.starts_with(&rel)) => return None,
+                Entry::Missing => return (!self.above.contains(&rel)).then_some(next),
+                Entry::Directory(_) if self.above.contains(&rel) || self.opaque.contains(&rel) => {}
+                Entry::Directory(_) => {
+                    let Entry::Directory(beside) = root.inspect(&dir).ok()? else {
+                        return None;
+                    };
+                    Stamp::of(&beside).ok()?.proof(at)?;
+                }
+                _ => return None,
+            }
+            dir = next;
+        }
+        None
     }
 
     /// The topmost part of this name that nothing had at launch. Proved by its
@@ -201,17 +255,7 @@ impl<'a> Stood<'a> {
             return None;
         }
         let rel = &fold(name);
-        // A deleted tracked file is absent, but git still tracks it.
-        if self.above.contains(rel)
-            || rel
-                .ancestors()
-                .any(|p| self.members.contains(p) || self.shared.contains(p))
-            || self
-                .shared
-                .range(rel.clone()..)
-                .next()
-                .is_some_and(|p| p.starts_with(rel))
-        {
+        if self.claimed(rel) {
             return None;
         }
         let mut dir = PathBuf::new();
@@ -229,6 +273,21 @@ impl Listing {
     /// Call before the run is sent. `None` is no knowledge, never an empty tree.
     pub(crate) fn launch(&self, watch: &mut Watch) -> Option<Launch> {
         self.read_launch(TOTAL, Some(watch)).ok().flatten()
+    }
+
+    /// The same for a run on a remote machine (032-1073). What stood here says
+    /// nothing of what its tests write and read there, so it serves only for the
+    /// names that a load missed (`Stood::missing_there`), and reads no disk.
+    pub(crate) fn launch_there(&self) -> Option<Launch> {
+        Some(Launch {
+            root: self.repo.root.clone(),
+            names: self.names.clone()?,
+            read: vec![],
+            shared: BTreeSet::new(),
+            git: None,
+            never: HashSet::new(),
+            there: Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?),
+        })
     }
 
     pub(super) fn read_launch(
@@ -257,6 +316,7 @@ impl Listing {
             shared: BTreeSet::new(),
             git,
             never: HashSet::new(),
+            there: None,
         }))
     }
 }

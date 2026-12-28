@@ -28,8 +28,8 @@ fn startup_reads() {
             let mut bed = Bed::new(at, &more);
             bed.e.require_claims();
             bed.run();
-            // A guest has its own copy of the worktree, so for its run nothing
-            // is noted here whatever the answer is. Ask it as for a run here.
+            // A guest has its own copy of the worktree, so of its run no `.git`
+            // and no folder is noted here (032-1073). Ask it as for a run here.
             let f = &mut bed.e.flights[0];
             f.routed = there;
             let sequence = f.sequence;
@@ -45,7 +45,9 @@ fn startup_reads() {
                 answer == StartupReads::Always || answer == StartupReads::Observed && observe;
             let f = bed.flight();
             assert!(f.call.is_some(), "{at:?}");
-            assert_eq!(f.launch.is_some(), expected && !there, "{at:?}, {observe}");
+            assert_eq!(f.launch.is_some(), expected, "{at:?}, {observe}");
+            let elsewhere = f.launch.as_ref().map(|launch| launch.elsewhere());
+            assert_eq!(elsewhere, expected.then_some(there), "{at:?}, {observe}");
             bed.e.flights[0].routed = routed(at);
             bed.end();
         }

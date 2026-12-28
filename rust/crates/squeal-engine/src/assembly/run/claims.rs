@@ -66,8 +66,11 @@ impl WorktreeEngine {
             StartupReads::Observed => self.config.policy["observe"] == Value::Bool(true),
             StartupReads::Always => true,
         };
-        if reports && !f.routed {
-            f.launch = self.listing.launch(&mut self.watch);
+        if reports {
+            f.launch = match f.routed {
+                true => self.listing.launch_there(),
+                false => self.listing.launch(&mut self.watch),
+            };
         }
         let call = f
             .owned
