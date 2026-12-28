@@ -2,9 +2,28 @@ name: Row 1076 independent review probes
 
 on:
   workflow_dispatch:
+    inputs:
+      stage:
+        type: choice
+        options: [build, pilot, count, mutations, verify]
+        required: true
+        default: build
+      build_run:
+        description: Run that owns the two release binary artifacts
+        required: false
+        type: string
+      kill_window_base:
+        description: Pilot full-listing duration in ms for base
+        default: "0"
+        type: string
+      kill_window_head:
+        description: Pilot full-listing duration in ms for head
+        default: "0"
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
@@ -13,8 +32,9 @@ env:
 
 jobs:
   build:
+    if: inputs.stage == 'build'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -29,7 +49,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: row1076-${{ matrix.version }}-${{ hashFiles('rust/Cargo.lock') }}
+          key: row1076-v2-${{ matrix.version }}-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: Linux-X64-cargo-
       - name: Build once
         shell: bash
@@ -37,12 +57,12 @@ jobs:
           set +e
           cd rust
           rustup toolchain install
-          cargo build --locked -j 6 -p squeal-cli >build.log 2>&1
+          cargo build --locked --release -j 6 -p squeal-cli >build.log 2>&1
           code=$?
           cat build.log
           test "$code" = 0 || exit "$code"
           mkdir -p ../built
-          cp target/debug/squeal ../built/squeal
+          cp target/release/squeal ../built/squeal
           git rev-parse HEAD >../built/source-sha.txt
           sha256sum ../built/squeal >../built/binary-sha256.txt
       - uses: actions/upload-artifact@v4
@@ -69,18 +89,36 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: row1076-${{ matrix.version }}-${{ hashFiles('rust/Cargo.lock') }}
+          key: row1076-v2-${{ matrix.version }}-${{ hashFiles('rust/Cargo.lock') }}
+
+  plan:
+    if: inputs.stage == 'pilot' || inputs.stage == 'count'
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        env:
+          STAGE: ${{ inputs.stage }}
+        run: |
+          python3 - <<'PYTHON'
+          import os,json
+          if os.environ['STAGE']=='pilot':
+              matrix=[dict(version=v,shard=s,rounds=1,variant=1 if s==0 else 6) for v in ['base','head'] for s in [0,6,20]]
+          else:
+              matrix=[dict(version=v,shard=s,rounds=10 if s<20 else 5,variant=-1) for v in ['base','head'] for s in range(28)]
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              f.write('matrix='+json.dumps(dict(include=matrix))+'\n')
+          PYTHON
 
   rounds:
-    needs: build
+    needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
       max-parallel: 40
-      matrix:
-        version: [base, head]
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
@@ -93,15 +131,22 @@ jobs:
         with:
           name: binary-${{ matrix.version }}
           path: built
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
       - name: Count edit or crash rounds
         shell: bash
         run: |
           set +e
           chmod +x built/squeal
           case=A
-          rounds=10
-          if test '${{ matrix.shard }}' -ge 20; then case=B; rounds=5; fi
-          python3 "$PROBES/probe.py" --source "$PWD" --binary "$PWD/built/squeal" --version '${{ matrix.version }}' --case "$case" --shard '${{ matrix.shard }}' --rounds "$rounds" --out "$RUNNER_TEMP/evidence"
+          window=0
+          variant=()
+          if test '${{ matrix.variant }}' -ge 0; then variant=(--variant '${{ matrix.variant }}'); fi
+          if test '${{ matrix.shard }}' -ge 20; then
+            case=B
+            if test '${{ matrix.version }}' = base; then window='${{ inputs.kill_window_base }}'; else window='${{ inputs.kill_window_head }}'; fi
+          fi
+          python3 "$PROBES/probe.py" --source "$PWD" --binary "$PWD/built/squeal" --version '${{ matrix.version }}' --case "$case" --shard '${{ matrix.shard }}' --rounds '${{ matrix.rounds }}' --kill-window-ms "$window" "${variant[@]}" --out "$RUNNER_TEMP/evidence"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -110,14 +155,14 @@ jobs:
           retention-days: 7
 
   mutations:
-    needs: [build, rounds]
-    if: always() && needs.build.result == 'success'
+    needs: rounds
+    if: always() && (inputs.stage == 'pilot' || inputs.stage == 'count' || inputs.stage == 'mutations')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        mutation: [0, 1, 2, 3, 4, 5, 6, 7]
+        mutation: ${{ fromJSON(inputs.stage == 'pilot' && '[0]' || '[0,1,2,3,4,5,6,7]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
@@ -132,11 +177,13 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: row1076-head-${{ hashFiles('rust/Cargo.lock') }}
+          key: row1076-v2-head-${{ hashFiles('rust/Cargo.lock') }}
       - uses: actions/download-artifact@v4
         with:
           name: binary-head
           path: built
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
       - name: Require named red proofs
         shell: bash
         run: |
@@ -154,3 +201,43 @@ jobs:
           name: mutation-${{ matrix.mutation }}
           path: ${{ runner.temp }}/evidence
           retention-days: 7
+
+  verify:
+    if: inputs.stage == 'verify'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [missed_found, missed_there, missed_imports, scratch, own_names, known_reads]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: row1076-v2-head-${{ hashFiles('rust/Cargo.lock') }}
+      - name: Run named invariant 5 tests independently
+        shell: bash
+        run: |
+          set +e
+          cd rust
+          rustup toolchain install
+          export SQUEAL_NODE="$(command -v node)"
+          cargo test --locked -j 6 -p squeal-engine --test assembly -- '${{ matrix.group }}::' --ignored --test-threads=1 > "$RUNNER_TEMP/named.log" 2>&1
+          code=$?
+          cat "$RUNNER_TEMP/named.log"
+          exit "$code"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: named-${{ matrix.group }}
+          path: ${{ runner.temp }}/named.log
