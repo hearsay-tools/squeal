@@ -159,7 +159,7 @@ function beside(root: string, list: readonly string[], targets: readonly string[
   return { text: JSON.stringify(out), pattern };
 }
 
-const walkOf = (c: any) => JSON.stringify({ paths: c.paths, packages: c.packages, imports: [...(c.imports ?? [])].sort((x: any, y: any) => (x.path < y.path ? -1 : 1)), globs: c.globs });
+const walkOf = (c: any) => JSON.stringify({ paths: c.paths, packages: c.packages && { ...c.packages, imports: c.packages.imports.map((x: any) => JSON.stringify(x)).sort(), builtins: [...c.packages.builtins].sort() }, imports: [...(c.imports ?? [])].sort((x: any, y: any) => (x.path < y.path ? -1 : 1)), globs: c.globs });
 async function read(root: string) {
   let adapter: any;
   try {

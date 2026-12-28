@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: { vitest: ["5.0.3", "4.1.10"], part: [9, 10, 11, 12] }
+      matrix: { vitest: ["5.0.3", "4.1.10"], part: [13, 14, 15, 16] }
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
@@ -24,7 +24,7 @@ jobs:
       # New processes every 250 projects: a closed Vitest keeps its memory.
       - run: |
           base=$(( ${{ matrix.part }} * 1000000 ))
-          for lane in 0 1 2 3; do ( for k in $(seq 0 14); do node .github/walk-gen/gen.ts /tmp/g/adapter.mjs /tmp/g/p $(( base + lane * 100000 + k * 250 )) 250 out/$lane-$k.jsonl 4 ${{ matrix.part > 10 && 'focus' || '' }} >/dev/null 2>out/err-$lane-$k.txt || echo "lane $lane $k: exit $?"; done ) & done; wait
+          for lane in 0 1 2 3; do ( for k in $(seq 0 14); do node .github/walk-gen/gen.ts /tmp/g/adapter.mjs /tmp/g/p $(( base + lane * 100000 + k * 250 )) 250 out/$lane-$k.jsonl 4 ${{ matrix.part > 14 && 'focus' || '' }} >/dev/null 2>out/err-$lane-$k.txt || echo "lane $lane $k: exit $?"; done ) & done; wait
           node .github/walk-gen/sum.mjs out/*.jsonl | tee out/sum.txt
           grep -h '"equal":true,"always":\[\],.*"diff"' out/*.jsonl > out/wrong.ndjson || true
           grep -h '"harness"\|"error"' out/*.jsonl | head -50 > out/errors.ndjson || true
