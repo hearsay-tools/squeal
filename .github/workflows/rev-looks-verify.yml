@@ -1,0 +1,47 @@
+name: Review 032-1110 exact tree checks
+on:
+  push:
+    branches: [cez/60735288-rev-looks-probes]
+    paths: [.github/workflows/rev-looks-verify.yml]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '4'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 262cbcae773bc0c2a5a4bf92eb2710cce2394199
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm run typecheck
+      - run: pnpm run build
+      - name: No generated drift
+        run: git diff --exit-code && test -z "$(git status --porcelain --untracked-files=no)"
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-26.13.0-unused
+          restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
+      - name: Focused native listing checks
+        run: |
+          cd rust
+          cargo test --locked -j 4 -p squeal-engine --test listing --test keying -- --test-threads=2
+          cargo test --locked -j 4 -p squeal-engine --lib listing:: -- --test-threads=2
