@@ -1,4 +1,4 @@
-name: Own speed focused (032-1109)
+name: Own speed focused (032-1110 red)
 on:
   push:
     branches: ["cez/60735288-own-245-bench"]
@@ -18,11 +18,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ["22.19.0", "26.13.0"]
+        node: ["26.13.0"]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 3c15c77bd702e970e3880f69fb3e5494caa7c705
+          ref: 57c52e118127163bfe416eebb693e894c886f410
           persist-credentials: false
       - run: cd rust && rustup toolchain install
       - uses: actions/cache@v4
@@ -43,23 +43,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      - name: Scheduler rotation and neighbours
-        working-directory: rust
-        run: |
-          node -v
-          trap 'grep -E "^test |^  (left|right):|^error" scheduler.log' EXIT
-          cargo test --locked -j 4 -p squeal-scheduler --test backlog_cancellation --test early --test aside --test cut_rests --test second --test requested_choice --test requested_group --test runs --test plan --test lanes --test many --test kept_edits --test names > scheduler.log 2>&1
-      - name: Edit, cut, save, second run, first part, long inventory
+      - name: Require late cut on both paths
         working-directory: rust
         run: |
           export SQUEAL_NODE=$(command -v node)
-          trap 'grep -E "^test |^error|^assertion.*background still running" engine.log' EXIT
-          cargo test --locked -j 4 -p squeal-engine --test assembly -- --include-ignored --test-threads=2 discovery::early_cut:: discovery::cut_aside:: discovery::cut_wait:: discovery::busy_yield:: discovery::edit:: discovery::second_edit:: beside_hung:: walks_again::long:: > engine.log 2>&1
-          grep -q '^test .*a_declared_input_cuts_early_only_when_imported .*ok' engine.log
-      - name: fmt and clippy
-        if: always() && matrix.node == '26.13.0'
-        working-directory: rust
-        run: |
-          cargo fmt --all -- --check > fmt.log 2>&1 || { grep -E '^[-+]' fmt.log | head -30; exit 1; }
-          cargo clippy --locked -j 4 -p squeal-scheduler -p squeal-engine --all-targets -- -D warnings > clippy.log 2>&1 || { grep -A6 '^error' clippy.log | sed -E 's@/home/[^/]+/@~/@g'; exit 1; }
-          grep Finished clippy.log
+          trap 'grep -E "^test |^error|^late cut" engine.log' EXIT
+          if cargo test --locked -j 4 -p squeal-engine --test assembly -- --include-ignored --test-threads=2 discovery::hint_cut:: > engine.log 2>&1; then exit 1; fi
+          grep -q '^late cut: Confirm' engine.log
+          grep -q '^late cut: Cut' engine.log
