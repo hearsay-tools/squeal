@@ -67,7 +67,7 @@ pub(super) fn execs(
     )
 }
 impl Pool {
-    pub(super) fn connector(&self, spec: LaneSpec) -> Connector {
+    pub(super) fn connector(&self, spec: LaneSpec, exporting: Arc<AtomicBool>) -> Connector {
         let o = self.o.clone();
         let share = self.share.clone();
         let coverage = self.config.lane.coverage;
@@ -82,6 +82,7 @@ impl Pool {
                         return Err("its lane closed".into());
                     }
                     let mut launch = o.launch(machine.ssh, machine.places, spec.runner)?;
+                    launch.exporting = exporting.clone();
                     launch.before_force = spec.before_force.clone();
                     launch.exit = share.exit_signal();
                     let let_in = launch.let_in.clone();

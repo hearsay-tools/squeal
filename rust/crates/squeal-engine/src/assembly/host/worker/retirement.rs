@@ -1,6 +1,27 @@
 use super::*;
 
 impl WorktreeEngine {
+    /// Only active hosts receive the scan's invalidations. Discard a copy
+    /// already taken by a pending host. Discovery waits for retirement and
+    /// starts its replacement directly in the active set, never here again.
+    pub(in crate::assembly) fn retire_exported(&mut self) -> io::Result<()> {
+        let stale = self
+            .remote
+            .prepared
+            .extract_if(|_, h| matches!(h, Host::Routed(h) if h.runner.export_started()))
+            .collect::<Vec<_>>();
+        for (_, host) in stale {
+            self.retire_pass(host, None)?;
+        }
+        for gap in self.gaps.values_mut() {
+            if let Some(Attempt::Routed(h, ..)) = &gap.attempt
+                && h.runner.export_started()
+            {
+                gap.old = gap.attempt.take().map(Attempt::stop);
+            }
+        }
+        Ok(())
+    }
     pub(in crate::assembly) fn retire_hosts(&mut self) -> io::Result<()> {
         self.stop_probe();
         self.cache.clear();

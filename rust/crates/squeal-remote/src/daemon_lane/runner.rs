@@ -92,7 +92,7 @@ impl Drop for Bound {
     }
 }
 impl Pool {
-    fn bind(self: &Arc<Self>, spec: &LaneSpec) -> Arc<Bound> {
+    fn bind(self: &Arc<Self>, spec: &LaneSpec, exporting: Arc<AtomicBool>) -> Arc<Bound> {
         let mut bound = Bound::local(spec);
         let mut config = self.config.lane.clone();
         if !config.runners.contains(&spec.runner) {
@@ -115,7 +115,7 @@ impl Pool {
             config,
             self.o.machine.clone(),
             spec.local.clone(),
-            self.connector(spec.clone()),
+            self.connector(spec.clone(), exporting),
         );
         l.eager = false;
         l.retry = spec.retry.clone();
@@ -168,28 +168,40 @@ impl Pool {
     }
 }
 /// A live dispatch handle. Do not cache a lane across a pool walk.
-pub struct Runner(Route);
+pub struct Runner {
+    route: Route,
+    exporting: Arc<AtomicBool>,
+}
 enum Route {
     One(Arc<Bound>),
     Stack(Routed<Pool, Bound>),
 }
 impl Runner {
     pub(super) fn wrap(remote: &DaemonRemote, spec: LaneSpec) -> Self {
-        Self(match remote {
-            DaemonRemote::Legacy(p) => Route::One(p.bind(&spec)),
+        let exporting = Arc::<AtomicBool>::default();
+        let flag = exporting.clone();
+        let route = match remote {
+            DaemonRemote::Legacy(p) => Route::One(p.bind(&spec, flag)),
             DaemonRemote::Stack(r) => {
-                Route::Stack(r.wrap(Arc::new(Bound::local(&spec)), move |p| p.bind(&spec)))
+                Route::Stack(r.wrap(Arc::new(Bound::local(&spec)), move |p| {
+                    p.bind(&spec, flag.clone())
+                }))
             }
-        })
+        };
+        Self { route, exporting }
+    }
+    /// True from the first tree read, even during a still-unbound pool walk.
+    pub fn export_started(&self) -> bool {
+        self.exporting.load(Ordering::Acquire)
     }
     fn dispatch(&self, which: AsyncMember) -> Dispatch<Bound> {
-        match &self.0 {
+        match &self.route {
             Route::One(l) => Dispatch::Call(l.clone()),
             Route::Stack(r) => r.dispatch(which),
         }
     }
     pub fn lane(&self) -> Option<Arc<Lane>> {
-        match &self.0 {
+        match &self.route {
             Route::One(l) => l.lane.clone(),
             Route::Stack(r) => r.current().lane.clone(),
         }
