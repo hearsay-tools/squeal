@@ -114,7 +114,7 @@ exec sh -c "$cmd"
   p=self.r/'.git/squeal/store.sqlite'
   if not p.exists():return {}
   with sqlite3.connect(f'file:{p}?mode=ro',uri=True) as db:
-   return dict(runs=db.execute('select count(*) from runs').fetchone()[0],keys=db.execute('select project,path,key from test_file_keys order by project,path').fetchall())
+   return dict(runs=db.execute('select count(*) from runs').fetchone()[0],keys=db.execute('select project,path,key from test_file_keys order by project,path').fetchall(),runRows=db.execute('select id,revision,end_state from runs order by started_at,id').fetchall(),resultRows=db.execute('select run_id,outcome,key from results order by recorded_at,check_id').fetchall())
  def close(self):
   self.gate.unlink(missing_ok=True)
   try:self.cli('stop')
@@ -207,6 +207,7 @@ def transient(n):
   p=x.r/x.paths[0];body=p.read_text();body=body.replace('while(fs.existsSync(',f'if(process.cwd()!=={js(str(x.r))})while(fs.existsSync(');put(p,body)
   x.cmd('git','add','.');x.cmd('git','-c','user.name=probe','-c','user.email=test@example.com','commit','-qm','gate')
   put(x.gate,'held');x.launch();before=x.status(2000)
+  if not text(x.mark):before=x.status(4000)
   by=time.monotonic()+10
   while not text(x.mark) and time.monotonic()<by:time.sleep(.01)
   if not text(x.mark):emit(unfinished=n,why='transient run did not enter');return False
@@ -234,3 +235,5 @@ if CASE=='G':
  from collections import Counter
  rows=[r for r in RECORDS if r.get('eligible')]
  emit(summary=dict(eligible=len(rows),byPlacement=dict(Counter(r['placement'] for r in rows)),byForm=dict(Counter(r['form'] for r in rows)),byTime=dict(Counter('during' if r['during'] else 'rest' for r in rows)),unfinished=[r['unfinished'] for r in RECORDS if 'unfinished' in r]))
+if CASE=='H':
+ for n in range(3):run(n,transient)
