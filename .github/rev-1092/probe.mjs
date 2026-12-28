@@ -1,6 +1,6 @@
 // Review of 032-1092, throwaway. node probe.mjs <kind> <rounds> <builds> <seed> <modules or -> <out>
 import { spawn } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, readdirSync, readlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, readlinkSync, writeFileSync, existsSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
@@ -216,10 +216,55 @@ async function roundB(side, tag, moment) {
         return { grow: g?.what ?? null, restOff: g && r ? r.at - g.at : null, restToCommit: grown && r ? Math.round(r.at - grown) : null, events: e.map((x) => `${x.what}@${Math.round(x.at - from)}`), lies: lies(u.text), lie: t.lie, code: s.code, status: s.text.slice(0, 600), end: states(end.trees[t.i]) }; }) });
   } catch (e) { say({ ...row, unfinished: String(e).slice(0, 1500) }); } finally { if (c) await close(c).catch(() => {}); }
 }
+
+async function roundFault(side, tag, mode) {
+  const row = {kind:"B", side, tag, runner: vitest ? "vitest" : "node", mode}; let c;
+  try {
+    c = await clone(side, tag, 5, false); learnedOf(c); await prepare(c);
+    if (mode === "two") for (const r of c.roots.slice(1)) await c.start(r, "s2");
+    if (!(await until(() => rested(c), 150000, 500))) throw Error("no rest");
+    await c.tool(c.roots[0], "peer"); await sleep(1500);
+    const from = now(), w = watch(c), pass = learn(c);
+    if (!(await until(() => trace().filter(e => e.at >= from && ids(c).includes(e.id) && e.what.startsWith("grow quiet=true")).length >= 5, 60000, 5))) throw Error("not learned at rest");
+    const marker = i => join(c.work, "fault-wt"+i);
+    const fault = ["slow", "hang", "kill"].includes(mode) ? mode : ["edit","daemon"].includes(mode) ? "slow" : null;
+    if (fault) for (let i=1;i<=5;i++) writeFileSync(marker(i), fault);
+    const calls = [1,2,3,4,5].map(async i => {
+      const began = now();
+      const first = c.stop(c.roots[i], "s").then(x=>({...x,took:Math.round(now()-began)}));
+      const second = mode === "two" ? c.stop(c.roots[i], "s2").then(x=>({...x,took:Math.round(now()-began)})) : null;
+      if (fault) {
+        const entered = await until(() => existsSync(marker(i)+".entered"), 6000, 5);
+        row.entered ??= {}; row.entered[i]=entered ? readFileSync(marker(i)+".entered","utf8").trim() : null;
+        if (mode === "edit" && entered) writeFileSync(join(c.roots[i], `peer.${EXT}`), val("worse"));
+        if (mode === "kill" && entered) unlinkSync(marker(i));
+      }
+      return {i,first:await first,second:second ? await second:null};
+    });
+    if (mode === "daemon") {
+      await until(() => [1,2,3,4,5].some(i=>existsSync(marker(i)+".entered")),6000,5);
+      row.killed = daemonOf(c);
+      for (const pid of row.killed) process.kill(Number(pid), "SIGKILL");
+    }
+    row.first = await Promise.all(calls);
+    await sleep(mode === "slow" || mode === "edit" ? 6500 : 2000);
+    row.next = await Promise.all([1,2,3,4,5].map(async i=>{const t=now();const x=await c.stop(c.roots[i],"s");return {i,...x,took:Math.round(now()-t)};}));
+    if (fault) for (let i=1;i<=5;i++) if (existsSync(marker(i))) unlinkSync(marker(i));
+    await pass;
+    await sleep(30000);
+    row.after30 = c.look().trees.slice(1).map(states); row.events = events(c,from);
+    row.wrong=w.wrong;await w.end();
+    const learnedAfter = await until(()=>{const l=c.look();return [1,2,3,4,5].every(i=>right(c,i,l.trees[i]));},20000);
+    row.eventuallyRight=!!learnedAfter;
+    row.finalHooks=await Promise.all([1,2,3,4,5].map(async i=>{const t=now();const x=await c.stop(c.roots[i],"s");return {i,...x,took:Math.round(now()-t)};}));
+    say(row);
+  } catch(e) {say({...row,unfinished:String(e).slice(0,2000)});} finally {if(c) await close(c).catch(()=>{});}
+}
 const sides = SEED % 2 ? ["head", "base"] : ["base", "head"];
 const jobs = [];
 const only = process.env.ONLY?.split(",");
-if (only) for (const side of sides) jobs.push(() => roundA(side, `x${jobs.length}`, only[0], Number(only[1]), SEED % 2 === 1));
+if (kind === "B") for (const side of sides) jobs.push(() => roundFault(side, `b${jobs.length}`, process.env.MODE));
+else if (only) for (const side of sides) jobs.push(() => roundA(side, `x${jobs.length}`, only[0], Number(only[1]), SEED % 2 === 1));
 else if (kind === "A") { let k = 0; for (let r = 0; r < ROUNDS; r++) for (const what of USES) for (const delay of [0, 10000]) for (const side of sides) jobs.push(() => roundA(side, `a${k++}`, what, delay, (SEED + r + (delay ? 1 : 0)) % 2 === 1)); }
 else for (let r = 0; r < ROUNDS; r++) for (const side of sides) jobs.push(() => roundB(side, `${kind}${r}`, kind));
 const WIDE = Number(process.env.WIDE ?? 4);
