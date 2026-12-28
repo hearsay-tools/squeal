@@ -257,5 +257,5 @@ describe("squeal", () => {
 
     expect(child.status).toBe(0);
     expect(child.stdout).toBe(`${rootVersion()}\n`);
-  });
+  }, 70_000); // Longer than the child's own limit: compiling the sources can take seconds.
 });
