@@ -48,7 +48,7 @@ fn untimed(args: &[String], io: &mut Io<'_>) -> Option<u8> {
     let all_notes = has("--notes");
     let full = all_notes || has("--full");
     let cwd = io.cwd.clone();
-    let look = crate::status_wait::look::first(&io.cwd);
+    let look = crate::status_wait::look::status(&io.cwd);
     let daemon = crate::status_wait::daemon(&cwd, io);
     if daemon.busy {
         let e = crate::serving::busy();

@@ -446,6 +446,18 @@ impl Journal {
             && self.checked.is_some()
     }
 
+    /// A displaced engine gives up its watch. Even with no current results,
+    /// ask for a new comparison on return. The next owner's first pass owns
+    /// the same row as on a restart (032-1051).
+    pub(crate) fn owe_look(&self) -> io::Result<()> {
+        let id = self.engine.worktree().to_owned();
+        let owner = self.incarnation.clone();
+        let job = Job::new(id.clone(), Priority::Ledger, move |tx| {
+            ledger::unlooked::owe(tx, &id, &owner, true)
+        });
+        Request::new(job).wait(&self.writer).map(drop)
+    }
+
     /// Consume every retry and ticket before fencing. Only Ok proves safe teardown.
     pub fn retire(self) -> io::Result<()> {
         self.retire_in_parts(|_| ())
