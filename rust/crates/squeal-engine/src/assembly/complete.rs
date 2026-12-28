@@ -159,7 +159,10 @@ impl WorktreeEngine {
             || self.first.asked(&self.ledger, file)
     }
     pub(super) fn key(&mut self) -> io::Result<()> {
-        if let Some(index) = self.refresh()? {
+        let t = std::time::Instant::now();
+        let made = self.refresh()?;
+        crate::trace::note(format!("  key: refresh {} ms, made {}", t.elapsed().as_millis(), made.is_some()));
+        if let Some(index) = made {
             if !self.check_project_nodes() {
                 return Ok(());
             }
@@ -176,7 +179,9 @@ impl WorktreeEngine {
                     self.installs.note(&key.environment.hash, install);
                 }
                 let cold = self.no_whole_inventory();
+                let t = std::time::Instant::now();
                 let (inherited, held) = self.peer_results(&index)?;
+                crate::trace::note(format!("  key: stored results {} ms, {}", t.elapsed().as_millis(), inherited.len()));
                 self.remote.lookup.inherited = inherited;
                 self.look.clear();
                 if !self.scan.left_out {
