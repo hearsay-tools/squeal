@@ -1,0 +1,57 @@
+name: Review 032-1110 C mutations
+on:
+  push:
+    branches: ["cez/60735288-rev-1110-probes"]
+    paths: [".github/workflows/review-1110-c.yml"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '4'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  mutation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        mutation: [fresh, many, settings, spares, skip]
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/review-1110-instrument.py && python3 scripts/review-1110-mutate.py '${{ matrix.mutation }}'
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-review-1110
+          restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Named test red or gap
+        run: |
+          export SQUEAL_NODE=$(command -v node) PROBE_KIND=touch PROBE_EDIT=no PROBE_ROUNDS=1
+          cd rust
+          set +e
+          cargo test --locked -j 4 -p squeal-engine --test assembly discovery::hint_cut -- --ignored --nocapture --test-threads=1 > ../c-hint.log 2>&1
+          hint=$?
+          cargo test --locked -j 4 -p squeal-engine --test assembly discovery::early_cut::a_checkout_of_many_files -- --ignored --nocapture --test-threads=1 > ../c-many.log 2>&1
+          many=$?
+          cargo test --locked -j 4 -p squeal-engine --test assembly review_a_self_writing_import -- --ignored --nocapture --test-threads=1 > ../c-a.log 2>&1
+          a=$?
+          echo C_RAW mutation=${{ matrix.mutation }} hint_exit=$hint many_exit=$many a_exit=$a | tee ../c-verdict.log
+          grep -E 'A_RAW|PROBE_.*CUT|panicked|^test result|^error' ../c-hint.log ../c-many.log ../c-a.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c-${{ matrix.mutation }}
+          path: c-*.log
