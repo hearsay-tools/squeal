@@ -358,17 +358,36 @@ impl WorktreeEngine {
                         self.hosts.push(Host::Failed);
                         return Ok(now);
                     }
-                    let host = match self.remote.prepared.remove(&part) {
-                        Some(host) => Ok(host),
-                        None => self.config.start_with(
-                            &self.reg,
-                            part,
-                            Some(&self.remote),
-                            self.scan.retry.as_ref(),
-                        ),
-                    };
+                    if let Some(Host::Routed(h)) = self.remote.prepared.get(&part) {
+                        use std::task::Poll;
+                        match h.activate(&self.listing, &self.ledger) {
+                            Poll::Pending => return Ok(wake.min(soon)),
+                            Poll::Ready(false) => {
+                                // One replacement, straight into the active set.
+                                let stale = self.remote.prepared.remove(&part).unwrap();
+                                self.retire_pass(stale, None)?;
+                                return Ok(now);
+                            }
+                            Poll::Ready(true) => (),
+                        }
+                    }
+                    if let Some(host) = self.remote.prepared.remove(&part) {
+                        self.hosts.push(host);
+                        return Ok(now);
+                    }
+                    let host = self.config.start_with(
+                        &self.reg,
+                        part,
+                        Some(&self.remote),
+                        self.scan.retry.as_ref(),
+                    );
                     match host {
-                        Ok(host) => self.hosts.push(host),
+                        Ok(host) => {
+                            if let Host::Routed(h) = &host {
+                                h.runner.activate_fresh();
+                            }
+                            self.hosts.push(host);
+                        }
                         Err(e) => {
                             if !self.fail_part(part, &e.to_string()) {
                                 return Err(e);

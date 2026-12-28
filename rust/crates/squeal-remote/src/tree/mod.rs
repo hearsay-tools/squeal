@@ -83,17 +83,66 @@ fn unchanged(a: &fs::Metadata, b: &fs::Metadata) -> bool {
         && a.ctime_nsec() == b.ctime_nsec()
 }
 
+/// The guest's inputs, keyed by the worktree's blob format, not the wire's.
+pub type Blobs = std::collections::HashMap<String, (String, TreeMode)>;
+
+#[derive(Default)]
+pub(crate) struct Manifest {
+    pub blobs: Blobs,
+    sha256: bool,
+}
+impl Manifest {
+    // Both the original tree and the writes that replace parts of it call
+    // this with the bytes they read. Only SHA-1 can reuse an index entry.
+    fn record(&mut self, entry: &TreeEntry, bytes: &[u8]) {
+        use squeal_keys::files::{ObjectFormat, blob_hash};
+        if self.sha256 {
+            let blob = blob_hash(bytes, ObjectFormat::Sha256);
+            self.blobs
+                .insert(entry.path.as_str().unwrap().into(), (blob, entry.mode));
+        } else {
+            self.wire(entry);
+        }
+    }
+    fn wire(&mut self, entry: &TreeEntry) {
+        self.blobs.insert(
+            entry.path.as_str().unwrap().into(),
+            (entry.blob.as_str().unwrap().into(), entry.mode),
+        );
+    }
+}
+
 /// Reuse clean SHA-1 index ids only with two matching, non-racy stats.
 /// The file type and executable bits always come from disk, even when Git
 /// is configured to ignore them.
 pub fn tree_entries(env: &WorktreeEnv) -> io::Result<Vec<TreeEntry>> {
+    export_entries(env, None)
+}
+
+pub(crate) fn export_entries(
+    env: &WorktreeEnv,
+    mut manifest: Option<&mut Manifest>,
+) -> io::Result<Vec<TreeEntry>> {
     let paths = tree_paths(env)?;
-    let disk = |path: &JsString| read_entry(env.root(), path).map(|r| r.0);
-    if paths.is_empty()
-        || !process::run(env, &["rev-parse", "--show-object-format"], &[])
-            .is_ok_and(|s| s.trim_ascii() == b"sha1")
-    {
-        return Ok(paths.iter().filter_map(disk).collect());
+    if paths.is_empty() {
+        return Ok(vec![]);
+    }
+    let format = process::run(env, &["rev-parse", "--show-object-format"], &[]);
+    let format = format.as_ref().map(|s| s.trim_ascii()).unwrap_or_default();
+    if format != b"sha1" {
+        if let Some(m) = manifest.as_mut() {
+            m.sha256 = format == b"sha256";
+        }
+        return Ok(paths
+            .iter()
+            .filter_map(|path| {
+                let (entry, bytes) = read_entry(env.root(), path)?;
+                if let Some(m) = manifest.as_mut() {
+                    m.record(&entry, &bytes);
+                }
+                Some(entry)
+            })
+            .collect());
     }
     let start = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -120,7 +169,13 @@ pub fn tree_entries(env: &WorktreeEnv) -> io::Result<Vec<TreeEntry>> {
     Ok(paths
         .iter()
         .zip(before)
-        .filter_map(|(p, b)| reuse(p, b).or_else(|| disk(p)))
+        .filter_map(|(p, b)| {
+            let entry = reuse(p, b).or_else(|| read_entry(env.root(), p).map(|r| r.0))?;
+            if let Some(m) = manifest.as_mut() {
+                m.wire(&entry);
+            }
+            Some(entry)
+        })
         .collect())
 }
 
@@ -130,6 +185,16 @@ pub fn writes_for(
     paths: &[JsString],
     tree: &[JsString],
     limit: usize,
+) -> Vec<TreeWrite> {
+    export_writes(root, paths, tree, limit, None)
+}
+
+pub(crate) fn export_writes(
+    root: &Path,
+    paths: &[JsString],
+    tree: &[JsString],
+    limit: usize,
+    mut manifest: Option<&mut Manifest>,
 ) -> Vec<TreeWrite> {
     let members: HashSet<_> = tree.iter().collect();
     let mut writes = vec![];
@@ -156,12 +221,18 @@ pub fn writes_for(
             .then(|| read_entry(root, path))
             .flatten()
         else {
+            if let (Some(m), Some(name)) = (manifest.as_mut(), path.as_str()) {
+                m.blobs.remove(name);
+            }
             removed.push(path.clone());
             continue;
         };
         if size > 0 && size + read.1.len() > limit {
             flush(&mut files, &mut removed);
             size = 0;
+        }
+        if let Some(m) = manifest.as_mut() {
+            m.record(&read.0, &read.1);
         }
         size += read.1.len();
         files.push(read);

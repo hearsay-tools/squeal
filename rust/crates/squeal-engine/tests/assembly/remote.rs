@@ -179,6 +179,8 @@ fn edits_between_export_and_first_discovery_reach_the_guest() {
         ("change", "old,seed: new"),
         ("delete", "seed: old"),
         ("rename", "renamed,seed: old"),
+        ("link", "old,seed: gone"),
+        ("executable", "old,seed: old+x"),
         ("mixed", "added,seed: new"),
         ("first", "added,seed: new"),
         ("ignored", "old,seed: new"),
@@ -194,7 +196,7 @@ fn edits_between_export_and_first_discovery_reach_the_guest() {
             &r#"import test from 'node:test';import fs from 'node:fs';
 test('export',()=>{
   const names=fs.readdirSync('data').sort().join(',');
-  const seed=fs.readFileSync('data/seed','utf8');
+  const seed=fs.readFileSync('data/seed','utf8')+(fs.statSync('data/seed').mode & 0o111 ? '+x' : '');
   if(`${names}: ${seed}`!=='EXPECTED')throw Error(`${names}: ${seed}`);
 });"#
                 .replace("EXPECTED", expected),
@@ -260,6 +262,15 @@ test('export',()=>{
             "add" => t.write("data/added", "added"),
             "change" => t.write("data/seed", "new"),
             "delete" => fs::remove_file(root.join("data/old")).unwrap(),
+            "link" => {
+                fs::remove_file(root.join("data/seed")).unwrap();
+                std::os::unix::fs::symlink("old", root.join("data/seed")).unwrap();
+            }
+            "executable" => {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(root.join("data/seed"), fs::Permissions::from_mode(0o755))
+                    .unwrap();
+            }
             "rename" => fs::rename(root.join("data/old"), root.join("data/renamed")).unwrap(),
             "ignored" => {
                 t.write("data/ignored", "not carried");

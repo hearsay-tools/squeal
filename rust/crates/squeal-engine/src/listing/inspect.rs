@@ -18,7 +18,7 @@ use std::{
 pub(super) enum Entry {
     Missing,
     Outside,
-    File(FileStat, bool),
+    File(FileStat, bool, bool),
     Link(FileStat),
     Directory(OwnedFd),
     Other,
@@ -129,7 +129,11 @@ fn leaf(dir: &OwnedFd, part: &OsStr, nested: bool) -> io::Result<Entry> {
             entry => entry,
         },
         FileType::Symlink => Entry::Link(FileStat::from_disk(&stat)?),
-        FileType::RegularFile => Entry::File(FileStat::from_disk(&stat)?, stat.st_nlink > 1),
+        FileType::RegularFile => Entry::File(
+            FileStat::from_disk(&stat)?,
+            stat.st_nlink > 1,
+            stat.st_mode & 0o111 != 0,
+        ),
         _ => Entry::Other,
     })
 }

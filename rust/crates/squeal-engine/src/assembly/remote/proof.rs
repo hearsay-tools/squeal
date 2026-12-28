@@ -2,6 +2,37 @@ use super::*;
 use squeal_json::JsString;
 use squeal_remote::{lane::Hooks, remote_key::executed_core_of};
 
+impl host::Routed {
+    /// A prepared host has received none of discovery's invalidations. Even
+    /// the first ledger pass need not describe edits since it read the tree.
+    /// Compare both directions, using only the names the sync carries.
+    pub(in crate::assembly) fn activate(
+        &self,
+        listing: &Listing,
+        ledger: &Ledger,
+    ) -> std::task::Poll<bool> {
+        use crate::revision::Content;
+        self.runner.activate(|mut sent| {
+            listing.members().all(|id| {
+                let Some(name) = ledger.paths().resolve(id) else {
+                    return false;
+                };
+                // The wire cannot carry a non-UTF-8 Git name.
+                let Ok(path) = str::from_utf8(name) else {
+                    return true;
+                };
+                match ledger.hash(id) {
+                    Content::Absent => true,
+                    Content::Unknown => false,
+                    Content::Present(hash) => sent
+                        .remove(path)
+                        .is_some_and(|(blob, mode)| blob == hash && mode == listing.mode(id)),
+                }
+            }) && sent.is_empty()
+        })
+    }
+}
+
 #[derive(Default)]
 pub(in crate::assembly) struct Inputs {
     pub(super) runs: HashMap<JsString, Selected>,
