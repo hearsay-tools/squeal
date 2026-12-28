@@ -157,9 +157,7 @@ fn bind_before_submission() {
     let seed = snapshot(&t);
     t.write("n.mjs", "export default 3;");
     let (mut e, gate) = start(&t, seed);
-    bind(&e, gate.clone());
-    // A bind before the first ledger pass needs one fresh export (032-1108).
-    gate.send(()).unwrap();
+    bind(&e, gate);
     verdict(&t, &mut e);
     e.shutdown().unwrap();
 }

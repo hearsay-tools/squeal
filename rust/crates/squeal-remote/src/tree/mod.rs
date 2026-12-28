@@ -87,13 +87,35 @@ fn unchanged(a: &fs::Metadata, b: &fs::Metadata) -> bool {
 /// The file type and executable bits always come from disk, even when Git
 /// is configured to ignore them.
 pub fn tree_entries(env: &WorktreeEnv) -> io::Result<Vec<TreeEntry>> {
+    export_entries(env, None)
+}
+
+pub(crate) fn export_entries(
+    env: &WorktreeEnv,
+    mut native: Option<&mut crate::connect::Blobs>,
+) -> io::Result<Vec<TreeEntry>> {
     let paths = tree_paths(env)?;
     let disk = |path: &JsString| read_entry(env.root(), path).map(|r| r.0);
     if paths.is_empty()
         || !process::run(env, &["rev-parse", "--show-object-format"], &[])
             .is_ok_and(|s| s.trim_ascii() == b"sha1")
     {
-        return Ok(paths.iter().filter_map(disk).collect());
+        // The wire always names SHA-1 blobs. Keep the ledger identity too
+        // for a pending host in a SHA-256 worktree, from the very same read.
+        return Ok(paths
+            .iter()
+            .filter_map(|path| {
+                let (entry, bytes) = read_entry(env.root(), path)?;
+                if let Some(blobs) = native.as_mut() {
+                    use squeal_keys::files::{ObjectFormat, blob_hash};
+                    blobs.insert(
+                        path.as_str()?.into(),
+                        (blob_hash(&bytes, ObjectFormat::Sha256), entry.mode),
+                    );
+                }
+                Some(entry)
+            })
+            .collect());
     }
     let start = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)

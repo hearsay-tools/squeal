@@ -54,7 +54,7 @@ impl Attempt {
             .map_err(io::Error::other)?;
         Ok(Self::Routed(host, reply, retry))
     }
-    pub(in crate::assembly) fn poll(self) -> Polled {
+    pub(in crate::assembly) fn poll(self, listing: &Listing, ledger: &Ledger) -> Polled {
         match self {
             Self::Js(worker, rx) => match rx.try_recv() {
                 Ok(Ok(host)) => Polled::Listed(host),
@@ -66,7 +66,15 @@ impl Attempt {
             },
             Self::Routed(host, reply, retry) => match reply.try_take() {
                 None => Polled::Pending(Self::Routed(host, reply, retry)),
-                Some(Ok(_)) => Polled::Listed(Host::Routed(host)),
+                Some(Ok(_))
+                    if matches!(host.activate(listing, ledger), std::task::Poll::Ready(true)) =>
+                {
+                    Polled::Listed(Host::Routed(host))
+                }
+                Some(Ok(_)) => Polled::Failed(
+                    "the worktree changed during the remote listing".into(),
+                    Self::Routed(host, reply, retry).stop(),
+                ),
                 Some(Err((e, _))) => {
                     Polled::Failed(e.to_string(), Self::Routed(host, reply, retry).stop())
                 }

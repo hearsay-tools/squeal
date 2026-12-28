@@ -455,7 +455,7 @@ impl WorktreeEngine {
                     }
                 },
             };
-            match attempt.poll() {
+            match attempt.poll(&self.listing, &self.ledger) {
                 Polled::Pending(attempt) => gap.attempt = Some(attempt),
                 Polled::Listed(host) => {
                     gap.asked = false;

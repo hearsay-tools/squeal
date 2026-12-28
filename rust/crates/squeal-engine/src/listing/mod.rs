@@ -49,6 +49,7 @@ struct Rules {
     links: BTreeMap<PathId, u64>,
     /// Links and submodules that are listed. To Git both are entries.
     leading: BTreeSet<PathId>,
+    executable: BTreeSet<PathId>,
     held: BTreeSet<PathId>,
     /// Exact inputs with no file, but with a directory in their place.
     standing: BTreeSet<PathId>,
@@ -129,6 +130,18 @@ impl Listing {
     }
     pub(crate) fn root(&self) -> &Path {
         &self.repo.root
+    }
+    /// Only for a present Git member, as in the sync manifest. Of those
+    /// members the only non-regular files in the ledger are links.
+    pub(crate) fn mode(&self, id: PathId) -> squeal_wire::tree::TreeMode {
+        use squeal_wire::tree::TreeMode;
+        if self.rules.leading.contains(&id) {
+            TreeMode::Link
+        } else if self.rules.executable.contains(&id) {
+            TreeMode::Executable
+        } else {
+            TreeMode::Plain
+        }
     }
     fn exact(&self, id: PathId) -> bool {
         self.extras.as_ref().is_some_and(|ids| ids.contains(&id))
@@ -338,10 +351,15 @@ impl Listing {
                 }
                 continue;
             }
-            if let Entry::File(stat, true) = entry {
+            if matches!(entry, Entry::File(_, _, true)) {
+                rules.executable.insert(id);
+            } else {
+                rules.executable.remove(&id);
+            }
+            if let Entry::File(stat, true, _) = entry {
                 rules.links.insert(id, stat.inode);
             }
-            if let Entry::File(stat, _) | Entry::Link(stat) = entry {
+            if let Entry::File(stat, ..) | Entry::Link(stat) = entry {
                 inspected.insert(id, stat);
             }
             // Excluded paths reaching here are exact inputs. Seed first
