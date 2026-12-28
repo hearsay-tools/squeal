@@ -2,7 +2,7 @@
 use super::*;
 use std::{io::Write, process::Stdio, thread};
 
-fn invoke(repo: &Repo, n: usize, args: &[&str]) -> String {
+fn invoke(repo: &Repo, n: usize, args: &[&str]) -> (i32, String) {
     let mut cli = repo.cli();
     let root = repo.runtime.join(n.to_string());
     cli.current_dir(&root);
@@ -29,20 +29,28 @@ fn invoke(repo: &Repo, n: usize, args: &[&str]) -> String {
         cli.args(args).output().unwrap()
     };
     let text = String::from_utf8(out.stdout).unwrap();
+    let elapsed = now.elapsed();
+    let error = String::from_utf8(out.stderr).unwrap();
     println!(
         "tree {n} {args:?} {:?} exit {:?}: {text:?} stderr {:?}",
-        now.elapsed(),
+        elapsed,
         out.status.code(),
-        String::from_utf8(out.stderr).unwrap()
+        error
     );
-    text
+    if n == 33 {
+        assert!(
+            elapsed < Duration::from_millis(1500),
+            "{args:?} took {elapsed:?}"
+        );
+    }
+    (out.status.code().unwrap(), text + &error)
 }
 
 const OPEN: &[&str] = &["session-start", "SessionStart"];
 const TOOL: &[&str] = &["post-tool-use", "PostToolUse"];
 
 #[test]
-fn next_session_is_served() {
+fn full_registry_answers_once_and_never_blames_the_shared_process() {
     if std::env::var_os("GITHUB_ACTIONS").is_none() {
         return;
     }
@@ -70,36 +78,33 @@ fn next_session_is_served() {
             .unwrap()
             .len()
     };
-    thread::sleep(Duration::from_secs(3));
-    println!("roots before {}", count());
-    let open = invoke(&repo, 33, OPEN);
-    fs::write(
-        repo.runtime.join("33/x.test.mjs"),
-        "import test from 'node:test'; test('broken',()=>{throw Error('tree 33')});",
-    )
-    .unwrap();
-    invoke(&repo, 33, TOOL);
-    for args in [
-        &["start"][..],
-        &["status"],
-        &["status", "--wait", "3000"],
-        &["status", "--wait", "3000", "x.test.mjs"],
-        &["run", "x.test.mjs"],
-        &["run", "tests", "x.test.mjs"],
-        TOOL,
-        &["stop", "Stop"],
-    ] {
-        invoke(&repo, 33, args);
+    assert_eq!(count(), 32);
+    let refused = |args: &[&str], code| {
+        let (exit, text) = invoke(&repo, 33, args);
+        assert_eq!(exit, code, "{text}");
+        assert!(
+            text.contains("32 worktrees") && text.contains("squeal stop"),
+            "{text}"
+        );
+        assert!(!text.contains("end that process"), "{text}");
+    };
+    refused(OPEN, 0);
+    for args in [TOOL, TOOL, &["stop", "Stop"]] {
+        assert_eq!(invoke(&repo, 33, args), (0, String::new()));
     }
-    invoke(&repo, 1, &["stop"]);
-    thread::sleep(Duration::from_secs(3));
-    println!("roots after release {}", count());
-    invoke(&repo, 33, &["status"]);
-    invoke(&repo, 33, TOOL);
-    thread::sleep(Duration::from_secs(2));
-    println!("roots after tool {}", count());
-    invoke(&repo, 33, &["status"]);
-    invoke(&repo, 33, TOOL);
+    refused(&["start"], 1);
+    refused(&["status"], 0);
+    refused(&["status", "--wait", "3000"], 0);
+    refused(&["status", "--wait", "3000", "x.test.mjs"], 3);
+    refused(&["run", "tests", "x.test.mjs"], 1);
+    assert_eq!(count(), 32);
+    assert_eq!(invoke(&repo, 1, &["stop"]).0, 0);
+    let by = end();
+    while count() == 32 && Instant::now() < by {
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(count(), 31);
+    assert!(invoke(&repo, 33, TOOL).1.contains("SQUEAL · registered"));
+    assert_eq!(count(), 32);
     repo.shutdown();
-    assert!(open.contains("SQUEAL · registered"));
 }
