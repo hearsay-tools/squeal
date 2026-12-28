@@ -9,6 +9,12 @@ RNG=random.Random(f'{CASE}{PART}')
 if CASE.startswith('MUT-'):
  HEAD=run.HEAD=ROOT/'drop-runtime/squeal-mut'
 A='a.test.mjs'
+_pool=F.pool
+def pool(self):
+ # One remote runner (Vitest) per worktree, as in the series that gave wrong
+ # passes: a second one makes beta.245 sync again before the first Run.
+ _pool(self);p=self.h/'.config/squeal/pools.json';c=json.loads(p.read_text());c['pools']['box']['runners']=['vitest'];put(p,json.dumps(c))
+F.pool=pool
 now=lambda:time.time_ns()//1000000
 def env(x):return dict(x.env,SQUEAL_RUNNER_HOST=str(ROOT/'drop-runtime/dist/cli/squeal.mjs'))
 def at(x,root,fn):
@@ -43,13 +49,13 @@ def seed_both(x,need_linked=True):
    until=time.monotonic()+15
    while time.monotonic()<until:
     if any(e.get('method')=='tree' and e['event']=='request' and e['at']>=begin for e in x.wire()):
-     d=RNG.uniform(0,.6);time.sleep(d);put(bad,f'bad {attempt}');marks.update(at=now(),delay=round(d,3));return
+     d=RNG.uniform(.05,.6);time.sleep(d);put(bad,f'bad {attempt}');marks.update(at=now(),delay=round(d,3));return
     time.sleep(.003)
   t=threading.Thread(target=mutate);t.start();x.start();x.cli('run','--all','--force','--wait=1000');t.join(20)
   s=x.await_values();v=x.values(s).get(A);p=x.oracle().get(A)
   ev=[e for e in x.wire() if e['at']>=begin];first=lambda m:min([e['at'] for e in ev if e.get('method')==m and e['event']=='request'],default=None)
   tree,rn=first('tree'),first('run');hit=bool(tree and rn and marks and tree<=marks['at']<=rn)
-  a=dict(attempt=attempt,delay=marks.get('delay'),treeToEdit=marks.get('at',0)-(tree or 0),editToRun=(rn or 0)-marks.get('at',0),hit=hit,main=[v,p]);log.append(a)
+  a=dict(attempt=attempt,trees=sum(e.get('method')=='tree' and e['event']=='request' for e in ev),delay=marks.get('delay'),treeToEdit=marks.get('at',0)-(tree or 0),editToRun=(rn or 0)-marks.get('at',0),hit=hit,main=[v,p]);log.append(a)
   if not(v=='pass' and p=='fail'):continue
   if not need_linked:return True,None,log
   x.commit('the bad file is committed');s=x.await_values()

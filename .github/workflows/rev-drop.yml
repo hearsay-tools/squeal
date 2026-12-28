@@ -10,52 +10,7 @@ env:
   CARGO_PROFILE_DEV_DEBUG: '0'
   CARGO_INCREMENTAL: '0'
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with: {fetch-depth: 0}
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with: {node-version-file: .node-version}
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git/db
-            rust/target
-          key: review1108-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: |
-            review1106-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
-            ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Build
-        env: {GH_TOKEN: "${{ github.token }}"}
-        run: |
-          set -euxo pipefail
-          B=/tmp/drop-bins; mkdir -p /tmp/drop-output $B/drop-runtime $B/drop-stable $B/drop-beta
-          git archive squeal--v0.1.812 plugins/claude-code/dist | tar -x -C $B/drop-stable
-          gh release download squeal--v0.2.0-beta.245 --pattern squeal-linux-x64.tar.gz --dir $B/drop-beta
-          tar -xzf $B/drop-beta/squeal-linux-x64.tar.gz -C $B/drop-beta; rm $B/drop-beta/*.tar.gz
-          git switch --detach 4b1b009db792bf8a94df002650453c0d0eec46f4
-          pnpm install --frozen-lockfile > /tmp/drop-output/install.log
-          for t in lint typecheck build; do pnpm run $t > /tmp/drop-output/$t.log 2>&1 || echo "$t FAILED" | tee -a /tmp/drop-output/verdict.txt; done
-          git status --short | tee /tmp/drop-output/tree.log
-          git switch --detach 00fa809b9d747a9f738ca143a0763d5ba29e1504; git diff --stat 4b1b009db7 HEAD -- rust | tee /tmp/drop-output/stamp.txt
-          (cd rust && cargo build --locked -p squeal-cli -j 4) 2>&1 | tail -20
-          cp rust/target/debug/squeal $B/drop-runtime/squeal; cp -r plugins/claude-code/dist $B/drop-runtime/dist
-          sed -i 's/    if s.meta(MARK)?.is_some() {/    if true || s.meta(MARK)?.is_some() {/' rust/crates/squeal-daemon/src/results/upgrade.rs; git diff --stat | tee -a /tmp/drop-output/stamp.txt
-          (cd rust && cargo build --locked -p squeal-cli -j 4) 2>&1 | tail -20
-          cp rust/target/debug/squeal $B/drop-runtime/squeal-mut
-          for b in $B/drop-runtime/squeal $B/drop-runtime/squeal-mut $B/drop-beta/bin/squeal; do $b --version; sha256sum $b; done | tee -a /tmp/drop-output/stamp.txt
-          node $B/drop-stable/plugins/claude-code/dist/cli/squeal.mjs --version | tee -a /tmp/drop-output/stamp.txt
-      - uses: actions/upload-artifact@v4
-        with: {name: bins, path: /tmp/drop-bins}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: verify, path: /tmp/drop-output}
   matrix:
-    needs: build
     strategy:
       fail-fast: false
       max-parallel: 18
@@ -69,7 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version}
       - uses: actions/download-artifact@v4
-        with: {name: bins, path: /tmp/drop-bins}
+        with: {name: bins, path: /tmp/drop-bins, run-id: 52361780076, github-token: "${{ github.token }}"}
       - name: Rounds
         run: |
           set -o pipefail
