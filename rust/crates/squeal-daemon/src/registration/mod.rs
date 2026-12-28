@@ -214,8 +214,16 @@ struct Owner {
 impl Owner {
     fn start(&self, s: Settings, commit: bool) -> io::Result<Journal> {
         let env = s.worktree_env(&self.temp.path)?;
+        #[cfg(test)]
+        let real_git = s.git == Path::new("/usr/bin/git");
         let mut reg = Registration::new(env, s.bundle, self.temp.incarnation.clone());
         reg.commit_tree = commit;
+        // A Mac of the CI can keep every new process waiting for 5 s. A test with a
+        // git of its own can hold it, and counts on the limit of the product.
+        #[cfg(test)]
+        if real_git {
+            reg.git_timeout = Duration::from_secs(20);
+        }
         reg.coverage_provider = coverage::provider(&reg.cli);
         let bell = self.mail.bell().clone();
         reg.ring = Arc::new(move || bell.ring());

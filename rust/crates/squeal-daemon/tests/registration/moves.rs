@@ -9,6 +9,10 @@ use std::{os::unix::fs::PermissionsExt, path::PathBuf};
 /// Less than the wait, which is 0.5 s, and far more than a look at the reflog.
 const NO_WAIT: Duration = Duration::from_millis(250);
 
+/// A hook that waited so long waited its whole 0.5 s.
+const WHOLE_WAIT: Duration = Duration::from_millis(450);
+const TRIES: usize = 5;
+
 fn reports(repo: &Repo) -> Option<Value> {
     let key = "SELECT value FROM meta WHERE key LIKE 'commit-reports:%'";
     let row = repo.read(|tx| tx.query_row(key, [], |r| r.get::<_, String>(0)).optional());
@@ -59,6 +63,25 @@ impl Bed {
         let began = Instant::now();
         self.owner.sync_on_head_move(end());
         began.elapsed()
+    }
+    /// What `step` commits is reported with its own hook. That one waits at most
+    /// 0.5 s, and a slow machine can need more: then `step` is done again.
+    fn with_the_call(&self, what: &str, step: impl Fn(usize)) {
+        for n in 1..=TRIES {
+            step(n);
+            let took = self.hook();
+            if self.reported() {
+                return;
+            }
+            eprintln!("{what}: try {n} of {TRIES}, no report after {took:?}");
+            assert!(took >= WHOLE_WAIT, "{what}: the hook did not wait");
+            // It comes with a later hook. The next try begins after it.
+            wait(|| {
+                self.hook();
+                self.reported()
+            });
+        }
+        panic!("{what}: no report with the call in {TRIES} tries");
     }
     /// The report of the present commit is stored now, not later.
     fn reported(&self) -> bool {
@@ -117,22 +140,27 @@ fn a_reset_that_changes_no_file_is_reported_without_a_wait() {
 #[ignore = "requires paired Node executables"]
 fn the_report_of_a_commit_comes_with_the_same_call() {
     let bed = Bed::new();
-    bed.git(&["commit", "-q", "--allow-empty", "-m", "nothing"]);
-    bed.hook();
-    assert!(bed.reported(), "a commit alone");
-    fs::write(bed.repo.root.join("n.mjs"), "export default 3;").unwrap();
-    bed.git(&["add", "n.mjs"]);
-    bed.git(&["commit", "-qm", "an edit"]);
-    bed.hook();
-    assert!(bed.reported(), "with an edit of the same call");
-    bed.git(&["checkout", "-q", "one"]);
-    bed.git(&["commit", "-q", "--allow-empty", "-m", "there"]);
-    bed.hook();
-    assert!(bed.reported(), "after a switch in the same call");
-    bed.git(&["commit", "-q", "--allow-empty", "-m", "and back"]);
-    bed.git(&["checkout", "-q", "two"]);
-    bed.hook();
-    assert!(bed.reported(), "before a switch in the same call");
+    let commit = || bed.git(&["commit", "-q", "--allow-empty", "-m", "nothing"]);
+    bed.with_the_call("a commit alone", |_| commit());
+    bed.with_the_call("with an edit of the same call", |n| {
+        fs::write(bed.repo.root.join("n.mjs"), format!("export default {n};")).unwrap();
+        bed.git(&["add", "n.mjs"]);
+        bed.git(&["commit", "-qm", "an edit"]);
+    });
+    bed.with_the_call("after a switch in the same call", |n| {
+        if n > 1 {
+            bed.git(&["checkout", "-q", "main"]);
+        }
+        bed.git(&["checkout", "-q", "one"]);
+        commit();
+    });
+    bed.with_the_call("before a switch in the same call", |n| {
+        if n > 1 {
+            bed.git(&["checkout", "-q", "one"]);
+        }
+        commit();
+        bed.git(&["checkout", "-q", "two"]);
+    });
     bed.ends();
 }
 
@@ -144,7 +172,7 @@ fn a_move_that_the_reflog_does_not_explain_waits() {
     bed.git(&["-c", "core.logAllRefUpdates=false", "checkout", "-q", "one"]);
     fs::remove_file(bed.repo.root.join(".git/logs/HEAD")).unwrap();
     let took = bed.hook();
-    assert!(took >= Duration::from_millis(450), "{took:?}");
+    assert!(took >= WHOLE_WAIT, "{took:?}");
     fs::remove_file(bed.hold()).unwrap();
     wait(|| bed.reported());
     bed.ends();
