@@ -140,6 +140,10 @@ observations or within unobserved ignored paths.
   package that only a workspace folder has, or that another package links to.
   A path below some `node_modules` proves nothing: an install further in is in
   no key of the project. Neither is a folder with Yarn or Bun.
+- 032-1076. A file outside that no such rule names is in no key, so a run that
+  finds a new one asks for no listing. Tests that write a module into the
+  temporary folder and load it would ask at each run: the name is new each time.
+  The name is kept, and once a link leads there, the test keeps no result.
 - 032-613. A missing name adds nothing to a key, and neither does a file
   outside. So with the mark (`Observed::marked`) the key names what the walk
   did not find: the failure from a branch without the link would answer for one
