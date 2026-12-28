@@ -307,6 +307,8 @@ mod git_entry;
 mod globs;
 #[path = "assembly/groups.rs"]
 mod groups;
+#[path = "assembly/guest_listing.rs"]
+mod guest_listing;
 #[path = "assembly/harmless_reads.rs"]
 mod harmless_reads;
 #[path = "assembly/ignored_seed.rs"]

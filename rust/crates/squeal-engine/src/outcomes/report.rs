@@ -345,20 +345,27 @@ impl<'a> Report<'a> {
         format!("{reason}{named}; {next}")
     }
 
-    /// A guest's proof holds the selected files and those the run named, and
-    /// says nothing of a file that only another run has read.
-    pub fn names(&self, s: &Selection, now: &Current, ledger: &Ledger, new: &[PathId]) -> bool {
+    /// The guest proves its files, not its listings. In both cases the run
+    /// must itself have named the addition, not only another run of this file.
+    pub fn names(&self, s: &Selection, now: &Current, ledger: &Ledger, new: &Grown) -> bool {
         if now.remote.is_none() {
             return true;
         }
         let row = self.files.get(&s.file).and_then(|row| row.observed);
-        let read: HashSet<_> = row
-            .and_then(|row| row["paths"].as_array())
-            .into_iter()
-            .flatten()
-            .filter_map(|p| ledger.paths().lookup(p.as_str()?.as_bytes()))
-            .collect();
-        new.iter().all(|p| read.contains(p))
+        let read = |key: &str| -> HashSet<_> {
+            row.and_then(|row| row[key].as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|p| ledger.paths().lookup(p.as_str()?.as_bytes()))
+                .collect()
+        };
+        let files = read("paths");
+        let dirs = read("directories");
+        new.files.iter().all(|p| files.contains(p))
+            && new
+                .folders
+                .iter()
+                .all(|(dir, _)| dir.is_some_and(|id| dirs.contains(&id)))
     }
 
     /// The names that this file asked for and that never came while the run

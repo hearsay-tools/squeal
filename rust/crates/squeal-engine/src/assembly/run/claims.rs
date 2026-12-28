@@ -68,7 +68,7 @@ impl WorktreeEngine {
         };
         if reports {
             f.launch = match f.routed {
-                true => self.listing.launch_there(),
+                true => self.listing.launch_there(&self.ledger, f.epoch),
                 false => self.listing.launch(&mut self.watch),
             };
         }

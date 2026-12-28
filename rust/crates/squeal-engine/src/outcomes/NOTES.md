@@ -129,7 +129,8 @@ stable does, when all of this holds:
   every other segment (`FileKey::loose`). Each input of the old key is one of
   the new, and the new one has each listing of the old one as it was.
 - Each folder that only the new key lists had the same names from before the run
-  until now (`listing::Folders::stood`, 032-566, see the listing's notes).
+  until now (`listing::Folders::stood` here, 032-566, or the launch view for a
+  guest, 032-1106).
 - Each file that only the new key has as absent was absent from before the run
   until now (`listing::Folders::absent`): the folder it is missing in vouches for
   it. A look before and one after the run do not see a file that was there only
@@ -145,15 +146,23 @@ all of them stood from before the run to its end. A first look at a path counts
 as a move, also when nothing is there: nobody can say what the run saw. So a
 file that no key and no listing held before the run, an ignored one for
 example, still costs a second run. So does a folder that nothing vouches for,
-and every new one that a guest or a node:test run read: nobody looked at the
-folders when it was launched. With anything unproven the outcome is `Stale` as
-before, and the file runs again.
+including a first observation. With anything unproven the outcome is `Stale`
+as before, and the file runs again.
+
+For a guest, `Listing::launch_there` keeps only flat, named, non-ignored
+folder digests from the selected epoch. `accept_pass` strikes out each moved
+view until judgement, even if its names later come back. Only a file reporting
+that directory may gain its matching digest. A new recursive walk, a newly
+absent file needing proof or a lost watch still costs a retry. As for an
+already keyed listing, the guest proves file blobs only: neither path sees a
+transient change to the directory on the guest itself.
 
 An absent file is an input, but no part of the key. A run that asked for one that
 the engine knew to be absent, because another test asked before, has the **same**
 key and more inputs. The same proof stands for it. Without the launch look
 (guests, node:test) it is refused as before; if the key grew by other files too,
-such a run is accepted without this proof, which is a gap from before. On a guest
+such a run is accepted without this proof, which is a gap from before. Adding a
+guest listing alone does not count as growth for that exception. On a guest
 the names that a load missed on its way to a module outside the project need no
 such proof (032-1073, the listing's notes), unless the run asked for or listed
 their topmost missing part too.

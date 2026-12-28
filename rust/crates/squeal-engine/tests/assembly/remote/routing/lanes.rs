@@ -25,11 +25,11 @@ fn remote(name: &str, held: &[&str]) -> (Scratch, Watched) {
 fn gate(t: &Scratch, path: &str) -> std::path::PathBuf {
     t.0.join(format!("hold-run-{path}"))
 }
-fn release(t: &Scratch, path: &str) {
+pub(super) fn release(t: &Scratch, path: &str) {
     fs::remove_file(gate(t, path)).unwrap();
 }
 /// The peer process of each run that was held, and its files.
-fn held(t: &Scratch) -> Vec<(String, String)> {
+pub(super) fn held(t: &Scratch) -> Vec<(String, String)> {
     let calls = fs::read_to_string(t.0.join("calls")).unwrap_or_default();
     calls
         .lines()
@@ -41,7 +41,7 @@ fn edit(t: &Scratch, path: &str) {
     fs::write(t.0.join("fails"), path).unwrap();
     t.write(path, "export default 2;");
 }
-fn kill(pid: &str) {
+pub(super) fn kill(pid: &str) {
     let mut kill = std::process::Command::new("/bin/kill");
     assert!(kill.args(["-9", pid]).status().unwrap().success());
 }
