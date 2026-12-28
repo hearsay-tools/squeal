@@ -52,3 +52,7 @@ if case.startswith('C-'):
   except Exception as e:emit(event='invalid',round=n,case=case,why=str(e));traceback.print_exc()
 elif case=='P':performance()
 elif case=='lost':lost()
+elif case=='seed':
+ x=F()
+ try:seed(x)
+ finally:x.stop()
