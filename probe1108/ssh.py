@@ -13,7 +13,9 @@ def log(**fields):
 log(event='ssh', command=cmd)
 child = subprocess.Popen(['/bin/sh','-c',cmd], cwd=there,
                          env=dict(os.environ, HOME=str(there)),
-                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         start_new_session=True)
+log(event='child', child=child.pid)
 pending = {}
 def incoming():
     try:

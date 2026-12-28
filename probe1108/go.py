@@ -1,4 +1,4 @@
-import json, os, random, shutil, subprocess as sp, sys, threading, time, traceback
+import json, os, random, shutil, signal, subprocess as sp, sys, threading, time, traceback
 from pathlib import Path
 from fixture import Fixture, put, emit, SIDE, CASE
 
@@ -47,9 +47,12 @@ def trial(n,kind='A'):
     x=Fixture(version,['a.test.mjs']);configure(x)
     action=['add','change','delete','rename','mixed','branch','revert'][n%7]
     mode=['restart','first','reconnect'][n%3]
+    adverse=(n//7)%2==1
     marks={};faults=[]
     try:
-        if action in ['change','delete','mixed']:put(x.r/'data/bad.mjs','bad')
+        if action in ['change','delete','mixed']:put(x.r/'data/bad.mjs','good' if adverse and action!='mixed' else 'bad')
+        if action=='delete' and adverse:
+            setup=x.r/'setup.mjs';put(setup,setup.read_text()+"globalThis.bad ||= !fs.existsSync('data/bad.mjs');")
         if action=='rename':put(x.r/'data/bad.txt','bad')
         if action=='branch':
             x.commit('good');x.cmd('git','checkout','-qb','other');put(x.r/'data/bad.mjs','bad');x.commit('bad branch');x.cmd('git','checkout','-q','-')
@@ -57,15 +60,25 @@ def trial(n,kind='A'):
             # Tracked under an ignore rule, thus carried by the actual sync.
             put(x.r/'data/ignored.mjs','good');x.commit('tracked');put(x.r/'.gitignore','node_modules/\ndata/ignored.mjs\n');action='ignored'
         x.commit('initial tree')
-        if mode!='first':
+        if mode=='first' and n%9==7:
+            x.start();x.status(12000)
+            linked=x.h/'linked'
+            x.cmd('git','worktree','add','-qb','linked',str(linked))
+            shutil.copytree(x.r/'node_modules',linked/'node_modules',symlinks=True)
+            settings=x.h/'.config/squeal/pools.json'
+            pools=json.loads(settings.read_text());pools['repositories'][str(linked)]=pools['repositories'][str(x.r)].copy();put(settings,json.dumps(pools))
+            x.r=linked;mode='first-linked'
+        if mode not in ['first','first-linked']:
             x.start();x.status(12000)
             if mode=='restart':x.cli('stop')
             else:
                 # Kill only this fixture's stand-in remote child processes.
                 # The transport subprocess owns exactly the recorded command.
-                pids={r['pid'] for r in wire(x) if r.get('method')=='run'}
-                for pid in pids:
-                    sp.run(['pkill','-TERM','-P',str(pid)],capture_output=True)
+                events=wire(x);pids={r['pid'] for r in events if r.get('method')=='run'}
+                for event in events:
+                    if event['event']=='child' and event['pid'] in pids:
+                        try:os.killpg(event['child'],signal.SIGTERM)
+                        except ProcessLookupError:pass
                 time.sleep(.3)
         marks['begin']=time.time_ns()//1000000
         def mutate():
@@ -88,7 +101,7 @@ def trial(n,kind='A'):
                 elif action in ['add','branch']:
                     if action=='branch':x.cmd('git','checkout','-q','other')
                     else:put(x.r/'data/bad.mjs','bad')
-                elif action=='change':put(x.r/'data/bad.mjs','good')
+                elif action=='change':put(x.r/'data/bad.mjs','bad' if adverse else 'good')
                 elif action=='delete':(x.r/'data/bad.mjs').unlink()
                 elif action=='rename':(x.r/'data/bad.txt').rename(x.r/'data/bad.mjs')
                 elif action=='mixed':
