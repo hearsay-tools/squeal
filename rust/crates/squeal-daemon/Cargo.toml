@@ -31,6 +31,8 @@ squeal-json = { path = "../squeal-json" }
 squeal-store = { path = "../squeal-store" }
 squeal-status = { path = "../squeal-status" }
 squeal-keys = { path = "../squeal-keys" }
+# The walks that the worktrees of a clone share, as the runner answers them.
+squeal-wire = { path = "../squeal-wire" }
 # Hook evidence uses the same policy, state, process and check identities as status.
 squeal-policy = { path = "../squeal-policy" }
 squeal-states = { path = "../squeal-states" }

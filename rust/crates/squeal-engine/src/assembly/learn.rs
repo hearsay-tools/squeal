@@ -108,7 +108,7 @@ impl WorktreeEngine {
 
     /// Merge a committed observation snapshot between writes, including during a run.
     /// Retry WouldBlock after ack. Returns true when growth fences admission and
-    /// requests a full pass. Other projects are retained for future selections.
+    /// requires new keys. Other projects are retained for future selections.
     pub fn merge_shared(
         &mut self,
         observed: Option<&Value>,
@@ -146,7 +146,14 @@ impl WorktreeEngine {
         if growth.shared || !self.can_grow_files() {
             self.keying.invalidate();
             self.note_withdrawal()?;
-            self.reconcile();
+            if self.state == State::Quiet && !growth.shared {
+                // The peer withdrew these keys in the write that added the reads
+                // (journal::shared::publish). The withdrawal bars comparison asleep;
+                // list on the next use, not in every resting worktree (032-1092).
+                self.later.missed = true;
+            } else {
+                self.reconcile();
+            }
             return Ok(true);
         }
         let ids = growth.files.iter();
@@ -247,6 +254,17 @@ impl WorktreeEngine {
             && self.hosts.iter().all(Host::comparable)
     }
 
+    /// The keys of these files are not the right ones, whatever they read.
+    pub(super) fn list_again(&mut self, ids: Vec<FileId>) -> io::Result<()> {
+        if self.can_grow_files() {
+            return self.grow_files(ids);
+        }
+        self.keying.invalidate();
+        self.note_withdrawal()?;
+        self.reconcile();
+        Ok(())
+    }
+
     fn grow_files(&mut self, ids: Vec<FileId>) -> io::Result<()> {
         // Refuse every read begun before this. Later ones may still compare
         // the publication, which shows no key for the files that grew.
@@ -304,12 +322,15 @@ impl WorktreeEngine {
         // the run is judged. A git or disk error proves nothing, so every path
         // stays an input and refuses the run.
         let index = self.inventory.index.as_ref();
-        let loads = |file: &TestFileRef| {
-            let project = index.and_then(|i| i.projects.get(&file.project));
-            project.is_some_and(|p| {
-                let runner = &p.environment.descriptor.runner_name;
-                matches!(&**runner, "node-test" | "pytest")
-            })
+        let project = |file: &TestFileRef| {
+            let Some(p) = index.and_then(|i| i.projects.get(&file.project)) else {
+                return (false, None);
+            };
+            let runner = p.environment.descriptor.runner_name.as_str();
+            (
+                matches!(runner, "node-test" | "pytest"),
+                p.vitest_root.as_deref(),
+            )
         };
         // The run has read all it will, and nothing of it is saved yet.
         if let (Some(launch), Some(rows)) = (&mut f.launch, v["observed"].as_array()) {
@@ -318,7 +339,7 @@ impl WorktreeEngine {
         let scratch = match (&f.launch, v["observed"].as_array()) {
             (Some(launch), Some(rows)) => self
                 .listing
-                .scratch(&self.ledger, launch, rows, loads)
+                .scratch(&self.ledger, launch, rows, project)
                 .unwrap_or_default(),
             _ => Scratch::default(),
         };

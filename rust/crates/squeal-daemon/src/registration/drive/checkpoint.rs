@@ -62,6 +62,8 @@ pub(super) struct Active {
     dirty: bool,
     // Those still to reach the scheduler, at the inventory that `check` saw.
     asks: Vec<TestFileRef>,
+    // All have a result, some at the key of another worktree's walk.
+    confirms: bool,
 }
 
 /// What the published inventory says about a selection.
@@ -156,6 +158,13 @@ impl Active {
         if c.conflict || c.problem.is_some() {
             return Check::End("abandoned");
         }
+        // A result counts at a key that was made here (032-1082).
+        if self.confirms && !self.dirty {
+            if self.selected.keys().any(|f| e.has_unconfirmed(f)) {
+                return Check::Unpublished;
+            }
+            self.dirty = true;
+        }
         if !self.dirty
             || !c.ready
             || c.quiet
@@ -216,8 +225,11 @@ impl Active {
         }
         self.revision = c.revision;
         self.withdrawals = view.withdrawals() as i64;
+        self.confirms = !owed && self.selected.keys().any(|f| e.has_unconfirmed(f));
         if owed {
             Check::Held
+        } else if self.confirms {
+            Check::Unpublished
         } else if c.failed_runners > 0 || unknown {
             // 003-52: the healthy files are done. A failed runner's are in no selection.
             // 032-585: nor is a suite complete with a file that rests.
@@ -245,26 +257,59 @@ impl Tracker {
             child.recheck();
         }
     }
-    pub fn start(&mut self, owner: &Owner, e: &WorktreeEngine, call: Call) {
-        let reply = match self.admit(owner, e, &call) {
-            Ok(None) => return, // the opening write now owns the reply
+    /// Whether it was admitted.
+    pub fn start(&mut self, owner: &Owner, e: &WorktreeEngine, call: Call) -> bool {
+        let reply = Some(call.reply.clone());
+        let reply = match self.admit(owner, e, &call.command, reply) {
+            Ok(None) => return true, // the opening write now owns the reply
             Ok(Some(receipt)) => Ok(receipt),
             Err(error) => Err(error),
         };
+        let admitted = reply.is_ok();
         let _ = call.reply.try_send(reply);
+        admitted
+    }
+    /// As `start`, for a request whose client has gone. False: not now.
+    pub fn start_kept(
+        &mut self,
+        owner: &Owner,
+        e: &WorktreeEngine,
+        fast: bool,
+        force: bool,
+    ) -> io::Result<bool> {
+        let view = e.status_view();
+        let asked = Command::Explicit(Explicit::Checkpoint {
+            revision: view.control().revision,
+            withdrawals: view.withdrawals() as i64,
+            fast,
+            force,
+        });
+        match self.admit(owner, e, &asked, None) {
+            Ok(_) => Ok(true),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::InvalidInput
+                ) =>
+            {
+                Ok(false)
+            }
+            Err(e) => Err(e),
+        }
     }
     fn admit(
         &mut self,
         owner: &Owner,
         e: &WorktreeEngine,
-        call: &Call,
+        asked: &Command,
+        reply: Option<Reply>,
     ) -> io::Result<Option<Response>> {
         let Command::Explicit(Explicit::Checkpoint {
             revision,
             withdrawals,
             fast,
             force,
-        }) = call.command
+        }) = *asked
         else {
             unreachable!()
         };
@@ -314,6 +359,7 @@ impl Tracker {
             selected: HashMap::new(),
             dirty: true,
             asks: vec![],
+            confirms: false,
         };
         for row in view.file_details() {
             if fast && !row.owner.is_some_and(|g| g.name == "tests") {
@@ -354,7 +400,7 @@ impl Tracker {
             );
         }
         let write = store::open(owner, &active)?;
-        let opening = Slot::Opening(active, write, Some(call.reply.clone()));
+        let opening = Slot::Opening(active, write, reply);
         if covering.is_some() {
             self.children.push(opening);
         } else {

@@ -58,21 +58,23 @@ impl Scratch {
         )
     }
     fn reg_cli(&self, git: PathBuf, cli: PathBuf) -> Registration {
+        self.reg_as(git, cli, &[])
+    }
+    /// With these variables besides, as the shell of who started the daemon.
+    fn reg_as(&self, git: PathBuf, cli: PathBuf, shell: &[(&str, &str)]) -> Registration {
         // An engine that starts now hears only of what comes.
         late::told(&self.0.join("repo"));
         let node =
             PathBuf::from(std::env::var_os("SQUEAL_NODE").unwrap_or_else(|| "/no/node".into()));
+        let path = squeal_worktree::path_first(&node, None).unwrap();
+        let shell = shell.iter().map(|(name, v)| (name.into(), v.into()));
         let env = WorktreeEnv::new(
             self.0.join("repo"),
             self.0.join("tmp"),
             self.0.clone(),
             git,
             Some(node.clone()),
-            [(
-                "PATH".into(),
-                squeal_worktree::path_first(&node, None).unwrap(),
-            )]
-            .into(),
+            shell.chain([("PATH".into(), path)]).collect(),
         )
         .unwrap();
         let mut reg = Registration::new(env, cli, "test".into());
@@ -362,6 +364,8 @@ mod missed_found;
 mod missed_imports;
 #[path = "assembly/missed_names.rs"]
 mod missed_names;
+#[path = "assembly/missed_projects.rs"]
+mod missed_projects;
 #[path = "assembly/missed_there.rs"]
 mod missed_there;
 #[path = "assembly/moved_keys.rs"]
@@ -631,5 +635,7 @@ fn missing_lazy_scan_cannot_certify_an_unchanged_opaque_segment() {
 mod lazy_imports;
 #[path = "assembly/package_readings.rs"]
 mod package_readings;
+#[path = "assembly/shared_walks.rs"]
+mod shared_walks;
 #[path = "assembly/walks_again.rs"]
 mod walks_again;

@@ -41,6 +41,8 @@ pub struct OutstandingOptions {
     pub base: Option<JsString>,
     /// A wait's last read found no daemon record while a daemon held the lock.
     pub locked: bool,
+    /// The remote machine is away, and only its timer or a request calls it (#394).
+    pub remote_lost: bool,
 }
 
 /// `outstandingLines(s, now, command, options)`: `Outstanding:`, then a line per group; empty
@@ -150,7 +152,15 @@ fn group_line(
         .map(|f| from_base(options.base.as_ref(), &f.path))
         .collect();
     let reason = reason_words(&next, &paths, command);
-    let step = step_text(&next.step, &paths, command);
+    let step = if options.remote_lost && matches!(standing, Standing::Runner { .. }) {
+        js![
+            "Squeal calls the lost remote again by itself, or at once on `",
+            command,
+            " run --all --wait`"
+        ]
+    } else {
+        step_text(&next.step, &paths, command)
+    };
     let head = if files.is_empty() {
         reason
     } else {

@@ -1,5 +1,5 @@
 use super::{Value, args, array, invalid, io, run_files, selection, text};
-use crate::socket::Explicit;
+use crate::socket::{Explicit, Kept};
 use squeal_store::repos::TestFileRef;
 
 /// A named wait moves up at most 50 readers (TS `SOURCE_PROMOTE_CAP`), and
@@ -51,9 +51,20 @@ fn from_keyed(value: &Value) -> io::Result<Vec<(TestFileRef, String)>> {
         .collect()
 }
 
+fn group(value: &Value) -> io::Result<String> {
+    let name = text(value)?;
+    if name.is_empty() || name.len() > 4096 {
+        return Err(invalid());
+    }
+    Ok(name.into())
+}
+
 pub(super) fn encode(action: &Explicit) -> io::Result<Value> {
     Ok(match action {
-        Explicit::Wake => array!["wake"],
+        Explicit::Wake(None) => array!["wake"],
+        Explicit::Wake(Some(fast)) => array!["wake", *fast],
+        Explicit::Keep(Kept::All { fast, force }) => array!["keep", *fast, *force],
+        Explicit::Keep(Kept::Group(name)) => array!["keep-group", name],
         Explicit::Page { revision, offset } => array!["page", *revision, i64::from(*offset)],
         Explicit::Checkpoint {
             revision,
@@ -98,7 +109,13 @@ pub(super) fn encode(action: &Explicit) -> io::Result<Value> {
 
 pub(super) fn decode(value: &Value) -> io::Result<Explicit> {
     match args(value)? {
-        [op] if *op == "wake" => Ok(Explicit::Wake),
+        [op] if *op == "wake" => Ok(Explicit::Wake(None)),
+        [op, fast] if *op == "wake" => Ok(Explicit::Wake(Some(super::flag(fast)?))),
+        [op, fast, force] if *op == "keep" => Ok(Explicit::Keep(Kept::All {
+            fast: super::flag(fast)?,
+            force: super::flag(force)?,
+        })),
+        [op, name] if *op == "keep-group" => Ok(Explicit::Keep(Kept::Group(group(name)?))),
         [op, rev, offset] if *op == "page" => Ok(Explicit::Page {
             revision: rev.as_i64().filter(|n| *n >= 0).ok_or_else(invalid)?,
             offset: offset
@@ -141,10 +158,7 @@ pub(super) fn decode(value: &Value) -> io::Result<Explicit> {
             Ok(Explicit::Holding { revision, files })
         }
         [op, group, files] if *op == "lint" => {
-            let group = text(group)?;
-            if group.is_empty() || group.len() > 4096 {
-                return Err(invalid());
-            }
+            let group = self::group(group)?;
             let mut paths = Vec::new();
             for path in args(files)? {
                 let name = text(path)?;
@@ -153,10 +167,7 @@ pub(super) fn decode(value: &Value) -> io::Result<Explicit> {
                 }
                 paths.push(name.to_owned());
             }
-            Ok(Explicit::Lint {
-                group: group.into(),
-                paths,
-            })
+            Ok(Explicit::Lint { group, paths })
         }
         _ => Err(invalid()),
     }

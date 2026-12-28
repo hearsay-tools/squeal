@@ -2,6 +2,10 @@
 //! held at the first connection. The fake ssh blocks on a file gate, so the
 //! walk is in progress for as long as the test chooses, with no real guest.
 mod held;
+mod kept;
+// It finds the machine's processes in /proc.
+#[cfg(target_os = "linux")]
+mod lost;
 mod reason;
 mod stop;
 
@@ -43,6 +47,9 @@ fn start() -> (Repo, Gate, std::ffi::OsString) {
 /// The same with another `whenFull`. Once `$HOME/refuse` exists, the connection
 /// fails after the gate as SSH fails, with the text of that file.
 fn start_with(when_full: &str) -> (Repo, Gate, std::ffi::OsString) {
+    start_stack(when_full, &["box"])
+}
+fn start_stack(when_full: &str, stack: &[&str]) -> (Repo, Gate, std::ffi::OsString) {
     let repo = Repo::new();
     seed(&repo.root, &repo.runtime);
     fs::write(repo.root.join("squeal.config.json"), r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false},"baseline":{"onStart":"lookup-only"},"stop":{"waitMs":0}}"#).unwrap();
@@ -56,9 +63,9 @@ fn start_with(when_full: &str) -> (Repo, Gate, std::ffi::OsString) {
         "diskCheck"=>object!{"enabled"=>false}
     };
     let settings = object! {
-        "pools"=>object!{"box"=>pool},
+        "pools"=>Value::Object(stack.iter().map(|&name| (name.to_owned(), pool.clone())).collect()),
         "repositories"=>object!{repo.root.to_str().unwrap()=>object!{
-            "start"=>"on-demand","whenFull"=>when_full,"stack"=>array!["box"]}}
+            "start"=>"on-demand","whenFull"=>when_full,"stack"=>stack.iter().map(|&name| Value::from(name)).collect::<Vec<_>>()}}
     };
     fs::write(config.join("pools.json"), to_string(&settings)).unwrap();
     let ssh = home.join("ssh");
@@ -76,6 +83,7 @@ fi
 HOME="$HOME/there"
 export HOME
 mkdir -p "$HOME"
+echo $$ >> "$HOME/../ssh.pids"
 cd "$HOME"
 exec sh -c "$cmd"
 "#,

@@ -81,7 +81,7 @@ fn setup(c: &Call, id: &CommitIdentity) -> Result<std::result::Result<Live, Valu
     write(&marker, &m)?;
     let live = Live::connect(tree, deadline(10), true)?;
     drop(guard);
-    live.wake()?;
+    live.wake(None)?;
     Ok(Ok(live))
 }
 pub(super) fn owner(c: &mut Call) -> Result<()> {

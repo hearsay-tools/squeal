@@ -87,6 +87,7 @@ impl Fixture {
             root: None,
             observed_loads: false,
             filters_from: None,
+            walks: None,
             packages: None,
             imports: None,
             roots: None,
@@ -138,6 +139,7 @@ impl Fixture {
             root: None,
             observed_loads: false,
             filters_from: None,
+            walks: None,
             packages: None,
             imports: None,
             roots: None,
@@ -155,6 +157,7 @@ impl Fixture {
             paths: paths.iter().map(|&s| s.into()).collect(),
             imports: None,
             globs: None,
+            own_walk: true,
             packages: None,
         });
     }

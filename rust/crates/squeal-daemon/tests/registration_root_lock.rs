@@ -300,7 +300,7 @@ fn a_dropped_run_or_runner_is_logged_once_with_its_reason() {
     h.retire(end()).unwrap();
     let log = format!("squeal/logs/daemon-{}.log", id(&live.root));
     let log = fs::read_to_string(live.scratch.common_dir().join(log)).unwrap();
-    // A slow stop can have a line of its own there.
+    // A slow computer adds lines of its own.
     let dropped = log.matches("a run or a runner was dropped: ").count();
     assert_eq!(dropped, 1, "{log}");
 }

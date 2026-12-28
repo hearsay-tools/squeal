@@ -2,6 +2,7 @@
 #[cfg(test)]
 mod cap;
 mod checkpoint;
+mod kept;
 #[cfg(test)]
 mod paced;
 use super::*;
@@ -84,7 +85,7 @@ impl Live {
         let call = |request: &Request| {
             serving::answered(end, || ask(&layout, &owner, request, budget(end, SOCKET)))
         };
-        let stats = call(&Request::Stats)?;
+        let stats = call(&Request::Locate(root.into()))?;
         let joined = serving::registration(&stats, &owner, &id)?;
         let ours = joined.is_none();
         let registration = match joined {
@@ -148,10 +149,11 @@ impl Live {
             }
         }
     }
-    pub fn wake(&self) -> io::Result<()> {
+    /// `full` is the lane (`--fast`) of a run that asks for a whole one next.
+    pub fn wake(&self, full: Option<bool>) -> io::Result<()> {
         // Reach-only callers must not activate a dormant pool. Explicit run
         // opts in before asking for the same remembered reach result.
-        self.explicit(Explicit::Wake)?;
+        self.explicit(Explicit::Wake(full))?;
         let mut payload = object! {"type"=>"remote-reach-now"};
         loop {
             let reply = self.send(|root, registration| Request::Remote {

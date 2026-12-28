@@ -168,6 +168,7 @@ impl Discovery {
                 packages: None,
                 imports: None,
                 globs: None,
+                own_walk: true,
             })
             .collect();
         Self {
@@ -180,6 +181,7 @@ impl Discovery {
                 root: None,
                 observed_loads: true,
                 filters_from: None,
+                walks: None,
                 packages: None,
                 imports: None,
                 roots: None,

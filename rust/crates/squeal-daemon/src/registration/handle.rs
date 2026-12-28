@@ -115,7 +115,20 @@ impl Published {
 pub(crate) const SLOW: std::ops::Range<Duration> =
     Duration::from_millis(200)..Duration::from_millis(800);
 
+/// Only the owner can prove that its sleep has no queued checks behind it.
+/// Ask only under pressure: that proof visits the scheduler's inventory.
+#[derive(Default)]
+enum Rest {
+    #[default]
+    Awake,
+    Sleeping,
+    Asked(Instant),
+    Offered,
+    Taken,
+}
+
 struct Shared {
+    rest: Mutex<Rest>,
     bell: Arc<Bell>,
     seen: Arc<Published>,
     /// Since when.
@@ -127,6 +140,8 @@ struct Shared {
     compared: AtomicU64,
     /// The system refuses a watch (032-916): a hook has to ask for a look.
     unwatched: AtomicBool,
+    /// A hook asked for the listing the engine missed at rest (032-1092).
+    after_rest: AtomicBool,
     /// The last tool or prompt hook ended in its final comparison.
     late: AtomicBool,
     /// Edits that no hook could judge yet: `Handle::edit`.
@@ -183,12 +198,14 @@ impl Handle {
         let (bell, sleeper) = Bell::new()?;
         let shared = Arc::new(Shared {
             bell,
+            rest: Default::default(),
             seen: Default::default(),
             unwatched: AtomicBool::new(false),
             stopped: Default::default(),
             asked: Default::default(),
             last: Default::default(),
             compared: Default::default(),
+            after_rest: Default::default(),
             late: Default::default(),
             edits: Default::default(),
             pauses: Default::default(),
@@ -373,6 +390,19 @@ impl Handle {
             )
             .unwrap();
     }
+    /// Even a hook answered from the store alone is a use of this worktree.
+    /// Never wait for a mailbox slot or a reply. Stop can follow this look.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn look_if_missed(&self) -> bool {
+        let shared = &self.0.shared;
+        let last = shared.last.lock().unwrap();
+        if last.is_some_and(|o| o.quiet && o.missed)
+            && !shared.after_rest.swap(true, Ordering::AcqRel)
+        {
+            shared.bell.ring();
+        }
+        shared.after_rest.load(Ordering::Acquire)
+    }
     /// The hook of a tool or a prompt. Where the watch sees each edit this
     /// does nothing. It never waits: the results come with a later hook.
     pub(crate) fn look_for_edits(&self) {
@@ -523,6 +553,26 @@ impl Handle {
     }
     pub fn stop(&self) {
         self.0.shared.stop();
+    }
+    /// Called under the registry lock. None: not resting. False: ask again
+    /// after the owner's next step. True: the owner cannot take another step.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn take_rest(&self) -> Option<bool> {
+        let mut state = self.0.shared.rest.lock().unwrap();
+        match *state {
+            Rest::Sleeping => {
+                *state = Rest::Asked(Instant::now());
+                self.0.shared.bell.ring();
+                Some(false)
+            }
+            // The owner may have picked up real work since the ring.
+            Rest::Asked(at) if at.elapsed() < Duration::from_millis(25) => Some(false),
+            Rest::Offered => {
+                *state = Rest::Taken;
+                Some(true)
+            }
+            _ => None,
+        }
     }
     pub fn finished(&self) -> bool {
         match &*self.0.thread.lock().unwrap() {

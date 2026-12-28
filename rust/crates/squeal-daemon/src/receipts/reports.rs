@@ -74,6 +74,18 @@ impl<E, P> Authority<E, P> {
         })
     }
 
+    /// A parked continuation also pins the engine, between polls.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn waiting(&self) -> bool {
+        let now = Instant::now();
+        self.slots
+            .lock()
+            .unwrap()
+            .iter()
+            .flatten()
+            .any(|slot| slot.write.busy() || slot.waits.iter().any(|w| w.deadline > now))
+    }
+
     /// The report that this pin owes a vote on.
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn held(&self, pin: &Pin) -> Option<ReportId> {

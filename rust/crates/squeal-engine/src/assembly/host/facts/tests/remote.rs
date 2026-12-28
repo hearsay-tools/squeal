@@ -166,6 +166,7 @@ fn listed_by(runner: &str) -> Environment {
         imports: None,
         roots: None,
         filters_from: None,
+        walks: None,
     }
 }
 

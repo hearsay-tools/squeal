@@ -65,6 +65,7 @@ fn completion_rebuilds_remote_and_gitfile_keys_after_release() -> io::Result<()>
             root: None,
             observed_loads: false,
             filters_from: None,
+            walks: None,
             packages: None,
             imports: None,
             roots: None,
@@ -74,6 +75,7 @@ fn completion_rebuilds_remote_and_gitfile_keys_after_release() -> io::Result<()>
             paths: vec![],
             imports: None,
             globs: None,
+            own_walk: true,
             packages: None,
         }],
     };

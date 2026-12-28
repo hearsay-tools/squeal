@@ -110,11 +110,23 @@ impl Checkpoint {
     }
 }
 
+/// A run without its files: nothing is listed before a pool is bound.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kept {
+    All { fast: bool, force: bool },
+    Group(String),
+}
+
 /// Explicit CLI actions that a benchmark checkpoint cannot express.
 #[derive(Clone)]
 pub enum Explicit {
-    /// An explicit run may start an on-demand remote before listing files.
-    Wake,
+    /// An explicit run may start an on-demand remote before listing files. One
+    /// of a whole lane says which (`fast`), as its checkpoint comes only after
+    /// the listing.
+    Wake(Option<bool>),
+    /// A run was refused while no pool was free. It starts once one is (026
+    /// D21.4). The reply's `kept` says whether it will.
+    Keep(Kept),
     /// A bounded slice of the ordered inventory at this exact revision.
     Page {
         revision: i64,
@@ -159,6 +171,10 @@ pub enum Explicit {
 
 /// One request per connection. `files` opts in to individual observations.
 pub enum Request {
+    /// A status call, only to the clone already running. Never lift a stop.
+    Resume {
+        settings: Settings,
+    },
     Register {
         settings: Settings,
         replace: Option<String>,
@@ -221,6 +237,8 @@ pub enum Request {
         query: Checkpoint,
     },
     Stats,
+    /// A caller about to use this root, not a clone-wide poll.
+    Locate(PathBuf),
     /// Clone-wide, whoever is registered.
     Shutdown,
     /// 032-592: ends an owner that is still Starting (tag 20). One that serves
@@ -303,6 +321,8 @@ pub enum Refusal {
     Conflict,
     TooLarge,
     Failed,
+    /// All engine slots in this clone are occupied. Not transient socket contention.
+    Full,
 }
 
 /// A service-owned, non-secret object or a closed error code. No error text on the wire.

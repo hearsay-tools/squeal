@@ -337,6 +337,11 @@ impl Owner {
                 {
                     let _ = drive::record_ended(&self, e);
                 }
+                // The daemon ends too if this was its last worktree.
+                if let Some(why) = crate::panics::of_engine(&ended) {
+                    let line = format!("the engine of this worktree ended: {why}");
+                    self.pool.scratch.log(&self.id, &line);
+                }
                 journal::fence(&self.pool.writer, &self.id)?;
                 true
             }

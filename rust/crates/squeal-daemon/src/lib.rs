@@ -3,9 +3,11 @@
 pub const VERSION: &str = env!("SQUEAL_VERSION");
 
 mod bell;
+mod panics;
 mod primitives;
 mod sql_budget;
 mod took;
+mod walks;
 
 pub mod inventory;
 pub mod journal;

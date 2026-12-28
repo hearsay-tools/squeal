@@ -80,6 +80,33 @@ impl Mailbox {
     pub fn again(&self, call: Call) {
         let _ = self.tx.try_send(Mail::Call(call));
     }
+    /// A file event and a claim can meet at the end of a sleep. Either the
+    /// owner takes its next step, or its successor must compare the disk.
+    pub fn offer(
+        &self,
+        inputs: &[BorrowedFd<'_>],
+        at_most: Duration,
+        j: &Journal,
+    ) -> Result<Option<Call>, ()> {
+        let state = &self.shared.rest;
+        let asked = matches!(*state.lock().unwrap(), Rest::Asked(_));
+        let next = if !asked {
+            Rest::Sleeping
+        } else if !j.engine().has_unfinished_work() {
+            Rest::Offered
+        } else {
+            Rest::Awake
+        };
+        *state.lock().unwrap() = next;
+        let call = self.rest(inputs, at_most);
+        let mut state = state.lock().unwrap();
+        match *state {
+            Rest::Taken => return Err(()),
+            Rest::Asked(_) => (),
+            _ => *state = Rest::Awake,
+        }
+        Ok(call)
+    }
     /// `next` for a worktree with nothing under way (032-591): also ends at
     /// input on one of `inputs` and at each ring of the bell.
     pub fn rest(&self, inputs: &[BorrowedFd<'_>], at_most: Duration) -> Option<Call> {
@@ -151,6 +178,12 @@ impl Mailbox {
     }
     pub fn unwatched(&self, yes: bool) {
         self.shared.unwatched.store(yes, Ordering::Relaxed);
+    }
+    pub fn after_rest(&self) -> bool {
+        self.shared.after_rest.load(Ordering::Acquire)
+    }
+    pub fn looked(&self) {
+        self.shared.after_rest.store(false, Ordering::Release);
     }
     pub fn publish(&self, o: Observation) {
         *self.shared.last.lock().unwrap() = Some(o);

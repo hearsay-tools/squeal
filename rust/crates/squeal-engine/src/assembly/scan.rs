@@ -5,6 +5,7 @@ mod proof;
 mod window;
 pub(super) use cache::{Cache, Part, bytes_alone, edited, incremental, reach, same_environment};
 
+use super::shared_walks::{Stored, Unconfirmed, Walks};
 use super::*;
 use crate::keying::{Identity, Producer};
 use host::worker::Asked;
@@ -80,6 +81,8 @@ enum Call {
     Affected(Pending<Affected>),
     List(Pending<Vec<TestFileRef>>),
     Environment(Pending<Vec<Environment>>),
+    /// The walks that other worktrees made.
+    Stored(Stored),
     Closures,
 }
 impl Scan {
@@ -87,7 +90,8 @@ impl Scan {
     /// required project of each remaining host. One open-ended host (e.g.
     /// Vitest) makes absence unprovable until its environment arrives.
     pub fn projects<'a>(&'a self, config: &'a Config) -> Option<HashSet<&'a str>> {
-        let pending = self.part + usize::from(matches!(self.call, Call::Closures));
+        let pending =
+            self.part + usize::from(matches!(self.call, Call::Stored(_) | Call::Closures));
         let mut projects: HashSet<_> = config.hosts[pending..]
             .iter()
             .map(Spec::required_project)
@@ -177,8 +181,11 @@ impl Scan {
     }
 
     /// Kept walks of a long listing are not for a first part.
-    fn put_aside(&mut self) {
-        let kept = self.cache.remove(&self.part);
+    /// One that was taken over goes: the first part can walk its file itself,
+    /// and then nothing would tell that the older walk is not confirmed.
+    fn put_aside(&mut self, unconfirmed: &Unconfirmed) {
+        let mut kept = self.cache.remove(&self.part);
+        kept.iter_mut().for_each(|k| k.forget_taken(unconfirmed));
         self.aside.extend(kept.map(|kept| (self.part, kept)));
         self.left_out = true;
     }
@@ -190,7 +197,7 @@ impl Scan {
         changes: &[InvalidatedPath],
         mut edit: Option<&mut kit::KitEdit>,
         config: &Config,
-        remote: &mut remote::Remote,
+        (remote, walks): (&mut remote::Remote, &mut Walks),
         budget: Duration,
     ) -> Result<Poll, ClientError> {
         let mut progress = Poll::Waiting;
@@ -223,7 +230,7 @@ impl Scan {
                 }
                 let kept = self.cache.get(&self.part);
                 if kept.is_some_and(|kept| pick.leaves_out(kept.size())) {
-                    self.put_aside();
+                    self.put_aside(&walks.unconfirmed);
                 }
             }
             if let Host::Routed(h) = host {
@@ -380,7 +387,7 @@ impl Scan {
                     }
                     if let Some(pick) = self.pick.as_ref().filter(|p| p.leaves_out(files.len())) {
                         files = pick.of(&files);
-                        self.put_aside();
+                        self.put_aside(&walks.unconfirmed);
                     }
                     self.files = files.into();
                     self.listed = true;
@@ -450,13 +457,39 @@ impl Scan {
                             "incomplete environment for inventory".into(),
                         ));
                     }
+                    let own = |e: &&Environment| self.parts[&e.runner.project] == part;
+                    let envs: Vec<_> = self.environments.iter().filter(own).collect();
+                    // The runs of a first part are saved before anything is
+                    // confirmed. With several parts a later one can make it one.
+                    let first = self.left_out || self.pick.is_some() && config.hosts.len() > 1;
+                    if let Some(kept) = self.cache.get_mut(&self.part).filter(|_| first) {
+                        kept.forget_taken(&walks.unconfirmed);
+                    }
+                    let kept = self.cache.get(&self.part);
+                    let left = |f: &&TestFileRef| kept.is_none_or(|kept| kept.walk(f).is_none());
+                    let files: Vec<_> = self.files.iter().filter(left).cloned().collect();
+                    // After an edit of a few files the runner is asked at once.
+                    let many = files.len() >= window::WINDOW || files.len() == self.files.len();
+                    let many = many && !first;
+                    match many.then(|| walks.ask(&envs, files)).flatten() {
+                        Some(stored) => Call::Stored(stored),
+                        None => Call::Closures,
+                    }
+                }
+                Call::Stored(stored) => {
+                    let Some(found) = walks.answered(stored, budget) else {
+                        return Ok(progress);
+                    };
+                    let kept = self.cache.entry(self.part).or_default();
+                    found.into_iter().for_each(|c| kept.keep(c));
                     Call::Closures
                 }
-                Call::Closures => match self.closures(host, budget)? {
+                Call::Closures => match self.closures(host, walks, budget)? {
                     Poll::NotPlanned(error) => return Err(error),
                     Poll::Waiting => return Ok(progress),
                     Poll::Progressed => return Ok(Poll::Progressed),
                     Poll::Done => {
+                        walks.listed();
                         self.cache.remove(&self.part);
                         self.listed = false;
                         self.part += 1;

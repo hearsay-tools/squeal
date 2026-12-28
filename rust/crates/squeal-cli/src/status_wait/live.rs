@@ -39,6 +39,7 @@ pub(super) fn silent(e: &io::Error) -> bool {
 pub(super) fn gone(e: &io::Error) -> bool {
     use io::ErrorKind::*;
     matches!(e.kind(), NotFound | ConnectionRefused | NotConnected)
+        || serving::is_full(e)
         || socket::OtherVersion::of(e).is_some()
 }
 
@@ -68,8 +69,9 @@ impl Live {
     pub(super) fn discover(root: &Path, end: Instant) -> io::Result<Self> {
         let mut by = end.min(Instant::now() + super::SETTLE);
         loop {
-            let unanswered = match Self::connect(root, false, by) {
+            let unanswered = match Self::observe(root, by) {
                 Ok((live, _)) => return Ok(live),
+                Err(e) if serving::is_full(&e) => return Err(e),
                 Err(e) => e,
             };
             // The socket answers before the writers and initial root
@@ -87,8 +89,15 @@ impl Live {
             );
         }
     }
-    /// A status call never creates a layout or registers a worktree.
+    /// A plain presence probe never resumes a registration.
     pub(crate) fn connect(root: &Path, start: bool, end: Instant) -> io::Result<(Self, bool)> {
+        Self::open(root, start, false, end)
+    }
+    /// Only a running clone can resume a worktree whose disk comparison is owed.
+    pub(super) fn observe(root: &Path, end: Instant) -> io::Result<(Self, bool)> {
+        Self::open(root, false, true, end)
+    }
+    fn open(root: &Path, start: bool, resume: bool, end: Instant) -> io::Result<(Self, bool)> {
         let layout = if start {
             Scratch::ensure_live(root)?
         } else {
@@ -111,15 +120,39 @@ impl Live {
                     .map_err(|e| serving::lost(&layout, &owner, e, end))
             })
         };
-        let current = || serving::registration(&call(Request::Stats)?, &owner, &id);
-        let mut found = current()?;
+        let stats = call(if resume {
+            Request::Locate(root.into())
+        } else {
+            Request::Stats
+        })?;
+        if resume
+            && matches!(
+                launch::registration_state(&stats, &owner.incarnation, &id),
+                Ok(launch::Registration::Retiring(_))
+            )
+        {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        let mut found = serving::registration(&stats, &owner, &id)?;
+        if resume && found.is_none() && super::look::unlooked(root) {
+            match call(Request::Resume {
+                settings: crate::daemon::settings(root)?,
+            }) {
+                Ok(_) => found = serving::registration(&call(Request::Stats)?, &owner, &id)?,
+                Err(e) if serving::is_full(&e) => return Err(e),
+                Err(_) => return Err(serving::absent(false)),
+            }
+        }
+        if !start && found.is_none() && stats["full"].as_bool() == Some(true) {
+            return Err(serving::refused(socket::Refusal::Full));
+        }
         let joined = found.is_some();
         if start && !joined {
             call(Request::Register {
                 settings: crate::daemon::settings(root)?,
                 replace: None,
             })?;
-            found = current()?;
+            found = serving::registration(&call(Request::Stats)?, &owner, &id)?;
         }
         // Settings that list no runner can end it as soon as it is registered.
         let registration = found.ok_or_else(|| serving::absent(start))?;
@@ -183,7 +216,7 @@ impl Live {
     }
     pub(super) fn wake(&self, end: Instant, io: &mut crate::Io<'_>) {
         if Instant::now() < end
-            && let Err(e) = self.explicit(Explicit::Wake, end)
+            && let Err(e) = self.explicit(Explicit::Wake(None), end)
         {
             let _ = writeln!(io.stderr, "squeal status: remote wake not confirmed: {e}");
         }

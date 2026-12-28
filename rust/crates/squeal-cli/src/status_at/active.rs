@@ -10,7 +10,7 @@ pub(super) fn now(c: &Call, end: Instant) -> io::Result<Queue> {
     }
     let live = Live::connect(&c.root, end, c.args.run)?;
     if c.args.run {
-        live.wake()?;
+        live.wake(None)?;
     }
     let mut q = Queue {
         live: Some(live),

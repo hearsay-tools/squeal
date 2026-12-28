@@ -97,8 +97,10 @@ fn join(settings: Settings) -> io::Result<()> {
         return Err(io::ErrorKind::WouldBlock.into());
     }
     let call = |request| {
-        socket::call(&layout, &owner, &request, end)?
-            .map_err(|why| io::Error::other(format!("join clone: {why:?}")))
+        socket::call(&layout, &owner, &request, end)?.map_err(|why| match why {
+            socket::Refusal::Full => crate::serving::refused(why),
+            _ => io::Error::other(format!("join clone: {why:?}")),
+        })
     };
     let id = squeal_store::layout::worktree_id_for(&settings.root)?;
     let stats = call(Request::Stats)?;
