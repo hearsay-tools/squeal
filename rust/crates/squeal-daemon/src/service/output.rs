@@ -28,6 +28,12 @@ pub(super) fn observation(o: Observation) -> Value {
         row.insert("failedRunners", o.failed_runners as i64);
         row.insert("failedRetrying", o.retrying);
     }
+    // As rare (032-1085).
+    if o.missed
+        && let Value::Object(row) = &mut row
+    {
+        row.insert("missed", true);
+    }
     row
 }
 fn known(k: Counts) -> Value {
@@ -229,6 +235,7 @@ mod tests {
             first: false,
             stands: false,
             quiet: true,
+            missed: false,
             running: false,
             executing: false,
             pending: false,

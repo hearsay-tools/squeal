@@ -58,6 +58,8 @@ pub struct DaemonOptions {
     pub get_meta: ReadText,
     pub set_meta: Arc<dyn Fn(String, String) + Send + Sync>,
     pub log: Log,
+    /// `RouterOptions::failed`.
+    pub failed: Log,
     pub hooks: Hooks,
     pub on_bound: Arc<dyn Fn() + Send + Sync>,
     pub now: Clock,
@@ -89,6 +91,7 @@ impl DaemonOptions {
             get_meta: Arc::new(|_| None),
             set_meta: Arc::new(|_, _| {}),
             log: Arc::new(|_| {}),
+            failed: Arc::new(|_| {}),
             hooks: Hooks::default(),
             on_bound: Arc::new(|| {}),
             now: Arc::new(machine_share::now_ms),

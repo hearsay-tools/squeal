@@ -68,6 +68,43 @@ fn a_start_says_that_it_copies_and_waits_as_long_as_the_copy_moves() {
     assert_eq!(err.matches(LINE).count(), 1, "{err}");
 }
 
+/// SIGKILL for the daemon that this test started.
+fn kill(r: &Repo) {
+    let end = Instant::now() + Duration::from_secs(5);
+    let layout = r.layout().unwrap();
+    let owner = socket::ping(&layout, end).unwrap();
+    let stats = socket::call(&layout, &owner, &Request::Stats, end);
+    let pid = stats.unwrap().unwrap()["pid"].as_i64().unwrap();
+    let kill = Command::new("kill")
+        .args(["-KILL", &pid.to_string()])
+        .status();
+    assert!(kill.unwrap().success());
+}
+
+/// The daemon ends in the middle of the copy. The start says so at once.
+#[test]
+fn a_daemon_that_ends_during_the_copy_is_told_at_once() {
+    let r = switched();
+    let mut start = r.cli();
+    start.arg("start").stdout(Stdio::piped());
+    let start = start.stderr(Stdio::piped()).spawn().unwrap();
+    let end = Instant::now() + LIMIT;
+    while copied(&r).is_none_or(|n| n == 0) {
+        assert!(Instant::now() < end, "no copy begins");
+        thread::sleep(Duration::from_millis(1));
+    }
+    let writing = Writing::to(&r, "store.sqlite");
+    assert!(copied(&r).is_some(), "the copy ended before the test did");
+    kill(&r);
+    let began = Instant::now();
+    let out = start.wait_with_output().unwrap();
+    assert!(began.elapsed() < LIMIT / 3, "{:?}", began.elapsed());
+    drop(writing);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.contains("no daemon could be reached"), "{err}");
+}
+
 #[test]
 fn the_line_comes_before_the_copy_and_only_once_for_a_worktree() {
     let r = switched();

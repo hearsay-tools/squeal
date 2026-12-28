@@ -65,8 +65,13 @@ impl WorktreeEngine {
             let Some(key) = index.get(&self.ledger, f) else {
                 continue;
             };
-            // A runner that failed at start gets the same lookup when it returns.
-            let first = cold || self.returning(&f.project);
+            // A runner that failed at start gets the same lookup when it returns,
+            // and so does a file whose result came to the store later (032-1085),
+            // unless it runs here: another's result would cost that run its place.
+            let returning = cold || self.returning(&f.project);
+            let here = self.phase(f);
+            let runs = matches!(here, Some(Phase::Running(_)));
+            let first = returning || !runs && self.later.wants(f);
             let own = self.outcomes.known(&self.ledger, f);
             if own.is_some_and(|k| self.tentative_inventory() || k.key.as_ref() == Some(&key.key))
                 || !first
@@ -91,7 +96,8 @@ impl WorktreeEngine {
                     continue;
                 }
             }
-            if first {
+            // A file that waits for its turn here needs no second reason to run.
+            if returning || first && here != Some(Phase::Queued) {
                 at_first.insert(f.clone());
             }
             files.push((f.clone(), key.key.clone()));
@@ -117,6 +123,10 @@ impl WorktreeEngine {
             }
         }
         Ok((inherited, held))
+    }
+    fn phase(&self, file: &TestFileRef) -> Option<Phase> {
+        let id = self.inventory.id(&self.ledger, file)?;
+        self.scheduler.state(id).map(|(_, phase)| phase)
     }
     pub(super) fn whole(&self, key: &str, k: &Known) -> bool {
         // A dormant listing does not say where our own run was.
@@ -165,9 +175,18 @@ impl WorktreeEngine {
                     let install = install.and_then(|a| a.local_selection());
                     self.installs.note(&key.environment.hash, install);
                 }
+                let cold = self.no_whole_inventory();
                 let (inherited, held) = self.peer_results(&index)?;
                 self.remote.lookup.inherited = inherited;
                 self.look.clear();
+                if !self.scan.left_out {
+                    self.later.looked();
+                }
+                for f in &held {
+                    if !cold && !self.returning(&f.project) {
+                        self.later.confirms(f);
+                    }
+                }
                 self.owe(held);
             }
             let mut next = self.inventory.replace(

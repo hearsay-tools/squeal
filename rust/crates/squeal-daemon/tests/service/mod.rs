@@ -130,20 +130,17 @@ fn requests_refresh_and_idle_are_distinct_per_root() {
     )
     .unwrap();
     git(&path, &["add", "."]);
-    git(
-        &path,
-        &[
-            "-c",
-            "user.email=t@example.org",
-            "-c",
-            "user.name=T",
-            "commit",
-            "-qm",
-            "live",
-        ],
-    );
+    let commit = |at: &std::path::Path| {
+        let who = ["-c", "user.email=t@example.org", "-c", "user.name=T"];
+        git(at, &[&who[..], &["commit", "-qam", "live"]].concat());
+    };
+    commit(&path);
     git(&path, &["worktree", "add", "-q", "--detach", "../peer"]);
     let peer = path.parent().unwrap().join("peer");
+    // Other content, so the peer does not run the root's failure itself.
+    let test = fs::read_to_string(peer.join("x.test.mjs")).unwrap();
+    fs::write(peer.join("x.test.mjs"), format!("{test}\n// peer")).unwrap();
+    commit(&peer);
     for p in [&path, &peer] {
         fs::create_dir(p.join("node_modules")).unwrap();
     }

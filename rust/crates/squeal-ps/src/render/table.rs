@@ -1,10 +1,13 @@
 //! Repository columns are padded and clipped in UTF-16 code units, as in `render.ts`.
 use super::{flags, lower, units::*};
+use crate::js::basename;
 use crate::model::measure::Skipped;
+use crate::model::worktrees::ServedWorktree;
 use crate::snapshot::shape::*;
 use squeal_json::{JsString, number};
 
 const STATE_WIDTH: usize = 19;
+const LEFT_WIDTH: usize = 25;
 
 pub(super) fn repository(lines: &mut Vec<String>, r: &PsRepository, s: &PsSnapshot, full: bool) {
     let name = r.common_dir.as_deref().unwrap_or("repository unknown");
@@ -23,28 +26,26 @@ pub(super) fn repository(lines: &mut Vec<String>, r: &PsRepository, s: &PsSnapsh
         "\n{name}{here} · {} · CPU {cpu} · {kind} {mem}",
         count(r.daemons.len() as f64, "daemon")
     ));
-    lines.push(format!("  STATE              PID      WORKTREE  VERSION          UP   CPU  CPU TIME  {heading:<8}SWAP  WORK"));
+    let (first, second) = widths(&r.daemons);
+    let wide = first + second;
+    lines.push(format!(
+        "  STATE              PID      {}{}  UP   CPU  CPU TIME  {heading:<8}SWAP  WORK",
+        pad("WORKTREE", first),
+        pad("VERSION", second)
+    ));
     for d in &r.daemons {
         let own = d.state.encode_utf16().count() < STATE_WIDTH;
         let flagged = !d.flags.is_empty();
         if !own {
             lines.push(format!("{}{}", margin(flagged), d.state));
         }
-        let id = d
-            .worktree_id
-            .as_deref()
-            .map_or_else(|| "?".into(), |v| JsString::from(v).slice(0, 8).to_string());
-        let mut version = d.version.as_deref().unwrap_or("?").to_owned();
-        if let Some(h) = &d.harness {
-            version.push(' ');
-            version.push_str(h);
-        }
         lines.push(
             Row {
                 state: if own { d.state.clone() } else { String::new() },
                 flagged: own && flagged,
                 pid: d.pid,
-                left: pad(&id, 10) + &pad(&version, 15),
+                left: pad(&worktree(d), first) + &pad(&version(d), second),
+                wide,
                 up: age(d.started_at, s.at),
                 cost: d.cost,
                 skipped: None,
@@ -52,24 +53,104 @@ pub(super) fn repository(lines: &mut Vec<String>, r: &PsRepository, s: &PsSnapsh
             }
             .line(),
         );
+        if let Some(served) = served(d).filter(|w| w.len() > 1) {
+            worktrees(lines, served);
+        }
         flags(lines, &d.flags);
         for h in d.hosts.iter().flatten() {
-            lines.push(host(h, s.at));
+            lines.push(host(h, s.at, wide));
         }
         for p in &d.processes {
-            process(lines, p, s.at, full);
+            process(lines, p, s.at, full, wide);
         }
     }
 }
 
+fn short(id: &str) -> String {
+    JsString::from(id).slice(0, 8).to_string()
+}
+
+fn served(d: &PsDaemon) -> Option<&[ServedWorktree]> {
+    d.worktrees.as_ref()?.as_deref()
+}
+
+fn worktree(d: &PsDaemon) -> String {
+    match served(d) {
+        None => d.worktree_id.as_deref().map_or_else(|| "?".into(), short),
+        Some([]) => "none".into(),
+        Some([only]) => name(only).to_owned(),
+        Some(all) => count(all.len() as f64, "worktree"),
+    }
+}
+
+fn version(d: &PsDaemon) -> String {
+    let version = d.version.as_deref().unwrap_or("?");
+    match &d.harness {
+        Some(h) => format!("{version} {h}"),
+        None => version.to_owned(),
+    }
+}
+
+/// WORKTREE and VERSION. They grow only where every daemon is native: a line of a TypeScript
+/// daemon keeps its places.
+fn widths(daemons: &[PsDaemon]) -> (usize, usize) {
+    let fit = |least: usize, cell: fn(&PsDaemon) -> String| {
+        let cells = daemons.iter().map(|d| units(&cell(d)) + 2);
+        cells.max().unwrap_or(0).max(least)
+    };
+    if daemons.iter().any(|d| d.worktrees.is_none()) {
+        return (10, LEFT_WIDTH - 10);
+    }
+    (fit(10, worktree), fit(LEFT_WIDTH - 10, version))
+}
+
+/// The folder's name; the start of the id where the store does not give it.
+fn name(w: &ServedWorktree) -> &str {
+    match &w.root {
+        Some(root) => basename(root),
+        None => w.id.get(..8).unwrap_or(&w.id),
+    }
+}
+
+/// One line for each worktree, below WORKTREE. Folders of one name show their paths.
+fn worktrees(lines: &mut Vec<String>, served: &[ServedWorktree]) {
+    let shown = |w: &ServedWorktree| {
+        let same = served.iter().filter(|o| name(o) == name(w)).count() > 1;
+        let path = w.root.as_ref().filter(|_| same);
+        path.map_or_else(|| name(w).to_owned(), Clone::clone)
+    };
+    let names: Vec<String> = served.iter().map(shown).collect();
+    let width = names.iter().map(|n| units(n)).max().unwrap_or(0);
+    for (w, name) in served.iter().zip(&names) {
+        let line = format!(
+            "{}{}  {}",
+            " ".repeat(STATE_WIDTH + 11),
+            pad(name, width),
+            waiting(w.running, w.pending)
+        );
+        lines.push(line.trim_end().to_owned());
+    }
+}
+
+/// Empty when nothing waits.
+fn waiting(running: Option<f64>, pending: Option<f64>) -> String {
+    let (Some(running), Some(pending)) = (running, pending) else {
+        return "work unknown".into();
+    };
+    let parts = [(running, "running"), (pending, "pending")];
+    let parts = parts.iter().filter(|(n, _)| *n > 0.0);
+    let parts: Vec<String> = parts.map(|(n, w)| format!("{} {w}", number(*n))).collect();
+    parts.join(", ")
+}
+
+fn units(text: &str) -> usize {
+    text.encode_utf16().count()
+}
 fn margin(flagged: bool) -> &'static str {
     if flagged { "! " } else { "  " }
 }
 fn pad(text: &str, width: usize) -> String {
-    format!(
-        "{text}{}",
-        " ".repeat(width.saturating_sub(text.encode_utf16().count()))
-    )
+    format!("{text}{}", " ".repeat(width.saturating_sub(units(text))))
 }
 fn detail(text: &str) -> String {
     let n = text.encode_utf16().count();
@@ -84,6 +165,8 @@ struct Row {
     state: String,
     pid: f64,
     left: String,
+    /// The width of `left`.
+    wide: usize,
     up: String,
     cost: Cost,
     skipped: Option<Skipped>,
@@ -102,7 +185,7 @@ impl Row {
             margin(self.flagged),
             pad(&self.state, STATE_WIDTH),
             number(self.pid),
-            self.left,
+            pad(&self.left, self.wide),
             self.up,
             plus(percent(self.cost.cpu_pct), |s| s.cpu_pct),
             cpu_time(self.cost.cpu_ms),
@@ -115,7 +198,7 @@ impl Row {
     }
 }
 
-fn host(h: &PsRunnerHost, at: f64) -> String {
+fn host(h: &PsRunnerHost, at: f64, wide: usize) -> String {
     let placement = match (&h.target, &h.machine) {
         (None, _) => "local".into(),
         (_, Some(m)) => format!("remote {}", m.provider),
@@ -126,6 +209,7 @@ fn host(h: &PsRunnerHost, at: f64) -> String {
         state: format!("  host {}", h.runner.as_deref().unwrap_or("runner")),
         pid: h.pid,
         left: detail(&placement),
+        wide,
         up: age(h.started_at, at),
         cost: h.cost,
         skipped: None,
@@ -137,7 +221,7 @@ fn host(h: &PsRunnerHost, at: f64) -> String {
     .line()
 }
 
-fn process(lines: &mut Vec<String>, p: &PsTestProcess, at: f64, full: bool) {
+fn process(lines: &mut Vec<String>, p: &PsTestProcess, at: f64, full: bool, wide: usize) {
     let d = &p.descendants;
     let sum = |own: Option<f64>, children: Option<f64>| {
         if d.count == 0.0 {
@@ -177,6 +261,7 @@ fn process(lines: &mut Vec<String>, p: &PsTestProcess, at: f64, full: bool) {
             state: format!("  {}", p.lane.as_deref().or(runner).unwrap_or("test")),
             pid: p.pid,
             left: detail(&name),
+            wide,
             up: age(p.started_at, at),
             cost,
             skipped: Some(d.sum.skipped),
@@ -193,6 +278,7 @@ fn process(lines: &mut Vec<String>, p: &PsTestProcess, at: f64, full: bool) {
                     state: format!("    {}", c.comm),
                     pid: c.pid,
                     left: detail(""),
+                    wide,
                     up: String::new(),
                     cost: c.cost,
                     skipped: None,
@@ -207,6 +293,9 @@ fn process(lines: &mut Vec<String>, p: &PsTestProcess, at: f64, full: bool) {
 fn work(d: &PsDaemon, at: f64) -> String {
     if d.phase == "waiting" {
         return "waits for its lock".into();
+    }
+    if d.worktrees.is_some() {
+        return waiting(d.work.running, d.work.pending);
     }
     let w = &d.work;
     let mut parts: Vec<_> = w
@@ -257,6 +346,7 @@ fn skipped_children_give_a_lower_bound_not_an_exact_cost() {
         state: "  vitest".into(),
         pid: 3704700.0,
         left: detail("fork worker"),
+        wide: LEFT_WIDTH,
         up: "4m".into(),
         cost: Cost {
             cpu_pct: Some(12.0),

@@ -2,6 +2,7 @@
 //! held at the first connection. The fake ssh blocks on a file gate, so the
 //! walk is in progress for as long as the test chooses, with no real guest.
 mod held;
+mod reason;
 mod stop;
 
 use super::{Repo, seed};
@@ -37,6 +38,11 @@ impl Drop for Gate {
 /// held until `$HOME/go` exists. Each invocation appends its command to
 /// `ssh.log` before the gate.
 fn start() -> (Repo, Gate, std::ffi::OsString) {
+    start_with("wait")
+}
+/// The same with another `whenFull`. Once `$HOME/refuse` exists, the connection
+/// fails after the gate as SSH fails, with the text of that file.
+fn start_with(when_full: &str) -> (Repo, Gate, std::ffi::OsString) {
     let repo = Repo::new();
     seed(&repo.root, &repo.runtime);
     fs::write(repo.root.join("squeal.config.json"), r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false},"baseline":{"onStart":"lookup-only"},"stop":{"waitMs":0}}"#).unwrap();
@@ -52,7 +58,7 @@ fn start() -> (Repo, Gate, std::ffi::OsString) {
     let settings = object! {
         "pools"=>object!{"box"=>pool},
         "repositories"=>object!{repo.root.to_str().unwrap()=>object!{
-            "start"=>"on-demand","whenFull"=>"wait","stack"=>array!["box"]}}
+            "start"=>"on-demand","whenFull"=>when_full,"stack"=>array!["box"]}}
     };
     fs::write(config.join("pools.json"), to_string(&settings)).unwrap();
     let ssh = home.join("ssh");
@@ -63,6 +69,10 @@ set -eu
 for cmd; do :; done
 printf '%s\n' "$cmd" >> "$HOME/ssh.log"
 while [ ! -f "$HOME/go" ] && [ -d "$HOME" ]; do /bin/sleep 0.05; done
+if [ -f "$HOME/refuse" ]; then
+  cat "$HOME/refuse" >&2
+  exit 255
+fi
 HOME="$HOME/there"
 export HOME
 mkdir -p "$HOME"

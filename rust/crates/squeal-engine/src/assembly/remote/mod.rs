@@ -181,21 +181,21 @@ impl WorktreeEngine {
     pub fn retry_outages(&mut self, files: impl IntoIterator<Item = TestFileRef>) {
         self.remote.retry.extend(files);
     }
-    pub fn wake_remote(&self, owed: bool) -> Result<(), RemoteUnbound> {
-        self.admit_remote(owed).map_err(|(_, e)| e)
-    }
-    /// An explicit wake is admitted while its walk runs. Only a walk that
-    /// ended with no pool still answers unbound (032-431).
-    pub fn admit_remote_wake(&self) -> Result<(), RemoteUnbound> {
-        match self.admit_remote(false) {
-            Err((true, _)) => Ok(()),
-            r => r.map_err(|(_, e)| e),
+    /// An explicit wake only starts the walk (032-431). What it finds, also why
+    /// no pool is free, is `settled_cut`'s, for a caller that may wait and that
+    /// can be told more than "refused" (032-1091).
+    pub fn admit_remote_wake(&self) {
+        if let Some(remote) = self.remote() {
+            if remote.dormant() {
+                self.remote.lookup.abort();
+                start_background(remote);
+            }
+            remote.reach_now();
         }
     }
     /// The owner never waits for a `whenFull: "wait"` walk: it starts the walk
-    /// and reads one cut, `Err((true, _))` while it runs. Other stacks and
-    /// legacy pools still settle before answering, as before.
-    fn admit_remote(&self, owed: bool) -> Result<(), (bool, RemoteUnbound)> {
+    /// and reads one cut. Other stacks and legacy pools settle first.
+    pub fn wake_remote(&self, owed: bool) -> Result<(), RemoteUnbound> {
         let Some(remote) = self.remote() else {
             return Ok(());
         };
@@ -209,15 +209,12 @@ impl WorktreeEngine {
             }
         }
         let why = match remote.cut().filter(|_| waits) {
-            Some(WalkCut::Walking(line)) => {
-                return Err((true, RemoteUnbound::new(&line, waits, owed)));
-            }
-            Some(WalkCut::Unbound(line)) => Some(line),
+            Some(WalkCut::Walking(line) | WalkCut::Unbound(line)) => Some(line),
             Some(WalkCut::Bound | WalkCut::Ended) => None,
             None => remote.why(),
         };
         if let Some(why) = why {
-            return Err((false, RemoteUnbound::new(&why, waits, owed)));
+            return Err(RemoteUnbound::new(&why, waits, owed));
         }
         remote.reach_now();
         Ok(())
