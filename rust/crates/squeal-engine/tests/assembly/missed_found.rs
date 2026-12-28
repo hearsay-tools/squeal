@@ -1,8 +1,8 @@
 //! 032-1073. An import misses a name, and a later one of the same run finds it.
 //! It has gone when the run is judged, so nothing on the disk tells of it.
 use super::missed_names::put;
-use super::missed_there::{repo, there};
-use super::scratch::git;
+use super::missed_there::{TMP, made, module, repo, runs, there, top};
+use super::scratch::{git, spec};
 use super::*;
 use squeal_engine::outcomes::FileOutcome;
 use std::path::Path;
@@ -42,20 +42,6 @@ export default {{test:{{cache:false,include:['*.test.mjs']}}}};"
     git(t, &["add", "-A"]);
 }
 
-/// What the runs of `a` end in, up to its first pass.
-fn runs(e: &mut WorktreeEngine, mut each: impl FnMut(&FileOutcome)) -> Vec<Decision> {
-    let mut ends = vec![];
-    until(|| {
-        let files = pump(e, 0).into_iter().flat_map(|b| b.files);
-        for file in files.filter(|f| f.file.path == "a.test.mjs") {
-            each(&file);
-            ends.push(file.decision);
-        }
-        ends.len() == 3 || ends.contains(&Decision::Accepted)
-    });
-    ends
-}
-
 fn here(t: &Scratch) -> WorktreeEngine {
     WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap()
 }
@@ -92,20 +78,76 @@ fn a_missed_name_that_a_later_import_found_leaves_no_pass_there() {
     leaves_no_pass(there);
 }
 
-/// Nobody comes between. `first`: what the first run of each test ends in, if
-/// its report says that it asked for the topmost missing name in another way.
-fn keeps_the_pass(start: fn(&Scratch) -> WorktreeEngine, first: &[Decision]) {
-    let new = "const d=fs.mkdtempSync('/tmp/squeal-1073-');\
+/// It names no file: the test passes only because the folder lists the name. An
+/// earlier run has put that folder in the key. The third name is in a `tmp` of the
+/// project, and that run loads a module from another one too. The last import finds
+/// its module outside, and the listing shows the topmost part of the missed name.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_missed_name_that_a_listing_showed_leaves_no_pass_there() {
+    let own = format!("{TMP}/x.mjs");
+    let all = "{recursive:true}";
+    let mut ends = vec![];
+    for (name, dir, how, loads) in [
+        (Some("x.mjs"), ".", "{}", ""),
+        (Some("lib/x.mjs"), "lib", "{}", ""),
+        (Some(&*own), TMP, "{}", TEMPORARY),
+        (None, ".", "{}", ""),
+        (None, ".", all, ""),
+    ] {
+        let t = Scratch::new("missed-listed");
+        let (name, shows, found) = match name {
+            Some(name) => (name.to_owned(), "x.mjs".to_owned(), 0),
+            None => (module(&t), top(&module(&t)).to_owned(), 1),
+        };
+        let (make, gone) = made(&name);
+        let lists = format!("const names=()=>fs.readdirSync('{dir}',{how});names();");
+        let test = format!("const {{load}}=await import('./lib/load.mjs');{lists}");
+        repo(&t, "", &lists);
+        put(&t, &format!("{TMP}/keep.mjs"), "export default 1;");
+        git(&t, &["add", "-A"]);
+        let mut e = there(&t);
+        assert_eq!(runs(&mut e, |_| ()).last(), Some(&Decision::Accepted));
+        let looks = format!("if(!names().includes('{shows}'))throw Error('l');");
+        let misses = format!("if(await load('/{name}')!=={found})throw Error('v');");
+        let body = format!("{test}{loads}{misses}{make}{looks}{gone}");
+        spec(&t, "a.test.mjs", &body);
+        e.reconcile();
+        ends.push((shows, how, runs(&mut e, |_| ())));
+        e.shutdown().unwrap();
+    }
+    let passed = |(_, _, first): &(_, _, Vec<_>)| first[0] == Decision::Accepted;
+    assert!(!ends.iter().any(passed), "{ends:?}");
+}
+
+/// It loads a module from a new folder outside the project.
+const TEMPORARY: &str = "const d=fs.mkdtempSync(fs.realpathSync('/tmp')+'/squeal-1073-');\
 fs.writeFileSync(d+'/m.mjs','export default 1');const w=await load(d+'/m.mjs');\
-fs.rmSync(d,{recursive:true});if(w!==1||fs.existsSync('tmp'))throw Error(w);";
+fs.rmSync(d,{recursive:true});if(w!==1)throw Error(w);";
+
+/// Nobody comes between. `first`: what each test ends in before its pass.
+fn keeps_the_pass(start: fn(&Scratch) -> WorktreeEngine, first: [&[Decision]; 5]) {
+    let asked = format!("{TEMPORARY}if(fs.existsSync('{TMP}'))throw Error('t');");
+    let beside = format!(
+        "{TEMPORARY}execFileSync('/bin/sh',['-c','echo >own;/bin/rm own']);fs.readFileSync('lib/y.ts');"
+    );
     let missing = "if(fs.existsSync('x.mjs')||await load('/x.mjs')!==0)throw Error('x');";
     let other = "if(await load('/lib/y')!==3)throw Error('y');";
-    for (body, before, comes) in [
-        (new, first, "tmp/f"),
-        (missing, first, "x.mjs"),
+    let below = format!("{TMP}/f");
+    for ((body, comes), before) in [
+        // What #393 is about. Nothing makes it fail.
+        (TEMPORARY, None),
+        // Another name comes and goes, so no folder can say what was missing. The
+        // file that it reads makes its key grow.
+        (&beside, None),
+        (&asked, Some(&*below)),
+        (missing, Some("x.mjs")),
         // It misses `lib/y.mjs`, which stays an input, and finds this one.
-        (other, &[][..], "lib/y.mjs"),
-    ] {
+        (other, Some("lib/y.mjs")),
+    ]
+    .into_iter()
+    .zip(first)
+    {
         let t = Scratch::new("missed-kept");
         repo(&t, "", body);
         t.write("lib/y.ts", "export default 3");
@@ -113,9 +155,11 @@ fs.rmSync(d,{recursive:true});if(w!==1||fs.existsSync('tmp'))throw Error(w);";
         let mut e = start(&t);
         let all = runs(&mut e, |_| ());
         assert_eq!(all, [before, &[Decision::Accepted]].concat(), "{body}");
-        put(&t, comes, "export default 4");
-        e.reconcile();
-        until(|| pump(&mut e, 0).is_some_and(|b| b.files.iter().any(failed)));
+        if let Some(comes) = comes {
+            put(&t, comes, "export default 4");
+            e.reconcile();
+            until(|| pump(&mut e, 0).is_some_and(|b| b.files.iter().any(failed)));
+        }
         e.shutdown().unwrap();
     }
 }
@@ -127,13 +171,16 @@ fn failed(file: &FileOutcome) -> bool {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_name_that_was_asked_for_twice_and_never_came_keeps_the_pass_here() {
-    keeps_the_pass(here, &[]);
+    keeps_the_pass(here, [&[]; 5]);
 }
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_name_that_was_asked_for_twice_and_never_came_keeps_the_pass_there() {
     // Only a run here has the folders to say that nothing came. The second run
-    // has the name in its key.
-    keeps_the_pass(there, &[Decision::Unstable]);
+    // has the name in its key, or the file that the test read. The first two never
+    // had a result before 032-1073, the others are as they were.
+    let once = &[Decision::Unstable][..];
+    let stale = &[Decision::Stale][..];
+    keeps_the_pass(there, [&[], stale, once, once, stale]);
 }

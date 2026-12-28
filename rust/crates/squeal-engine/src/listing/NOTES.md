@@ -352,7 +352,17 @@ from a new temporary folder names new missing files in each run (032-957), and o
 a guest it never got a result. `Listing::launch_there` keeps git's names and the
 time of the launch, and reads no disk. After the run `Stood::missing_there` finds
 the topmost part that nothing has here. It is learned as for a run here, so both
-make the same key. What proves it:
+make the same key.
+
+Only names that a load looked for on its way to a module outside the project
+count: the same row has that module in `outside`, at `/` and the name, or with
+another ending (`on_the_way`). Any other missed name of a guest, `./x.mjs` or one
+in the project's own `tmp`, is refused once, as before: somebody can have made it
+there for a moment, and only the names that a run has in its key speak for that.
+`outside` has real paths, so where the temporary folder is a link (`/tmp` on a Mac)
+nothing counts. If the run asked for the topmost part in another way too, or listed
+the folder that it would be in (`Own::asked`), that part must be in the key first.
+What else proves it:
 
 - The report says that a load missed the name and that nothing else asked for it.
 - The lane's proof of the guest has every name in `paths`, and one that is there
