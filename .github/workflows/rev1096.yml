@@ -15,11 +15,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [pilot]
+        trial: [A0,A1,A2,A3,trees,writers,timing,extra,nested,remote]
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 10
+          fetch-depth: 16
           persist-credentials: false
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
@@ -36,7 +36,7 @@ jobs:
       - name: Build and compare
         run: |
           set -eux
-          for side in head base; do
+          for side in base head; do
             case $side in
               head) git switch --detach 626584aff609816c94d60908ed4241179fce7cc2 ;;
               base) git switch --detach 859935cb75fd36b294e4153f161913445164bf83 ;;
@@ -51,11 +51,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [key,process,tell,wait]
+        trial: [tell]
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 10
+          fetch-depth: 16
           persist-credentials: false
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
@@ -66,25 +66,3 @@ jobs:
           git switch --detach 626584aff609816c94d60908ed4241179fce7cc2
           pnpm install --frozen-lockfile
           python3 -u /tmp/pr/mutate.py "${{ matrix.trial }}"
-  checks:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 626584aff609816c94d60908ed4241179fce7cc2
-          persist-credentials: false
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - run: |
-          set -ex
-          git rev-parse HEAD
-          pnpm install --frozen-lockfile
-          pnpm run lint
-          pnpm run typecheck
-          pnpm run build
-          git diff --exit-code --stat
-          git status --short
-          pnpm exec vitest run test/runners/vitest/env-files.test.ts

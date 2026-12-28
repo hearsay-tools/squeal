@@ -28,7 +28,7 @@ class Fixture:
   self.cmd('git','init','-q'); self.modules()
   for n in ('package.json','pnpm-lock.yaml'):shutil.copy(self.fixture/n,root/n)
   write(root/'.gitignore','node_modules/\n*.local\n');write(root/'README.md','no readers\n')
-  write(root/'squeal.config.json',action({'coverage':{'enabled':False},'baseline':{'onStart':'lookup-only'}}));write(root/'source.mjs','export const x=1\n')
+  write(root/'squeal.config.json',action({'coverage':{'enabled':False},'baseline':{'onStart':'lookup-then-run-missing' if kind=='startup' else 'lookup-only'}}));write(root/'source.mjs','export const x=1\n')
   for name in ['good','bad']:write(root/(name+'.mjs'),f'export default "{name}"\n')
   self.configure()
   self.cmd('git','add','.');self.cmd('git','-c','user.name=probe','-c','user.email=test@example.com','commit','-qm','seed')
@@ -102,7 +102,7 @@ exec sh -c "$cmd"
   t=start();self.samples=[];self.paths=[];last='';v={}
   while ms(t)<limit*1000:
    a=self.status();self.paths.append(a); v=self.status(*tests);s=v['selection'];z=vector(v)
-   row=(a.get('revision'),a.get('breakdown',{}).get('fileLevelByOutcome',{}).get('pass'),s['verdict']['revision'],z,s['result'])
+   row=(a.get('revision'),a.get('testFileCounts',{}).get('current'),a.get('knownFailureCounts',{}).get('current'),s['verdict']['revision'],z,s['result'])
    if row!=last:self.samples.append((ms(t),*row));last=row
    if z in ('pppp','ffff') and ms(t)>minimum and s['result']!='none':break
    sleep(.045)
@@ -118,7 +118,7 @@ exec sh -c "$cmd"
    except OSError:pass
   perms=[oct(f.stat().st_mode&0o777) for f in (p.parent,p)] if p.exists() else []
   say('audit',perms,leaks[:10],'cli',any('SYNTHETIC_1096' in l for l in self.stream))
-  if (trial=='pilot' or self.kind=='remote') and self.paths:
+  if trial=='pilot' and self.paths:
    say('shape',action(self.paths[-1])[:3000]);say('seen',opt(self.marker)[-600:]);say('ssh',len(opt(h/'ssh.log').splitlines()))
    if p.exists():
     with sqlite3.connect(f'file:{p}?mode=ro',uri=True) as db:
@@ -142,7 +142,7 @@ def edit(n,kind,op,v,name,delay):
   if kind=='together':x.source(3)
   if op=='quick':x.set('good1');sleep(.035)
   x.set(None if op=='delete' else 'bad2');t=start()
-  if kind=='startup':x.source(4)
+  if kind=='startup' and n%2==0:x.source(4)
   after=x.poll(4);took=ms(t);named=x.status(name,wait=6500);final=x.wait(limit=6000) if vector(after) not in ('pppp','ffff') else x.status(*tests);trace=opt(x.marker).count('\n');oracle=x.plain()
   say('edit',n,v,kind,op,name,delay,hit,'before',before,'after',vector(after),'named',vector(named),'final',vector(final),'plain',oracle,'startMs',x.start,'elapsed',took,'seen',trace,'poll',len(x.paths),action(x.samples))
   x.diagnostics();return hit and len(oracle)==4 and '-' not in oracle and all(c in 'pf' for c in vector(final))
@@ -228,3 +228,43 @@ if trial=='nested':
  for n in range(3):run(n,nested,'5.0.3')
 if trial=='pilot':
  run(0,writer,'same','5.0.3');run(0,parallel_tree,'5.0.3');run(0,nested,'5.0.3')
+def hook(x,event,name):
+ p=action(dict(hook_event_name=event,session_id='session',source='startup',tool_calls=[],cwd=str(x.root)))
+ r=sp.run([bin,'hook','claude-code',name],cwd=x.root,env=x.env,text=True,input=p,capture_output=True,timeout=10)
+ x.stream.append(out(r));return (r.returncode,'FAIL' in r.stdout,'PASS' in r.stdout,len(r.stdout))
+def cmd_case(n,v):
+ x=Fixture(v);x.set('good')
+ try:
+  x.launch();initial=x.wait();a=hook(x,'SessionStart','session-start');x.set('bad');sleep(2.4);b=hook(x,'PostToolBatch','post-tool-batch');c=hook(x,'PostToolBatch','post-tool-batch');s=x.status(*tests);r=x.cli('run','--all','--wait','15000');z=x.status(*tests);x.close();x.set('good2');x.launch();restart=x.wait();say('commands',n,v,vector(initial),a,b,c,vector(s),'run',r.returncode,vector(z),'stop+edit+start',vector(restart));x.diagnostics();return True
+ finally:x.close()
+def unused(n,v):
+ x=Fixture(v);f=x.root/'.env.production';write(f,'NOT_TEST=1');f.chmod(0)
+ try:
+  x.launch();s=x.wait(limit=7000);say('unused',n,v,vector(s),s.get('failedRunners'),s['selection'].get('reason'),x.plain());return True
+ finally:x.close()
+def ci(n,v):
+ import gzip
+ x=Fixture(v);x.env['CI']='true';x.envname='.env.test' if n==0 else '.env.local';x.set('good')
+ if n==0:x.cmd('git','add',x.envname);x.cmd('git','-c','user.name=probe','-c','user.email=test@example.com','commit','-qm','tracked')
+ sleep(2.2);r=x.cli('ci','record','--out','../parts','--',str(x.src/'.bin/vitest'),'run');e=x.cli('ci','export','--parts','../parts','--out','../out.gz','--with-input-hashes');p=x.home/'out.gz'
+ if not p.exists():say('ci-unavailable',n,r.returncode,e.returncode,out(e),out(r));return False
+ b=json.loads(gzip.decompress(p.read_bytes()));exported={f['key'] for f in b.get('testFiles',[])};leak=b'SYNTHETIC_1096' in gzip.decompress(p.read_bytes());x.set('bad');x.launch();s=x.wait();db=sqlite3.connect(x.root/'.git/squeal/store.sqlite');new={f[0] for f in db.execute('select key from test_file_keys')};say('ci',n,v,r.returncode,e.returncode,len(exported),'matchesAfter',len(exported&new),'final',vector(s),'leak',leak,'env',[[pair[0] for pair in env['descriptor']['files']] for env in b['environments']]);return bool(exported)
+if trial=='extra':
+ for n in range(2):
+  run(n,cmd_case,'5.0.3');run(n,unused,'5.0.3');run(n,ci,'5.0.3')
+def lane(n,v):
+ x=Fixture(v,'remote');x.set('bad1')
+ try:
+  x.launch();s=x.wait(limit=25000);seen=opt(x.marker);calls=len(opt(x.home/'ssh.log').splitlines());write(x.marker,'');x.set('bad2');after=x.poll(10,2500);sleep(.5);end=x.status(*tests);more=opt(x.marker);a=[line.split(' ')[0] for line in (seen+more).splitlines()];away=all(cwd!=str(x.root) for cwd in a);sent=any((Path(cwd)/'.env.local').exists() for cwd in a);noted=any('.env.local' in l and 'not sent' in l for l in x.stream);say('ssh',n,v,vector(s),vector(after),vector(end),'sshCalls',calls,'ran',len(seen.splitlines()),len(more.splitlines()),'away',away,'guestEnv',sent,'noted',noted,action(x.samples));x.diagnostics();return bool(seen and away and calls)
+ finally:x.close()
+if trial=='remote':
+ for n in range(10):run(n,lane,'5.0.3' if n<8 else '4.1.10')
+if trial=='timing':
+ x=Fixture('5.0.3');k=Path('/tmp/without-env')
+ if side=='base':
+  write(k,str(x.home))
+ else:
+  x.home=Path(opt(k));x.root=x.home/'root';x.env.update(HOME=str(x.home),TMPDIR=str(x.home),XDG_RUNTIME_DIR=str(x.home))
+ try:
+  x.launch();s=x.wait();db=sqlite3.connect(x.root/'.git/squeal/store.sqlite');say('no_env',vector(s),db.execute('select count(*) from runs').fetchone()[0],db.execute('select key from test_file_keys order by path').fetchall())
+ finally:x.close()

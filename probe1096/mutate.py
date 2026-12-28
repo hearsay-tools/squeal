@@ -6,7 +6,7 @@ trials={
  'tell':('remote','remote','an_ignored_env_file_on_either_side_refuses_no_run_and_is_told_once','remote/src/lane/env_files.rs','if !new.is_empty() {','if false {'),
  'wait':('cli','cli','a_wait_for_an_env_file_is_a_wait_for_the_tests_of_its_project','cli/src/status_wait/mod.rs','Duration::from_secs(5);','Duration::ZERO;')}
 crate,test,filter,path,was,now=trials[case];p=pathlib.Path('crates/squeal-'+path)
-args=['cargo','test','--locked','-p','squeal-'+crate,'--test',test,filter,'--']+([] if case=='key' else ['--ignored'])
+args=['cargo','test','--locked','-p','squeal-'+crate,'--test',test,filter,'--']+([] if case in ('key','tell') else ['--ignored'])
 def run(phase,n):
  r=sp.run(args,text=True,capture_output=True,timeout=260);s=r.stdout+'\n'+r.stderr
  print('PROBE',case,phase,n,r.returncode,[x[:250] for x in s.splitlines() if 'test result:' in x or ' ... ' in x or 'panicked at' in x])
