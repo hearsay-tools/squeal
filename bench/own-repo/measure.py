@@ -1,0 +1,183 @@
+"""One clean side. As in 19c50fb18e: real Claude hooks, Read every 500 ms, no idle waiter."""
+import json, os, re, sqlite3, subprocess as sp, sys, time, uuid
+from pathlib import Path as P
+sys.path.insert(0, str(P(__file__).parent))
+from pairs import PAIRS
+
+side, mode, group, number, dest = sys.argv[1:]
+W = P.cwd()
+G = W / '.git/squeal'
+B = W.parent / 'bundle'
+plugin = B / 'plugins/claude-code'
+cli = (['node', '--disable-warning=ExperimentalWarning', str(plugin / 'dist/cli/squeal.mjs')]
+       if side == 'stable' else [str(B / 'bin/squeal')])
+session = str(uuid.uuid4())
+now = time.monotonic
+ms = lambda: time.time_ns() // 1000000
+start = ms()
+rows = []
+
+def out(step, **values):
+    row = dict(side=side, mode=mode, group=group, round=int(number), step=step, at=ms(), **values)
+    with (P(dest) / 'steps.jsonl').open('a') as f:
+        print(json.dumps(row), file=f)
+    print(step, json.dumps(values)[:640], flush=True)
+
+def run(cmd, **opts):
+    return sp.run(cmd, text=True, capture_output=True, timeout=100, **opts)
+
+def store(query, *args):
+    db = G / 'store.sqlite'
+    if not db.exists(): return []
+    c = sqlite3.connect(db.as_uri() + '?mode=ro', uri=True, timeout=3)
+    try: return c.execute(query, args).fetchall()
+    finally: c.close()
+
+def status():
+    p = run([*cli, 'status', '--json'])
+    try: s = json.loads(p.stdout)
+    except ValueError: return dict(rc=p.returncode)
+    return dict(counts=s.get('testFileCounts') or {}, phases=s.get('testFilesByPhase') or {},
+                revision=s.get('revision'), listed=s.get('testFilesListed'))
+
+def event(kind, file, tool='Read', old='', new=''):
+    change = dict(file_path=str(W / file), old_string=old, new_string=new)
+    data = dict(cwd=str(W), session_id=session, hook_event_name=kind, transcript_path='/dev/null')
+    if kind == 'SessionStart': data['source'] = 'startup'
+    if kind == 'PreToolUse': data.update(tool_name='Edit', tool_input=change)
+    if kind == 'PostToolBatch':
+        data['tool_calls'] = [dict(tool_name=tool, tool_use_id=str(uuid.uuid4()),
+            tool_input=change if tool == 'Edit' else dict(file_path=str(W / file)))]
+    env = {**os.environ, 'CLAUDE_PROJECT_DIR': str(W)}
+    if side == 'stable':
+        env['CLAUDE_PLUGIN_ROOT'] = str(plugin)
+        hook = json.loads((plugin / 'hooks/hooks.json').read_text())['hooks'][kind][0]['hooks'][0]
+        cmd = [s.replace('${CLAUDE_PLUGIN_ROOT}', str(plugin)) for s in [hook['command'], *hook['args']]]
+    else:
+        cmd = [*cli, 'hook', 'claude-code', re.sub('([A-Z])', r'-\1', kind).lower()[1:]]
+    p = run(cmd, env=env, input=json.dumps(data))
+    end = now()
+    return end, p.returncode, (p.stdout + '\n' + p.stderr).replace('\\n', '\n')
+
+def active():
+    return store('select started_at,json_array_length(test_files) from runs where started_at>=? and ended_at is null and json_array_length(test_files)>1', start)
+
+def load(file, a, b, limit=190):
+    # Sample immediately before the write, not before the preceding pause or hook.
+    until = now() + limit
+    while True:
+        if active() or now() >= until:
+            event('PreToolUse', file, old=a, new=b)
+            snap = status()
+            c = snap.get('counts', {})
+            waiting = c.get('pending', 0) + c.get('unknown', 0)
+            open_runs = active()
+            if (waiting and open_runs) or now() >= until:
+                return dict(**snap, waiting=waiting, open=open_runs)
+        time.sleep(2)
+
+def hear(file, test, title, a, b, t, limit):
+    hooks = []
+    while now() - t < limit:
+        before = now()
+        end, rc, text = event('PostToolBatch', file, 'Read' if hooks else 'Edit', a, b)
+        heads = [m[1] for l in text.splitlines() if test in l and title in l
+                 and (m := re.search(r'\b(FAIL|PASS)  ', l))]
+        hooks.append([round(before-t, 3), round(end-t, 3), rc, heads])
+        # Never filter for the desired answer. Wrong answers must stop the clock too.
+        if heads: return dict(told=round(end-t, 3), heard=heads, hooks=hooks)
+        time.sleep(.5)
+    return dict(told=None, heard=[], hooks=hooks)
+
+def change(name, broken, idx):
+    file, good, bad, test, title, reach = PAIRS[name]
+    a, b = (good, bad) if broken else (bad, good)
+    text = P(file).read_text()
+    assert text.count(a) == 1, name
+    # Keep both writes novel, even when a series repeats the same case.
+    y = text.replace(a, b) + ('' if broken else f'// fix p1 {name} {idx}\n')
+    return file, a, b, y
+
+def edit(name, broken, idx):
+    file, a, b, y = change(name, broken, idx)
+    test, title, reach = PAIRS[name][3:]
+    snap = load(file, a, b)
+    stamp = ms(); t = now(); P(file).write_text(y)
+    row = dict(name=name, broken=broken, index=idx, reach=reach, write=stamp, **snap)
+    out('write', **row)
+    row.update(hear(file, test, title, a, b, t, 130))
+    rows.append(row)
+    out('edit', **row)
+
+def trace(row):
+    test, title = PAIRS[row['name']][3:5]
+    t = row['write']
+    runs = store('''select started_at, ended_at, end_state, revision, json_array_length(test_files),
+              instr(test_files,?)>0 from runs where started_at>=? and (ended_at is null or ended_at>=?)
+              and started_at<=? order by started_at''', test, start, t, t + (row['told'] or 130)*1000)
+    # Result timestamps explain delays. They never substitute for a delivered hook.
+    marks = store('''select r.recorded_at-?, r.outcome from results r join checks c on c.id=r.check_id
+              where c.test_path=? and c.kind='test' and instr(c.full_name,?)>0 and r.recorded_at between ? and ?
+              order by r.recorded_at''', t, test, title, t, t + (row['told'] or 130)*1000)
+    row['overlap'] = any(a < t and (not b or b > t) for a,b,_,_,n,_ in runs if n>1)
+    out('trace', index=row['index'], overlap=row['overlap'], marks=marks,
+        runs=[[a-t, b and b-t, state, rev, n, hit] for a,b,state,rev,n,hit in runs])
+
+def verify(row):
+    name = row['name']; test, title = PAIRS[name][3:5]
+    file, _, _, y = change(name, row['broken'], row['index'])
+    P(file).write_text(y)
+    report = W.parent / 'plain.json'
+    p = run(['pnpm', 'exec', 'vitest', 'run', test, '--reporter=json', '--outputFile='+str(report)])
+    suites = json.loads(report.read_text())['testResults']; report.unlink()
+    assert len(suites) == 1 and suites[0]['name'].endswith(test)
+    checks = suites[0]['assertionResults']
+    only, = [c['status'] for c in checks if title in c['fullName']]
+    want = {'failed':'FAIL', 'passed':'PASS'}[only]
+    assert (p.returncode, want) == ((1, 'FAIL') if row['broken'] else (0, 'PASS'))
+    wrong = sum(answer != want for answer in row['heard'])
+    out('plain', index=row['index'], expected=want, wrong=wrong, tests=len(checks),
+        failures=sum(c['status']=='failed' for c in checks))
+    return not wrong and row['told'] and row['waiting'] and row['open'] and row['overlap']
+
+def ready():
+    p = run([*cli, '--version'])
+    assert {'stable':'0.1.812','beta244':'0.2.0-beta.244','new':'0.2.0-beta.245'}[side] in p.stdout
+    if mode == 'warm':
+        assert store('select id from worktrees where root=?', str(W))
+    out('start', rc=run([*cli, 'start']).returncode)
+    time.sleep(3)
+    deadline = now() + 260
+    while now() < deadline:
+        time.sleep(4); s = status(); c = s.get('counts', {})
+        if s.get('listed') and (mode != 'warm' or c.get('current',0) > 2000 and not active()): break
+    out('ready', **s)
+    assert s.get('listed') and (mode != 'warm' or c.get('current',0) > 2000)
+    out('session', rc=event('SessionStart', 'src/core/store/paths.ts')[1])
+    if mode == 'warm':
+        # Otherwise the first break would meet an idle daemon. No forced test run.
+        p = P('src/core/lint/provider/pnpm.ts')
+        p.write_text(p.read_text()+'// prime background checks\n')
+        event('PostToolBatch', str(p), 'Edit', '', '// prime background checks')
+
+def main():
+    names = {'left':['few-1','some-1'], 'right':['some-2','one']}[group]
+    keep = {f:P(f).read_text() for f,*_ in PAIRS.values()}
+    try:
+        ready()
+        for name in names:
+            for broken in (True, False):
+                time.sleep(15 if not rows else 30)
+                edit(name, broken, len(rows))
+        for row in rows: trace(row)
+    finally:
+        rc = run([*cli, 'stop']).returncode; out('stop', rc=rc); time.sleep(4)
+    for file, text in keep.items(): P(file).write_text(text)
+    valid = [verify(row) for row in rows]
+    assert rc == 0 and all(valid)
+
+try: main()
+except Exception as error:
+    import traceback
+    out('error', kind=type(error).__name__, lines=[q.lineno for q in traceback.extract_tb(error.__traceback__)])
+    sys.exit(1)

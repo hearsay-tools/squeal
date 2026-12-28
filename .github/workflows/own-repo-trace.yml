@@ -1,0 +1,45 @@
+name: Own repository, traced (245 pilot)
+on:
+  push:
+    branches: ["cez/60735288-own-245-bench"]
+    paths: [".github/workflows/own-repo-trace.yml", "bench/own-repo/**"]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+jobs:
+  case:
+    name: ${{ matrix.store }} ${{ matrix.group }} ${{ matrix.round }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [left, right]
+        round: [1]
+        store: [warm]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bundle-*
+          path: bundles
+          run-id: 52332466016
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: matrix.store == 'warm'
+        with:
+          name: pair-1
+          path: pair
+          run-id: 52161023016
+          github-token: ${{ github.token }}
+      - run: bash bench/own-repo/round.sh ${{ matrix.store }} ${{ matrix.group }} ${{ matrix.round }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rows-${{ matrix.store }}-${{ matrix.group }}-${{ matrix.round }}
+          path: rows
+          if-no-files-found: error
