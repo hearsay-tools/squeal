@@ -34,7 +34,7 @@ fn review_a_self_writing_import() {
                 "restore" => "writeFileSync('shared.mjs','export default 2;');writeFileSync('shared.mjs','export default 1;\\n');",
                 _ => panic!("kind"),
             }} else { "" };
-            let load = if writer { "const n=1;" } else if n == 59 { "import n from './edit.mjs';" } else { "import n from './shared.mjs';" };
+            let load = if writer { "const n=1;" } else if n == 59 || (shape == "twenty" && n < 40 && n % 2 == 0) { "import n from './edit.mjs';" } else { "import n from './shared.mjs';" };
             let before = if writer && shape == "twenty" { "await new Promise(r=>setTimeout(r,150));" } else { "" };
             t.write(&format!("t{n:02}.test.mjs"), &format!("import {{it,expect}} from 'vitest';{load}import {{readFileSync,writeFileSync,utimesSync}} from 'node:fs';it('t{n:02}',{{timeout:60000}},async()=>{{{before}{action}await new Promise(r=>setTimeout(r,{delay}));expect(n).toBe(1);}});"));
         }
