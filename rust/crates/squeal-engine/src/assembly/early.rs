@@ -43,7 +43,7 @@ impl WorktreeEngine {
                 if let Some(lane) = self.fast_lane(self.inventory.part(id), owner)
                     && !lanes.contains(&lane)
                     && let Some(key) = index.get(&self.ledger, &file)
-                    && self.reads(key, &file, path)
+                    && (self.reads(key, &file, path) || self.imports_directly(key, &file, path))
                     && !self.keying.is_setting(&self.ledger, &file, index, path)
                 {
                     lanes.insert(lane);
@@ -51,6 +51,24 @@ impl WorktreeEngine {
             }
         }
         self.give_way(&lanes);
+    }
+
+    /// Before its first result, a declared input has no observed read. The
+    /// test's own static import still proves enough to give way, not to
+    /// accept a result. A declaration on its own says nothing here.
+    fn imports_directly(
+        &self,
+        key: &crate::keying::FileKey,
+        file: &TestFileRef,
+        path: PathId,
+    ) -> bool {
+        let Some(test) = self.ledger.paths().lookup(file.path.as_bytes()) else {
+            return false;
+        };
+        key.imports.as_deref().is_some_and(|rows| {
+            rows.iter()
+                .any(|row| row.path == test && row.static_paths.contains(&path))
+        })
     }
 
     /// The listing under way names a test that came with an edit. No key was
