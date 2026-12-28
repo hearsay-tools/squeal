@@ -1,0 +1,87 @@
+name: 032-1108 diagnosis
+on:
+  push:
+    branches: ['cez/60735288-drop-run6']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  exercise:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [store, stable]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 64
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            rust/target
+          key: review1106-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            review1099-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+            ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Fixtures
+        if: matrix.trial != 'P'
+        run: |
+          cp -r probe1106 /tmp/pr1106
+          for v in 5.0.3 4.1.10; do
+            mkdir /tmp/v$v
+            (cd /tmp/v$v && printf '{"type":"module","dependencies":{"vitest":"%s","vite":"8.4.0"}}' "$v" > package.json && pnpm install --no-frozen-lockfile --config.minimum-release-age=0)
+          done
+      - name: Store
+        if: matrix.trial == 'store'
+        run: |
+          cat scale.rs >> rust/crates/squeal-daemon/src/results/inventory/tests/upgrade.rs
+          cd rust
+          cargo test --locked -j 4 -p squeal-daemon --features dev-harness --lib inventory::tests::upgrade -- --nocapture
+          git restore --source=HEAD -- crates/squeal-daemon/src/results/inventory/tests/upgrade.rs
+          cargo clippy --locked -j 4 -p squeal-daemon -p squeal-cli -p squeal-remote --features squeal-daemon/dev-harness --all-targets -- -D warnings
+      - uses: actions/checkout@v4
+        if: matrix.trial == 'stable'
+        with:
+          ref: squeal--v0.1.812
+          persist-credentials: false
+          path: stable
+      - name: Recover
+        if: matrix.trial == 'stable'
+        run: |
+          mkdir /tmp/stable
+          git -C stable archive squeal--v0.1.812 plugins/claude-code | tar -xf - -C /tmp/stable
+          printf '%s\n' '#!/bin/sh' 'exec node /tmp/stable/plugins/claude-code/dist/cli/squeal.mjs "$@"' >/tmp/stable-cli
+          chmod +x /tmp/stable-cli
+          head=$(git rev-parse HEAD)
+          git switch --detach 03d6cca17c
+          sed -i 's/use crate::{VERSION, launch/use crate::{launch/; /use crate::{launch/i const VERSION: \&str = "0.1.813-beta.245";' rust/crates/squeal-daemon/src/socket/mod.rs
+          sed -i 's/^    VERSION,$//; /^use crate::{/i const VERSION: \&str = "0.1.813-beta.245";' rust/crates/squeal-daemon/src/launch/mod.rs
+          (cd rust && cargo build --locked -p squeal-cli -j 4 -q)
+          cp rust/target/debug/squeal rust/target/debug/old
+          git restore rust/crates/squeal-daemon/src/socket/mod.rs rust/crates/squeal-daemon/src/launch/mod.rs
+          git switch --detach "$head"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('rust/crates/squeal-daemon/src/results/upgrade.rs')
+          p.write_text(p.read_text().replace('        apply(tx, configured)', '''        apply(tx, configured)?;
+                  if std::path::Path::new("/tmp/hold1108").exists() {
+                      std::fs::write("/tmp/entered1108", "").unwrap();
+                      while std::path::Path::new("/tmp/hold1108").exists() { std::thread::sleep(std::time::Duration::from_millis(10)); }
+                      std::process::exit(42);
+                  }
+                  Ok(())'''))
+          PY
+          (cd rust && cargo build --locked -p squeal-cli -j 4 -q)
+          python3 -u /tmp/pr1106/recover.py head kill

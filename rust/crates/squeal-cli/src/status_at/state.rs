@@ -8,6 +8,11 @@ impl Side {
             return Ok(());
         }
         squeal_store::read(&call.store, StoreKind::Main, |db| {
+            // A read-only comparison can run without the new owner. Unlike an
+            // ordinary status it reads shared history, not known_states.
+            if squeal_daemon::results::pending_upgrade(db, &call.common)? {
+                return Ok(());
+            }
             let mut proofs = checkout::Proofs::default();
             for (file, state) in &mut self.states {
                 let Some(key) = state["key"].as_str().filter(|k| !k.is_empty()) else {
