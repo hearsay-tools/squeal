@@ -44,6 +44,7 @@ impl Repo {
             ("conf/base.json", "{}"),
             ("conf/tsconfig.json", r#"{"extends":"./base"}"#),
             ("conf/other.json", "{}"),
+            ("apart/x.txt", ""),
             ("public/logo.svg", ""),
             (".env", "A=1"),
         ] {
@@ -51,7 +52,7 @@ impl Repo {
         }
         repo.link("node_modules/p", "../packages/p");
         repo.link("src/tsconfig.json", "../conf/other.json");
-        repo.link("near", "src");
+        repo.link("near", "apart");
         repo
     }
     pub fn write(&self, path: &str, text: &str) {
