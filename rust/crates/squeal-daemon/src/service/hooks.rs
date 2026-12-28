@@ -135,6 +135,9 @@ impl Engine {
             absent: Default::default(),
         }
     }
+    pub(super) fn answering(&self) -> bool {
+        self.book.owed() || self.book.waiting() || self.absent.waiting()
+    }
     pub(super) fn stop(&self) {
         self.book.retire();
         self.handle.stop();
