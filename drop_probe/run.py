@@ -28,13 +28,24 @@ class F:
  def pool(self):
   put(self.h/'.config/squeal/pools.json',json.dumps({'pools':{'box':{'target':'fake','maxLeases':2,'runners':['vitest','pytest'],'lanes':'all','planning':'remote','whenLost':'not-run','diskCheck':{'enabled':False}}},'repositories':{str(self.roots[0]):{'start':'on-demand','whenFull':'wait','stack':['box']}}}))
  def cmd(self,*args,limit=45):
-  return sp.run(args,cwd=self.r,env=self.env,text=True,capture_output=True,timeout=limit)
+  env=dict(self.env)
+  if args[0]==str(HEAD):env['SQUEAL_RUNNER_HOST']=str(ROOT/'drop-runtime/dist/cli/squeal.mjs')
+  return sp.run(args,cwd=self.r,env=env,text=True,capture_output=True,timeout=limit)
  def commit(self,msg):
   self.cmd('git','add','.');r=self.cmd('git','-c','user.name=probe','-c','user.email=probe@example.org','commit','--allow-empty','-qm',msg);assert r.returncode==0,r.stderr
  def cli(self,*a):
   prefix=['node',str(STABLE)] if self.bin==STABLE else [str(self.bin)]
   r=self.cmd(*prefix,*a)
   return r
+ def hook(self,event):
+  prefix=['node',str(STABLE)] if self.bin==STABLE else [str(self.bin)]
+  env=dict(self.env)
+  if self.bin==HEAD:env['SQUEAL_RUNNER_HOST']=str(ROOT/'drop-runtime/dist/cli/squeal.mjs')
+  name='session-start' if event=='SessionStart' else 'post-tool-use'
+  payload={'session_id':'review','cwd':str(self.r),'hook_event_name':event,'source':'startup','tool_name':'Bash','tool_input':{'command':'true'}}
+  r=sp.run(prefix+['hook','claude-code',name],cwd=self.r,env=env,input=json.dumps(payload),text=True,capture_output=True,timeout=30)
+  emit(event='hook',phase=event,bin=str(self.bin),rc=r.returncode,out=r.stdout,err=r.stderr)
+  return r.stdout
  def start(self):
   r=self.cli('start');emit(event='start',bin=str(self.bin),rc=r.returncode,out=r.stdout,err=r.stderr);return r
  def status(self,wait=0,paths=True):
@@ -98,20 +109,28 @@ def upgrade(n,mode):
  try:
   proven=seed(x)
   # Seed the linked worktree with the same bad tree and old shared pass.
-  linked=x.linked();put(linked/'data/bad.mjs','bad');root=x.r;x.r=linked;x.start();x.await_values();x.r=root;x.stop();x.bin=HEAD
+  old_hook=x.hook('SessionStart')+x.hook('PostToolUse');linked=x.linked();put(linked/'data/bad.mjs','bad');root=x.r;x.r=linked;x.start();linked_before=x.await_values();linked_proven=x.values(linked_before).get('a.test.mjs')=='pass' and x.oracle().get('a.test.mjs')=='fail';x.r=root
+  if mode!='live':x.stop()
+  else:put(root/'data/just-before.txt','new')
+  x.bin=HEAD
   before=x.status();export=x.cli('export');at=x.cli('status','--at','HEAD','--json')
   reads=[{'when':'before','v':x.values(before),'exportRc':export.returncode,'exportErr':export.stderr,'at':at.stdout}]
   def start_at(path,hook=False):
-   prefix=[str(HEAD)]
+   prefix=[str(HEAD)];env=dict(x.env,SQUEAL_RUNNER_HOST=str(ROOT/'drop-runtime/dist/cli/squeal.mjs'))
    if hook:
-    r=sp.run(prefix+['hook','claude','session-start'],cwd=path,env=x.env,input=json.dumps({'session_id':'review','cwd':str(path)}),text=True,capture_output=True,timeout=30)
-   else:r=sp.run(prefix+['start'],cwd=path,env=x.env,text=True,capture_output=True,timeout=30)
+    r=sp.run(prefix+['hook','claude-code','session-start'],cwd=path,env=env,input=json.dumps({'session_id':'review','cwd':str(path)}),text=True,capture_output=True,timeout=30)
+   else:r=sp.run(prefix+['start'],cwd=path,env=env,text=True,capture_output=True,timeout=30)
    emit(event='launch',mode=mode,root=str(path),rc=r.returncode,out=r.stdout,err=r.stderr)
+  stop_poll=threading.Event()
+  def poll():
+   while not stop_poll.is_set():
+    began=time.monotonic();s=x.status();reads.append({'when':'poll','at':time.time_ns()//1000000,'v':x.values(s),'reason':s.get('selection',{}).get('reason')});stop_poll.wait(max(0,.05-(time.monotonic()-began)))
+  sampler=threading.Thread(target=poll);sampler.start()
   ts=[threading.Thread(target=start_at,args=(root,mode=='hook'))]
   if mode=='both':ts.append(threading.Thread(target=start_at,args=(linked,)))
   for t in ts:t.start()
   if mode=='kill':
-   delay=RNG.uniform(0,.95);time.sleep(delay)
+   delay=RNG.uniform(0,.95);time.sleep(delay);mark_at_kill=x.db().get('mark')
    # Kill only the fixture owner, found by its own runtime process metadata.
    killed=[]
    for p in Path('/proc').iterdir():
@@ -121,27 +140,35 @@ def upgrade(n,mode):
      if b'--serve-live' in cmd and str(root/'.git').encode() in cmd:
       os.kill(int(p.name),signal.SIGKILL);killed.append(int(p.name))
     except (OSError,ValueError):pass
-   emit(event='kill',round=n,delay=delay,pids=killed)
+   emit(event='kill',round=n,delay=delay,pids=killed,markAtKill=mark_at_kill)
   reads.append({'when':'during','v':x.values(x.status())})
   for t in ts:t.join(35)
   if mode=='kill':x.start()
-  final=x.await_values();after=x.db();oracle=x.oracle();v=x.values(final)
-  emit(event='upgrade-result',round=n,mode=mode,provenSeed=proven,reads=reads,values=v,plain=oracle,mismatch={p:[a,oracle.get(p)] for p,a in v.items() if a in ['pass','fail'] and a!=oracle.get(p)},unfinished=len(v)!=5 or any(a not in ['pass','fail'] for a in v.values()),db=after,status=final)
-  x.stop();saved=x.db();x.start();x.await_values();emit(event='second-start',round=n,mode=mode,unchangedRows=saved==x.db(),db=x.db());ok=True
+  final=x.await_values();new_hook=x.hook('PostToolUse');stop_poll.set();sampler.join(45);after=x.db();oracle=x.oracle();v=x.values(final)
+  emit(event='upgrade-result',round=n,mode=mode,provenSeed=proven,linkedProvenSeed=linked_proven,counted=proven and linked_proven,reads=reads,values=v,plain=oracle,mismatch={p:[a,oracle.get(p)] for p,a in v.items() if a in ['pass','fail'] and a!=oracle.get(p)},oldFailureDelivered=('red.test.mjs' in old_hook and 'test_red.py' in old_hook),unchangedFailureRetold=('red.test.mjs' in new_hook or 'test_red.py' in new_hook),unfinished=len(v)!=5 or any(a not in ['pass','fail'] for a in v.values()),db=after,status=final)
+  x.stop();saved=x.db();x.start();x.await_values();emit(event='second-start',round=n,mode=mode,unchangedRows=saved==x.db(),db=x.db())
+  put(root/'red.test.mjs',(root/'red.test.mjs').read_text().replace('throw Error("unchanged failure")',''))
+  put(root/'test_red.py','def test_red():\n    assert True\n')
+  fixed=x.await_values();recovery=x.hook('PostToolUse');again=x.hook('PostToolUse')
+  emit(event='failure-fixed',round=n,mode=mode,values=x.values(fixed),recovery=recovery,again=again);ok=True
  finally:x.stop()
  return ok
 
 def scope(n,kind):
  x=F(remote=False)
  try:
+  if kind=='stable-removed':
+   x.bin=STABLE;x.pool();x.start();x.run();x.await_values();x.stop();(x.h/'.config/squeal/pools.json').unlink();x.bin=OLD
   x.start();x.run();x.await_values();x.stop()
+  if kind=='removed':
+   x.pool();x.start();x.run();x.await_values();x.stop();(x.h/'.config/squeal/pools.json').unlink()
   if kind in ['configured','broken']:x.pool()
   if kind=='broken':put(x.h/'.config/squeal/pools.json','{broken')
-  before=x.db();x.bin=HEAD;status=x.status();x.start();after=x.db()
+  before=x.db();seen_before=x.seen.read_text() if x.seen.exists() else '';x.bin=HEAD;status=x.status();x.start();after=x.db()
   if kind=='late':x.pool()
   if kind=='broken':x.pool()
   x.stop();x.start();final=x.await_values();end=x.db()
-  emit(event='scope-result',round=n,kind=kind,before=before,afterFirst=after,afterSecond=end,values=x.values(final),rowsUnchanged=before['results']==end['results'],keysUnchanged=before['keys']==end['keys'],beforeStatus=status)
+  emit(event='scope-result',round=n,kind=kind,before=before,afterFirst=after,afterSecond=end,values=x.values(final),rowsUnchanged=before['results']==end['results'],keysUnchanged=before['keys']==end['keys'],beforeStatus=status,zeroExecutions=seen_before==(x.seen.read_text() if x.seen.exists() else ''))
  finally:x.stop()
 
 if CASE=='pilot':

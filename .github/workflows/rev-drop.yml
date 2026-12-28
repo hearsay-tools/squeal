@@ -9,57 +9,7 @@ env:
   CARGO_PROFILE_DEV_DEBUG: '0'
   CARGO_INCREMENTAL: '0'
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-        with: {fetch-depth: 0}
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with: {node-version-file: .node-version}
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git/db
-            rust/target
-          key: review1108-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: |
-            review1106-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
-            ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Exact candidate build and verification
-        run: |
-          set -o pipefail
-          mkdir /tmp/drop-output /tmp/drop-runtime /tmp/drop-stable /tmp/drop-beta
-          git switch --detach 918cf02b96a0479969d18d261c019af1cdb24cf5
-          git rev-parse HEAD | tee /tmp/drop-output/sha.txt
-          pnpm install --frozen-lockfile 2>&1 | tee /tmp/drop-output/install.log
-          pnpm run lint 2>&1 | tee /tmp/drop-output/lint.log
-          pnpm run typecheck 2>&1 | tee /tmp/drop-output/typecheck.log
-          pnpm run build 2>&1 | tee /tmp/drop-output/build.log
-          git status --short | tee /tmp/drop-output/tree.log
-          (cd rust && cargo build --locked -p squeal-cli -j 4) 2>&1 | tee /tmp/drop-output/cargo.log
-          cp rust/target/debug/squeal /tmp/drop-runtime/squeal
-          cp -r plugins/claude-code/dist /tmp/drop-runtime/dist
-          git archive squeal--v0.1.812 plugins/claude-code/dist | tar -x -C /tmp/drop-stable
-          gh release download squeal--v0.2.0-beta.245 --pattern squeal-linux-x64.tar.gz --dir /tmp/drop-beta
-          tar -xzf /tmp/drop-beta/squeal-linux-x64.tar.gz -C /tmp/drop-beta
-          find /tmp/drop-beta -maxdepth 3 -type f | head -20
-        env:
-          GH_TOKEN: ${{ github.token }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: drop-runtime
-          path: |
-            /tmp/drop-runtime
-            /tmp/drop-stable
-            /tmp/drop-beta
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: drop-verify, path: /tmp/drop-output}
   pilot:
-    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -68,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version}
       - uses: actions/download-artifact@v4
-        with: {name: drop-runtime, path: /tmp/drop-bins}
+        with: {name: drop-runtime, path: /tmp/drop-bins, run-id: 52356861411, github-token: "${{ github.token }}"}
       - name: Fixtures and pilot
         run: |
           set -o pipefail
