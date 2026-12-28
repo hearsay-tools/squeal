@@ -247,6 +247,7 @@ impl WorktreeEngine {
         if let Some(ms) = ran.filter_map(|f| plan::took(&f.states)).max() {
             self.scheduler.took(f.tier.id, ms);
         }
+        crate::trace::note(format!("RUN {} saved: {:?}, accepted {} of {}", f.sequence, end, batch.files.iter().filter(|f| f.decision == Decision::Accepted).count(), batch.files.len()));
         self.scheduler.finish(f.tier.id, end, reports);
         for work in grown {
             self.scheduler.cached(work);
