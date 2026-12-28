@@ -73,8 +73,12 @@ pub(in crate::assembly) struct Flight {
     /// How many bytes it keeps from its end to its save.
     pub keeps: usize,
 }
+/// Most cut runs end within 1.7 s, also on a slow machine (032-1076).
+const CUT_ENDS_MS: u64 = 2_000;
+
 pub(super) struct Cut {
     cause: CancelCause,
+    since: u64,
     deadline: u64,
     delivery: Option<CancelDelivery>,
     delivered: bool,
@@ -173,6 +177,12 @@ impl Flight {
     pub fn cutting(&self) -> bool {
         self.cut.is_some()
     }
+    /// Its end begins every listing anew that began before it. One that does
+    /// not end soon holds up nobody.
+    pub fn cut_ends_soon(&self, now: u64) -> bool {
+        let soon = |cut: &Cut| now < cut.since.saturating_add(CUT_ENDS_MS);
+        self.cut.as_ref().is_some_and(soon)
+    }
     pub fn delivered(&self) -> Option<CancelCause> {
         self.cut
             .as_ref()
@@ -216,6 +226,7 @@ impl Flight {
         let delivery = call.cancel(host, cause, budget)?;
         self.cut = Some(Cut {
             cause,
+            since: now,
             deadline,
             // Only a direct native worker receives the cut synchronously.
             delivered: delivery.is_none() && !self.routed,
@@ -363,6 +374,7 @@ mod tests {
     fn only_a_delivered_cut_and_incomplete_clean_report_count() {
         let mut cut = Cut {
             cause: CancelCause::Stop,
+            since: 0,
             deadline: 0,
             delivery: None,
             delivered: false,

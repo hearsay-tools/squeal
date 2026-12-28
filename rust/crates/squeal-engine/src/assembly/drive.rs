@@ -251,6 +251,11 @@ impl WorktreeEngine {
                 .min(soon)
                 .min(f.tier.deadline.filter(|d| *d > now).unwrap_or(u64::MAX));
             if f.owned.is_some() || self.state == State::Ready {
+                // The runner that lists is another one, but the end of this run
+                // begins a long listing anew (032-1076). A short one is faster.
+                busy |= self.state == State::Dirty
+                    && f.cut_ends_soon(now)
+                    && self.inventory.is_long(self.reg.whole_listing);
                 continue;
             }
             // Discovery beside a run, on the session that runs it, as in the

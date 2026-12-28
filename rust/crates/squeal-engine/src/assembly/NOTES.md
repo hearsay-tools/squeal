@@ -546,6 +546,10 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   and executable probes, finds no edit. The epoch is no part of that: a pass
   that found nothing moves it too, and then each listing asked for the next
   one for every other open run (032-602).
+  A run that an edit cut ends within a second or two, and its end begins a
+  listing anew. So a long listing waits for that also when the run has a session
+  of its own, for 2 s at most (`cut_ends_soon`, 032-1076). One that began just
+  before the end asked for walks, and the next listing had to wait for them.
 - **One look for several runs** (`gather.rs`, 032-1034). A look at all files, and
   a listing if the run read something new, costs the same for one run and for
   twenty. So runs of slots that ended well wait for each other: 25 ms, or three

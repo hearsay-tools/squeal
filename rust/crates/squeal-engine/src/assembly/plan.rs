@@ -40,6 +40,10 @@ impl Inventory {
         }
         sizes
     }
+    /// One of its runners lists more tests than this.
+    pub fn is_long(&self, tests: usize) -> bool {
+        self.sizes().into_values().any(|n| n > tests)
+    }
     /// `before`: the whole inventory that this one, a first part, came after.
     pub fn replace(
         &self,

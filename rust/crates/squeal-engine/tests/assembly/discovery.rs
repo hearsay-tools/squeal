@@ -378,6 +378,9 @@ mod busy_yield;
 #[path = "discovery/cut_aside.rs"]
 mod cut_aside;
 
+#[path = "discovery/cut_wait.rs"]
+mod cut_wait;
+
 #[path = "discovery/early_cut.rs"]
 mod early_cut;
 
