@@ -161,10 +161,13 @@ export function walkSettings(
     const { resolve, plugins } = each;
     if (resolve.tsconfigPaths === true || resolve.preserveSymlinks) return;
     if (plugins.some((p) => leads(p, react6))) return;
-    // Vite adds one, before those of the project (read in 6.0.0, 6.4.6, 7.0.0,
-    // 7.3.8, 8.0.0 and 8.4.6). A project can add Rollup's of the same name, and
-    // Vite 8 has another in its own place where it bundles.
-    if (plugins.filter((p) => p.name === "alias").length !== 1) return;
+    // The list trusts by name, and a project's own plugin can have one of these
+    // names, as Rollup's alias plugin has. Then the name is there twice.
+    const known = plugins.map((p) => p.name).filter((name) => KNOWN_PLUGINS.has(name));
+    if (new Set(known).size < known.length) return;
+    // Vite always adds its own `alias` (read in 6.0.0, 6.4.6, 7.0.0, 7.3.8,
+    // 8.0.0 and 8.4.6), but Vite 8 has another in its place where it bundles.
+    if (!known.includes("alias")) return;
     const aliases: string[][] = [];
     for (const { find, replacement, customResolver } of resolve.alias) {
       if (customResolver !== undefined && customResolver !== null) return;

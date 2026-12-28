@@ -96,7 +96,9 @@ describe("vitest adapter: the settings that lead imports", SLOW, () => {
   it.each([
     ["a plugin that resolves", plugin("mine", "resolveId: () => null")],
     ["one with the name of a kind that Vite has", plugin("vite:mine", "resolveId: () => null")],
-    ["one of the same name as one of Vite", plugin("alias", "resolveId: () => null")],
+    ["one with the name of Rollup's alias plugin", plugin("alias", "resolveId: () => null")],
+    ["one with the name of another of Vite", plugin("vite:define", "resolveId: () => null")],
+    ["one with the name of one of Vitest", plugin("vitest:mocks", "resolveId: () => null")],
     [
       "no alias plugin of Vite in its place",
       plugin(

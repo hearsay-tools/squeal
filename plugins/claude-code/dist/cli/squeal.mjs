@@ -68483,7 +68483,9 @@ function walkSettings(project, inputs2, paths) {
     const { resolve: resolve71, plugins } = each;
     if (resolve71.tsconfigPaths === true || resolve71.preserveSymlinks) return;
     if (plugins.some((p) => leads(p, react6))) return;
-    if (plugins.filter((p) => p.name === "alias").length !== 1) return;
+    const known4 = plugins.map((p) => p.name).filter((name3) => KNOWN_PLUGINS.has(name3));
+    if (new Set(known4).size < known4.length) return;
+    if (!known4.includes("alias")) return;
     const aliases = [];
     for (const { find, replacement: replacement2, customResolver } of resolve71.alias) {
       if (customResolver !== void 0 && customResolver !== null) return;
