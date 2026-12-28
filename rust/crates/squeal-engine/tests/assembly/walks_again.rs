@@ -10,6 +10,8 @@ use squeal_engine::assembly::FileStatus;
 mod asked;
 #[path = "walks_again/elsewhere.rs"]
 mod elsewhere;
+#[path = "walks_again/returned.rs"]
+mod returned;
 #[path = "walks_again/switch.rs"]
 mod switch;
 
