@@ -44,7 +44,7 @@ def served():
     locks = {l.split()[-3].split(':')[-1] for l in open('/proc/locks') if '->' not in l}
     out = set()
     for i in truth:
-        try: ino = os.stat(f'{R}/.git/squeal/daemon-{ids[tree(i)]}.lock').st_ino
+        try: ino = os.stat(f'{R}/.git/squeal/locks/{ids[tree(i)]}.sqlite').st_ino
         except (KeyError, FileNotFoundError): continue
         if str(ino) in locks: out.add(i)
     return out
@@ -53,9 +53,9 @@ def daemon():
     for p in os.listdir('/proc'):
         if p.isdigit():
             try:
-                c = open(f'/proc/{p}/cmdline').read().split('\0'); e = open(f'/proc/{p}/environ').read()
+                c = open(f'/proc/{p}/cmdline').read().split('\0')
             except OSError: continue
-            if c[0].endswith('squeal') and 'daemon' in c and ('HOME=' + H) in e: out.append(int(p))
+            if len(c) > 2 and c[0].endswith('squeal') and c[1].startswith('--serve-live') and c[2].startswith(H): out.append(int(p))
     return out
 def kill():
     ps = daemon()
@@ -353,6 +353,14 @@ def stops(N):
         if any(back): fault(r, f'stopped tree is served again until={until} early={early} left={gone}: {back}')
         cli(W, 'start'); done += 1
 
+def smoke():
+    mk(3); begin(3); say(verdict(1)); say(open('/proc/locks').read()[:0], served(), daemon())
+    write(1, 'bad1x'); say(verdict(1)); say(news(1, 'bad')); say(hook(1, 'post-tool-use'), cli(1, 'status')[1])
+    say(old_pass(1, 'x 1 passed')); write(1, None); say(verdict(1))
+    for _ in range(5): say(hook(1, 'post-tool-use')); time.sleep(.2)
+    write(1, 'bad1y'); say(verdict(1)); say(hook(1, 'session-start')); say(hook(1, 'post-tool-use')); say(hook(1, 'stop')); say(cli(1, 'run', 'tests', 'x.test.mjs', '--wait', '20000'))
+    kill(); say(served())
+
 def waiter(N):
     """Idle Claude Code sessions, each with the waiter that the plugin starts."""
     global done
@@ -382,6 +390,6 @@ def speed():
     say('text of status', short(cli(1, 'status')[1]))
 
 try:
-    {'A-leave': lambda: A('leave', 40), 'A-stay': lambda: A('stay', 32), 'A-restart': lambda: A('restart', 32), 'B': lambda: B(0), 'P': lambda: P(0),
+    {'smoke': smoke, 'A-leave': lambda: A('leave', 40), 'A-stay': lambda: A('stay', 32), 'A-restart': lambda: A('restart', 32), 'B': lambda: B(0), 'P': lambda: P(0),
      'busy40': lambda: busy(40), 'busy32': lambda: busy(32), 'stop40': lambda: stops(40), 'stop32': lambda: stops(32), 'waiter': lambda: waiter(33), 'speed': speed}[case]()
 finally: finish()
