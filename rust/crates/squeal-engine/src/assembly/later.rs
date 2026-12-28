@@ -9,9 +9,9 @@
 use super::*;
 
 /// The files of one run are told together, and more often come soon after.
-const GATHER_MS: u64 = 1_000;
+const GATHER_MS: u64 = 0;
 /// Each time costs a listing and a save, in every worktree that waits.
-const EVERY_MS: u64 = 10_000;
+const EVERY_MS: u64 = 0;
 
 #[derive(Default)]
 pub(super) struct Later {
