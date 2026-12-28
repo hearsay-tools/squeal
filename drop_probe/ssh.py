@@ -39,7 +39,9 @@ try:
             obj=json.loads(line.split(b'\x01squeal-runner-host ',1)[1])
             method=pending.pop(obj.get('id'),None)
             if method:
-                if method=='start': time.sleep(.4)
+                if method=='start':
+                    log(event='prepared',method=method)
+                    time.sleep(.8)
                 log(event='reply',method=method)
         except (ValueError, IndexError): pass
         sys.stdout.buffer.write(line);sys.stdout.buffer.flush()

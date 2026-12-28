@@ -17,8 +17,8 @@ class F:
   put(self.r/'.gitignore','node_modules/\n__pycache__/\n.pytest_cache/\n')
   put(self.r/'data/seed.mjs','good')
   put(self.r/'squeal.config.json',json.dumps({'runner':{'tierSize':4},'coverage':{'enabled':False},'baseline':{'onStart':'lookup-only'},'pytest':[{'name':'py','include':['test_*.py'],'python':'/tmp/pyenv/bin/python'}]}))
-  put(self.r/'vitest.config.mjs',"export default {test:{include:['*.test.mjs'],setupFiles:['./setup.mjs'],maxWorkers:2}}")
-  put(self.r/'setup.mjs',"import fs from 'node:fs'; globalThis.bad=fs.readdirSync('data').some(n=>n.endsWith('.mjs')&&fs.readFileSync('data/'+n,'utf8').includes('bad'));globalThis.observed=Date.now();")
+  put(self.r/'vitest.config.mjs',"import fs from 'node:fs'; const bad=fs.readdirSync('data').some(n=>n.endsWith('.mjs')&&fs.readFileSync('data/'+n,'utf8').includes('bad')); export default {define:{__BAD_SNAPSHOT__:JSON.stringify(bad)},test:{include:['*.test.mjs'],setupFiles:['./setup.mjs'],maxWorkers:2}}")
+  put(self.r/'setup.mjs',"import fs from 'node:fs'; globalThis.bad=__BAD_SNAPSHOT__;globalThis.observed=Date.now();")
   for name,body in [('a','if(globalThis.bad)throw Error("bad snapshot")'),('right',''),('red','throw Error("unchanged failure")')]:
    put(self.r/(name+'.test.mjs'),"import {it} from 'vitest';import fs from 'node:fs';it('"+name+"',()=>{fs.appendFileSync("+json.dumps(str(self.seen))+",JSON.stringify({name:"+json.dumps(name)+",bad:globalThis.bad,at:globalThis.observed})+'\\n');"+body+"});")
   put(self.r/'test_right.py',"def test_right():\n    assert True\n")
@@ -94,7 +94,7 @@ def seed(x,wrong=True):
  x.start();t=threading.Thread(target=x.run);t.start()
  deadline=time.monotonic()+25;hit=False
  while time.monotonic()<deadline:
-  if any(e.get('method')=='start' and e['event']=='request' for e in x.wire()):
+  if any(e.get('method')=='start' and e['event']=='prepared' for e in x.wire()):
    if wrong:put(x.r/'data/bad.mjs','bad')
    hit=True;break
   time.sleep(.003)
@@ -102,7 +102,7 @@ def seed(x,wrong=True):
  r=type('Demand',(),{'returncode':0})();s=x.await_values();v=x.values(s);db=x.db();plain=x.oracle()
  obs=x.seen.read_text().splitlines() if x.seen.exists() else []
  proven=wrong and v.get('a.test.mjs')=='pass' and plain.get('a.test.mjs')=='fail'
- emit(event='seed',hit=hit,wrong=proven,values=v,plain=plain,rows=db,observations=obs,demandRc=r.returncode,status=s if len(v)!=5 else None)
+ emit(event='seed',wire=x.wire(),hit=hit,wrong=proven,values=v,plain=plain,rows=db,observations=obs,demandRc=r.returncode,status=s if len(v)!=5 else None)
  return proven
 
 def upgrade(n,mode):

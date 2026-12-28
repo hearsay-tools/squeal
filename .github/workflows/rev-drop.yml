@@ -39,4 +39,4 @@ jobs:
           esac
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: drop-${{ matrix.case }}, path: /tmp/drop-output}
+        with: {name: "drop-${{ matrix.case }}", path: /tmp/drop-output}
