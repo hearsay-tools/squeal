@@ -100,8 +100,7 @@ fn describe(info: &PanicHookInfo<'_>) -> String {
         format!("{}:{}", source(at.file()), at.line())
     });
     let message = info.payload_as_str().unwrap_or("no message");
-    let message = without_paths(&message.replace(['\n', '\r'], " "));
-    let message: String = message.chars().take(LONGEST).collect();
+    let message = before_path(&message.replace(['\n', '\r'], " "));
     format!("panicked at {place}: {message}")
 }
 
@@ -116,28 +115,12 @@ fn source(file: &str) -> &str {
     &file[from..]
 }
 
-/// `<path>` for each absolute path. One in quotes ends with them, any other
-/// at a space.
-fn without_paths(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let (mut before, mut rest) = (' ', text);
-    while let Some(c) = rest.chars().next() {
-        let starts = c == '/'
-            && !before.is_alphanumeric()
-            && rest[1..].starts_with(|c: char| !c.is_whitespace());
-        let taken = if starts {
-            out.push_str("<path>");
-            let quoted = matches!(before, '"' | '\'' | '`').then(|| rest.find(before));
-            let bare = || rest.find(|c: char| c.is_whitespace() || "\"'`,;()[]{}".contains(c));
-            quoted.flatten().or_else(bare).unwrap_or(rest.len())
-        } else {
-            out.push(c);
-            c.len_utf8()
-        };
-        before = c;
-        rest = &rest[taken..];
-    }
-    out
+/// The message up to the first path: where that ends cannot be known.
+fn before_path(text: &str) -> String {
+    let start = text.find(['/', '\\']);
+    let shown = text[..start.unwrap_or(text.len())].chars();
+    let path = start.map_or("", |_| "<path>");
+    shown.take(LONGEST).chain(path.chars()).collect()
 }
 
 #[cfg(test)]
@@ -158,19 +141,17 @@ fn a_line_names_no_folder_of_a_computer() {
     for (file, short) in sources {
         assert_eq!(source(file), short);
     }
+    let long = "é".repeat(LONGEST + 1);
     let messages = [
-        (
-            "no such file: /home/me/a.rs, again",
-            "no such file: <path>, again",
-        ),
-        (
-            "Err(\"/home/my work/a.rs\") and/or 1 / 2",
-            "Err(\"<path>\") and/or 1 / 2",
-        ),
-        ("at src/a.rs", "at src/a.rs"),
-        ("file:///home/é/a", "file:<path>"),
+        ("read /srv/first name/x", "read <path>"),
+        ("no \"/srv/first name/x\", again", "no \"<path>"),
+        ("open C:\\Users\\x failed", "open C:<path>"),
+        ("{\\\"at\\\": 1}", "{<path>"),
+        ("at src/a.rs", "at src<path>"),
+        ("index 3, length 2", "index 3, length 2"),
+        (&long, &long[..LONGEST * 2]),
     ];
     for (message, short) in messages {
-        assert_eq!(without_paths(message), short);
+        assert_eq!(before_path(message), short);
     }
 }

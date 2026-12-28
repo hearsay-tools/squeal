@@ -77,7 +77,7 @@ fn a_daemon_that_a_panic_ends_names_its_message_and_place_once() {
     let [end] = &ends[..] else { panic!("{ends:?}") };
     let (_, end) = end.split_once(" squeal daemon: ").unwrap();
     let place = format!("crates/squeal-cli/tests/startup/panicked.rs:{line}");
-    let text = "no such file: \"<path>\"";
+    let text = "no such file: \"<path>";
     assert_eq!(
         end,
         format!("ended with an error: panicked at {place}: {text}")
