@@ -13,6 +13,7 @@ impl Later {
     }
 
     pub fn tick(&mut self, pool: &Pool, e: &mut WorktreeEngine) {
+        let now = pool.now();
         let board = pool.writer.stored();
         let count = board.count();
         if count != self.0 {
@@ -22,17 +23,17 @@ impl Later {
                 let (posts, count) = board.since(self.0);
                 self.0 = count;
                 match posts {
-                    None => e.stored_elsewhere(None),
+                    None => e.stored_elsewhere(now, None),
                     Some(posts) => {
                         for post in &posts {
                             if *post.root != *e.worktree() {
-                                e.stored_elsewhere(Some(&post.files));
+                                e.stored_elsewhere(now, Some(&post.files));
                             }
                         }
                     }
                 }
             }
         }
-        e.take_later(pool.now());
+        e.take_later(now);
     }
 }

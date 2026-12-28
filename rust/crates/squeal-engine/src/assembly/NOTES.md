@@ -761,7 +761,9 @@ A post is only a reason to list once more, never a proof. That listing keeps
 all walks, makes the keys from the disk and takes results by `peer_results`,
 so an edit in between, another environment or a set that is not whole keeps
 the result out as ever. A failure is owed a run here, as at a first listing
-(001-170, 032-651). A second after the first post, and at most every ten.
+(001-170, 032-651), but as backlog work, which waits for the clone's slot. A
+file that waits for its turn is not owed another, and one that runs here takes
+nothing: its own run answers, and another's result would throw it away. A second after the first post, and at most every ten.
 
 A post is dropped when its key is not the file's: a listing that moves a key
 looks in the store itself. One told while a listing goes on is kept, as that

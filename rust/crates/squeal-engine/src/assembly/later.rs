@@ -21,6 +21,9 @@ pub(super) struct Later {
     all: bool,
     /// Those that the listing under way has looked for.
     asked: HashSet<TestFileRef>,
+    /// Failures of other worktrees that came later. A run here confirms them,
+    /// at the file's normal priority: nobody here has edited for it.
+    confirm: HashSet<TestFileRef>,
     /// When the first of `files` came, and the last listing for them began.
     since: Option<u64>,
     last: Option<u64>,
@@ -33,6 +36,13 @@ impl Later {
     /// Whether the store may have a result for this file that no listing saw.
     pub fn wants(&self, file: &TestFileRef) -> bool {
         self.all || self.files.contains_key(file) || self.asked.contains(file)
+    }
+    pub fn confirms(&mut self, file: &TestFileRef) {
+        self.confirm.insert(file.clone());
+    }
+    /// Once, when the run is queued.
+    pub fn confirmed(&mut self, file: &TestFileRef) -> bool {
+        self.confirm.remove(file)
     }
     /// The store was read for all files. What is told from here on is newer.
     pub fn looked(&mut self) {
@@ -51,7 +61,7 @@ impl Later {
 impl WorktreeEngine {
     /// Another worktree of the clone has stored results for these files at
     /// these keys. None: for some, and nobody knows which.
-    pub fn stored_elsewhere(&mut self, told: Option<&[(TestFileRef, String)]>) {
+    pub fn stored_elsewhere(&mut self, now: u64, told: Option<&[(TestFileRef, String)]>) {
         if self.state == State::Quiet {
             return; // `quiet` has asked for all.
         }
@@ -59,7 +69,7 @@ impl WorktreeEngine {
             Some(files) => self.later.files.extend(files.iter().cloned()),
             None => self.later.all = true,
         }
-        self.later.since.get_or_insert(self.now);
+        self.later.since.get_or_insert(now);
     }
 
     /// Lists once more if a file without a result here can get one that way.
