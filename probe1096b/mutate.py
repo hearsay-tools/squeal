@@ -43,7 +43,7 @@ fn review_env_certificate_requires_hash_reader_and_presence() {
     }
 }
 '''
- p=Path('rust/crates/squeal-engine/tests/outcomes.rs');p.write_text(p.read_text()+'\nuse squeal_json::{object,array};\n'+test)
+ p=Path('rust/crates/squeal-engine/tests/outcomes.rs');p.write_text(p.read_text()+'\nuse squeal_json::{object,array};\nuse squeal_engine::revision::Content;\n'+test)
  args=['cargo','test','--locked','-j','4','-p','squeal-engine','--test','outcomes','review_env_certificate','--','--nocapture']
  # Cargo's cwd is rust, all edits above are relative to the repository.
  def run():

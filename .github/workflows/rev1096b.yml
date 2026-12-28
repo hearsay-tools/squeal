@@ -1,13 +1,13 @@
 name: Independent env proof review
 on:
   push:
-    branches: ['cez/60735288-rev-1096b*']
+    branches: ['cez/60735288-rev-1096b-initial-only']
   workflow_dispatch:
     inputs:
       phase:
         default: pilot
         type: choice
-        options: [pilot, A, B, C, W]
+        options: [pilot, A, B, C, Ccore, W]
 permissions:
   contents: read
 env:
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: ${{ fromJSON(inputs.phase == 'A' && '["A0","A1","A2","A3","A4","A5","A6","A7","A8","A9"]' || inputs.phase == 'B' && '["Bfs","Bonce","Bload","Bchild","Bglobal"]' || inputs.phase == 'C' && '["Cagrees","Cafter","Creuse","Creader","Cmissing","Cactive"]' || inputs.phase == 'W' && '["Wsame","Wsetup","Wpull","WtemporaryRead","WslowRead","Wrestore","Wchange"]' || '["pilot"]') }}
+        trial: ${{ fromJSON(inputs.phase == 'A' && '["A0","A1","A2","A3","A4","A5","A6","A7","A8","A9"]' || inputs.phase == 'B' && '["Bfs","Bonce","Bload","Bchild","Bglobal"]' || inputs.phase == 'Ccore' && '["Cagrees","Creader","Cmissing"]' || inputs.phase == 'C' && '["Cagrees","Cafter","Creuse","Creader","Cmissing","Cactive"]' || inputs.phase == 'W' && '["Wsame","Wsetup","Wpull","WtemporaryRead","WslowRead","Wrestore","Wchange"]' || '["pilot"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
