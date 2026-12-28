@@ -74,9 +74,15 @@ pub trait PsSource {
     fn memory(&self, pid: f64) -> Option<ProcessMemory>;
     /// The targets of its open file descriptors, by descriptor number; `None` when unreadable.
     fn fds(&self, pid: f64) -> Option<Vec<String>>;
-    /// The files it holds open, where the platform can list them.
-    fn open_paths(&self, pid: f64) -> Option<Vec<String>> {
-        self.fds(pid)
+    /// The files it has open that `wanted` picks, each with whether it holds a POSIX write lock
+    /// through that descriptor; `None` there when that cannot be told.
+    fn open_locks(
+        &self,
+        pid: f64,
+        wanted: &dyn Fn(&str) -> bool,
+    ) -> Option<Vec<(String, Option<bool>)>> {
+        let paths = self.fds(pid)?.into_iter().filter(|p| wanted(p));
+        Some(paths.map(|p| (p, None)).collect())
     }
     /// A foreground native daemon may have started with a relative worktree path.
     /// Its open descriptor identifies the clone, but does not prove ownership.
