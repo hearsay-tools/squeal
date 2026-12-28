@@ -307,3 +307,6 @@ mod boot;
 
 #[path = "idle/owed.rs"]
 mod owed;
+
+#[path = "idle/boundary.rs"]
+mod boundary;

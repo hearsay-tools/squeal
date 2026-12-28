@@ -13,6 +13,7 @@ pub(super) struct PendingPass {
     /// What it reaches of the runs aside. None: nobody can tell.
     reached_aside: Option<Vec<TestFileRef>>,
     lost: bool,
+    revealed: bool,
     /// Some listings were looked at for the first time, and nothing else.
     first: bool,
     preserve_index: bool,
@@ -27,6 +28,7 @@ impl PendingPass {
             || !rev.touched().is_empty()
             || (!self.pass.moved().is_empty() && !self.first)
             || self.lost
+            || self.revealed
     }
 
     pub(super) fn withdraws(&self, ledger: &Ledger) -> bool {
@@ -431,6 +433,12 @@ impl WorktreeEngine {
                 impact = None;
             }
         }
+        // A prepared guest need not have an opaque member. When an exact
+        // input first reaches it, even a seed (no revision) needs a new tree.
+        let revealed = self.remote.handle.is_some() && self.listing.revealed(&pass);
+        if revealed {
+            impact = None;
+        }
         // The list and the walks of this scan hold: it goes on to its keys.
         let first = self.state == State::Key
             && pass.first_seen()
@@ -453,6 +461,7 @@ impl WorktreeEngine {
             pass,
             impact,
             lost: batch.lost.is_some(),
+            revealed,
             preserve_index: false,
             environment_confirmed: false,
             force_withdrawal,
@@ -555,6 +564,9 @@ impl WorktreeEngine {
             }
         }
         self.listing.accept(&mut self.ledger, batch.pass)?;
+        if batch.revealed && !self.hosts.is_empty() {
+            self.invalidate_hosts();
+        }
         if numbered {
             // A previous listing refusal is not evidence about the new revision.
             self.remote.listing = None;

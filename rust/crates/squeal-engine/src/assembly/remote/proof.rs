@@ -21,6 +21,10 @@ impl host::Routed {
                 let Ok(path) = str::from_utf8(name) else {
                     return true;
                 };
+                if listing.outside(id) {
+                    sent.remove(path);
+                    return true;
+                }
                 match ledger.hash(id) {
                     Content::Absent => true,
                     Content::Unknown => false,
