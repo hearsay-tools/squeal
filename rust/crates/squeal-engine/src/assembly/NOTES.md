@@ -474,6 +474,11 @@ has more than `whole_listing` tests to walk again. The tests that an edit
 reaches count among them: new bytes in a file that most tests load are a long
 listing too (032-1076). Differences to the above:
 
+- A long list gets one also with every walk kept, when that leaves more than
+  `long_listing` tests out: each of them gets a new key and a new row before the
+  edit's first run, and that grows with the list. So an edit of nearly all tests
+  is listed once. Which list comes first is all that changes: a first part makes
+  the same keys, and the whole listing after it makes every key anew.
 - It also takes tests that named an edited file in the last whole inventory, up
   to `tierSize`: first those that import it directly, then the shortest. This is
   an order only. Every walk is asked for again, there and in the rest, so no
