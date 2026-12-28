@@ -23,6 +23,21 @@ index 636cbc8891..cdf5418386 100644
 +            {
 +                return Ok(());
 +            }
+diff --git a/rust/crates/squeal-engine/src/assembly/kit.rs b/rust/crates/squeal-engine/src/assembly/kit.rs
+index 256a3e1779..a2d6fbefb0 100644
+--- a/rust/crates/squeal-engine/src/assembly/kit.rs
++++ b/rust/crates/squeal-engine/src/assembly/kit.rs
+@@ -114,0 +115,10 @@ impl WorktreeEngine {
++    /// Collect the next real watch batch without processing it. A confirmation
++    /// race can now start after delivery, even on an asynchronous native feed.
++    /// Leave the batch for the owner just as a pending write would.
++    pub fn kit_defer_batch(&mut self, now: u64) -> Option<&squeal_watch::Batch> {
++        if self.deferred.is_none() {
++            self.deferred = self.watch.drain(now);
++        }
++        self.deferred.as_ref()
++    }
++
 diff --git a/rust/crates/squeal-engine/src/revision/disk.rs b/rust/crates/squeal-engine/src/revision/disk.rs
 index ae6fa333cc..70b5182c7a 100644
 --- a/rust/crates/squeal-engine/src/revision/disk.rs
@@ -100,10 +115,17 @@ index 9a698b3433..7b2e5c533f 100644
 -pub(crate) use disk::down;
 +pub(crate) use disk::{down, hint_blob};
 diff --git a/rust/crates/squeal-engine/tests/assembly/discovery/hint_cut.rs b/rust/crates/squeal-engine/tests/assembly/discovery/hint_cut.rs
-index 3b0f4dafa3..56687b6732 100644
+index 3b0f4dafa3..e6dcdb0bc4 100644
 --- a/rust/crates/squeal-engine/tests/assembly/discovery/hint_cut.rs
 +++ b/rust/crates/squeal-engine/tests/assembly/discovery/hint_cut.rs
-@@ -170,0 +171,67 @@ while(existsSync('../hold')) await new Promise(r=>setTimeout(r,10));} expect(n).
+@@ -106,0 +107,6 @@ while(existsSync('../hold')) await new Promise(r=>setTimeout(r,10));} expect(n).
++        // FSEvents delivers asynchronously. A full comparison without the
++        // hint can see the edit, but cannot be expected to cut on that hint.
++        until(|| e.kit_defer_batch(now()).is_some());
++        let batch = e.kit_defer_batch(now()).unwrap();
++        assert_eq!(batch.paths, [PathBuf::from("leaf.mjs")]);
++        assert!(batch.lost.is_none());
+@@ -170,0 +177,67 @@ while(existsSync('../hold')) await new Promise(r=>setTimeout(r,10));} expect(n).
 +
 +#[test]
 +#[ignore = "requires SQUEAL_NODE and pnpm install"]

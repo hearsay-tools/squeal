@@ -129,7 +129,7 @@ jobs:
           mkdir rows
           git apply --unidiff-zero probe/bench/hint-green.diff
           cp probe/bench/review-shape.rs rust/crates/squeal-engine/tests/assembly/review_1110.rs
-          printf '\nmod review_1110;\n' >> rust/crates/squeal-engine/tests/assembly.rs
+          printf '\n#[path = "assembly/review_1110.rs"]\nmod review_1110;\n' >> rust/crates/squeal-engine/tests/assembly.rs
           order='base fix'
           if [ '${{ matrix.first }}' = fix ]; then order='fix base'; fi
           for side in $order; do
@@ -146,3 +146,66 @@ jobs:
         with:
           name: shape-${{ matrix.shape }}-${{ matrix.kind }}-${{ matrix.edits }}
           path: rows
+  shard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [registration, remote, files, rest]
+        pair: [floor-first, dev-first]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 22fc265b72b282b4edb87a7671cfb235960ed7fa
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: probe
+          sparse-checkout: bench/hint-green.diff
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - run: git apply --unidiff-zero probe/bench/hint-green.diff && cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-shards
+          restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: pnpm
+      - run: command -v node > floor-node
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile > install.log 2>&1 && pnpm run build > build.log 2>&1
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: '0.12.2'
+      - run: uv python install 3.10 3.13 > uv.log 2>&1
+      - name: Registration and engine shards
+        working-directory: rust
+        run: |
+          dev=$(command -v node)
+          floor=$(cat ../floor-node)
+          if [ '${{ matrix.pair }}' = floor-first ]; then
+            export SQUEAL_NODE=$floor SQUEAL_PEER_NODE=$dev
+          else
+            export SQUEAL_NODE=$dev SQUEAL_PEER_NODE=$floor
+          fi
+          cargo build --locked -j 4 -p squeal-cli > build.log 2>&1
+          export SQUEAL_BIN=$PWD/target/debug/squeal
+          part='${{ matrix.part }}'
+          trap 'grep -E "^test result|^error|^test .* FAILED|^test .*the_owed_run_of_vitest_is_paid|^test .*hint_cut::|^thread .*panicked at [a-z]+/|^assertion.*failed|^late cut:" shard.log | sed -E "s@/home/[^ ]+@<path>@g"' EXIT
+          if [ "$part" = registration ]; then
+            node ../scripts/check-rust-shards.mjs clone-daemon --run registration >shard.log 2>&1
+            grep -q '^test .*the_owed_run_of_vitest_is_paid_by_its_failure .*ok' shard.log
+          else
+            node ../scripts/check-rust-shards.mjs engine --run "$part" >shard.log 2>&1
+          fi
