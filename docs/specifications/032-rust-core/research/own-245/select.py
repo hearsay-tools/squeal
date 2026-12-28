@@ -1,6 +1,6 @@
 """032-1102: compare the selection plan with an independent Vitest run."""
 from pathlib import Path
-import json, os, secrets, subprocess as sp, sys, tempfile
+import json, time, secrets, subprocess as sp, sys, tempfile
 
 root = Path.cwd()
 vitest = ['node', str(root/'node_modules/vitest/vitest.mjs'), 'run']
@@ -23,7 +23,8 @@ def check(side, case):
         def plan(*opts):
             run(*cli,'ci','select','--export',str(d/'base.gz'),'--out',str(d/'plan'),*opts)
             p = json.loads((d/'plan').read_text()); projects=p['projects']
-            return dict(full=p['full'],selected=sum(len(x['selected']) for x in projects),
+            reasons = [r.split(':')[0] for r in p['reasons'] if r.split(':')[0] in ['no-commit','error','no-export','missing-test-patterns','environment-mismatch','global-trigger','new-project','runner-file']]
+            return dict(full=p['full'],reasons=reasons,selected=sum(len(x['selected']) for x in projects),
                         kept=sum(len(x['kept']) for x in projects))
         run('git','init','-q')
         (work/'package.json').write_text('{"private":true,"type":"module","name":"env-fixture"}')
@@ -35,9 +36,16 @@ it("flag absent", () => expect(import.meta.env.VITE_SQUEAL_1102).toBeUndefined()
         target = work/('.env.local' if 'ignored' in case else '.env.test')
         if 'change' in case: target.write_text('# absent\n')
         commit()
+        time.sleep(2.5)  # let the fixture settle before record certifies reads
         run(*cli,'ci','record','--out',str(d/'parts'),'--',*vitest)
         if case=='ignored-change-before-export': change()
-        run(*cli,'ci','export','--parts',str(d/'parts'),'--with-input-hashes','--out',str(d/'base.gz'))
+        export = sp.run([*cli,'ci','export','--parts',str(d/'parts'),'--with-input-hashes','--out',str(d/'base.gz')],
+                        cwd=work,capture_output=True,timeout=100)
+        if export.returncode:
+            refused = b'another environment' in export.stderr or b'refused' in export.stderr
+            print(json.dumps(dict(side=side,case=case,export=export.returncode,refused=refused)),flush=True)
+            assert refused and case=='ignored-change-before-export'
+            return
         control=plan()
         if case!='ignored-change-before-export': change()
         (work/'note.md').write_text('next revision\n'); commit()
@@ -45,7 +53,7 @@ it("flag absent", () => expect(import.meta.env.VITE_SQUEAL_1102).toBeUndefined()
         run(*vitest,'--reporter=json','--outputFile='+str(d/'plain'),rc=1)
         failures=json.loads((d/'plain').read_text())['numFailedTests']
         print(json.dumps(dict(side=side,case=case,control=control,default=default,strict=strict,failures=failures)),flush=True)
-        assert failures==4
+        assert failures==4 and not control['full'] and control['kept']==4
 
 ok=True
 for side in ('stable','new'):
