@@ -51,6 +51,8 @@ struct Rules {
     leading: BTreeSet<PathId>,
     executable: BTreeSet<PathId>,
     held: BTreeSet<PathId>,
+    /// Git members an accepted look left behind a repository or link boundary.
+    outside: BTreeSet<PathId>,
     /// Exact inputs with no file, but with a directory in their place.
     standing: BTreeSet<PathId>,
     /// Exact inputs in a nested repository, and the folders named there.
@@ -142,6 +144,13 @@ impl Listing {
         } else {
             TreeMode::Plain
         }
+    }
+    pub(crate) fn outside(&self, id: PathId) -> bool {
+        self.rules.outside.contains(&id) && !self.rules.held.contains(&id)
+    }
+    /// An exact input can cross a boundary even without a file edit.
+    pub(crate) fn revealed(&self, pass: &Pass) -> bool {
+        !self.rules.outside.is_subset(&pass.rules.outside)
     }
     fn exact(&self, id: PathId) -> bool {
         self.extras.as_ref().is_some_and(|ids| ids.contains(&id))
@@ -310,6 +319,15 @@ impl Listing {
                     continue;
                 }
                 rules.held.remove(&id);
+            }
+            // Not a held temporary, an uninspected member or a deferred
+            // restart row. Remember this exception until a look reaches it.
+            if matches!(entry, Entry::Outside) && !self.exact(id) {
+                if scope == Scope::Listed {
+                    rules.outside.insert(id);
+                }
+            } else {
+                rules.outside.remove(&id);
             }
             rules.links.remove(&id);
             if scope == Scope::Listed && !nested && !matches!(entry, Entry::File(..)) {
