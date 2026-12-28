@@ -254,6 +254,17 @@ impl WorktreeEngine {
             && self.hosts.iter().all(Host::comparable)
     }
 
+    /// The keys of these files are not the right ones, whatever they read.
+    pub(super) fn list_again(&mut self, ids: Vec<FileId>) -> io::Result<()> {
+        if self.can_grow_files() {
+            return self.grow_files(ids);
+        }
+        self.keying.invalidate();
+        self.note_withdrawal()?;
+        self.reconcile();
+        Ok(())
+    }
+
     fn grow_files(&mut self, ids: Vec<FileId>) -> io::Result<()> {
         // Refuse every read begun before this. Later ones may still compare
         // the publication, which shows no key for the files that grew.

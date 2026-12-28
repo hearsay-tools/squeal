@@ -49,6 +49,8 @@ impl Owner {
             }));
             self.pool.prune.start(o.env.clone());
         })?;
+        let walks = crate::walks::Walks::new(&self.pool.scratch)?;
+        e.share_walks(Arc::new(walks));
         e.retry_outages(outages);
         Ok(())
     }

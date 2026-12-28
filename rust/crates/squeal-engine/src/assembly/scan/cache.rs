@@ -28,6 +28,13 @@ impl Part {
             self.closures.remove(file);
         }
     }
+    /// Without the walks that this worktree has not confirmed.
+    pub(super) fn forget_taken(&mut self, unconfirmed: &Unconfirmed) {
+        self.closures.retain(|file, _| !unconfirmed.has(file));
+    }
+    pub(in crate::assembly) fn environments(&self) -> &[Environment] {
+        &self.environments
+    }
     pub(in crate::assembly) fn walk(&self, file: &TestFileRef) -> Option<&Closure> {
         self.closures.get(file)
     }
@@ -179,6 +186,7 @@ impl WorktreeEngine {
     pub(in crate::assembly) fn begin_scan(&mut self) {
         // A reconcile can also end a scan.
         self.interrupt_scan();
+        self.walks.unconfirmed.interrupt();
         for f in self.flights.iter_mut() {
             f.covered = !f.active();
         }
@@ -329,7 +337,7 @@ impl Part {
     /// Whether an edit can be judged by the paths of this walk alone. A glob
     /// names what it found, and `observe` names its module when an entry of a
     /// folder it lists comes or goes.
-    fn keep(&mut self, c: Closure) {
+    pub(super) fn keep(&mut self, c: Closure) {
         if c.imports.is_some() {
             self.closures.insert(c.test_file.clone(), c);
         }

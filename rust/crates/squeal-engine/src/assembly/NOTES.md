@@ -517,6 +517,58 @@ environment with its bases, like the configuration itself: an edit re-keys all t
 Not covered: options that change the code but no import (`jsx`, `experimentalDecorators`).
 No key holds them, so the results before the edit still count.
 
+## Walks that worktrees share (032-1082)
+
+A new worktree had to walk every test file before it could look up one result.
+Now it takes over the walks that another worktree of the clone made, where
+`shared_walks/print.rs` finds everything that led the imports the same here.
+Only Vitest from version 4 on gives what is needed (`Environment::walks`,
+`src/runners/vitest/shared-walk.ts`). Any other runner walks as before.
+
+- **What is compared.** A `WalkScope` is all that is the same for each test of a
+  project: versions, settings, plugins, installed packages, environment files,
+  links, tsconfigs and the public folder. A `WalkPrint` is made for one test
+  file from the paths of its walk: bytes, names beside them, folders up to the
+  root with their manifests and packages, and what aliases name. Both are read
+  from this worktree's own files, never from another one's.
+- **What is not decided is walked.** For example a plugin that resolves and that
+  nobody looked at, a glob, a file outside the
+  worktree, a linked `node_modules`, or another checkout inside this one.
+- **An import that leads nowhere** is compared too. The walk names each path that
+  could answer it, and each package by its name. A walk is taken where none of
+  them is there either, also in no folder above the worktree. Text that only
+  looks like an import gives such names: 835 of Squeal's 2,956 test files.
+- **When a walk is stored.** After a whole listing and before a rest, on another
+  thread. Only if nothing that the print was made from has changed since the
+  runner was asked for the walk, by the change time (`ctime`), which a restored
+  file cannot keep.
+- **When the store is asked.** Before the runner, for a whole listing or for 32
+  files and more. An edit of a few files does not wait for it.
+- **A taken walk is confirmed** (`shared_walks/confirm.rs`). It gives the first
+  keys and results at once. Then this worktree makes its own walk, eight at a
+  time, and gives way to an edit's tests, to a question and to a run that
+  somebody asked for. The files that such a run names are walked first. If the
+  walks are the same, nothing happens. If not, the file gets a new key as after
+  an edit. So the comparison before only has to make a difference rare.
+  Until the walk of a file is confirmed:
+  - no result of a run here is saved for it (`awaits_walks`): others would take
+    it over at a key that may be wrong. If the walk differs, the run is barred.
+  - `squeal run` does not count its result. `status`, hooks and Stop do not wait.
+  - the walk is not stored for others. The next daemon takes it over again and
+    confirms it again.
+  - the worktree does not rest.
+- **Nothing waits where nothing is confirmed.** The first part of a listing
+  makes all its walks here, as its runs are saved before the whole list exists.
+  After a stop, a run whose walk is not confirmed is dropped at once. If the
+  test runner ends while a run waits for it, the runner starts again.
+- **What a source may hold.** Vite writes the imports of a glob from the files
+  that are there, and no path of the walk names one that only another worktree
+  has. So the runner reads the syntax tree of each module, not its text. The
+  walk stays its own with a use of `import.meta.glob`, with an `import()` that
+  starts with a template, or with a module that cannot be read.
+- One line of the log for each listing: how many were taken over, refused, and
+  always made here.
+
 ## Several tiers at once (032-551)
 
 `flights` holds every open run in order of start; there is no special first

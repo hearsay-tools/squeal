@@ -5,7 +5,8 @@ import type { Case, VitestInput } from "../../case.js";
  * Row 032-718: a running Vitest asks for its imports again when files come or
  * go, whatever their names. Until then the first of two `tsconfig` targets
  * could come and `@/part` stayed at the second. Such a project's environment
- * has a mark. An alias for a folder has none, and there nothing may move.
+ * has a mark. An alias for a folder or a package has none, and there nothing
+ * may move.
  */
 const ref = (path: string): TestFileRef => ({ project: "", path });
 const TESTS = ["part", "late", "beside"].map((name) => ref(`test/${name}.test.ts`));
@@ -41,7 +42,7 @@ export const VITEST_LEADS: readonly Case[] = [
     name: "files come and go in a project with an alias for a folder (row 032-718)",
     why: "032-718: each import is asked for again, and leads where the last release has it; the closures, the runs and the environment equal its own",
     input: input({
-      files: files('alias: { "@": import.meta.dirname + "/src" }', "src"),
+      files: files('alias: { "@": import.meta.dirname + "/src", "~node": "node:path" }', "src"),
       closuresAfter: {
         edits: [
           { path: "src/late.ts", text: which("late") },

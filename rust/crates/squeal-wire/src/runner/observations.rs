@@ -18,6 +18,18 @@ pub struct Environment {
     pub packages: Option<RunnerPackages>,
     pub imports: Option<Vec<Arc<FileImports>>>,
     pub roots: Option<Vec<String>>,
+    /// Never a hash input. None: every file is walked here (032-1082).
+    pub walks: Option<WalkSettings>,
+}
+
+/// What leads the imports of a project, as far as only the runner knows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WalkSettings {
+    pub settings: String,
+    /// What the aliases name, there or not.
+    pub targets: Vec<String>,
+    /// Every file in them can take an import over.
+    pub folders: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -27,6 +39,8 @@ pub struct Closure {
     pub packages: Option<RunnerPackages>,
     pub imports: Option<Vec<Arc<FileImports>>>,
     pub globs: Option<Vec<ModuleGlobs>>,
+    /// It depends on something that no list here names (032-1082).
+    pub own_walk: bool,
 }
 
 impl Closure {
@@ -145,6 +159,7 @@ pub fn environment_entry(item: &Value, shared: &Shared) -> Result<Environment, W
             .transpose()?,
         packages: packages(item)?,
         imports: item.get("imports").map(|v| shared.imports(v)).transpose()?,
+        walks: item.get("walks").map(walk_settings).transpose()?,
     })
 }
 
@@ -168,6 +183,15 @@ pub fn closure(v: Value, requested: TestFileRef, shared: &Shared) -> Result<Clos
         packages: packages(&v)?,
         imports: v.get("imports").map(|v| shared.imports(v)).transpose()?,
         globs: v.get("globs").map(globs).transpose()?,
+        own_walk: flag(&v, "ownWalk")?,
+    })
+}
+
+fn walk_settings(v: &Value) -> Result<WalkSettings, WireError> {
+    Ok(WalkSettings {
+        settings: string(&v["settings"], "walks.settings")?,
+        targets: strings(&v["targets"], "walks.targets")?,
+        folders: strings(&v["folders"], "walks.folders")?,
     })
 }
 

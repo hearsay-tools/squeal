@@ -135,6 +135,7 @@ impl Packed {
             }),
             imports: w.imports.map(|ids| all(&modules, &ids)),
             globs: None,
+            own_walk: true,
         })
     }
 }
@@ -169,6 +170,7 @@ mod tests {
             }),
             imports: Some(table.imports(&modules).unwrap()),
             globs: None,
+            own_walk: true,
         }
     }
 

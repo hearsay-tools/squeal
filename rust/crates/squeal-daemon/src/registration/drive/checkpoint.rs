@@ -62,6 +62,8 @@ pub(super) struct Active {
     dirty: bool,
     // Those still to reach the scheduler, at the inventory that `check` saw.
     asks: Vec<TestFileRef>,
+    // All have a result, some at the key of another worktree's walk.
+    confirms: bool,
 }
 
 /// What the published inventory says about a selection.
@@ -156,6 +158,13 @@ impl Active {
         if c.conflict || c.problem.is_some() {
             return Check::End("abandoned");
         }
+        // A result counts at a key that was made here (032-1082).
+        if self.confirms && !self.dirty {
+            if self.selected.keys().any(|f| e.has_unconfirmed(f)) {
+                return Check::Unpublished;
+            }
+            self.dirty = true;
+        }
         if !self.dirty
             || !c.ready
             || c.quiet
@@ -216,8 +225,11 @@ impl Active {
         }
         self.revision = c.revision;
         self.withdrawals = view.withdrawals() as i64;
+        self.confirms = !owed && self.selected.keys().any(|f| e.has_unconfirmed(f));
         if owed {
             Check::Held
+        } else if self.confirms {
+            Check::Unpublished
         } else if c.failed_runners > 0 || unknown {
             // 003-52: the healthy files are done. A failed runner's are in no selection.
             // 032-585: nor is a suite complete with a file that rests.
@@ -347,6 +359,7 @@ impl Tracker {
             selected: HashMap::new(),
             dirty: true,
             asks: vec![],
+            confirms: false,
         };
         for row in view.file_details() {
             if fast && !row.owner.is_some_and(|g| g.name == "tests") {

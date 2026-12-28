@@ -50,6 +50,7 @@ mod rests;
 mod retry_in_time;
 mod runs_again;
 mod second_worktree;
+mod shared_walks;
 mod stopped;
 mod unresolved;
 use repo::Repo;

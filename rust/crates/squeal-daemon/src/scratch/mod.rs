@@ -26,6 +26,8 @@ const DIRECTORY: &str = "squeal-dev";
 const MARKER: &str = "development-v1";
 const LAUNCH: &str = "launch.lock";
 const LIFETIME: &str = "lifetime.lock";
+/// See `crate::walks`.
+const WALKS: &str = "walks";
 const SIDECARS: [&str; 3] = ["-wal", "-shm", "-journal"];
 
 #[derive(Clone, Debug)]
@@ -78,6 +80,12 @@ impl Scratch {
     pub fn database(&self, kind: StoreKind) -> io::Result<PathBuf> {
         self.validate()?;
         Ok(self.common.join(self.ns.directory()).join(kind.file_name()))
+    }
+
+    /// The folder of the walks that worktrees share. It may not be there yet.
+    pub(crate) fn walks(&self) -> io::Result<PathBuf> {
+        self.validate()?;
+        Ok(self.common.join(self.ns.directory()).join(WALKS))
     }
 
     pub fn launch_lock(&self) -> io::Result<PathBuf> {
@@ -154,17 +162,21 @@ fn fixed_files() -> impl Iterator<Item = &'static str> {
         .chain([LAUNCH, LIFETIME])
 }
 
-// Only the marker, the five fixed files and SQLite's transient sidecars.
+// Only the marker, the five fixed files, the folder of walks and SQLite's transient sidecars.
 // A sidecar may disappear between readdir and stat. Unknown names, including
 // alternate spellings on a case-insensitive filesystem, are not ours to adopt.
 fn validate_entries(dir: &Path) -> io::Result<()> {
-    const MAX: usize = 3 + StoreKind::ALL.len() * (1 + SIDECARS.len());
+    const MAX: usize = 4 + StoreKind::ALL.len() * (1 + SIDECARS.len());
     for (index, entry) in fs::read_dir(dir)?.enumerate() {
         check(index < MAX, dir)?;
         let entry = entry?;
         let name = entry.file_name();
         let name = name.to_str().ok_or_else(|| invalid(&entry.path()))?;
         if name == MARKER || fixed_files().any(|file| file == name) {
+            continue;
+        }
+        if name == WALKS {
+            private_dir(&entry.path())?;
             continue;
         }
         let is_sidecar = StoreKind::ALL.into_iter().any(|kind| {

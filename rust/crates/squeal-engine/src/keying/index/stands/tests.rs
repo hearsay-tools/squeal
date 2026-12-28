@@ -160,6 +160,7 @@ fn steps(declared: bool, linked: bool, lock: bool) -> io::Result<()> {
             root: None,
             observed_loads: false,
             filters_from: None,
+            walks: None,
             packages: None,
             imports: None,
             roots: None,
@@ -169,6 +170,7 @@ fn steps(declared: bool, linked: bool, lock: bool) -> io::Result<()> {
             paths: vec!["sub/gone".into(), "made".into()],
             imports: None,
             globs: None,
+            own_walk: true,
             packages: Some(packages),
         }],
     };

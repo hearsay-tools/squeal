@@ -31,6 +31,10 @@ const FILES: Readonly<Record<string, string>> = {
   "src/lazy.ts": 'export const value = 1;\nexport const later = () => import("./later.js");\n',
   "test/a.test.ts": test("a", "../src/lib.js", "expect(value).toBeGreaterThan(0)"),
   "test/b.test.ts": test("b", "../src/lib.js", "expect(value).toBeGreaterThan(0)"),
+  // Row 032-1082: a module that Vite cannot read.
+  "src/bad.ts": "export const value = ;\n",
+  "src/reads-bad.ts": 'export const value = 1;\nexport const bad = () => import("./bad.js");\n',
+  "test/d.test.ts": test("d", "../src/reads-bad.js", "expect(value).toBe(1)"),
   "test/c.test.ts": test("c", "../src/lazy.js", "expect(value).toBe(1)"),
 };
 
@@ -46,6 +50,7 @@ export const VITEST_RECLOSURE: readonly Case[] = [
         ref("test/a.test.ts"),
         ref("test/b.test.ts"),
         ref("test/c.test.ts"),
+        ref("test/d.test.ts"),
       ],
       closuresAfter: {
         edits: [
