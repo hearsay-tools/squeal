@@ -1,13 +1,8 @@
-name: Independent env proof review
+name: Independent repaired env host confirmation
 on:
   push:
-    branches: ['cez/60735288-rev-1096b-initial-only']
+    branches: ['cez/60735288-rev-1096b-r3-probe']
   workflow_dispatch:
-    inputs:
-      phase:
-        default: pilot
-        type: choice
-        options: [pilot, A, A6only, Aextra, B, C, Ccore, Clast, CreaderOnly, W]
 permissions:
   contents: read
 env:
@@ -21,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: ${{ fromJSON(inputs.phase == 'Aextra' && '["X10","X11"]' || inputs.phase == 'A6only' && '["A6"]' || inputs.phase == 'A' && '["A0","A1","A2","A3","A4","A5","A6","A7","A8","A9"]' || inputs.phase == 'B' && '["Bfs","Bonce","Bload","Bchild","Bglobal"]' || inputs.phase == 'CreaderOnly' && '["Creader"]' || inputs.phase == 'Clast' && '["Creader","Cactive"]' || inputs.phase == 'Ccore' && '["Cagrees","Creader","Cmissing"]' || inputs.phase == 'C' && '["Cagrees","Cafter","Creuse","Creader","Cmissing","Cactive"]' || inputs.phase == 'W' && '["Wsame","Wsetup","Wpull","WtemporaryRead","WslowRead","Wrestore","Wchange"]' || '["pilot"]') }}
+        trial: [Qrecreate, Qconfig-loaded, Qresolved, Lduring, Ltwo, Lstarting, Ldies, projects]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,26 +37,15 @@ jobs:
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
       - name: Fixtures
         run: |
-          git fetch --depth 1 origin a14c3630e2d60e77e5dd14a69f45fed917d93be2 497c06570ae419bfd75957f10627afefe50dda31
+          git fetch --depth 1 origin 4703415611680ab8ea13142710cd52a595744a34
           cp -r probe1096b /tmp/prb
           for v in 5.0.3 4.1.10; do
             mkdir /tmp/v$v
             (cd /tmp/v$v && printf '{"type":"module","dependencies":{"vitest":"%s","vite":"8.4.0"}}' "$v" > package.json && pnpm install --no-frozen-lockfile --config.minimum-release-age=0)
           done
-      - name: Compare exact commits
+      - name: Confirm exact candidate
         run: |
           set -eu
-          if [[ "${{ matrix.trial }}" == C* ]]; then
-            git switch --detach 497c06570ae419bfd75957f10627afefe50dda31
-            pnpm install --frozen-lockfile
-            CASE="${{ matrix.trial }}" python3 -u /tmp/prb/mutate.py "${{ matrix.trial }}" | tee /tmp/mutation.log
-            exit "${PIPESTATUS[0]}"
-          fi
-          for side in base head; do
-            case $side in
-              head) git switch --detach 497c06570ae419bfd75957f10627afefe50dda31 ;;
-              base) git switch --detach a14c3630e2d60e77e5dd14a69f45fed917d93be2 ;;
-            esac
-            (cd rust && cargo build --locked -j 4 -p squeal-cli -q)
-            python3 -u /tmp/prb/run.py "$side" "${{ matrix.trial }}"
-          done
+          git switch --detach 4703415611680ab8ea13142710cd52a595744a34
+          (cd rust && cargo build --locked -j 4 -p squeal-cli -q)
+          python3 -u /tmp/prb/confirm.py head "${{ matrix.trial }}"
