@@ -1,0 +1,51 @@
+name: Review 1093 BC
+on:
+  push:
+    branches: ['cez/60735288-rev-1093-bc*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [mask, mutate, gates]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: eabd7f237b22a78bf1d5aa3e805a3e8f70c89184
+          path: candidate
+          persist-credentials: false
+      - run: git -C candidate rev-parse HEAD
+      - if: matrix.part == 'gates'
+        uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: candidate/package.json
+      - if: matrix.part == 'gates'
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: candidate/.node-version
+      - if: matrix.part == 'gates'
+        working-directory: candidate
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          git diff --exit-code
+      - if: matrix.part != 'gates'
+        working-directory: candidate/rust
+        run: |
+          rustup toolchain install
+          rustc --version
+          python3 -u ../../review1093/bc.py ${{ matrix.part }}
