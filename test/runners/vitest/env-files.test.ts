@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createVitestAdapter } from "../../../src/runners/vitest/index.js";
@@ -84,6 +84,20 @@ describe.each(["vitest", "vitest-4.1"])("%s: env files (row 032-1096)", SLOW, (i
 });
 
 describe("vitest adapter: env files (row 032-1096)", SLOW, () => {
+  it.skipIf(process.getuid?.() === 0 || process.platform === "win32")(
+    "an unreadable ignored env file matters only in the resolved mode",
+    async () => {
+      const denied = (name: string) =>
+        openFixture("basic", { [name]: good, ".gitignore": "*.local\n" }, (root) => {
+          chmodSync(join(root, name), 0);
+          return createVitestAdapter({ root });
+        });
+      const fx = await denied(".env.production.local");
+      expect((await environment(fx)).optionalFiles).toEqual(FOUR);
+      await expect(denied(".env.test.local")).rejects.toThrow(/EACCES/);
+    },
+  );
+
   it("keys the files that are there, and names the others in no hash", async () => {
     const fx = await openFixture("basic", { ".env.local": good });
     const one = await environment(fx);

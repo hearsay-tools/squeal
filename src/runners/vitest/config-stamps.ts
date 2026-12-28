@@ -1,5 +1,5 @@
 import { readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { mapConcurrent } from "../../core/fs/concurrency.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import { isRacy, sameStat } from "../../core/hash/stat-cache.js";
@@ -29,6 +29,7 @@ interface Stamp {
 export class ConfigStamps {
   private constructor(
     private readonly takenAt: EpochMs,
+    private readonly deferred: ReadonlyMap<AbsolutePath, unknown>,
     private readonly stamps: ReadonlyMap<AbsolutePath, Stamp>,
   ) {}
 
@@ -39,13 +40,19 @@ export class ConfigStamps {
   ): Promise<ConfigStamps> {
     const takenAt = now();
     const files = new Set([...known, ...(await rootInputs(paths))]);
+    const deferred = new Map<AbsolutePath, unknown>();
     const stamps = new Map<AbsolutePath, Stamp>();
     await mapConcurrent([...files], async (file) => {
       const hashedAt = now();
-      const read = await readStamp(file);
+      // Until Vitest resolves the mode, some root env files are only guesses.
+      const read = await readStamp(file).catch((error: unknown) => {
+        if (!/^\.env(?:\.|$)/.test(basename(file))) throw error;
+        deferred.set(file, error);
+        return null;
+      });
       if (read !== null) stamps.set(file, { ...read, hashedAt });
     });
-    return new ConfigStamps(takenAt, stamps);
+    return new ConfigStamps(takenAt, deferred, stamps);
   }
 
   /** `optional`: files that need not be there, so one that never was is sure (row 032-1096). */
@@ -55,6 +62,7 @@ export class ConfigStamps {
   ): Promise<AbsolutePath[]> {
     const list = [...new Set([...files, ...optional])];
     const moved = await mapConcurrent(list, async (file) => {
+      if (this.deferred.has(file)) throw this.deferred.get(file);
       const stat = await statOrNull(file);
       const stamp = this.stamps.get(file);
       if (stat === null) return stamp !== undefined || !optional.has(file);
