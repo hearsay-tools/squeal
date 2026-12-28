@@ -1,0 +1,14 @@
+2026-12-27T22:58:29.268Z [21244] store process: serving /home/user/results-pair-E4ZhbR/leg/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results-pair-E4ZhbR/leg/run/squeal-code-d06b53333e4fd4c6.sock
+2026-12-27T22:59:29.271Z [21244] store process: last minute: edit: 96 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 375 ms; record: 74 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 660 ms
+2026-12-27T23:00:29.272Z [21244] store process: last minute: edit: 137 written, 0 failed, queue wait p50 0 ms max 144 ms, busy 792 ms; record: 49 written, 0 failed, queue wait p50 0 ms max 146 ms, busy 1159 ms
+2026-12-27T23:01:29.272Z [21244] store process: last minute: edit: 69 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 180 ms; record: 180 written, 0 failed, queue wait p50 0 ms max 9 ms, busy 522 ms
+2026-12-27T23:02:29.273Z [21244] store process: last minute: edit: 93 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 137 ms; record: 331 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 1048 ms
+2026-12-27T23:03:29.274Z [21244] store process: last minute: edit: 102 written, 0 failed, queue wait p50 0 ms max 7 ms, busy 194 ms; record: 342 written, 0 failed, queue wait p50 0 ms max 6 ms, busy 1069 ms
+2026-12-27T23:04:29.275Z [21244] store process: last minute: edit: 69 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 144 ms; record: 251 written, 0 failed, queue wait p50 0 ms max 5 ms, busy 802 ms
+2026-12-27T23:05:29.275Z [21244] store process: last minute: edit: 9 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 45 ms; record: 70 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 414 ms
+2026-12-27T23:06:29.276Z [21244] store process: last minute: record: 34 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 199 ms
+2026-12-27T23:07:29.276Z [21244] store process: last minute: record: 39 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 216 ms
+2026-12-27T23:08:29.275Z [21244] store process: last minute: record: 46 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 281 ms
+2026-12-27T23:09:29.275Z [21244] store process: last minute: record: 228 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 497 ms
+2026-12-27T23:09:49.183Z [21244] store process: stopping (stopped): record: 124 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 264 ms
+2026-12-27T23:09:49.235Z [21244] store process: ended (stopped)

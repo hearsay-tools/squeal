@@ -1,0 +1,12 @@
+2026-12-28T02:43:49.812Z [176149] store process: serving /home/user/results-pair-FoGnKI/leg/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results-pair-FoGnKI/leg/run/squeal-code-ce97325957b6902b.sock
+2026-12-28T02:44:49.813Z [176149] store process: last minute: edit: 43 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 186 ms; record: 32 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 295 ms
+2026-12-28T02:45:49.813Z [176149] store process: last minute: record: 50 written, 0 failed, queue wait p50 0 ms max 19 ms, busy 314 ms
+2026-12-28T02:46:49.814Z [176149] store process: last minute: edit: 3 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 23 ms; record: 6 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 24 ms
+2026-12-28T02:47:49.814Z [176149] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 78 ms; record: 61 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 447 ms
+2026-12-28T02:48:49.814Z [176149] store process: last minute: edit: 12 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 85 ms; record: 78 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 642 ms
+2026-12-28T02:49:49.815Z [176149] store process: last minute: edit: 21 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 114 ms; record: 52 written, 0 failed, queue wait p50 0 ms max 3 ms, busy 316 ms
+2026-12-28T02:50:49.815Z [176149] store process: last minute: edit: 6 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 53 ms; record: 11 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 85 ms
+2026-12-28T02:51:49.816Z [176149] store process: last minute: record: 22 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 145 ms
+2026-12-28T02:52:49.820Z [176149] store process: last minute: record: 22 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 196 ms
+2026-12-28T02:53:35.229Z [176149] store process: stopping (stopped): record: 16 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 106 ms
+2026-12-28T02:53:35.261Z [176149] store process: ended (stopped)
