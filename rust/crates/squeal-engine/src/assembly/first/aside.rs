@@ -17,6 +17,7 @@ impl Flight {
         if self.aside {
             self.waited += 1;
             self.given_up |= self.waited > LISTINGS;
+            crate::trace::note(format!("RUN {} aside, listing {} given up {}", self.sequence, self.waited, self.given_up));
         }
     }
 }
@@ -39,6 +40,9 @@ impl WorktreeEngine {
             return false;
         }
         for f in &mut self.flights {
+            if !f.aside {
+                crate::trace::note(format!("RUN {} set aside", f.sequence));
+            }
             f.aside = true;
             // It ran, and no result of it needs that place again. Without an
             // offer from the pool it could not take one.
