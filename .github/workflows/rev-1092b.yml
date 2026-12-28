@@ -1,0 +1,95 @@
+name: Review 1092b
+on:
+  push:
+    branches: [cez/60735288-rev-1092b-probe]
+    paths: [.github/rev-1092/**, .github/workflows/rev-1092b.yml]
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: head, ref: 0208d67027de361a800aca0cbac5173a95e959cb }
+          - { name: base, ref: 5c97420da8 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe }
+      - uses: actions/checkout@v4
+        with: { path: src, ref: "${{ matrix.ref }}" }
+      - uses: pnpm/action-setup@v6.1.0
+        with: { package_json_file: src/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: src/.node-version }
+      - name: Required verification on clean source
+        working-directory: src
+        run: |
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git diff --exit-code
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src/rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('src/rust/rust-toolchain.toml', 'src/rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Instrument isolated probe builds
+        run: |
+          python3 -I probe/.github/rev-1092/trace.py src/rust/crates/squeal-engine/src
+          python3 -I probe/.github/rev-1092/fault.py src
+          cd src
+          pnpm run build
+          cd rust
+          rustup toolchain install
+          cargo build --locked -j 4 -p squeal-cli --bin squeal
+          mkdir -p ../../o
+          cp target/debug/squeal ../../o/
+          cp -a ../plugins/claude-code ../../o/plugin
+      - run: tar cf ${{ matrix.name }}.tar -C o .
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.name }}", path: "${{ matrix.name }}.tar", retention-days: 7 }
+  probe:
+    needs: [build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kind: A, runner: node, use: tools, delay: 0, seed: 104 }
+    name: ${{ matrix.kind }}-${{ matrix.runner }}-${{ matrix.use }}-${{ matrix.delay }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "26.13.0" }
+      - uses: actions/download-artifact@v4
+        with: { path: dl/head, name: head }
+      - uses: actions/download-artifact@v4
+        with: { path: dl/base, name: base }
+      - name: Paired manual hook calls
+        run: |
+          for x in base head; do mkdir -p b/$x; tar xf dl/$x/$x.tar -C b/$x; done
+          m=-
+          if [ "${{ matrix.runner }}" = vitest ]; then
+            mkdir -p /tmp/tpl
+            cp package.json pnpm-lock.yaml pnpm-workspace.yaml /tmp/tpl/
+            mkdir -p /tmp/tpl/test/fixtures/lint/toolchain
+            cp test/fixtures/lint/toolchain/package.json /tmp/tpl/test/fixtures/lint/toolchain/
+            (cd /tmp/tpl && corepack pnpm install --frozen-lockfile --ignore-scripts)
+            m=/tmp/tpl/node_modules
+          fi
+          ONLY=${{ matrix.use }},${{ matrix.delay }} WIDE=2 node .github/rev-1092/probe.mjs A 1 "$PWD/b" ${{ matrix.seed }} $m "$PWD/out"
+      - if: always()
+        run: mkdir -p out && cp /tmp/rv-trace out/ || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "out-${{ matrix.kind }}-${{ matrix.runner }}-${{ matrix.use }}-${{ matrix.delay }}", path: out, retention-days: 14 }
