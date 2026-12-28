@@ -1,0 +1,7 @@
+2026-12-27T23:12:22.994Z [63357] squeal daemon: slow hook, session start, 182 ms: 118 before the daemon, HEAD 0, turn 0, reads 37, engine 23, stored 0, other 3
+2026-12-27T23:12:59.527Z [63357] squeal daemon: slow hook, before a tool, 201 ms: 10 before the daemon, HEAD 0, turn 0, reads 137 (CPU 93, 0 KB from the disk), engine 51, stored 0, other 2
+2026-12-27T23:13:08.036Z [63357] squeal daemon: slow hook, after a tool, 547 ms: 29 before the daemon, HEAD 0, turn 0, reads 91 (CPU 61, 0 KB from the disk), engine 423, stored 0, other 2
+2026-12-27T23:15:13.834Z [63357] squeal daemon: slow hook, after a tool, 290 ms: 17 before the daemon, HEAD 0, turn 0, reads 54 (CPU 42, 0 KB from the disk), engine 215, stored 0, other 2
+2026-12-27T23:19:41.144Z [63357] squeal daemon: long write: store.sqlite write lock held 326 ms, 185 of them for the commit, by results; 6401 rows written
+2026-12-27T23:20:34.253Z [63357] squeal daemon: slow hook, stop, 247 ms: 14 before the daemon, HEAD 0, turn 0, reads 178 (CPU 145, 0 KB from the disk), engine 48, stored 3, other 1
+2026-12-27T23:21:14.145Z [63357] squeal daemon: slow stop: ending its test processes 271 ms
