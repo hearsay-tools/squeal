@@ -136,8 +136,8 @@ class Trial:
             value = "value"
         temporary = ""
         if i in [200, 201, *range(412, 420)]:
-            load += "import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {pathToFileURL} from 'node:url';"
-            temporary = "const d=mkdtempSync(join(tmpdir(),'row1076-module-'));try{const p=join(d,'made.mjs');writeFileSync(p,'export default 1;');const m=await import(/* @vite-ignore */ pathToFileURL(p).href);expect(m.default).toBe(1);}finally{rmSync(d,{recursive:true});}"
+            load += "import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {createRequire} from 'node:module';"
+            temporary = "const d=mkdtempSync(join(tmpdir(),'row1076-module-'));try{const p=join(d,'made.cjs');writeFileSync(p,'module.exports=1;');const m=createRequire(import.meta.url)(p);expect(m).toBe(1);}finally{rmSync(d,{recursive:true});}"
         return (f"import {{it,expect}} from 'vitest'; {load}\n"
                 f"it('probe-{i:03}',async()=>{{{temporary}await new Promise(r=>setTimeout(r,{i % 7}));expect({value}).toBe(0);}});\n")
 
