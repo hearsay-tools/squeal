@@ -243,6 +243,11 @@ impl Journal {
                     })
                     .map(|f| (f.file.clone(), f.key.clone()))
                     .collect();
+                let stores = batch.files.iter();
+                let stores =
+                    stores.filter(|f| f.decision == Decision::Accepted && !f.key.is_empty());
+                let stores = stores.map(|f| (f.file.clone(), f.key.clone())).collect();
+                let more = engine.runs_more();
                 let mut results = results::capture(engine)?;
                 results.checkpoint_id = checkpoint(engine);
                 let delta = inventory::Delta::capture(engine)?;
@@ -310,6 +315,7 @@ impl Journal {
                     ))
                 })
                 .result_commit(&self.first_result)
+                .stores(stores, more)
             }
         };
         Ok(Pending {

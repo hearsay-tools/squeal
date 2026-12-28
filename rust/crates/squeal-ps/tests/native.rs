@@ -166,6 +166,9 @@ mod locks;
 #[path = "native/hosts.rs"]
 mod hosts;
 
+#[path = "native/worktrees.rs"]
+mod worktrees;
+
 #[test]
 fn darwin_spaced_paths_keep_the_live_clone_socket() {
     let tmp = TempDir::new_in(Path::new("/tmp"), "darwin");

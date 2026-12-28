@@ -220,3 +220,9 @@ The other commands:
 | `ps --repo --json` | about 2.0 s | about 2.2 s | 0 of 183 values differ, three pairs |
 | `ps --locks --json` | 0.01 to 0.03 s at 6.8 to 7.2 MB | 0.20 s at 94 MB | byte-identical |
 | `ps --locks --repo --json` | under 0.01 s at 5.6 MB | 0.18 to 0.19 s at 93 MB | 0 of 7 values differ |
+
+## The worktrees of a native daemon (row 032-1095)
+
+A Rust daemon serves a clone, so its row has the native-only JSON field `worktrees`: `[{worktreeId, root, pending, running}]`, or `null` with a reason in `unknown`. `worktreeId` stays `null` for it, and `work.pending`/`work.running` are the sums. A TypeScript daemon has no such key, so the contracts in `test/contracts/ps-*` do not change.
+
+`model/worktrees.rs` reads it: the daemon holds `locks/<worktree id>.sqlite` from before it opens a worktree until it has closed it, so its open files, checked against `/proc/locks`, say what is open. macOS has no lock table: there an open lock file is the evidence. The store gives only the name and the waiting files; its rows outlive a close. A served worktree whose folder is gone is left out.

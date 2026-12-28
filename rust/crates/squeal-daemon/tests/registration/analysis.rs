@@ -188,13 +188,17 @@ fn linked_first_lint_waits_for_the_shared_slot_then_retries() {
     };
     assert_eq!(waits(), 1);
     assert_eq!(capacity.usage().local, 1);
+    // 032-1085: what failed there is run here once, and takes its turn too.
+    fs::write(b.temp().join("go"), "").unwrap();
     fs::write(a.temp().join("go"), "").unwrap();
     wait(|| {
+        assert_eq!(capacity.usage().unleased, 0);
         let result = b.last().unwrap().analysis[1];
         result.revision == Some(0) && !result.pending && result.fail == 1
     });
     assert_eq!(waits(), 0);
-    assert_eq!(capacity.usage(), Default::default());
+    wait(|| b.temp().join("starts").exists() && capacity.usage() == Default::default());
+    assert_eq!(fs::read(b.temp().join("starts")).unwrap(), b"x");
     assert!(!a.retire(end()).unwrap().failed);
     assert!(!b.retire(end()).unwrap().failed);
 }

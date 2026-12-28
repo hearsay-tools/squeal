@@ -4,6 +4,9 @@ use super::*;
 use crate::test_news::cache::{DECODING, FETCHED};
 use std::sync::{Arc, Mutex};
 
+#[path = "quiet/beside.rs"]
+mod beside;
+
 impl Pair {
     fn asked(&self, edited: bool) -> (Option<String>, usize) {
         let hook = event(
@@ -178,84 +181,6 @@ fn a_stop_after_a_quiet_hook_decodes_no_result() {
     FETCHED.take();
     assert_eq!(p.ends(), Ok(None));
     assert_eq!(FETCHED.take(), 0);
-}
-
-/// Runs `then` before look `n` of the next hook of this thread at the disk.
-fn before_look(n: usize, then: impl FnOnce() + 'static) {
-    BEFORE_FRESH.set(Some(Box::new(move || match n {
-        1 => then(),
-        _ => before_look(n - 1, then),
-    })));
-}
-
-/// The result of the edited file lands after the decode: before the Stop (0),
-/// or before one of its two looks, for news and to end the turn. The Stop reads
-/// that one file again. The hook that waits tells what came after the news.
-#[test]
-#[ignore = "requires paired Node executables"]
-fn a_result_that_lands_before_or_in_a_stop_is_told_once() {
-    for look in 0..=2 {
-        let p = Pair::decoding(|| ());
-        FETCHED.take();
-        match look {
-            0 => {
-                p.lands()();
-                // A new failure runs once more, and that result is read as well.
-                landed(&p.f, &p.id, "x.test.mjs", FAIL);
-            }
-            _ => before_look(look, p.lands()),
-        }
-        let told = p.ends().unwrap();
-        let read = FETCHED.take();
-        if let Some(lands) = BEFORE_FRESH.take() {
-            // Beside a run, a Stop that is refused once ends on what is recorded
-            // (`arriving.rs`). Then the result lands after it.
-            assert_eq!((look, read, &told), (2, 0, &None), "no look {look}");
-            lands();
-        } else {
-            // Each of the two results can come between two reads of a slow Stop.
-            let most = if look == 0 { 1 } else { 2 };
-            assert!((1..=most).contains(&read), "{look}: {read}, {told:?}");
-        }
-        let waits = Event::Wait { timeout_ms: 60_000 };
-        let waits = event(Harness::ClaudeCode, "main", None, waits);
-        let by = end();
-        let mut reply = call(&p.f, &p.id, waits.clone()).unwrap();
-        // It tells nothing before the second run of the failure has ended.
-        while look == 2
-            && let Reply::Pending { wait, retry_ms } = reply
-        {
-            assert!(Instant::now() < by, "the wait never told it");
-            thread::sleep(Duration::from_millis(retry_ms.into()));
-            let action = Action::Poll(wait);
-            reply = call(
-                &p.f,
-                &p.id,
-                Hook {
-                    action,
-                    ..waits.clone()
-                },
-            )
-            .unwrap();
-        }
-        let woken = match reply {
-            Reply::Answer {
-                report: Some(report),
-                answer: Answer::Wake(text),
-                ..
-            } => {
-                vote(&p.f, &p.id, &waits, report, true);
-                Some(text.as_str().unwrap().to_owned())
-            }
-            Reply::Pending { .. } => None,
-            _ => panic!("expected a wake or a wait"),
-        };
-        let failures =
-            |text: Option<String>| text.map_or(0, |text| text.matches("PASS -> FAIL").count());
-        let by = (failures(told), failures(woken));
-        assert_eq!(by, if look < 2 { (1, 0) } else { (0, 1) }, "{look}");
-        p.silent();
-    }
 }
 
 /// A decode that never ends costs that Stop its answer, and no news. A writer

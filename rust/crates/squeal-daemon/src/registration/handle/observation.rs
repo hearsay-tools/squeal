@@ -12,6 +12,8 @@ pub struct Observation {
     /// Neither, but a hook can ask about files that a first part has.
     pub first: bool,
     pub quiet: bool,
+    /// At rest, and another worktree has stored a result that is not here.
+    pub missed: bool,
     pub running: bool,
     pub executing: bool,
     pub pending: bool,
@@ -49,6 +51,7 @@ impl Counters {
             stands: c.standing != Standing::No,
             first: c.first != Standing::No && !c.quiet,
             quiet: c.quiet,
+            missed: c.missed,
             running: c.running,
             executing: c.executing,
             pending: c.pending,

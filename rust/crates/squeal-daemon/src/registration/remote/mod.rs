@@ -260,16 +260,15 @@ fn run(store: &Store, remote: Option<&DaemonRemote>, allowed: bool, p: &Value) -
         }
     }
 }
-/// This job thread, never the owner, waits out a `whenFull: "wait"` walk
-/// (032-431); exit ends the wait. A walk that ended with no pool answers why,
-/// as the owner's wake did before it stopped waiting. Never starts a walk.
+/// This job thread, never the owner, waits out a walk (032-431); exit ends
+/// the wait. A walk that ended with no pool answers why (032-1091). Never
+/// starts a walk.
 fn reach(r: &DaemonRemote) -> Result<(), String> {
-    if r.waits_for_lease() {
-        match r.settled_cut() {
-            Some(WalkCut::Unbound(why)) => return Err(format!("remote {why}")),
-            Some(WalkCut::Ended) => return Err("remote stopped".into()),
-            _ => (),
-        }
+    match r.settled_cut() {
+        Some(WalkCut::Unbound(why)) => return Err(format!("remote {why}")),
+        // Else the client meets the end of the daemon's work here itself.
+        Some(WalkCut::Ended) if r.waits_for_lease() => return Err("remote stopped".into()),
+        _ => (),
     }
     r.reach_now();
     Ok(())

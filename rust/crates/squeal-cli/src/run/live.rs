@@ -62,8 +62,7 @@ fn ask(
     by: Instant,
 ) -> io::Result<socket::Reply> {
     socket::call(layout, owner, request, by).map_err(|e| {
-        // At the deadline the daemon closes the connection without an answer.
-        if e.kind() == io::ErrorKind::UnexpectedEof && Instant::now() + EARLY >= by {
+        if serving::cut_short(&e, by) {
             io::ErrorKind::TimedOut.into()
         } else {
             serving::lost(layout, owner, e, by)

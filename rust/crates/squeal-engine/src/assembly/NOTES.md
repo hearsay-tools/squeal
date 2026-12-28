@@ -776,3 +776,41 @@ as unleased. Requests may be superseded by a rekey. `engine.nudge_pending()`
 invalidates only the cached planner sleep. The next step still observes idle,
 hold, load, ordering and policy moments. No change to
 normal-priority special cases, unsupported runners or the service idle policy.
+
+## Results that other worktrees store later (032-1085)
+
+A listing reads the store once. What another worktree of the clone stores
+after that came in only with the next listing, so a worktree that joined
+during the first one's first pass kept the results of that moment. Now the
+writer posts the files and keys of each committed result in memory
+(`writer/stored.rs`), its bell wakes the owners as before, and each compares
+the new posts with its own keys (`later.rs`). No clock, no read of the store
+and no write for that.
+
+A post is only a reason to list once more, never a proof. That listing keeps
+all walks, makes the keys from the disk and takes results by `peer_results`,
+so an edit in between, another environment or a set that is not whole keeps
+the result out as ever. A failure is owed a run here, as at a first listing
+(001-170, 032-651), but as backlog work, which waits for the clone's slot. A
+file that waits for its turn is not owed another, and one that runs here takes
+nothing: its own run answers, and another's result would throw it away.
+
+Looks are rare on purpose: 29 worktrees beside a first pass that looked every
+ten seconds made it 14% slower. A post says whether its worktree
+has more to run. If not, a look comes two seconds later. If so, it comes when
+nothing was posted for 15 seconds, as a run saves every few seconds, or two
+minutes after the first post. Then none comes for 20 times as long as it took,
+at least ten seconds. That time grows with files, worktrees and load, so
+the looks of all worktrees together stay a small share of any machine.
+
+A post is dropped when its key is not the file's: a listing that moves a key
+looks in the store itself. One told while a listing goes on is kept, as that
+one can have read the store before it. At rest a post only sets a mark, if its
+file lacks a result here at that key. `quiet` asks for all files without a
+result, which the listing that ends the rest looks for. A hook does not end the
+rest (032-1018), so with the mark set one listing begins half a second after
+it: one hook looks twice and compares, and a listing in between would withdraw
+its first look. A command that prints stored results asks the daemon first: with
+the mark set (`missed` in the observation) it refreshes and then reads the store
+(`status_wait/look.rs`). pytest and a container cannot keep their walks, so they get such
+results with their next listing, whatever its reason.

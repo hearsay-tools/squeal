@@ -130,16 +130,20 @@ fn slow_then_idle_cancel() {
 
 // A real edit runs until the test releases it. Publish 'entered' only after
 // installing the watcher, so neither the race nor completion relies on sleeps.
+// The run that confirms the failure finds 'go' there: no event has to come for
+// it, and macOS can lose those of the first moments of a watcher (032-1085).
 const RUNNING: &str = r#"import test from 'node:test';
 import {existsSync, watch, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 test('owed', {timeout: 15000}, async () => {
   const dir = tmpdir();
   await new Promise(resolve => {
-    const gate = watch(dir, () => {
+    const look = () => {
       if (existsSync(dir + '/go')) { gate.close(); resolve(); }
-    });
+    };
+    const gate = watch(dir, look);
     writeFileSync(dir + '/entered', '');
+    look();
   });
   throw Error('broken');
 });"#;

@@ -193,3 +193,38 @@ fn a_run_that_is_lost_while_it_waits_leaves_no_file_behind() {
     s.take_back(aside);
     assert_eq!(queued(&s), [0]);
 }
+
+/// A file waited beside a first part, and the listing of the rest found that it
+/// failed in another worktree (032-1085). For that it takes no place in an
+/// edit's run. An edit of the file or of an import is another matter.
+#[test]
+fn an_edit_runs_what_waited_beside_a_first_part_in_its_own_run() {
+    for by in [None, Some(Priority::Edited), Some(Priority::Transitive)] {
+        let mut s = Scheduler::new(Policy::new(3, 10, None));
+        s.enqueue(0, file(1), Origin::Backlog);
+        s.enqueue(0, file(2), Origin::Backlog);
+        let aside = s.set_aside(|_| false);
+        s.take_back(aside);
+        for n in [1, 2] {
+            s.enqueue(1, file(n), Origin::Backlog);
+            s.left_waiting(file(n).id);
+        }
+        let edited = |n: u32, priority| Work {
+            key: "new".into(),
+            revision: 2,
+            edited: true,
+            priority,
+            ..file(n)
+        };
+        s.enqueue(2, edited(3, Priority::Edited), Origin::Edit);
+        if let Some(priority) = by {
+            s.enqueue(2, edited(1, priority), Origin::Edit);
+        }
+        let mut first = paths(&start(&mut s, 3));
+        first.sort_unstable();
+        let expected: &[u32] = if by.is_some() { &[1, 3] } else { &[3] };
+        assert_eq!(first, expected, "{by:?}");
+        // The other one is not lost.
+        assert!(queued(&s).contains(&2));
+    }
+}
