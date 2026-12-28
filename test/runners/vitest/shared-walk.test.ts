@@ -1,4 +1,7 @@
+import { mkdirSync, realpathSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { createVitestAdapter } from "../../../src/runners/vitest/index.js";
 import { openFixture, SLOW } from "./helpers.js";
 
 /*
@@ -21,6 +24,28 @@ describe("vitest adapter: the settings that lead imports", SLOW, () => {
     expect(w?.targets).toEqual([]);
     expect(w?.folders).toEqual(["public"]);
     expect(w?.settings).not.toContain(fx.root);
+  });
+
+  it.each(["vitest", "vitest-4.1"])("%s: Vite has one alias plugin of its own", async (install) => {
+    const { adapter } = await openFixture(
+      "bare",
+      {
+        "vitest.config.ts": 'export default { test: { include: ["*.test.mjs"] } };',
+        "a.test.mjs": 'import { it } from "vitest"; it("a", () => {});',
+      },
+      (root) => {
+        const from = join(import.meta.dirname, "../../../node_modules", install);
+        mkdirSync(join(root, "node_modules"), { recursive: true });
+        symlinkSync(realpathSync(from), join(root, "node_modules/vitest"));
+        return createVitestAdapter({ root });
+      },
+    );
+    const said = JSON.parse((await adapter.environment())[0]?.walks?.settings ?? "[]");
+    const lists = said.flatMap((s: { plugins?: string[] } | null) =>
+      s?.plugins ? [s.plugins] : [],
+    );
+    expect(lists.length).toBeGreaterThan(1);
+    for (const names of lists) expect(names.filter((n: string) => n === "alias")).toHaveLength(1);
   });
 
   it("names the files and folders of aliases, not those with a group", async () => {
@@ -72,6 +97,13 @@ describe("vitest adapter: the settings that lead imports", SLOW, () => {
     ["a plugin that resolves", plugin("mine", "resolveId: () => null")],
     ["one with the name of a kind that Vite has", plugin("vite:mine", "resolveId: () => null")],
     ["one of the same name as one of Vite", plugin("alias", "resolveId: () => null")],
+    [
+      "no alias plugin of Vite in its place",
+      plugin(
+        "mine",
+        'configResolved: (c) => { c.plugins.splice(c.plugins.findIndex((p) => p.name === "alias"), 1); }',
+      ),
+    ],
     ["a plugin that loads", plugin("mine", "load: () => null")],
     ["a plugin that transforms", plugin("mine", "transform: () => null")],
     ["a plugin with a hook not known here", plugin("mine", "applyToEnvironment: () => true")],
