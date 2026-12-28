@@ -28,6 +28,6 @@ All through `.github/workflows/rust-parity.yml` of this branch (never to be inte
 `label` is `head` or `base`; `build_run` takes the binaries of an earlier run; `mutations` is a JSON
 list of texts with names. A round takes 20 to 45 seconds, and a job stops after `MINUTES` (8).
 
-Traps: Vitest 4.1.10 with Vite 7.3.8 shares no walk, so use Vite 8 for heads. With the two "other
-inputs" and "other keys" notes in `../../../reviews/row-1082.md` in mind, compare a head with the base
-at the same seed. A `**/` glob is not in the generator: plain Vitest did not end with it.
+Traps: Vitest 4.1.10 with Vite 7.3.8 shares no walk, so use Vite 8 for heads. The base differs too
+in `require` tests and after a live `env` change (notes 1 and 2 in `../../../reviews/row-1082.md`), so
+compare a head with the base at the same seed. A `**/` glob is not in the generator: plain Vitest did not end with it.
