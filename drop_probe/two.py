@@ -111,7 +111,12 @@ def upgrade(n,mode):
    for r in(main,linked):put(r/edit,'just before')
    aliveBefore=daemons(x)
   else:
-   for r in(main,linked):at(x,r,x.stop)
+   # `squeal stop` also keeps hooks from starting it: a reboot does not.
+   if mode=='hook' or(mode=='kill' and n%2==1):
+    for p,_ in daemons(x):os.kill(p,signal.SIGKILL)
+    time.sleep(.3)
+   else:
+    for r in(main,linked):at(x,r,x.stop)
    edit=None;aliveBefore=daemons(x)
   if mode!='update':x.bin=HEAD
   polls=[];stop=threading.Event()
@@ -152,7 +157,7 @@ def upgrade(n,mode):
     x.bin=OLD
     for r in(main,linked):at(x,r,x.stop)
     x.bin=HEAD;refused.append('stopped by beta.245')
-   ts=[threading.Thread(target=go,args=(r,)) for r in(main,linked)]
+   hook=False;ts=[threading.Thread(target=go,args=(r,)) for r in(main,linked)]
    for t in ts:t.start()
   if mode=='kill':
    for _ in range(4):
