@@ -27,3 +27,16 @@ jobs:
       - run: |
           cd rust; export SQUEAL_NODE=$(command -v node)
           nice -n 10 cargo test -j 4 --locked -p squeal-engine --test assembly -- --include-ignored --nocapture --test-threads=1 walks_again::returned
+  gates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm run typecheck
+        if: always()

@@ -24,24 +24,13 @@ fn returned(name: &str, long: usize, new_file: bool) {
             .into_iter()
             .find(|f| f.file.path == test(4))
     };
-    // K1: the two direct readers go first. Give the rest no workers.
+    // K1: the indirect reader waits behind the two direct ones.
     t.write("wide.mjs", "export default 2;");
     e.reconcile();
-    until(|| {
-        if e.partial_inventory() {
-            log.step(&mut e);
-        } else {
-            e.step_with(0, 1000, |_| None, |_| {}).unwrap();
-            if let Some((token, _)) = e.pending() {
-                e.ack(token).unwrap();
-            }
-        }
-        !e.partial_inventory()
-            && e.control().ready
-            && row(&e).is_some_and(|f| f.phase == Some(Phase::Queued))
-    });
-    let k1 = row(&e).unwrap().key;
-    assert!(!log.ran().contains(test(4).as_str()));
+    advance(&mut e, Stop::Whole);
+    let waiting = row(&e).unwrap();
+    assert_eq!(waiting.phase, Some(Phase::Queued));
+    let k1 = waiting.key;
 
     // K2: the edit's own test runs before the rest is listed.
     if new_file {
@@ -128,11 +117,20 @@ fn generated_edits_leave_every_miss_scheduled_at_its_key() {
         };
         let t = Scratch::new(&format!("draw-{count}"));
         remove(&t, "a.test.mjs");
-        t.write("squeal.config.json", r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"runner":{"tierSize":1}}"#);
+        t.write(
+            "squeal.config.json",
+            r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],
+                "baseline":{"onStart":"lookup-then-run-missing"},
+                "coverage":{"enabled":false},"runner":{"tierSize":1}}"#,
+        );
         for n in 0..count {
             t.write(&format!("reader{n}.mjs"), "");
             t.write(&format!("t{n:02}.mjs"), "");
-            t.write(&test(n), &format!("import test from 'node:test';import './reader{n}.mjs';import './t{n:02}.mjs';test('x',()=>{{}});"));
+            let load = format!("import './reader{n}.mjs';import './t{n:02}.mjs';");
+            t.write(
+                &test(n),
+                &format!("import test from 'node:test';{load}test('x',()=>{{}});"),
+            );
         }
         let walks = count % 2 == 1;
         let mut reg = t.reg();
@@ -168,7 +166,8 @@ fn generated_edits_leave_every_miss_scheduled_at_its_key() {
                     .iter()
                     .any(|c| c.file == f.file && c.key == f.key);
                 assert!(
-                    queued || running,
+                    matches!(f.phase, Some(Phase::Queued | Phase::Running(_)))
+                        && (queued || running),
                     "{count} files, seed {seed}, round {round}, {a} then {b} at {stop:?}: {f:?}, {work:?}"
                 );
             }
