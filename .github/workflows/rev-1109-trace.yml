@@ -1,0 +1,71 @@
+name: Row 1109 cut rule trace
+on:
+  push:
+    branches: [cez/60735288-rev-1109-probes]
+    paths: [.github/workflows/rev-1109-trace.yml, review-probes/trace.py]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '4'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  trace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: code
+          ref: ${{ matrix.side == 'head' && '3c15c77bd702e970e3880f69fb3e5494caa7c705' || '563be17803d41e8b32dfe05ec504fb2ef53c29be' }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-${{ matrix.side }}
+          path: built
+          run-id: 52379656107
+          github-token: ${{ github.token }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: cd code/rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            code/rust/target
+          key: rev1109-${{ matrix.side }}-${{ hashFiles('code/rust/Cargo.lock') }}-88ed247e46911b75091c8f0fb8f69c3ed155c36d
+      - name: Trace only; no candidate verification claim
+        run: |
+          python3 review-probes/trace.py code
+          cd code/rust
+          cargo build --locked -j 4 -p squeal-cli
+          cp target/debug/squeal ../../built/rust/target/release/squeal
+      - name: Same real-program input with rule logging
+        env:
+          SIDE: ${{ matrix.side }}
+          ROUND: '1'
+        run: |
+          chmod +x built/rust/target/release/squeal
+          node review-probes/real.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trace-${{ matrix.side }}
+          path: |
+            review-output
+            /tmp/review-scheduler.log
