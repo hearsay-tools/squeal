@@ -9,7 +9,7 @@ const dir = resolve('/tmp/row1109');
 for(const p of ['repo','home','cache','state','run','tmp']) mkdirSync(join(dir,p),{recursive:true});
 const root = join(dir,'repo');
 const cli = resolve('built/rust/target/release/squeal');
-const env = {PATH:process.env.PATH,HOME:join(dir,'home'),XDG_CACHE_HOME:join(dir,'cache'),XDG_STATE_HOME:join(dir,'state'),XDG_RUNTIME_DIR:join(dir,'run'),TMPDIR:join(dir,'tmp'),GIT_NO_REPLACE_OBJECTS:'1',SQUEAL_RUNNER_HOST:resolve('built/plugins/claude-code/dist/cli/runner-host.mjs')};
+const env = {PATH:process.env.PATH,HOME:join(dir,'home'),XDG_CACHE_HOME:join(dir,'cache'),XDG_STATE_HOME:join(dir,'state'),XDG_RUNTIME_DIR:join(dir,'run'),TMPDIR:join(dir,'tmp'),GIT_NO_REPLACE_OBJECTS:'1',SQUEAL_RUNNER_HOST:resolve('built/plugins/claude-code/dist/cli/squeal.mjs')};
 const sleep = n=>new Promise(r=>setTimeout(r,n));
 const run = async(args)=>{
  try { const r= await exec(cli,args,{cwd:root,env,timeout:30000,maxBuffer:20e6}); return {code:0,...r}; }

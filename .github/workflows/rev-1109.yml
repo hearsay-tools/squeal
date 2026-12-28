@@ -2,6 +2,7 @@ name: Independent row 1109 review
 on:
   push:
     branches: [cez/60735288-rev-1109-probes]
+    paths: [.github/workflows/rev-1109.yml, review-probes/check.sh, review-probes/model.rs, review-probes/mutations.py]
 permissions:
   contents: read
   actions: read

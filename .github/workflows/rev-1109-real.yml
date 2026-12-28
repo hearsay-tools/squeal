@@ -1,0 +1,46 @@
+name: Independent row 1109 real Vitest
+on:
+  push:
+    branches: [cez/60735288-rev-1109-probes]
+    paths: [.github/workflows/rev-1109-real.yml, review-probes/real.mjs]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  real:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+        round: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-${{ matrix.side }}
+          path: built
+          run-id: 52379656107
+          github-token: ${{ github.token }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Real edits and plain Vitest comparison
+        env:
+          SIDE: ${{ matrix.side }}
+          ROUND: ${{ matrix.round }}
+        run: |
+          chmod +x built/rust/target/release/squeal
+          node review-probes/real.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-${{ matrix.side }}-${{ matrix.round }}
+          path: review-output
