@@ -1,0 +1,47 @@
+name: Review 032-1096
+on:
+  push:
+    branches: ['cez/60735288-env-files-2-probe']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  exercise:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [A4,A5,A6,A7,trees,remote,writers,reads,paths,resting]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 24
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Fixtures
+        run: |
+          cp -r probe1096 /tmp/pr
+          for v in 5.0.3 4.1.10; do
+            mkdir /tmp/v$v
+            (cd /tmp/v$v && printf '{"type":"module","dependencies":{"vitest":"%s","vite":"8.4.0"}}' "$v" > package.json && pnpm install --no-frozen-lockfile --config.minimum-release-age=0)
+          done
+          git rev-parse a14c3630e2d60e77e5dd14a69f45fed917d93be2^{commit}
+      - name: Build and compare
+        run: |
+          set -eux
+          for side in base head; do
+            case $side in
+              head) git switch --detach 497c06570ae419bfd75957f10627afefe50dda31 ;;
+              base) git switch --detach a14c3630e2d60e77e5dd14a69f45fed917d93be2 ;;
+            esac
+            (cd rust && nice -n 10 cargo build -j 4 --locked -p squeal-cli -q)
+            git status --short
+            python3 -u /tmp/pr/go.py "$side" "${{ matrix.trial }}"
+          done
