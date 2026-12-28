@@ -412,6 +412,7 @@ impl WorktreeEngine {
                 }
             }
         }
+        crate::trace::note(format!("published: {} files of edits, partial {}, queued {}", edits.len(), next.partial, self.scheduler.queued().count()));
         self.enqueue_edits(&mut next, edits);
         if !self.tentative_inventory() {
             self.settle_owed(&next);

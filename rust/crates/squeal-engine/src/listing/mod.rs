@@ -221,7 +221,9 @@ impl Listing {
         created_at: i64,
         synced: &mut Option<Synced>,
     ) -> io::Result<Pass> {
+        let mut laps = crate::trace::Laps::new("look ms");
         let (mut status, membership) = self.membership(ledger)?;
+        laps.lap("git");
         let full = self.full
             || hints.reconcile
             || hints.lost.is_some()
@@ -242,6 +244,7 @@ impl Listing {
         let seed =
             ledger.head().is_none() && ledger.number() == 0 && ledger.present().next().is_none();
         let selection = self.select(ledger, hints, full, &membership.ids, &status)?;
+        laps.lap("select");
         let mut rules = self.rules.clone();
         rules.standing.retain(|id| self.exact(*id));
         rules.nested.retain(|id| self.exact(*id));
@@ -262,6 +265,7 @@ impl Listing {
         } else {
             (BTreeSet::new(), BTreeSet::new())
         };
+        laps.lap("ignore");
         let mut inspected = HashMap::with_capacity(selection.len());
         let mut unseen = Vec::new();
         let seen = walk.inspect_all(threads, &root, ledger, &selection)?;
@@ -358,6 +362,7 @@ impl Listing {
                     .turned(turned),
             );
         }
+        laps.lap(&format!("inspect({})", inspected.len()));
         walk.spill();
         inner.spill();
         let names = Arc::new(scratch::Names {
@@ -374,7 +379,9 @@ impl Listing {
         let mut source = Disk::listed(&self.repo.root, &root.fd, self.repo.format, || created_at)?
             .through(through);
         let revision = ledger.stage_inspected(&mut source, batch, &inspected)?;
+        laps.lap(&format!("ledger({})", revision.updates().len()));
         let mut observed = self.observe_views(threads, &root, ledger, &revision)?;
+        laps.lap(&format!("threads {} views({})", self.threads, observed.views.len()));
         let top_moved = self.top_moved(&top);
         observed.name_top(top_moved);
         let declared = self.observe_declared(&root, ledger, &names.opaque, hints, full)?;
@@ -390,6 +397,7 @@ impl Listing {
             .filter_map(|(dir, _)| *dir)
             .chain(declared::folders(&declared))
             .collect();
+        laps.lap("declared");
         let excluded = &names.opaque;
         let spec = if hints.lost.is_none()
             && !watch.needs_rearm()
@@ -401,12 +409,16 @@ impl Listing {
             *synced = Some(Synced::new(self, ledger, excluded, &rules));
             Some(spec)
         };
+        laps.lap("spec");
         walk.verify(threads, &root)?;
         inner.verify(threads, &root)?;
         root.verify(&self.repo.root)?;
+        laps.lap("verify");
         if let Some(spec) = spec {
             watch.update(spec)?;
+            laps.lap("watch");
         }
+        laps.end();
         let changed = revision.changes().iter().map(|c| c.path);
         let link = |id: &PathId| self.rules.leading.contains(id) || rules.leading.contains(id);
         let relinked = changed.filter(link).collect();

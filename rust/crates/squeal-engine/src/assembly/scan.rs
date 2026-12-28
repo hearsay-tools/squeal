@@ -329,6 +329,7 @@ impl Scan {
                 Call::Begin => Call::List(host.test_files(budget)?),
                 Call::Invalidate(p) => {
                     let reply = take!(p);
+                    crate::trace::note(format!("  told of the edit: relist {:?} recreated {:?}", reply.relist, reply.recreated_projects));
                     if reply.relist == Some(true) || !reply.recreated_projects.is_empty() {
                         self.cache.remove(&self.part);
                     }
@@ -336,7 +337,9 @@ impl Scan {
                         edit.invalidated.entry(self.part).or_insert(reply);
                         Call::Affected(host.affected(std::slice::from_ref(&edit.path), budget)?)
                     } else if let Some(cache) = self.cache.get_mut(&self.part) {
+                        let before = cache.walked();
                         let known = cache.reached(changes);
+                        crate::trace::note(format!("  walks to ask again {}, known {}", before - cache.walked(), known.is_some()));
                         self.affected.extend(known.map(|reply| (self.part, reply)));
                         Call::Environment(host.environment(budget)?)
                     } else {
@@ -373,6 +376,7 @@ impl Scan {
                 }
                 Call::List(p) => {
                     let mut files = take!(p);
+                    crate::trace::note(format!("  files listed: {}", files.len()));
                     let new = early::added(&files, changes).into_iter();
                     self.new_tests.extend(new.map(|f| (self.part, f)));
                     if let Some(lanes) = &self.first {
@@ -389,6 +393,7 @@ impl Scan {
                 Call::Environment(p) => {
                     let part = slot(self.part)?;
                     let envs = take!(p);
+                    crate::trace::note("  environment answered");
                     let Spec::Js(kind, _) = &config.hosts[self.part] else {
                         unreachable!()
                     };
@@ -413,6 +418,7 @@ impl Scan {
                     }
                     if let Some(cache) = self.cache.get_mut(&self.part) {
                         if !cache.matches(&envs) {
+                            crate::trace::note("  another environment: all walks again");
                             self.cache.remove(&self.part);
                             self.call = Call::List(host.test_files(budget)?);
                             return Ok(Poll::Progressed);
