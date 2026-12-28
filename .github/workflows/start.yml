@@ -1,0 +1,46 @@
+name: 032-1108 start sync proof
+on:
+  push:
+    branches: ['cez/60735288-nested-green4']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  exercise:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [review]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 64
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            rust/target
+          key: review1106-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            review1099-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+            ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: |
+          export SQUEAL_NODE=$(command -v node)
+          (cd rust && cargo test --locked -j 4 -p squeal-engine --test assembly -- boundary:: edits_between_export --ignored --nocapture)
+          python3 nested.py | tee /tmp/review
+          grep -q '"exit": 0' /tmp/review
+          cd rust
+          cargo clippy --locked -j 4 -p squeal-engine --all-targets -- -D warnings
+          sed -i 's/let revealed = self.remote.handle.is_some()/let revealed = false/' crates/squeal-engine/src/assembly/writer.rs
+          if cargo test --locked -j 4 -p squeal-engine --test assembly nested_file_becomes_an_exact_input -- --ignored --nocapture; then exit 1; fi
