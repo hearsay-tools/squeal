@@ -29,6 +29,7 @@ class Fixture:
    self.roots=['linked'];(self.r/'packages/app').mkdir(parents=True);(self.r/'linked').symlink_to('packages/app')
   if layout=='parent':self.roots=['packages/app']
   if layout=='outside':self.roots=['packages/app']
+  if layout in ['literal-root','external-root']:self.roots=['packages/app']
   self.paths=[];configs=[]
   self.d=Path(tempfile.mkdtemp(prefix='squeal1099-',dir='/tmp'))
   for i,form in enumerate(forms):
@@ -40,12 +41,18 @@ class Fixture:
    at=self.r/root
    cfg=at/'vitest.config.mjs';extra=''
    directory=''
+   test_root=''
    if layout=='parent':
     cfg=at/'config/vitest.config.mjs';extra="root:'..',";directory="dir:new URL('../src',import.meta.url).pathname,"
    include="['src/*.test.mjs']"
    if layout=='parent':include="['*.test.mjs']"
    if layout=='outside':extra="root:new URL('../../../',import.meta.url).pathname,";directory="dir:new URL('./src',import.meta.url).pathname,";include="['*.test.mjs']"
-   put(cfg,f"export default {{{extra}test:{{{directory}name:'p{i}',cache:false,include:{include},maxWorkers:1}}}}")
+   if layout=='literal-root':cfg=at/'config/vitest.config.mjs';test_root="root:'..',";directory="dir:new URL('../src',import.meta.url).pathname,";include="['*.test.mjs']"
+   if layout=='external-root':test_root="root:new URL('../../../',import.meta.url).pathname,";directory="dir:new URL('./src',import.meta.url).pathname,";include="['*.test.mjs']"
+   capture=''
+   if layout in ['literal-root','external-root']:
+    capture=f"plugins:[{{name:'record-root',configResolved(c){{fs.appendFileSync({js(str(self.h/'roots'))},JSON.stringify({{root:c.root,testRoot:c.test?.root,dir:c.test?.dir}})+'\\n')}}}}],"
+   put(cfg,f"import fs from 'node:fs';export default {{{extra}{capture}test:{{{test_root}{directory}name:'p{i}',cache:false,include:{include},maxWorkers:1}}}}")
    configs.append(str(cfg.relative_to(self.r)))
   if layout!='root':put(self.r/'vitest.config.mjs',f'export default {{test:{{projects:{js(configs)}}}}}')
   if layout=='link':self.paths=[str((self.r/p).resolve().relative_to(self.r)) for p in self.paths]
@@ -188,7 +195,7 @@ def edge(n,layout):
  x=Fixture(n,'5.0.3',['one'],layout)
  try:
   x.launch();s=x.status(7000);records=x.records();oracle=x.plain()
-  emit(round=n,layout=layout,result=x.result(s),plain=oracle,records=records,db=x.db(),info=x.cli('status').stdout)
+  emit(round=n,layout=layout,result=x.result(s),plain=oracle,records=records,db=x.db(),roots=text(x.h/'roots'),info=x.cli('status').stdout)
   return True
  finally:x.close()
 
@@ -217,3 +224,5 @@ if CASE=='Aextra':
  for n in [5,7]:run(n,cold)
 if CASE=='Bextra':
  for n in range(40,60):run(n,wrong,True)
+if CASE=='F':
+ for n,layout in enumerate(['literal-root','external-root']):run(n,edge,layout)
