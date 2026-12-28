@@ -33,24 +33,12 @@ impl WorktreeEngine {
     }
 
     /// The scan that begins has to walk a long listing, though one is
-    /// published. Its kept walks are not told of the edit yet: those that it
-    /// reaches are walked again too, for a widely imported file most of them
-    /// (032-1076).
+    /// published. Its kept walks are not told of the edit yet, so those that it
+    /// ends are counted here: for a widely imported file most of them (032-1076).
     fn walks_again(&self) -> bool {
-        let mut reached = HashMap::<_, usize>::new();
-        for &id in self
-            .affected
-            .iter()
-            .filter(|&&id| self.inventory.contains(id))
-        {
-            let part = self.inventory.part(id);
-            let file = self.inventory.file(&self.ledger, id);
-            let walk = self.scan.cache.get(&part).and_then(|c| c.walk(&file));
-            *reached.entry(part).or_default() += usize::from(walk.is_some());
-        }
         self.inventory.sizes().into_iter().any(|(part, listed)| {
-            let kept = self.scan.cache.get(&part).map_or(0, scan::Part::walked);
-            let holds = kept - reached.get(&part).unwrap_or(&0);
+            let cache = self.scan.cache.get(&part);
+            let holds = cache.map_or(0, |c| c.holds(&self.invalidations));
             listed.saturating_sub(holds) > self.reg.whole_listing
         })
     }
