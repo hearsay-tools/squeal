@@ -1,7 +1,7 @@
-name: Review 032-1106 shared restart recovery
+name: Review 032-1106 combined line
 on:
   push:
-    branches: ['cez/60735288-rev-1106-shared2']
+    branches: ['cez/60735288-rev-1106-combined']
 permissions:
   contents: read
 env:
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [S]
+        trial: [B0, B1, B2, B3, W0, W1, W2]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,15 +47,11 @@ jobs:
         if: matrix.trial != 'P'
         run: |
           set -eux
-          for side in base head; do
-            case $side in
-              head) git switch --detach 6f26ff322a07fe2b18d3188ef0ccd6073209b690 ;;
-              base) git switch --detach a0d18f4d3d ;;
-            esac
-            (cd rust && cargo build --locked -p squeal-cli -q -j 4)
-            git status --short
-            timeout 360 python3 -u /tmp/pr1106/go.py "$side" "${{ matrix.trial }}"
-          done
+          git fetch --depth=64 origin 03d6cca17c46ba348ae54286cff0f5e5f44779f5
+          git switch --detach 03d6cca17c46ba348ae54286cff0f5e5f44779f5
+          (cd rust && cargo build --locked -p squeal-cli -q -j 4)
+          git status --short
+          timeout 360 python3 -u /tmp/pr1106/go.py head "${{ matrix.trial }}"
       - name: Per-launch cost in core
         if: matrix.trial == 'P'
         run: |
