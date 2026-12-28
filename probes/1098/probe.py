@@ -72,7 +72,7 @@ told_bad = lambda t, m: bool(m) and m in t
 told_ok = lambda t: 'FAIL -> PASS' in t or 'recovered' in t.lower()
 def old_pass(i, t):
     """A fail on disk; does the text call the pass known, without a reserve?"""
-    return bool(truth[i]) and truth[i] not in t and ('1 passed' in t or 'Known failures: 0' in t) and 'No verdict' not in t
+    return bool(truth[i]) and truth[i] not in t and ('1 passed' in t or 'Known failures: 0' in t) and not any(w in t for w in ('No verdict', 'not current', 'not confirmed', '0 of 1 test file is current'))
 def news(i, want, tries=30, name='post-tool-use'):
     """Hook until `want` ('bad'/'ok') was told, then twice more. Number of times told, the other kind told, longest."""
     n = o = after = 0; longest = 0
@@ -174,7 +174,11 @@ def A(leave, N):
         if n != 1 or o: fault(r, f'F recovery told {n} failure {o}')
         done += 1
 
-def rested(i): return i in served()
+def refill():
+    """After a SIGKILL a hook does nothing for a while (base too): start by hand."""
+    for i in list(truth):
+        if len(served()) >= 32: return
+        if i not in served(): cli(i, 'start')
 def order(N):
     """33 trees: each newcomer pushes out the one used longest ago."""
     mk(N); begin(N); time.sleep(2)
@@ -184,7 +188,8 @@ def B(kind_of):
     seenk = {}
     for r in range(rounds):
         s = served(); out = [i for i in truth if i not in s]
-        if len(out) != 1: unfinished.append(f'{r} out={out}'); [hook(i, 'post-tool-use') for i in out[:1]]; time.sleep(1); continue
+        if len(out) != 1: refill(); time.sleep(1); out = [i for i in truth if i not in served()]
+        if len(out) != 1: unfinished.append(f'{r} out={out}'); continue
         X = out[0]; W = next(i for i in used if i != X); used.remove(X); used.append(X)
         kind = ['edit', 'hook', 'edit+hook', 'wait', 'kill', 'edit+kill'][r % 6]; off = rnd.uniform(-.02, .1)
         if 'edit' in kind: new = None if truth[W] else f'bad{W}r{r}x'
@@ -200,6 +205,7 @@ def B(kind_of):
             th = threading.Thread(target=lambda f=f, at=at: (time.sleep(max(0, at - time.time())), f())); th.start(); ths.append(th)
         for t in ths: t.join()
         time.sleep(.05); gone = W not in served() if daemon() else 'dead'
+        if 'kill' in kind: cli(W, 'start'); cli(X, 'start')
         left += gone is True
         say(f'ROUND {r} {kind} off={off*1000:.0f}ms X={X} W={W} left={gone} X {res["X"][2]:.2f}s {short(res["X"][1])[:120]!r} W {res["W"][2] if "W" in res else 0:.2f}s {short(res["W"][1])[:160] if "W" in res else ""!r}')
         for k in res:
@@ -237,7 +243,8 @@ def P(_):
     for r in range(rounds):
         point, kind = plans[r % len(plans)]
         s = served(); out = [i for i in truth if i not in s]
-        if len(out) != 1: unfinished.append(f'{r} out={out}'); [hook(i, 'post-tool-use') for i in out[:1]]; time.sleep(1); continue
+        if len(out) != 1: refill(); time.sleep(1); out = [i for i in truth if i not in served()]
+        if len(out) != 1: unfinished.append(f'{r} out={out}'); continue
         X = out[0]
         time.sleep(.8)
         W = None
@@ -257,13 +264,14 @@ def P(_):
         if kind == 'edit+kill': time.sleep(.05); kill()
         if 'kill' in kind: 
             c, t, s = cli(W, 'status'); say(f'  nodaemon status exit {c} {short(t)}')
-            if old_pass(W, t): fault(r, point, kind, 'status without a daemon, old pass:', short(t))
+            if old_pass(W, t) and 'before changes on disk' not in t: fault(r, point, kind, 'status without a daemon, old pass:', short(t))
         if kind in ('hook', 'edit+hook'): res['W'] = hook(W, 'post-tool-use')
         if kind == 'prompt': res['W'] = hook(W, 'user-prompt-submit')
         if kind == 'status': res['W'] = cli(W, 'status')
         if kind == 'wait': res['W'] = cli(W, 'status', '--wait', '20000', 'x.test.mjs')
         if kind == 'run': res['W'] = cli(W, 'run', 'tests', 'x.test.mjs', '--wait', '20000')
         th.join()
+        if 'kill' in kind: cli(X, 'start'); cli(W, 'status')
         for p in ('p0', 'p1', 'p2', 'p3'):
             if os.path.exists(f'{H}/pause.{p}'): os.remove(f'{H}/pause.{p}')
         time.sleep(.8)
@@ -274,7 +282,8 @@ def P(_):
         if 'W' in res and kind == 'edit+hook' and old_pass(W, w[1]): fault(r, point, kind, short(w[1]))
         if kind == 'wait' and w[0] != (1 if truth[W] else 0): fault(r, point, 'wait', w[0], short(w[1]))
         if kind == 'run' and truth[W] and truth[W] not in w[1]: fault(r, point, 'run', w[0], short(w[1]))
-        c, t, _ = cli(W, 'status')
+        c, t, _ = cli(W, 'status'); say(f'  W status back={W in served()} {short(t)[:260]}')
+        if 'kill' in kind: cli(W, 'start')
         if old_pass(W, t): fault(r, point, kind, 'old pass:', short(t))
         ok, v = verdict(W); say(f'  W {v}')
         if not ok: fault(r, point, kind, 'W', v)
@@ -361,20 +370,23 @@ def smoke():
     write(1, 'bad1y'); say(verdict(1)); say(hook(1, 'session-start')); say(hook(1, 'post-tool-use')); say(hook(1, 'stop')); say(cli(1, 'run', 'tests', 'x.test.mjs', '--wait', '20000'))
     kill(); say(served())
 
-def waiter(N):
+def waiter(N, waits=(5, 30, 60)):
     """Idle Claude Code sessions, each with the waiter that the plugin starts."""
     global done
     mk(N); ws = []
-    for i in range(1, 33):
+    for i in range(1, N):
         c, t, s = hook(i, 'session-start', 'claude-code')
-        p = subprocess.Popen([BIN, 'hook', 'claude-code', 'waiter'], cwd=tree(i), env=ENV, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
-        p.stdin.write(json.dumps(dict(cwd='.', session_id=f'tree-{i}', hook_event_name='SessionStart', source='startup'))); p.stdin.close(); ws.append(p)
-    for w in (5, 30, 60):
-        time.sleep(w); alive = sum(p.poll() is None for p in ws)
-        c, t, s = hook(33, 'session-start', 'claude-code')
-        say(f'after {w}s more: waiters alive {alive}; 33rd {s:.2f}s in={33 in served()} {short(t)[:300]}'); done += 1
-        c, t, s = hook(33, 'post-tool-use', 'claude-code'); say(f'  its next hook {s:.2f}s in={33 in served()} {short(t)[:300]}')
-        if 33 in served(): break
+        hook(i, 'user-prompt-submit', 'claude-code')
+        p = subprocess.Popen([BIN, 'hook', 'claude-code', 'waiter'], cwd=tree(i), env=ENV, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        p.stdin.write(json.dumps(dict(cwd='.', session_id=f'tree-{i}', hook_event_name='UserPromptSubmit', prompt='go'))); p.stdin.close(); ws.append(p)
+    time.sleep(1)
+    for i in range(1, N): hook(i, 'stop', 'claude-code')
+    for w in waits:
+        time.sleep(w); alive = sum(p.poll() is None for p in ws); say([(p.returncode, p.stdout.read()[:200]) for p in ws if p.poll() is not None][:2])
+        c, t, s = hook(N, 'session-start', 'claude-code')
+        say(f'after {w}s more: waiters alive {alive}; 33rd {s:.2f}s in={N in served()} {short(t)[:300]}'); done += 1
+        c, t, s = hook(N, 'post-tool-use', 'claude-code'); say(f'  its next hook {s:.2f}s in={N in served()} {short(t)[:300]}')
+        if N in served(): break
     for p in ws: p.kill()
 
 def speed():
@@ -390,6 +402,6 @@ def speed():
     say('text of status', short(cli(1, 'status')[1]))
 
 try:
-    {'smoke': smoke, 'A-leave': lambda: A('leave', 40), 'A-stay': lambda: A('stay', 32), 'A-restart': lambda: A('restart', 32), 'B': lambda: B(0), 'P': lambda: P(0),
+    {'smoke': smoke, 'waiter1': lambda: waiter(2, (12,)), 'A-leave': lambda: A('leave', 40), 'A-stay': lambda: A('stay', 32), 'A-restart': lambda: A('restart', 32), 'B': lambda: B(0), 'P': lambda: P(0),
      'busy40': lambda: busy(40), 'busy32': lambda: busy(32), 'stop40': lambda: stops(40), 'stop32': lambda: stops(32), 'waiter': lambda: waiter(33), 'speed': speed}[case]()
 finally: finish()

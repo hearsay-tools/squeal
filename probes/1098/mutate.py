@@ -5,8 +5,9 @@ H, M, V, S, P = D + 'registration/handle.rs', D + 'registration/handle/mailbox.r
 PAUSE = '''
 /// Review probe only.
 pub(crate) fn probe_pause(at: &str, root: &str) {
-    let Some(home) = std::env::var_os("HOME") else { return };
-    let home = std::path::Path::new(&home);
+    // The daemon gets no environment. Its last argument is <home>/repo/.git.
+    let Some(git) = std::env::args().last() else { return };
+    let Some(home) = std::path::Path::new(&git).ancestors().nth(2) else { return };
     let Ok(ms) = std::fs::read_to_string(home.join(format!("pause.{at}"))) else { return };
     let _ = std::fs::remove_file(home.join(format!("pause.{at}")));
     let _ = std::fs::write(home.join(format!("at.{at}.tmp")), root);
