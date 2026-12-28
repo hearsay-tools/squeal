@@ -235,7 +235,7 @@ impl WorktreeEngine {
             if !self.inventory.partial {
                 self.before = None;
                 self.compared.set(None);
-                self.later.published();
+                self.later.published(self.now);
             }
             self.listed.publish();
             self.stands = Some(self.withdrawals);

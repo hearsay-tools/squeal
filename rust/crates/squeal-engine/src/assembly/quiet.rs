@@ -78,9 +78,9 @@ impl WorktreeEngine {
             .as_ref()
             .filter(|i| i.fresh(&self.ledger))
             .and_then(|_| self.status_view().omitted());
+        self.rest_later();
         self.keying.invalidate();
         self.state = State::Quiet;
-        self.later.any();
         // The next hosts go on from these walks (032-550).
         let mut cache = std::mem::take(&mut self.cache);
         cache.values_mut().for_each(scan::Part::pack);

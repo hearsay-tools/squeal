@@ -763,11 +763,20 @@ so an edit in between, another environment or a set that is not whole keeps
 the result out as ever. A failure is owed a run here, as at a first listing
 (001-170, 032-651), but as backlog work, which waits for the clone's slot. A
 file that waits for its turn is not owed another, and one that runs here takes
-nothing: its own run answers, and another's result would throw it away. A second after the first post, and at most every ten.
+nothing: its own run answers, and another's result would throw it away.
+
+Looks are rare on purpose: 29 worktrees beside a first pass that looked every
+ten seconds made it 14% slower. One comes when nothing was posted for two
+seconds, or 30 after the first post, and then none for 20 times as long as it
+took, at least ten seconds. That time grows with files, worktrees and load, so
+the looks of all worktrees together stay a small share of any machine.
 
 A post is dropped when its key is not the file's: a listing that moves a key
 looks in the store itself. One told while a listing goes on is kept, as that
-one can have read the store before it. At rest nothing is noted. `quiet` asks
-for all files without a result instead, which the listing that ends the rest
-looks for. pytest and a container cannot keep their walks, so they get such
+one can have read the store before it. At rest a post only sets a mark, if its
+file lacks a result here at that key. `quiet` asks for all files without a
+result, which the listing that ends the rest looks for. A hook does not end the
+rest (032-1018), so with the mark set one listing begins half a second after
+it: one hook looks twice and compares, and a listing in between would withdraw
+its first look. pytest and a container cannot keep their walks, so they get such
 results with their next listing, whatever its reason.

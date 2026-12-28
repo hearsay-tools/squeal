@@ -155,7 +155,7 @@ fn a_later_result_of_another_worktree_is_taken_over_without_a_run() {
     assert_eq!(two.runs_here(), 0);
     // Nothing new is stored: no further listing.
     let before = listings.load(Ordering::SeqCst);
-    thread::sleep(Duration::from_secs(2));
+    thread::sleep(Duration::from_secs(4));
     assert_eq!(listings.load(Ordering::SeqCst), before);
     two.end();
 }
@@ -243,7 +243,7 @@ fn a_result_of_another_content_lists_nothing() {
     fs::write(two.repo.root.join(X), format!("{}// other", PASS)).unwrap();
     arm.store(true, Ordering::SeqCst);
     two.run(X);
-    thread::sleep(Duration::from_secs(3));
+    thread::sleep(Duration::from_secs(4));
     assert_eq!(taken.load(Ordering::SeqCst), 0);
     assert!(file(&two.here, X).known.is_none());
     two.end();
@@ -280,5 +280,45 @@ fn a_worktree_at_rest_looks_when_something_wakes_it() {
     let files = two.here.refresh(true, end()).unwrap().detail.unwrap().files;
     assert!(files.iter().all(|f| f.current), "{files:?}");
     assert_eq!(two.runs_here(), 0);
+    two.end();
+}
+
+/// 032-1018 answers a hook from the closed listing. That one lacks what came
+/// since, so the hook brings it: for the next one, and without a command.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_hook_at_rest_brings_what_was_stored_since() {
+    let two = Two::new(PASS, false, resting, |_, _, _| {});
+    let rests = || two.here.last().is_ok_and(|o| o.quiet);
+    wait(rests);
+    two.run(X);
+    // Both looks of one hook stand on the same listing.
+    let first = two.here.publication(true, end()).unwrap();
+    assert!(first.fresh);
+    assert!(two.here.compare(&first, end(), false).unwrap());
+    wait(|| file(&two.here, X).current);
+    assert_eq!(from(&file(&two.here, X)), id(&two.repo.root));
+    assert_eq!(two.runs_here(), 0);
+    two.end();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_hook_at_rest_ends_it_for_nothing_else() {
+    let two = Two::new(PASS, false, resting, |_, _, _| {});
+    let rests = || two.here.last().is_ok_and(|o| o.quiet);
+    wait(rests);
+    // Nothing is stored, then a result for a content that is not here.
+    for other in [false, true] {
+        if other {
+            fs::write(two.repo.root.join(X), format!("{PASS}// other")).unwrap();
+            two.run(X);
+        }
+        assert!(two.here.publication(true, end()).unwrap().fresh);
+        for _ in 0..15 {
+            thread::sleep(Duration::from_millis(100));
+            assert!(rests(), "other content: {other}");
+        }
+    }
     two.end();
 }
