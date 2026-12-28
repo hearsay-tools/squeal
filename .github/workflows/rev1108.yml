@@ -1,0 +1,98 @@
+name: Review 032-1108
+on:
+  push:
+    branches: ['cez/60735288-rev-1108-probes']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  exercise:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [pilot]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 128
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            rust/target
+          key: review1108-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            review1106-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+            review1099-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+            ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Save probes and install fixtures
+        run: |
+          cp -r probe1108 /tmp/pr1108
+          mkdir -p /tmp/review1108-output
+          for v in 5.0.3 4.1.10; do
+            mkdir /tmp/v$v
+            (cd /tmp/v$v && printf '{"type":"module","dependencies":{"vitest":"%s","vite":"8.4.0"}}' "$v" > package.json && pnpm install --no-frozen-lockfile --config.minimum-release-age=0)
+          done
+      - name: Build exact binary and compare
+        if: matrix.trial != 'C' && matrix.trial != 'P' && matrix.trial != 'V'
+        run: |
+          set -euxo pipefail
+          for side in base head; do
+            case $side in
+              head) git switch --detach 20912393b2bd63e0b5437c78859889fbb00060bf ;;
+              base) git switch --detach 03d6cca17c46ba348ae54286cff0f5e5f44779f5 ;;
+            esac
+            git rev-parse HEAD
+            (cd rust && cargo build --locked -p squeal-cli -q -j 4)
+            git status --short
+            timeout 650 python3 -u /tmp/pr1108/go.py "$side" "${{ matrix.trial }}" | tee /tmp/review1108-output/$side.jsonl
+          done
+      - name: Mutation tests
+        if: matrix.trial == 'C'
+        run: |
+          set -o pipefail
+          git switch --detach 20912393b2bd63e0b5437c78859889fbb00060bf
+          timeout 1100 python3 -u /tmp/pr1108/mutations.py | tee /tmp/review1108-output/mutations.log
+          git status --short
+      - name: Comparison cost
+        if: matrix.trial == 'P'
+        run: |
+          set -o pipefail
+          git switch --detach 20912393b2bd63e0b5437c78859889fbb00060bf
+          timeout 500 python3 -u /tmp/pr1108/perf.py | tee /tmp/review1108-output/perf.log
+          git status --short
+      - name: Repository verification
+        if: matrix.trial == 'V'
+        run: |
+          set -o pipefail
+          git switch --detach 20912393b2bd63e0b5437c78859889fbb00060bf
+          pnpm install --frozen-lockfile 2>&1 | tee /tmp/review1108-output/install.log
+          pnpm run lint 2>&1 | tee /tmp/review1108-output/lint.log
+          pnpm run typecheck 2>&1 | tee /tmp/review1108-output/typecheck.log
+          pnpm run build 2>&1 | tee /tmp/review1108-output/build.log
+          git status --short | tee /tmp/review1108-output/tree.log
+          (cd rust && cargo fmt --check && cargo clippy --locked -j 4 -p squeal-engine -p squeal-remote --all-targets -- -D warnings) 2>&1 | tee /tmp/review1108-output/rust-check.log
+      - uses: actions/cache/save@v4
+        if: always() && matrix.trial == 'pilot'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            rust/target
+          key: review1108-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review1108-${{ matrix.trial }}
+          path: /tmp/review1108-output
