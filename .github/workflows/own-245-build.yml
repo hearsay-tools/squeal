@@ -1,4 +1,4 @@
-name: Own repo 245, build once
+name: Own repo 032-1109, build head once
 on:
   push:
     branches: ["cez/60735288-own-245-bench"]
@@ -9,30 +9,13 @@ permissions:
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
 jobs:
-  stable:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: refs/tags/squeal--v0.1.812
-          persist-credentials: false
-      - run: |
-          test "$(git rev-parse refs/tags/squeal--v0.1.812^{commit})" = ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
-          git archive --format=tar.gz refs/tags/squeal--v0.1.812 plugins/claude-code > stable.tar.gz
-          sha256sum stable.tar.gz
-      - uses: actions/upload-artifact@v4
-        with:
-          name: bundle-stable
-          path: stable.tar.gz
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       matrix:
         include:
-          - { side: beta244, version: 0.2.0-beta.244, ref: a0d18f4d3d47c1bb9aa349fa1e6a0e7b4f79c50c }
-          - { side: new, version: 0.2.0-beta.245, ref: 03d6cca17c46ba348ae54286cff0f5e5f44779f5 }
+          - { side: head, version: 0.2.0-beta.247, ref: 3c15c77bd702e970e3880f69fb3e5494caa7c705 }
     env:
       TARGET: x86_64-unknown-linux-musl
       CARGO_INCREMENTAL: "0"
@@ -64,7 +47,7 @@ jobs:
       - run: |
           sudo apt-get update -q && sudo apt-get install -yq musl-tools
           export RUSTFLAGS='-C target-feature=+crt-static' CC_x86_64_unknown_linux_musl=musl-gcc CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc
-          (cd rust && cargo build --locked --release --target "$TARGET" -p squeal-cli)
+          (cd rust && cargo build --locked -j 4 --release --target "$TARGET" -p squeal-cli)
           pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" --out bundles --version ${{ matrix.version }} --commit "$(git rev-parse HEAD)"
           sha256sum bundles/squeal-linux-x64.tar.gz
       - uses: actions/upload-artifact@v4
