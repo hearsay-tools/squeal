@@ -43,8 +43,9 @@ fn a_lost_machine_is_tried_again_and_status_says_when_and_what_helps() {
         fs::write(&test, format!("{text}\n// edited\n")).unwrap();
         let by = Instant::now() + Duration::from_secs(15);
         let said = loop {
+            // Until the loss is known, the reason is only the failed call.
             let said = status(&repo);
-            if said.contains("without a result") || Instant::now() > by {
+            if said.contains("tries again by itself") || Instant::now() > by {
                 break said;
             }
             std::thread::sleep(Duration::from_millis(100));
