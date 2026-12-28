@@ -1,0 +1,45 @@
+name: Try pause
+on:
+  push:
+    branches: ["cez/60735288-try-pause"]
+permissions:
+  contents: read
+concurrency:
+  group: try-walks-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  rust:
+    name: ${{ matrix.part.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { name: clippy, run: "cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings" }
+          - { name: walks, run: "cargo test --locked -p squeal-engine --lib later && cargo test --locked -p squeal-scheduler" }
+    defaults: { run: { working-directory: rust } }
+    env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: try-walks-${{ matrix.part.name }}-${{ github.sha }}
+          restore-keys: |
+            try-walks-${{ matrix.part.name }}-
+            Linux-X64-cargo-
+      - if: matrix.part.node
+        uses: pnpm/action-setup@v4
+      - if: matrix.part.node
+        uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - if: matrix.part.node
+        working-directory: .
+        run: pnpm install --frozen-lockfile
+      - run: ${{ matrix.part.run }}
