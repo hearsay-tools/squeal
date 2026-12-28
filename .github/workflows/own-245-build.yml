@@ -1,4 +1,4 @@
-name: Own repo 032-1109, build head once
+name: Own repo 032-1109, build with phase clocks
 on:
   push:
     branches: ["cez/60735288-own-245-bench"]
@@ -15,7 +15,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { side: head, version: 0.2.0-beta.247, ref: 3c15c77bd702e970e3880f69fb3e5494caa7c705 }
+          - { side: clocks, version: 0.2.0-beta.247, ref: 3c15c77bd702e970e3880f69fb3e5494caa7c705 }
     env:
       TARGET: x86_64-unknown-linux-musl
       CARGO_INCREMENTAL: "0"
@@ -24,6 +24,13 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ matrix.ref }}
+      - uses: actions/checkout@v4
+        with:
+          path: probe-clock
+          sparse-checkout: bench/own-speed-clocks.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - run: python3 probe-clock/bench/own-speed-clocks.py
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
