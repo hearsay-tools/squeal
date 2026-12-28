@@ -162,7 +162,13 @@ A load looked for it and it was not there: `require('./box')` asks for
 process, so nothing it saw there can be hidden. It says nothing about who
 writes: two tests can miss the same name, and an overlapping run gets no word of
 it. It is learned as its topmost part that was missing: nothing below can be
-there without it, and the names below can be new each time (032-957). An import
+there without it, and the names below can be new each time (032-957). The run may
+have asked for that part in another way too, and found it: an import misses
+`x.mjs/index.js`, somebody makes `x.mjs`, a second import loads it, and it goes
+before the end. The part is then learned all the same, but is no name of the run
+itself (`Own::asked`), so it needs the proof of any missing input (032-1073). In a
+later run its key has the name, and a file that comes and goes is not seen: a
+test's own child process looks the same. An import
 by a computed name is such a load too: Vite reads `/tmp/x/m.mjs` as a path below
 the project first. Only names that no pass has looked at yet: the key
 has the others.
