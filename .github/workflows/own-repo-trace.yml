@@ -1,4 +1,4 @@
-name: Own repository, traced (032-1109 paired)
+name: Own repository, traced (032-1109 phases)
 on:
   push:
     branches: ["cez/60735288-own-245-bench"]
@@ -17,9 +17,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { store: short, group: paired, round: 1 }
-          - { store: short, group: paired, round: 2 }
-          - { store: short, group: paired, round: 3 }
           - { store: fresh, group: left, round: 1 }
           - { store: fresh, group: right, round: 1 }
           - { store: fresh, group: left, round: 2 }
@@ -44,6 +41,8 @@ jobs:
           - { store: warm, group: right, round: 8 }
           - { store: warm, group: left, round: 9 }
           - { store: warm, group: right, round: 9 }
+          - { store: warm, group: left, round: 10 }
+          - { store: warm, group: right, round: 10 }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,15 +55,9 @@ jobs:
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
-          name: bundle-head
+          name: bundle-clocks
           path: bundles/bundle-new
-          run-id: 52367547176
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: bundle-new
-          path: bundles/bundle-beta245
-          run-id: 52332466016
+          run-id: 52379081739
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         if: matrix.store == 'warm'

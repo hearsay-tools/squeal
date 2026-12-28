@@ -3,6 +3,7 @@ import json, os, re, sqlite3, subprocess as sp, sys, time, uuid
 from pathlib import Path as P
 sys.path.insert(0, str(P(__file__).parent))
 from pairs import PAIRS
+import readable
 
 side, mode, group, number, dest = sys.argv[1:]
 W = P.cwd()
@@ -105,10 +106,12 @@ def edit(name, broken, idx):
     stamp = ms(); t = now(); P(file).write_text(y)
     row = dict(name=name, broken=broken, index=idx, reach=reach, write=stamp, **snap)
     out('write', **row)
+    reader = readable.start(cli, run, test, dest, idx, stamp)
     row.update(hear(file, test, title, a, b, t, 130))
     row['saved'] = store('''select r.recorded_at-?, r.outcome from results r join checks c on c.id=r.check_id
               where c.test_path=? and c.kind='test' and instr(c.full_name,?)>0 and r.recorded_at>=?
               order by r.recorded_at''', stamp, test, title, stamp)
+    reader.join(40)
     rows.append(row)
     out('edit', **row)
 
@@ -222,7 +225,7 @@ def main():
     try:
         ready()
         import detail
-        reports = detail.observe(store, G, side, P(dest)) if mode == 'short' else {}
+        reports = detail.observe(store, G, side, P(dest))
         if mode == 'short': detail.sample_keys(store, P(dest), start)
         if mode in ('steady','short'): series()
         else: pairs()
@@ -234,6 +237,7 @@ def main():
         for row in rows: trace(row)
         detail.selected(store, start, reports, out)
     finally:
+        readable.logs(dest,G,start)
         rc = run([*cli, 'stop']).returncode; out('stop', rc=rc); time.sleep(4)
     for file, text in keep.items(): P(file).write_text(text)
     valid = [verify(row) for row in rows]

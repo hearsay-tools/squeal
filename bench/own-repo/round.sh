@@ -21,12 +21,8 @@ clean() {
     PATH="$d/home/.local/bin:$root/n/bin:/usr/bin:/bin" UV_PYTHON_INSTALL_DIR="$root/python" npm_config_store_dir="$root/pstore" \
     GIT_NO_REPLACE_OBJECTS=1 "$@"
 }
-case $(( (round - 1) % 3 )) in
-  0) order='stable beta245 new';;
-  1) order='beta245 new stable';;
-  2) order='new stable beta245';;
-esac
-if [[ $store == steady ]]; then order=$group; fi
+order='stable new'
+if (( round % 2 == 0 )); then order='new stable'; fi
 rc=0
 for side in $order; do
   s=B; [[ $side != stable ]] || s=S
@@ -45,6 +41,10 @@ for side in $order; do
     fi
   )
   tar xzf bundles/bundle-"$side"/*.tar.gz -C "$d/bundle"
+  js=$d/bundle/dist/cli/runner-host.mjs
+  if [[ $side == stable ]]; then js=$d/bundle/plugins/claude-code/dist/cli/squeal.mjs; fi
+  python3 -I "$in/clock-js.py" "$js" "$side" 2>/dev/null
+  touch "$d/tmp/own-clocks"
   sudo mount --bind "$d/tmp" /tmp; sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
   echo "starting $side"
   (cd "$d/w" && clean python3 -I "$in/measure.py" "$side" "$store" "$group" "$round" "$out/$side") 2>/dev/null || rc=1
