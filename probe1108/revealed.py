@@ -14,7 +14,7 @@ import sys
 import time
 
 PIN = 'ab4014d2b0c8040a73aaf1cbbc88bcd3ff1413b3'
-TEST = 'nested_file_becomes_an_exact_input_after_activation'
+TEST = 'review1108_first_exact_nested_input_replaces_prepared_host'
 SOURCE = Path('rust/crates/squeal-engine/src/listing/mod.rs')
 OLD = '''    pub(crate) fn revealed(&self, pass: &Pass) -> bool {
         !self.rules.outside.is_subset(&pass.rules.outside)
@@ -32,6 +32,33 @@ os.environ['SQUEAL_NODE'] = node
 head = sp.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
 if head != PIN:
     raise SystemExit(f'UNVERIFIED: expected exact head {PIN}, found {head}')
+helper = Path('rust/crates/squeal-engine/tests/assembly/remote.rs')
+boundary = Path('rust/crates/squeal-engine/tests/assembly/remote/routing/idle/boundary.rs')
+fixtures = {p: p.read_text() for p in (helper, boundary)}
+# Observe actual calls to the existing start_host, without altering its result.
+helper_source = fixtures[helper]
+start = helper_source.index('fn loopback_pool(')
+old = '''    e.configure_remote(|o| {
+        o.start_host = Arc::new(move |mut opts| {'''
+new = '''    let starts = t.0.join("review1108-starts");
+    e.configure_remote(|o| {
+        o.start_host = Arc::new(move |mut opts| {
+            use std::io::Write;
+            writeln!(std::fs::OpenOptions::new().create(true).append(true).open(&starts).unwrap(), "start").unwrap();'''
+prefix, suffix = helper_source[:start], helper_source[start:]
+assert old in suffix
+helper_source = prefix + suffix.replace(old, new, 1)
+test_source = fixtures[boundary]
+test_source = test_source.replace('fn nested_file_becomes_an_exact_input_after_activation()', 'fn '+TEST+'()', 1)
+old = '''    assert_eq!(b.files[0].states[0].outcome, Outcome::Pass, "{b:?}");
+    e.shutdown().unwrap();'''
+new = '''    assert_eq!(b.files[0].states[0].outcome, Outcome::Pass, "{b:?}");
+    let starts = fs::read_to_string(t.0.join("review1108-starts")).unwrap().lines().count();
+    println!("REVEALED1108_STARTS count={starts} initialTreeOmittedVendor=true exactInput=vendor/data");
+    e.shutdown().unwrap();
+    assert_eq!(starts, 2, "first exact nested input must replace the guest that omitted it exactly once");'''
+assert old in test_source
+test_source = test_source.replace(old, new, 1)
 committed = sp.check_output(['git', 'show', f'{PIN}:{SOURCE.as_posix()}'], text=True)
 original = SOURCE.read_text()
 if original != committed:
@@ -45,7 +72,7 @@ def run(label):
                '--test', 'assembly', TEST, '--', '--ignored', '--nocapture',
                '--test-threads=1']
     print('REVEALED_COMMAND', json.dumps(dict(label=label, commit=head, command=command,
-                                           test=TEST, fixtureChanges=[])), flush=True)
+                                           test=TEST, fixtureChanges=['test name, start_host observer and replacement assertion only'])), flush=True)
     start = time.monotonic()
     try:
         result = sp.run(command, cwd='rust', text=True, stdout=sp.PIPE,
@@ -76,6 +103,8 @@ def run(label):
 
 
 try:
+    helper.write_text(helper_source)
+    boundary.write_text(test_source)
     control = run('control')
     if control != 'CONTROL_PASS':
         raise SystemExit('Control did not pass; no mutation result can be counted')
@@ -84,5 +113,7 @@ try:
     if mutant not in ('GREEN_GAP', 'NAMED_TEST_RED_REQUIRES_PANIC_INSPECTION'):
         raise SystemExit('Mutation remains unverified; inspect preceding output')
 finally:
+    for path, content in fixtures.items():
+        path.write_text(content)
     SOURCE.write_text(original)
     print('REVEALED_RESTORED', json.dumps(dict(path=SOURCE.as_posix(), restored=SOURCE.read_text() == committed)), flush=True)

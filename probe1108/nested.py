@@ -86,6 +86,25 @@ test = test.replace(old, r'''    // Only the lane's retry can notice this repair
     e.shutdown().unwrap();
     assert!(accepted > 0, "pytest never recovered with an unchanged nested tracked file: {failed:?}");
     assert!(failed.is_empty(), "{failed:?}");''', 1)
+if os.environ.get("REVIEW_LATE"):
+    name = "review1108_new_opaque_member_with_preserved_index_recovers"
+    test = test.replace("review1108_nested_tracked_file_allows_pytest_listing_recovery", name, 1)
+    old = "    fs::remove_file(denied).unwrap();"
+    new = r'''    // Add an opaque Git member after the ordinary edit and failure have settled.
+    t.write("vendor/later", "new unrelated tracked member\n");
+    crate::scratch::git(&t, &["add", "vendor/later"]);
+    e.reconcile();
+    let reconcile_began = Instant::now();
+    while reconcile_began.elapsed() < Duration::from_millis(150) {
+        now += 1;
+        let _ = pump(&mut e, now);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let id = e.ledger().paths().lookup(b"vendor/later");
+    println!("LATE1108_BEFORE_REPAIR later={id:?} current={:?}", e.status().files);
+    fs::remove_file(denied).unwrap();'''
+    assert old in test
+    test = test.replace(old, new, 1)
 peer = original[peer_path]
 old = '  if (m === "tree") return reply({ missing: [] });'
 assert old in peer

@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [R0, R1, E, C]
+        trial: [X, C]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,6 +63,14 @@ jobs:
         run: |
           set -euxo pipefail
           timeout 250 python3 -u /tmp/pr1108/nested.py 2>&1 | tee /tmp/review1108-output/recovery.log
+          git status --short
+      - name: New opaque member after ready
+        if: matrix.trial == 'X'
+        env:
+          REVIEW_LATE: '1'
+        run: |
+          set -euxo pipefail
+          timeout 250 python3 -u /tmp/pr1108/nested.py 2>&1 | tee /tmp/review1108-output/late.log
           git status --short
       - name: Revealed mutation
         if: matrix.trial == 'C'
