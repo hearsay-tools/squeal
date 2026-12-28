@@ -118,3 +118,24 @@ pub fn unlisted_text(s: &UnlistedView, fallback: &JsString) -> JsString {
         None => fallback.clone(),
     }
 }
+
+#[test]
+fn an_unlisted_worktree_says_why_no_pool_was_free() {
+    let said = |line: &str| {
+        let view = UnlistedView {
+            listing_failed: None,
+            failed_runners: None,
+            remote_dormant: true,
+            remote: Some(line.into()),
+        };
+        let text = unlisted_text(&view, &"nothing".into());
+        text.to_string_lossy().into_owned()
+    };
+    let line = "stack dormant: no pool free (a unreachable (x (y); z)); not run until the next code edit or squeal run (whenFull \"not-run\")";
+    assert_eq!(
+        said(line),
+        "tests not listed: no pool free (a unreachable (x (y); z)); not run until the next code edit or squeal run"
+    );
+    let starts = "stack dormant: starts on first code edit or squeal run (a)";
+    assert_eq!(said(starts), DORMANT_UNLISTED);
+}

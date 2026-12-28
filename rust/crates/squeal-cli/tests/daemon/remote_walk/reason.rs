@@ -36,8 +36,8 @@ fn a_run_hears_why_no_pool_is_free() {
 
         // The pool rests now. Neither that nor `status` hides what it rests for.
         let status = bounded(&repo, &["status"], Duration::from_secs(5)).stdout;
-        let unlisted = status.lines().find(|l| l.starts_with("tests not listed: "));
-        assert!(unlisted.is_some_and(|l| l.contains(WHY)), "{status}");
+        let mut first = status.lines().filter(|l| !l.starts_with("Remote: "));
+        assert!(first.any(|l| l.contains(WHY)), "{status}");
         let again = bounded(&repo, &RUN, Duration::from_secs(25)).stdout;
         assert!(again.contains(WHY), "{again}");
         assert!(again.contains("tried less than a minute ago"), "{again}");

@@ -51,7 +51,7 @@ fn address(word: &str) -> bool {
 fn a_reason_keeps_its_words_and_loses_every_address() {
     for (text, shown) in [
         (
-            "could not provide Node v26.13.0 on node@abc.agent37.app: squeal remote-tunnel: tunnel to abc-22022.agent37.app: refused: HTTP 502 until the time was up",
+            "could not provide Node v26.13.0 on node@abc.guest.example: squeal remote-tunnel: tunnel to abc-22022.guest.example: refused: HTTP 502 until the time was up",
             "could not provide Node v26.13.0 on <host>: squeal remote-tunnel: tunnel to <host>: refused: HTTP 502 until the time was up",
         ),
         (
