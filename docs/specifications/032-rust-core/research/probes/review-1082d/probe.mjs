@@ -9,7 +9,8 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('GitHub runner only');
 const [headArg, baseArg, mode, kindArg, seedArg, countArg, outArg] = process.argv.slice(2);
-const HEAD = resolve(headArg), BASE = resolve(baseArg), out = resolve(outArg), seed = Number(seedArg);
+// Mode L: one late round of each kind, L-base with the base binary in every place.
+const HEAD = resolve(mode === 'L-base' ? baseArg : headArg), BASE = resolve(baseArg), out = resolve(outArg), seed = Number(seedArg);
 const kinds = kindArg.split(','), end = Date.now() + Number(process.env.MINUTES ?? 7.5) * 60000;
 mkdirSync(out, { recursive: true });
 const root = join(process.env.RUNNER_TEMP, `r-${process.pid}`);
@@ -104,7 +105,8 @@ const takenOf = t => nums(t, /walks of test files: (\d+) taken over from other w
 const confirmedOf = t => nums(t, /all confirmed here ([.\d]+) s .*?: (\d+) the same, (\d+) not/g);
 const isOpen = t => (takenOf(t).at(-1)?.[0] ?? 0) > 0 && t.lastIndexOf('taken over from other worktrees') > t.lastIndexOf('all confirmed here');
 /** Every test has a key and a result, nothing waits for a confirmation, and that for `quiet` ms. */
-async function settled(cwd, common, tests, seen, most = 90000, quiet = 700) {
+const LONG = mode.startsWith('L') ? 270000 : 90000;
+async function settled(cwd, common, tests, seen, most = LONG, quiet = 700) {
   const until = Date.now() + most; let last = '', since = 0, s, open;
   while (Date.now() < until) {
     s = snapshot(cwd, common); open = s && isOpen(logOf(common, s.id)); seen?.(s, open);
@@ -151,8 +153,12 @@ async function judge(row, w, common, tests, seen) {
   row.wrong = row.settled && row.baseSettled && !!(row.compared.otherKeys.length + row.compared.otherResults.length);
   return { s, truth };
 }
-const watch = (row, at, faults) => (s, open) => {
+const watch = (row, at, faults, w) => (s, open) => {
   if (!s) return; const now = Date.now() - at;
+  if (w && mode.startsWith('L') && now - (row.trace?.at(-1).at ?? -9e9) > 10000) {
+    const v = Object.values(s.results), text = squeal(w, 'status').stdout.split('\n').slice(0, 12).join(' | ');
+    (row.trace ??= []).push({ at: now, open, rows: Object.keys(s.keys).length, keyed: Object.values(s.keys).filter(Boolean).length, pass: v.filter(x => x === 'pass').length, fail: v.filter(x => x === 'fail').length, status: text.slice(0, 700) });
+  }
   if (open) row.openSeen = true;
   const old = faults.filter(p => s.results[p] === 'pass');
   if (old.length) { row.oldPassFrom ??= now; row.oldPassTo = now; row.oldPassMost = Math.max(row.oldPassMost ?? 0, old.length); if (!open) row.oldPassClosed = (row.oldPassClosed ?? 0) + 1; }
@@ -210,7 +216,7 @@ async function roundB(k, row) {
   if (how === 'late') put(one, 'node_modules/.testslow', '4000');
   squeal(one, 'start');
   const until = Date.now() + 40000; let id;
-  while (Date.now() < until) { id ??= snapshot(one, common)?.id; if (id && /of \d+ stored for other/.test(logOf(common, id))) break; await sleep(50); }
+  while (Date.now() < until) { id ??= snapshot(one, common)?.id; if (id && (mode === 'L-base' ? Object.values(snapshot(one, common).keys).filter(Boolean).length === tests || Object.keys(snapshot(one, common).keys).length === tests : /of \d+ stored for other/.test(logOf(common, id)))) break; await sleep(50); }
   row.first = [takenOf(logOf(common, id)), nums(logOf(common, id), /(\d+) of (\d+) stored/g)];
   if (how !== 'late') { const s = await settled(one, common, tests); row.oneSettled = s.ok; }
   const w = tree(one, join(base, 'above/b')); const n = CASES[name], faults = [testFile(n), testFile(n + 5)];
@@ -221,7 +227,7 @@ async function roundB(k, row) {
   if (name === 'pkg') pack(w, 'only-here');
   if (name === 'above') pack(join(base, 'above'), 'only-above');
   put(w, 'node_modules/.slow', '700'); if (how === 'late') { put(w, 'node_modules/.slowpick', '9000'); put(w, 'node_modules/.testslow', '15000'); }
-  const at = Date.now(), seen = watch(row, at, faults);
+  const at = Date.now(), seen = watch(row, at, faults, w);
   if (how === 'all') {
     const all = later(w, 'run', '--all', '--wait', '100000');
     const s = await untilOpen(w, common, seen); row.opened = !!s;
@@ -230,7 +236,7 @@ async function roundB(k, row) {
     row.openAtAnswer = isOpen(logOf(common, snapshot(w, common).id));
     if (r2.code === 0 || row.openAtAnswer) { row.wrong = true; row.runWrong = true; }
   } else {
-    squeal(w, 'start'); const s = await untilOpen(w, common, seen); row.opened = !!s;
+    squeal(w, 'start'); const s = mode === 'L-base' ? null : await untilOpen(w, common, seen); row.opened = !!s;
     if (how === 'kill') { row.delay = Math.floor(random() * 2500); await sleep(row.delay); row.openAtAct = s && isOpen(logOf(common, s.id)); await ACT.daemon({ w, row }); }
   }
   const bad = row.runWrong; await judge(row, w, common, tests, seen); row.wrong ||= !!bad;
@@ -255,7 +261,7 @@ try {
     const row = { round: k, seed, kind: kinds[k % kinds.length] }, began = Date.now();
     try { await (mode === 'A' ? roundA(k, row, one, tests) : roundB(k, row)); }
     catch (e) { row.error = String(e.stack).slice(0, 1500); add('probeErrors'); if (++failed > 3) throw e; }
-    row.ms = Date.now() - began; appendFileSync(join(out, 'rounds.jsonl'), JSON.stringify(row) + '\n'); console.log(JSON.stringify(row).slice(0, 3500));
+    row.ms = Date.now() - began; appendFileSync(join(out, 'rounds.jsonl'), JSON.stringify(row) + '\n'); console.log(JSON.stringify(row).slice(0, 9000));
     add('rounds'); if (row.valid) add('valid'); if (row.settled === false) add('unsettled'); if (row.baseSettled === false) add('baseUnsettled'); if (row.wrong) add('wrong');
   }
   if (mode === 'A') { const row = { kind: 'third' }; await third(row, one, join(one, '.git'), tests, join(root, 'c')); summary.third = row; if (row.wrong) add('wrong'); }
