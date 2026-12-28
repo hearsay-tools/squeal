@@ -366,6 +366,16 @@ impl<'a> StatusView<'a> {
             .iter()
             .try_fold(0usize, |n, h| n.checked_add(h.omitted()?))
     }
+    /// Whether the runner of this project reads the file as it starts, so that
+    /// it is an input of all its tests: an env file, there or not (032-1096).
+    pub fn starts_with(&self, project: &str, path: &str) -> bool {
+        let e = self.engine;
+        let id = e.ledger.paths().lookup(path.as_bytes());
+        let index = e.inventory.index.as_ref();
+        let project = index.and_then(|index| index.projects.get(project));
+        id.zip(project)
+            .is_some_and(|(id, p)| p.optional.contains(&id))
+    }
     /// Of each project that says so, the folder from which its runner matches
     /// the filters of a typed command (032-899). By name.
     pub fn filters_from(&self) -> Vec<(String, String)> {

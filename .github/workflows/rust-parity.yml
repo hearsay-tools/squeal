@@ -37,14 +37,8 @@ jobs:
       fail-fast: false
       matrix:
         job:
-          - { vitest: 5.0.3, forms: "1-env 1-env.test 1-env.local" }
-          - { vitest: 5.0.3, forms: "1-env.test.local 2-env 2-env.test" }
-          - { vitest: 5.0.3, forms: "2-env.local 2-env.test.local 3-define" }
-          - { vitest: 5.0.3, forms: "3-plugin 4-alias 5-read" }
-          - { vitest: 5.0.3, forms: "5-dotenv 6-1-create.local 6-1-create.test" }
-          - { vitest: 5.0.3, forms: "6-1-delete.test 6-1-delete.local 6-2-create.local" }
-          - { vitest: 5.0.3, forms: "6-2-create.test 6-2-delete.test 6-2-delete.local" }
-          - { vitest: 4.1.10, forms: "1-env.test 2-env.test 5-dotenv" }
+          - { vitest: 5.0.3, forms: "1-env.local 6-1-create.local 6-1-delete.test", rounds: 1 }
+          - { vitest: 5.0.3, forms: "2-env", rounds: 2, old: 1 }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -58,14 +52,20 @@ jobs:
           name: pack
           path: dl
       - name: Probe
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p packs tpl evidence
           tar -xzf dl/squeal-linux-x64.tar.gz -C packs
           printf '{"name":"env-probe","private":true,"type":"module","devDependencies":{"vitest":"%s","vite":"8.4.0","dotenv":"16.4.7"}}\n' "${{ matrix.job.vitest }}" > tpl/package.json
           printf 'node_modules\n.env.local\n.env.*.local\n' > tpl/.gitignore
           (cd tpl && pnpm install --ignore-workspace)
+          if [ -n "${{ matrix.job.old }}" ]; then
+            mkdir old && gh release download squeal--v0.2.0-beta.242 -p 'squeal-linux-x64.tar.gz' -D old && mkdir old/pack && tar -xzf old/squeal-linux-x64.tar.gz -C old/pack
+            HEAL=restart node docs/specifications/032-rust-core/research/probes/env-file-edits/probe.mjs beta old/pack tpl 2-env 2 evidence/old.jsonl
+          fi
           for form in ${{ matrix.job.forms }}; do
-            HEAL=restart node docs/specifications/032-rust-core/research/probes/env-file-edits/probe.mjs beta packs tpl "$form" 1 evidence/beta.jsonl
+            HEAL=restart node docs/specifications/032-rust-core/research/probes/env-file-edits/probe.mjs beta packs tpl "$form" ${{ matrix.job.rounds }} evidence/beta.jsonl
           done
       - uses: actions/upload-artifact@v4
         if: always()
