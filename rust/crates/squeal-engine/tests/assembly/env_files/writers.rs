@@ -60,6 +60,12 @@ fn check(t: Scratch, reader: bool) {
             f.known
         );
     }
+    if !reader {
+        // A restart is not a request for another run, even past backoff.
+        live.1 -= Duration::from_secs(120);
+        assert_eq!(live.rest(), 0);
+        assert!(live.0.status().files.iter().all(|f| f.current));
+    }
     live.0.shutdown().unwrap();
 }
 

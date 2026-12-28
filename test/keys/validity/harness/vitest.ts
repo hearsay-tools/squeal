@@ -313,7 +313,7 @@ async function startHost(input: VitestInput, root: string) {
     chmodSync(join(root, input.hostWithDeniedEnv), 0);
     // Outside the filesystem tick, so that the host can prove the initial bytes.
     await new Promise((resolve) => setTimeout(resolve, 50));
-    VitestAdapter.host?.(Date.now());
+    return VitestAdapter.host?.(Date.now());
   }
 }
 
@@ -339,7 +339,7 @@ export async function vitestCase(input: VitestInput, scratch: string): Promise<C
   const heard = new Set<string>();
   const hook = fileStartedOf(input);
   const teardown = teardownOf(input);
-  await startHost(input, root);
+  const host = await startHost(input, root);
   const adapter = new VitestAdapter(
     new WorktreePaths(root),
     witnessed(await loadVitest(root), heard),
@@ -354,6 +354,7 @@ export async function vitestCase(input: VitestInput, scratch: string): Promise<C
     undefined,
     hook.started,
     teardown.listener,
+    host,
   );
   const reports: RunReport[] = [];
   const rechecks: unknown[] = [];

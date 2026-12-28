@@ -509,9 +509,6 @@ impl WorktreeEngine {
         }
         self.bare |= batch.force_withdrawal;
         let index = self.inventory.index.as_ref();
-        // The bytes, not a touch: for that the adapter makes another instance.
-        let anew = (batch.pass.revision().changes().iter())
-            .any(|c| index.is_some_and(|index| index.starts_with(c.path)));
         // Delay the decision on a writer until the report tells what the
         // executing process loaded. A listing, patch or other input still bars.
         let env: Vec<_> = rev
@@ -520,6 +517,9 @@ impl WorktreeEngine {
             .map(|c| c.path)
             .chain(rev.touched().iter().copied())
             .collect();
+        // Even a touch may have crossed a package import. Wait for the
+        // current run as for a byte change, then replace the entire host.
+        let anew = index.is_some_and(|i| env.iter().any(|&p| i.starts_with(p)));
         let settings = !batch.lost
             && !batch.force_withdrawal
             && !env.is_empty()

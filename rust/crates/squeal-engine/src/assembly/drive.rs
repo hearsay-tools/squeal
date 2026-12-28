@@ -158,6 +158,17 @@ impl WorktreeEngine {
             return Ok(self.wait_for_edit());
         }
         let more = self.drain(event)?;
+        // Before the first listing there may be no index to recognise an
+        // env edit. The host checks both sides of config creation itself.
+        if !self.restart
+            && self
+                .hosts
+                .iter()
+                .any(|h| matches!(h, Host::Js(js) if js.values().restart_host))
+        {
+            self.interrupt_scan();
+            self.restart_hosts();
+        }
         // A listing for a run that ended before goes on. Another one that ends
         // meanwhile waits for its own, or no result would ever arrive.
         let listed = self.flights.first().is_some_and(|f| !f.active());

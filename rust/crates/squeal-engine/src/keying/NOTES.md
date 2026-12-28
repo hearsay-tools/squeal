@@ -242,9 +242,13 @@ names them in `optionalFiles`, there or not. `build` puts those that are there
 into the environment with the hash of the ledger, not by what the runner saw. So
 a project without any has the keys of before.
 
-- A new revision of one starts new host processes (`Index::starts_with`). A new
-  Vitest alone is not enough: `import "dotenv/config"` in a configuration runs
-  once in a process.
+- A change or touch starts new host processes (`Index::starts_with`) once
+  active runs have finished. Even before discovery indexes the file, the
+  adapter signals `HostValues.restartHost` if its config stamps show a race.
+  The engine discards the listing and retires that process. An in-place
+  Vitest restart cannot reload a package like `dotenv/config`. The host never
+  restores variables the package set. Only an embedded adapter shares its
+  caller's environment and must undo assignments made by Vitest 4.
 - When only these settings move, a local Vitest `RunReport.envLoaded` can
   vouch for a root file's Git blob or its absence (`null`). It must agree
   across the process's starts and with the ledger at the original key.
