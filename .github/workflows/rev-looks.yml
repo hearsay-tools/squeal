@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 2
       - run: cd rust && rustup toolchain install
       - uses: actions/cache/restore@v4
         with:
@@ -40,6 +40,7 @@ jobs:
           cp -r "$RUNNER_TEMP/probes" review-probes
           python3 review-probes/inject.py
       - name: Model versus full reads
+        shell: bash
         env:
           PROBE_FS: ${{ matrix.fs }}
         run: |
