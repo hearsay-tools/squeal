@@ -1,0 +1,30 @@
+name: Rewrite probe (032-1089), throwaway
+on:
+  push:
+    branches: [cez/60735288-rewrite-probe]
+permissions: { contents: read, actions: read }
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [none, same, other, early]
+        order: ["stable,old,new", "new,old,stable"]
+    name: ${{ matrix.variant }} ${{ matrix.order }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "26.13.0" }
+      - uses: actions/download-artifact@v4
+        with: { path: dl/new, name: new, run-id: "52249664021", github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { path: dl/old, name: old, run-id: "52245641369", github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { path: dl/stable, name: stable, run-id: "52245641369", github-token: "${{ github.token }}" }
+      - run: for x in old new stable; do mkdir -p b/$x && tar xf dl/$x/$x.tar -C b/$x; done
+      - run: node .github/rewrite-probe/probe.mjs "$PWD/b" ${{ matrix.variant }} "${{ matrix.order }}" "$PWD/out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "out-${{ matrix.variant }}-${{ strategy.job-index }}", path: out, retention-days: 14 }
