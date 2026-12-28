@@ -291,6 +291,45 @@ impl<C: FnMut() -> i64> Source for Disk<'_, C> {
     }
 }
 
+/// Scheduling only. Never feed this read to the ledger. Re-resolve the
+/// name through no-follow parents on both sides of the bounded read. A
+/// changing size, replacement or unreadable path leaves the cut to staging.
+pub(crate) fn hint_blob(
+    root: &Path,
+    format: ObjectFormat,
+    path: &[u8],
+) -> io::Result<Option<String>> {
+    const LIMIT: u64 = 1024 * 1024;
+    let fd = open(root, DIRECTORY, Mode::empty())?;
+    let disk = Disk::listed(root, &fd, format, || 0)?;
+    let regular = |s: rustix::fs::Stat| {
+        if FileType::from_raw_mode(s.st_mode).is_file() {
+            FileStat::from_disk(&s).map(Some)
+        } else {
+            Ok(None)
+        }
+    };
+    let stat = || {
+        disk.at(path, |dir, name| {
+            regular(statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?)
+        })
+    };
+    let Some(before) = stat()? else {
+        return Ok(None);
+    };
+    if before.size > LIMIT {
+        return Ok(None);
+    }
+    let hash = disk.at(path, |dir, name| {
+        let file = openat(dir, name, READ, Mode::empty())?;
+        if regular(rustix::fs::fstat(&file)?)? != Some(before) {
+            return Ok(None);
+        }
+        hash_reader(File::from(file), before.size, format).map(Some)
+    })?;
+    Ok(if stat()? == Some(before) { hash } else { None })
+}
+
 /// The extra byte detects growth without following an appending writer.
 fn hash_reader(input: impl Read, size: u64, format: ObjectFormat) -> io::Result<String> {
     let mut blob = BlobHasher::new(size, format);
@@ -310,6 +349,30 @@ fn hash_reader(input: impl Read, size: u64, format: ObjectFormat) -> io::Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hint_is_bounded_and_follows_neither_parent_nor_leaf_links() {
+        use std::{fs, os::unix::fs::symlink};
+        let tmp = std::env::temp_dir().canonicalize().unwrap();
+        let root = tmp.join(format!("squeal-hint-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(root.join("src")).unwrap();
+        fs::write(root.join("src/a"), "new").unwrap();
+        let format = ObjectFormat::Sha256;
+        let read = |name: &str| hint_blob(&root, format, name.as_bytes());
+        assert_eq!(read("src/a").unwrap(), Some(blob_hash(b"new", format)));
+        symlink("src", root.join("alias")).unwrap();
+        symlink("src/a", root.join("leaf")).unwrap();
+        assert!(read("alias/a").is_err());
+        assert!(read("leaf").unwrap().is_none());
+        assert!(read("src/gone").unwrap().is_none());
+        fs::File::create(root.join("src/large"))
+            .unwrap()
+            .set_len(1024 * 1024 + 1)
+            .unwrap();
+        assert!(read("src/large").unwrap().is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     /// 032-686: 2,000 test files ask for a snapshot in one folder that is not there.
     #[test]

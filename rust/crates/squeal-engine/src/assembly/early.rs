@@ -4,14 +4,15 @@
 //! write is a change, and ends the listing. The scheduler decides
 //! (`Scheduler::edit_comes`), and nothing is keyed, told or saved for it.
 use super::*;
-use crate::revision::Staged;
+use crate::revision::{Content, Staged, hint_blob};
 use squeal_scheduler::{Cancel, Kind, Lane, RunId};
 use squeal_wire::runner::Change;
 
 impl WorktreeEngine {
-    /// A single hint at the test itself or a known import can cost a false cut
-    /// (e.g. a touch). It cannot satisfy a read: the caller still observes the
-    /// entire batch, and neither a revision nor a result bypasses its writer.
+    /// Only changed bytes of a test or direct import justify spending a cut.
+    /// A touch or a test rewriting the same bytes must leave it for the next
+    /// edit. On doubt wait for the full observation, which always runs and
+    /// alone can supply a revision or a result to the writer.
     pub(super) fn cut_on_hint(&mut self, batch: &squeal_watch::Batch) -> io::Result<()> {
         let [path] = batch.paths.as_slice() else {
             return Ok(());
@@ -22,9 +23,15 @@ impl WorktreeEngine {
             && index.fresh(&self.ledger)
             && let Some(name) = path.to_str().filter(|s| scan::bytes_alone(s))
             && let Some(id) = self.ledger.paths().lookup(name.as_bytes())
-            && self.ledger.record(id).is_some()
+            && let Content::Present(old) = self.ledger.hash(id)
         {
             let lanes = self.edit_lanes(index, std::iter::once(id), true);
+            if lanes.is_empty()
+                || !hint_blob(self.reg.env.root(), self.listing.format(), name.as_bytes())
+                    .is_ok_and(|hash| hash.is_some_and(|new| new != old))
+            {
+                return Ok(());
+            }
             self.give_way(&lanes);
             self.send_cuts()?;
         }
