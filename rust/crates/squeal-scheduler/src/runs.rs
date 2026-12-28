@@ -263,6 +263,11 @@ impl Scheduler {
             if refused && end != End::NotStarted {
                 entry.refuse(asked, names.as_ref());
             }
+            if end == End::NotStarted {
+                // It had no turn. A newer edit can have given it a better place.
+                let before = f.selected[&id].priority;
+                entry.work.priority = entry.work.priority.min(before);
+            }
             entry.phase = match results.get(&id) {
                 _ if end == End::NotStarted => Phase::Queued,
                 Some(Report::Accepted) => Phase::Settled,

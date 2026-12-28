@@ -116,3 +116,77 @@ fn a_spared_run_gives_way_after_its_first_file() {
         assert!(s.edit_comes(now, run.id, LANE), "hangs {hangs}");
     }
 }
+
+/// Three slow files that import the edited one directly, and three quick ones
+/// that only reach it. A run takes three.
+fn slow_and_quick() -> Scheduler {
+    let mut s = Scheduler::new(Policy::new(1, 3, None));
+    for n in 0..6 {
+        s.enqueue(0, ranked(n, 1), Origin::CatchUp);
+    }
+    s
+}
+fn ranked(n: u32, revision: u64) -> Work {
+    let mut work = work(n, revision);
+    let slow = n < 3 && revision == 1;
+    work.priority = if slow {
+        Priority::Direct
+    } else {
+        Priority::Transitive
+    };
+    work.duration_ms = Some(if n < 3 { 40_000 } else { 100 });
+    work
+}
+fn numbers(t: &Tier) -> Vec<u32> {
+    let mut all: Vec<_> = t.files.iter().map(|id| id.path).collect();
+    all.sort_unstable();
+    all
+}
+
+#[test]
+fn slow_files_whose_run_was_cut_let_the_others_run() {
+    // An edit cuts it: early, with new keys for its files before the cut, or after it.
+    for (early, moved) in [(true, false), (false, false), (true, true), (false, true)] {
+        let what = format!("early {early}, moved {moved}");
+        let mut s = slow_and_quick();
+        let run = start(&mut s, 0);
+        assert_eq!(numbers(&run), [0, 1, 2], "{what}");
+        assert!(!early || s.edit_comes(1, run.id, LANE));
+        if moved {
+            for n in 0..3 {
+                s.enqueue(1, ranked(n, 2), Origin::CatchUp);
+            }
+        }
+        s.enqueue(1, work(9, 2), Origin::Edit);
+        assert!(early || matches!(s.step(1, |_| None), Step::Cancel(..)));
+        s.finish(run.id, End::Cancelled, []);
+        let edit = start(&mut s, 2);
+        complete(&mut s, &edit);
+        let next = start(&mut s, 60_000);
+        assert_eq!(numbers(&next), [3, 4, 5], "{what}");
+        complete(&mut s, &next);
+        assert_eq!(numbers(&start(&mut s, 60_001)), [0, 1, 2], "{what}");
+    }
+}
+
+#[test]
+fn a_front_place_comes_with_an_edit_and_only_a_run_uses_it_up() {
+    let mut s = slow_and_quick();
+    // The run did not begin, so the files had no turn.
+    let run = start(&mut s, 0);
+    s.finish(run.id, End::NotStarted, []);
+    let run = start(&mut s, 1);
+    assert_eq!(numbers(&run), [0, 1, 2]);
+    // The next edit has a direct importer too.
+    s.enqueue(2, work(9, 2), Origin::Edit);
+    assert!(matches!(s.step(2, |_| None), Step::Cancel(..)));
+    s.finish(run.id, End::Cancelled, []);
+    let mut again = ranked(1, 3);
+    again.priority = Priority::Direct;
+    s.enqueue(2, again, Origin::CatchUp);
+    let edit = start(&mut s, 2);
+    complete(&mut s, &edit);
+    let next = start(&mut s, 60_000);
+    assert_eq!(next.files[0].path, 1);
+    assert_eq!(numbers(&next), [1, 3, 4]);
+}

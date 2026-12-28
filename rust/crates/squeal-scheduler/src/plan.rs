@@ -512,8 +512,12 @@ impl Scheduler {
         };
         let mut selected = BTreeMap::new();
         for file in &tier.files {
-            selected.insert(*file, self.files[file].work.clone());
-            self.files.get_mut(file).unwrap().phase = Phase::Running(id);
+            let entry = self.files.get_mut(file).unwrap();
+            selected.insert(*file, entry.work.clone());
+            entry.phase = Phase::Running(id);
+            if matches!(next.kind, Kind::Backlog | Kind::Turn) {
+                entry.takes_its_turn();
+            }
         }
         if !(beside && next.kind == Kind::Edit) && next.kind != Kind::Slow {
             self.before_start = Some((id, self.turns));
