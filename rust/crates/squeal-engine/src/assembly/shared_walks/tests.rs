@@ -177,6 +177,50 @@ fn a_walk_beside_a_change_is_not_stored() {
     assert_eq!(kept(&r, &before, walk(&r), LATER), 0, "other settings");
 }
 
+/// What led nowhere there is looked for here.
+#[test]
+fn a_walk_with_an_import_that_leads_nowhere_is_taken_where_that_is_so() {
+    let (a, b) = (Repo::new("nowhere-a"), Repo::new("nowhere-b"));
+    let mut found = walk(&a);
+    found
+        .packages
+        .as_mut()
+        .unwrap()
+        .imports
+        .push(package("none"));
+    let test = Arc::get_mut(&mut found.imports.as_mut().unwrap()[0]).unwrap();
+    test.dynamic.push("src/gone".into());
+    for name in ["src/gone", "src/gone.ts", "src/gone/index.ts"] {
+        found.paths.push(name.into());
+    }
+    let (memory, p) = (Memory::default(), [project()]);
+    let (mut tree, now) = look(&a.0, &p).unwrap();
+    let kept = keepable(&mut tree, (&now, &now), &p, vec![(found, LATER)]);
+    assert_eq!(kept.len(), 1);
+    memory.write(&kept).unwrap();
+    let taken = || {
+        let (mut tree, scopes) = look(&b.0, &p).unwrap();
+        let files = [TestFileRef::new("app", "a.test.ts")];
+        take(&memory, &mut tree, &scopes, &p, &files).walks.len()
+    };
+    assert_eq!(taken(), 1);
+    for (name, folder) in [
+        ("src/gone.ts", "src/gone.ts"),
+        ("src/gone/index.ts", "src/gone"),
+        ("src/node_modules/none/index.js", "src/node_modules"),
+    ] {
+        b.write(name, "");
+        assert_eq!(taken(), 0, "{name}");
+        let at = b.0.join(folder);
+        let gone = match at.is_dir() {
+            true => std::fs::remove_dir_all(at),
+            false => std::fs::remove_file(at),
+        };
+        gone.unwrap();
+        assert_eq!(taken(), 1, "{name} is gone");
+    }
+}
+
 #[test]
 fn a_walk_with_a_loose_end_is_not_stored() {
     let r = Repo::new("loose");
@@ -190,9 +234,6 @@ fn a_walk_with_a_loose_end_is_not_stored() {
         ("no packages", |c| c.packages = None),
         ("a file that it did not read", |c| {
             c.imports.as_mut().unwrap().pop();
-        }),
-        ("a package that is not there", |c| {
-            c.packages.as_mut().unwrap().imports.push(package("none"));
         }),
         ("a folder of the worktree as a package", |c| {
             c.packages.as_mut().unwrap().imports.push(package("p"));

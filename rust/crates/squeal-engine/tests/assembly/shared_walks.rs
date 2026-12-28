@@ -356,6 +356,58 @@ fn a_module_that_imports_what_a_folder_holds_is_walked_in_each_worktree() {
     }
 }
 
+/// The import of one source leads nowhere in the first worktree and to a file
+/// in the second. The look before the first key finds that file. Without the
+/// look, here with a store that says the walk is one of this worktree, the
+/// confirmation finds it.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_import_that_led_nowhere_is_looked_for() {
+    let loose = |name: &str| {
+        let t = worktree(name);
+        let source = "export default await import('./gone.mjs').then(m=>m.default,()=>'none');";
+        t.write("src/s0.mjs", source);
+        t
+    };
+    let walked = |t: &Scratch| {
+        let store = Arc::new(Store::default());
+        let (mut e, said) = start(t, Some(&store));
+        let keys = settled(&mut e);
+        until_in(10, || said.all().iter().any(|line| line.contains("stored")));
+        said.has("6 of 6 stored for other worktrees");
+        e.shutdown().unwrap();
+        (store, keys)
+    };
+    let (store, before) = walked(&loose("nowhere-one"));
+    let same = loose("nowhere-same");
+    let (mut e, said) = start(&same, Some(&store));
+    assert_eq!(settled(&mut e), before);
+    said.has("6 taken over from other worktrees, 0 refused, 0 always made here");
+    e.shutdown().unwrap();
+
+    let b = loose("nowhere-two");
+    b.write("src/gone.mjs", "export default 'here';");
+    let (own, keys) = walked(&b);
+    assert_ne!(keys["t0.test.mjs"], before["t0.test.mjs"]);
+    let (mut e, said) = start(&b, Some(&store));
+    assert_eq!(settled(&mut e), keys);
+    said.has("5 taken over from other worktrees, 1 refused, 0 always made here");
+    e.shutdown().unwrap();
+
+    let own = own.rows.lock().unwrap();
+    // Without the walk that this worktree has just added.
+    store.rows.lock().unwrap().truncate(TESTS);
+    for row in store.rows.lock().unwrap().iter_mut() {
+        let print = own.iter().find(|o| o.2.test_file == row.2.test_file);
+        row.1 = print.unwrap().1;
+    }
+    let (mut e, said) = start(&b, Some(&store));
+    assert_eq!(confirmed(&mut e), keys);
+    said.has("6 taken over from other worktrees");
+    said.has("the one of t0.test.mjs is another here");
+    e.shutdown().unwrap();
+}
+
 /// Resolves by a file that no key and no print holds: the filter does not see a
 /// plugin that changes another one when the settings are read.
 const HIDDEN: &str = "import {existsSync,readFileSync} from 'node:fs';

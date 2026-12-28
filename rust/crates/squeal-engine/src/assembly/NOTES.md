@@ -532,8 +532,12 @@ Only Vitest from version 4 on gives what is needed (`Environment::walks`,
   root with their manifests and packages, and what aliases name. Both are read
   from this worktree's own files, never from another one's.
 - **What is not decided is walked.** For example a plugin that resolves and that
-  nobody looked at, an import that leads nowhere, a glob, a file outside the
+  nobody looked at, a glob, a file outside the
   worktree, a linked `node_modules`, or another checkout inside this one.
+- **An import that leads nowhere** is compared too. The walk names each path that
+  could answer it, and each package by its name. A walk is taken where none of
+  them is there either, also in no folder above the worktree. Text that only
+  looks like an import gives such names: 835 of Squeal's 2,956 test files.
 - **When a walk is stored.** After a whole listing and before a rest, on another
   thread. Only if nothing that the print was made from has changed since the
   runner was asked for the walk, by the change time (`ctime`), which a restored

@@ -85,7 +85,7 @@ impl Repo {
             ("served".into(), tree.served("public")?),
             ("files".into(), tree.files(&[".env".into()])?),
         ]);
-        let (all, _) = tree.print(PATHS, &["alias".into()])?;
+        let (all, _) = tree.print(PATHS, [], &["alias".into()])?;
         parts.insert("print".into(), all);
         for (at, ask) in tree.asks.iter().enumerate() {
             if let Some(Ok(answer)) = &tree.answers[at] {
@@ -248,7 +248,7 @@ fn each_change_is_newer_than_the_print_before_it() {
     let print = |r: &Repo| {
         let mut tree = Tree::new(&r.0).unwrap();
         tree.whole().unwrap();
-        tree.print(PATHS, &["alias".into()]).unwrap().1
+        tree.print(PATHS, [], &["alias".into()]).unwrap().1
     };
     for (n, (what, change, seen)) in CHANGES.iter().enumerate() {
         if !seen.contains(&"print") {
@@ -260,6 +260,21 @@ fn each_change_is_newer_than_the_print_before_it() {
         change(&r);
         assert!(print(&r) > before, "{what}");
     }
+}
+
+/// The look for each package alone, without what else tells of a folder.
+#[test]
+fn a_package_that_only_a_folder_above_has_is_not_decided() {
+    let r = Repo::new("above");
+    let whole = Tree::new(&r.0).unwrap();
+    let there = whole.found("src", "installed").unwrap().digest;
+    let nowhere = whole.found("src", "none").unwrap().digest;
+    r.write("node_modules/none/index.js", "");
+    let now = whole.found("src", "none").unwrap().digest;
+    assert!(there != nowhere && nowhere != now);
+    // As a worktree that lies inside another one.
+    let inner = Tree::new(&r.0.join("src")).unwrap();
+    assert!(inner.found("", "installed").is_err());
 }
 
 #[test]

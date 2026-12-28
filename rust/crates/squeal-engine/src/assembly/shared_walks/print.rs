@@ -9,7 +9,9 @@
 //! - for a folder, its index files and manifest;
 //! - the bytes of `package.json`, `tsconfig.json` and `jsconfig.json`, and
 //!   whatever a target of the manifest names;
-//! - the names in `node_modules`, and where its links lead.
+//! - the names in `node_modules`, and where its links lead;
+//! - for each package that it imports, whether it is there. A name that led
+//!   nowhere, and is a package here, makes the walk another one.
 //!
 //! For the whole worktree: its links, its tsconfigs with what they extend and
 //! refer to, and the files of the public folder. Random projects with one random
@@ -32,7 +34,7 @@ const MOST_NAMES: usize = 300_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Undecided;
 
-type Decided<T> = Result<T, Undecided>;
+pub(super) type Decided<T> = Result<T, Undecided>;
 
 /// Not there is an answer. Any other fault is none.
 fn there<T>(read: io::Result<T>) -> Decided<Option<T>> {
@@ -153,6 +155,8 @@ enum Ask {
     /// The manifests and the packages of this folder. `""` is the root.
     Folder(String),
     Bytes(String),
+    /// Whether this folder finds a package of this name.
+    Package(String, String),
 }
 
 struct Answer {
@@ -434,6 +438,27 @@ impl Tree {
         }
     }
 
+    /// The package is there, or nowhere. What Node finds above the worktree or
+    /// in a folder of it is neither.
+    fn found(&self, dir: &str, name: &str) -> Decided<Answer> {
+        let there = self.package(dir, name)?;
+        let from = self.at(dir);
+        let at = |up: &Path| up.join("node_modules").join(name);
+        if !there
+            && from
+                .ancestors()
+                .any(|up| fs::symlink_metadata(at(up)).is_ok())
+        {
+            return Err(Undecided);
+        }
+        let said = if there { "there" } else { "nowhere" };
+        Ok(Answer {
+            digest: texts(["package", dir, name, said]),
+            changed: 0,
+            next: vec![],
+        })
+    }
+
     /// Where a link leads. One that names this worktree by its place names the
     /// same path in another one.
     fn link(&self, path: &str) -> Decided<String> {
@@ -473,6 +498,7 @@ impl Tree {
             Ask::Bytes(path) => self.bytes(path),
             Ask::Near(path) => self.near(path),
             Ask::Folder(dir) => self.folder(dir),
+            Ask::Package(dir, name) => self.found(dir, name),
         }
     }
 
@@ -610,11 +636,12 @@ impl Tree {
         Ok(())
     }
 
-    /// The fingerprint of a walk over these paths, where the aliases name these
-    /// targets, and when the newest of what it was made from last changed.
+    /// The fingerprint of a walk over these paths that imports these packages
+    /// (`from`, name), where the aliases name these targets, and when the newest of what it was made from last changed.
     pub fn print<'a>(
         &mut self,
         paths: impl IntoIterator<Item = &'a str>,
+        packages: impl IntoIterator<Item = (&'a str, &'a str)>,
         targets: &[String],
     ) -> Decided<(Digest, i128)> {
         self.round += 1;
@@ -625,6 +652,9 @@ impl Tree {
         for path in paths {
             open.push(self.id(Ask::Bytes(path.to_owned())));
             open.push(self.id(Ask::Near(path.to_owned())));
+        }
+        for (from, name) in packages {
+            open.push(self.id(Ask::Package(from.to_owned(), name.to_owned())));
         }
         let (mut sum, mut count, mut newest) = (Sum::default(), 0, 0);
         while let Some(id) = open.pop() {
@@ -653,6 +683,10 @@ impl Tree {
 }
 
 impl Tree {
+    /// Nothing is at this path.
+    pub fn is_free(&self, path: &str) -> bool {
+        matches!(there(fs::symlink_metadata(self.at(path))), Ok(None))
+    }
     /// Whether a printed walk names this file and it has these bytes.
     pub fn has(&self, path: &str, sha1: &str) -> bool {
         self.sha1s.get(path).is_some_and(|now| now == sha1)
