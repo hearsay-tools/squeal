@@ -9,52 +9,7 @@ env:
   GIT_NO_REPLACE_OBJECTS: "1"
   COMMIT: c829e59066f3d5030699c9296b9ddd3a09ccf025
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      matrix:
-        include:
-          - { side: A, ref: a14c3630e2d60e77e5dd14a69f45fed917d93be2 }
-          - { side: B, ref: 411b0b72a97a90e963e9962a6e21f8b7d16c8d20 }
-    env:
-      TARGET: x86_64-unknown-linux-musl
-      CARGO_INCREMENTAL: "0"
-      GIT_NO_REPLACE_OBJECTS: "1"
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: ${{ matrix.ref || github.sha }}
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: |
-          sed -i 's/"version": "0.1.812"/"version": "0.2.0-beta.238"/' package.json
-          grep -q '"version": "0.2.0-beta.238"' package.json
-          cd rust && rustup toolchain install && rustup target add "$TARGET"
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: failed-look-registry-${{ hashFiles('rust/Cargo.lock') }}-${{ matrix.side }}-${{ github.sha }}
-          restore-keys: failed-look-registry-${{ hashFiles('rust/Cargo.lock') }}-
-      - run: |
-          sudo apt-get update -q && sudo apt-get install -yq musl-tools
-          export RUSTFLAGS='-C target-feature=+crt-static' CC_x86_64_unknown_linux_musl=musl-gcc CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc
-          (cd rust && nice -n 10 cargo build -j 4 --locked --release --target "$TARGET" -p squeal-cli)
-          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" --out bundles --version 0.2.0-beta.238 --commit "$(git rev-parse HEAD)"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: bundle-${{ matrix.side }}
-          path: bundles
   case:
-    needs: build
     name: ${{ matrix.name }} ${{ matrix.round }}
     runs-on: ubuntu-24.04
     timeout-minutes: 200
@@ -80,6 +35,8 @@ jobs:
           bash /home/user/in/setup.sh "$COMMIT" B
       - uses: actions/download-artifact@v4
         with:
+          run-id: 52304665146
+          github-token: ${{ github.token }}
           pattern: bundle-*
           path: /home/user/bundles
       - uses: actions/download-artifact@v4
@@ -91,7 +48,7 @@ jobs:
       - run: touch /home/user/trace.log && mkdir /home/user/all
       # Each side alone on the same machine, the first one by turns.
       - env:
-          CASES: few-1:b:30,many-1:b:30,few-1:f:0,many-1:f:0
+          CASES: many-1:b:30,few-1:b:0,many-1:f:0
         run: |
           rc=0
           for s in ${{ matrix.order }}; do bash /home/user/in/one.sh $s || rc=1; done
@@ -103,51 +60,47 @@ jobs:
         with:
           name: case-${{ matrix.name }}-${{ matrix.round }}
           path: /home/user/all
-  vitest:
-    needs: build
-    name: ${{ matrix.name }} ${{ matrix.round }}
+  isolate:
+    name: Compare publication and recorded evidence (${{ matrix.node }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: vitest, round: 1, order: A B }
-          - { name: vitest, round: 2, order: B A }
-          - { name: vitest, round: 3, order: A B }
-          - { name: vitest, round: 4, order: B A }
-          - { name: vitest, round: 5, order: A B }
-          - { name: vitest, round: 6, order: B A }
-          - { name: vitest, round: 7, order: A B }
-          - { name: vitest, round: 8, order: B A }
+          - { node: 26.13.0, peer: 22.19.0, order: A C B }
+          - { node: 22.19.0, peer: 26.13.0, order: B C A }
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 5
           persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: bundle-*
-          path: ${{ runner.temp }}/bundles
-      - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
-          node-version-file: .node-version
-      - run: |
-          set -euo pipefail
-          top=$PWD
-          cd "$RUNNER_TEMP"
-          mkdir results deps && mkdir deps/vitest
-          lscpu >results/machine.txt
-          (cd deps/vitest; echo '{"name":"p","private":true,"dependencies":{"vitest":"5.0.3"}}' >package.json; pnpm install --config.node-linker=hoisted)
-          for s in ${{ matrix.order }}; do
-            mkdir -p "$s/bin" "$s/deps"
-            ln -s "$PWD/deps/vitest" "$s/deps/vitest"
-            tar xzf "bundles/bundle-$s/squeal-linux-x64.tar.gz" -C "$s/bin"
-            HOME="$PWD/$s" node "$top/bench/runners/local.mjs" beta "$PWD/$s/bin" vitest 500 "$PWD/results/$s.json"
-          done
-          node -e 'for(const s of ["A","B"]) {const r=require(`./results/${s}.json`); if (!r.finished || r.steps.filter(x=>x.edit && x.ok && x.told!=null).length!==8) process.exitCode=1;}'
-      - uses: actions/upload-artifact@v4
-        if: always()
+          node-version: ${{ matrix.peer }}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
         with:
-          name: vitest-${{ matrix.round }}
-          path: ${{ runner.temp }}/results
+          node-version: ${{ matrix.node }}
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - working-directory: rust
+        run: |
+          rustup toolchain install
+          rc=0
+          for s in ${{ matrix.order }}; do
+            case $s in
+              A) ref=a14c3630e2d60e77e5dd14a69f45fed917d93be2;;
+              B) ref=411b0b72a97a90e963e9962a6e21f8b7d16c8d20;;
+              C) ref=b333d4ad759a6a9bd0446884c46b982110248bd6;;
+            esac
+            echo "side $s $ref"
+            git restore --source=$ref -- crates/squeal-engine/src crates/squeal-watch/src
+            sed -i '/self.listing.forget_launch_names();/a\            eprintln!("SKIP");' crates/squeal-engine/src/assembly/confirm.rs
+            sed -i '/let result = if named {/i\            eprintln!("COMPARING");' crates/squeal-daemon/src/registration/drive/refresh.rs
+            nice -n 10 cargo test --locked -j 4 -p squeal-daemon --features dev-harness --lib -- --ignored --test-threads=1 --nocapture hooks_and_status_that_keep_coming_do_not_restart_a_listing a_comparison_that_does_not_end_costs_no_failure || rc=1
+            git restore -- crates/squeal-daemon/src/registration/drive/refresh.rs
+          done
+          exit $rc

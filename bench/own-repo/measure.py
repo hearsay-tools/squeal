@@ -138,7 +138,16 @@ def result(path, title, since, want):
     return next((x for x in r if x[0] == want), None)
 def edit(name, broken, settle=360, limit=900):
     f, good, bad, test, title, reach = PAIRS[name]; sign = '//'; p = W / f; x = p.read_text(); a, b = (good, bad) if broken else (bad, good); assert x.count(a) == 1, (f, a, x.count(a))
-    y = x.replace(a, b) + ('' if broken else f'{sign} fix {label} {name}\n'); event('PreToolUse', f, old=a, new=b); c0 = cpu(); n0 = len(hook_times); before = status(); counts = before.get('testFileCounts', {}); open0 = counts.get('pending', -1); ph = before.get('testFilesByPhase', {})
+    y = x.replace(a, b) + ('' if broken else f'{sign} fix {label} {name}\n'); event('PreToolUse', f, old=a, new=b);
+    calm = name == 'many-1' and broken
+    by = now() + 450
+    while True:
+        before = status(); counts = before.get('testFileCounts', {}); open0 = counts.get('pending', -1); ph = before.get('testFilesByPhase', {})
+        if calm and counts.get('current', 0) > 2000 and open0 == ph.get('running') == ph.get('queued') == 0: break
+        if not calm and ph.get('running', 0) > 0: break
+        if now() >= by: break
+        time.sleep(2)
+    c0 = cpu(); n0 = len(hook_times)
     since = int(time.time() * 1000); t = now(); p.write_text(y); word = 'FAIL  ' if broken else 'PASS  '; want = 'fail' if broken else 'pass'; got = told = named = None
     texts = [event('PostToolBatch', f, 'Edit', a, b)[0]]
     while now() - t < limit:
@@ -188,12 +197,6 @@ def cases():
     x, took = event('SessionStart', 'src/core/store/paths.ts'); out('session', took=round(took, 2), text=x[:300])
     for c in os.environ['CASES'].split(','):
         n, how, pause = c.split(':'); time.sleep(float(pause))
-        if how == 'b':
-            end_at = now() + 300
-            while now() < end_at:
-                s = status(); c0 = s.get('testFileCounts') or {}; ph = s.get('testFilesByPhase') or {}
-                if c0.get('current', 0) > 2000 and not c0.get('pending') and not ph.get('running') and not ph.get('queued'): break
-                time.sleep(3)
         with trace.open('a') as f: f.write(f'{int(time.time() * 1000)} ==== {c}: file saved\n')
         edit(n, how == 'b', settle=0, limit=400)
         with trace.open('a') as f: f.write(f'{int(time.time() * 1000)} ==== {c}: told\n')
