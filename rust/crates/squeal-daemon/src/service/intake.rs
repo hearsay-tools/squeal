@@ -225,6 +225,32 @@ impl Service {
         self.start_absent(settings, &binding, end, &|_| (), &|| true)
     }
 
+    /// Re-use the same history reservation and drain, but do not perform
+    /// a hook preflight here: a status query cannot lift a stop.
+    pub(super) fn resume(&self, settings: Settings, end: Instant) -> crate::socket::Reply {
+        self.validate(&settings)?;
+        let root = settings.root.as_os_str().to_owned();
+        let allowed = || {
+            let now = super::hooks::now()?;
+            crate::hook_presence::resumable(&self.scratch, &settings.root, now, end)
+                .map_err(super::unavailable)
+        };
+        if !allowed()? {
+            return Err(Refusal::NotRegistered);
+        }
+        let nonce = super::hooks::history::mint()?;
+        let binding = self.join_history(&settings, None, &nonce, end)?;
+        let old = self
+            .after_votes(&root, end, |r| r.reserve_intent(&binding, end))?
+            .ok_or(Refusal::Conflict)?;
+        self.close_history(&root, old, Some(end))?;
+        if !matches!(allowed(), Ok(true)) {
+            self.registry.lock().unwrap().release_starting(&root);
+            return Err(Refusal::NotRegistered);
+        }
+        self.start_reserved(root, settings, end)
+    }
+
     fn start_absent(
         &self,
         settings: Settings,

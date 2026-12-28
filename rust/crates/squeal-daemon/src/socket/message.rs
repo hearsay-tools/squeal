@@ -90,6 +90,7 @@ const BIND: u8 = 17;
 const HISTORY_HOOK: u8 = 18;
 const PINNED_OPEN: u8 = 19;
 pub(super) const ABANDON: u8 = 20;
+const RESUME: u8 = 21;
 
 /// A call of a harness hook or plugin (`Request::hook_root`).
 pub(super) fn hook(tag: u8) -> bool {
@@ -189,6 +190,7 @@ impl Request {
             .checked_add(remaining.as_millis() as i64)
             .ok_or_else(invalid)?;
         let (tag, params) = match self {
+            Self::Resume { settings } => (RESUME, settings.params(Value::Null)?),
             Self::Register { settings, replace } => (
                 REGISTER,
                 settings.params(replace.as_deref().map(Value::from).unwrap_or(Value::Null))?,
@@ -301,6 +303,7 @@ impl Request {
                 ],
             ),
             Self::Stats => (STATS, Value::Null),
+            Self::Locate(root) => (STATS, array![utf8(root)?]),
             Self::Shutdown => (SHUTDOWN, Value::Null),
             Self::Abandon => (ABANDON, Value::Null),
         };
@@ -335,7 +338,8 @@ impl Request {
             (SHUTDOWN, Value::Null) => Self::Shutdown,
             (ABANDON, Value::Null) => Self::Abandon,
             _ => match (tag, args(params)?) {
-                (REGISTER | HOOK_OPEN | NATIVE | INTEND | BIND, fields) => {
+                (STATS, [root]) => Self::Locate(path(root)?),
+                (RESUME | REGISTER | HOOK_OPEN | NATIVE | INTEND | BIND, fields) => {
                     settings::request(tag, fields, private)?
                 }
                 (STATUS | FILES, [root, reg]) => Self::Status {
