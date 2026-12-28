@@ -34,6 +34,8 @@ class Fixture:
   self.cmd('git','add','.');self.cmd('git','-c','user.name=probe','-c','user.email=test@example.com','commit','-qm','seed')
   if kind=='remote':self.remote()
  def modules(self):
+  if self.kind=='remote':
+   shutil.copytree(self.src,self.root/'node_modules',symlinks=True);return
   d=self.root/'node_modules';d.mkdir()
   for pkg in ['vitest','vite']:(d/pkg).symlink_to((self.src/pkg).resolve())
  def configure(self):
@@ -92,14 +94,15 @@ exec sh -c "$cmd"
   if r.returncode:raise ValueError(out(r))
  def wait(self,*names,limit=15000):return self.status(*(names or tests),wait=limit)
  def plain(self):
-  r=self.cmd('node','node_modules/vitest/vitest.mjs','run','--reporter=json')
-  b=json.loads(r.stdout);d={Path(f['name']).name:f['status'][0] for f in b['testResults']}
+  p=self.home/'plain.json';r=self.cmd(str(self.src/'.bin/vitest'),'run','--reporter=json','--outputFile='+str(p))
+  if not p.exists():raise ValueError(out(r))
+  b=json.loads(p.read_text());d={Path(f['name']).name:f['status'][0] for f in b['testResults']}
   return ''.join(d.get(f,'-') for f in tests)
  def poll(self,limit=9,minimum=950):
   t=start();self.samples=[];self.paths=[];last='';v={}
   while ms(t)<limit*1000:
    a=self.status();self.paths.append(a); v=self.status(*tests);s=v['selection'];z=vector(v)
-   row=(a.get('revision'),s['verdict']['revision'],z,s['result'])
+   row=(a.get('revision'),a.get('breakdown',{}).get('fileLevelByOutcome',{}).get('pass'),s['verdict']['revision'],z,s['result'])
    if row!=last:self.samples.append((ms(t),*row));last=row
    if z in ('pppp','ffff') and ms(t)>minimum and s['result']!='none':break
    sleep(.045)
@@ -115,8 +118,8 @@ exec sh -c "$cmd"
    except OSError:pass
   perms=[oct(f.stat().st_mode&0o777) for f in (p.parent,p)] if p.exists() else []
   say('audit',perms,leaks[:10],'cli',any('SYNTHETIC_1096' in l for l in self.stream))
-  if trial=='pilot' and self.paths:
-   say('shape',action(self.paths[-1])[:1800]);say('seen',opt(self.marker)[-600:]);say('ssh',len(opt(h/'ssh.log').splitlines()))
+  if (trial=='pilot' or self.kind=='remote') and self.paths:
+   say('shape',action(self.paths[-1])[:3000]);say('seen',opt(self.marker)[-600:]);say('ssh',len(opt(h/'ssh.log').splitlines()))
    if p.exists():
     with sqlite3.connect(f'file:{p}?mode=ro',uri=True) as db:
      for tbl in ['runs','results','file_states','environments','revisions']:
@@ -140,7 +143,7 @@ def edit(n,kind,op,v,name,delay):
   if op=='quick':x.set('good1');sleep(.035)
   x.set(None if op=='delete' else 'bad2');t=start()
   if kind=='startup':x.source(4)
-  after=x.poll();took=ms(t);named=x.status(name,wait=6500);final=x.status(*tests);trace=opt(x.marker).count('\n');oracle=x.plain()
+  after=x.poll(4);took=ms(t);named=x.status(name,wait=6500);final=x.wait(limit=6000) if vector(after) not in ('pppp','ffff') else x.status(*tests);trace=opt(x.marker).count('\n');oracle=x.plain()
   say('edit',n,v,kind,op,name,delay,hit,'before',before,'after',vector(after),'named',vector(named),'final',vector(final),'plain',oracle,'startMs',x.start,'elapsed',took,'seen',trace,'poll',len(x.paths),action(x.samples))
   x.diagnostics();return hit and len(oracle)==4 and '-' not in oracle and all(c in 'pf' for c in vector(final))
  finally:x.close()
@@ -148,7 +151,7 @@ def remote(v):
  x=Fixture(v,'remote')
  try:
   x.set('bad1');x.launch();s=x.wait(limit=24000);say('remote-initial',vector(s),action(s['selection'])[:800]);x.paths=[s]
-  x.set('bad2');after=x.poll(6,2500);say('remote',vector(after),action(x.samples));x.diagnostics()
+  x.set('bad2');after=x.poll(7,3000);say('remote',vector(after),action(x.samples));x.diagnostics()
  finally:x.close()
 if trial=='pilot':
  for args in [(0,'rest','edit','5.0.3','.env.local',3),(1,'startup','create','4.1.10','.env.test',23)]:
@@ -156,3 +159,72 @@ if trial=='pilot':
   except Exception:traceback.print_exc()
  try:remote('5.0.3')
  except Exception:traceback.print_exc()
+def parallel_tree(n,v):
+ x=Fixture(v,'trees');first=x.root;second=x.home/'two'
+ try:
+  # One shared commit and comment-identical tests. A plugin reads an unprefixed
+  # option so the serialized config alone does not distinguish the worktrees.
+  write(first/'vitest.config.mjs',"""import {loadEnv} from 'vite';
+export default ({mode})=>{const wrong=loadEnv(mode,process.cwd(),'').PRIVATE?.startsWith('bad');
+return {plugins:[{name:'project-option',enforce:'pre',transform(s,id){if(id.endsWith('/source.mjs'))return 'export const x='+ (wrong?'2':'1')}}],test:{cache:false,include:['*.test.mjs']}}}""")
+  for f in tests:write(first/f,"import {it} from 'vitest';import {x} from './source.mjs';it('test',()=>{if(x!==1)throw Error('wrong option')})")
+  x.cmd('git','-c','user.name=probe','-c','user.email=test@example.com','commit','-qam','plugin')
+  x.cmd('git','worktree','add','--detach','-q',str(second));x.root=second;x.modules();x.root=first
+  values=['good','bad'] if n%2==0 else ['bad','good']
+  for i,r in enumerate([first,second]):write(r/'.env.local',f'PRIVATE={values[i]}SYNTHETIC_1096\n')
+  answers=[]
+  for r in [first,second]:
+   x.root=r;x.launch();s=x.wait();answers.append([vector(s),x.plain(),s['selection']['result']])
+  x.root=first;recheck=vector(x.status(*tests));say('trees',n,v,action(answers),recheck);return all(all(c in 'pf' for c in a+b) for a,b,_ in answers)
+ finally:
+  x.root=second;x.close();x.root=first;x.close()
+def writer(n,kind,v):
+ x=Fixture(v,kind)
+ try:
+  if kind in ['same','setup','pull']:write(x.root/'.env.local','GENERATED=1\n')
+  if kind=='pull':
+   write(x.root/'generate.cjs',"require('node:fs').writeFileSync('.env.local','GENERATED=1\\n')")
+   write(x.root/'setup.mjs',"import {execFileSync} from 'node:child_process';export default function(){execFileSync(process.execPath,['generate.cjs'])}")
+  x.launch();s=x.wait(limit=12000);before=opt(x.marker).count('\n');sleep(1.7);ss=x.status(*tests);after=opt(x.marker).count('\n');
+  reason=[f.get('reason') for f in ss['selection']['testFiles'] if f.get('reason')]
+  say('writer',n,kind,v,vector(s),s['selection']['result'],vector(ss),'observed',before,after,'why',action(reason)[:200], 'plain',x.plain());return bool(before)
+ finally:x.close()
+def timing(n,v):
+ x=Fixture(v)
+ try:
+  t=start();x.launch();s=x.wait();warm=ms(t);t=start();snap=x.status('README.md');snapms=ms(t);t=start();no=x.wait('README.md',limit=7000);waitms=ms(t)
+  t=start();x.source(2);yes=x.wait('source.mjs');runms=ms(t);t=start();no2=x.wait('README.md',limit=7000);editwait=ms(t)
+  say('timing',n,v,x.start,warm,snapms,waitms,runms,editwait,vector(s),snap['selection']['reason'],no['selection']['reason'],vector(yes),no2['selection']['reason']);return True
+ finally:x.close()
+def run(n,fn,*args):
+ try:
+  if not fn(n,*args):say('unfinished',n,args)
+ except Exception:
+  say('unfinished',n,args);traceback.print_exc()
+if trial.startswith('A'):
+ part=int(trial[1:]);rng=random.Random(1096);pairs=[(kind,op) for kind in ['rest','during','startup','together'] for op in ['edit','create','delete','quick']];rng.shuffle(pairs)
+ for i,(kind,op) in enumerate(pairs):
+  n=part*16+i;run(n,edit,kind,op,'4.1.10' if i in (0,5) else '5.0.3',['.env','.env.local','.env.test','.env.test.local'][(part+i)%4],rng.randrange(4,111))
+if trial=='trees':
+ for n in range(10):run(n,parallel_tree,'5.0.3' if n<8 else '4.1.10')
+if trial=='writers':
+ for kind in ['same','temp','setup','pull','change']:
+  for n in range(3):run(n,writer,kind,'5.0.3' if n<2 else '4.1.10')
+if trial=='timing':
+ for n in range(12):run(n,timing,'5.0.3')
+def nested(n,v):
+ x=Fixture(v,'nested');root=x.root
+ try:
+  x.envname='settings/.env.local';(root/'settings').mkdir();x.set('good')
+  write(root/'vitest.config.mjs',f'''import fs from 'node:fs';import {{loadEnv}} from 'vite';
+export default async ({{mode}})=>{{
+const good=loadEnv(mode,process.cwd()+'/settings','').OPT?.startsWith('good');
+fs.appendFileSync('{x.marker}','start '+(good?'old':'new')+'\\n');
+await new Promise(r=>setTimeout(r,300));
+return {{envDir:'settings',test:{{cache:false,env:{{OPT:good?'good':'bad'}},include:['*.test.mjs']}}}}}}''')
+  x.launch();hit=sync(x.marker,'start old');x.set(None);t=start();s=x.wait();end=ms(t);sleep(.5);second=x.status(*tests);trace=opt(x.marker).count('start new');plain=x.plain();say('nested',n,hit,vector(s),vector(second),plain,'new starts',trace,'ms',end);return hit
+ finally:x.close()
+if trial=='nested':
+ for n in range(3):run(n,nested,'5.0.3')
+if trial=='pilot':
+ run(0,writer,'same','5.0.3');run(0,parallel_tree,'5.0.3');run(0,nested,'5.0.3')

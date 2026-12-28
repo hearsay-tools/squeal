@@ -45,3 +45,46 @@ jobs:
             git status --short
             python3 -u /tmp/pr/go.py "$side" "${{ matrix.trial }}"
           done
+  mutation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [key,process,tell,wait]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 10
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: |
+          cp -r probe1096 /tmp/pr
+          git switch --detach 626584aff609816c94d60908ed4241179fce7cc2
+          pnpm install --frozen-lockfile
+          python3 -u /tmp/pr/mutate.py "${{ matrix.trial }}"
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 626584aff609816c94d60908ed4241179fce7cc2
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: |
+          set -ex
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git diff --exit-code --stat
+          git status --short
+          pnpm exec vitest run test/runners/vitest/env-files.test.ts
