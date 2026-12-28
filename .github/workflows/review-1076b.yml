@@ -1,0 +1,59 @@
+name: 1076 A17 repair
+on:
+  push:
+    branches: [cez/60735288-own-243-2-a17]
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: {which: [base, head]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '166c5e370ced912f0fc59461ad34bcae82f64dd1', persist-credentials: false}
+      - run: |
+          test "$(git rev-parse HEAD)" = '166c5e370ced912f0fc59461ad34bcae82f64dd1'
+          cd rust
+          rustup toolchain install
+          if [ '${{ matrix.which }}' = head ]; then
+            sed -i 's/LONG_LISTING: usize = 1_000;/LONG_LISTING: usize = 100;/' crates/squeal-engine/src/assembly/mod.rs
+            git diff
+            grep -q 'LONG_LISTING: usize = 100;' crates/squeal-engine/src/assembly/mod.rs
+          fi
+          nice -n 10 cargo build --locked -j 4 --release -p squeal-cli
+          cp target/release/squeal ../${{ matrix.which }}
+          sha256sum ../${{ matrix.which }}
+      - uses: actions/upload-artifact@v4
+        with: {name: '${{ matrix.which }}', path: '${{ matrix.which }}'}
+  rounds:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    strategy:
+      fail-fast: false
+      matrix: {iteration: [1, 2, 3, 4, 5, 6]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with: {path: bin, pattern: '[bh]*'}
+      - run: |
+          chmod +x bin/base/base bin/head/head; sha256sum bin/base/base bin/head/head
+          python3 review-1076b/probe.py --source "$PWD" --base bin/base/base --head bin/head/head --out "$RUNNER_TEMP/e" --case A --shard 17 --rounds 2
+          python3 - "$RUNNER_TEMP/e" <<'PY'
+          import json, sys, pathlib
+          for side in ['base', 'head']:
+              a, b = [json.loads(x) for x in (pathlib.Path(sys.argv[1])/(side+'.jsonl')).read_text().splitlines()]
+              assert a['kind']=='wide' and b['kind']=='back' and b['d1']==4.23 and b['filesHash']=='da3abb27b0ff00c5'
+              assert b['settled'] and b['fixed'] and b['got']=={'pass':420} and not any(b[k] for k in ['wrong','wrongMeanwhile','keyWithoutResult','panic','toldTwice'])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'rounds-A17-${{ matrix.iteration }}', path: '${{ runner.temp }}/e'}
