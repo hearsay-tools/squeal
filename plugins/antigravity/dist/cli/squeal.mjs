@@ -67382,13 +67382,11 @@ function starting() {
   prior = /* @__PURE__ */ new Map();
   return { since: firstRead, previous, loaded: prior };
 }
-function observeSetup() {
+function observeSetup(since) {
   const recorder = observeRecorder();
   if (firstRead !== void 0 || !recorder) return;
   prior = void 0;
-  firstRead = /--(?:import|require|loader)|-r\b/.test(
-    [process.env.NODE_OPTIONS, ...process.execArgv].join(" ")
-  ) ? performance.timeOrigin : Date.now();
+  firstRead = since;
   const { wrapFs } = createRequire3(import.meta.url)(join117(recorder, "../fs.cjs"));
   wrapFs({
     scoped(path) {
@@ -164725,7 +164723,9 @@ init_tree_wire();
 var BUILD = {
   vitest: async (root, start2, hooks) => {
     const { VitestAdapter: VitestAdapter2 } = await Promise.resolve().then(() => (init_adapter2(), adapter_exports2));
-    VitestAdapter2.host();
+    const args2 = [process.env.NODE_OPTIONS, ...process.execArgv].join(" ");
+    const preload = /--(?:import|require|(?:experimental-)?loader)|-r\b/.test(args2);
+    VitestAdapter2.host(preload ? performance.timeOrigin : Date.now());
     const { createVitestAdapter: createVitestAdapter2 } = await Promise.resolve().then(() => (init_vitest(), vitest_exports));
     const { childEnv: childEnv2, maxWorkers } = start2.options;
     const coverage = vitestCoverage(start2, hooks);

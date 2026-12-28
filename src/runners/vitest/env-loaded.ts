@@ -20,15 +20,11 @@ export function starting() {
   return { since: firstRead, previous, loaded: prior };
 }
 
-export function observeSetup(): void {
+export function observeSetup(since: number): void {
   const recorder = observeRecorder();
   if (firstRead !== undefined || !recorder) return;
   prior = undefined;
-  firstRead = /--(?:import|require|loader)|-r\b/.test(
-    [process.env.NODE_OPTIONS, ...process.execArgv].join(" "),
-  )
-    ? performance.timeOrigin
-    : Date.now();
+  firstRead = since;
   const { wrapFs } = createRequire(import.meta.url)(join(recorder, "../fs.cjs"));
   wrapFs({
     scoped(path: unknown) {
