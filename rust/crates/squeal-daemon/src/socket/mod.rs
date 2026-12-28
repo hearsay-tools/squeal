@@ -110,11 +110,23 @@ impl Checkpoint {
     }
 }
 
+/// A run without its files: nothing is listed before a pool is bound.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kept {
+    All { fast: bool, force: bool },
+    Group(String),
+}
+
 /// Explicit CLI actions that a benchmark checkpoint cannot express.
 #[derive(Clone)]
 pub enum Explicit {
-    /// An explicit run may start an on-demand remote before listing files.
-    Wake,
+    /// An explicit run may start an on-demand remote before listing files. One
+    /// of a whole lane says which (`fast`), as its checkpoint comes only after
+    /// the listing.
+    Wake(Option<bool>),
+    /// A run was refused while no pool was free. It starts once one is (026
+    /// D21.4). The reply's `kept` says whether it will.
+    Keep(Kept),
     /// A bounded slice of the ordered inventory at this exact revision.
     Page {
         revision: i64,

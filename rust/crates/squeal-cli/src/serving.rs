@@ -51,6 +51,9 @@ pub(crate) fn owned(mut e: io::Error, ours: bool) -> io::Error {
     }
     e
 }
+pub(crate) fn is_ended(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|e| e.is::<Ended>())
+}
 /// A request that got no answer.
 pub(crate) fn lost(layout: &Scratch, owner: &Pong, e: io::Error, by: Instant) -> io::Error {
     if left(layout, owner, &e, by) {

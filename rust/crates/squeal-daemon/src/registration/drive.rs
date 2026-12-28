@@ -6,6 +6,7 @@ mod host_wait;
 #[cfg(test)]
 #[path = "../../tests/registration/idle.rs"]
 mod idle;
+mod kept;
 mod last;
 mod later;
 #[cfg(test)]
@@ -33,6 +34,7 @@ struct Driver {
     remote: remote::Desk,
     retries: retries::Drain,
     checkpoint: checkpoint::Tracker,
+    kept: kept::Requests,
     claims: claims::Claims,
     failed: failed::Record,
     host: Option<host_wait::Desk>,
@@ -145,6 +147,7 @@ impl Owner {
             }
             driver.remote.tick(self, j.engine_mut())?;
             driver.retries.tick(self, j.engine_mut());
+            driver.take_kept(self, j.engine_mut());
             driver.checkpoint.tick(self, j.engine_mut())?;
             driver.claims.tick(&self.pool, j.engine_mut())?;
             if later.tick(&self.pool, j.engine_mut()) {
@@ -212,7 +215,11 @@ impl Owner {
             if driver.finish_refresh(j, &self.pool, &self.mail, &mut analysis)? {
                 wake = self.pool.now();
             }
-            if commit || analysis.preparing() || driver.checkpoint.busy() {
+            if commit
+                || analysis.preparing()
+                || driver.checkpoint.busy()
+                || driver.kept.due(j.engine())
+            {
                 // Quiet discards the inventory needed to finish this comparison.
                 driver.active(j.engine_mut());
             } else {
@@ -229,6 +236,7 @@ impl Owner {
                 // recv_timeout alone never parks under a continuous stream of input.
                 thread::sleep(Duration::from_millis(1));
             }
+            wake = wake.min(driver.kept.look_at());
             delay = driver.delay(self.pool.now(), wake);
         }
         driver.save_finished(self, j);
@@ -497,8 +505,11 @@ impl Driver {
             }
             Command::Explicit(Explicit::Checkpoint { .. }) => {
                 self.active(e);
-                self.checkpoint.start(owner, e, call);
+                self.start_full(owner, e, call);
                 return;
+            }
+            Command::Explicit(Explicit::Keep(request)) => {
+                self.kept.keep(e, request).map(Response::Checkpoint)
             }
             Command::Explicit(Explicit::Page { revision, offset }) => {
                 let view = e.status_view();
@@ -527,16 +538,21 @@ impl Driver {
             Command::Explicit(action) => match action {
                 Explicit::Page { .. }
                 | Explicit::Checkpoint { .. }
+                | Explicit::Keep(_)
                 | Explicit::Holding { .. }
                 | Explicit::Stored => unreachable!(),
                 // Admission only: the walk's outcome reaches the client's own
                 // bounded poll, never by holding this owner (032-431).
-                Explicit::Wake if e.remote().is_some_and(|r| r.dormant()) => {
-                    e.admit_remote_wake();
-                    e.reconcile();
+                Explicit::Wake(full) => {
+                    if let Some(fast) = full {
+                        self.kept.comes(*fast);
+                    }
+                    if e.remote().is_some_and(|r| r.dormant()) {
+                        e.admit_remote_wake();
+                        e.reconcile();
+                    }
                     Ok(())
                 }
-                Explicit::Wake => Ok(()),
                 Explicit::Force(files) => e.request_live_forced(files),
                 Explicit::Again(files) => e.request_again(files, false),
                 Explicit::MoveUp {
