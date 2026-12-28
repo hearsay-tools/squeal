@@ -41,13 +41,14 @@ const later = (cwd, ...a) => new Promise(done => {
 });
 
 // ---- the project. src/s<n> is slow to resolve where node_modules/.slow says so.
-const CONFIG = `import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+const CONFIG = `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 const at = import.meta.dirname + '/';
 const text = f => { try { return readFileSync(at + 'node_modules/' + f, 'utf8').trim(); } catch { return ''; } };
 export default {
   plugins: [{ name: 'late', configResolved(c) {
     const alias = c.plugins.find(p => p.name === 'alias'), old = alias.resolveId, next = old?.handler ?? old;
     alias.resolveId = async function (id, ...rest) {
+      if (/s\\d+\\.mjs$/.test(id)) appendFileSync(at + 'node_modules/.trace', Date.now() + ' ' + process.pid + ' walk ' + id + '\\n');
       const special = id === './pick.mjs' || id === './hid.mjs';
       if (special || /(^|\\/)s\\d+\\.mjs$/.test(id)) {
         const ms = Number((special && text('.slowpick')) || text('.slow') || 0);
@@ -65,7 +66,7 @@ const maybe = to => `import all from './all.mjs';\nconst v = await import('${to}
 const SPECIAL = ["import all from './all.mjs';\nimport v from './pick.mjs';\nexport default all * v;\n", maybe('./hid.mjs'), maybe('./maybe.mjs'), maybe('only-here'), maybe('only-above')];
 const CASES = { pick: 0, hidden: 1, local: 2, pkg: 3, above: 4 };
 const testFile = n => `t/t${n}.test.mjs`;
-const testText = n => `import { readFileSync } from 'node:fs';\nimport { expect, test } from 'vitest';\nimport v from '../src/s${n}.mjs';\nlet ms = 0; try { ms = Number(readFileSync(import.meta.dirname + '/../node_modules/.testslow', 'utf8')); } catch {}\ntest('t${n}', async () => { if (${n < 10} && ms) await new Promise(d => setTimeout(d, ms)); expect(v).toBe(1); });\n`;
+const testText = n => `import { appendFileSync, readFileSync } from 'node:fs';\nimport { expect, test } from 'vitest';\nimport v from '../src/s${n}.mjs';\nlet ms = 0; try { ms = Number(readFileSync(import.meta.dirname + '/../node_modules/.testslow', 'utf8')); } catch {}\ntest('t${n}', async () => { appendFileSync(import.meta.dirname + '/../node_modules/.trace', Date.now() + ' ' + process.pid + ' test ${n}\\n'); if (${n < 10} && ms) await new Promise(d => setTimeout(d, ms)); expect(v).toBe(1); });\n`;
 function build(cwd, tests) {
   mkdirSync(cwd, { recursive: true }); git(cwd, 'init', '-q');
   put(cwd, '.gitignore', 'node_modules\n');
@@ -144,6 +145,11 @@ async function judge(row, w, common, tests, seen) {
   const began = Date.now(), s = await settled(w, common, tests, seen);
   row.settledMs = Date.now() - began; row.settled = s.ok; if (!s.ok) row.why = s.why;
   const text = logOf(common, s.id);
+  if (mode.startsWith('L')) {
+    const db = new DatabaseSync(join(common, 'squeal/store.sqlite'), { readOnly: true });
+    try { row.runTable = db.prepare('SELECT * FROM runs WHERE worktree_id=?').all(s.id).map(x => JSON.stringify(x).slice(0, 500)); } catch (e) { row.runTable = String(e); } finally { db.close(); }
+    const t = join(w, 'node_modules/.trace'); row.events = existsSync(t) ? readFileSync(t, 'utf8') : ''; row.log = text; row.began = began;
+  }
   row.taken = takenOf(text); row.confirmed = confirmedOf(text); row.corrected = [...text.matchAll(/the one of (\S+) is another here/g)].map(m => m[1]);
   unslow(w);
   const base = await onBase(w, tests), truth = plain(w);
@@ -155,7 +161,7 @@ async function judge(row, w, common, tests, seen) {
 }
 const watch = (row, at, faults, w) => (s, open) => {
   if (!s) return; const now = Date.now() - at;
-  if (w && mode.startsWith('L') && now - (row.trace?.at(-1).at ?? -9e9) > 10000) {
+  if (w && mode.startsWith('L') && now - (row.trace?.at(-1).at ?? -9e9) > 3000) {
     const v = Object.values(s.results), text = squeal(w, 'status').stdout.split('\n').slice(0, 12).join(' | ');
     (row.trace ??= []).push({ at: now, open, rows: Object.keys(s.keys).length, keyed: Object.values(s.keys).filter(Boolean).length, pass: v.filter(x => x === 'pass').length, fail: v.filter(x => x === 'fail').length, status: text.slice(0, 700) });
   }
@@ -213,12 +219,13 @@ async function roundA(k, row, one, tests) {
 async function roundB(k, row) {
   const [name, how] = row.kind.split(':'), tests = 30, base = join(root, `b${k}`), one = join(base, 'one'), common = join(one, '.git');
   build(one, tests);
-  if (how === 'late') put(one, 'node_modules/.testslow', '4000');
+  const slow = { late: '4000', both: '15000', slow15: '15000', both3: '3000' }[how];
+  if (slow) put(one, 'node_modules/.testslow', slow);
   squeal(one, 'start');
   const until = Date.now() + 40000; let id;
   while (Date.now() < until) { id ??= snapshot(one, common)?.id; if (id && (mode === 'L-base' ? Object.values(snapshot(one, common).keys).filter(Boolean).length === tests || Object.keys(snapshot(one, common).keys).length === tests : /of \d+ stored for other/.test(logOf(common, id)))) break; await sleep(50); }
   row.first = [takenOf(logOf(common, id)), nums(logOf(common, id), /(\d+) of (\d+) stored/g)];
-  if (how !== 'late') { const s = await settled(one, common, tests); row.oneSettled = s.ok; }
+  if (!slow) { const s = await settled(one, common, tests); row.oneSettled = s.ok; }
   const w = tree(one, join(base, 'above/b')); const n = CASES[name], faults = [testFile(n), testFile(n + 5)];
   if (name === 'pick') put(w, 'node_modules/.pick', 'two');
   if (name === 'hidden') { put(w, 'src/only-hid.mjs', 'export default 0;\n'); put(w, 'node_modules/.hid', 'src/only-hid.mjs'); }
@@ -227,6 +234,10 @@ async function roundB(k, row) {
   if (name === 'pkg') pack(w, 'only-here');
   if (name === 'above') pack(join(base, 'above'), 'only-above');
   put(w, 'node_modules/.slow', '700'); if (how === 'late') { put(w, 'node_modules/.slowpick', '9000'); put(w, 'node_modules/.testslow', '15000'); }
+  // Without a slow resolver: only ten tests of 15 s in both worktrees. `both3`: of 3 s. `slow15`: the resolver as in the other cases.
+  if (how.startsWith('both')) rmSync(join(w, 'node_modules/.slow'));
+  if (how === 'both' || how === 'slow15') put(w, 'node_modules/.testslow', '15000');
+  if (how === 'both3') put(w, 'node_modules/.testslow', '3000');
   const at = Date.now(), seen = watch(row, at, faults, w);
   if (how === 'all') {
     const all = later(w, 'run', '--all', '--wait', '100000');
@@ -241,7 +252,7 @@ async function roundB(k, row) {
   }
   const bad = row.runWrong; await judge(row, w, common, tests, seen); row.wrong ||= !!bad;
   row.faultsFail = faults.every(f => row.compared.failsHere.includes(f)) && row.compared.failsPlain.length === 2;
-  drop(one, w); if (how === 'late') { unslow(one); const s = await settled(one, common, tests); row.oneSettled = s.ok; }
+  drop(one, w); if (slow) { unslow(one); const s = await settled(one, common, tests); row.oneSettled = s.ok; }
   await third(row, one, common, tests, join(base, 'c'));
   squeal(one, 'stop'); row.valid = row.first[1].length > 0 && row.taken.some(t => t[0] > 0);
   if (!process.env.KEEP) rmSync(base, { recursive: true, force: true });
