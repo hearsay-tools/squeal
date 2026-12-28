@@ -80,6 +80,12 @@ pub(crate) fn when_free<T, E>(
         busy = true;
     }
 }
+/// The daemon counts the limit of a request in whole milliseconds and closes the
+/// connection there, so this can come a moment before the caller's own limit. It
+/// is a call that timed out, and not a daemon that left (032-1072).
+pub(crate) fn cut_short(e: &io::Error, by: Instant) -> bool {
+    e.kind() == io::ErrorKind::UnexpectedEof && Instant::now() + AGAIN >= by
+}
 /// `when_free` for a command, which names a daemon that stays busy.
 pub(crate) fn answered<T>(
     end: Instant,
