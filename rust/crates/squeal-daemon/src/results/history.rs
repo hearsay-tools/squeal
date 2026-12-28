@@ -138,7 +138,7 @@ impl<'a> Evidence<'a> {
             .optional()
     }
 
-    fn verify_value(
+    pub(super) fn verify_value(
         &mut self,
         wt: &str,
         f: &TestFileRef,

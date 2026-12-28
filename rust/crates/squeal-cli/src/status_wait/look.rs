@@ -137,20 +137,23 @@ fn before_first_look(root: &Path, end: Instant, found: &mut Option<Live>, resume
 
 /// Whether the daemon began and has not saved a pass over the disk yet.
 pub(crate) fn unlooked(root: &Path) -> bool {
-    tells(root, repos::unlooked).unwrap_or(false)
+    tells(root, |s, id, common| {
+        Ok(repos::unlooked(s, id)? || squeal_daemon::results::pending_upgrade(s, common)?)
+    })
+    .unwrap_or(false)
 }
 
 /// Whether the daemon works without a file watch. Its own note says so, for as
 /// long as it lasts.
 pub(crate) fn limited(root: &Path) -> bool {
     let noted = |s: &Snapshot<'_>, id: &str| Ok(daemon_notes(s, id)?.iter().any(is_limit));
-    tells(root, noted).unwrap_or(false)
+    tells(root, |s, id, _| noted(s, id)).unwrap_or(false)
 }
 
 /// What the store says of this worktree's daemon.
 fn tells(
     root: &Path,
-    read: impl Fn(&Snapshot<'_>, &str) -> Result<bool, StoreError>,
+    read: impl Fn(&Snapshot<'_>, &str, &Path) -> Result<bool, StoreError>,
 ) -> Option<bool> {
     let wait = Duration::from_millis(500);
     let options = ReadOptions {
@@ -160,7 +163,7 @@ fn tells(
     let id = worktree_id_for(root).ok()?;
     let common = squeal_store::layout::resolve_common_dir(root).ok()??;
     let store = squeal_store::layout::StorePaths::of(&common).store;
-    match read_with(&store, StoreKind::Main, options, |s| read(s, &id)) {
+    match read_with(&store, StoreKind::Main, options, |s| read(s, &id, &common)) {
         Ok(told) => Some(told),
         // Nobody knows: ask the daemon.
         Err(StoreError::Busy { .. }) => Some(true),
