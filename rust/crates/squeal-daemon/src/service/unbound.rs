@@ -103,6 +103,12 @@ impl<P> Table<P> {
 }
 
 impl<P> Table<P, First> {
+    pub(super) fn waiting(&self) -> bool {
+        let now = Instant::now();
+        self.slots.lock().unwrap().iter().any(|s| {
+            s.entry.expiry > now && matches!(s.phase, Phase::Parked(_) | Phase::CheckedOut)
+        })
+    }
     pub(super) fn reserve_first(
         &self,
         first: First,
