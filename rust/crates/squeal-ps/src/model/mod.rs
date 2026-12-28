@@ -22,3 +22,4 @@ pub mod sql;
 pub mod store_processes;
 pub mod types;
 pub mod work;
+pub mod worktrees;

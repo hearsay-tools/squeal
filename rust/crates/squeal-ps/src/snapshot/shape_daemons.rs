@@ -9,6 +9,7 @@ use crate::model::measure::{ProcessCost, sum_costs};
 use crate::model::pids::PidMap;
 use crate::model::types::TestProcessModel;
 use crate::model::work::{DaemonWork, Phase, phase_text};
+use crate::model::worktrees::ServedWorktree;
 use crate::ticks_to_ms;
 
 use super::machines::{MachineRecord, machine_of, read_machines_at};
@@ -121,6 +122,12 @@ impl<P: Fn(&FoundDaemon, Option<&DaemonWork>, f64) -> Phase> Daemons<'_, '_, P> 
             (model.first.work.get(pid)).or_else(|| model.second.work.get(pid));
         let own = phase_text((self.phase)(d, work, model.now));
         let state = findings.states.get(pid).cloned();
+        let served = self.r.served.get(pid);
+        let mut shown = work_of(work, findings.drain_left_ms.get(pid).copied());
+        if let Some(served) = served {
+            shown.pending = sum(served, |w| w.pending);
+            shown.running = sum(served, |w| w.running);
+        }
         PsDaemon {
             pid,
             phase: own,
@@ -137,7 +144,7 @@ impl<P: Fn(&FoundDaemon, Option<&DaemonWork>, f64) -> Phase> Daemons<'_, '_, P> 
             cost: Cost::of(self.r.costs.get(pid)),
             permits: (model.pool.pool.held)
                 .map(|_| model.pool.permits.get(pid).copied().unwrap_or(0.0)),
-            work: work_of(work, findings.drain_left_ms.get(pid).copied()),
+            work: shown,
             consumers: work.map_or_else(Vec::new, |w| {
                 w.consumers
                     .iter()
@@ -154,6 +161,7 @@ impl<P: Fn(&FoundDaemon, Option<&DaemonWork>, f64) -> Phase> Daemons<'_, '_, P> 
                 .collect(),
             flags: findings.daemons.get(pid).cloned().unwrap_or_default(),
             hosts: self.hosts_of(pid, d.worktree_id.as_deref()),
+            worktrees: d.is_native().then(|| served.cloned()),
         }
     }
 
@@ -176,6 +184,11 @@ impl<P: Fn(&FoundDaemon, Option<&DaemonWork>, f64) -> Phase> Daemons<'_, '_, P> 
         pids.extend(hosts.map(|h| h.pid));
         pids
     }
+}
+
+/// `None` when one of them is unknown.
+fn sum(served: &[ServedWorktree], of: fn(&ServedWorktree) -> Option<f64>) -> Option<f64> {
+    served.iter().map(of).sum()
 }
 
 /// `workOf`: `drainLeftMs` is the drain the flags found.

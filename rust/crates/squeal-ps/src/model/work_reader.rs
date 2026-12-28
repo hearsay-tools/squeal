@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) const PENDING: &str = "SELECT pending, count(*) AS n FROM test_file_keys
+pub(in crate::model) const PENDING: &str = "SELECT pending, count(*) AS n FROM test_file_keys
   WHERE worktree_id = ? AND pending IS NOT NULL GROUP BY pending";
 pub(super) const OPEN_RUNS: &str =
     "SELECT worktree_id, id, test_files, checkpoint_id, started_at FROM runs

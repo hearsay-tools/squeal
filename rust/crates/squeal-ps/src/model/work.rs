@@ -280,4 +280,5 @@ fn by_store(daemons: &[FoundDaemon]) -> Vec<(String, Vec<&FoundDaemon>)> {
 
 #[path = "work_reader.rs"]
 mod reader;
+pub(super) use reader::PENDING;
 use reader::*;
