@@ -109,7 +109,12 @@ pub(in crate::service) fn drive(ctx: &mut Live<'_>, hook: &Hook) -> Result<Reply
                 return ctx.confirm_idle(step, epoch);
             }
             match step.prepare().event {
-                Event::Before { .. } => before::run(ctx, step),
+                Event::Before { .. } => {
+                    if ctx.history.is_none() {
+                        ctx.engine()?.look_if_missed();
+                    }
+                    before::run(ctx, step)
+                }
                 Event::Stop { guarded: false, .. } | Event::SubagentStop { .. } | Event::Settle => {
                     fast::run(ctx, step)
                 }
