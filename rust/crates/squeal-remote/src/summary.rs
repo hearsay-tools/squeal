@@ -14,6 +14,7 @@ pub const DORMANT_TEXT: &str = "dormant: starts on first code edit or squeal run
 pub const IDLE_RELEASED_PREFIX: &str = "remote machine released after ";
 pub const LEASE_WAIT_TEXT: &str = "waiting for lease";
 const NEXT: &str = "disk measured again at the first run or wait from ";
+const RETRY: &str = "Squeal tries again by itself from ";
 const FORCE: &str = ", or at once after squeal pools sleep";
 const LEGACY_FORCE: &str = ", or at once after squeal remote sleep";
 
@@ -34,6 +35,8 @@ pub struct LaneReport {
     pub proven_at: Option<i64>,
     pub machine: Option<String>,
     pub next_check_at: Option<i64>,
+    /// From when Squeal connects again without a request.
+    pub retry_at: Option<i64>,
 }
 
 impl LaneReport {
@@ -44,6 +47,7 @@ impl LaneReport {
             proven_at: None,
             machine: None,
             next_check_at: None,
+            retry_at: None,
         }
     }
 }
@@ -132,6 +136,10 @@ pub fn remote_summary_line(input: &SummaryInput<'_>) -> Result<String, InvalidTi
     )];
     if let Some(at) = next_check_at {
         parts.push(next_check_text(at, input.sleeps_on_idle)?);
+    } else if matches!(state, RemoteState::Refused | RemoteState::Unreachable)
+        && let Some(at) = input.reports.iter().filter_map(|r| r.retry_at).min()
+    {
+        parts.push(format!("{RETRY}{}", iso_string(at as f64)?));
     }
     let lanes = match input.lanes {
         [] => String::new(),
@@ -216,7 +224,21 @@ pub fn stack_summary_line(state: StackState<'_>, pools: &str, passed: &[&str]) -
         StackState::Dormant => format!("stack {DORMANT_TEXT} ({pools})"),
         StackState::Walking => format!("stack: finding a free pool of {pools}"),
         StackState::Remote { line, .. } if line.starts_with(IDLE_RELEASED_PREFIX) => line.into(),
-        StackState::Remote { pool, line } => format!("pool {pool}: {line}{after}"),
+        StackState::Remote { pool, line } => {
+            let lost = matches!(
+                read_state(line),
+                Some((_, RemoteState::Refused | RemoteState::Unreachable, _))
+            );
+            // 026 D20.6: a bound daemon never walks its stack again.
+            let stays = if lost && pools != pool {
+                format!(
+                    "; this daemon stays with {pool}: squeal stop, then squeal start looks at each pool again ({pools})"
+                )
+            } else {
+                String::new()
+            };
+            format!("pool {pool}: {line}{after}{stays}")
+        }
         StackState::Local { pool, lease } => format!(
             "pool {pool}: runs are here{}{after}",
             lease.map(|l| format!(" (lease {l})")).unwrap_or_default()

@@ -307,6 +307,11 @@ impl Lane {
             s.failures += 1;
             now.saturating_add(backoff_ms(s.failures - 1))
         });
+        // One that sleeps, or answered no wake, is left alone until a request.
+        let spent = self.o.share.as_ref().is_some_and(|m| m.wakes_spent());
+        if recheck.is_none() && !s.waiting_for_wake && !spent {
+            s.report.retry_at = Some(s.retry);
+        }
         drop(s);
         if let Some(h) = old {
             let _ = h.close();

@@ -20,7 +20,7 @@ use squeal_text::detail::full_suite::full_suite_text;
 use squeal_text::detail::identity::status_revision_text;
 use squeal_text::detail::imports::import_default_lines;
 use squeal_text::detail::lint::lint_status_part;
-use squeal_text::detail::remote::{container_lines, remote_lines, unlisted_text};
+use squeal_text::detail::remote::{container_lines, remote_lines, remote_lost, unlisted_text};
 use squeal_text::detail::shared::{node_mismatch_lines, squeal_mismatch_lines};
 use squeal_text::group::group_tier_lines;
 use squeal_text::js::{js_min, num};
@@ -141,6 +141,7 @@ pub fn format_status(result: &Object, o: &FormatOptions<'_>) -> Result<JsString,
         all: full,
         base: o.base.cloned(),
         locked: o.locked,
+        remote_lost: v.remote.as_ref().is_some_and(remote_lost),
     };
     lines.extend(outstanding_lines(w, o.now, cmd, &options, o.zone)?);
     lines.extend(code_status_lines(v.code.as_ref(), cmd));

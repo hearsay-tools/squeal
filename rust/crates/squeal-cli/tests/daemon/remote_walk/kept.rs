@@ -83,6 +83,11 @@ fn a_full_run_that_no_pool_took_starts_when_the_machine_is_back() {
         assert!(said.contains("box unreachable ("), "{said}");
         answers.push(said);
     }
+    let status = bounded(&repo, &["status"], Duration::from_secs(5)).stdout;
+    assert!(
+        status.contains("; Squeal looks again by itself"),
+        "{status}"
+    );
     fs::remove_file(&refuse).unwrap();
     assert!(started(&repo, Duration::from_secs(90)) > 0, "forgotten");
     for said in answers {

@@ -60,7 +60,12 @@ fn a_lost_connect_backs_off_until_an_explicit_reach_and_closes_planning() {
     opts.eager = false;
     let lane = Lane::new(opts);
     assert_eq!(lane.report().state, LaneState::NotConnected);
-    assert_eq!(lane.first_connect().state, LaneState::Unreachable);
+    let since = std::time::UNIX_EPOCH;
+    let before = since.elapsed().unwrap().as_millis() as i64;
+    let lost = lane.first_connect();
+    assert_eq!(lost.state, LaneState::Unreachable);
+    let pause = lost.retry_at.unwrap() - before;
+    assert!((30_000..60_000).contains(&pause), "{pause} ms");
     let file = object! {"path"=>"a","project"=>"p"};
     let run = RunRequest::new(object! {"runId"=>"r","background"=>true}, d.path().into());
     let out = lane.run(&[file], &run).unwrap();
