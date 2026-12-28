@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        second_save: [fresh, many, settings, spares, skip]
+        side: [base, head]
     steps:
       - uses: actions/checkout@v4
         with:
