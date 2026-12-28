@@ -14,6 +14,10 @@ jobs:
         with: { ref: cez/60735288-shared-walks }
       - uses: actions/cache@v4
         with: { path: "~/.cargo/registry\nrust/target", key: "walk-check-${{ github.sha }}", restore-keys: "walk-check-\nwalk-join-new-\nlater-probe3-" }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile && pnpm run build && git status --short plugins
       - run: |
           cd rust && rustup toolchain install && cargo build --release --locked -p squeal-cli --bin squeal --features squeal-daemon/dev-harness
           mkdir -p ../o && cp target/release/squeal ../o/ && cp -a ../plugins/claude-code ../o/plugin && git log -1 --format=%H
