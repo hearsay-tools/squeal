@@ -427,7 +427,7 @@ def prepare(s):
 def run_count(s,wall):
     db=sqlite3.connect(f"file:{s.store()}?mode=ro",uri=True,timeout=20)
     rows=db.execute("select test_files from runs where started_at>=?",(wall,)).fetchall();db.close()
-    return dict(collections.Counter(p for (row,) in rows for p in json.loads(row)))
+    return dict(collections.Counter(p["path"] if isinstance(p,dict) else p for (row,) in rows for p in json.loads(row)))
 
 def go(s):
     poll=None
