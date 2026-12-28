@@ -1,0 +1,16 @@
+{
+  "sha": "12050b65096445345895676b3bbb86b85f2354ce",
+  "run": 52265155275,
+  "commands": [
+    "pnpm install --frozen-lockfile",
+    "pnpm run lint",
+    "pnpm run typecheck",
+    "pnpm run build"
+  ],
+  "codes": {
+    "lint": 0,
+    "typecheck": 0,
+    "build": 0
+  },
+  "gitStatus": ""
+}

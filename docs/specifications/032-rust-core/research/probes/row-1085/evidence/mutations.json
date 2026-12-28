@@ -1,0 +1,200 @@
+[
+  {
+    "mechanism": "key-comparison",
+    "path": "crates/squeal-engine/src/assembly/later.rs",
+    "test": "a_result_of_another_content_lists_nothing",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j",
+      "6",
+      "-p",
+      "squeal-daemon",
+      "--features",
+      "dev-harness",
+      "--lib",
+      "--",
+      "a_result_of_another_content_lists_nothing",
+      "--test-threads=1",
+      "--ignored"
+    ],
+    "control": {
+      "code": 0,
+      "passed": true,
+      "failed": false
+    },
+    "outcome": "killed",
+    "mutant": {
+      "code": 101,
+      "passed": false,
+      "failed": true
+    },
+    "run": 52270100196,
+    "assertionExcerpt": "\n\n---- registration::faults::later::a_result_of_another_content_lists_nothing stdout ----\n\nthread 'registration::faults::later::a_result_of_another_content_lists_nothing' (9852) panicked at crates/squeal-daemon/src/registration/../../tests/registration/later.rs:247:5:\nassertion `left == right` failed\n  left: 14\n right: 0\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\n"
+  },
+  {
+    "mechanism": "peer-failure-rule",
+    "path": "crates/squeal-daemon/src/test_news/proof.rs",
+    "test": "review_a_peer_failure_witness_is_not_a_recorded_local_match",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j",
+      "6",
+      "-p",
+      "squeal-daemon",
+      "--features",
+      "dev-harness",
+      "--lib",
+      "--",
+      "review_a_peer_failure_witness_is_not_a_recorded_local_match",
+      "--test-threads=1"
+    ],
+    "control": {
+      "code": 0,
+      "passed": true,
+      "failed": false
+    },
+    "outcome": "killed",
+    "mutant": {
+      "code": 101,
+      "passed": false,
+      "failed": true
+    },
+    "run": 52266153414,
+    "assertionExcerpt": "\n\n---- test_news::parity::witnesses::review_a_peer_failure_witness_is_not_a_recorded_local_match stdout ----\n\nthread 'test_news::parity::witnesses::review_a_peer_failure_witness_is_not_a_recorded_local_match' (3190) panicked at crates/squeal-daemon/src/test_news/parity/witnesses.rs:182:5:\npeer failure became a recorded local match\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\n"
+  },
+  {
+    "mechanism": "confirm-failure",
+    "path": "crates/squeal-engine/src/assembly/complete.rs",
+    "test": "a_later_failure_of_another_worktree_runs_here_first",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j",
+      "6",
+      "-p",
+      "squeal-daemon",
+      "--features",
+      "dev-harness",
+      "--lib",
+      "--",
+      "a_later_failure_of_another_worktree_runs_here_first",
+      "--test-threads=1",
+      "--ignored"
+    ],
+    "control": {
+      "code": 0,
+      "passed": true,
+      "failed": false
+    },
+    "outcome": "killed",
+    "mutant": {
+      "code": 101,
+      "passed": false,
+      "failed": true
+    },
+    "run": 52267926136,
+    "assertionExcerpt": "\n\n---- registration::faults::later::a_later_failure_of_another_worktree_runs_here_first stdout ----\n\nthread 'registration::faults::later::a_later_failure_of_another_worktree_runs_here_first' (3575) panicked at crates/squeal-daemon/src/registration/../../tests/registration/later.rs:177:5:\nfixture barrier timed out\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\n"
+  },
+  {
+    "mechanism": "end-rest",
+    "path": "crates/squeal-engine/src/assembly/later.rs",
+    "test": "a_hook_at_rest_brings_what_was_stored_since",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j",
+      "6",
+      "-p",
+      "squeal-daemon",
+      "--features",
+      "dev-harness",
+      "--lib",
+      "--",
+      "a_hook_at_rest_brings_what_was_stored_since",
+      "--test-threads=1",
+      "--ignored"
+    ],
+    "control": {
+      "code": 0,
+      "passed": true,
+      "failed": false
+    },
+    "outcome": "killed",
+    "mutant": {
+      "code": 101,
+      "passed": false,
+      "failed": true
+    },
+    "run": 52267926136,
+    "assertionExcerpt": "\n\n---- registration::faults::later::a_hook_at_rest_brings_what_was_stored_since stdout ----\n\nthread 'registration::faults::later::a_hook_at_rest_brings_what_was_stored_since' (3559) panicked at crates/squeal-daemon/src/registration/../../tests/registration/later.rs:299:5:\nfixture barrier timed out\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\nthe engine ended: Ok(Err(Custom { kind: BrokenPipe, error: \"journal writer closed\" }))\nthe engine ended: Ok(Err(Custom { kind: BrokenPipe, error: \"journal writer closed\" }))\n\n\n"
+  },
+  {
+    "mechanism": "pause",
+    "path": "crates/squeal-engine/src/assembly/later.rs",
+    "test": "a_run_of_many_files_costs_few_looks",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j",
+      "6",
+      "-p",
+      "squeal-engine",
+      "--lib",
+      "--",
+      "a_run_of_many_files_costs_few_looks",
+      "--test-threads=1"
+    ],
+    "control": {
+      "code": 0,
+      "passed": true,
+      "failed": false
+    },
+    "outcome": "killed",
+    "mutant": {
+      "code": 101,
+      "passed": false,
+      "failed": true
+    },
+    "run": 52266153414,
+    "assertionExcerpt": "\n\n---- assembly::later::tests::a_run_of_many_files_costs_few_looks stdout ----\n\nthread 'assembly::later::tests::a_run_of_many_files_costs_few_looks' (3091) panicked at crates/squeal-engine/src/assembly/later.rs:236:9:\nassertion `left == right` failed\n  left: [15000, 35000, 55000, 68000]\n right: [15000, 78000]\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\n"
+  },
+  {
+    "mechanism": "inherited-pass-rule",
+    "path": "crates/squeal-daemon/src/test_news/proof.rs",
+    "test": "each_hook_counts_a_result_that_another_worktree_made",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "-j",
+      "6",
+      "-p",
+      "squeal-cli",
+      "--test",
+      "cli",
+      "--",
+      "each_hook_counts_a_result_that_another_worktree_made",
+      "--test-threads=1"
+    ],
+    "control": {
+      "code": 0,
+      "passed": true,
+      "failed": false
+    },
+    "outcome": "killed",
+    "mutant": {
+      "code": 101,
+      "passed": false,
+      "failed": true
+    },
+    "run": 52266153414,
+    "assertionExcerpt": "\n\n---- daemon::another_ran::each_hook_counts_a_result_that_another_worktree_made stdout ----\n\nthread '<unnamed>' (4212) panicked at crates/squeal-cli/tests/daemon/another_ran.rs:68:13:\nend of turn: squeal stop hook: hook unavailable\n\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\nthread 'daemon::another_ran::each_hook_counts_a_result_that_another_worktree_made' (4210) panicked at crates/squeal-cli/tests/daemon/another_ran.rs:89:31:\ncalled `Result::unwrap()` on an `Err` value: Any { .. }\n\n\n"
+  }
+]
