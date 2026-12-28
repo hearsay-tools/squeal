@@ -44,6 +44,7 @@ fn a_branch_switch_during_the_cut_changes_the_answer() {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Gap {
     Cut,
+    Look,
     Confirm,
     Listing,
     Run,
@@ -78,7 +79,27 @@ fn branch(t: &Scratch) {
 
 fn race(gap: Gap) {
     let t = Scratch::new(&format!("hint-{gap:?}"));
-    let mut e = busy(&t, t.reg());
+    let reg = if gap == Gap::Look {
+        use std::os::unix::fs::PermissionsExt;
+        let git = t.0.join("git-probe");
+        let script = r#"#!/bin/sh
+/usr/bin/git "$@"
+code=$?
+case " $* " in
+*" status "*)
+  if [ -e DIR/arm ]; then
+    /bin/rm DIR/arm
+    printf 'export default 2;' > DIR/repo/leaf.mjs
+    printf 'during status' > DIR/looked
+  fi;;
+esac
+exit $code
+"#;
+        fs::write(&git, script.replace("DIR", t.0.to_str().unwrap())).unwrap();
+        fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+        t.reg_with(git)
+    } else { t.reg() };
+    let mut e = busy(&t, reg);
     t.write("near.js", PASS);
     if gap == Gap::Delete {
         t.write("near.js", FAIL);
@@ -103,6 +124,7 @@ while(existsSync('../hold')) await new Promise(r=>setTimeout(r,10));} expect(n).
         "leaf.mjs",
         "export {default} from './near'; // still passes",
     );
+    if gap == Gap::Look { fs::write(t.0.join("arm"), "").unwrap(); }
     if gap == Gap::Confirm {
         assert!(!e.confirm_inputs(1_000 + now() as i64).unwrap());
     } else {
@@ -162,6 +184,14 @@ while(existsSync('../hold')) await new Promise(r=>setTimeout(r,10));} expect(n).
         assert_eq!(leaf.states[0].outcome, Outcome::Fail, "stale pass: {gap:?}");
         true
     });
+    if gap == Gap::Look { assert!(t.0.join("looked").exists(), "look injection missed"); }
+    let plain = Command::new(std::env::var("SQUEAL_NODE").unwrap()).args([concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest/vitest.mjs"), "run", "leaf.test.mjs", "--reporter=json"]).current_dir(t.0.join("repo")).output().unwrap();
+    let report = squeal_json::parse(String::from_utf8_lossy(&plain.stdout).trim()).unwrap();
+    assert!(!plain.status.success() && report["numFailedTests"].as_i64() == Some(1), "plain mismatch: {:?}", report);
     println!("B_RAW gap={gap:?} final=fail accepted=true");
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "review probe; real Vitest"]
+fn a_save_inside_the_disk_look_wins() { race(Gap::Look); }
