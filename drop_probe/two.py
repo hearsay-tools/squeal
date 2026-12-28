@@ -82,6 +82,7 @@ def upgrade(n,mode):
  x=F();main=x.r
  try:
   ok,linked,log=seed_both(x)
+  if not ok:emit(event='NOSEED',case=CASE,round=n,seed=log);return False
   told=x.hook('SessionStart')+x.hook('PostToolUse')
   at(x,linked,lambda:x.hook('SessionStart')) if linked else None
   old=rows(x);oldAt=verdict_at(x,main);oldExport=x.cli('export').returncode
@@ -165,6 +166,7 @@ def back(n,via):
  x=F();main=x.r
  try:
   ok,linked,log=seed_both(x);old=rows(x)
+  if not ok:emit(event='NOSEED',case=CASE,round=n,seed=log);return False
   for r in(main,linked):at(x,r,x.stop)
   out={}
   def phase(name,b):
@@ -188,6 +190,42 @@ def back(n,via):
   for r in x.roots:
    try:at(x,r,x.stop)
    except Exception:pass
+def pilot(tag):
+ """One setting per job; prints every attempt with what the test itself saw."""
+ import shutil
+ first,py,leases='first' in tag,'py' in tag,2 if '2' in tag else 1
+ def fixture():
+  x=F()
+  if not py:
+   for f in('test_right.py','test_red.py'):(x.r/f).unlink()
+   c=json.loads((x.r/'squeal.config.json').read_text());del c['pytest'];put(x.r/'squeal.config.json',json.dumps(c));x.paths=[p for p in x.paths if p.endswith('.mjs')];x.commit('vitest only')
+  if 'one' in tag:
+   for f in('right.test.mjs','red.test.mjs'):(x.r/f).unlink()
+   x.paths=[p for p in x.paths if p not in('right.test.mjs','red.test.mjs')];x.commit('one file')
+  q=x.h/'.config/squeal/pools.json';c=json.loads(q.read_text());c['pools']['box']['maxLeases']=leases;put(q,json.dumps(c));return x
+ x=None;t0=time.monotonic();n=0
+ while time.monotonic()-t0<100:
+  if first or not x:
+   if x:x.stop()
+   x=fixture()
+   if not first:x.start();x.await_values()
+  bad=x.r/'data/bad.mjs'
+  if bad.exists():bad.unlink();x.await_values()
+  if not first:x.stop()
+  begin=now();m={}
+  def mutate():
+   until=time.monotonic()+15
+   while time.monotonic()<until:
+    if any(e.get('method')=='tree' and e['event']=='request' and e['at']>=begin for e in x.wire()):
+     d=RNG.uniform(.05,.6);time.sleep(d);put(bad,f'bad {n}');m['at']=now();return
+    time.sleep(.003)
+  t=threading.Thread(target=mutate);t.start();x.start()
+  if first:x.status(1000)
+  else:x.cli('run','--all','--force','--wait=1000')
+  t.join(20);s=x.await_values();v=x.values(s).get(A);seen=[json.loads(l) for l in x.seen.read_text().splitlines()];o=x.oracle().get(A);z=m.get('at',0)
+  emit(event='PILOT',tag=tag,n=n,a=[v,o],wrong=v=='pass' and o=='fail',wire=[[e['method'],e['event'][:4],e['at']-z] for e in x.wire() if e.get('method') in('tree','start','run','write') and e['at']>=begin],seen=[[q['bad'],q['at']-z] for q in seen if q['name']=='a' and q['at']>=begin]);n+=1
+ x.stop()
+if CASE.startswith('PILOT'):pilot(CASE);sys.exit()
 done=0;t0=time.monotonic()
 for n in range(PART*100,PART*100+ROUNDS+4):
  if done>=ROUNDS or time.monotonic()-t0>1500:break
