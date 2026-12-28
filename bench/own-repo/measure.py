@@ -62,19 +62,19 @@ def event(kind, file, tool='Read', old='', new=''):
 def active():
     return store('select started_at,json_array_length(test_files) from runs where started_at>=? and ended_at is null and json_array_length(test_files)>1', start)
 
-def load(file, a, b, limit=190):
-    # Sample immediately before the write, not before the preceding pause or hook.
+def load(file, a, b, limit=120):
+    # Rust inserts its runs only at completion. Require a live group, then
+    # corroborate the overlap from timestamps after the group is written.
     until = now() + limit
     while True:
-        if active() or now() >= until:
-            event('PreToolUse', file, old=a, new=b)
-            snap = status()
-            c = snap.get('counts', {})
-            waiting = c.get('pending', 0) + c.get('unknown', 0)
-            open_runs = active()
-            if (waiting and open_runs) or now() >= until:
-                return dict(**snap, waiting=waiting, open=open_runs)
-        time.sleep(2)
+        event('PreToolUse', file, old=a, new=b)
+        snap = status()
+        c = snap.get('counts', {})
+        waiting = c.get('pending', 0) + c.get('unknown', 0)
+        live = snap.get('phases', {}).get('running', 0)
+        if (live > 4 and c.get('pending', 0)) or now() >= until:
+            return dict(**snap, waiting=waiting, open=live)
+        time.sleep(4)
 
 def hear(file, test, title, a, b, t, limit):
     hooks = []
@@ -106,6 +106,9 @@ def edit(name, broken, idx):
     row = dict(name=name, broken=broken, index=idx, reach=reach, write=stamp, **snap)
     out('write', **row)
     row.update(hear(file, test, title, a, b, t, 130))
+    row['saved'] = store('''select r.recorded_at-?, r.outcome from results r join checks c on c.id=r.check_id
+              where c.test_path=? and c.kind='test' and instr(c.full_name,?)>0 and r.recorded_at>=?
+              order by r.recorded_at''', stamp, test, title, stamp)
     rows.append(row)
     out('edit', **row)
 
@@ -119,7 +122,7 @@ def trace(row):
     marks = store('''select r.recorded_at-?, r.outcome from results r join checks c on c.id=r.check_id
               where c.test_path=? and c.kind='test' and instr(c.full_name,?)>0 and r.recorded_at between ? and ?
               order by r.recorded_at''', t, test, title, t, t + (row['told'] or 130)*1000)
-    row['overlap'] = any(a < t and (not b or b > t) for a,b,_,_,n,_ in runs if n>1)
+    row['overlap'] = any(a < t and (not b or b > t) for a,b,_,_,n,_ in runs if n>4)
     out('trace', index=row['index'], overlap=row['overlap'], marks=marks,
         runs=[[a-t, b and b-t, state, rev, n, hit] for a,b,state,rev,n,hit in runs])
 
@@ -138,7 +141,7 @@ def verify(row):
     wrong = sum(answer != want for answer in row['heard'])
     out('plain', index=row['index'], expected=want, wrong=wrong, tests=len(checks),
         failures=sum(c['status']=='failed' for c in checks))
-    return not wrong and row['told'] and row['waiting'] and row['open'] and row['overlap']
+    return not wrong and row['told'] and row['waiting'] and row['open'] > 4 and row['overlap']
 
 def ready():
     p = run([*cli, '--version'])
@@ -167,8 +170,13 @@ def main():
         ready()
         for name in names:
             for broken in (True, False):
-                time.sleep(15 if not rows else 30)
+                time.sleep(135 if mode == 'warm' else 30)
                 edit(name, broken, len(rows))
+        # A concurrent background group can still be open when the last hook returns.
+        last = rows[-1]['write']
+        for _ in range(24):
+            if store('select 1 from runs where started_at between ? and ? and (ended_at is null or ended_at>?) and json_array_length(test_files)>4', start, last-1, last): break
+            time.sleep(3)
         for row in rows: trace(row)
     finally:
         rc = run([*cli, 'stop']).returncode; out('stop', rc=rc); time.sleep(4)
