@@ -80,6 +80,7 @@ def full():
         idle = listed and at > 60 and not ph.get('running') and not ph.get('queued') and all(x[2] for x in r)
         quiet = (quiet or time.time()) if idle else None
         if time.time() - said > (60 if PILOT else 300): said = time.time(); out('progress', t=round(at), runs=len(r), cpu=round(cpu() - c0), mem=mem(), **last)
+        if at > 120 and (s.get('daemon') or {}).get('state') not in ('alive', None): out('daemon-gone', t=round(at), daemon=s['daemon'], counts=c); break
         if quiet and time.time() - quiet > (90 if done else 330): break
     r = runs(); n, l = left()
     (OUT / 'runs.json').write_text(json.dumps([dict(id=x[0], start=x[1] / 1000 - t0, end=x[2] and x[2] / 1000 - t0, state=x[3], files=[f['path'] for f in json.loads(x[4])]) for x in r]))
@@ -135,7 +136,7 @@ def result(path, title, since, want):
     if not r:
         r = store("select k.outcome,max(t.at),r.run_id from known_states k join checks c on c.id=k.check_id join test_file_keys n on n.worktree_id=k.worktree_id and n.project=c.project and n.path=c.test_path join results r on r.check_id=c.id and r.key=n.key and r.outcome=k.outcome join transitions t on t.worktree_id=k.worktree_id and t.check_id=c.id and t.to_outcome=k.outcome and t.at>=? where k.worktree_id=? and k.validity='current' and n.pending is null and c.test_path=? and c.kind='test' and instr(c.full_name,?)>0 group by c.id", since, w, path, title)
     return next((x for x in r if x[0] == want), None)
-def edit(name, broken, settle=120, limit=900):
+def edit(name, broken, settle=360, limit=900):
     f, good, bad, test, title, reach = PAIRS[name]; sign = '//'; p = W / f; x = p.read_text(); a, b = (good, bad) if broken else (bad, good); assert x.count(a) == 1, (f, a, x.count(a))
     y = x.replace(a, b) + ('' if broken else f'{sign} fix {label} {name}\n'); event('PreToolUse', f, old=a, new=b); c0 = cpu(); n0 = len(hook_times); open0 = busy()
     since = int(time.time() * 1000); t = now(); p.write_text(y); word = 'FAIL  ' if broken else 'PASS  '; want = 'fail' if broken else 'pass'; got = told = named = None
@@ -165,7 +166,7 @@ def edits():
     for n in PAIRS:
         for broken in (True, False):
             if time.time() > DEADLINE - 1000: out('no-time', name=n, broken=broken); continue
-            many = n.startswith('many'); edit(n, broken, settle=0 if many else 120)
+            many = n.startswith('many'); edit(n, broken, settle=0 if many else 360)
     for f, x in keep.items(): (W / f).write_text(x)
     out('restored', git=sp.run(['git', 'status', '--short'], capture_output=True, text=True).stdout)
 def end():
