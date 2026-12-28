@@ -222,6 +222,7 @@ impl WorktreeEngine {
             return self.accept_pass(batch);
         }
         if let Some(mut next) = self.publishing.take() {
+            crate::trace::note(format!("saved keys of {} files, partial {}", next.len(), next.partial));
             for (file, kept) in retained {
                 if self.remote.lookup.inherited.remove(&file).is_none() {
                     return Err(io::Error::other("no matching inherited candidate"));
@@ -504,12 +505,14 @@ impl WorktreeEngine {
         let rev = batch.pass.revision();
         let changed = batch.changed();
         if batch.withdraws(&self.ledger) {
+            crate::trace::note(format!("keys withdrawn: numbered {:?} touched {} moved {:?} lost {} forced {} updates {}", rev.number(), rev.touched().len(), batch.pass.moved().iter().take(4).collect::<Vec<_>>(), batch.lost, batch.force_withdrawal, rev.updates().len()));
             self.regrown = false;
             self.note_withdrawal()?;
         }
         self.bare |= batch.force_withdrawal;
         let numbered = rev.number().is_some();
         if numbered {
+            crate::trace::note(format!("revision {:?}: {:?}", rev.number(), rev.changes().iter().take(4).filter_map(|c| Some(String::from_utf8_lossy(self.ledger.paths().resolve(c.path)?).into_owned())).collect::<Vec<_>>()));
             self.note_edit(rev);
             self.scheduler.note_revision(self.now);
             self.note_gap_edit();

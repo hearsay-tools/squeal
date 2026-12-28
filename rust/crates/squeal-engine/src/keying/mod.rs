@@ -191,6 +191,7 @@ impl Keying {
         if ledger.head().is_none() || self.waiting == Some(ledger.epoch()) {
             return Ok(None);
         }
+        let mut laps = crate::trace::Laps::new("keys ms");
         let plan = Plan::new(
             ledger,
             listing,
@@ -200,6 +201,7 @@ impl Keying {
             &mut self.selection,
             &mut self.modules,
         )?;
+        laps.lap("plan");
         let mut extras = BTreeSet::new();
         let mut unobserved = listing.declare(&self.selection.reach);
         let mut answered = false;
@@ -225,6 +227,10 @@ impl Keying {
             extras.extend(&self.extras);
             extras.extend(ledger.unverified());
         }
+        laps.lap("inputs");
+        if extras != self.extras || declared != self.declared || unobserved {
+            crate::trace::note(format!("  ANOTHER LOOK FIRST: new inputs {}, gone {}, unobserved {unobserved}", extras.difference(&self.extras).count(), self.extras.difference(&extras).count()));
+        }
         if extras != self.extras || declared != self.declared || unobserved {
             listing.set_extras(&extras.iter().copied().collect::<Vec<_>>());
             self.declared = declared;
@@ -240,7 +246,7 @@ impl Keying {
                 return Err(invalid(format!("no observation of {}", path(ledger, id)?)));
             }
         }
-        reads::build(
+        let built = reads::build(
             ledger,
             listing,
             plan,
@@ -249,7 +255,10 @@ impl Keying {
             &self.names,
             &mut self.memo,
         )
-        .map(Some)
+        .map(Some);
+        laps.lap("build");
+        laps.end();
+        built
     }
 }
 

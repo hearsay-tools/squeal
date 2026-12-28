@@ -1,0 +1,98 @@
+name: Own repository, traced (branch only)
+on:
+  push:
+    branches: ["cez/60735288-own-repo-trace"]
+permissions:
+  contents: read
+  actions: read
+env:
+  COMMIT: c829e59066f3d5030699c9296b9ddd3a09ccf025
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      matrix:
+        include:
+          - { side: B, ref: 5b0a817c63ee42185dae45734cfec1e9601ee887 }
+    env:
+      TARGET: x86_64-unknown-linux-musl
+      CARGO_INCREMENTAL: "0"
+      GIT_NO_REPLACE_OBJECTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.ref || github.sha }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          sed -i 's/"version": "0.1.812"/"version": "0.2.0-beta.238"/' package.json
+          grep -q '"version": "0.2.0-beta.238"' package.json
+          cd rust && rustup toolchain install && rustup target add "$TARGET"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: own-repo-trace-${{ hashFiles('rust/Cargo.lock') }}-${{ matrix.side }}-${{ github.sha }}
+          restore-keys: own-repo-trace-${{ hashFiles('rust/Cargo.lock') }}-
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          export RUSTFLAGS='-C target-feature=+crt-static' CC_x86_64_unknown_linux_musl=musl-gcc CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc
+          (cd rust && cargo build --locked --release --target "$TARGET" -p squeal-cli)
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" --out bundles --version 0.2.0-beta.238 --commit "$(git rev-parse HEAD)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.side }}
+          path: bundles
+  case:
+    needs: build
+    name: starts ${{ matrix.round }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { round: 1, order: S B }
+          - { round: 2, order: B S }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo mkdir -p /home/user && sudo chown "$USER" /home/user
+          mkdir /home/user/in && cp bench/own-repo/* /home/user/in/
+          bash /home/user/in/setup.sh "$COMMIT" S B
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bundle-*
+          path: /home/user/bundles
+      - uses: actions/download-artifact@v4
+        with:
+          name: pair-1
+          path: /home/user/pair
+          run-id: 52161023016
+          github-token: ${{ github.token }}
+      - run: touch /home/user/trace.log && mkdir /home/user/all
+      # Each side alone on the same machine, the first one by turns.
+      - env:
+          STARTS: 1
+        run: |
+          rc=0
+          for s in ${{ matrix.order }}; do bash /home/user/in/one.sh $s || rc=1; done
+          exit $rc
+      - if: always()
+        run: cp /home/user/trace.log /home/user/machine.txt /home/user/all/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: starts-${{ matrix.round }}
+          path: /home/user/all

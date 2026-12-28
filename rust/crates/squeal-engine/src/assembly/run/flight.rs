@@ -208,6 +208,7 @@ impl Flight {
             cut.deadline = cut.deadline.min(deadline);
             return Ok(false);
         }
+        crate::trace::note(format!("RUN {} cut: {cause:?}", self.sequence));
         let host = self.owned.as_mut().unwrap_or_else(|| &mut hosts[self.part]);
         let delivery = call.cancel(host, cause, budget)?;
         self.cut = Some(Cut {

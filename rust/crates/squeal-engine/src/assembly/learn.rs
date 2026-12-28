@@ -370,6 +370,10 @@ impl WorktreeEngine {
             &[],
         )?;
         let shared = growth.shared;
+        crate::trace::note(format!(
+            "  learned: grown {} shared {shared} known {known}",
+            growth.files.len()
+        ));
         let growth = growth.any() && !known;
         if growth {
             self.keying.invalidate();
