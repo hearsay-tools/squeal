@@ -1,5 +1,5 @@
-//! 032-1076. The background run gives way as soon as an accepted edit reaches
-//! a test by the last publication, and not only when the next one is saved.
+//! 032-1076, 1110. The background run gives way when an edit reaches a test
+//! by the last publication. A hint can ask even before the first disk pass.
 //! Beside a run whose tests write into the worktree that can take minutes: each
 //! write is a change, and ends the listing. The scheduler decides
 //! (`Scheduler::edit_comes`), and nothing is keyed, told or saved for it.
@@ -9,6 +9,28 @@ use squeal_scheduler::{Cancel, Kind, Lane, RunId};
 use squeal_wire::runner::Change;
 
 impl WorktreeEngine {
+    /// A single hint at the test itself or a known import can cost a false cut
+    /// (e.g. a touch). It cannot satisfy a read: the caller still observes the
+    /// entire batch, and neither a revision nor a result bypasses its writer.
+    pub(super) fn cut_on_hint(&mut self, batch: &squeal_watch::Batch) -> io::Result<()> {
+        let [path] = batch.paths.as_slice() else {
+            return Ok(());
+        };
+        if batch.lost.is_none()
+            && self.can_give_way()
+            && let Some(index) = &self.inventory.index
+            && index.fresh(&self.ledger)
+            && let Some(name) = path.to_str().filter(|s| scan::bytes_alone(s))
+            && let Some(id) = self.ledger.paths().lookup(name.as_bytes())
+            && self.ledger.record(id).is_some()
+        {
+            let lanes = self.edit_lanes(index, std::iter::once(id), true);
+            self.give_way(&lanes);
+            self.send_cuts()?;
+        }
+        Ok(())
+    }
+
     /// Before the revision is accepted, while the last keys still stand. New
     /// bytes in a file that a test reads are an edit. A file that comes or goes
     /// is none here: the tests of the run itself make and remove such files. If
@@ -33,6 +55,16 @@ impl WorktreeEngine {
             let name = str::from_utf8(self.ledger.paths().resolve(c.path)?).ok()?;
             scan::bytes_alone(name).then_some(c.path)
         });
+        let lanes = self.edit_lanes(index, names, false);
+        self.give_way(&lanes);
+    }
+
+    fn edit_lanes(
+        &self,
+        index: &Index,
+        names: impl Iterator<Item = PathId>,
+        hint: bool,
+    ) -> HashSet<Lane> {
         let mut lanes = HashSet::new();
         for path in names {
             for file in index.readers_of(&self.ledger, path) {
@@ -43,14 +75,19 @@ impl WorktreeEngine {
                 if let Some(lane) = self.fast_lane(self.inventory.part(id), owner)
                     && !lanes.contains(&lane)
                     && let Some(key) = index.get(&self.ledger, &file)
-                    && (self.reads(key, &file, path) || self.imports_directly(key, &file, path))
+                    && (self.imports_directly(key, &file, path)
+                        || if hint {
+                            self.ledger.paths().lookup(file.path.as_bytes()) == Some(path)
+                        } else {
+                            self.reads(key, &file, path)
+                        })
                     && !self.keying.is_setting(&self.ledger, &file, index, path)
                 {
                     lanes.insert(lane);
                 }
             }
         }
-        self.give_way(&lanes);
+        lanes
     }
 
     /// Before its first result, a declared input has no observed read. The
