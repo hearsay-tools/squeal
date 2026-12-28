@@ -14,6 +14,10 @@ on:
       build_run:
         type: string
         required: false
+      mutation_cases:
+        type: string
+        default: '[0,1,2,3,4,5]'
+        required: false
 permissions:
   contents: read
   actions: read
@@ -151,7 +155,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mutation: [0,1,2,3,4,5]
+        mutation: ${{ fromJSON(inputs.mutation_cases || '[0,1,2,3,4,5]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
