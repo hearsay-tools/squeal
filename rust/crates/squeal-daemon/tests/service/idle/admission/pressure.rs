@@ -34,8 +34,9 @@ fn a_pending_key_keeps_the_waiters_place() {
     let l = Live::new();
     let s = l.session("s", Harness::ClaudeCode);
     l.blocked();
+    assert_eq!(s.end_late(now_ms()), None);
     assert!(matches!(
-        s.end(true).owed.get(&FILE.into()),
+        s.idle().unwrap().owed.get(&FILE.into()),
         Some(Saved::Key(Some(_)))
     ));
     pending(admit(&s).unwrap());
@@ -48,14 +49,15 @@ fn a_pending_key_keeps_the_waiters_place() {
 fn a_new_end_with_an_untold_failure_keeps_the_waiters_place() {
     let l = Live::new();
     let s = l.session("s", Harness::ClaudeCode);
-    assert!(s.end(true).owed.is_empty());
+    assert!(s.idle().is_none());
     let w = pending(admit(&s).unwrap());
     let e = engine(&s);
     assert!(!e.answering());
     l.edit(RED);
     l.settled();
-    // The waiter has not polled since the previous, empty end.
-    assert!(s.end(false).owed.contains_key(&FILE.into()));
+    // The SessionStart waiter has not polled since before the late End.
+    assert_eq!(s.end_late(now_ms()), None);
+    assert!(s.idle().unwrap().owed.contains_key(&FILE.into()));
     assert!(e.answering());
     let report = s.wake(Action::Poll(w));
     s.vote(report, true);

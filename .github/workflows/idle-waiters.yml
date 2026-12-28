@@ -40,3 +40,9 @@ jobs:
           cat /proc/loadavg
           awk '$1>=12{exit 1}' /proc/loadavg
           nice -n 10 cargo test --locked -j 4 -p squeal-daemon --features daemon-allocator --lib -- pressure:: --include-ignored --nocapture --test-threads=1
+      - name: Parked sessions
+        if: always()
+        run: |
+          cat /proc/loadavg
+          awk '$1>=12{exit 1}' /proc/loadavg
+          nice -n 10 cargo test --locked -j 4 -p squeal-cli --test cli -- daemon::restart::waiter::resumed::pressure --nocapture

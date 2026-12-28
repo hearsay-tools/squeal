@@ -57,7 +57,7 @@ impl<E, P> Authority<E, P> {
             timely(by)?;
             let effects = slot.accept(id)?;
             slot.report = None;
-            slot.write = Write::Busy;
+            slot.begin_write();
             let submission = Submission {
                 book: self,
                 pin,
@@ -110,7 +110,7 @@ impl<E, P> Authority<E, P> {
             {
                 return Err(Error::Busy);
             }
-            slot.write = Write::Busy;
+            slot.begin_write();
             Ok(Submission {
                 book: self,
                 pin,
