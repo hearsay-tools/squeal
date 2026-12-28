@@ -28,16 +28,38 @@ def streams(path):
 
 def recount(rows):
     oracles = defaultdict(dict)
+    commands = defaultdict(list)
+    edited = defaultdict(float)
     metrics = Counter()
     details = dict(wrong=[], countMismatches=[], failureBeforeOwn=[],
                    calibration=[], settled=[], rest=[], crashes=[], idle=[])
     hook_names = Counter()
     for row in rows:
         kind = row['kind']
-        if kind == 'oracle':
+        if kind in ['write','unlink']:
+            edited[row['root']] = row['t']
+        elif kind == 'command' and row['args'][:2] == ['status','--json']:
+            try:
+                packet = json.loads(row['result'].get('stdout',''))
+            except ValueError:
+                continue
+            commands[row['root']].append((row, packet))
+            commands[row['root']] = commands[row['root']][-20:]
+        elif kind == 'oracle':
             oracles[row['root']][row['tree']] = row['truth']
         elif kind == 'snapshot':
             metrics['samples'] += 1
+            # Old probe rows lack the direct refusal flag. Match their exact
+            # file rows/revision to completed raw commands after the last edit.
+            # Retain ambiguity rather than inventing a verdict classification.
+            candidates = [(call,packet) for call,packet in commands[row['root']]
+                if call['t']-call['result']['ms']/1000 >= edited[row['root']]
+                and packet.get('revision') == row['revision']
+                and packet.get('selection',{}).get('testFiles') == row['rows']]
+            refused = row.get('noVerdict')
+            if refused is None and candidates:
+                refused = all(packet.get('selection',{}).get('result')=='none' for _,packet in candidates)
+            metrics['refused'] += refused is True
             if row['crossed']:
                 metrics['crossed'] += 1
                 continue
@@ -50,8 +72,12 @@ def recount(rows):
             for path, got in row['current'].items():
                 if truth.get(path) != got:
                     metrics['wrongCurrent'] += 1
+                    metrics['refusedWrong' if refused else 'wrongVerdict'] += 1
                     details['wrong'].append(dict(root=row['root'], path=path,
-                        got=got, expected=truth.get(path), t=row['t']))
+                        got=got, expected=truth.get(path), t=row['t'],
+                        noVerdict=refused, commandCandidates=[dict(t=call['t'], code=call['result']['code'],
+                            args=call['args'], result=packet.get('selection',{}).get('result'),
+                            reason=packet.get('selection',{}).get('reason')) for call,packet in candidates]))
         elif kind == 'unreadable-status':
             metrics['unreadable'] += 1
         elif kind == 'hook':
@@ -78,7 +104,10 @@ def recount(rows):
                 record['origins'] = dict(Counter(r['origin_kind']+':'+r['origin_worktree'] for r in row['after']))
             details['rest'].append(record)
         elif kind in ['crash-window', 'crash-window-final']:
-            details['crashes'].append({k:v for k,v in row.items() if k not in ['rows','keys']})
+            record = {k:v for k,v in row.items() if k not in ['rows','keys']}
+            if 'keys' in row:
+                record['pendingKeys'] = dict(Counter(r['root'].split('/')[-1] for r in row['keys'] if r['pending']))
+            details['crashes'].append(record)
         elif kind == 'idle-without-calls':
             details['idle'].append(row)
         elif kind == 'driver-error':

@@ -4,7 +4,7 @@ on:
     inputs:
       stage:
         type: choice
-        options: [build, pilot, count, crash, idle, rest-pilot, long, mutations, verify, recount]
+        options: [build, pilot, count, crash, idle, rest-pilot, long, mutations, verify, recount, repeat]
         default: build
         required: true
       head_sha:
@@ -19,6 +19,10 @@ on:
         default: '[0,1,2,3,4,5]'
         required: false
       evidence_runs:
+        type: string
+        default: '[]'
+        required: false
+      repeat_plan:
         type: string
         default: '[]'
         required: false
@@ -107,7 +111,7 @@ jobs:
             rust/target
           key: row1085-${{ matrix.version }}-${{ inputs.head_sha }}
   plan:
-    if: inputs.stage == 'pilot' || inputs.stage == 'count' || inputs.stage == 'crash' || inputs.stage == 'idle' || inputs.stage == 'rest-pilot' || inputs.stage == 'long'
+    if: inputs.stage == 'pilot' || inputs.stage == 'count' || inputs.stage == 'crash' || inputs.stage == 'idle' || inputs.stage == 'rest-pilot' || inputs.stage == 'long' || inputs.stage == 'repeat'
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -115,11 +119,15 @@ jobs:
       - id: plan
         env:
           STAGE: ${{ inputs.stage }}
+          REPEAT_PLAN: ${{ inputs.repeat_plan }}
         run: |
           python3 - <<'PY'
           import json,os
           stage=os.environ['STAGE']
-          if stage=='pilot':
+          if stage=='repeat':
+              rows=json.loads(os.environ['REPEAT_PLAN'])
+              assert rows and len(rows)<=40
+          elif stage=='pilot':
               rows=[dict(version=v,shard=i,rounds=1,variant=i,case='A') for v in ['base','head'] for i in range(14)]
           elif stage=='rest-pilot':
               rows=[dict(version=v,shard=9,rounds=1,variant=9,case='A') for v in ['base','head']]

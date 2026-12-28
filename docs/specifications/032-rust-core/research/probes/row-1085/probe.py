@@ -143,6 +143,8 @@ class Trial:
         current = {r['path']: r.get('verdict') for r in rows if r['state'] == 'current'}
         row = self.record('snapshot', root=root.name, tree=after, crossed=before != after or generation % 2 != 0 or generation != self.generations.get(root.name,0),
                           generationBefore=generation, generationAfter=self.generations.get(root.name,0),
+                          noVerdict=j.get('selection',{}).get('result')=='none',
+                          reason=j.get('selection',{}).get('reason'), commandCode=p['code'],
                           current=current, counts=j.get('testFileCounts'),
                           revision=j.get('revision'), listed=j.get('testFilesListed'),
                           rows=rows)
