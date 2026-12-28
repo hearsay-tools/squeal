@@ -1,0 +1,35 @@
+name: Root names (branch only)
+
+# Spec 032: which entries of the worktree's root come and go while one test file runs alone.
+on:
+  push:
+    branches: ["cez/60735288-own-repo-names"]
+
+permissions:
+  contents: read
+
+env:
+  COMMIT: c829e59066f3d5030699c9296b9ddd3a09ccf025
+
+jobs:
+  names:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo mkdir -p /home/user && sudo chown "$USER" /home/user
+          mkdir /home/user/in && cp bench/own-repo/* /home/user/in/
+          sudo apt-get install -y -qq inotify-tools strace > /dev/null
+          bash /home/user/in/setup.sh "$COMMIT" P B
+      - run: bash /home/user/in/names.sh P
+      - if: ${{ !cancelled() }}
+        run: bash /home/user/in/names.sh B
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: names
+          path: /home/user/names
+          retention-days: 30
