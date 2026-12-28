@@ -21,8 +21,11 @@ clean() {
     PATH="$d/home/.local/bin:$root/n/bin:/usr/bin:/bin" UV_PYTHON_INSTALL_DIR="$root/python" npm_config_store_dir="$root/pstore" \
     GIT_NO_REPLACE_OBJECTS=1 "$@"
 }
-order='stable new'
-if (( round % 2 == 0 )); then order='new stable'; fi
+case $(( (round - 1) % 3 )) in
+  0) order='stable line247 new';;
+  1) order='line247 new stable';;
+  2) order='new stable line247';;
+esac
 rc=0
 for side in $order; do
   s=B; [[ $side != stable ]] || s=S

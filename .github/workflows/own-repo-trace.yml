@@ -1,4 +1,4 @@
-name: Own repository, traced (032-1109 phases)
+name: Own repository, traced (032-1110 phases)
 on:
   push:
     branches: ["cez/60735288-own-245-bench"]
@@ -17,6 +17,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { store: short, group: all, round: 1 }
+          - { store: short, group: all, round: 2 }
+          - { store: short, group: all, round: 3 }
           - { store: fresh, group: left, round: 1 }
           - { store: fresh, group: right, round: 1 }
           - { store: fresh, group: left, round: 2 }
@@ -57,6 +60,12 @@ jobs:
         with:
           name: bundle-clocks
           path: bundles/bundle-new
+          run-id: 52389925666
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle-clocks
+          path: bundles/bundle-line247
           run-id: 52379081739
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4

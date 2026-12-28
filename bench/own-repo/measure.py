@@ -106,12 +106,12 @@ def edit(name, broken, idx):
     stamp = ms(); t = now(); P(file).write_text(y)
     row = dict(name=name, broken=broken, index=idx, reach=reach, write=stamp, **snap)
     out('write', **row)
-    reader = readable.start(cli, run, test, dest, idx, stamp)
+    reader = None if mode == 'short' else readable.start(cli, run, test, dest, idx, stamp)
     row.update(hear(file, test, title, a, b, t, 130))
     row['saved'] = store('''select r.recorded_at-?, r.outcome from results r join checks c on c.id=r.check_id
               where c.test_path=? and c.kind='test' and instr(c.full_name,?)>0 and r.recorded_at>=?
               order by r.recorded_at''', stamp, test, title, stamp)
-    reader.join(40)
+    if reader: reader.join(40)
     rows.append(row)
     out('edit', **row)
 
@@ -149,7 +149,7 @@ def verify(row):
 
 def ready():
     p = run([*cli, '--version'])
-    assert {'stable':'0.1.812','beta245':'0.2.0-beta.245','new':'0.2.0-beta.247'}[side] in p.stdout
+    assert {'stable':'0.1.812','line247':'0.2.0-beta.247','new':'0.2.0-beta.247'}[side] in p.stdout
     if mode == 'warm':
         assert store('select id from worktrees where root=?', str(W))
     out('start', rc=run([*cli, 'start']).returncode)
