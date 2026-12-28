@@ -133,6 +133,7 @@ def cold(n,pilot=False):
 
 def wrong(n,project_only=False):
  version='4.1.10' if n>=36 else '5.0.3'
+ if n>=60:version='5.0.3'
  form=['one','extension','folder','query'][n%4];during=n%2==1;placement='worktree' if n%8==0 else 'other' if n%8==1 else 'project'
  if project_only:placement='project'
  # Query at the project covers both exact-file and directory-end variants.
@@ -143,6 +144,7 @@ def wrong(n,project_only=False):
   if during:
    # A path wait wakes remote planning, but returns before the held test completes.
    x.status(2000)
+   if not text(x.mark):x.status(4000)
    by=time.monotonic()+12
    while not text(x.mark) and time.monotonic()<by:time.sleep(.01)
    if not text(x.mark):
@@ -226,3 +228,9 @@ if CASE=='Bextra':
  for n in range(40,60):run(n,wrong,True)
 if CASE=='F':
  for n,layout in enumerate(['literal-root','external-root']):run(n,edge,layout)
+if CASE=='G':
+ for n in range(60,80):run(n,wrong,True)
+ for n in [80,81]:run(n,wrong)
+ from collections import Counter
+ rows=[r for r in RECORDS if r.get('eligible')]
+ emit(summary=dict(eligible=len(rows),byPlacement=dict(Counter(r['placement'] for r in rows)),byForm=dict(Counter(r['form'] for r in rows)),byTime=dict(Counter('during' if r['during'] else 'rest' for r in rows)),unfinished=[r['unfinished'] for r in RECORDS if 'unfinished' in r]))
