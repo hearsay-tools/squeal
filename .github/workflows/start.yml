@@ -1,0 +1,63 @@
+name: 032-1108 start sync proof
+on:
+  push:
+    branches: ['cez/60735288-start-warm2']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  exercise:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [W0, W1, W2]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 64
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            rust/target
+          key: review1106-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            review1099-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+            ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Fixtures
+        if: matrix.trial != 'mutation' && matrix.trial != 'crates'
+        run: |
+          cp -r probe1106 /tmp/pr1106
+          for v in 5.0.3 4.1.10; do
+            mkdir /tmp/v$v
+            (cd /tmp/v$v && printf '{"type":"module","dependencies":{"vitest":"%s","vite":"8.4.0"}}' "$v" > package.json && pnpm install --no-frozen-lockfile --config.minimum-release-age=0)
+          done
+      - name: Proof on exact revision
+        run: |
+          set -eu
+          head=$(git rev-parse HEAD^)
+          echo "Product $head"
+          for rev in 03d6cca17c "$head"; do
+            git switch --detach "$rev"
+            echo "Compare $rev"
+            (cd rust && cargo build --locked -p squeal-cli -q -j 4)
+            python3 -u /tmp/pr1106/go.py head '${{ matrix.trial }}' | tee /tmp/results
+            python3 - <<'PY'
+          import json,collections
+          rows=[json.loads(line) for line in open('/tmp/results') if line.startswith('{')]
+          print('ORACLE',len(rows),collections.Counter(r.get('action') for r in rows))
+          for r in rows:
+            if 'round' not in r or r['faults'] or r['mismatch'] or len(r['plain'])!=2 or r['plain']!=r['final']:print('CHECK',r.get('round'),r.get('unfinished'),r.get('final'))
+          PY
+          done
