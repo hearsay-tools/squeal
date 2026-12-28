@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative } from "node:path";
 
-const [adapterFile, area, first, bases, OUT, per = "4"] = process.argv.slice(2) as string[];
+const [adapterFile, area, first, bases, OUT, per = "4", focus = ""] = process.argv.slice(2) as string[];
 const { createVitestAdapter } = await import(adapterFile!);
 const TEST = "test/p.test.ts";
 const W = (s: string) => `export const which = "${s}";\n`;
@@ -40,6 +40,8 @@ const pieces: Record<string, (b: Build, i: number) => void> = {
   aliasOne: (b, i) => { const f = b.pick(["src/plugin/index.ts", "packages/lib/a.ts", "src/x.ts"]); b.cfg.alias.push(`{ find: /^one${i}$/, replacement: join(d, "${f}") }`); b.targets.push(f); b.t.give(f, W("a")); b.imports.push(`one${i}`); },
   aliasOneString: (b, i) => { const f = b.pick(["src/plugin/index.ts", "src/x.ts"]); b.cfg.alias.push(`{ find: "str${i}", replacement: join(d, "${f}") }`); b.targets.push(f); b.t.give(f, W("a")); b.imports.push(`str${i}`); },
   aliasGroup: (b, i) => { b.cfg.alias.push(`{ find: /^grp${i}-([a-z]+)$/, replacement: join(d, "packages/$1/src/index.ts") }`); b.t.give("packages/lib/src/index.ts", W("a")); b.imports.push(`grp${i}-lib`); },
+  aliasGroupTsx: (b, i) => { b.cfg.alias.push(`{ find: /^@own\\/plug${i}-([a-z0-9-]+)\\/screen$/, replacement: join(d, "plugins/$1/src/screen/index.tsx") }`); b.t.give("plugins/rep/src/screen/index.tsx", `export * from "./part";\n`); b.t.give("plugins/rep/src/screen/part.ts", W("a")); b.t.give("plugins/two/src/screen/index.tsx", W("two")); b.t.give(`src/pl${i}.ts`, `import "@own/plug${i}-rep/screen";\n${W("a")}`); b.imports.push(b.pick([`@own/plug${i}-rep/screen`, `../src/pl${i}`])); },
+  aliasFolderDeep: (b) => { const n = b.pick(NAMES); b.cfg.alias.push('{ find: "@", replacement: join(d, "src") }'); b.t.give(`src/part/${n}${b.pick([".ts", ".tsx", "/index.ts", "/index.tsx"])}`, `import "@/${b.pick(NAMES)}";\n${W("a")}`); for (const m of NAMES) b.t.give(`src/${m}.ts`, W("a")); b.imports.push(`@/part/${n}`); },
   aliasGroupGone: (b, i) => { b.cfg.alias.push(`{ find: /^gone${i}-([a-z]+)$/, replacement: join(d, "packages/$1/src/index.ts") }`); b.t.give(`src/ag${i}.ts`, `import("gone${i}-nope").catch(() => 0);\n${W("g")}`); b.imports.push(`../src/ag${i}`); },
   pnpm: (b) => { const at = "node_modules/.pnpm/pdep@1.0.0/node_modules/pdep"; b.t.give(`${at}/package.json`, '{"name":"pdep","version":"1.0.0","type":"module","main":"./a.js"}'); b.t.give(`${at}/a.js`, W("dep")); b.t.link(at, "node_modules/pdep"); b.t.give("src/pn.ts", `import "pdep";\n${W("a")}`); b.imports.push(b.pick(["pdep", "../src/pn"])); },
   aliasBare: (b, i) => { b.targets.push("src/x"); b.cfg.alias.push(`{ find: "bare${i}", replacement: join(d, "src/x") }`); b.t.give(`src/x${b.pick(CODE)}`, W("a")); b.imports.push(`bare${i}`); },
@@ -72,6 +74,18 @@ const pieces: Record<string, (b: Build, i: number) => void> = {
 /** The change. Names come from what the walk lists most of the time, so that a change can matter. */
 const changes: Record<string, (b: Build, list: string[]) => string | null> = {
   twin: (b, l) => { const p = b.pick(l); const s = b.pick([p.slice(0, p.length - extname(p).length), p, dirname(p)]); if (s === "." || s === "") return null; const q = s + b.pick(EXTS); return add(b, q); },
+  /** What an alias with a group leads to: gone, a folder with an index, a link, another ending, or a new neighbour. */
+  groupTarget: (b) => { const all = ["packages/lib/src/index.ts", "plugins/rep/src/screen/index.tsx"].filter((p) => b.t.has(p)); if (!all.length) return null; const p = b.pick(all), how = b.pick(["gone", "folder", "emptyFolder", "link", "ending", "neighbour", "wholeGone", "parentLink"]);
+    const text = readFileSync(b.t.at(p), "utf8"), bare = p.slice(0, p.length - extname(p).length);
+    if (how === "wholeGone") rmSync(b.t.at(p.split("/").slice(0, 2).join("/")), { recursive: true });
+    else if (how === "neighbour") return add(b, bare + b.pick(EXTS.filter((e) => e !== extname(p))));
+    else if (how === "parentLink") { const d = dirname(p); renameSync(b.t.at(d), b.t.at("moved")); b.t.link("moved", d); }
+    else { rmSync(b.t.at(p)); if (how === "folder") { b.t.write(`${p}/index.ts`, W("f")); } if (how === "emptyFolder") mkdirSync(b.t.at(p)); if (how === "link") { b.t.write("elsewhere.ts", text); b.t.link("elsewhere.ts", p); } if (how === "ending") b.t.write(bare + b.pick([".js", ".mts", extname(p) === ".ts" ? ".tsx" : ".ts"]), text); }
+    return `${p} ${how}`; },
+  /** Beside or in place of what a folder alias leads to: a nearer ending, an index file, a manifest. */
+  folderTarget: (b) => { const all = b.t.all("src").filter((e) => !e.link && e.p !== "src"); if (!all.length) return null; const e = b.pick(all), s = e.dir ? e.p : e.p.slice(0, e.p.length - extname(e.p).length);
+    const how = b.pick(["ending", "index", "manifest", "twinOfFolder"]); if (how === "ending" || how === "twinOfFolder") return add(b, s + b.pick([".js", ".mjs", ".mts", ".tsx", ".ts", ".jsx", ".json"])); if (how === "index") return add(b, `${s}/index${b.pick([".js", ".mjs", ".mts", ".tsx", ".ts", ".jsx", ".json"])}`);
+    b.t.give(`${s}/other.ts`, W("o")); return add(b, `${s}/package.json`) && (b.t.write(`${s}/package.json`, '{"main":"./other.ts"}'), `${s}/package.json main other`); },
   asFolder: (b, l) => { const p = b.pick(l); const s = p.slice(0, p.length - extname(p).length); return add(b, `${b.pick([s, p, dirname(p)])}/index${b.pick(CODE)}`); },
   manifest: (b, l) => { const f = dirname(b.pick(l)), p = join(f, "package.json"); if (installed(p)) return null; const t = b.pick(b.t.all(f === "." ? "" : f).filter((e) => !e.dir && !e.p.includes("package.json")).concat({ p: join(f, "new.ts"), link: false, dir: false })); const to = `./${relative(f, t.p)}`; const old = json(b.t.at(p)); const name = Object.keys((old?.imports as object) ?? {})[0] ?? "#h0"; const next = b.pick<object>([{ ...old, main: to }, { ...old, exports: to }, { ...old, exports: { ".": to } }, { ...old, exports: [to] }, { ...old, module: to }, { ...old, imports: { [name]: to } }, { ...old, type: old?.type === "module" ? "commonjs" : "module" }, { ...old, browser: to }, { ...old, name: b.pick(["me", "lib", "x"]) }, { ...old, exports: { "./*": "./*.ts" } }, {}]); b.t.write(p, JSON.stringify(next)); return `${p} ${JSON.stringify(next)}`; },
   tsconfig: (b, l) => { const f = dirname(b.pick(l)); const p = join(f, b.pick(["tsconfig.json", "tsconfig.json", "jsconfig.json"])); const t = b.pick(['{"compilerOptions":{"baseUrl":".","paths":{"@/*":["./*"],"~/*":["./*"],"../src/*":["./*"]}}}', '{"extends":"./nope.json"}', '{"compilerOptions":{"jsx":"preserve","experimentalDecorators":true}}', "{}"]); b.t.write(p, t); return `${p} ${t}`; },
@@ -187,6 +201,7 @@ function make(seed: number, root: string) {
   const b: Build = { t: new Tree(root), r, pick, cfg: { alias: [], resolve: [], plugins: [], test: [], head: [] }, imports: [], walked: [], targets: [], manifest: { type: "module" } };
   const chosen: string[] = [];
   const count = 2 + Math.floor(r() * 2);
+  if (focus) { chosen.push(pick(["aliasGroup", "aliasGroupTsx", "aliasFolder", "aliasFolderDeep"])); }
   while (chosen.length < count) { const n = pick(Object.keys(pieces)); if (!chosen.includes(n)) chosen.push(n); }
   // A setting that two pieces give would be a syntax fault in the config.
   chosen.forEach((n, i) => pieces[n]!(b, i));
@@ -217,7 +232,7 @@ for (let seed = Number(first); seed < Number(first) + Number(bases); seed++) {
       const b: Build = { ...c, r, pick: (l) => l[Math.floor(r() * l.length)]! };
       let kind = "", what: string | null = null;
       const list: string[] = [...ra.walk.paths, ...ra.walk.paths, ...b.t.all().filter((e) => !e.dir).map((e) => e.p)];
-      for (let tries = 0; what === null && tries < 40; tries++) { kind = b.pick(Object.keys(changes)); try { what = changes[kind]!(b, list); } catch { what = null; } }
+      for (let tries = 0; what === null && tries < 40; tries++) { kind = b.pick(focus && r() < 0.8 ? ["groupTarget", "folderTarget"] : Object.keys(changes)); try { what = changes[kind]!(b, list); } catch { what = null; } }
       const rb: any = await read(root);
       for (const [way, x, y, rx, ry] of [["comes", at("a"), root, ra, rb], ["goes", root, at("a"), rb, ra]] as any[]) {
         if (rx.error) continue;
