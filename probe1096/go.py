@@ -47,6 +47,10 @@ class Fixture:
    write(root/'setup.mjs',"import fs from 'node:fs';export default function(){fs.writeFileSync('.env.local','GENERATED=1\\n')}\n")
   if kind=='temp':body="fs.writeFileSync('.env','TMP=1\\n');fs.unlinkSync('.env');"
   if kind=='same':body="fs.writeFileSync('.env.local','GENERATED=1\\n');"
+  if kind in ('temporaryRead','restore','slowRead'):
+   body="""const old=fs.existsSync('.env')?fs.readFileSync('.env'):null;
+   try {fs.writeFileSync('.env','TMP=1\\n');if(fs.readFileSync('.env','utf8')!=='TMP=1\\n')throw Error('wrong fixture');WAIT}
+   finally {if(old)fs.writeFileSync('.env',old);else fs.unlinkSync('.env')}""".replace('WAIT',"await new Promise(r=>setTimeout(r,200));" if kind=='slowRead' else '')
   if kind=='change':body="fs.writeFileSync('.env.local','GENERATED='+Date.now());"
   write(root/'vitest.config.mjs',f'''import {{loadEnv}} from 'vite'; import fs from 'node:fs';
 export default async ({{mode}})=>{{
@@ -196,6 +200,7 @@ return {plugins:[{name:'project-option',enforce:'pre',transform(s,id){if(id.ends
 def writer(n,kind,v):
  x=Fixture(v,kind)
  try:
+  if kind=='restore':write(x.root/'.env','TMP=0\n')
   if kind in ['same','setup','pull']:write(x.root/'.env.local','GENERATED=1\n')
   if kind=='pull':
    write(x.root/'generate.cjs',"require('node:fs').writeFileSync('.env.local','GENERATED=1\\n')")
@@ -337,3 +342,7 @@ if trial=='resting':
   for at in [5,15,32,40,52,75,105,115]:
    sleep(max(0,at-ms(t)/1000));s=x.status();say('rests',at,opt(x.marker).count('\n'),action(s['testFileCounts']),action(s['testFilesByPhase']))
  finally:x.close()
+
+if trial=='reads':
+ for kind in ['temporaryRead','restore','slowRead']:
+  for n in range(3):run(n,writer,kind,'5.0.3' if n<2 else '4.1.10')
