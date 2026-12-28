@@ -1,0 +1,41 @@
+name: CI selection after env file additions (032-1102)
+on:
+  push:
+    branches: ["cez/60735288-own-245-bench"]
+    paths: [".github/workflows/own-245-select.yml", "docs/specifications/032-rust-core/research/own-245/select.py"]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bundle-*
+          path: bundles
+          run-id: 52332466016
+          github-token: ${{ github.token }}
+      - run: |
+          pnpm install --frozen-lockfile >/dev/null 2>&1
+          for side in stable new; do
+            mkdir "$side"
+            tar xzf bundles/bundle-"$side"/*.tar.gz -C "$side"
+          done
+          env -i HOME="$HOME" PATH="$PATH" GIT_NO_REPLACE_OBJECTS=1 CI=true python3 -I docs/specifications/032-rust-core/research/own-245/select.py | tee counts.jsonl
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: select-counts
+          path: counts.jsonl
