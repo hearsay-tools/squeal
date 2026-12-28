@@ -1,5 +1,8 @@
 name: Last review of row 1082
 on:
+  push:
+    branches: ['cez/60735288-rev-1082d*']
+    paths: ['.github/workflows/rust-parity.yml']
   workflow_dispatch:
     inputs:
       head:
@@ -22,14 +25,14 @@ env:
   CARGO_INCREMENTAL: "0"
 jobs:
   build:
-    if: inputs.build_run == ''
+    if: ${{ !inputs.build_run }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       matrix:
         include:
           - label: head
-            commit: ${{ inputs.head }}
+            commit: ${{ inputs.head || '677c202b893a79c9259959abe5ba90864a53c416' }}
           - label: base
             commit: 5c97420da87f4f4941367e1b514c8afbe3fef7cf
     steps:
@@ -71,7 +74,7 @@ jobs:
       fail-fast: false
       max-parallel: 10
       matrix:
-        job: ${{ fromJSON(inputs.plan) }}
+        job: ${{ fromJSON(inputs.plan || '[{"mode": "A", "kinds": "edit", "seed": 1, "count": 1}, {"mode": "A", "kinds": "runner+edit", "seed": 2, "count": 1}, {"mode": "A", "kinds": "daemon", "seed": 3, "count": 1}, {"mode": "A", "kinds": "partial", "seed": 4, "count": 1}, {"mode": "A", "kinds": "added", "seed": 5, "count": 1}, {"mode": "B", "kinds": "hidden:plain,local:plain", "seed": 6, "count": 2}, {"mode": "B", "kinds": "hidden:late", "seed": 7, "count": 1}, {"mode": "B", "kinds": "above:kill,pkg:plain", "seed": 8, "count": 2}, {"mode": "B", "kinds": "pick:all", "seed": 9, "count": 1}]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -114,11 +117,11 @@ jobs:
       fail-fast: false
       max-parallel: 10
       matrix:
-        name: ${{ fromJSON(inputs.mutations) }}
+        name: ${{ fromJSON(inputs.mutations || '["none"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.head }}
+          ref: ${{ inputs.head || '677c202b893a79c9259959abe5ba90864a53c416' }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
