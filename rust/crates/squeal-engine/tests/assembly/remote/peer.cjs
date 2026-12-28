@@ -51,6 +51,7 @@ function handle({ id, m, a }) {
   const reply = (r) => process.stdout.write(`${marker}${JSON.stringify({ id, r })}\n`);
   const log = (s) => fs.appendFileSync("calls", `${process.pid} ${s}\n`);
   before(m, log);
+  if (m === "tree") config.extra = a[0].some((e) => e.path === "test_more.py");
   if (m === "tree") return reply({ missing: [] });
   if (m === "install") return reply({ ran: false, command: null });
   if (m === "start") {
@@ -92,6 +93,7 @@ function testFiles(id, reply, log) {
     log("failed pytest listing");
     return fail(id, "pytest listing denied");
   }
+  if (runner === "pytest" && config.extra) log("listed test_more.py");
   return reply(listed().map((path) => ({ project, path })));
 }
 // 032-551: with `split`, Vitest has the spec files and another runner the rest.

@@ -102,6 +102,7 @@ export HOME
 mkdir -p "$HOME"
 cd "$HOME"
 for cmd; do :; done
+case "$cmd" in *" runner-host "*) echo start >> "$HOME/../starts";; esac
 [ -f "$HOME/../frames.sed" ] || exec sh -c "$cmd"
 sh -c "$cmd" | LC_ALL=C sed -u -f "$HOME/../frames.sed"
 "##,
@@ -166,6 +167,14 @@ fn live_pytest_peer_withdraws_before_quiet_when_only_its_install_changes() {
     assert_eq!(after.files[0].remote.as_deref(), Some("fake"));
     assert_eq!(after.files[0].states[0].outcome, Outcome::Fail);
     e.shutdown().unwrap();
+}
+
+fn on_demand(t: &Scratch, seed: Seed) -> WorktreeEngine {
+    let root = t.0.join("repo");
+    let pool = object! {"target"=>"fake","maxLeases"=>1,"runners"=>array!["node-test"],"lanes"=>"all","planning"=>"remote","environmentMode"=>"remote-key","whenLost"=>"not-run","diskCheck"=>object!{"enabled"=>false}};
+    let entry = object! {"stack"=>array!["box"],"start"=>"on-demand","whenFull"=>"wait"};
+    let settings = object! {"repositories"=>object!{root.to_str().unwrap()=>entry},"pools"=>object!{"box"=>pool}};
+    loopback_pool(t, seed, settings)
 }
 
 // 032-1108. Stop the owner before it takes the prepared host. The pool binds
@@ -243,10 +252,7 @@ test('export',()=>{
             original.shutdown().unwrap();
             seed
         };
-        let pool = object! {"target"=>"fake","maxLeases"=>1,"runners"=>array!["node-test"],"lanes"=>"all","planning"=>"remote","environmentMode"=>"remote-key","whenLost"=>"not-run","diskCheck"=>object!{"enabled"=>false}};
-        let entry = object! {"stack"=>array!["box"],"start"=>"on-demand","whenFull"=>"wait"};
-        let settings = object! {"repositories"=>object!{root.to_str().unwrap()=>entry},"pools"=>object!{"box"=>pool}};
-        let mut e = loopback_pool(&t, seed, settings);
+        let mut e = on_demand(&t, seed);
         if !first {
             pump(&mut e, 0);
             assert!(e.ledger().head().is_some());
