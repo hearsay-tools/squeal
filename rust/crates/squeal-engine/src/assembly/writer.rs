@@ -10,6 +10,8 @@ use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 pub(super) struct PendingPass {
     pass: Pass,
     impact: Option<Impact>,
+    /// What it reaches of the runs aside. None: nobody can tell.
+    reached_aside: Option<Vec<TestFileRef>>,
     lost: bool,
     /// Some listings were looked at for the first time, and nothing else.
     first: bool,
@@ -446,6 +448,7 @@ impl WorktreeEngine {
         let force_withdrawal =
             pass.unseen().iter().any(unproven) || self.absent_input_appeared(&pass)?;
         Ok(PendingPass {
+            reached_aside: self.reaches_aside(&pass),
             first,
             pass,
             impact,
@@ -521,6 +524,7 @@ impl WorktreeEngine {
             self.earlier.note(first, changes());
             self.moves.note(changes());
         }
+        self.bar_aside(batch.reached_aside);
         self.listing.accept(&mut self.ledger, batch.pass)?;
         if numbered {
             // A previous listing refusal is not evidence about the new revision.

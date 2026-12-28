@@ -470,10 +470,17 @@ does not know that wait.
 **After a whole inventory (032-696).** A file that came, went or was renamed
 and a new configuration make every kept walk doubtful, and a pause ends the
 runner that could tell. An edit beside it gets a first part too, when a runner
-has more than `whole_listing` tests to walk again. The tests that an edit
-reaches count among them: new bytes in a file that most tests load are a long
-listing too (032-1076). Differences to the above:
+has more than `whole_listing` tests to walk again. The walks that an edit ends
+count among them (`Part::holds`): new bytes in a file that most tests load are a
+long listing too (032-1076). A folder whose names moved ends none, though every
+test that lists it is reached: tests that write into a shared folder all the
+time made each small edit a wide one, with a second listing. Differences to the above:
 
+- A long list gets one also with every walk kept, when that leaves more than
+  `long_listing` tests out: each of them gets a new key and a new row before the
+  edit's first run, and that grows with the list. So an edit of nearly all tests
+  is listed once. Which list comes first is all that changes: a first part makes
+  the same keys, and the whole listing after it makes every key anew.
 - It also takes tests that named an edited file in the last whole inventory, up
   to `tierSize`: first those that import it directly, then the shortest. This is
   an order only. Every walk is asked for again, there and in the rest, so no
@@ -484,12 +491,18 @@ listing too (032-1076). Differences to the above:
   new: a new document alone would cost a listing for nothing. Not beside an open
   run either: that one is judged by the whole inventory, and the rest would wait
   for its end.
-- Except background runs that the edit cut (`give_up_cut_runs`, 032-1076). Once
-  they have ended, the first part begins and nothing of them is saved: they end
-  as cancelled without a report, and all their files are queued again. The edit
-  reaches most tests there, so few of their results would have been of a present
-  key. In the scheduler such a cut counts as one without a result, so three in a
-  row let the next background run go on (`early.rs`).
+- Except background runs that the edit cut (`first/aside.rs`, 032-1076). Once
+  they have ended, the first part begins and they wait aside. The first whole
+  listing that begins after their end judges them, file by file, as if there had
+  been no first part. A first part cannot: it has no key of their files.
+  - They stay in `flights`, behind the others, so what bars an open run bars them
+    too. In the scheduler they hold no lane (`Scheduler::wait_aside`).
+  - What a change reaches is asked of `First::before` as well, since the
+    published first part knows only its own files.
+  - A file that the first part takes, or that somebody asks to run anew, is
+    barred there: an older result must not follow a newer one.
+  - After six more listings, about three edits, the run is given up and all its
+    files are queued again.
 - `First::before` keeps the whole inventory until the next one. Keys, Python
   selections and settled evidence are compared with it, so the rest runs only
   what moved. `First::queue` keeps the others' queue, rests and waits
@@ -592,6 +605,10 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   and executable probes, finds no edit. The epoch is no part of that: a pass
   that found nothing moves it too, and then each listing asked for the next
   one for every other open run (032-602).
+  A run that an edit cut ends within a second or two, and its end begins a
+  listing anew. So a long listing waits for that also when the run has a session
+  of its own, for 2 s at most (`cut_ends_soon`, 032-1076). One that began just
+  before the end asked for walks, and the next listing had to wait for them.
 - **One look for several runs** (`gather.rs`, 032-1034). A look at all files, and
   a listing if the run read something new, costs the same for one run and for
   twenty. So runs of slots that ended well wait for each other: 25 ms, or three

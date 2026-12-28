@@ -62,7 +62,8 @@ impl Flight {
 impl Scheduler {
     /// Frozen key/revision and routing facts, even after re-key or deletion.
     pub fn selected(&self, run: RunId, id: FileId) -> Option<&Work> {
-        self.flights.get(&run)?.selected.get(&id)
+        let f = self.flights.get(&run).or_else(|| self.waiting.get(&run))?;
+        f.selected.get(&id)
     }
 
     /// Progress only. The final report, not this event, settles a file.
@@ -120,6 +121,9 @@ impl Scheduler {
         }
         f.hung = f.hung_at().is_some_and(|at| at <= now);
         f.cancelled = Some(reason);
+        if reason == Cancel::Backlog {
+            self.pardon(run);
+        }
     }
 
     fn preempt(&self, f: &Flight, now: u64, wake: &mut Wake) -> Option<Cancel> {
@@ -222,7 +226,8 @@ impl Scheduler {
         end: End,
         reports: impl IntoIterator<Item = (FileId, Report)>,
     ) -> bool {
-        let Some(f) = self.flights.remove(&run) else {
+        let f = self.flights.remove(&run);
+        let Some(f) = f.or_else(|| self.waiting.remove(&run)) else {
             return false;
         };
         // An offer is not an acquisition. Undo the immediate launch if the
@@ -250,23 +255,28 @@ impl Scheduler {
             .filter(|id| !results.contains_key(id))
             .count();
         let silent = f.silent(end);
+        let whole = f.cancelled.is_none() && end != End::Cancelled;
         for &id in &f.tier.files {
             let asked = (self.files.get(&id)).is_some_and(|e| self.asked_only(&e.work));
             let names = (self.files.get(&id)).and_then(|e| self.names_moved(&f, &e.work));
             let Some(entry) = self.files.get_mut(&id) else {
                 continue;
             };
-            if entry.phase != Phase::Running(run) {
-                continue;
+            let runs = entry.phase == Phase::Running(run);
+            let refused = results.get(&id) == Some(&Report::Unstable) && end != End::NotStarted;
+            if runs && refused {
+                let cut = f.cancelled == Some(Cancel::Backlog);
+                entry.refuse(run, (asked, cut), names.as_ref());
             }
-            let refused = results.get(&id) == Some(&Report::Unstable);
-            if refused && end != End::NotStarted {
-                entry.refuse(asked, names.as_ref());
-            }
-            if end == End::NotStarted {
-                // It had no turn. A newer edit can have given it a better place.
+            // It had no turn, or needs another: no edit has cut that run. Its key
+            // can have moved already, and an edit given it a better place.
+            let again = refused && whole && entry.phase == Phase::Queued;
+            if again || runs && end == End::NotStarted {
                 let before = f.selected[&id].priority;
                 entry.work.priority = entry.work.priority.min(before);
+            }
+            if !runs {
+                continue;
             }
             entry.phase = match results.get(&id) {
                 _ if end == End::NotStarted => Phase::Queued,

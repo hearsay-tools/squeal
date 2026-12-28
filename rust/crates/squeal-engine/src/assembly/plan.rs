@@ -40,6 +40,10 @@ impl Inventory {
         }
         sizes
     }
+    /// One of its runners lists more tests than this.
+    pub fn is_long(&self, tests: usize) -> bool {
+        self.sizes().into_values().any(|n| n > tests)
+    }
     /// `before`: the whole inventory that this one, a first part, came after.
     pub fn replace(
         &self,
@@ -291,6 +295,7 @@ impl WorktreeEngine {
         }
         self.seeded = kept;
         if ahead {
+            self.part_from_cut_runs(&next);
             self.first.queue = self.scheduler.set_aside(|id| next.contains(id));
         }
         let warm = self.config.facts.baseline_on_start() == "lookup-then-run-missing";
@@ -437,6 +442,7 @@ impl WorktreeEngine {
             self.reschedule.clear();
             self.affected.clear();
             self.first.before = None;
+            self.flights.iter_mut().for_each(|f| f.aside = false);
         }
         let last = std::mem::replace(&mut self.inventory, next);
         if ahead {

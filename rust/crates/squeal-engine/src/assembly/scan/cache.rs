@@ -189,6 +189,7 @@ impl WorktreeEngine {
         self.walks.unconfirmed.interrupt();
         for f in self.flights.iter_mut() {
             f.covered = !f.active();
+            f.waits_again();
         }
         let regrown = std::mem::take(&mut self.regrown);
         let changes = &self.invalidations;
@@ -211,6 +212,15 @@ impl WorktreeEngine {
             ..Default::default()
         };
     }
+}
+
+fn names(changes: &[InvalidatedPath]) -> HashSet<&str> {
+    changes.iter().map(|c| c.path.as_str()).collect()
+}
+
+/// The walk names one of these paths, or is of one.
+fn ends(file: &TestFileRef, walk: &Closure, paths: &HashSet<&str>) -> bool {
+    paths.contains(file.path.as_str()) || walk.paths.iter().any(|p| paths.contains(&**p))
 }
 
 /// The paths to ask a runner's graph about. A touched file is the bytes it
@@ -323,9 +333,23 @@ impl Part {
         self.files.len().max(self.closures.len())
     }
 
-    /// How many of them need no new walk.
-    pub(in crate::assembly) fn walked(&self) -> usize {
-        self.closures.len()
+    /// How many walks these edits leave. A moved folder ends none: only tests
+    /// that list it have it in their keys. What can change where an import
+    /// leads is a file that comes or goes, or a setting, and for these
+    /// `begin_scan` has dropped every walk.
+    pub(in crate::assembly) fn holds(&self, changes: &[InvalidatedPath]) -> usize {
+        let paths = names(changes);
+        if self.settings_moved(&paths) {
+            return 0;
+        }
+        let left = self.closures.iter().filter(|(f, c)| !ends(f, c, &paths));
+        left.count()
+    }
+
+    /// A setup file or a setting that every walk of this part depends on.
+    fn settings_moved(&self, paths: &HashSet<&str>) -> bool {
+        let mut files = self.environments.iter().flat_map(|e| &e.runner.files);
+        files.any(|p| paths.contains(p.as_str()))
     }
 
     fn unpack(&mut self) {
@@ -348,18 +372,11 @@ impl Part {
         changes: &[InvalidatedPath],
         affected: &Affected,
     ) {
-        let paths: HashSet<_> = changes.iter().map(|c| c.path.as_str()).collect();
+        let paths = names(changes);
         let files: HashSet<_> = affected.direct.iter().chain(&affected.transitive).collect();
-        self.closures.retain(|file, c| {
-            !files.contains(file)
-                && !paths.contains(file.path.as_str())
-                && !c.paths.iter().any(|p| paths.contains(&**p))
-        });
-        if self
-            .environments
-            .iter()
-            .any(|e| e.runner.files.iter().any(|p| paths.contains(p.as_str())))
-        {
+        self.closures
+            .retain(|file, c| !files.contains(file) && !ends(file, c, &paths));
+        if self.settings_moved(&paths) {
             self.closures.clear();
         }
     }

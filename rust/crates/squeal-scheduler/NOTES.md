@@ -49,9 +49,11 @@ poll for jumps of the calendar. No sleep is needed in a test.
    runs, rests, or its run was lost. `number_after` takes it over for new
    settings, `unlist` for a file whose runner has failed (`kept.rs`).
    In the background that rank is good for one run (032-1076): a file whose
-   run was cut or refused waits among the transitive ones, shortest first, until
-   an edit gives it a new rank. Else the slowest importers of an edited file
-   led every run, each edit cut it, and the quick files never had a turn.
+   run was cut waits among the transitive ones, shortest first, until an edit
+   gives it a new rank. So does one that rests. A refusal in a run that no
+   edit cut leaves the rank: the next run knows what the file reads by then.
+   Else the slowest importers of an edited file led every run, each edit cut
+   it, and the quick files never had a turn.
    `Work.older` says that it changed before the daemon started. It waits
    behind newer work of its origin. While newer edits keep coming it takes part
    in the fair turn, one tier of five, and shares that with newer catch-up
@@ -110,6 +112,12 @@ moved and whoever wrote them. After three in a row the next run waits 30 s,
 then twice as long each time, at most 10 minutes (`rest.rs`). An edit that
 cannot be told apart is run after that rest at the latest.
 
+- A refused run that gave way to an edit (`Cancel::Backlog`) does not count: the
+  edit moved the inputs (032-1079). It can be cut before or after the key moves.
+  Six such runs at most, until the row starts again, for what a test writes looks
+  like an edit too: one that cuts its own run each time rests after nine. A run
+  whose last open file moved (`Cancel::Superseded`) counts, since a test that
+  writes its own input ends each run so. Names (032-910) count as well.
 - `Phase::Unknown` to the outside, so no wait, group or full run waits for it.
   While its last run is still open it is `Queued`: that run tells the reason.
 - `rests_if_refused(run, id)` gives the engine the count and the time for that
