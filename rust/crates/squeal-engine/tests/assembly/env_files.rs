@@ -175,11 +175,11 @@ fn one_save_starts_one_process_for_all_projects() {
     t.write(".env", "VITE_WORD=none\n");
     live.ends(&Outcome::Pass);
     assert_eq!((live.rest(), live.2.len()), (0, 3));
-    // The same bytes again are no change.
+    // A touch retires the process but does not rerun a current test.
     t.write(".env", "VITE_WORD=none\n");
-    live.rest();
+    assert_eq!(live.rest(), 0);
     live.ends(&Outcome::Pass);
-    assert_eq!(live.2.len(), 3);
+    assert_eq!(live.2.len(), 4);
     live.0.shutdown().unwrap();
 }
 

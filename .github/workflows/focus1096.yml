@@ -10,6 +10,10 @@ env:
   CARGO_INCREMENTAL: '0'
 jobs:
   assembly:
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.19.0','26.13.0']
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -20,11 +24,12 @@ jobs:
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
-          node-version-file: .node-version
+          node-version: ${{ matrix.node }}
       - run: pnpm install --frozen-lockfile
       - run: |
           cd rust
           export SQUEAL_NODE=$(command -v node)
+          nice -n 10 cargo test --locked -j 4 -p squeal-wire --test contract
           nice -n 10 cargo test --locked -j 4 -p squeal-engine --test assembly env_files:: -- --ignored --test-threads=1
   keys:
     strategy:

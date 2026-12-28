@@ -91,3 +91,81 @@ fn edited_then_restored() {
 fn edited_and_left() {
     change(false, false);
 }
+
+/// The loader is an external package: a second createVitest in the same
+/// process does not import it again. Pause at a real config hook, not a timer.
+fn cached_package(phase: &str) {
+    let t = project("env-package", "vitest", FORMS[2]);
+    let a = "OPT=good\n";
+    t.write(".env.local", a);
+    t.write("node_modules/words/load.js", "import {readFileSync} from 'node:fs'; import {parseEnv} from 'node:util'; Object.assign(process.env,parseEnv(readFileSync('.env.local','utf8')));");
+    t.write(
+        "a.spec.mjs",
+        "import {expect,it} from 'vitest';it('v',()=>expect(process.env.OPT).toBe('good'));",
+    );
+    let config = |pause: &str| {
+        format!(
+            r#"
+import 'words/load'; import fs from 'node:fs'; import {{ loadEnv }} from 'vite';
+const dir = '{}';
+async function stop(phase) {{
+  if (phase !== '{pause}') return;
+  fs.appendFileSync(dir+'/began',process.pid+'\n');
+  for(let i=0;i<500&&!fs.existsSync(dir+'/go');++i)await new Promise(r=>setTimeout(r,10));
+}}
+export default async ({{mode}}) => {{
+  await stop('create'); loadEnv(mode,process.cwd(),''); await stop('loaded');
+  return {{plugins:[{{name:'pause',configResolved:()=>stop('resolved')}}],
+    test:{{include:['*.spec.mjs'],env:{{OPT:process.env.OPT}}}}}};
+}};"#,
+            t.0.display()
+        )
+    };
+    let warm = phase == "create";
+    t.write("vitest.config.mjs", &config(if warm { "" } else { phase }));
+    let mut live = Live::start(&t);
+    if warm {
+        live.ends(&Outcome::Pass);
+        t.write("vitest.config.mjs", &config(phase));
+    }
+    let began = t.0.join("began");
+    until(|| {
+        live.step();
+        began.exists()
+    });
+    t.write(".env.local", "OPT=bad\n");
+    std::thread::sleep(Duration::from_millis(35));
+    t.write(".env.local", a);
+    fs::write(t.0.join("go"), "").unwrap();
+    until(|| {
+        live.step();
+        let c = live.0.control();
+        c.ready && !c.running && live.0.status().files.iter().any(|f| f.current)
+    });
+    let got = live.0.status().files[0].known.as_ref().unwrap().states[0].outcome;
+    live.0.shutdown().unwrap();
+    let pids = fs::read_to_string(began).unwrap();
+    plain(&t, Outcome::Pass);
+    assert_eq!(got, Outcome::Pass, "{phase}: hosts {pids:?}");
+    assert_ne!(
+        pids.lines().next(),
+        pids.lines().last(),
+        "{phase}: {pids:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn cached_at_create() {
+    cached_package("create");
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn cached_after_load_env() {
+    cached_package("loaded");
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn cached_at_config_resolved() {
+    cached_package("resolved");
+}

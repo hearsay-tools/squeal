@@ -13,6 +13,8 @@ import { VitestWidths, type WidthTable } from "./width.js";
 export type { VitestCoverage } from "./coverage.js";
 
 export interface VitestAdapterOptions {
+  /** Only a dedicated process can be retired and replaced by the engine. */
+  readonly host?: ReturnType<typeof VitestAdapter.host>;
   /** Worktree root. Spec 001 D4: one Vitest instance per worktree. */
   readonly root: AbsolutePath;
   /**
@@ -105,6 +107,7 @@ export async function createVitestAdapter(
     options.cache,
     options.fileStarted,
     options.teardown,
+    options.host,
   );
   await adapter.open();
   return adapter;
@@ -140,6 +143,7 @@ class SizedVitestAdapter extends VitestAdapter implements RunnerAdapter, WidthVa
     cache?: false,
     started?: (testFile: TestFileRef) => () => void,
     teardown?: (files: readonly RelativePath[]) => void,
+    host?: VitestAdapterOptions["host"],
   ) {
     super(
       paths,
@@ -155,6 +159,7 @@ class SizedVitestAdapter extends VitestAdapter implements RunnerAdapter, WidthVa
       cache,
       started,
       teardown,
+      host,
     );
     this.#widths = widths;
     this.traits = vitestTraits({

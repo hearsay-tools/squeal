@@ -38,8 +38,8 @@ export default {
   }}],
   test:{include:["*.test.ts"],globalSetup:"./setup.ts"}
 };`,
-        "setup.ts": `import {existsSync} from "node:fs";
-export default function() { existsSync(".env.local"); }`,
+        "setup.ts": `import {existsSync,writeFileSync} from "node:fs";
+export default function() { existsSync(".env.local"); writeFileSync(".env", "VITE_WORD=one\\n"); }`,
         [TEST.path]: `import { expect, it } from "vitest";
 import text from "./.env.test?raw";
 it("loads the setting and the file", () => expect(text).toContain("TEST=1"));`,

@@ -35,11 +35,12 @@ const BUILD: Record<RunnerKind, AdapterBuilder> = {
     // A preload may have read a setting before the first project import.
     const args = [process.env.NODE_OPTIONS, ...process.execArgv].join(" ");
     const preload = /--(?:import|require|(?:experimental-)?loader)|-r\b/.test(args);
-    VitestAdapter.host(preload ? performance.timeOrigin : Date.now());
+    const host = VitestAdapter.host(preload ? performance.timeOrigin : Date.now());
     const { createVitestAdapter } = await import("../../runners/vitest/index.js");
     const { childEnv, maxWorkers } = start.options;
     const coverage = vitestCoverage(start, hooks);
     return createVitestAdapter({
+      host,
       root,
       note: hooks.note,
       optimizer: hooks.optimizer,

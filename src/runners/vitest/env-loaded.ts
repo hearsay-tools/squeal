@@ -11,20 +11,18 @@ export type Loaded = Map<string, string | null>;
 const running = new AsyncLocalStorage<Loaded>();
 // Before the host loads the project's Vitest or any of its dependencies.
 // A preload could have run even earlier.
-let firstRead: number | undefined;
-let prior: Loaded | undefined;
-
-export function starting() {
-  const previous = prior;
-  prior = new Map(); // A failed start cannot certify the next one.
-  return { since: firstRead, previous, loaded: prior };
+export function observeSetup(since: number) {
+  const recorder = observeRecorder();
+  if (recorder) observeReads(recorder);
+  let prior: Loaded | undefined;
+  return () => {
+    const previous = prior;
+    prior = new Map(); // A failed start cannot certify the next one.
+    return { since: recorder ? since : undefined, previous, loaded: prior };
+  };
 }
 
-export function observeSetup(since: number): void {
-  const recorder = observeRecorder();
-  if (firstRead !== undefined || !recorder) return;
-  prior = undefined;
-  firstRead = since;
+function observeReads(recorder: string) {
   const { wrapFs } = createRequire(import.meta.url)(join(recorder, "../fs.cjs"));
   wrapFs({
     scoped(path: unknown) {

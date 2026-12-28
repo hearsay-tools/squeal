@@ -9454,13 +9454,13 @@ function createStateSink(store, options = {}) {
       store.testFileKeys.list(worktreeId, files7).map((k) => [testFileId(k.testFile), k])
     );
     const keyOf3 = (state) => keys.get(testFileKeyOf(state.check));
-    const prior2 = (state) => previous.get(checkIdentity(state.check)) ?? null;
+    const prior = (state) => previous.get(checkIdentity(state.check)) ?? null;
     const commit = (revision, next, checkpointId) => {
       const at2 = now();
       const changed2 = [];
       const recorded2 = [];
       for (const state of next) {
-        const before5 = prior2(state);
+        const before5 = prior(state);
         if (before5 !== null && sameState(before5, state)) continue;
         changed2.push(state);
         const kind = transitionKind(before5, state);
@@ -9482,16 +9482,16 @@ function createStateSink(store, options = {}) {
       recordBaselineFindings(store, worktreeId, checkpointId, recorded2);
       return recorded2;
     };
-    return { previous, keys, keyOf: keyOf3, prior: prior2, commit };
+    return { previous, keys, keyOf: keyOf3, prior, commit };
   }
   return {
     applyResults: (worktreeId, revision, results3, provenance) => store.transaction(() => {
-      const { keyOf: keyOf3, prior: prior2, commit } = begin2(
+      const { keyOf: keyOf3, prior, commit } = begin2(
         worktreeId,
         results3.map((r) => testFileOf(r.check))
       );
       const next = results3.map(
-        (r) => stateFromResult(worktreeId, revision, r, keyOf3(r), prior2(r))
+        (r) => stateFromResult(worktreeId, revision, r, keyOf3(r), prior(r))
       );
       recordFailureKeys(store, worktreeId, failureKeys(results3));
       recordFailureProducers(store, worktreeId, results3);
@@ -9505,7 +9505,7 @@ function createStateSink(store, options = {}) {
       return commit(revision, next, null);
     }),
     refresh: (worktreeId, revision, provenance, testFiles3) => store.transaction(() => {
-      const { previous, keys, keyOf: keyOf3, prior: prior2, commit } = begin2(worktreeId, testFiles3);
+      const { previous, keys, keyOf: keyOf3, prior, commit } = begin2(worktreeId, testFiles3);
       const only2 = testFiles3 === void 0 ? null : new Set(testFiles3.map(testFileId));
       const included = (file) => only2 === null || only2.has(file);
       const at2 = now();
@@ -9520,7 +9520,7 @@ function createStateSink(store, options = {}) {
           hits.push(r);
           next.set(
             checkIdentity(r.check),
-            stateFromResult(worktreeId, revision, r, key5, prior2(r))
+            stateFromResult(worktreeId, revision, r, key5, prior(r))
           );
         }
       }
@@ -10979,9 +10979,9 @@ var init_rerun_memory = __esm({
 });
 
 // src/core/scheduler/rerun.ts
-function holdsNewFailure(context2, prior2, records) {
+function holdsNewFailure(context2, prior, records) {
   const { store, worktreeId } = context2;
-  const failed7 = new Set(prior2.filter((p) => p.outcome === "fail").map((p) => checkId(p.check)));
+  const failed7 = new Set(prior.filter((p) => p.outcome === "fail").map((p) => checkId(p.check)));
   return records.some(
     (r) => r.outcome === "fail" && !failed7.has(checkId(r.check)) && store.knownStates.get(worktreeId, r.check)?.outcome !== "fail"
   );
@@ -11453,8 +11453,8 @@ function readFlakyNotes(store) {
     return /* @__PURE__ */ new Map();
   }
 }
-function recordFlips(store, prior2, next, at2) {
-  const before5 = new Map(prior2.map((r) => [`${checkIdentity(r.check)}\0${r.key}`, r]));
+function recordFlips(store, prior, next, at2) {
+  const before5 = new Map(prior.map((r) => [`${checkIdentity(r.check)}\0${r.key}`, r]));
   const flipping = next.flatMap((r) => {
     const replaced = before5.get(`${checkIdentity(r.check)}\0${r.key}`);
     return replaced !== void 0 && flipped(replaced.outcome, r.outcome) ? [{ r, replaced }] : [];
@@ -13571,15 +13571,15 @@ async function diffCandidates(candidates2, cache2, hasher) {
   return { changes, updates };
 }
 async function readSettled(path, before5, hasher) {
-  let prior2 = before5;
+  let prior = before5;
   for (let reads2 = 1; ; reads2++) {
     const hashedAt = hasher.now();
     const hash5 = await hasher.hash(path);
     const after3 = hash5 === null ? null : await hasher.stat(path);
     if (hash5 === null || after3 === null) return null;
-    if (sameStat2(prior2, after3)) return { hash: hash5, stat: after3, hashedAt };
+    if (sameStat2(prior, after3)) return { hash: hash5, stat: after3, hashedAt };
     if (reads2 === SETTLE_READS) return { hash: hash5, stat: unknownStat(after3), hashedAt };
-    prior2 = after3;
+    prior = after3;
   }
 }
 async function diffBatch(batch, cache2, hasher) {
@@ -20885,11 +20885,11 @@ function ownWalksOf(context2, resolved2, before5, views2) {
   const walks = [];
   const dropped = [];
   for (const ref3 of resolved2) {
-    const prior2 = before5.get(ref3);
+    const prior = before5.get(ref3);
     const paths = context2.keys.index.closure(ref3)?.paths;
     const key5 = context2.keys.index.key(ref3);
-    const view = prior2?.view;
-    const same5 = prior2 !== void 0 && paths !== void 0 && key5 !== null && view !== void 0 && sameList(prior2.paths, paths) && views2(ref3, paths) === view;
+    const view = prior?.view;
+    const same5 = prior !== void 0 && paths !== void 0 && key5 !== null && view !== void 0 && sameList(prior.paths, paths) && views2(ref3, paths) === view;
     if (same5) walks.push({ testFile: ref3, key: key5, view });
     else dropped.push(ref3);
   }
@@ -21248,11 +21248,11 @@ function storeResults(context2, records, heals) {
   if (first2 === void 0) return [];
   const { store, worktreeId, now } = context2;
   return store.transaction(() => {
-    const prior2 = store.results.byKey(first2.key, 0);
+    const prior = store.results.byKey(first2.key, 0);
     store.results.putMany(records);
-    if (unresolvedPreloads(context2, first2.check.project)) return prior2;
-    const flips = recordFlips(store, prior2, records, now());
-    if (!flips.some((note) => note.to === "pass")) return prior2;
+    if (unresolvedPreloads(context2, first2.check.project)) return prior;
+    const flips = recordFlips(store, prior, records, now());
+    if (!flips.some((note) => note.to === "pass")) return prior;
     const { project, testPath } = first2.check;
     const sink2 = createStateSink(store, { now });
     const rows = store.results.byKey(first2.key, 0);
@@ -21268,7 +21268,7 @@ function storeResults(context2, records, heals) {
       const revision = store.revisions.latest(row2.worktreeId)?.number ?? row2.revision;
       sink2.refresh(row2.worktreeId, revision, { checkpointId: null }, [row2.testFile]);
     }
-    return prior2;
+    return prior;
   });
 }
 var init_store_results = __esm({
@@ -21433,13 +21433,13 @@ function storeFile(record2, entry4, decision, storeKey) {
   });
   const failing = store.failures.failingAt(storeKey);
   const inputs2 = [...entry4.inputs, ...growth?.growth ?? []];
-  const prior2 = storeResults(context2, records, healsUnheld(store, inputs2));
+  const prior = storeResults(context2, records, healsUnheld(store, inputs2));
   recordFailedLoad(context2, tier.runId, tier.loadPerCpu ?? null, records);
   recordFailedRemote(context2, tier.runId, report4, file.ref, records);
   store.failures.keepReplaced(failing, records, (run8) => readRunLoads(store).get(run8) ?? null);
   if (forced2 && file.rerunKey === key5) endRerun(context2, file);
   if (forced2) endRetry(context2, file, key5, records, tier.runId);
-  if ((growth !== void 0 || file.key === key5) && holdsNewFailure(context2, prior2, records)) {
+  if ((growth !== void 0 || file.key === key5) && holdsNewFailure(context2, prior, records)) {
     record2.failedAnew.push({
       file,
       key: storeKey,
@@ -35320,8 +35320,8 @@ function retryBoundary(phases) {
   let cleanPrefix = !phases.slice(0, start2).some((p) => p.outcome === "failed");
   for (let i3 = start2; i3 < phases.length - 1; i3++) {
     if (phases[i3]?.when !== "teardown") continue;
-    const prior2 = phases.slice(start2, i3);
-    if (phases[i3]?.outcome !== "passed" || prior2.some((p, n) => p.outcome !== "passed" || p.when !== (n === 0 ? "setup" : "call")))
+    const prior = phases.slice(start2, i3);
+    if (phases[i3]?.outcome !== "passed" || prior.some((p, n) => p.outcome !== "passed" || p.when !== (n === 0 ? "setup" : "call")))
       cleanPrefix = false;
     start2 = i3 + 1;
   }
@@ -67377,16 +67377,17 @@ import { AsyncLocalStorage as AsyncLocalStorage2 } from "node:async_hooks";
 import { createRequire as createRequire3, syncBuiltinESMExports } from "node:module";
 import { join as join117, resolve as resolve29 } from "node:path";
 import { fileURLToPath as fileURLToPath18 } from "node:url";
-function starting() {
-  const previous = prior;
-  prior = /* @__PURE__ */ new Map();
-  return { since: firstRead, previous, loaded: prior };
-}
 function observeSetup(since) {
   const recorder = observeRecorder();
-  if (firstRead !== void 0 || !recorder) return;
-  prior = void 0;
-  firstRead = since;
+  if (recorder) observeReads(recorder);
+  let prior;
+  return () => {
+    const previous = prior;
+    prior = /* @__PURE__ */ new Map();
+    return { since: recorder ? since : void 0, previous, loaded: prior };
+  };
+}
+function observeReads(recorder) {
   const { wrapFs } = createRequire3(import.meta.url)(join117(recorder, "../fs.cjs"));
   wrapFs({
     scoped(path) {
@@ -67404,7 +67405,7 @@ function observeSetup(since) {
 function observingSetup(files7, run8) {
   return running2.run(files7, run8);
 }
-var running2, firstRead, prior;
+var running2;
 var init_env_loaded = __esm({
   "src/runners/vitest/env-loaded.ts"() {
     "use strict";
@@ -67737,7 +67738,8 @@ var init_load2 = __esm({
 });
 
 // src/runners/vitest/moved.ts
-function mayHaveRun(vitest, stale3, testFiles3, paths) {
+function mayHaveRun(vitest, stale3, testFiles3, paths, retiring = false) {
+  if (retiring) return [...testFiles3];
   const tainted = /* @__PURE__ */ new Set();
   for (const file of stale3) {
     const reached2 = testFiles3.filter((ref3) => reaches(vitest, file, ref3, paths));
@@ -69023,8 +69025,10 @@ var init_adapter2 = __esm({
        */
       constructor(paths, vitest, note = () => {
       }, observe2 = () => false, childEnv2 = {}, hints = NO_HINTS, optimizer = () => {
-      }, exclude = () => [], excludeFiles = () => [], coverage, cache2, started2, teardown) {
+      }, exclude = () => [], excludeFiles = () => [], coverage, cache2, started2, teardown, host) {
         this.paths = paths;
+        this.host = host;
+        this.#given = host ? void 0 : new GivenVariables();
         this.#teardown = teardown;
         this.#coverage = coverage;
         this.#cache = cache2;
@@ -69043,6 +69047,7 @@ var init_adapter2 = __esm({
         this.#runtimeImports = new RuntimeImports(paths, this.#outside);
       }
       paths;
+      host;
       /** Once, in a dedicated runner host before loading any project code. */
       static host = observeSetup;
       name = "vitest";
@@ -69061,8 +69066,10 @@ var init_adapter2 = __esm({
       /** What was on disk of them before the current instance read them. */
       #loaded = /* @__PURE__ */ new Map();
       #config = null;
-      /** Row 032-1096: what the current instance set in this process's environment. */
-      #given = new GivenVariables();
+      /** Only an embedded adapter shares its caller's process (notably Vitest 4). */
+      #given;
+      /** Sticky: an imported package may still hold the first instance's environment. */
+      restartHost = false;
       /**
        * Task 001-157: inputs the current instance read once (its config, its
        * global setup) and may have read other bytes of than those on disk. The
@@ -69134,7 +69141,7 @@ var init_adapter2 = __esm({
         const current2 = _VitestAdapter.#runOf(new WeakRef(this), ++this.#generation);
         dropOwnCompileCache();
         const env = { ...this.#childEnv, ...this.#observer.start().env };
-        const start2 = starting();
+        const start2 = this.host?.();
         const heard = this.#touches.mark();
         const sources = new SourceStamps(this.paths, Date.now, () => this.#observer.active);
         const retry2 = this.#unsure.filter((file) => lstatOrNull(file)?.isFile());
@@ -69163,10 +69170,9 @@ var init_adapter2 = __esm({
           ...Object.keys(env).length === 0 ? {} : { env },
           ...project === void 0 ? {} : { project }
         };
-        this.#given.takeBack();
-        const vitest = await this.#given.during(
-          () => this.#node.createVitest("test", options, overrides)
-        );
+        const create2 = () => this.#node.createVitest("test", options, overrides);
+        this.#given?.takeBack();
+        const vitest = await (this.#given ? this.#given.during(create2) : create2());
         sources.attach(vitest);
         const asked = new AskedImports(this.paths);
         asked.attach(vitest);
@@ -69186,7 +69192,7 @@ var init_adapter2 = __esm({
           this.#configFiles = configFiles(vitest);
           this.#config = config;
           this.#unsure = await this.#unsureOf(config, vitest);
-          this.#loaded = this.#observer.active && !vitest.projects.some((p) => p.isBrowserEnabled() || !p.config.isolate) ? await config.loaded(this.paths.root, everyEnvFile(vitest, this.paths.root), start2) : /* @__PURE__ */ new Map();
+          this.#loaded = start2 && this.#observer.active && !vitest.projects.some((p) => p.isBrowserEnabled() || !p.config.isolate) ? await config.loaded(this.paths.root, everyEnvFile(vitest, this.paths.root), start2) : /* @__PURE__ */ new Map();
           this.#touches.since(heard);
           this.#excluded = excludedStamp(excluded, excludedFiles);
           this.#excludedFile = createInputMatcher(excludedFiles);
@@ -69291,6 +69297,7 @@ var init_adapter2 = __esm({
       }
       /** Whether the next call replaces `vitest`; one just `replaced` stays, unsure or not. */
       async #stale(vitest, replaced = false) {
+        if (this.restartHost) return false;
         return this.#observer.stale() || !replaced && this.#unsure.length > 0 || // Row 015-70: another adapter on the same coverage found the provider failing.
         this.#coverageOn && providerFailed(this.#coverage) || await this.#counts(vitest);
       }
@@ -69331,8 +69338,11 @@ var init_adapter2 = __esm({
         return moved4;
       }
       /** The files `vitest` read once and may have read other bytes of, its env files among them. */
-      #unsureOf(config, vitest) {
-        return config.unsure(this.#configFiles, everyEnvFile(vitest, this.paths.root));
+      async #unsureOf(config, vitest) {
+        const env = everyEnvFile(vitest, this.paths.root);
+        const unsure = await config.unsure(this.#configFiles, env);
+        this.restartHost ||= this.host !== void 0 && unsure.some((file) => env.has(file));
+        return unsure;
       }
       /** Inside `Gate.exclusive`. */
       async #recreate(old) {
@@ -69572,6 +69582,7 @@ var init_adapter2 = __esm({
             this.#sources.dropBuilt(vitest);
             const exitCode2 = process.exitCode;
             const unsure = this.#unsure;
+            const retiring = this.restartHost;
             const loadedSince = Date.now();
             const started2 = performance.now();
             this.#collector = collector;
@@ -69601,7 +69612,7 @@ var init_adapter2 = __esm({
                 this.#lockfiles,
                 this.paths
               );
-              const reran = mayHaveRun(vitest, moved4, testFiles3, this.paths);
+              const reran = mayHaveRun(vitest, moved4, testFiles3, this.paths, retiring);
               const reread = mayHaveReadTouched(
                 vitest,
                 this.#unproven(vitest, touched2, loaded),
@@ -69738,7 +69749,7 @@ var init_adapter2 = __esm({
           const vitest = this.#vitest;
           this.#vitest = null;
           if (vitest !== null) await closeEmptied(vitest);
-          this.#given.takeBack();
+          this.#given?.takeBack();
           this.#observer.stop();
           for (const coverage of this.#coverageDirs.splice(0)) coverage.remove();
         });
@@ -69786,7 +69797,8 @@ async function createVitestAdapter(options) {
     options.coverage,
     options.cache,
     options.fileStarted,
-    options.teardown
+    options.teardown,
+    options.host
   );
   await adapter.open();
   return adapter;
@@ -69804,7 +69816,7 @@ var init_vitest = __esm({
       /** Spec 011 C14 (row 011-329): Vitest's, from its widths and its last listing. */
       traits;
       #widths;
-      constructor(widths, paths, vitest, note, observe2, childEnv2, optimizer, exclude, excludeFiles, coverage, cache2, started2, teardown) {
+      constructor(widths, paths, vitest, note, observe2, childEnv2, optimizer, exclude, excludeFiles, coverage, cache2, started2, teardown, host) {
         super(
           paths,
           vitest,
@@ -69818,7 +69830,8 @@ var init_vitest = __esm({
           coverage,
           cache2,
           started2,
-          teardown
+          teardown,
+          host
         );
         this.#widths = widths;
         this.traits = vitestTraits({
@@ -70635,8 +70648,8 @@ function planDelta(input) {
     const id = checkIdentity(state.check);
     const before5 = told2.get(id) ?? null;
     told2.delete(id);
-    const prior2 = (before5 === null || before5.outcome === "unknown") && state.outcome === "fail" && input.history !== void 0 ? beforeFailing(input.history(state.check), state) : null;
-    const from = before5 === null || prior2?.outcome === "pass" ? prior2 : before5;
+    const prior = (before5 === null || before5.outcome === "unknown") && state.outcome === "fail" && input.history !== void 0 ? beforeFailing(input.history(state.check), state) : null;
+    const from = before5 === null || prior?.outcome === "pass" ? prior : before5;
     const kind = transitionKind(from, state);
     if (kind === "to-unknown" && from?.outcome === "pass" && input.ownEdit?.(state) === true) {
       continue;
@@ -104490,14 +104503,14 @@ function writeJudgement(input, judged2, brought) {
   const { store, worktreeId } = input;
   const paths = judged2.map((j) => j.file.path);
   if (paths.length === 0) return 0;
-  const prior2 = new Map(store.states.list(worktreeId, { paths }).map((s) => [priorKey(s), s]));
+  const prior = new Map(store.states.list(worktreeId, { paths }).map((s) => [priorKey(s), s]));
   const edits = new Map(
     store.states.edits(worktreeId, "complexity", paths).filter((e) => e.revision > (brought.get(e.check.path) ?? -1)).map((e) => [`${e.check.path}\0${functionKey(e.check)}`, e])
   );
   const { revision, threshold } = input;
   const { measures: measures2 } = input.checks ?? ALL_CHECKS;
   const { states, transitions, edited } = judgeFiles(
-    { worktreeId, revision, threshold, at: input.now(), prior: prior2, edits, measures: measures2 },
+    { worktreeId, revision, threshold, at: input.now(), prior, edits, measures: measures2 },
     judged2
   );
   store.states.upsertMany(states);
@@ -104847,8 +104860,8 @@ function judge3(input) {
   const sides = sidesOf(input);
   const quiet = quietOf(input);
   const moves = matchMoves(sides.added, movable(sides.gone, quiet), input.bodies);
-  const prior2 = priorOf(moves, sides.gone);
-  const counted4 = judgeCounted(input, sides, (key5) => prior2.get(key5) ?? sides.before.get(key5));
+  const prior = priorOf(moves, sides.gone);
+  const counted4 = judgeCounted(input, sides, (key5) => prior.get(key5) ?? sides.before.get(key5));
   const gone6 = judgeGone(input, quiet, sides.gone, moves);
   return {
     moves,
@@ -104875,14 +104888,14 @@ function movable(gone6, quiet) {
   return new Map([...gone6].filter(([, s]) => !quiet(s.check)));
 }
 function priorOf(moves, gone6) {
-  const prior2 = /* @__PURE__ */ new Map();
+  const prior = /* @__PURE__ */ new Map();
   for (const { from, to } of moves) {
     const state = gone6.get(checkKey2(from));
-    if (state !== void 0) prior2.set(checkKey2(to), state);
+    if (state !== void 0) prior.set(checkKey2(to), state);
   }
-  return prior2;
+  return prior;
 }
-function judgeCounted(input, sides, prior2) {
+function judgeCounted(input, sides, prior) {
   const quiet = quietOf(input);
   const editedUnder = new Map(
     input.after.flatMap((a) => a.editedUnder === void 0 ? [] : [[a.path, a.editedUnder]])
@@ -104892,7 +104905,7 @@ function judgeCounted(input, sides, prior2) {
   const edited = [];
   for (const c of sides.counted) {
     const key5 = checkKey2(c.check);
-    const was = prior2(key5);
+    const was = prior(key5);
     states.push({
       worktreeId: input.worktreeId,
       check: c.check,
@@ -105362,12 +105375,12 @@ async function stagedEditEnd(ctx, end2, plan2) {
     movable(gone6, quiet),
     bodies2
   );
-  const prior2 = priorOf(moves, gone6);
+  const prior = priorOf(moves, gone6);
   const removal2 = judgeGone(input, quiet, gone6, moves);
   const told2 = removal2.removed.filter((check3) => !plan2.seeds.has(check3.path));
   const failures = removedFailures(store, worktreeId, told2, end2.latest, at2);
   await stageTransitions(ctx, failures);
-  const staged = await judgeParts(ctx, parts3, at2, prior2, plan2.committed);
+  const staged = await judgeParts(ctx, parts3, at2, prior, plan2.committed);
   await stageTransitions(ctx, removal2.transitions);
   const transitions = [...failures, ...staged.transitions, ...removal2.transitions];
   await nextTurn6();
@@ -105409,7 +105422,7 @@ async function readParts(ctx, end2, plan2) {
   });
   return parts3;
 }
-async function judgeParts(ctx, parts3, at2, prior2, committed) {
+async function judgeParts(ctx, parts3, at2, prior, committed) {
   const { store, worktreeId } = ctx;
   const staged = stagedId(worktreeId);
   const states = [];
@@ -105420,7 +105433,7 @@ async function judgeParts(ctx, parts3, at2, prior2, committed) {
     const judged2 = judgeCounted(
       { ...part2.input, at: at2 },
       part2.sides,
-      (key5) => prior2.get(key5) ?? part2.sides.before.get(key5)
+      (key5) => prior.get(key5) ?? part2.sides.before.get(key5)
     );
     const edited = judged2.edited.filter((check3) => !committed.has(check3.path)).map((check3) => ({
       check: check3,
@@ -106040,22 +106053,22 @@ var init_keyer = __esm({
 function lintCheck(path, tool = "eslint") {
   return { kind: "lint", path, tool };
 }
-function moved2(prior2, path, at2, outcome2, reason3) {
+function moved2(prior, path, at2, outcome2, reason3) {
   return {
     worktreeId: at2.worktreeId,
     check: lintCheck(path, at2.tool),
     outcome: outcome2,
-    judged: prior2?.judged ?? null,
+    judged: prior?.judged ?? null,
     stale: false,
     reason: reason3,
-    changedAt: prior2?.outcome === outcome2 ? prior2.changedAt : at2.revision
+    changedAt: prior?.outcome === outcome2 ? prior.changedAt : at2.revision
   };
 }
-function pendingState(prior2, path, at2) {
-  return moved2(prior2, path, at2, "pending", null);
+function pendingState(prior, path, at2) {
+  return moved2(prior, path, at2, "pending", null);
 }
-function unknownState2(prior2, path, at2, reason3) {
-  return moved2(prior2, path, at2, "unknown", reason3);
+function unknownState2(prior, path, at2, reason3) {
+  return moved2(prior, path, at2, "unknown", reason3);
 }
 function resultOf2(path, key5, findings, toolVersion, now, tool = "eslint") {
   return {
@@ -106068,7 +106081,7 @@ function resultOf2(path, key5, findings, toolVersion, now, tool = "eslint") {
     lintedAt: now
   };
 }
-function judgeResult(results3, prior2, result, blob, at2) {
+function judgeResult(results3, prior, result, blob, at2) {
   const state = {
     worktreeId: at2.worktreeId,
     check: result.check,
@@ -106082,9 +106095,9 @@ function judgeResult(results3, prior2, result, blob, at2) {
     },
     stale: false,
     reason: null,
-    changedAt: prior2?.outcome === result.outcome ? prior2.changedAt : at2.revision
+    changedAt: prior?.outcome === result.outcome ? prior.changedAt : at2.revision
   };
-  const change4 = changeOf2(results3, prior2, result.findings, at2.cause);
+  const change4 = changeOf2(results3, prior, result.findings, at2.cause);
   if (change4 === null) return { state, transition: null };
   return {
     state,
@@ -106097,22 +106110,22 @@ function judgeResult(results3, prior2, result, blob, at2) {
     }
   };
 }
-function judgeRemoved(results3, prior2, at2) {
-  const change4 = changeOf2(results3, prior2, null, "edit");
+function judgeRemoved(results3, prior, at2) {
+  const change4 = changeOf2(results3, prior, null, "edit");
   if (change4 === null) return null;
   return {
     ...change4,
     worktreeId: at2.worktreeId,
-    check: prior2.check,
+    check: prior.check,
     revision: at2.revision,
     at: at2.now
   };
 }
-function changeOf2(results3, prior2, after3, cause) {
-  const judged2 = prior2?.judged ?? null;
-  if (prior2 === null || judged2 === null) return lintTransition(null, after3, cause);
+function changeOf2(results3, prior, after3, cause) {
+  const judged2 = prior?.judged ?? null;
+  if (prior === null || judged2 === null) return lintTransition(null, after3, cause);
   if (judged2.outcome === "pass") return lintTransition([], after3, cause);
-  const stored4 = results3.get(prior2.check, judged2.key);
+  const stored4 = results3.get(prior.check, judged2.key);
   if (stored4 !== null) return lintTransition(stored4.findings, after3, cause);
   const now = after3 === null ? null : lintFingerprint(after3);
   if (cause === "config" || now === judged2.fingerprint) return null;
@@ -106533,9 +106546,9 @@ async function lintFiles(ctx, keyer, files7, judged2, quiet) {
     store.states.list(worktreeId, { paths: files7.map((f) => f.path), tool }).map((s) => [s.check.path, s])
   );
   const waiting2 = (f) => {
-    const prior2 = priors.get(f.path);
+    const prior = priors.get(f.path);
     if (f.key === null || ctx.held?.(f.path) === true) return false;
-    return prior2?.outcome === "pending" || prior2?.stale === true;
+    return prior?.outcome === "pending" || prior?.stale === true;
   };
   const hits = [];
   const misses = [];
@@ -106556,8 +106569,8 @@ async function lintFiles(ctx, keyer, files7, judged2, quiet) {
   const transitions = [];
   const judge4 = (file, result) => {
     const cause = quiet.has(file.path) ? "config" : "edit";
-    const prior2 = priors.get(file.path) ?? null;
-    const next = judgeResult(store.results, prior2, result, file.blob, { ...at2, cause });
+    const prior = priors.get(file.path) ?? null;
+    const next = judgeResult(store.results, prior, result, file.blob, { ...at2, cause });
     states.push(next.state);
     if (next.transition !== null) transitions.push(next.transition);
     quiet.delete(file.path);
@@ -107015,8 +107028,8 @@ async function inputsOf3(ctx, keyer, plan2, known4) {
 function failKeying(ctx, plan2, error) {
   const reason3 = error instanceof Error ? error.message : String(error);
   const unknown3 = plan2.candidates.flatMap((path) => {
-    const prior2 = plan2.states.get(path);
-    return prior2 === void 0 ? [] : [unknownState2(prior2, path, plan2.at, reason3)];
+    const prior = plan2.states.get(path);
+    return prior === void 0 ? [] : [unknownState2(prior, path, plan2.at, reason3)];
   });
   const scope3 = lintScope(ctx.worktreeId, ctx.tool);
   ctx.store.transaction(() => {
@@ -107037,26 +107050,26 @@ async function judgeAll(ctx, plan2, keys) {
   let count4 = 0;
   for (const path of plan2.candidates) {
     if (++count4 % YIELD_EVERY === 0) await nextTurn10();
-    const prior2 = plan2.states.get(path) ?? null;
+    const prior = plan2.states.get(path) ?? null;
     const keyed = keys.get(path);
     const cause = edit && !writes.quiet.has(path) ? "edit" : "config";
     if (keyed === void 0) {
-      if (prior2 === null) continue;
-      const removal2 = cause === "edit" ? judgeRemoved(store.results, prior2, plan2.at) : null;
+      if (prior === null) continue;
+      const removal2 = cause === "edit" ? judgeRemoved(store.results, prior, plan2.at) : null;
       if (removal2 !== null) writes.transitions.push(removal2);
-      writes.removed.push(prior2.check);
+      writes.removed.push(prior.check);
       writes.settled.add(path);
       writes.quiet.delete(path);
       continue;
     }
     const result = store.results.get(lintCheck(path, ctx.tool), keyed.key);
     if (result === null) {
-      writes.states.push(pendingState(prior2, path, plan2.at));
+      writes.states.push(pendingState(prior, path, plan2.at));
       writes.missed.set(path, keyed.key);
       if (!edit) writes.quiet.add(path);
       continue;
     }
-    const judged2 = judgeResult(store.results, prior2, result, keyed.blob, { ...plan2.at, cause });
+    const judged2 = judgeResult(store.results, prior, result, keyed.blob, { ...plan2.at, cause });
     writes.states.push(judged2.state);
     if (judged2.transition !== null) writes.transitions.push(judged2.transition);
     writes.used.push([result.check, result.key]);
@@ -107071,9 +107084,9 @@ async function judgeAll(ctx, plan2, keys) {
 function staleOthers(states, others, writes) {
   let stale3 = 0;
   for (const path of others) {
-    const prior2 = states.get(path);
-    if (prior2 === void 0 || prior2.stale || prior2.outcome === "pending") continue;
-    writes.states.push({ ...prior2, stale: true });
+    const prior = states.get(path);
+    if (prior === void 0 || prior.stale || prior.outcome === "pending") continue;
+    writes.states.push({ ...prior, stale: true });
     stale3++;
   }
   return stale3;
@@ -109080,8 +109093,8 @@ function withToldStart(live, told2, at2) {
   const { startingSince } = told2;
   const heartbeatSince = live.since !== null && live.since >= startingSince;
   if (heartbeatSince || at2 - startingSince > DAEMON_START_GRACE_MS) return live;
-  const { heartbeatLate: _late, ...starting2 } = withoutStop(live);
-  return { ...starting2, startingSince };
+  const { heartbeatLate: _late, ...starting } = withoutStop(live);
+  return { ...starting, startingSince };
 }
 function withStartState(p, live) {
   if (live.state !== "down" || live.startMark !== "start" || live.startingSince === void 0) {
@@ -109745,8 +109758,8 @@ function daemonLine(s, now, command) {
     return `Daemon: heartbeat late: ${lateHeartbeatDetail(s.daemon.heartbeatLate, s.daemon.since)}`;
   }
   const since = s.daemon.since === null ? "Daemon: no daemon running" : `Daemon: no daemon running since ${new Date(s.daemon.since).toISOString()}`;
-  const starting2 = s.daemon.startStopped === true ? startStoppedText(s.daemon.startingSince ?? null) : "a daemon is starting";
-  const down = s.daemon.startingSince === void 0 ? since : `${since}; ${starting2}`;
+  const starting = s.daemon.startStopped === true ? startStoppedText(s.daemon.startingSince ?? null) : "a daemon is starting";
+  const down = s.daemon.startingSince === void 0 ? since : `${since}; ${starting}`;
   if (s.daemon.died === void 0) return down;
   return `${down}; it ${deathText(s.daemon.died)}. ${DEATH_CAUSE}`;
 }
@@ -125829,10 +125842,10 @@ var livenessToldRow = defineRow({
   }
 });
 function registrationLiveness(header2, told2) {
-  const starting2 = header2.daemon?.state === "down" && header2.daemon.startingSince !== void 0;
+  const starting = header2.daemon?.state === "down" && header2.daemon.startingSince !== void 0;
   const daemon = header2.daemon === void 0 ? null : toldAtRegistration(header2.daemon);
   const slow = header2.daemon?.state === "down" && (header2.daemon.startSlow === true || header2.daemon.startStopped === true);
-  const next = starting2 && !slow ? told2 : daemon;
+  const next = starting && !slow ? told2 : daemon;
   return next === null ? CLEAR : next;
 }
 function revisionMetaKey(worktreeId) {
@@ -164398,7 +164411,8 @@ async function serveRunnerHost(options) {
   const valuesOf = (current2) => ({
     omittedTestFiles: current2.traits.omittedTestFiles(),
     ...current2.leftOutFiles === void 0 ? {} : { leftOut: current2.leftOutFiles() },
-    widths: current2.widthValues?.() ?? null
+    widths: current2.widthValues?.() ?? null,
+    ...current2.restartHost ? { restartHost: true } : {}
   });
   const tellValues = () => {
     if (adapter === null) return;
@@ -164725,11 +164739,12 @@ var BUILD = {
     const { VitestAdapter: VitestAdapter2 } = await Promise.resolve().then(() => (init_adapter2(), adapter_exports2));
     const args2 = [process.env.NODE_OPTIONS, ...process.execArgv].join(" ");
     const preload = /--(?:import|require|(?:experimental-)?loader)|-r\b/.test(args2);
-    VitestAdapter2.host(preload ? performance.timeOrigin : Date.now());
+    const host = VitestAdapter2.host(preload ? performance.timeOrigin : Date.now());
     const { createVitestAdapter: createVitestAdapter2 } = await Promise.resolve().then(() => (init_vitest(), vitest_exports));
     const { childEnv: childEnv2, maxWorkers } = start2.options;
     const coverage = vitestCoverage(start2, hooks);
     return createVitestAdapter2({
+      host,
       root,
       note: hooks.note,
       optimizer: hooks.optimizer,
@@ -164919,9 +164934,9 @@ function hostWorkers(self = process.pid, hostIo = true) {
     if (low) {
       if (lowInFlight++ === 0) {
         pendingIdle = (async () => {
-          const prior2 = ioClassRestoreArgs(await readIoClass(self));
-          if (prior2 !== null && await setIoClass(self, IDLE_IO_ARGS)) {
-            restoreArgs = prior2;
+          const prior = ioClassRestoreArgs(await readIoClass(self));
+          if (prior !== null && await setIoClass(self, IDLE_IO_ARGS)) {
+            restoreArgs = prior;
           }
         })();
       }

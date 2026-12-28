@@ -27,7 +27,11 @@ export function mayHaveRun(
   stale: readonly AbsolutePath[],
   testFiles: readonly TestFileRef[],
   paths: WorktreePaths,
+  retiring = false,
 ): TestFileRef[] {
+  // An env file read by config affects every file, even when only some
+  // also import it as a module. Never publish from an ambiguous start.
+  if (retiring) return [...testFiles];
   const tainted = new Set<string>();
   for (const file of stale) {
     const reached = testFiles.filter((ref) => reaches(vitest, file, ref, paths));

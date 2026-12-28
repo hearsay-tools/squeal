@@ -55,7 +55,7 @@ import {
 } from "./coverage.js";
 import { closeEmptied } from "./empty-closed.js";
 import { everyEnvFile, GivenVariables } from "./env-files.js";
-import { type Loaded, observeSetup, observingSetup, starting } from "./env-loaded.js";
+import { type Loaded, observeSetup, observingSetup } from "./env-loaded.js";
 import { environmentGraph, projectEnvironment } from "./environment.js";
 import { exclusion } from "./exclude.js";
 import { Gate, type Hold } from "./gate.js";
@@ -143,8 +143,10 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
   /** What was on disk of them before the current instance read them. */
   #loaded: Loaded = new Map();
   #config: ConfigStamps | null = null;
-  /** Row 032-1096: what the current instance set in this process's environment. */
-  readonly #given = new GivenVariables();
+  /** Only an embedded adapter shares its caller's process (notably Vitest 4). */
+  readonly #given: GivenVariables | undefined;
+  /** Sticky: an imported package may still hold the first instance's environment. */
+  restartHost = false;
   /**
    * Task 001-157: inputs the current instance read once (its config, its
    * global setup) and may have read other bytes of than those on disk. The
@@ -242,7 +244,9 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     cache?: false,
     started?: (testFile: TestFileRef) => () => void,
     teardown?: (files: readonly RelativePath[]) => void,
+    private readonly host?: ReturnType<typeof observeSetup>,
   ) {
+    this.#given = host ? undefined : new GivenVariables();
     this.#teardown = teardown;
     this.#coverage = coverage;
     this.#cache = cache;
@@ -274,7 +278,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     dropOwnCompileCache();
     const env = { ...this.#childEnv, ...this.#observer.start().env };
     // Touches heard from here on are after this start read the disk; a failed start keeps all.
-    const start = starting();
+    const start = this.host?.();
     const heard = this.#touches.mark();
     const sources = new SourceStamps(this.paths, Date.now, () => this.#observer.active);
     // A just-created nested envDir file can still be within the clock tick
@@ -305,10 +309,9 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
       ...(Object.keys(env).length === 0 ? {} : { env }),
       ...(project === undefined ? {} : { project }),
     };
-    this.#given.takeBack();
-    const vitest = await this.#given.during(() =>
-      this.#node.createVitest("test", options, overrides),
-    );
+    const create = () => this.#node.createVitest("test", options, overrides);
+    this.#given?.takeBack();
+    const vitest = await (this.#given ? this.#given.during(create) : create());
     // Review wave-13 B2: every project server's, not only the root's, before any load.
     sources.attach(vitest);
     const asked = new AskedImports(this.paths);
@@ -332,6 +335,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
       this.#config = config;
       this.#unsure = await this.#unsureOf(config, vitest);
       this.#loaded =
+        start &&
         this.#observer.active &&
         !vitest.projects.some((p) => p.isBrowserEnabled() || !p.config.isolate)
           ? await config.loaded(this.paths.root, everyEnvFile(vitest, this.paths.root), start)
@@ -453,6 +457,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
 
   /** Whether the next call replaces `vitest`; one just `replaced` stays, unsure or not. */
   async #stale(vitest: Vitest, replaced = false): Promise<boolean> {
+    if (this.restartHost) return false;
     return (
       this.#observer.stale() ||
       (!replaced && this.#unsure.length > 0) ||
@@ -503,8 +508,11 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
   }
 
   /** The files `vitest` read once and may have read other bytes of, its env files among them. */
-  #unsureOf(config: ConfigStamps, vitest: Vitest): Promise<AbsolutePath[]> {
-    return config.unsure(this.#configFiles, everyEnvFile(vitest, this.paths.root));
+  async #unsureOf(config: ConfigStamps, vitest: Vitest): Promise<AbsolutePath[]> {
+    const env = everyEnvFile(vitest, this.paths.root);
+    const unsure = await config.unsure(this.#configFiles, env);
+    this.restartHost ||= this.host !== undefined && unsure.some((file) => env.has(file));
+    return unsure;
   }
 
   /** Inside `Gate.exclusive`. */
@@ -806,6 +814,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
         this.#sources.dropBuilt(vitest);
         const exitCode = process.exitCode;
         const unsure = this.#unsure;
+        const retiring = this.restartHost;
         const loadedSince = Date.now();
         const started = performance.now();
         this.#collector = collector;
@@ -840,7 +849,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
             this.paths,
           );
           // Task 013-06: read before a close below empties the instance.
-          const reran = mayHaveRun(vitest, moved, testFiles, this.paths);
+          const reran = mayHaveRun(vitest, moved, testFiles, this.paths, retiring);
           const reread = mayHaveReadTouched(
             vitest,
             this.#unproven(vitest, touched, loaded),
@@ -1022,7 +1031,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
       this.#vitest = null;
       // A slow pass's instance among them (spec 004 D2, `withSlowInstance`).
       if (vitest !== null) await closeEmptied(vitest);
-      this.#given.takeBack();
+      this.#given?.takeBack();
       this.#observer.stop();
       for (const coverage of this.#coverageDirs.splice(0)) coverage.remove();
     });
