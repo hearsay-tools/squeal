@@ -56,6 +56,7 @@ fn review_a_self_writing_import() {
                         wrong += usize::from(f.states.iter().any(|s| s.outcome != Outcome::Pass));
                     }
                 }
+                println!("A_DETAIL {batch:?}");
                 println!("A_BATCH kind={kind} editing={editing} round={round} ms={} end={:?} accepted={accepted} wrong={wrong}", measured.elapsed().as_millis(), batch.end);
             }
             assert!(e.control().problem.is_none(), "{:?}", e.status());
@@ -69,8 +70,11 @@ fn review_a_self_writing_import() {
         let current = status.files.iter().filter(|f| f.current).count();
         e.shutdown().unwrap();
         let plain = Command::new(std::env::var("SQUEAL_NODE").unwrap()).args([concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest/vitest.mjs"), "run", "--reporter=json"]).current_dir(t.0.join("repo")).output().unwrap();
+        println!("A_PRE_RAW shape={shape} kind={kind} editing={editing} round={round} ms={ms} cuts={cuts} accepted={accepted} wrong={wrong} current={current} edits={edits} finished={finished}");
         let text = String::from_utf8_lossy(&plain.stdout);
-        let report = squeal_json::parse(text.trim()).unwrap();
+        let stderr = String::from_utf8_lossy(&plain.stderr);
+        println!("PLAIN status={} stdout={text} stderr={stderr}",plain.status);
+        let report = squeal_json::parse(text.trim()).or_else(|_| squeal_json::parse(stderr.trim())).unwrap();
         let plain_pass = report["numPassedTests"].as_i64().unwrap_or(0);
         println!("A_RAW shape={shape} kind={kind} editing={editing} round={round} ms={ms} cuts={cuts} accepted={accepted} wrong={wrong} current={current} edits={edits} finished={finished} plain_pass={plain_pass} plain_ok={}",plain.status.success());
         assert!(finished && wrong == 0 && plain.status.success() && plain_pass == 60, "unfinished/wrong round");
