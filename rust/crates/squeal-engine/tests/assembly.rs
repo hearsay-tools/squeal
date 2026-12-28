@@ -58,21 +58,23 @@ impl Scratch {
         )
     }
     fn reg_cli(&self, git: PathBuf, cli: PathBuf) -> Registration {
+        self.reg_as(git, cli, &[])
+    }
+    /// With these variables besides, as the shell of who started the daemon.
+    fn reg_as(&self, git: PathBuf, cli: PathBuf, shell: &[(&str, &str)]) -> Registration {
         // An engine that starts now hears only of what comes.
         late::told(&self.0.join("repo"));
         let node =
             PathBuf::from(std::env::var_os("SQUEAL_NODE").unwrap_or_else(|| "/no/node".into()));
+        let path = squeal_worktree::path_first(&node, None).unwrap();
+        let shell = shell.iter().map(|(name, v)| (name.into(), v.into()));
         let env = WorktreeEnv::new(
             self.0.join("repo"),
             self.0.join("tmp"),
             self.0.clone(),
             git,
             Some(node.clone()),
-            [(
-                "PATH".into(),
-                squeal_worktree::path_first(&node, None).unwrap(),
-            )]
-            .into(),
+            shell.chain([("PATH".into(), path)]).collect(),
         )
         .unwrap();
         let mut reg = Registration::new(env, cli, "test".into());

@@ -162,8 +162,14 @@ impl Said {
 }
 
 fn start(t: &Scratch, store: Option<&Arc<Store>>, check: bool) -> (WorktreeEngine, Said) {
+    start_with(t.reg(), store, check)
+}
+fn start_with(
+    mut reg: Registration,
+    store: Option<&Arc<Store>>,
+    check: bool,
+) -> (WorktreeEngine, Said) {
     let said = Said::default();
-    let mut reg = t.reg();
     let log = said.0.clone();
     reg.log_host = Arc::new(move |line| {
         if line.starts_with("walks of test files") {
@@ -247,6 +253,21 @@ fn a_second_worktree_walks_nothing_and_has_the_same_keys() {
     let last = settled(&mut e);
     e.shutdown().unwrap();
     assert_eq!(last, alone(&b));
+}
+
+/// Vite adds a plugin of its own when an agent started it.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn walks_are_shared_whoever_started_the_daemon() {
+    let (_a, store, keys) = filled("terminal");
+    let b = worktree("agent");
+    let reg = b.reg();
+    let git = "/usr/bin/git".into();
+    let reg = b.reg_as(git, reg.cli, &[("CLAUDECODE", "1"), ("CLAUDE_CODE", "1")]);
+    let (mut e, said) = start_with(reg, Some(&store), false);
+    assert_eq!(settled(&mut e), keys);
+    said.has("6 taken over from other worktrees, 0 refused, 0 always made here; 0 made here");
+    e.shutdown().unwrap();
 }
 
 /// The development switch walks each file as well, and a difference is a fault.
