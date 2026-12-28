@@ -100,7 +100,7 @@ async function ready(tag) {
 }
 /** The daemon of this side: it starts with a cleared environment, so by its program. */
 const daemons = (s) => { const own = join(builds, s.name) + "/"; return readdirSync("/proc").filter((p) => { try { return /^\d+$/.test(p) && readlinkSync(`/proc/${p}/exe`).startsWith(own); } catch { return false; } }); };
-const daemonCpu = (s) => { const l = daemons(s); if (!l.length) throw Error(`no daemon of ${s.name}`); let ns = 0; for (const p of l) for (const t of readdirSync(`/proc/${p}/task`)) try { ns += Number(readFileSync(`/proc/${p}/task/${t}/schedstat`, "utf8").split(" ")[0]); } catch {} return ns / 1e9; };
+const daemonCpu = (s) => { const l = daemons(s); if (!l.length) throw Error(`no daemon of ${s.name}`); let ns = 0; for (const p of l) try { for (const t of readdirSync(`/proc/${p}/task`)) try { ns += Number(readFileSync(`/proc/${p}/task/${t}/schedstat`, "utf8").split(" ")[0]); } catch {} } catch {} return ns / 1e9; };
   const hook = (s, root, name, body) => {
     const plugin = join(builds, s.name, "plugin");
     const [cmd, ...args] = s.name === "stable" ? [join(plugin, "hooks/run"), ...(name === "session-start" ? [] : ["--if-squeal"]), process.execPath, "--disable-warning=ExperimentalWarning", join(plugin, "dist", `${name}.mjs`)] : [s.bin, "hook", "claude-code", name];
@@ -352,7 +352,7 @@ if (kind === "quiet" || kind === "busy") {
   // The first worktree's first pass, alone and with 29 others at the same content. Whole machine, and each side.
   const OTHERS = 29;
   const sides = ["old", "new", "stable"].map((name) => { const s = side(name, "pc"); for (let i = 0; i < OTHERS; i++) addTree(s); return s; });
-  const lines = (s) => { let n = 0; const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) walk(join(d, e.name)); else if (/\.log/.test(e.name)) n += readFileSync(join(d, e.name), "utf8").split("PROBE regrow").length - 1; }; walk(s.store); return n; };
+  const lines = () => readdirSync("/tmp/join-marks").reduce((n, f) => n + readFileSync(join("/tmp/join-marks", f), "utf8").length, 0);
   const cpu = (s) => (s.name === "stable" ? 0 : daemonCpu(s));
   const busy = () => { const f = readFileSync("/proc/stat", "utf8").split("\n")[0].trim().split(/\s+/).slice(1).map(Number); return (f[0] + f[1] + f[2] + f[5] + f[6]) / 100; };
   let k = Number(part);

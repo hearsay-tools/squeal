@@ -7,7 +7,7 @@ permissions: { contents: read }
 env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
 jobs:
   beta:
-    strategy: { matrix: { include: [{ name: old, ref: 00878f54a5175dcb77517b87057e75b0b67608be }, { name: new, ref: f353b6eab7da9957362403bcab844f50335b38f0 }] } }
+    strategy: { matrix: { include: [{ name: old, ref: 00878f54a5175dcb77517b87057e75b0b67608be }, { name: new, ref: 5ddbbf31977d428dcc2630d24d08c3195ed8fade }] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -16,14 +16,14 @@ jobs:
       - uses: actions/checkout@v4
         with: { ref: "${{ matrix.ref }}", path: src }
       - uses: actions/cache@v4
-        with: { path: "~/.cargo/registry\nsrc/rust/target", key: "later-probe2-${{ matrix.name }}-${{ matrix.ref }}", restore-keys: later-probe- }
+        with: { path: "~/.cargo/registry\nsrc/rust/target", key: "later-probe3-${{ matrix.name }}-${{ matrix.ref }}", restore-keys: "later-probe2-${{ matrix.name }}-\nlater-probe2-" }
       - run: |
           # Only counts listings, in the daemon's log.
           python3 -I - <<'P'
           p = "src/rust/crates/squeal-engine/src/assembly/scan/cache.rs"
           t = open(p).read(); a = "fn regrow(&mut self) {\n"
           assert t.count(a) == 1
-          open(p, "w").write(t.replace(a, a + "        eprintln!(\"PROBE regrow {}\", self.worktree());\n"))
+          open(p, "w").write(t.replace(a, a + "        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(format!(\"/tmp/join-marks/{}\", std::process::id())) { let _ = std::io::Write::write_all(&mut f, b\".\"); }\n"))
           P
           cd src/rust && rustup toolchain install && cargo build --release --locked -p squeal-cli --bin squeal
           mkdir -p ../../o && cp target/release/squeal ../../o/ && cp -a ../plugins/claude-code ../../o/plugin
@@ -60,6 +60,15 @@ jobs:
           - { kind: wake, joins: 1, part: 0 }
           - { kind: wake, joins: 1, part: 1 }
           - { kind: wake, joins: 1, part: 2 }
+          - { kind: passcrowd, joins: 2, part: 0 }
+          - { kind: passcrowd, joins: 2, part: 1 }
+          - { kind: passcrowd, joins: 2, part: 2 }
+          - { kind: passcrowd, joins: 2, part: 3 }
+          - { kind: firstpass, joins: 3, part: 1 }
+          - { kind: crowd, joins: 1, part: 1 }
+          - { kind: restart, joins: 5, part: 1 }
+          - { kind: edit, joins: 5, part: 1 }
+          - { kind: rest, joins: 1, part: 0 }
     name: ${{ matrix.kind }}-${{ matrix.part }}
     steps:
       - uses: actions/checkout@v4
