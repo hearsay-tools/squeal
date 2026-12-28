@@ -189,3 +189,40 @@ if CASE.startswith('W'):
   finally:x.close()
  part=int(CASE[1:]);count=10 if SIDE=='head' else 5
  for n in range(part*10,part*10+count):run(n,race)
+
+if CASE=='S':
+ import threading
+ def race(n):
+  x=Fixture('4.1.10' if n%5==0 else '5.0.3',['a.test.mjs']);action=['add','remove','revert','revert'][n%4];held=n%2==0;delay=RNG.randrange(0,401);span=RNG.randrange(5,301);marks={};faults=[]
+  try:
+   if action=='remove':put(x.r/'data/bad.mjs','bad');x.commit('bad')
+   x.start();warm=x.result(x.status(10000));x.cli('stop')
+   # Stop is deliberate: the lookup-only restart must not start B before the timed demand.
+   x.add('b.test.mjs',held)
+   setup=x.r/'setup.mjs';put(setup,setup.read_text()+"globalThis.seenNames=names;globalThis.observedAt=Date.now();")
+   body=x.r/'b.test.mjs';s=body.read_text();s=s.replace(json.dumps('b.test.mjs')+','+json.dumps(str(x.mark)),"JSON.stringify({file:'b.test.mjs',observedAt:globalThis.observedAt,names:globalThis.seenNames,bad:globalThis.bad}),"+json.dumps(str(x.mark)));put(body,s)
+   x.commit('reader');x.start()
+   if held:put(x.gate,'held')
+   event=threading.Event()
+   def change():
+    try:
+     event.wait();time.sleep(delay/1000);marks['mutationAt']=time.time_ns()//1000000
+     if action=='remove':(x.r/'data/bad.mjs').unlink()
+     else:put(x.r/'data/bad.mjs','bad')
+     if action=='revert':
+      time.sleep(span/1000);(x.r/'data/bad.mjs').unlink();marks['revertedAt']=time.time_ns()//1000000
+    except Exception as e:faults.append(str(e))
+   worker=threading.Thread(target=change);worker.start();marks['demandAt']=time.time_ns()//1000000;event.set()
+   initial=x.result(x.status(350,['b.test.mjs']));worker.join(2);assert not worker.is_alive();x.gate.unlink(missing_ok=True)
+   final=x.status(10000);records=[]
+   for s in x.records():
+    if s.startswith('{'):records.append(json.loads(s))
+   db=x.db();oracle=x.plain();observed=x.result(final);mismatch={p:[v,oracle.get(p)] for p,v in observed.items() if v in ['pass','fail'] and v!=oracle.get(p)}
+   later=[];clock=time.monotonic()
+   if mismatch:
+    for pause in [.2,1,3,6]:
+     time.sleep(max(0,pause-(time.monotonic()-clock)));st=x.status();later.append(dict(afterMs=round((time.monotonic()-clock)*1000),status=x.result(st)))
+    forced=x.cli('run','--force','--wait=5000','b.test.mjs');later.append(dict(forcedCode=forced.returncode,forcedText=(forced.stdout+forced.stderr)[-1800:],status=x.result(x.status())))
+   emit(round=n,version=x.v,action=action,held=held,delayMs=delay,revertSpanMs=span,marks=marks,observations=records,warm=warm,initial=initial,final=observed,plain=oracle,mismatch=mismatch,faults=faults,db=db,later=later,reason=final['selection'].get('reason'))
+  finally:x.close()
+ for n in [0,4]:run(n,race)
