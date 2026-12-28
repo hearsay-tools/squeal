@@ -42,16 +42,16 @@ def answer(x,limit=9000):
  # Take a non-demanding snapshot afterwards; it must not wake resting work.
  return vector(a),a
 
-def rounds_a(shard,pilot=False):
+def rounds_a(shard,pilot=False,extra=False):
  rng=random.Random(109602+shard)
  stages=['pre-process','config-before','config-loaded','resolved','test-start','test-end','reuse','recreate']
  rng.shuffle(stages)
  for i,stage in enumerate(stages[:2] if pilot else stages):
-  n=shard*8+i;v='5.0.3' if n%2==0 else '4.1.10'
+  n=shard*8+i;v='5.0.3' if (n%2==0) != extra else '4.1.10'
   op='writer-human' if stage in ['test-start','reuse'] else ['AB','ABA','create','delete'][n%4]
   x=fixture(v)
   try:
-   config(x,package=n%4==0,isolate=n%7!=0)
+   config(x,package=n%4==(1 if extra else 0),isolate=n%7!=0)
    write(x.root/'squeal.config.json',action({'coverage':{'enabled':False},'baseline':{'onStart':'lookup-then-run-missing'}}))
    x.set(None if op=='create' else 'good')
    if op=='writer-human':
@@ -136,6 +136,7 @@ def rounds_b(kind,pilot=False):
 
 if trial=='pilot':rounds_a(0,True);rounds_b('load',True)
 elif trial.startswith('A'):rounds_a(int(trial[1:]))
+elif trial.startswith('X'):rounds_a(int(trial[1:]),extra=True)
 elif trial.startswith('B'):rounds_b(trial[1:])
 
 def writers(kind):
