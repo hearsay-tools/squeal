@@ -68,7 +68,7 @@ async function clone(side, tag, count, heals) {
   const c = { side, tag, work, env, plugin, flag, roots, git, bin: join(builds, side, "squeal"), store: join(root, ".git/squeal/store.sqlite"), heals };
   c.cli = (r, ...a) => go(c.bin, a, r, env);
   c.hook = async (r, name, event, session, body = {}) => {
-    const x = await go(c.bin, ["hook", "claude-code", name], r, { ...env, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: r }, JSON.stringify({ cwd: r, permission_mode: "default", session_id: session, hook_event_name: event, ...body }));
+    const x = await go(c.bin, ["hook", process.env.HARNESS ?? "claude-code", name], r, { ...env, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: r }, JSON.stringify({ cwd: r, permission_mode: "default", session_id: session, hook_event_name: event, ...body }));
     let text = x.text; try { const j = JSON.parse(text); text = j.hookSpecificOutput?.additionalContext ?? j.reason ?? j.systemMessage ?? text; } catch {}
     return { code: x.code, text, err: x.err.slice(0, 300) };
   };
@@ -109,6 +109,9 @@ async function prepare(c) {
   if (!before) throw Error(`not ready: ${JSON.stringify(c.look().trees.map(states))}`);
   c.told = {};
   for (const [i, r] of c.roots.entries()) if (i) c.told[i] = [await c.start(r, "s"), await c.tool(r, "s"), await c.stop(r, "s"), await c.stop(r, "s")].map((x) => x.text);
+  if (process.env.ONLY?.startsWith("childstop,")) {
+    c.childStarts = await Promise.all(c.roots.slice(1).map(r => c.hook(r, "session-start", "SessionStart", "s", {source:"startup",agent_id:"child",agent_type:"researcher"})));
+  }
   c.stamp = before.stamp;
 }
 const ids = (c) => c.roots.slice(1).map(idOf);
@@ -142,7 +145,11 @@ const USES = ["tool", "tools", "session", "stop", "status", "wait", "run"];
 async function use(c, r, what) {
   const t = now(); let x;
   if (what === "tools") { const calls = []; for (let k = 0; k < 14; k++) { const y = await c.tool(r, "s"); calls.push([Math.round(now() - t), y.text.slice(0, 700)]); if (/FAIL[^\n]*t1\.test/.test(y.text)) break; await sleep(3000); } return { use: what, began: t, took: Math.round(now() - t), code: 0, calls, text: calls.map((y) => y[1]).join("\n--\n"), err: "" }; }
-  if (what === "tool") x = await c.tool(r, "s"); else if (what === "prompt") x = await c.hook(r, "user-prompt-submit", "UserPromptSubmit", "s", {prompt:"continue"}); else if (what === "session") x = await c.start(r, "new"); else if (what === "stop") x = await c.stop(r, "s");
+  if (what === "childstop") x = await c.hook(r, "stop", "SubagentStop", "s", {agent_id:"child",agent_type:"researcher",stop_hook_active:false});
+  else if (what === "before") x = await c.hook(r,"pre-tool-use","PreToolUse","s",{tool_name:"Bash",tool_input:{command:"ls"},tool_use_id:"direct1"});
+  else if (what === "batch") x = await c.hook(r,"post-tool-batch","PostToolBatch","s",{tool_calls:[]});
+  else if (what === "post") x = await c.hook(r,"post-tool-use","PostToolUse","s",{tool_name:"shell",tool_input:{command:"ls"},tool_use_id:"direct1"});
+  else if (what === "tool") x = await c.tool(r, "s"); else if (what === "prompt") x = await c.hook(r, "user-prompt-submit", "UserPromptSubmit", "s", {prompt:"continue"}); else if (what === "session") x = await c.start(r, "new"); else if (what === "stop") x = await c.stop(r, "s");
   else if (what === "status") x = await c.cli(r, "status"); else if (what === "wait") x = await c.cli(r, "status", "--wait", "60000", T1, F); else x = await c.cli(r, "run", "tests", T1, F, "--wait", "60000");
   return { use: what, began: t, took: Math.round(now() - t), code: x.code, text: x.text.slice(0, 2500), err: x.err.slice(0, 300) };
 }
@@ -170,7 +177,7 @@ async function roundA(side, tag, what, delay, heals) {
     const real = [await truth(c, 1), await truth(c, 2)];
     const agree = [1, 2].map((i) => Object.entries(real[i - 1]).every(([f, o]) => end.trees[i][f]?.state === `${o}:current`));
     say({ ...row, learnCode: p.code, atRest, growQuiet: events(c, from).slice(1).map((e) => e.some((x) => x.startsWith("grow quiet=true"))), rightAt, firstRight, wrong: w.wrong, seen: w.seen, samples: w.samples, error: w.error,
-      uses: uses.map(({ began, ...u }) => ({ ...u, lies: lies(u.text) })), later, end: end.trees.slice(1).map(states), real, agree, before: c.told, events: events(c, from) });
+      uses: uses.map(({ began, ...u }) => ({ ...u, lies: lies(u.text) })), later, end: end.trees.slice(1).map(states), real, agree, before: c.told, childStarts:c.childStarts, events: events(c, from) });
   } catch (e) { say({ ...row, unfinished: String(e).slice(0, 1500) }); } finally { if (c) await close(c).catch(() => {}); }
 }
 const daemonOf = (c) => readdirSync("/proc").filter((p) => { try { return /^\d+$/.test(p) && readlinkSync(`/proc/${p}/exe`) === c.bin && readdirSync(`/proc/${p}/fd`).some((f) => { try { return readlinkSync(`/proc/${p}/fd/${f}`).startsWith(dirname(c.store)); } catch { return false; } }); } catch { return false; } });

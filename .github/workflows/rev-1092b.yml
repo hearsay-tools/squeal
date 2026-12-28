@@ -1,93 +1,21 @@
-name: Review 1092b
+name: Review 1092b edges
 on:
   push:
-    branches: [cez/60735288-rev-1092b-probe]
+    branches: [cez/60735288-rev-1092b-edges]
     paths: [.github/rev-1092/**, .github/workflows/rev-1092b.yml]
 permissions: { contents: read, actions: read }
 env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: base, ref: 5c97420da87f4f4941367e1b514c8afbe3fef7cf }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with: { path: probe }
-      - uses: actions/checkout@v4
-        with: { path: src, ref: "${{ matrix.ref }}" }
-      - uses: pnpm/action-setup@v6.1.0
-        with: { package_json_file: src/package.json }
-      - uses: actions/setup-node@v4
-        with: { node-version-file: src/.node-version }
-      - name: Required verification on clean source
-        working-directory: src
-        run: |
-          git rev-parse HEAD
-          pnpm install --frozen-lockfile
-          pnpm run lint
-          pnpm run typecheck
-          pnpm run build
-          git diff --exit-code
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            src/rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('src/rust/rust-toolchain.toml', 'src/rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Instrument isolated probe builds
-        run: |
-          python3 -I probe/.github/rev-1092/trace.py src/rust/crates/squeal-engine/src
-          python3 -I probe/.github/rev-1092/fault.py src
-          cd src
-          pnpm run build
-          cd rust
-          rustup toolchain install
-          cargo build --locked -j 4 -p squeal-cli --bin squeal
-          mkdir -p ../../o
-          cp target/debug/squeal ../../o/
-          cp -a ../plugins/claude-code ../../o/plugin
-      - run: tar cf ${{ matrix.name }}.tar -C o .
-      - uses: actions/upload-artifact@v4
-        with: { name: "${{ matrix.name }}", path: "${{ matrix.name }}.tar", retention-days: 7 }
   probe:
-    needs: [build]
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { kind: A, runner: node, use: tool, delay: 0, seed: 104 }
-          - { kind: A, runner: node, use: tool, delay: 10000, seed: 105 }
-          - { kind: A, runner: node, use: tools, delay: 0, seed: 106 }
-          - { kind: A, runner: node, use: tools, delay: 10000, seed: 107 }
-          - { kind: A, runner: node, use: prompt, delay: 0, seed: 108 }
-          - { kind: A, runner: node, use: prompt, delay: 10000, seed: 109 }
-          - { kind: A, runner: node, use: stop, delay: 0, seed: 110 }
-          - { kind: A, runner: node, use: stop, delay: 10000, seed: 111 }
-          - { kind: A, runner: node, use: session, delay: 0, seed: 112 }
-          - { kind: A, runner: node, use: session, delay: 10000, seed: 113 }
-          - { kind: A, runner: vitest, use: tool, delay: 0, seed: 114 }
-          - { kind: A, runner: vitest, use: tool, delay: 10000, seed: 115 }
-          - { kind: A, runner: vitest, use: tools, delay: 0, seed: 116 }
-          - { kind: A, runner: vitest, use: tools, delay: 10000, seed: 117 }
-          - { kind: A, runner: vitest, use: prompt, delay: 0, seed: 118 }
-          - { kind: A, runner: vitest, use: prompt, delay: 10000, seed: 119 }
-          - { kind: A, runner: vitest, use: stop, delay: 0, seed: 120 }
-          - { kind: A, runner: vitest, use: stop, delay: 10000, seed: 121 }
-          - { kind: A, runner: vitest, use: session, delay: 0, seed: 122 }
-          - { kind: A, runner: vitest, use: session, delay: 10000, seed: 123 }
-          - { kind: B, runner: node, use: slow, delay: 0, seed: 124 }
-          - { kind: B, runner: node, use: hang, delay: 0, seed: 125 }
-          - { kind: B, runner: node, use: kill, delay: 0, seed: 126 }
-          - { kind: B, runner: node, use: two, delay: 0, seed: 127 }
-          - { kind: B, runner: node, use: edit, delay: 0, seed: 128 }
-          - { kind: B, runner: node, use: daemon, delay: 0, seed: 129 }
+          - { kind: A, runner: node, use: childstop, delay: 0, seed: 201, harness: claude-code }
+          - { kind: A, runner: node, use: childstop, delay: 10000, seed: 202, harness: claude-code }
+          - { kind: A, runner: node, use: before, delay: 0, seed: 203, harness: claude-code }
+          - { kind: A, runner: node, use: batch, delay: 0, seed: 204, harness: claude-code }
+          - { kind: A, runner: node, use: post, delay: 0, seed: 205, harness: codex }
     name: ${{ matrix.kind }}-${{ matrix.runner }}-${{ matrix.use }}-${{ matrix.delay }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -98,7 +26,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { path: dl/head, name: head, run-id: "52309546214", github-token: "${{ github.token }}" }
       - uses: actions/download-artifact@v4
-        with: { path: dl/base, name: base }
+        with: { path: dl/base, name: base, run-id: "52310099691", github-token: "${{ github.token }}" }
       - uses: pnpm/action-setup@v6.1.0
       - name: Paired manual hook calls
         run: |
@@ -109,47 +37,9 @@ jobs:
             (cd /tmp/tpl && printf '{"type":"module"}\n' > package.json && pnpm add --ignore-scripts --save-dev vitest@5.0.3)
             m=/tmp/tpl/node_modules
           fi
-          MODE=${{ matrix.use }} ONLY=${{ matrix.use }},${{ matrix.delay }} WIDE=2 node .github/rev-1092/probe.mjs ${{ matrix.kind }} 1 "$PWD/b" ${{ matrix.seed }} $m "$PWD/out"
+          HARNESS=${{ matrix.harness }} MODE=${{ matrix.use }} ONLY=${{ matrix.use }},${{ matrix.delay }} WIDE=2 node .github/rev-1092/probe.mjs ${{ matrix.kind }} 1 "$PWD/b" ${{ matrix.seed }} $m "$PWD/out"
       - if: always()
         run: mkdir -p out && cp /tmp/rv-trace out/ || true
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "out-${{ matrix.kind }}-${{ matrix.runner }}-${{ matrix.use }}-${{ matrix.delay }}", path: out, retention-days: 14 }
-  mutation:
-    strategy: { fail-fast: false, matrix: { m: [none, before, boundary, fast, never, early, wait] } }
-    name: C-${{ matrix.m }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with: { node-version: "22.19.0" }
-      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with: { node-version-file: .node-version }
-      - run: pnpm install --frozen-lockfile
-      - run: python3 -I .github/rev-1092/mutate2.py ${{ matrix.m }} && git diff -- rust
-      - name: Tests distinguishing the request lifecycle
-        working-directory: rust
-        run: |
-          rustup toolchain install
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
-          set +e
-          cargo test --locked -j 4 -p squeal-daemon --features dev-harness --test store_and_engine -- asleep::missed:: --ignored --test-threads=1 > ../mutation.log 2>&1
-          result=$?
-          cat ../mutation.log
-          echo "TEST_EXIT=$result"
-          echo "$result" > ../mutation.exit
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "mutation-${{ matrix.m }}", path: "mutation.*", retention-days: 7 }
