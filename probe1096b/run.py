@@ -52,6 +52,7 @@ def rounds_a(shard,pilot=False):
   x=fixture(v)
   try:
    config(x,package=n%4==0,isolate=n%7!=0)
+   write(x.root/'squeal.config.json',action({'coverage':{'enabled':False},'baseline':{'onStart':'lookup-then-run-missing'}}))
    x.set(None if op=='create' else 'good')
    if op=='writer-human':
     p=x.root/tests[1];t=opt(p);t=t.replace("await new Promise(r=>setTimeout(r,280));",f"for(let i=0;i<200&&!fs.existsSync('{x.go}');i++)await new Promise(r=>setTimeout(r,5));if(fs.existsSync('{x.go}')){{fs.writeFileSync('.env.local','OPT=badWriter\\n');fs.writeFileSync('{x.home}/written','');fs.unlinkSync('{x.go}');}}");write(p,t)
