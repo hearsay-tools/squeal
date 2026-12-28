@@ -234,6 +234,25 @@ catch-up. Without kept walks the lane is asked after its listing. As in
 TypeScript, no answer leaves the edit uncut, and no answer for the sources
 without a namesake keeps every direct importer.
 
+## Env files (032-1096)
+
+Vite reads `.env`, `.env.local` and the two forms of the mode once, as it
+starts, and a configuration can load them into its own process. The adapter
+names them in `optionalFiles`, there or not. `build` puts those that are there
+into the environment with the hash of the ledger, not by what the runner saw. So
+a project without any has the keys of before.
+
+- A new revision of one starts new host processes (`Index::starts_with`). A new
+  Vitest alone is not enough: `import "dotenv/config"` in a configuration runs
+  once in a process.
+- They are data, not code (`is_code`): a test that writes one with every run
+  rests (032-585). Else it would start a process with every run.
+- One that Git ignores is not sent to another machine. The project's hash of it
+  is then `unsent:<hash>`, so no result from there answers for a worktree that
+  runs its tests with the file, nor the other way round. The lane does not
+  compare it (`squeal-remote/src/lane/env_files.rs`).
+- Not followed: a link that leads outside the worktree. Its key names the link.
+
 ## A directory where a read found nothing (032-609)
 
 The ledger holds files, so a directory at an input's path is `Absent` like

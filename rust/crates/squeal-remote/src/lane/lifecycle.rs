@@ -36,6 +36,7 @@ impl Lane {
             closed: Arc::default(),
             attempt: AtomicU64::new(0),
             send: Mutex::new(()),
+            unsent: Mutex::default(),
         });
         if lane.o.eager {
             lane.connect_now()

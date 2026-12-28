@@ -505,6 +505,10 @@ impl WorktreeEngine {
             self.note_withdrawal()?;
         }
         self.bare |= batch.force_withdrawal;
+        let index = self.inventory.index.as_ref();
+        // The bytes, not a touch: for that the adapter makes another instance.
+        let anew = (batch.pass.revision().changes().iter())
+            .any(|c| index.is_some_and(|index| index.starts_with(c.path)));
         let numbered = rev.number().is_some();
         if numbered {
             self.note_edit(rev);
@@ -558,6 +562,7 @@ impl WorktreeEngine {
         } else if changed && !self.hosts.is_empty() {
             self.restart = true;
         }
+        self.restart |= anew && !self.hosts.is_empty();
         if changed || self.held() {
             // A published dormant inventory is re-keyed on non-code changes.
             // The wake gate discards this scan before any real discovery.

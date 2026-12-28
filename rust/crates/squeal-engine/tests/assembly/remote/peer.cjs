@@ -364,6 +364,7 @@ function environment(m, reply) {
       resolvedConfig:
         runner === "pytest" ? JSON.stringify({ hash: installedDependencies }) : resolved(),
       files: config.configFiles ?? [],
+      optionalFiles: config.envFiles,
     },
   ]);
 }

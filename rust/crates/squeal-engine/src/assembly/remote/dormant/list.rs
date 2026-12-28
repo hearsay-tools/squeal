@@ -139,7 +139,8 @@ impl Job {
                 if projects.is_empty() {
                     return Err(io::Error::other("no dormant environment"));
                 }
-                for e in projects {
+                for mut e in projects {
+                    e.elsewhere = true; // as the lane says after its wake
                     let r = &e.runner;
                     if r.runner_name != kind.as_str()
                         || r.runner_version == "unavailable"

@@ -292,6 +292,8 @@ mod contract;
 mod discovery;
 #[path = "routing/edit_cut.rs"]
 mod edit_cut;
+#[path = "routing/env_files.rs"]
+mod env_files;
 #[path = "routing/first_part.rs"]
 mod first_part;
 #[path = "routing/lanes.rs"]

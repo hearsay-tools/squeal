@@ -63,7 +63,7 @@ pub(in crate::keying) fn build(
         let Project {
             source: host,
             producer,
-            runner,
+            mut runner,
             files,
             locks,
             imports,
@@ -85,6 +85,28 @@ pub(in crate::keying) fn build(
             keys.as_ref().map_or(&installed, |k| &k.environment),
             producer.variables(&plan.policy.allowlist)?,
         );
+        // Of an env file only the hash is known here, and one that is not there
+        // adds nothing: a project without any has the keys of before (032-1096).
+        let (mut optional, mut unsent) = (vec![], HashSet::new());
+        for name in &host.optional_files {
+            let id = inputs.id(name)?;
+            optional.push(id);
+            if inputs.hash(name)?.is_some() {
+                runner.files.push(name.clone());
+                if host.elsewhere && !listing.members().any(|member| member == id) {
+                    unsent.insert(name.as_str());
+                }
+            }
+        }
+        // The other machine has no such file, so what passed there is no result
+        // for a worktree that runs its tests with it, nor the other way round.
+        let hash_of = |p: &str| {
+            let hash = inputs.hash(p).ok()?;
+            Some(match unsent.contains(p) {
+                true => hash.map(|h| format!("unsent:{h}")),
+                false => hash,
+            })
+        };
         // The key of a worktree that has the same environment in a folder.
         let linked = producer.identity.linked.as_ref().map(|(name, text)| {
             let mut runner = runner.clone();
@@ -99,7 +121,7 @@ pub(in crate::keying) fn build(
             linked.as_ref().map_or(&runner, |(runner, ..)| runner),
             |p| match &linked {
                 Some((_, name, hash)) if *name == p => Some(hash.clone()),
-                _ => inputs.hash(p).ok(),
+                _ => hash_of(p),
             },
             producer.ci(),
             KEY_FORMAT_VERSION,
@@ -128,6 +150,7 @@ pub(in crate::keying) fn build(
             replay: InstallReplay::capture(host, &files, index.rows().len()),
             walk_files: Some(walk_files),
             installed_inputs: source.installed_inputs(&locks),
+            optional: optional.into(),
             patch_components: BTreeSet::new(),
             patch_subtrees: BTreeSet::new(),
             patch_inodes: BTreeSet::new(),
@@ -147,6 +170,7 @@ pub(in crate::keying) fn build(
             .chain(&locks)
             .filter(|p| p.as_str() != ".git" && !p.ends_with('/'))
             .map(|p| inputs.id(p))
+            .chain(project.optional.iter().map(|&id| Ok(id)))
             .collect::<io::Result<Vec<_>>>()?;
         let mut attempt = next.project(memo, &project, &shared, &inputs)?;
         for mut file in files {
@@ -187,7 +211,7 @@ pub(in crate::keying) fn build(
                 let env = environment_record(
                     &squeal_remote::remote_key::on_machine(&core, &other.actual),
                     &runner,
-                    |p| inputs.hash(p).ok(),
+                    hash_of,
                     producer.ci(),
                     KEY_FORMAT_VERSION,
                 )

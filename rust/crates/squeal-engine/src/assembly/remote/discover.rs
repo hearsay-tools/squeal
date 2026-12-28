@@ -92,7 +92,8 @@ pub(in crate::assembly) struct Discovered {
 /// What a JS lane says of one of its projects: its environment, and the machine
 /// that has it.
 fn js_project(e: &Value, here: &Identity, shared: &Shared) -> io::Result<(Environment, Identity)> {
-    let env = runner::environment_entry(e, shared).map_err(io::Error::other)?;
+    let mut env = runner::environment_entry(e, shared).map_err(io::Error::other)?;
+    env.elsewhere = true;
     let Some(c) = e.get("core") else {
         return Ok((env, here.clone()));
     };

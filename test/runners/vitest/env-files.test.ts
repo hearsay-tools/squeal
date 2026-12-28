@@ -112,6 +112,21 @@ describe("vitest adapter: env files (row 032-1096)", SLOW, () => {
     expect(await run(fx)).toEqual(["fail"]);
   });
 
+  it("names the file that a link leads to, and follows its edits", async () => {
+    const tree = { ...FORMS["import.meta.env"], "conf/shared.env": good };
+    const fx = await openFixture("basic", tree, (root) => {
+      symlinkSync("conf/shared.env", join(root, ".env"));
+      return createVitestAdapter({ root });
+    });
+    const { files, optionalFiles } = await environment(fx);
+    expect(env(files)).toEqual([".env", "conf/shared.env"]);
+    expect(optionalFiles).toContain("conf/shared.env");
+    expect(await run(fx)).toEqual(["pass"]);
+    fx.write("conf/shared.env", bad);
+    await fx.adapter.invalidate([{ path: "conf/shared.env", kind: "change" }]);
+    expect(await run(fx)).toEqual(["fail"]);
+  });
+
   it("an edit reaches every test file of the project", async () => {
     const fx = await openFixture("basic", { ".env": good });
     const all = await fx.adapter.testFiles();

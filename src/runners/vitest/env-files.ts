@@ -1,4 +1,4 @@
-import { statSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { TestProject, Vitest } from "vitest/node";
 import type { AbsolutePath } from "../../core/types/common.js";
@@ -15,7 +15,8 @@ import type { AbsolutePath } from "../../core/types/common.js";
  * The env files that decide for `project`, there or not. As Vite's
  * `getEnvFilesForMode`, which it does not export, names them for `envDir` and
  * the mode. Also in the project's root and in the worktree's: a config that
- * calls `loadEnv` itself gives it one of these, whatever `envDir` is.
+ * calls `loadEnv` itself gives it one of these, whatever `envDir` is. A link
+ * is named beside the file it leads to: an edit of either is an edit.
  */
 export function envFiles(
   vitest: Vitest,
@@ -27,7 +28,9 @@ export function envFiles(
     for (const dir of new Set([envDir, root, worktree])) {
       if (typeof dir !== "string") continue;
       for (const name of [".env", ".env.local", `.env.${mode}`, `.env.${mode}.local`]) {
-        files.add(join(dir, name));
+        const file = join(dir, name);
+        files.add(file);
+        if (isEnvFile(file)) files.add(realpathSync(file));
       }
     }
   }

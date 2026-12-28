@@ -97,12 +97,20 @@ impl Lane {
         }
         let mut answers = h.call_together(asks)?.into_iter();
         let core = HostCore::from_json(&answers.next().unwrap())?;
-        let remote = runners(&answers.next().unwrap())?;
-        let local = if self.o.config.planning == Planning::Remote {
+        let there = answers.next().unwrap();
+        let mut remote = runners(&there)?;
+        let mut unsent = self.unsent(&there)?;
+        let mut local = if self.o.config.planning == Planning::Remote {
             remote.clone()
         } else {
-            runners(&self.o.local.call(Method::Environment, vec![])?)?
+            let here = self.o.local.call(Method::Environment, vec![])?;
+            let local = runners(&here)?;
+            unsent.extend(self.unsent(&here)?);
+            local
         };
+        for runner in remote.iter_mut().chain(&mut local) {
+            (runner.files).retain(|f| !unsent.contains(&JsString::from(f)));
+        }
         let mut files = vec![];
         for path in remote.iter().chain(&local).flat_map(|r| &r.files) {
             let name = JsString::from(path);

@@ -223,6 +223,7 @@ pub(in crate::assembly) fn bytes_alone(path: &str) -> bool {
         && !name.contains(".config.")
         && !name.starts_with("tsconfig")
         && !name.starts_with("jsconfig")
+        && !name.starts_with(".env")
         && !matches!(
             name,
             "squeal.config.json"
@@ -253,7 +254,7 @@ pub(in crate::assembly) fn reach<'a>(
     let names = |paths: &[Arc<str>]| paths.iter().any(|p| edits.contains(&**p));
     // A project's settings and setup files reach each of its tests.
     let moved = environments.iter().filter(|e| {
-        let mut files = e.runner.files.iter();
+        let mut files = e.runner.files.iter().chain(&e.optional_files);
         files.any(|p| edits.contains(p.as_str()))
     });
     let moved: HashSet<_> = moved.map(|e| e.runner.project.as_str()).collect();
@@ -417,6 +418,8 @@ pub(in crate::assembly) fn same_environment(a: &Environment, b: &Environment) ->
         && a.roots == b.roots
         && a.observed_loads == b.observed_loads
         && a.filters_from == b.filters_from
+        && a.optional_files == b.optional_files
+        && a.elsewhere == b.elsewhere
         && same_packages(a.packages.as_ref(), b.packages.as_ref())
         && same_imports(a.imports.as_deref(), b.imports.as_deref())
 }

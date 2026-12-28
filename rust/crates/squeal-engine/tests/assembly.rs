@@ -283,6 +283,8 @@ mod cancel;
 mod edit_first;
 #[path = "assembly/empty_files.rs"]
 mod empty_files;
+#[path = "assembly/env_files.rs"]
+mod env_files;
 #[path = "assembly/failed_runner.rs"]
 mod failed_runner;
 #[path = "assembly/first_folders.rs"]

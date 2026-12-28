@@ -34,6 +34,7 @@ pub(super) struct Plan<'a> {
 pub(super) struct Project<'a> {
     pub source: &'a Environment,
     pub producer: &'a Producer,
+    /// Without the `optional_files`: `build` adds those that are there.
     pub runner: RunnerEnvironment,
     pub locks: Vec<String>,
     pub imports: Option<Vec<Arc<Imports>>>,
@@ -128,6 +129,7 @@ impl<'a> Plan<'a> {
                 ledger.intern(name.as_bytes())?;
             }
             let mut runner = source.runner.clone();
+            (runner.files).retain(|file| !source.optional_files.contains(file));
             // WorktreeKeys.#withStartup preserves duplicates only when startup is empty.
             if let Some(startup) = observed.startup.get(&runner.project)
                 && !startup.is_empty()
@@ -138,8 +140,7 @@ impl<'a> Plan<'a> {
                     .collect::<io::Result<Vec<_>>>()?;
                 sort_utf16(&mut extra);
                 let mut seen = HashSet::new();
-                runner.files = source
-                    .runner
+                runner.files = runner
                     .files
                     .iter()
                     .map(String::as_str)
@@ -191,7 +192,8 @@ impl<'a> Plan<'a> {
                     answered.insert(name);
                 }
             }
-            for name in project.runner.files.iter().chain(&project.locks) {
+            let files = project.runner.files.iter().chain(&project.locks);
+            for name in files.chain(&project.source.optional_files) {
                 share(seen, &mut project.shared, table.add(name)?);
             }
             for i in project.imports.iter().flatten() {
@@ -453,7 +455,7 @@ impl Project<'_> {
     ) -> io::Result<()> {
         let place = |p: Name| Some((table.text(p), beyond.get(&p)?));
         // The other shared paths are graph metadata, which is in no key.
-        let files = self.runner.files.iter();
+        let files = (self.runner.files.iter()).chain(&self.source.optional_files);
         let shared = files.filter_map(|p| table.find(p)).find_map(place);
         let shared = shared.map(|(text, b)| format!("its project reads {text}, a file {b}"));
         for file in &mut self.files {

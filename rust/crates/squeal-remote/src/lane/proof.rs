@@ -88,7 +88,9 @@ impl Lane {
             all.extend_from_slice(extra);
             by_file.push((f.clone(), all));
         }
-        let configs = list(&env).iter().flat_map(|r| paths(&r["files"])).collect();
+        let unsent = self.unsent(&env)?;
+        let configs = list(&env).iter().flat_map(|r| paths(&r["files"]));
+        let configs = configs.filter(|p| !unsent.contains(p)).collect();
         Ok(Inputs { configs, by_file })
     }
     fn differing(&self, reply: &Value, sent: &Object) -> Result<Vec<JsString>> {
