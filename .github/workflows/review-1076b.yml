@@ -17,7 +17,7 @@ jobs:
     needs: plan
     name: rounds ${{ matrix.case }}${{ matrix.shard }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy: {fail-fast: false, matrix: {include: '${{ fromJSON(needs.plan.outputs.rounds) }}'}}
     steps:
       - uses: actions/checkout@v4
@@ -29,7 +29,7 @@ jobs:
         with: {run-id: 52301417869, github-token: '${{ github.token }}', path: bin}
       - run: |
           chmod +x bin/base/base bin/head/head; sha256sum bin/*/*
-          python3 review-1076b/probe.py --source "$PWD" --base bin/base/base --head bin/head/head --out "$RUNNER_TEMP/e" --case ${{ matrix.case }} --shard ${{ matrix.shard }} --rounds ${{ matrix.rounds }}
+          python3 review-1076b/probe.py --source "$PWD" --base bin/base/base --head bin/head/head --out "$RUNNER_TEMP/e" --case ${{ matrix.case }} --shard ${{ matrix.shard }} --rounds ${{ matrix.rounds }} --repeat
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: 'rounds-${{ matrix.case }}${{ matrix.shard }}', path: '${{ runner.temp }}/e'}

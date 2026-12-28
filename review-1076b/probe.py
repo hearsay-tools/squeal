@@ -17,12 +17,13 @@ ap.add_argument("--rounds", type=int, default=3)
 ap.add_argument("--files", type=int, default=420)
 ap.add_argument("--readers", type=int, default=40)
 ap.add_argument("--lookup", type=int, default=5, help="ms per walk in the listing")
+ap.add_argument("--repeat", action="store_true")
 ap.add_argument("--settle", type=int, default=240)
 O = ap.parse_args()
 SRC, OUT = Path(O.source).resolve(), Path(O.out).resolve()
 OUT.mkdir(parents=True)
 N, H = O.files, O.readers
-WIDE = N if O.shard % 3 == 2 else 120  # tests that load src/wide.mjs; more than 200 is the older rule
+WIDE = N if O.repeat or O.shard % 3 == 2 else 120  # tests that load src/wide.mjs; more than 200 is the older rule
 A_KINDS = ["back", "other", "newfile", "ownimport", "fixture", "folder", "again", "remove", "wide"]
 B_KINDS = ["kill", "kill-first-part", "runner", "three", "aside"]
 
@@ -214,8 +215,10 @@ class Side:
     def round(self, k):
         r = self.rand
         kind = (A_KINDS if O.case == "A" else B_KINDS)[(O.shard + k) % (9 if O.case == "A" else 5)]
+        if O.repeat:
+            kind = "back"
         stamp = (O.shard + 1) * 1000 + (k + 1) * 10
-        prelude, d0, d1 = (O.case == "B" or k % 2 == 1), r.uniform(0.8, 2.6), r.uniform(0, 6)
+        prelude, d0, d1 = (O.case == "B" or k % 2 == 1 or O.repeat), r.uniform(0.8, 2.6), r.uniform(3, 5.5) if O.repeat else r.uniform(0, 6)
         t_begin, log, wall = self.now(), [], time.time() * 1000
         self.samples.clear()
 
@@ -232,7 +235,7 @@ class Side:
         t_break = self.now()
         extra = {}
         if O.case == "A":
-            if k == 0:  # the second change comes while only the first part is listed
+            if k == 0 and not O.repeat:  # the second change comes while only the first part is listed
                 end = time.monotonic() + 15
                 while time.monotonic() < end and not self.acted(t_break, 1e9):
                     time.sleep(.02)
@@ -278,6 +281,7 @@ class Side:
         truth = self.truth()
         settled = self.settle(truth)
         took = round(self.now() - t_last, 1)
+        late = None if settled else self.wait_on(k, truth, wall, t_last)
         time.sleep(1.2)
         final = self.status() or dict(cur={}, rows=0, raw={})
         self.keep(k, final["raw"])
@@ -287,7 +291,7 @@ class Side:
                    wrong={p: [final["cur"].get(p, "not current"), v] for p, v in truth.items() if final["cur"].get(p) != v},
                    # a verdict called current 2 s or more after the last change that plain Vitest does not give
                    wrongMeanwhile=sorted({p for s in self.samples if s["t"] > t_last + 2 for p, v in s["cur"].items() if truth.get(p) != v}),
-                   **extra)
+                   late=late, **extra)
         res["filesHash"], res["keys"] = self.content(), self.current_keys(truth)
         # the result that is stored under the present key is the one that plain Vitest gives
         res["keyWithoutResult"] = {p: res["keys"].get(p) for p, v in truth.items() if (res["keys"].get(p) or [0, 0])[1] != v}
@@ -330,6 +334,30 @@ class Side:
 
     def current_keys(self, truth):
         return {p: [key, outcome, pending] for p, key, pending, outcome in sorted(self.keys()) if p in truth}
+
+    def wait_on(self, k, truth, wall, t_last):
+        """No edit and no request: does the missing test get its result after all, and what were its runs?"""
+        def missing():
+            s = self.status()
+            return None if not s else [p for p, v in truth.items() if s["cur"].get(p) != v]
+        first, end, seen = missing(), time.monotonic() + 720, []
+        while time.monotonic() < end:
+            m = missing()
+            if m is not None and (not seen or seen[-1][1] != m[:20]):
+                seen.append([round(self.now() - t_last, 1), m[:20]])
+            if m == []:
+                break
+            time.sleep(1)
+        db = sqlite3.connect(f"file:{self.store()}?mode=ro", uri=True, timeout=20)
+        hist = {}
+        for p in (first or [])[:4]:
+            hist[p] = [[round((a - wall) / 1000, 1), round(((b or a) - wall) / 1000, 1), rev, len(json.loads(f)), n] for a, b, rev, f, n in db.execute(
+                "select started_at, ended_at, revision, test_files, (select count(*) from results r join checks c on c.id=r.check_id where r.run_id=u.id and c.test_path=?) from runs u where started_at>=? order by 1", (p, wall)) if p in f]
+        edits = [[n, round((a - wall) / 1000, 1)] for n, a in db.execute("select number, created_at from revisions where created_at>=?", (wall,))]
+        back = sqlite3.connect(OUT / f"{self.side}-{k}.sqlite")
+        db.backup(back)
+        back.close(), db.close()
+        return dict(first=first, seen=seen, history=hist, edits=edits)
 
     def runs_since(self, wall):
         """How this round's runs ended, and for each one that was cut: files, files with a result, results saved."""
