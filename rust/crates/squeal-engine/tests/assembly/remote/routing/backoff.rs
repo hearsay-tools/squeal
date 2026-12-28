@@ -4,10 +4,19 @@ use std::sync::atomic::{AtomicI64, Ordering::SeqCst};
 // First connect binds the pool. Lose SSH during discovery, not in the
 // walk: a successful command wake still returns the same, unreachable guest.
 fn bound(t: &Scratch, clock: Arc<AtomicI64>) -> WorktreeEngine {
+    let e = unbound(t, clock);
+    e.remote().unwrap().wake();
+    assert!(e.remote().unwrap().summary().contains("pool guests:"));
+    e
+}
+
+/// Its provider has no machine while `$HOME/down` exists, and says so once that is not empty.
+fn unbound(t: &Scratch, clock: Arc<AtomicI64>) -> WorktreeEngine {
     let provider = t.0.join("provider");
     script(
         &provider,
         r#"echo "$1${SQUEAL_MACHINE_ID:+ $SQUEAL_MACHINE_ID}" >> "$HOME/operations"
+while [ -f "$HOME/down" ]; do [ -s "$HOME/down" ] && exit 1; /bin/sleep 0.02; done
 if [ "$1" = acquire ]; then echo '{"v":1,"id":"one","destination":"box"}'; fi"#,
     );
     let hook = |op: &str| array![provider.to_str().unwrap(), op];
@@ -21,7 +30,7 @@ if [ "$1" = acquire ]; then echo '{"v":1,"id":"one","destination":"box"}'; fi"#,
     let config = t.0.join(".config/squeal");
     fs::create_dir_all(&config).unwrap();
     let settings = object! {
-        "repositories"=>object!{t.0.join("repo").to_str().unwrap()=>object!{"stack"=>array!["guests"]}},
+        "repositories"=>object!{t.0.join("repo").to_str().unwrap()=>object!{"stack"=>array!["guests"],"whenFull"=>"not-run"}},
         "pools"=>object!{"guests"=>pool}
     };
     fs::write(config.join("pools.json"), to_string(&settings)).unwrap();
@@ -32,12 +41,9 @@ if [ "$1" = acquire ]; then echo '{"v":1,"id":"one","destination":"box"}'; fi"#,
   printf '%s\n' "$line"
 done"#,
     );
-    let e = with_peer(t, single(), None, t.reg(), |o| {
+    with_peer(t, single(), None, t.reg(), |o| {
         o.now = Arc::new(move || clock.load(SeqCst));
-    });
-    e.remote().unwrap().wake();
-    assert!(e.remote().unwrap().summary().contains("pool guests:"));
-    e
+    })
 }
 
 fn outage(e: &mut WorktreeEngine, now: u64) -> Value {
@@ -151,4 +157,40 @@ fn explicit_reach_can_recover_during_listing_backoff() {
     e.remote().unwrap().reach_now();
     until(|| operations(&t).contains("wake one"));
     recover(&t, e, 1000, "acquire\nwake one\n");
+}
+
+/// 032-1091: an explicit wake does not wait for its walk, so the listing began beside a walk that
+/// then found no machine. The next wake that finds one lists and runs.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_wake_after_a_walk_without_a_machine_lists_and_runs() {
+    let t = Scratch::new("no-machine");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = unbound(&t, clock.clone());
+    let step = |e: &mut WorktreeEngine| {
+        e.step(0, 1000).unwrap();
+        if let Some((token, _)) = e.pending() {
+            e.ack(token).unwrap();
+        }
+    };
+    fs::write(t.0.join("down"), "").unwrap();
+    e.admit_remote_wake();
+    e.reconcile();
+    let began = std::time::Instant::now();
+    until(|| {
+        step(&mut e);
+        began.elapsed() > Duration::from_millis(500)
+    });
+    fs::write(t.0.join("down"), "now").unwrap();
+    until(|| {
+        step(&mut e);
+        !e.failed_runners().is_empty()
+    });
+    let why = e.failed_runners().remove(0).reason;
+    assert!(why.contains("no pool free (guests unreachable ("), "{why}");
+    fs::remove_file(t.0.join("down")).unwrap();
+    clock.store(60_000, SeqCst);
+    e.admit_remote_wake();
+    e.reconcile();
+    recover(&t, e, 1000, "acquire\nacquire\n");
 }

@@ -199,6 +199,7 @@ fn create_with_defer(
     r.room.now = o.now.clone();
     r.room.daemon_live = o.daemon_live.clone();
     r.log = o.log.clone();
+    r.failed = o.failed.clone();
     r.heartbeat = o.heartbeat;
     r.lease_retry = o.lease_retry;
     r.defer_start = defer_start;
