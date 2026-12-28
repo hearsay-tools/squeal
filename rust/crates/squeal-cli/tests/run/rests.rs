@@ -126,7 +126,7 @@ fn a_test_that_moves_its_own_key_ends_a_checkpoint_after_three_runs() {
     for args in [&["run", "--all"][..], &["run", "--all", "--force"]] {
         let r = repo("", CHANGES);
         r.cli(&["start"], 0);
-        let text = r.cli(&[args, &["--wait", "20000"]].concat(), 3);
+        let text = inspect(&r, args);
         ends_after_three_runs(&r, &text, 0);
         r.stop();
     }
@@ -267,4 +267,47 @@ fn run_all_after_a_start_has_a_verdict_when_a_first_run_learns_what_it_reads() {
         assert_eq!(runs(&r), 1);
         r.stop();
     }
+}
+
+fn trace(db: &rusqlite::Connection, sql: &str) -> Vec<String> {
+    let mut q = db.prepare(sql).unwrap();
+    let n = q.column_count();
+    q.query_map([], |row| Ok((0..n).map(|i| match row.get_ref(i).unwrap(){
+        rusqlite::types::ValueRef::Null => "-".into(),
+        rusqlite::types::ValueRef::Text(s) => String::from_utf8_lossy(s).into_owned(),
+        v => format!("{v:?}"),
+    }).collect::<Vec<_>>().join(" "))).unwrap().map(Result::unwrap).collect()
+}
+
+fn inspect(r: &Repo, args: &[&str]) -> String {
+    use std::{sync::mpsc, thread, time::{Duration, SystemTime, UNIX_EPOCH}};
+    let (tx, rx) = mpsc::channel();
+    let db = r.db();
+    let monitor = thread::spawn(move || {
+        let mut steps = Vec::new();
+        let mut version = -1;
+        let mut prev = Vec::new();
+        loop {
+            let v: i64 = db.query_row("pragma data_version", [], |r| r.get(0)).unwrap();
+            if v != version {
+                version = v;
+                let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis();
+                let data = trace(&db,"select k.path,k.revision,k.key,k.pending,s.origin_kind,s.observed_at,s.summary from test_file_keys k left join checks c on c.test_path=k.path and c.kind='file' left join known_states s on s.check_id=c.id order by k.path");
+                for line in &data { if !prev.contains(line) { steps.push(format!("{stamp} {line}")); } }
+                prev = data;
+            }
+            if !matches!(rx.recv_timeout(Duration::from_millis(5)), Err(mpsc::RecvTimeoutError::Timeout)) {break;}
+        }
+        steps
+    });
+    let text = r.cli(&[args, &["--wait", "20000"]].concat(), 3);
+    tx.send(()).unwrap();
+    let steps = monitor.join().unwrap();
+    let db = r.db();
+    println!("{args:?} {} rows: {text}",runs(r));
+    for step in steps {println!("KEY {step}");}
+    for table in ["runs", "checkpoints", "revisions", "known_states"] {
+        for row in trace(&db,&format!("select * from {table} order by rowid")) { println!("{table} {row}"); }
+    }
+    text
 }

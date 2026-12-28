@@ -1,0 +1,57 @@
+name: Focused macOS rests
+on:
+  push:
+    branches: [cez/60735288-rests-macos-probe]
+permissions: {contents: read}
+jobs:
+  rests:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Toolchain from rust-toolchain.toml
+        working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - name: Restore the cargo registry and rust/target
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      # The runner starts its jobs as background work: macOS ends their sleeps
+      # late to save power, one of 25 ms after 60 to 100 ms.
+      - name: Let timers end in time
+        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.19.0"
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      # The committed bundles of a branch can be older than its source.
+      - name: Build the bundles
+        run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Checkpoint with moving key
+        working-directory: rust
+        shell: bash
+        run: |
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE SQUEAL_BIN=$PWD/target/debug/squeal
+          nice -n 10 cargo build -j 4 --locked -p squeal-cli
+          nice -n 10 cargo test -j 4 --locked -p squeal-cli --test cli --no-run --message-format=json > "$RUNNER_TEMP/compiled"
+          exe=$(jq -r 'select(.target.name=="cli" and .executable!=null)|.executable' "$RUNNER_TEMP/compiled")
+          test -x "$exe"
+          failed=0
+          for i in {1..20}; do
+            echo "TRIAL $i"
+            "$exe" --exact run::rests::a_test_that_moves_its_own_key_ends_a_checkpoint_after_three_runs --ignored --nocapture --test-threads=1 || failed=$((failed+1))
+          done
+          echo "failed $failed of 20"
+          test "$failed" = 0
