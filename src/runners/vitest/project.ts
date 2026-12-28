@@ -4,6 +4,7 @@ import type { TestProject, Vitest } from "vitest/node";
 import type { AbsolutePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
 import { readTsconfigPaths } from "../js-graph/tsconfig.js";
+import { envFiles, everyEnvFile } from "./env-files.js";
 import { type ImportClosure, importClosure, missingCandidates } from "./graph.js";
 
 /**
@@ -67,9 +68,15 @@ export interface ProjectInputs {
    * lies in no test file's closure, so only these re-key them on an add.
    */
   readonly missing: ReadonlySet<AbsolutePath>;
+  /** Row 032-1096: `envFiles`, there or not. */
+  readonly env: ReadonlySet<AbsolutePath>;
 }
 
-export async function projectInputs(vitest: Vitest, project: TestProject): Promise<ProjectInputs> {
+export async function projectInputs(
+  vitest: Vitest,
+  project: TestProject,
+  worktree: AbsolutePath,
+): Promise<ProjectInputs> {
   const [setup, globalSetup] = await Promise.all([
     importClosure(project, project.config.setupFiles),
     importClosure(project, globalSetupFiles(project)),
@@ -79,7 +86,8 @@ export async function projectInputs(vitest: Vitest, project: TestProject): Promi
     ...missingCandidates(setup, extensions),
     ...missingCandidates(globalSetup, extensions),
   ]);
-  return { configFiles: projectConfigFiles(vitest, project), setup, globalSetup, missing };
+  const env = envFiles(vitest, project, worktree);
+  return { configFiles: projectConfigFiles(vitest, project), setup, globalSetup, missing, env };
 }
 
 /** True when a change to `path` affects every test file of the project. */
@@ -88,17 +96,21 @@ export function isProjectInput(inputs: ProjectInputs, path: AbsolutePath): boole
     inputs.configFiles.has(path) ||
     inputs.setup.files.has(path) ||
     inputs.globalSetup.files.has(path) ||
-    inputs.missing.has(path)
+    inputs.missing.has(path) ||
+    inputs.env.has(path)
   );
 }
 
 /**
  * Global setup runs once per Vitest instance (`_initializeGlobalSetup` caches
  * it), so a change to it or its closure needs a new instance, like a config
- * change.
+ * change. An env file is read once too (row 032-1096).
  */
-export async function recreateTriggers(vitest: Vitest): Promise<Set<AbsolutePath>> {
-  const triggers = configFiles(vitest);
+export async function recreateTriggers(
+  vitest: Vitest,
+  worktree: AbsolutePath,
+): Promise<Set<AbsolutePath>> {
+  const triggers = new Set([...configFiles(vitest), ...everyEnvFile(vitest, worktree)]);
   for (const project of vitest.projects) {
     const closure = await importClosure(project, globalSetupFiles(project));
     const missing = missingCandidates(closure, resolveExtensions(project));

@@ -7,8 +7,8 @@ import type { AbsolutePath, EpochMs } from "../../core/types/common.js";
 import type { FileStat } from "../../core/types/watcher.js";
 import { changedBefore, readStamp, statOrNull } from "./stamp.js";
 
-/** A script at the root: where config files and the files they import usually sit. */
-const ROOT_SCRIPT = /\.[cm]?[jt]sx?$/;
+/** At the root: a script, where config files and what they import usually sit, or an env file. */
+const ROOT_INPUT = /\.[cm]?[jt]sx?$|^\.env(?:\.|$)/;
 
 interface Stamp {
   readonly stat: FileStat;
@@ -38,7 +38,7 @@ export class ConfigStamps {
     now: () => EpochMs = Date.now,
   ): Promise<ConfigStamps> {
     const takenAt = now();
-    const files = new Set([...known, ...(await rootScripts(paths))]);
+    const files = new Set([...known, ...(await rootInputs(paths))]);
     const stamps = new Map<AbsolutePath, Stamp>();
     await mapConcurrent([...files], async (file) => {
       const hashedAt = now();
@@ -48,12 +48,16 @@ export class ConfigStamps {
     return new ConfigStamps(takenAt, stamps);
   }
 
-  async unsure(files: Iterable<AbsolutePath>): Promise<AbsolutePath[]> {
-    const list = [...files];
+  /** `optional`: files that need not be there, so one that never was is sure (row 032-1096). */
+  async unsure(
+    files: Iterable<AbsolutePath>,
+    optional: ReadonlySet<AbsolutePath> = new Set(),
+  ): Promise<AbsolutePath[]> {
+    const list = [...new Set([...files, ...optional])];
     const moved = await mapConcurrent(list, async (file) => {
       const stat = await statOrNull(file);
       const stamp = this.stamps.get(file);
-      if (stat === null) return true;
+      if (stat === null) return stamp !== undefined || !optional.has(file);
       if (!stamp) return !changedBefore(stat, this.takenAt);
       if (!sameStat(stat, stamp.stat)) return true;
       return isRacy(stamp.stat, stamp.hashedAt) && (await readStamp(file))?.hash !== stamp.hash;
@@ -62,9 +66,9 @@ export class ConfigStamps {
   }
 }
 
-async function rootScripts(paths: WorktreePaths): Promise<AbsolutePath[]> {
+async function rootInputs(paths: WorktreePaths): Promise<AbsolutePath[]> {
   const entries = await readdir(paths.root, { withFileTypes: true });
   return entries
-    .filter((e) => e.isFile() && ROOT_SCRIPT.test(e.name))
+    .filter((e) => e.isFile() && ROOT_INPUT.test(e.name))
     .map((e) => join(paths.root, e.name) as AbsolutePath);
 }

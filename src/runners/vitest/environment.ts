@@ -6,6 +6,7 @@ import { compare } from "../../core/fs/compare.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
 import type { FileImports, RunnerEnvironment } from "../../core/types/runner.js";
+import { isEnvFile } from "./env-files.js";
 import { fileImports, importClosure } from "./graph.js";
 import {
   globalSetupFiles,
@@ -70,25 +71,26 @@ export function projectEnvironment(
       context.coverage,
       context.children,
     ),
-    files: environmentFiles(inputs.configFiles, inputs, paths),
+    files: relativeFiles(
+      [
+        ...inputs.configFiles,
+        ...inputs.setup.files,
+        ...inputs.globalSetup.files,
+        ...inputs.missing,
+        // Row 032-1096: only one that is there, so a project without any keeps its keys.
+        ...[...inputs.env].filter(isEnvFile),
+      ],
+      paths,
+    ),
+    optionalFiles: relativeFiles(inputs.env, paths),
     ...(filtersFrom === null ? {} : { filtersFrom }),
   };
 }
 
-/** The project files among `configs` and the setup closures, relative and sorted. */
-function environmentFiles(
-  configs: ReadonlySet<AbsolutePath>,
-  inputs: ProjectInputs,
-  paths: WorktreePaths,
-): RelativePath[] {
+/** The project files among `inputs`, relative and sorted. */
+function relativeFiles(inputs: Iterable<AbsolutePath>, paths: WorktreePaths): RelativePath[] {
   const files = new Set<RelativePath>();
-  const inputFiles = [
-    ...configs,
-    ...inputs.setup.files,
-    ...inputs.globalSetup.files,
-    ...inputs.missing,
-  ];
-  for (const file of inputFiles) {
+  for (const file of inputs) {
     const rel = paths.toRelative(file);
     if (rel !== null && paths.isProjectFile(file)) files.add(rel);
   }

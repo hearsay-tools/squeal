@@ -53,6 +53,7 @@ import {
   type VitestCoverage,
 } from "./coverage.js";
 import { closeEmptied } from "./empty-closed.js";
+import { everyEnvFile, GivenVariables } from "./env-files.js";
 import { environmentGraph, projectEnvironment } from "./environment.js";
 import { exclusion } from "./exclude.js";
 import { Gate, type Hold } from "./gate.js";
@@ -137,6 +138,8 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
   #configFiles = new Set<AbsolutePath>();
   /** What was on disk of them before the current instance read them. */
   #config: ConfigStamps | null = null;
+  /** Row 032-1096: what the current instance set in this process's environment. */
+  readonly #given = new GivenVariables();
   /**
    * Task 001-157: inputs the current instance read once (its config, its
    * global setup) and may have read other bytes of than those on disk. The
@@ -293,7 +296,10 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
       ...(Object.keys(env).length === 0 ? {} : { env }),
       ...(project === undefined ? {} : { project }),
     };
-    const vitest = await this.#node.createVitest("test", options, overrides);
+    this.#given.takeBack();
+    const vitest = await this.#given.during(() =>
+      this.#node.createVitest("test", options, overrides),
+    );
     // Review wave-13 B2: every project server's, not only the root's, before any load.
     sources.attach(vitest);
     const asked = new AskedImports(this.paths);
@@ -315,7 +321,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
       this.#lockfiles = await this.#installedLockfiles(vitest);
       this.#configFiles = configFiles(vitest);
       this.#config = config;
-      this.#unsure = await config.unsure(this.#configFiles);
+      this.#unsure = await this.#unsureOf(config, vitest);
       this.#touches.since(heard);
       this.#excluded = excludedStamp(excluded, excludedFiles);
       this.#excludedFile = createInputMatcher(excludedFiles);
@@ -472,13 +478,19 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
   async #invalidateStale(vitest: Vitest, loadedSince?: EpochMs): Promise<AbsolutePath[]> {
     const moved = await invalidateStale(vitest, this.#sources, loadedSince);
     if (this.#vitest !== vitest) return moved;
-    const triggers = moved.length === 0 ? new Set() : await recreateTriggers(vitest);
+    const triggers =
+      moved.length === 0 ? new Set() : await recreateTriggers(vitest, this.paths.root);
     const inputs = [
       ...moved.filter((file) => triggers.has(file)),
-      ...((await this.#config?.unsure(this.#configFiles)) ?? []),
+      ...(this.#config === null ? [] : await this.#unsureOf(this.#config, vitest)),
     ];
     if (inputs.length > 0) this.#unsure = [...new Set([...this.#unsure, ...inputs])].sort();
     return moved;
+  }
+
+  /** The files `vitest` read once and may have read other bytes of, its env files among them. */
+  #unsureOf(config: ConfigStamps, vitest: Vitest): Promise<AbsolutePath[]> {
+    return config.unsure(this.#configFiles, everyEnvFile(vitest, this.paths.root));
   }
 
   /** Inside `Gate.exclusive`. */
@@ -518,7 +530,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
   #invalidate(paths: readonly InvalidatedPath[], touched: boolean): Promise<InvalidateResult> {
     return this.#part(async (vitest, hold) => {
       const abs = paths.map((p) => ({ ...p, abs: this.paths.toAbsolute(p.path) }));
-      const triggers = await recreateTriggers(vitest);
+      const triggers = await recreateTriggers(vitest, this.paths.root);
       // Spec 001 D4: an install recreates the instance from the worktree's own
       // `vitest/node`. The lockfile it started with covers a change or a
       // removal, the one found now an install into a worktree that had none.
@@ -579,7 +591,12 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     return this.#part(async (vitest) => {
       const specs = this.#covered(await testSpecifications(vitest));
       const changed = changedPaths.map((p) => this.paths.toAbsolute(p));
-      const { direct, transitive } = await affectedTestFiles(vitest, specs, changed);
+      const { direct, transitive } = await affectedTestFiles(
+        vitest,
+        specs,
+        changed,
+        this.paths.root,
+      );
       return {
         direct: direct.map((s) => this.#ref(s)).sort(compareRefs),
         transitive: transitive.map((s) => this.#ref(s)).sort(compareRefs),
@@ -696,7 +713,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
       };
       const envs: RunnerEnvironment[] = [];
       for (const project of vitest.projects) {
-        const inputs = await projectInputs(vitest, project);
+        const inputs = await projectInputs(vitest, project, this.paths.root);
         // Spec 015 D11 (review 0.1.415 B3): the setup chains' roots and edges; no hash reads them.
         const configs = [vitest.vite.config.configFile, project.vite.config.configFile];
         const read = (file: AbsolutePath) =>
@@ -967,6 +984,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
       this.#vitest = null;
       // A slow pass's instance among them (spec 004 D2, `withSlowInstance`).
       if (vitest !== null) await closeEmptied(vitest);
+      this.#given.takeBack();
       this.#observer.stop();
       for (const coverage of this.#coverageDirs.splice(0)) coverage.remove();
     });
