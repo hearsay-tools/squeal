@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - run: cd rust && rustup toolchain install
       - uses: actions/cache/restore@v4
         with:
@@ -53,3 +53,79 @@ jobs:
         with:
           name: model-${{ matrix.fs }}
           path: ${{ runner.temp }}/model.log
+
+  real:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+        node: ['22.19.0', '26.13.0']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-${{ matrix.node }}-unused
+          restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - name: Exact product with independent fixture
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          cp -r review-probes "$RUNNER_TEMP/probes"
+          if [ "$SIDE" = base ]; then git checkout --detach 1a69a352a854d66f8b000a59c2f5f444b361c2e6; else git checkout --detach 262cbcae773bc0c2a5a4bf92eb2710cce2394199; fi
+          cat "$RUNNER_TEMP/probes/vitest.rs" >> rust/crates/squeal-cli/tests/status_wait/mod.rs
+          pnpm install --frozen-lockfile
+      - name: Real program versus plain Vitest, 200 rounds
+        shell: bash
+        run: |
+          node -p "require('vitest/package.json').version"
+          cd rust
+          cargo test --locked -j 4 -p squeal-cli --test cli review_real_vitest_200_rounds -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/vitest.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vitest-${{ matrix.side }}-${{ matrix.node }}
+          path: ${{ runner.temp }}/vitest.log
+  guards:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-26.13.0-unused
+          restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
+      - name: Inject guard tests on exact candidate
+        run: |
+          cp -r review-probes "$RUNNER_TEMP/probes"
+          git checkout --detach 262cbcae773bc0c2a5a4bf92eb2710cce2394199
+          cp -r "$RUNNER_TEMP/probes" review-probes
+      - name: Original green, six independent mutations red
+        run: python3 review-probes/mutations.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutations
+          path: ${{ runner.temp }}/*.log
