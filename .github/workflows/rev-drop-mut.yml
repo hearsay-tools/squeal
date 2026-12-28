@@ -1,0 +1,36 @@
+name: Review drop mutations
+on:
+  push:
+    branches: ['cez/60735288-rev-drop-mutations']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  mutations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 64}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            rust/target
+          key: review1108-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Control and four mutations
+        run: |
+          set -o pipefail
+          cp drop_probe/mutations.py /tmp/drop-mutations.py
+          git switch --detach 918cf02b96a0479969d18d261c019af1cdb24cf5
+          mkdir /tmp/drop-mutations-output
+          python3 -u /tmp/drop-mutations.py 2>&1 | tee /tmp/drop-mutations-output/mutations.log
+          git status --short | tee /tmp/drop-mutations-output/tree.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: drop-mutations, path: /tmp/drop-mutations-output}
