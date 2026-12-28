@@ -256,3 +256,61 @@ fn a_missing_run_is_not_signed_back_into_existence() {
         .unwrap();
     assert!(load(&tx, ROOT).unwrap().is_empty());
 }
+
+#[test]
+fn a_broken_pool_file_cannot_make_the_one_time_decision_local() {
+    use squeal_remote::daemon_lane::configured_remote;
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let tmp = tempfile::tempdir().unwrap();
+    let common = tmp.path();
+    fs::write(common.join("config"), "[remote \"origin\"]\nurl = here\n").unwrap();
+    let pools = common.join("pools.json");
+    let configured = || configured_remote(common, pools.clone());
+    let valid = r#"{"repositories":{"here":{"target":"box"}}}"#;
+    let other = r#"{"repositories":{"other":{"target":"box"}}}"#;
+    let check = |drop| {
+        let mut db = database();
+        let tx = db.transaction().unwrap();
+        tx.execute(
+            "INSERT INTO test_file_keys VALUES ('root','app','idle.js',?,3,NULL)",
+            [K],
+        )
+        .unwrap();
+        save(&tx, RUST, false);
+        upgrade(&tx, configured()).unwrap();
+        assert_eq!(!hit(&tx, "new"), drop);
+        tx.commit().unwrap();
+        let tx = db.transaction().unwrap();
+        if drop {
+            tx.execute("UPDATE test_file_keys SET key=?,pending=NULL", [K])
+                .unwrap();
+            save(&tx, "0123456789abcdef0123456789abcdef-2", false);
+        }
+        if pools.exists() {
+            fs::remove_file(&pools).unwrap();
+        }
+        fs::write(&pools, valid).unwrap();
+        let repaired = configured();
+        assert!(repaired);
+        upgrade(&tx, repaired).unwrap();
+        assert!(hit(&tx, "new"));
+    };
+    check(false); // Missing file.
+    for (text, drop) in [
+        (other, false),
+        (r#"{"repositories":{"other":false}}"#, false),
+        ("{", true),
+        (r#"{"repositories":{"here":false}}"#, true),
+        (r#"{"repositories":{"here":{"stack":["gone"]}}}"#, true),
+        (r#"{"pools":{"bad":false}}"#, true),
+    ] {
+        fs::write(&pools, text).unwrap();
+        check(drop);
+    }
+    fs::write(&pools, other).unwrap();
+    fs::set_permissions(&pools, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::File::open(&pools).is_err() {
+        // Root can still open it.
+        check(true);
+    }
+}
