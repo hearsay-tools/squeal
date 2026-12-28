@@ -62,6 +62,15 @@ pub fn lease_wait_of(line: &JsString) -> Option<JsString> {
     (!rest.iter().any(terminator)).then(|| JsString::from_utf16(rest.to_vec()))
 }
 
+/// Why no pool was free, from the line of a stack that does not wait for one.
+fn no_pool_free_unlisted(line: &JsString) -> Option<JsString> {
+    const UNTIL: &str = "not run until the next code edit or squeal run";
+    let line = line.to_string_lossy();
+    let (_, rest) = line.split_once(" dormant: no pool free (")?;
+    let (why, _) = rest.rsplit_once(&format!("); {UNTIL}"))?;
+    Some(format!("tests not listed: no pool free ({why}); {UNTIL}").into())
+}
+
 /// The snapshot fields `unlistedText` reads.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnlistedView {
@@ -84,7 +93,8 @@ impl UnlistedView {
 }
 
 /// `unlistedText(s, fallback)`: why the listing failed, that the remote is dormant (or waits for
-/// a lease, read from the remote's line as `summaryFacts` reads it), or `fallback`.
+/// a lease, read from the remote's line as `summaryFacts` reads it), or `fallback`. Unlike
+/// TypeScript, it also says why a walk found no pool (032-1091).
 pub fn unlisted_text(s: &UnlistedView, fallback: &JsString) -> JsString {
     if let Some(why) = &s.failed_runners {
         return js![
@@ -99,10 +109,12 @@ pub fn unlisted_text(s: &UnlistedView, fallback: &JsString) -> JsString {
             why,
             ". It lists them again at the next revision."
         ],
-        None if s.remote_dormant => match s.remote.as_ref().and_then(lease_wait_of) {
-            None => DORMANT_UNLISTED.into(),
-            Some(pools) => lease_wait_unlisted(&pools),
-        },
+        None if s.remote_dormant => {
+            let read = |of: fn(&JsString) -> Option<JsString>| s.remote.as_ref().and_then(of);
+            read(|line| lease_wait_of(line).map(|pools| lease_wait_unlisted(&pools)))
+                .or_else(|| read(no_pool_free_unlisted))
+                .unwrap_or_else(|| DORMANT_UNLISTED.into())
+        }
         None => fallback.clone(),
     }
 }

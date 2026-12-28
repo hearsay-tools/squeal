@@ -10,10 +10,10 @@ impl Passes {
         self.passing.push(why);
         self.waits.push(wait)
     }
-    fn unavailable(&mut self, watch: &mut LeaseWatch, name: &str, why: String, tried: bool) {
+    fn unavailable(&mut self, watch: &mut LeaseWatch, name: &str, why: &str, tried: bool) {
+        watch.unavailable(name, tried.then_some(why));
         let why = format!("{name} {why}");
         self.pass(why.clone(), why);
-        watch.unavailable(name, tried);
     }
 }
 impl<R: PoolRemote> Core<R> {
@@ -21,7 +21,7 @@ impl<R: PoolRemote> Core<R> {
     fn failed(&self, passes: &mut Passes, watch: &mut LeaseWatch, name: &str, why: &str) {
         let why = masked::masked(why);
         (self.o.failed)(&format!("remote pool {name} {why}"));
-        passes.unavailable(watch, name, why, true);
+        passes.unavailable(watch, name, &why, true);
     }
     pub(super) fn unbind(&self) {
         let (remote, slot) = {
@@ -86,13 +86,9 @@ impl<R: PoolRemote> Core<R> {
                     continue;
                 }
             }
-            if watch.resting(name) {
-                passes.unavailable(
-                    watch,
-                    name,
-                    "unreachable (tried less than a minute ago)".into(),
-                    false,
-                );
+            if let Some(why) = watch.resting(name) {
+                let why = format!("{why}, tried less than a minute ago");
+                passes.unavailable(watch, name, &why, false);
                 continue;
             }
             let slot = RouterSlot::new(name, pool.max_leases(), self.o.clone(), self.wake.clone());

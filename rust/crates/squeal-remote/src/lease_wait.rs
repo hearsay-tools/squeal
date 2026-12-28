@@ -60,14 +60,15 @@ enum Waited {
 pub struct LeaseWatch {
     context: RoomContext,
     waited: Vec<(String, Waited)>,
-    tried_at: HashMap<String, i64>,
+    /// When each pool was last really asked, and why it gave nothing.
+    tried: HashMap<String, (i64, String)>,
 }
 impl LeaseWatch {
     pub fn new(context: RoomContext) -> Self {
         Self {
             context,
             waited: vec![],
-            tried_at: HashMap::new(),
+            tried: HashMap::new(),
         }
     }
     pub fn reset(&mut self) {
@@ -76,21 +77,23 @@ impl LeaseWatch {
     pub fn full(&mut self, pool: &str, cap: Option<usize>) {
         self.waited.push((pool.into(), Waited::Full(cap)))
     }
-    pub fn unavailable(&mut self, pool: &str, tried: bool) {
+    /// `tried` is the reason of a pool that was asked now, not of one that rests.
+    pub fn unavailable(&mut self, pool: &str, tried: Option<&str>) {
         self.waited.push((pool.into(), Waited::Unavailable));
-        if tried {
-            self.tried_at.insert(pool.into(), (self.context.now)());
+        if let Some(why) = tried {
+            let tried = ((self.context.now)(), why.into());
+            self.tried.insert(pool.into(), tried);
         }
     }
-    pub fn resting(&self, pool: &str) -> bool {
-        self.tried_at
-            .get(pool)
-            .is_some_and(|at| (self.context.now)().saturating_sub(*at) < UNAVAILABLE_RETRY_MS)
+    /// The reason a pool still rests for.
+    pub fn resting(&self, pool: &str) -> Option<&str> {
+        let (at, why) = self.tried.get(pool)?;
+        ((self.context.now)().saturating_sub(*at) < UNAVAILABLE_RETRY_MS).then_some(why)
     }
     pub fn room(&self) -> bool {
         self.waited.iter().any(|(name, state)| match state {
             Waited::Full(cap) => pool_has_room(&self.context, name, *cap),
-            Waited::Unavailable => !self.resting(name),
+            Waited::Unavailable => self.resting(name).is_none(),
         })
     }
 }
