@@ -6,7 +6,7 @@ def put(p,s): p.parent.mkdir(parents=True,exist_ok=True);p.write_text(s)
 def emit(**x):print(json.dumps(x,sort_keys=True),flush=True)
 class F:
  def __init__(self,remote=True):
-  self.h=Path(tempfile.mkdtemp(prefix='drop-'));self.r=self.h/'repo';self.r.mkdir();self.roots=[self.r];self.bin=OLD;self.seen=self.h/'seen';self.errors=[]
+  self.h=Path(tempfile.mkdtemp(prefix='drop-'));self.r=self.h/'repo';self.r.mkdir();self.roots=[self.r];self.bin=OLD;self.seen=self.h/'seen';self.errors=[];self.paths=['a.test.mjs','right.test.mjs','red.test.mjs','test_right.py','test_red.py']
   self.env=dict(HOME=str(self.h),XDG_CONFIG_HOME=str(self.h/'.config'),XDG_RUNTIME_DIR=str(self.h/'runtime'),TMPDIR=str(self.h),PATH='/tmp/pyenv/bin:'+str(self.h)+':'+os.environ['PATH'],GIT_NO_REPLACE_OBJECTS='1')
   (self.h/'runtime').mkdir(); self.cmd('git','init','-q')
   for n in ['node_modules','package.json','pnpm-lock.yaml']:
@@ -49,7 +49,7 @@ class F:
  def start(self):
   r=self.cli('start');emit(event='start',bin=str(self.bin),rc=r.returncode,out=r.stdout,err=r.stderr);return r
  def status(self,wait=0,paths=True):
-  args=['status','--json']+(['--wait='+str(wait)] if wait else [])+(['a.test.mjs','right.test.mjs','red.test.mjs','test_right.py','test_red.py'] if paths else [])
+  args=['status','--json']+(['--wait='+str(wait)] if wait else [])+(self.paths if paths else [])
   r=self.cli(*args)
   try:return json.loads(r.stdout)
   except Exception:return {'error':r.stderr,'output':r.stdout,'rc':r.returncode}
@@ -70,7 +70,7 @@ class F:
   deadline=time.monotonic()+seconds;s={}
   while time.monotonic()<deadline:
    s=self.status(1200);v=self.values(s)
-   if len(v)==5 and all(x in ['pass','fail'] for x in v.values()):return s
+   if len(v)==len(self.paths) and all(x in ['pass','fail'] for x in v.values()):return s
    time.sleep(.1)
   return s
  def run(self):return self.cli('run','--all','--force','--wait=10000')
@@ -80,7 +80,7 @@ class F:
  def oracle(self):
   out=self.h/'plain.json';r=self.cmd(str(self.r/'node_modules/.bin/vitest'),'run','--reporter=json','--outputFile='+str(out))
   j=json.loads(out.read_text());v={Path(t['name']).name:('pass' if t['status']=='passed' else 'fail') for t in j['testResults']}
-  for name in ['test_right.py','test_red.py']:
+  for name in [p for p in self.paths if p.endswith('.py')]:
    r=self.cmd('/tmp/pyenv/bin/python','-m','pytest','-q',name);v[name]='pass' if r.returncode==0 else 'fail' if r.returncode==1 else 'ERROR:'+str(r.returncode)
   return v
  def linked(self):

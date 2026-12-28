@@ -30,9 +30,25 @@ def performance():
   emit(event='performance',witnesses=46000,statusMs=times,startMs=round(elapsed,2),startRc=r.returncode,db=x.db())
  finally:x.stop()
 
+def lost():
+ x=F()
+ try:
+  for name in ['red.test.mjs','test_red.py']:(x.r/name).unlink()
+  x.paths=['a.test.mjs','right.test.mjs','test_right.py'];x.commit('all-pass remote fixture')
+  pool=x.h/'.config/squeal/pools.json';settings=json.loads(pool.read_text());settings['pools']['box']['environmentMode']='match-local';put(pool,json.dumps(settings))
+  proven=seed(x);x.stop();pool.unlink()
+  config=x.r/'vitest.config.mjs';prior=config.read_text();put(config,prior+'\n// later local branch\n')
+  x.start();x.run();local=x.await_values();x.stop();before=x.db()
+  with sqlite3.connect(x.r/'.git/squeal/store.sqlite') as db:
+   traces=db.execute("select key,value from meta where key glob 'remote-machine:*' or key='failed-run-remotes' or key glob 'dev.results.*'").fetchall()
+  x.bin=HEAD;x.start();x.await_values();marked=x.db();put(config,prior);after=x.await_values();oracle=x.oracle()
+  emit(event='lost-scope',provenSeed=proven,local=x.values(local),before=before,traces=traces,marked=marked,after=x.values(after),plain=oracle,db=x.db())
+ finally:x.stop()
+
 case=os.environ.get('DROP_EXTRA','C-stable')
 if case.startswith('C-'):
  for n in range(10):
   try:back(n,case[2:])
   except Exception as e:emit(event='invalid',round=n,case=case,why=str(e));traceback.print_exc()
 elif case=='P':performance()
+elif case=='lost':lost()

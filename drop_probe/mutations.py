@@ -4,7 +4,7 @@ os.environ['GIT_NO_REPLACE_OBJECTS']='1'
 p=Path('rust/crates/squeal-daemon/src/results/upgrade.rs');original=p.read_text()
 def run(name,source):
  p.write_text(source)
- command=['cargo','test','--locked','-j','4','-p','squeal-daemon','--lib','results::inventory::tests::upgrade','--','--nocapture','--test-threads=1']
+ command=['cargo','test','--locked','-j','4','-p','squeal-daemon','--features','dev-harness','--lib','results::inventory::tests::upgrade','--','--nocapture','--test-threads=1']
  print('MUTATION',name,command,flush=True)
  try:
   r=sp.run(command,cwd='rust',timeout=300);print('MUTATION_RESULT',name,r.returncode,'GREEN_GAP' if r.returncode==0 else 'RED_INSPECT_LOG',flush=True)
