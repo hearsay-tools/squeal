@@ -40,7 +40,8 @@ pub(crate) struct Own {
     /// about who writes here.
     pub missed: bool,
     /// It is `missed`, and this file asked for `top` in another way too. It can
-    /// have found it, so `input` is no name of its own (032-1073).
+    /// have found it, so `input` is no name of its own (032-1073). Of a run
+    /// elsewhere, a listing that would have shown it counts too.
     pub asked: bool,
 }
 
@@ -69,6 +70,28 @@ pub(crate) fn gone(root: &Path, rel: &Path) -> bool {
     Root::open(root)
         .and_then(|root| root.inspect(rel))
         .is_ok_and(|entry| matches!(entry, Entry::Missing))
+}
+
+/// Is the project's `name` what a load looked for on its way to a module that
+/// this run found at `/name` (`outside`, 032-880)? The ending can differ: beside
+/// `/tmp/m.mjs` it asks for `tmp/m.mts` and `tmp/m/index.js`.
+fn on_the_way(name: &str, outside: &[&str]) -> bool {
+    outside.iter().any(|file| {
+        let stem = Path::new(file).with_extension("");
+        let path = format!("/{name}");
+        let rest = stem.to_str().and_then(|stem| path.strip_prefix(stem));
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '/']))
+    })
+}
+
+/// The parts of `names` that a listing of this run would have shown it.
+fn listed(row: &Value, names: &HashSet<&str>) -> Vec<PathBuf> {
+    let of = |field| strings(row, field).map(|p| fold(Path::new(p)));
+    let (one, all): (HashSet<_>, Vec<_>) = (of("directories").collect(), of("recursive").collect());
+    let parts = names.iter().flat_map(|p| Path::new(p).ancestors());
+    let shown = |dir: &Path| one.contains(dir) || all.iter().any(|top| dir.starts_with(top));
+    let parts = parts.map(fold).filter(|p| p.parent().is_some_and(shown));
+    parts.collect()
 }
 
 fn strings<'a>(row: &'a Value, field: &str) -> impl Iterator<Item = &'a str> {
@@ -123,10 +146,17 @@ impl Listing {
             let absent: HashSet<_> = strings(row, "absent").collect();
             if !absent.is_empty() {
                 let names = strings(row, "paths").filter(|p| !absent.contains(p));
-                other.insert(file.clone(), names.map(|p| fold(Path::new(p))).collect());
+                let mut names: HashSet<_> = names.map(|p| fold(Path::new(p))).collect();
+                if launch.there.is_some() {
+                    names.extend(listed(row, &absent));
+                }
+                other.insert(file.clone(), names);
             }
+            let outside: Vec<_> = strings(row, "outside").collect();
             for p in new.into_iter().filter(|p| absent.contains(p)) {
-                if seen.insert(p) {
+                // Of a run elsewhere nothing here tells who made a name there.
+                let counts = launch.there.is_none() || on_the_way(p, &outside);
+                if counts && seen.insert(p) {
                     let again = fixed(p, &random).map(Path::to_owned);
                     claims.push((file.clone(), p, Kind::Missed { again }));
                 }

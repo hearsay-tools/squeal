@@ -131,10 +131,16 @@ pub struct Selection {
 
 impl Selection {
     /// Look now, not earlier: a run can leave what it made behind.
-    pub(super) fn settle_scratch(&mut self, root: &Path) {
+    pub(super) fn settle_scratch(&mut self, root: &Path, ledger: &Ledger) {
         self.unmoved.settle(root);
         let paths = std::mem::take(&mut self.left);
         for (path, own) in paths {
+            // Of a run elsewhere only its key can say that it looked for `input`.
+            let id = |p: &String| ledger.paths().lookup(p.as_bytes());
+            let held = |p| id(p).is_some_and(|id| self.inputs.contains(&id));
+            if own.asked && self.remote.is_some() && !own.input.as_ref().is_none_or(held) {
+                continue;
+            }
             if crate::listing::gone(root, &own.top) {
                 self.folders.extend(own.input.filter(|_| !own.asked));
                 self.scratch.insert(path);

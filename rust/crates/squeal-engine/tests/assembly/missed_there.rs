@@ -4,6 +4,8 @@ use super::missed_names::put;
 use super::owed::seed_of;
 use super::scratch::{git, project, spec};
 use super::*;
+use squeal_engine::outcomes::FileOutcome;
+use std::path::Path;
 
 /// Both test files reach the import, so its names count for both.
 const LOADER: &str = "export const load=p=>import(/* @vite-ignore */ p).then(m=>m.default,()=>0);";
@@ -24,10 +26,16 @@ pub(super) fn there(t: &Scratch) -> WorktreeEngine {
 /// It makes its module in a new folder, which is below the project for Vite.
 fn temporary(folder: &str, name: &str) -> String {
     format!(
-        "const tmp='/tmp';const d={folder};fs.writeFileSync(d+'/m.mjs','export default 1');\
+        "const tmp=fs.realpathSync('/tmp');const d={folder};fs.writeFileSync(d+'/m.mjs','export default 1');\
 try{{if(await load(d+'/{name}')!==1)throw Error('v')}}finally{{fs.rmSync(d,{{recursive:true}})}}"
     )
 }
+/// The topmost part of its names below the project: a Mac has a link at `/tmp`.
+pub(super) const TMP: &str = if cfg!(target_os = "macos") {
+    "private"
+} else {
+    "tmp"
+};
 const NEW: &str = "fs.mkdtempSync(tmp+'/squeal-1073-')";
 
 /// Until both files have a result, or `false`. Each at the first go.
@@ -82,8 +90,8 @@ fn a_module_in_a_new_temporary_folder_refuses_no_remote_run() {
         let mut e = there(&t);
         for n in 0..3 {
             let taught = both(&mut e, Some("fake"));
-            let of_tmp: Vec<_> = taught.iter().filter(|p| p.starts_with("tmp")).collect();
-            assert!(of_tmp.iter().all(|p| *p == "tmp"), "{n} {of_tmp:?}");
+            let of_tmp: Vec<_> = taught.iter().filter(|p| p.starts_with(TMP)).collect();
+            assert!(of_tmp.iter().all(|p| *p == TMP), "{n} {of_tmp:?}");
             edit(&t, &mut e, n);
         }
         e.shutdown().unwrap();
@@ -148,7 +156,7 @@ fn a_pass_counts_here_and_there_until_the_topmost_name_comes() {
             });
             assert!(e.status().files.iter().all(|f| f.current));
             assert_eq!(keys(&e), key);
-            comes_here(&t, "tmp", comes);
+            comes_here(&t, TMP, comes);
             e.reconcile();
             until(|| {
                 pump(&mut e, 0);
@@ -167,8 +175,12 @@ fn comes_here(t: &Scratch, name: &str, what: &str) {
         "file" => put(t, name, "x"),
         "folder" => fs::create_dir_all(at).unwrap(),
         "link" => {
+            let out = t.0.join("out");
             put(t, "../out/deep/m.mjs", "export default 2;");
-            std::os::unix::fs::symlink(t.0.join("out"), at).unwrap()
+            let below = module(t);
+            let below = below.strip_prefix(top(&below)).unwrap();
+            put(t, &format!("../out{below}"), "export default 2;");
+            std::os::unix::fs::symlink(out, at).unwrap()
         }
         _ => put(t, name, "export default 2;"),
     }
@@ -182,22 +194,39 @@ fn held(t: &Scratch, before: &str, after: &str) -> String {
 while(fs.existsSync('{dir}/gate'))await new Promise(r=>setTimeout(r,10));{after}"
     )
 }
-const MISSES: &str = "if(await load('/gen/deep/m.mjs')!==0)throw Error('found');";
+/// A module outside the project, without its first `/`. An import of it looks
+/// for this name below the project first, and that one gives 2.
+pub(super) fn module(t: &Scratch) -> String {
+    let dir = t.0.join("beside");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("m.mjs"), "export default 1;").unwrap();
+    let dir = dir.canonicalize().unwrap();
+    dir.join("m.mjs").to_str().unwrap()[1..].to_owned()
+}
+pub(super) fn top(name: &str) -> &str {
+    name.split('/').next().unwrap()
+}
+fn misses(t: &Scratch) -> String {
+    let name = module(t);
+    format!("if(await load('/{name}')!==1)throw Error('found');")
+}
 
 /// It comes here once the machine has its files. The run there cannot see it.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_name_that_comes_here_during_a_remote_run_leaves_no_pass() {
-    for (name, what) in [
-        ("gen/deep/m.mjs", "module"),
-        ("gen", "file"),
-        ("gen", "folder"),
-        ("gen", "link"),
-        ("gen/deep", "folder"),
+    for (parts, what) in [
+        (usize::MAX, "module"),
+        (1, "file"),
+        (1, "folder"),
+        (1, "link"),
+        (2, "folder"),
     ] {
-        println!("{name} {what}");
+        println!("{parts} {what}");
         let t = Scratch::new("missed-meanwhile");
-        repo(&t, "", &held(&t, MISSES, ""));
+        let name = module(&t);
+        let name = &name.split('/').take(parts).collect::<Vec<_>>().join("/");
+        repo(&t, "", &held(&t, &misses(&t), ""));
         fs::write(t.0.join("gate"), "").unwrap();
         let mut e = there(&t);
         until(|| {
@@ -233,11 +262,12 @@ fn fails(e: &mut WorktreeEngine) {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_name_that_only_this_machine_has_leaves_no_pass() {
-    for (name, what) in [("gen/deep/m.mjs", "module"), ("gen", "link")] {
-        println!("{name} {what}");
+    for what in ["module", "link"] {
+        println!("{what}");
         let t = Scratch::new("missed-only-here");
-        repo(&t, "gen\n", MISSES);
-        comes_here(&t, name, what);
+        let name = module(&t);
+        repo(&t, &format!("/{}\n", top(&name)), &misses(&t));
+        comes_here(&t, if what == "link" { top(&name) } else { &name }, what);
         let mut e = there(&t);
         for _ in 0..3 {
             let batch = result(&mut e, 0);
@@ -262,15 +292,17 @@ fn a_name_that_only_this_machine_has_leaves_no_pass() {
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_name_that_goes_here_during_a_remote_run_leaves_no_pass() {
     let t = Scratch::new("missed-goes");
-    repo(&t, "gen\n", &held(&t, MISSES, ""));
-    comes_here(&t, "gen/deep/m.mjs", "module");
+    let name = module(&t);
+    let ignore = format!("/{}\n", top(&name));
+    repo(&t, &ignore, &held(&t, &misses(&t), ""));
+    comes_here(&t, &name, "module");
     fs::write(t.0.join("gate"), "").unwrap();
     let mut e = there(&t);
     until(|| {
         assert!(pump(&mut e, 0).is_none());
         t.0.join("entered").exists()
     });
-    fs::remove_dir_all(t.0.join("repo/gen")).unwrap();
+    fs::remove_dir_all(t.0.join("repo").join(top(&name))).unwrap();
     fs::remove_file(t.0.join("gate")).unwrap();
     for file in result(&mut e, 0).files {
         assert_ne!(file.decision, Decision::Accepted, "{file:?}");
@@ -285,16 +317,16 @@ fn a_name_that_goes_here_during_a_remote_run_leaves_no_pass() {
 fn a_folder_that_stood_here_refuses_no_remote_run() {
     for (ignore, holds) in [
         ("", ""),
-        ("tmp\n", ""),
-        ("tmp\n", "tmp/other"),
-        ("", "tmp/other"),
+        ("/tmp\n/private\n", ""),
+        ("/tmp\n/private\n", "other"),
+        ("", "other"),
     ] {
         println!("{ignore:?} {holds}");
         let t = Scratch::new("missed-stood");
         repo(&t, ignore, &temporary(NEW, "m.mjs"));
-        fs::create_dir(t.0.join("repo/tmp")).unwrap();
+        fs::create_dir(t.0.join("repo").join(TMP)).unwrap();
         if !holds.is_empty() {
-            put(&t, holds, "1");
+            put(&t, &format!("{TMP}/{holds}"), "1");
         }
         // The names beside it are to be older than the launch.
         std::thread::sleep(Duration::from_millis(100));
@@ -304,68 +336,100 @@ fn a_folder_that_stood_here_refuses_no_remote_run() {
     }
 }
 
+/// Children of the test make the name below its project and take it away, so its
+/// report says of neither who it was. Only what is empty goes with it.
+pub(super) fn made(name: &str) -> (String, String) {
+    let sh = |line: String| format!("execFileSync('/bin/sh',['-c','{line}']);");
+    let dirs = Path::new(name).ancestors().skip(1);
+    let dirs: Vec<_> = dirs.map(|d| d.to_str().unwrap()).collect();
+    let dirs = dirs[..dirs.len() - 1].join(" ");
+    let (make, gone) = match dirs.as_str() {
+        "" => (String::new(), String::new()),
+        dirs => (
+            format!("/bin/mkdir -p {dirs};"),
+            format!(";/bin/rmdir {dirs} 2>/dev/null||:"),
+        ),
+    };
+    (
+        sh(format!("{make}echo \"export default 2;\" >{name}")),
+        sh(format!("/bin/rm {name}{gone}")),
+    )
+}
+
 /// The name comes on the machine after the import has missed it.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_name_that_the_machine_had_during_the_run_leaves_no_pass() {
-    let make = "execFileSync('/bin/sh',['-c','mkdir -p gen/deep;echo \"export default 2;\" >gen/deep/m.mjs']);";
-    let gone = "fs.rmSync('gen',{recursive:true});";
-    for (then, look) in [
-        // It is still there when the machine proves its files.
-        ("left", String::new()),
-        // It is gone again, but something else has seen it.
-        (
-            "import",
-            format!("if(await load('/gen/deep/m.mjs?2')!==2)throw Error('v');{gone}"),
-        ),
-        (
-            "exists",
-            format!("if(!fs.existsSync('gen/deep/m.mjs'))throw Error('v');{gone}"),
-        ),
-        ("reads", format!("fs.readFileSync('gen/deep/m.mjs');{gone}")),
-        // No import has asked for this one.
-        (
-            "other",
-            format!(
-                "fs.writeFileSync('gen/x','1');execFileSync('/bin/rm',['gen/x']);if(fs.existsSync('gen/x'))throw Error('v');{gone}"
-            ),
-        ),
-    ] {
+    let throws = "throw Error('v');";
+    for then in ["left", "import", "exists", "reads", "other"] {
         let t = Scratch::new("missed-guest");
-        repo(&t, "", &format!("{MISSES}{make}{look}"));
+        let name = module(&t);
+        let top = top(&name);
+        let (make, gone) = made(&name);
+        let look = match then {
+            // It is still there when the machine proves its files.
+            "left" => String::new(),
+            // It is gone again, but something else has seen it.
+            "import" => format!("if(await load('/{name}?2')!==2){throws}{gone}"),
+            "exists" => format!("if(!fs.existsSync('{name}')){throws}{gone}"),
+            "reads" => format!("fs.readFileSync('{name}');{gone}"),
+            // No import has asked for this one.
+            _ => format!(
+                "fs.writeFileSync('{top}/x','1');execFileSync('/bin/rm',['{top}/x']);if(fs.existsSync('{top}/x')){throws}{gone}"
+            ),
+        };
+        repo(&t, "", &format!("{}{make}{look}", misses(&t)));
         let mut e = there(&t);
         let batch = result(&mut e, 0);
-        let a = batch
-            .files
-            .iter()
-            .find(|f| f.file.path == FILES[0])
-            .unwrap();
+        let mut files = batch.files.iter();
+        let a = files.find(|f| f.file.path == FILES[0]).unwrap();
         println!("{then} {:?} {:?}", a.decision, a.states);
         assert_ne!(a.decision, Decision::Accepted, "{then}");
-        assert!(!t.0.join("repo/gen").exists());
+        // The test itself passes: no failure is what refuses it.
+        let failed = |s: &squeal_engine::outcomes::State| s.outcome == Outcome::Fail;
+        assert!(!a.states.iter().any(failed), "{then} {:?}", a.states);
+        assert!(!t.0.join("repo").join(top).exists());
         e.shutdown().unwrap();
     }
 }
 
-/// A missed name of the project itself, which no run makes.
+/// What the runs of `a` end in, up to its first pass.
+pub(super) fn runs(e: &mut WorktreeEngine, mut each: impl FnMut(&FileOutcome)) -> Vec<Decision> {
+    let mut ends = vec![];
+    until(|| {
+        let files = pump(e, 0).into_iter().flat_map(|b| b.files);
+        for file in files.filter(|f| f.file.path == FILES[0]) {
+            each(&file);
+            ends.push(file.decision);
+        }
+        ends.len() == 3 || ends.contains(&Decision::Accepted)
+    });
+    ends
+}
+
+/// Only on its way to a module outside the project does a load miss a name that
+/// costs no second run. One of the project itself does, as before 032-1073.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_name_that_comes_after_a_remote_run_runs_the_test_again() {
-    for (import, name) in [
-        ("/gen/deep/m.mjs", "gen/deep/m.mjs"),
-        ("./none", "lib/none.mjs"),
+    const TWICE: &[Decision] = &[Decision::Unstable, Decision::Accepted];
+    for (import, name, ends) in [
+        (None, None, &TWICE[1..]),
+        (Some("/gen/deep/m.mjs"), Some("gen/deep/m.mjs"), TWICE),
+        (Some("./none"), Some("lib/none.mjs"), TWICE),
     ] {
-        println!("{name}");
         let t = Scratch::new("missed-after");
-        repo(
-            &t,
-            "",
-            &format!("if(await load('{import}')!==0)throw Error('found');"),
-        );
+        let name = name.map_or_else(|| module(&t), str::to_owned);
+        println!("{name}");
+        let body = match import {
+            Some(import) => format!("if(await load('{import}')!==0)throw Error('found');"),
+            None => misses(&t),
+        };
+        repo(&t, "", &body);
         let mut e = there(&t);
-        both(&mut e, Some("fake"));
+        assert_eq!(runs(&mut e, |_| ()), ends);
         let key = keys(&e);
-        put(&t, name, "export default 2;");
+        put(&t, &name, "export default 2;");
         e.reconcile();
         fails(&mut e);
         assert_ne!(keys(&e)[0], key[0]);
