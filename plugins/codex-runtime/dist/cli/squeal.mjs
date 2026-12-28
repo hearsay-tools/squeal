@@ -63295,12 +63295,12 @@ var require_TsconfigPathsPlugin = __commonJS({
               /** @type {Tsconfig} */
               config
             );
-            const compilerOptions = cfg.compilerOptions || {};
+            const compilerOptions2 = cfg.compilerOptions || {};
             const mainContext = resolver.dirname(absTsconfigPath);
-            const baseUrl = this.baseUrl !== void 0 ? this.baseUrl : compilerOptions.baseUrl;
+            const baseUrl = this.baseUrl !== void 0 ? this.baseUrl : compilerOptions2.baseUrl;
             const main2 = tsconfigPathsToResolveOptions(
               mainContext,
-              compilerOptions.paths || {},
+              compilerOptions2.paths || {},
               resolver,
               baseUrl
             );
@@ -63416,15 +63416,15 @@ var require_TsconfigPathsPlugin = __commonJS({
                 /** @type {Tsconfig} */
                 config
               );
-              const compilerOptions = cfg.compilerOptions || {
+              const compilerOptions2 = cfg.compilerOptions || {
                 baseUrl: void 0
               };
-              if (compilerOptions.baseUrl) {
+              if (compilerOptions2.baseUrl) {
                 const extendedConfigDir = resolver.dirname(extendedConfigPath);
-                compilerOptions.baseUrl = getAbsoluteBaseUrl(
+                compilerOptions2.baseUrl = getAbsoluteBaseUrl(
                   extendedConfigDir,
                   resolver,
-                  compilerOptions.baseUrl
+                  compilerOptions2.baseUrl
                 );
               }
               delete cfg.references;
@@ -68068,6 +68068,16 @@ var init_packages3 = __esm({
 // src/runners/vitest/resolution-inputs.ts
 import { existsSync as existsSync49, realpathSync as realpathSync22, statSync as statSync33 } from "node:fs";
 import { dirname as dirname57, extname as extname8, join as join119 } from "node:path";
+function opens(node2, plain3) {
+  const { type, object: object2, property: property2, source: source2, meta } = node2;
+  if (node2.type === "MemberExpression") {
+    if (node2.computed !== true && PLAIN_META.has(property2?.name)) plain3.add(object2);
+    return false;
+  }
+  if (node2.type === "ImportExpression")
+    return source2?.type !== "Literal" || typeof source2.value !== "string";
+  return type === "MetaProperty" && meta?.name === "import" && !plain3.has(node2);
+}
 async function moduleSpecifiers(file, source2, parse17) {
   const lang = LANGS[extname8(file)];
   const parsing = Promise.resolve(lang).then(
@@ -68077,14 +68087,17 @@ async function moduleSpecifiers(file, source2, parse17) {
   if (program === null) return null;
   const subpaths = /* @__PURE__ */ new Set();
   const bare3 = /* @__PURE__ */ new Set();
+  const plain3 = /* @__PURE__ */ new Set();
+  let open9 = false;
   walk(program, (node2) => {
+    open9 ||= opens(node2, plain3);
     const specifier = specifierOf(node2);
     if (specifier === null) return;
     const path = specifier.split("?")[0] ?? specifier;
     if (path.startsWith("#")) subpaths.add(path);
     else if (builtinOf(path) === null && packageName(path) !== null) bare3.add(path);
   });
-  return { subpaths: [...subpaths], bare: [...bare3] };
+  return { subpaths: [...subpaths], bare: [...bare3], open: open9 };
 }
 function specifierOf(node2) {
   const kind = node2.type;
@@ -68145,8 +68158,9 @@ async function moduleResolutionInputs(file, targets3, paths, parse17) {
   const source2 = readSource(file);
   const read8 = source2 === null ? null : await moduleSpecifiers(file, source2, parse17);
   const specifiers = read8 ?? NONE4;
+  const { open: open9 } = specifiers;
   if (specifiers.subpaths.length === 0 && specifiers.bare.length === 0) {
-    return { paths: [], lost: read8 === null && LANGS[extname8(file)] !== void 0 };
+    return { paths: [], lost: open9 && !DATA.test(file) };
   }
   const nearest2 = nearestManifests(dirname57(file), paths.root);
   const ownManifest = nearest2.at(-1);
@@ -68176,20 +68190,25 @@ async function moduleResolutionInputs(file, targets3, paths, parse17) {
     if (root !== void 0) for (const m of nearestManifests(dirname57(target), root)) out2.add(m);
   }
   const led = new Set(targets3);
-  const lost = specifiers.subpaths.some(
+  const nowhere = specifiers.subpaths.some(
     (s) => !importsTargets(own2.data?.imports, s).some(
       (t) => t.startsWith(".") && led.has(join119(ownDir, t))
     )
   );
-  return { paths: [...out2], lost };
+  return { paths: [...out2], lost: open9 || nowhere };
 }
 async function resolutionInputs(project, graph, paths, parse17) {
   const environment = project.vite.environments.ssr;
   const out2 = /* @__PURE__ */ new Set();
   let lost = false;
-  for (const [file, edges] of graph.edges ?? []) {
+  for (const file of graph.files) {
+    if (!paths.isProjectFile(file)) continue;
+    const edges = graph.edges?.get(file);
     const transform = environment?.moduleGraph.getModuleById(file)?.transformResult;
-    if (!paths.isProjectFile(file) || !transform) continue;
+    if (edges === void 0 || !transform) {
+      lost ||= !DATA.test(file);
+      continue;
+    }
     const targets3 = [...edges.static, ...edges.dynamic];
     const inputs2 = read6.get(transform) ?? moduleResolutionInputs(file, targets3, paths, parse17);
     read6.set(transform, inputs2);
@@ -68199,7 +68218,7 @@ async function resolutionInputs(project, graph, paths, parse17) {
   }
   return { paths: out2, lost };
 }
-var NONE4, read6;
+var NONE4, PLAIN_META, DATA, read6;
 var init_resolution_inputs = __esm({
   "src/runners/vitest/resolution-inputs.ts"() {
     "use strict";
@@ -68207,7 +68226,16 @@ var init_resolution_inputs = __esm({
     init_dynamic();
     init_glob_listing();
     init_graph();
-    NONE4 = { subpaths: [], bare: [] };
+    NONE4 = { subpaths: [], bare: [], open: true };
+    PLAIN_META = /* @__PURE__ */ new Set([
+      "url",
+      "env",
+      "vitest",
+      "dirname",
+      "filename",
+      "hot"
+    ]);
+    DATA = /\.(?:json|css|less|s[ac]ss|styl(?:us)?|p(?:ost)?css|sss|apng|bmp|cur|png|jpe?g|jfif|pjpe?g|pjp|gif|svg|ico|webp|avif|jxl|mp4|webm|ogg|mp3|wav|flac|aac|opus|mov|m4a|vtt|woff2?|eot|[ot]tf|webmanifest|pdf|txt)$/i;
     read6 = /* @__PURE__ */ new WeakMap();
   }
 });
@@ -68481,7 +68509,9 @@ function walkSettings(project, inputs2, paths) {
   const said = [];
   for (const each of [config, ...Object.values(environments3).map((e) => e.config)]) {
     const { resolve: resolve71, plugins } = each;
-    if (resolve71.tsconfigPaths === true || resolve71.preserveSymlinks) return;
+    if (resolve71.tsconfigPaths || resolve71.preserveSymlinks) return;
+    const options = compilerOptions(each);
+    if (options === void 0) return;
     if (plugins.some((p) => leads(p, react6))) return;
     const known4 = plugins.map((p) => p.name).filter((name3) => KNOWN_PLUGINS.has(name3));
     if (new Set(known4).size < known4.length) return;
@@ -68495,7 +68525,7 @@ function walkSettings(project, inputs2, paths) {
       aliases.push([String(find), to.text]);
     }
     const leading2 = plugins.filter((p) => p.resolveId || p.load || p.transform);
-    said.push({ ...resolve71, alias: aliases, plugins: leading2.map((p) => p.name) });
+    said.push({ ...resolve71, alias: aliases, plugins: leading2.map((p) => p.name), options });
   }
   const { publicDir } = config;
   if (publicDir && !paths.isProjectFile(publicDir)) return;
@@ -68510,6 +68540,17 @@ function walkSettings(project, inputs2, paths) {
     targets: [...targets3].sort(compare),
     folders: served2 === null ? [] : [served2]
   };
+}
+function compilerOptions(config) {
+  const { tsconfig, define, oxc, esbuild } = config;
+  if (tsconfig) return void 0;
+  const options = { define, oxc, esbuild };
+  let imports2 = false;
+  JSON.stringify(options, (_, v) => {
+    imports2 ||= typeof v === "string" && /\bimport\b/.test(v);
+    return v;
+  });
+  return imports2 ? void 0 : options;
 }
 function aliasTarget(replacement2, paths) {
   const installed3 = replacement2.lastIndexOf("/node_modules/");
@@ -84453,8 +84494,8 @@ function dormantAllows(rule3, facts) {
   if (!rule3.wakesDormant || !facts.remoteDormant()) return false;
   return !(rule3.skipWhenKeyingDeferred && facts.keyingDeferred());
 }
-function resolveCaseRunners(opens, payload, facts, resolveNamedWait) {
-  switch (opens) {
+function resolveCaseRunners(opens2, payload, facts, resolveNamedWait) {
+  switch (opens2) {
     case "all":
       return ALL_RUNNERS;
     case "declared":
@@ -84503,10 +84544,10 @@ function resolveOwedKey(owed2, rule3) {
   if (rule3.k7KeepNarrowPathsInOwedKey) return owed2;
   return owed2.replace(/^(group \S+) .+$/, "$1");
 }
-function resolveOpens(policy, opens) {
-  if (opens === "all") return ALL_RUNNERS;
-  if ("group" in opens) return groupRunners(policy, opens.group);
-  return fileRunners(policy, opens.files);
+function resolveOpens(policy, opens2) {
+  if (opens2 === "all") return ALL_RUNNERS;
+  if ("group" in opens2) return groupRunners(policy, opens2.group);
+  return fileRunners(policy, opens2.files);
 }
 function isKeyingDeferred(policy) {
   return keyingDeferred(policy);

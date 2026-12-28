@@ -40,9 +40,46 @@ export interface ModuleSpecifiers {
   readonly subpaths: readonly string[];
   /** Its bare specifiers, builtins left out. */
   readonly bare: readonly string[];
+  /** Row 032-1082: it may import what a folder holds (`opens`). */
+  readonly open: boolean;
 }
 
-const NONE: ModuleSpecifiers = { subpaths: [], bare: [] };
+const NONE: ModuleSpecifiers = { subpaths: [], bare: [], open: true };
+
+/** The fields of `import.meta` that lead no import. Its `glob` lists a folder. */
+const PLAIN_META: ReadonlySet<unknown> = new Set([
+  "url",
+  "env",
+  "vitest",
+  "dirname",
+  "filename",
+  "hot",
+]);
+
+/**
+ * Files that Vite gives as data whatever they hold: JSON, styles, and its
+ * `KNOWN_ASSET_TYPES`. Any other that is no script may be read as one.
+ */
+const DATA =
+  /\.(?:json|css|less|s[ac]ss|styl(?:us)?|p(?:ost)?css|sss|apng|bmp|cur|png|jpe?g|jfif|pjpe?g|pjp|gif|svg|ico|webp|avif|jxl|mp4|webm|ogg|mp3|wav|flac|aac|opus|mov|m4a|vtt|woff2?|eot|[ot]tf|webmanifest|pdf|txt)$/i;
+
+/**
+ * Whether a node can import what a folder holds, which no path of a walk names:
+ * an `import()` of anything but a plain string, and `import.meta` in any use but
+ * a known field by its name. Not a search for the ways to write a glob: Vite
+ * looks for them after types and constants are gone, so one more is always
+ * possible. `plain` collects the `import.meta` of such fields, from the parent.
+ */
+function opens(node: Node, plain: Set<unknown>): boolean {
+  const { type, object, property, source, meta } = node as Record<string, Node | undefined>;
+  if (node.type === "MemberExpression") {
+    if (node.computed !== true && PLAIN_META.has(property?.name)) plain.add(object);
+    return false;
+  }
+  if (node.type === "ImportExpression")
+    return source?.type !== "Literal" || typeof source.value !== "string";
+  return (type as unknown) === "MetaProperty" && meta?.name === "import" && !plain.has(node);
+}
 
 /**
  * The `#` and bare specifiers of `source`'s value imports and re-exports and
@@ -64,14 +101,17 @@ export async function moduleSpecifiers(
   if (program === null) return null;
   const subpaths = new Set<string>();
   const bare = new Set<string>();
+  const plain = new Set<unknown>();
+  let open = false;
   walk(program, (node) => {
+    open ||= opens(node, plain);
     const specifier = specifierOf(node);
     if (specifier === null) return;
     const path = specifier.split("?")[0] ?? specifier;
     if (path.startsWith("#")) subpaths.add(path);
     else if (builtinOf(path) === null && packageName(path) !== null) bare.add(path);
   });
-  return { subpaths: [...subpaths], bare: [...bare] };
+  return { subpaths: [...subpaths], bare: [...bare], open };
 }
 
 function specifierOf(node: Node): string | null {
@@ -173,8 +213,9 @@ function packageRoot(
 export interface ModuleInputs {
   readonly paths: readonly AbsolutePath[];
   /**
-   * Row 032-1082: its source cannot be parsed, or a `#` import of it led to no
-   * target of the manifest. No list says which file would change that.
+   * Row 032-1082: its source cannot be parsed, it may import what a folder
+   * holds, or a `#` import of it led to no target of the manifest. No list says
+   * which file would change that.
    */
   readonly lost: boolean;
 }
@@ -193,8 +234,9 @@ export async function moduleResolutionInputs(
   const source = readSource(file);
   const read = source === null ? null : await moduleSpecifiers(file, source, parse);
   const specifiers = read ?? NONE;
+  const { open } = specifiers;
   if (specifiers.subpaths.length === 0 && specifiers.bare.length === 0) {
-    return { paths: [], lost: read === null && LANGS[extname(file)] !== undefined };
+    return { paths: [], lost: open && !DATA.test(file) };
   }
   const nearest = nearestManifests(dirname(file), paths.root);
   const ownManifest = nearest.at(-1);
@@ -230,13 +272,13 @@ export async function moduleResolutionInputs(
     if (root !== undefined) for (const m of nearestManifests(dirname(target), root)) out.add(m);
   }
   const led = new Set(targets);
-  const lost = specifiers.subpaths.some(
+  const nowhere = specifiers.subpaths.some(
     (s) =>
       !importsTargets(own.data?.imports, s).some(
         (t) => t.startsWith(".") && led.has(join(ownDir, t)),
       ),
   );
-  return { paths: [...out], lost };
+  return { paths: [...out], lost: open || nowhere };
 }
 
 /** Inputs per transform object: a re-transform reads the source and its targets again. */
@@ -256,9 +298,15 @@ export async function resolutionInputs(
   const environment = project.vite.environments.ssr;
   const out = new Set<AbsolutePath>();
   let lost = false;
-  for (const [file, edges] of graph.edges ?? []) {
+  for (const file of graph.files) {
+    if (!paths.isProjectFile(file)) continue;
+    const edges = graph.edges?.get(file);
     const transform = environment?.moduleGraph.getModuleById(file)?.transformResult;
-    if (!paths.isProjectFile(file) || !transform) continue;
+    if (edges === undefined || !transform) {
+      // Vite could not read it, so nobody knows what it imports.
+      lost ||= !DATA.test(file);
+      continue;
+    }
     const targets = [...edges.static, ...edges.dynamic];
     const inputs = read.get(transform) ?? moduleResolutionInputs(file, targets, paths, parse);
     read.set(transform, inputs);

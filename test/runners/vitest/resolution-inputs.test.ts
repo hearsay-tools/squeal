@@ -74,6 +74,7 @@ describe("a module's import specifiers (row 023-14)", () => {
     expect(await moduleSpecifiers("/w/src/x.ts", source, parseAst)).toEqual({
       subpaths: ["#x", "#y/deep"],
       bare: ["@s/pkg/sub", "vitest", "pkg"],
+      open: false,
     });
   });
 

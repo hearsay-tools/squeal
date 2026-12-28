@@ -111,6 +111,15 @@ describe("vitest adapter: the settings that lead imports", SLOW, () => {
     ["a plugin with a hook not known here", plugin("mine", "applyToEnvironment: () => true")],
     ["paths of a tsconfig", "resolve: { tsconfigPaths: true }, test: { include }"],
     ["links kept as they are", "resolve: { preserveSymlinks: true }, test: { include }"],
+    ["a tsconfig of another name", 'tsconfig: "./conf/build.json", test: { include }'],
+    [
+      // Vitest takes those of the config out of it, but not a later one.
+      "a constant that stands for an import",
+      plugin(
+        "mine",
+        `configResolved: (c) => { (c.define ??= {}).ALL = 'import.meta.glob("./x/*.ts")'; }`,
+      ),
+    ],
     ["a public folder out of the worktree", 'publicDir: "/elsewhere/public", test: { include }'],
     ["longer extensions", 'resolve: { extensions: [".web.ts", ".ts"] }, test: { include }'],
     [
@@ -131,9 +140,42 @@ describe("vitest adapter: a walk that no other worktree may take over", SLOW, ()
     ["a plain one", 'import "./near.ts";\n', undefined],
     ["a glob", 'const all = import.meta.glob("./*.ts");\nvoid all;\n', true],
     ["a # import that leads nowhere", 'import("#gone").catch(() => 0);\n', true],
+    // Whatever can list a folder: a file that comes there is in no list of the walk.
+    ["a glob behind a type", 'void (import.meta as any).glob("./x/*.ts");\n', true],
+    ["a glob on lines of its own", 'void import.meta\n  // all\n  .glob("./x/*.ts");\n', true],
+    ["a glob by a computed name", 'void import.meta["glob"]("./x/*.ts");\n', true],
+    ["the whole of import.meta", "const { glob } = import.meta as any;\nvoid glob;\n", true],
+    ["an import of a pattern", `const n = 'a';\nvoid import(\`./x/$\{n}.ts\`);\n`, true],
+    [
+      "an import of a pattern after a comment",
+      `const n = 'a';\nvoid import(/* webpackChunkName: "x" */ \`./x/$\{n}.ts\`);\n`,
+      true,
+    ],
+    ["an import of a sum", "const n = 'a';\nvoid import('./x/' + n + '.ts');\n", true],
+    ["an import of a star", "void import(`./x/*.ts`).catch(() => 0);\n", true],
+    ["a module that lists", 'import "./lists.ts";\n', true],
+    ["a module that cannot be read", 'import("./broken.ts").catch(() => 0);\n', true],
+    ["a file of no known kind", 'import("./page.es6").catch(() => 0);\n', true],
+    ["a style and data", 'import "./a.css";\nimport "./a.json";\n', undefined],
+    [
+      "the known fields of import.meta, and a plain import()",
+      'void [import.meta.url, import.meta.env.MODE, import.meta.dirname, import.meta.filename, import.meta.vitest, import.meta.hot];\nvoid import(/* later */ "./near.ts");\n',
+      undefined,
+    ],
+    [
+      "the same words in a comment and in a text",
+      "// import.meta.glob('./x/*.ts')\nconst t = 'import.meta.glob(`./x/*.ts`)';\nvoid t;\n",
+      undefined,
+    ],
   ])("%s", async (_, source, own) => {
     const { fx } = await walks('test: { include: ["own/**/*.test.ts"] }', {
       "own/near.ts": "export const n = 1;\n",
+      "own/x/a.ts": "export const a = 1;\n",
+      "own/lists.ts": 'export const all = (import.meta as any).glob("./x/*.ts");\n',
+      "own/broken.ts": "import {\n",
+      "own/page.es6": "export const p = 1;\n",
+      "own/a.css": "a { color: red }\n",
+      "own/a.json": "{}\n",
       "own/a.test.ts": `import { it } from "vitest";\n${source}it("a", () => {});\n`,
     });
     const walk = await fx.adapter.closure({ project: "", path: "own/a.test.ts" });

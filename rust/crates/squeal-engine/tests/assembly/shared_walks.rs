@@ -388,3 +388,45 @@ fn an_edit_during_the_take_over_counts() {
         assert_eq!(moved.len(), 1);
     }
 }
+
+/// Vite writes the imports of these from the files that are there. No path of
+/// the walk names a file that only the other worktree has.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_module_that_imports_what_a_folder_holds_is_walked_in_each_worktree() {
+    let lists = |name: &str| {
+        let t = worktree(name);
+        fs::create_dir(t.0.join("repo/src/x")).unwrap();
+        t.write("src/x/a.mjs", "export default 'a';");
+        for (n, file, list) in [
+            (0, "typed.ts", "(import.meta as any).glob('./x/*.mjs')"),
+            (1, "lines.ts", "import.meta\n  .glob('./x/*.mjs')"),
+            (
+                2,
+                "named.mjs",
+                "(n)=>import(/* any: \"x\" */ `./x/${n}.mjs`)",
+            ),
+        ] {
+            t.write(&format!("src/{file}"), &format!("export default {list};"));
+            let source = format!("import all from './{file}';export default all;");
+            t.write(&format!("src/s{n}.mjs"), &source);
+        }
+        t
+    };
+    let (a, store) = (lists("lists"), Arc::new(Store::default()));
+    let (mut e, _) = start(&a, Some(&store), false);
+    let before = settled(&mut e);
+    until_in(10, || !store.is_empty());
+    e.shutdown().unwrap();
+    let b = lists("more");
+    b.write("src/x/b.mjs", "export default 'b';");
+    let (mut e, said) = start(&b, Some(&store), false);
+    let keys = settled(&mut e);
+    e.shutdown().unwrap();
+    assert_eq!(keys, alone(&b));
+    said.has("3 taken over from other worktrees, 0 refused, 3 always made here");
+    for (test, key) in &keys {
+        let lists = ["t0.", "t1.", "t2."].iter().any(|t| test.starts_with(t));
+        assert_eq!(before[test] != *key, lists, "{test}");
+    }
+}

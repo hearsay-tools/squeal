@@ -544,6 +544,11 @@ Only Vitest from version 4 on gives what is needed (`Environment::walks`,
 - **To check it:** `share_walks(store, true)` walks each file as well, and a
   difference is an error of the listing. In a build with `dev-harness` the
   daemon does so where `SQUEAL_CHECK_WALKS` is set for the worktree.
+- **What a source may hold.** Vite writes the imports of a glob from the files
+  that are there, and no path of the walk names one that only another worktree
+  has. So the runner reads the syntax tree of each module, not its text: an
+  `import()` of anything but a plain string, `import.meta` in any use but a known
+  field, or a module that cannot be read, and the walk stays its own.
 - One line of the log for each listing: how many were taken over, refused, and
   always made here.
 

@@ -159,7 +159,9 @@ export function walkSettings(
   const said: unknown[] = [];
   for (const each of [config, ...Object.values(environments).map((e) => e.config)]) {
     const { resolve, plugins } = each;
-    if (resolve.tsconfigPaths === true || resolve.preserveSymlinks) return;
+    if (resolve.tsconfigPaths || resolve.preserveSymlinks) return;
+    const options = compilerOptions(each);
+    if (options === undefined) return;
     if (plugins.some((p) => leads(p, react6))) return;
     // The list trusts by name, and a project's own plugin can have one of these
     // names, as Rollup's alias plugin has. Then the name is there twice.
@@ -179,7 +181,7 @@ export function walkSettings(
     // Those that can lead an import. Vite adds others by who started it: one
     // that forwards the console for an agent, one that sets the root for us.
     const leading = plugins.filter((p) => p.resolveId || p.load || p.transform);
-    said.push({ ...resolve, alias: aliases, plugins: leading.map((p) => p.name) });
+    said.push({ ...resolve, alias: aliases, plugins: leading.map((p) => p.name), options });
   }
   const { publicDir } = config;
   if (publicDir && !paths.isProjectFile(publicDir)) return;
@@ -193,6 +195,23 @@ export function walkSettings(
     targets: [...targets].sort(compare),
     folders: served === null ? [] : [served],
   };
+}
+
+/**
+ * What a module's text becomes before Vite looks for its imports.
+ * `undefined`: it names a tsconfig that nothing compares, or puts an import
+ * into a module whose source does not have it.
+ */
+function compilerOptions(config: object): Record<string, unknown> | undefined {
+  const { tsconfig, define, oxc, esbuild } = config as Record<string, unknown>;
+  if (tsconfig) return undefined;
+  const options = { define, oxc, esbuild };
+  let imports = false;
+  JSON.stringify(options, (_, v) => {
+    imports ||= typeof v === "string" && /\bimport\b/.test(v);
+    return v;
+  });
+  return imports ? undefined : options;
 }
 
 /** Where an alias leads. `undefined`: to a file outside the worktree, which nothing compares. */

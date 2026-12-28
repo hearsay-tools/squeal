@@ -42,7 +42,12 @@ impl Repo {
             ("node_modules/.pnpm/lock.yaml", "lockfileVersion: '9.0'\n"),
             ("node_modules/installed/index.js", ""),
             ("conf/base.json", "{}"),
-            ("conf/tsconfig.json", r#"{"extends":"./base"}"#),
+            (
+                "conf/tsconfig.json",
+                r#"{"extends":"./base","references":[{"path":"build.json"},{"path":"../"}]}"#,
+            ),
+            ("conf/build.json", r#"{"extends":["./strict.json"]}"#),
+            ("conf/strict.json", "{}"),
             ("conf/other.json", "{}"),
             ("apart/x.txt", ""),
             ("public/logo.svg", ""),
@@ -143,7 +148,7 @@ const CHANGES: &[Change] = &[
     (
         "another file through a linked tsconfig",
         |r| r.write("conf/other.json", r#"{"compilerOptions":{}}"#),
-        &["Folder(\"src\")", "print"],
+        &["Folder(\"src\")", "print", "whole"],
     ),
     (
         "a nearer package",
@@ -178,6 +183,16 @@ const CHANGES: &[Change] = &[
     (
         "a file that a tsconfig would extend comes first",
         |r| r.write("conf/base/tsconfig.json", "{}"),
+        &["whole"],
+    ),
+    (
+        "what a tsconfig refers to, of any name",
+        |r| r.write("conf/build.json", r#"{"compilerOptions":{}}"#),
+        &["whole"],
+    ),
+    (
+        "what the config that a tsconfig refers to extends",
+        |r| r.write("conf/strict.json", r#"{"compilerOptions":{}}"#),
         &["whole"],
     ),
     (
@@ -297,6 +312,26 @@ fn what_cannot_be_compared_is_undecided() {
         ("a tsconfig extends what is not installed", |r| {
             r.write("conf/tsconfig.json", r#"{"extends":"@no/such"}"#);
         }),
+        ("a tsconfig extends a file by its whole name", |r| {
+            r.write("conf/tsconfig.json", r#"{"extends":"/etc/base.json"}"#);
+        }),
+        ("a tsconfig extends a file through a package", |r| {
+            let text = r#"{"extends":"installed/../../conf/base.json"}"#;
+            r.write("conf/tsconfig.json", text);
+        }),
+        ("a tsconfig refers to a file by its whole name", |r| {
+            let text = r#"{"references":[{"path":"/etc/base.json"}]}"#;
+            r.write("conf/tsconfig.json", text);
+        }),
+        ("a tsconfig refers to nothing that is a name", |r| {
+            r.write("conf/tsconfig.json", r#"{"references":[{"path":1}]}"#);
+        }),
+        (
+            "a linked tsconfig extends a file beside it or its target",
+            |r| {
+                r.write("conf/other.json", r#"{"extends":"./base"}"#);
+            },
+        ),
         ("a tsconfig that cannot be read", |r| {
             r.write("conf/tsconfig.json", "{");
         }),

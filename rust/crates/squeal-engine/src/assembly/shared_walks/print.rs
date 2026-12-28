@@ -11,9 +11,9 @@
 //!   whatever a target of the manifest names;
 //! - the names in `node_modules`, and where its links lead.
 //!
-//! For the whole worktree: its links, its tsconfigs with what they extend, and
-//! the files of the public folder. Random projects with one random change each
-//! gave 958,418 comparisons without a wrong one (run 52245756022).
+//! For the whole worktree: its links, its tsconfigs with what they extend and
+//! refer to, and the files of the public folder. Random projects with one random
+//! change each gave 958,418 comparisons without a wrong one (run 52245756022).
 use squeal_json::Value;
 use squeal_keys::digest::sha256;
 use std::{
@@ -278,7 +278,12 @@ impl Tree {
             for e in &names {
                 let path = under(&dir, &e.name);
                 match e.kind {
-                    Kind::Link => links.push(path),
+                    Kind::Link => {
+                        if is_tsconfig(&e.name) {
+                            configs.push(path.clone());
+                        }
+                        links.push(path);
+                    }
                     Kind::Folder if !matches!(&*e.name, "node_modules" | ".git") => dirs.push(path),
                     Kind::Folder => {}
                     Kind::File if is_tsconfig(&e.name) => configs.push(path),
@@ -332,7 +337,8 @@ impl Tree {
         ))
     }
 
-    /// With what they extend: that decides which imports a compiler drops.
+    /// With what they extend and refer to, whatever its name: that decides which
+    /// imports a compiler drops.
     fn tsconfigs(&self, found: Vec<String>, said: &mut BTreeSet<String>) -> Decided<()> {
         let mut open = found;
         let mut done = HashSet::new();
@@ -348,32 +354,56 @@ impl Tree {
             said.insert(format!("config {path} {hash}"));
             let text = String::from_utf8(bytes).map_err(|_| Undecided)?;
             let json = squeal_json::parse_jsonc(&text).ok_or(Undecided)?;
-            let extended = match &json["extends"] {
-                Value::Null => vec![],
-                Value::Array(list) => list.iter().collect(),
-                one => vec![one],
-            };
-            for name in extended {
+            let (bases, others) = (list(&json["extends"]), list(&json["references"]));
+            // Behind a link a relative name can mean a file here or there.
+            if !(bases.is_empty() && others.is_empty())
+                && fs::canonicalize(self.at(&path)).ok() != Some(self.at(&path))
+            {
+                return Err(Undecided);
+            }
+            for name in bases {
                 let name = name.as_str().ok_or(Undecided)?;
-                if !name.starts_with('.') {
+                if name.starts_with('.') {
+                    open.extend(self.config(&path, name)?);
+                } else {
                     self.installed(parent(&path), name)?;
-                    continue;
                 }
-                let to = joined(parent(&path), name).ok_or(Undecided)?;
-                if !to.ends_with(".json") {
-                    open.push(format!("{to}.json"));
-                    open.push(under(&to, "tsconfig.json"));
-                }
-                if !there(fs::metadata(self.at(&to)))?.is_some_and(|m| m.is_dir()) {
-                    open.push(to);
-                }
+            }
+            for to in others {
+                let name = to["path"].as_str().ok_or(Undecided)?;
+                open.extend(self.config(&path, name)?);
             }
         }
         Ok(())
     }
 
+    /// Each file that this name can mean in the config at `from`: the end may be
+    /// left out, and a folder stands for the config in it.
+    fn config(&self, from: &str, name: &str) -> Decided<Vec<String>> {
+        if name.is_empty() || name.starts_with('/') || name.contains(['\\', ':', '$']) {
+            return Err(Undecided);
+        }
+        let Some(to) = joined(parent(from), name) else {
+            // The root itself, or a place outside of it.
+            let inside = joined(parent(from), &under(name, "x"));
+            return match inside.as_deref() {
+                Some("x") => Ok(vec!["tsconfig.json".into()]),
+                _ => Err(Undecided),
+            };
+        };
+        let mut all = vec![format!("{to}.json"), under(&to, "tsconfig.json")];
+        if !there(fs::metadata(self.at(&to)))?.is_some_and(|m| m.is_dir()) {
+            all.push(to);
+        }
+        Ok(all)
+    }
+
     /// A package that the fingerprint of the installation tells about.
     fn installed(&self, dir: &str, name: &str) -> Decided<()> {
+        let no_name = |part: &str| matches!(part, "" | "." | "..");
+        if name.split('/').any(no_name) || name.contains(['\\', ':', '$']) {
+            return Err(Undecided);
+        }
         let words = if name.starts_with('@') { 2 } else { 1 };
         let package: Vec<_> = name.split('/').take(words).collect();
         match self.package(dir, &package.join("/"))? {
@@ -639,6 +669,14 @@ impl Tree {
             });
         }
         Ok(texts(said.iter().map(String::as_str)))
+    }
+}
+
+fn list(value: &Value) -> &[Value] {
+    match value {
+        Value::Null => &[],
+        Value::Array(items) => items,
+        one => std::slice::from_ref(one),
     }
 }
 
