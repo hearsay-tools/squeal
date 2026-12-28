@@ -1,0 +1,32 @@
+name: Resting peers (032-1092), throwaway
+on:
+  push:
+    branches: [cez/60735288-ring-control]
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0' }
+jobs:
+  peers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.19.0' }
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - run: |
+          cd rust
+          export SQUEAL_NODE=$(command -v node)
+          cargo test --locked -p squeal-daemon --features dev-harness --lib -- reread::asleep::missed:: --ignored --test-threads=1
