@@ -1,0 +1,27 @@
+name: Plain check (branch only)
+
+# Spec 032: does this file pass when it runs alone in plain Vitest?
+on:
+  push:
+    branches: ["cez/60735288-own-repo-plain"]
+
+permissions:
+  contents: read
+
+jobs:
+  plain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo mkdir -p /home/user && sudo chown "$USER" /home/user
+          mkdir /home/user/in && cp bench/own-repo/* /home/user/in/
+          bash /home/user/in/setup.sh c829e59066f3d5030699c9296b9ddd3a09ccf025 P
+      - run: |
+          cd /home/user/P/w && . /home/user/in/env.sh P
+          rc=0
+          for i in 1 2 3; do clean pnpm exec vitest run test/evals/judge-kill.test.ts || rc=1; done
+          exit $rc
