@@ -1,0 +1,51 @@
+name: Link check (032-1082), throwaway
+on:
+  push:
+    branches: [cez/60735288-link-check]
+    paths: [.github/link-check/**, .github/workflows/link-check.yml]
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1" }
+jobs:
+  stable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: "26.13.0" }
+      - run: pnpm install --frozen-lockfile && pnpm run build && tar cf stable.tar -C plugins/claude-code .
+      - uses: actions/upload-artifact@v4
+        with: { name: stable, path: stable.tar, retention-days: 7 }
+  check:
+    needs: stable
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [source-link, folder-link, workspace-link, nearer-package, public-file]
+        vitest: ["5.0.3", "4.1.10"]
+    name: ${{ matrix.kind }}-${{ matrix.vitest }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "26.13.0" }
+      - uses: actions/download-artifact@v4
+        with: { name: stable, path: dl }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p b/stable b/beta /tmp/template
+          tar xf dl/stable.tar -C b/stable
+          gh release download squeal--v0.2.0-beta.240 -p squeal-linux-x64.tar.gz -D dl && tar xzf dl/squeal-linux-x64.tar.gz -C b/beta
+          b/beta/bin/squeal --version; b/stable/bin/squeal --version
+          cd /tmp/template
+          printf '%s' '{"name":"p","private":true,"type":"module","devDependencies":{"vitest":"${{ matrix.vitest }}"}}' > package.json
+          printf 'node_modules\n' > .gitignore
+          printf '%s\n' 'export default { test: { include: ["test/**/*.test.ts"] } };' > vitest.config.js
+          npm install --no-audit --no-fund >/dev/null
+      - run: node .github/link-check/check.mjs ${{ matrix.kind }} 10 "$PWD/b/beta" "$PWD/b/stable" /tmp/template "$PWD/out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "out-${{ matrix.kind }}-${{ matrix.vitest }}", path: out, retention-days: 14 }
