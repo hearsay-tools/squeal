@@ -1,7 +1,7 @@
 //! 032-1076. An edit cuts the background run as soon as the engine has seen
 //! it. The new listing then has the session to itself, and no test of the run
 //! writes into the worktree meanwhile and so ends the listing again and again.
-use super::busy::{backlog, busy, now, outcome, starts};
+use super::busy::{self, backlog, busy, now, outcome, starts};
 use super::*;
 use squeal_engine::outcomes::FileOutcome;
 
@@ -115,4 +115,42 @@ fn a_checkout_of_many_files_does_not_cut_before_the_list() {
     assert!(at_the_next_list(&t, &mut e).0);
     fs::remove_file(t.0.join("gate")).unwrap();
     e.shutdown().unwrap();
+}
+
+/// What a test loads is as true as before a run that never finished it. So the
+/// edit's own test does not wait for the walks of a whole cut group.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn only_the_files_that_a_cut_run_finished_are_walked_again() {
+    let t = Scratch::new("early-walks");
+    let mut e = start(&t);
+    let gated = "import {it} from 'vitest';import {existsSync,writeFileSync} from 'node:fs';
+it('b',{timeout:60000},async()=>{writeFileSync('../entered','');
+while(existsSync('../gate')) await new Promise(r=>setTimeout(r,10));});";
+    for i in 2..34 {
+        t.write(&format!("b{i}.test.mjs"), gated);
+    }
+    t.write("m.mjs", "export default 1;");
+    let own = "import {it} from 'vitest';import './m.mjs';it('own',()=>{});";
+    t.write("b1.test.mjs", own);
+    ready(&mut e);
+    calls(&t);
+    fs::write(t.0.join("gate"), "").unwrap();
+    // `b0` ends, and the others wait for the gate.
+    let files = e.status().files.into_iter().map(|f| f.file);
+    let files: Vec<_> = files.filter(|f| f.path != "b1.test.mjs").collect();
+    e.request_backlog(&files).unwrap();
+    until(|| {
+        pump(&mut e, now());
+        t.0.join("entered").exists()
+    });
+    let before = e.status().revision;
+    t.write("m.mjs", "export default 2;");
+    busy::settle(&mut e, before);
+    let calls = calls(&t);
+    assert!(calls.contains(&"b1.test.mjs".into()), "{calls:?}");
+    let quick = |c: &String| c == "b1.test.mjs" || c == "b0.test.mjs";
+    assert!(calls.iter().all(quick), "{calls:?}");
+    fs::remove_file(t.0.join("gate")).unwrap();
+    kept_walks::assert_true(&t, e);
 }

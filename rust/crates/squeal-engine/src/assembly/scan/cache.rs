@@ -152,7 +152,7 @@ impl WorktreeEngine {
         let ended = |f: &&Flight| !f.active() && !f.covered;
         for f in self.flights.iter().filter(ended) {
             if let Some(part) = self.cache.get_mut(&f.part) {
-                part.forget(&f.files);
+                part.forget(&f.extended());
             }
         }
         for &id in &self.grown {
