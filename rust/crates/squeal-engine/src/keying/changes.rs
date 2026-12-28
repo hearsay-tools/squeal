@@ -43,24 +43,7 @@ impl Keying {
         let Some(key) = index.get(ledger, file) else {
             return false;
         };
-        let environment = &index.projects[&file.project].environment.descriptor;
-        let setting = |p: PathId| {
-            let Some(name) = ledger
-                .paths()
-                .resolve(p)
-                .and_then(|n| str::from_utf8(n).ok())
-            else {
-                return false;
-            };
-            let walked = |i: &super::Imports| {
-                i.path == p || i.static_paths.contains(&p) || i.dynamic.contains(&p)
-            };
-            (crate::install::lockfile(name) || environment.files.iter().any(|f| f.0 == name))
-                && name != file.path
-                && !key.declared.contains(&p)
-                && !self.observed_path(ledger, file, p)
-                && (key.imports.as_ref()).is_some_and(|i| !i.iter().any(|i| walked(i)))
-        };
+        let setting = |p| self.is_setting(ledger, file, index, p);
         let before = old.into_iter().flat_map(|k| &k.inputs);
         let mut named = key
             .inputs
@@ -73,6 +56,32 @@ impl Keying {
             setting(p)
         }) && any
             && old.is_none_or(|k| k.listings == key.listings && k.top == key.top)
+    }
+
+    /// This file names the path only as a setting or a package of its runner.
+    pub(crate) fn is_setting(
+        &self,
+        ledger: &Ledger,
+        file: &TestFileRef,
+        index: &Index,
+        p: PathId,
+    ) -> bool {
+        let Some(key) = index.get(ledger, file) else {
+            return false;
+        };
+        let name = ledger.paths().resolve(p);
+        let Some(name) = name.and_then(|n| str::from_utf8(n).ok()) else {
+            return false;
+        };
+        let environment = &index.projects[&file.project].environment.descriptor;
+        let walked = |i: &super::Imports| {
+            i.path == p || i.static_paths.contains(&p) || i.dynamic.contains(&p)
+        };
+        (crate::install::lockfile(name) || environment.files.iter().any(|f| f.0 == name))
+            && name != file.path
+            && !key.declared.contains(&p)
+            && !self.observed_path(ledger, file, p)
+            && (key.imports.as_ref()).is_some_and(|i| !i.iter().any(|i| walked(i)))
     }
 
     /// The test file, a module it loads or its configuration, not data that it

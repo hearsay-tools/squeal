@@ -13,7 +13,9 @@ impl WorktreeEngine {
     /// bytes in a file that a test reads are an edit. A file that comes or goes
     /// is none here: the tests of the run itself make and remove such files. If
     /// it is a new test, its listing says so (`note_new_tests`), and what else
-    /// it reaches is known at the next publication, as before.
+    /// it reaches is known at the next publication, as before. Nor are a runner's
+    /// settings: all its tests run in the background for them, and would wait as
+    /// after a cut.
     pub(super) fn note_edit(&mut self, revision: &Staged) {
         if !self.can_give_way() {
             return;
@@ -42,6 +44,7 @@ impl WorktreeEngine {
                     && !lanes.contains(&lane)
                     && let Some(key) = index.get(&self.ledger, &file)
                     && self.reads(key, &file, path)
+                    && !self.keying.is_setting(&self.ledger, &file, index, path)
                 {
                     lanes.insert(lane);
                 }

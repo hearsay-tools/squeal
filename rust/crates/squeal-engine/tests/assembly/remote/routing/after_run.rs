@@ -229,6 +229,28 @@ fn a_setup_file_that_changes_between_the_questions_before_a_run_is_seen() {
     w.e.shutdown().unwrap();
 }
 
+/// Nobody waits for the tests of a setup file, so its edit cuts no run. What it
+/// moved would then rest as after a cut, for 20 s (032-1076).
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_setup_file_that_changes_during_a_run_makes_no_test_wait() {
+    let (t, mut w) = remote("during-edit", JS);
+    let gate = hold(&t, &mut w, JS[1]);
+    let revision = w.e.status().revision;
+    fs::write(t.0.join("fails"), JS.join("\n")).unwrap();
+    t.write("setup.mjs", "2\n");
+    w.until("seen", |w| w.e.status().revision > revision);
+    fs::remove_file(&gate).unwrap();
+    let end = Instant::now() + Duration::from_secs(12);
+    w.until("both fail", |w| {
+        let late = Instant::now() > end;
+        assert!(!late, "{:?}", JS.map(|path| w.said(path)));
+        JS.iter().all(|path| w.said(path).last() == Some(&FAIL))
+    });
+    w.settled();
+    w.e.shutdown().unwrap();
+}
+
 /// Each lane has its own connection. A second edit takes back what the lanes
 /// were asked, and keeps the walks that it does not reach.
 #[test]
