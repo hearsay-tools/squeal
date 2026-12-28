@@ -12,9 +12,9 @@ CASES = [
     ('key-comparison', ENGINE+'later.rs',
      '&& now.is_some_and(|k| k.key == key)', '&& now.is_some()',
      'squeal-daemon', 'store_and_engine', 'a_result_of_another_content_lists_nothing', True),
-    ('inherited-pass-rule', 'crates/squeal-daemon/src/test_news/proof.rs',
-     '(k.run.worktree == wt || passed)', '(k.run.worktree == wt && passed)',
-     'squeal-cli', 'cli', 'each_hook_counts_a_result_that_another_worktree_made', False),
+    ('peer-failure-rule', 'crates/squeal-daemon/src/test_news/proof.rs',
+     'let passed = k.states.iter().all(|s| s.outcome != Outcome::Fail);', 'let passed = true;',
+     'squeal-daemon', None, 'review_a_peer_failure_witness_is_not_a_recorded_local_match', False),
     ('confirm-failure', ENGINE+'complete.rs', 'held.insert(f);',
      'let _ = f; // Deliberately lose the confirmation demand.',
      'squeal-daemon', 'store_and_engine', 'a_later_failure_of_another_worktree_runs_here_first', True),
@@ -24,6 +24,9 @@ CASES = [
      'squeal-daemon', 'store_and_engine', 'a_hook_at_rest_brings_what_was_stored_since', True),
     ('pause', ENGINE+'later.rs', 'const PAUSE_TIMES: u64 = 20;', 'const PAUSE_TIMES: u64 = 0;',
      'squeal-engine', None, 'a_run_of_many_files_costs_few_looks', False),
+    ('inherited-pass-rule', 'crates/squeal-daemon/src/test_news/proof.rs',
+     '(k.run.worktree == wt || passed)', '(k.run.worktree == wt && passed)',
+     'squeal-cli', 'cli', 'each_hook_counts_a_result_that_another_worktree_made', False),
 ]
 
 
@@ -36,6 +39,10 @@ def main():
     root, out = Path(opt.source).resolve(), Path(opt.out).resolve()
     out.mkdir(parents=True, exist_ok=False)
     label, path, old, new, package, target, name, ignored = CASES[opt.case]
+    if opt.case == 1:
+        target_file = root/'rust/crates/squeal-daemon/src/test_news/parity/witnesses.rs'
+        original_tests = target_file.read_text()
+        target_file.write_text(original_tests+Path(__file__).with_name('failure-witness.rs').read_text())
     args = ['cargo','test','--locked','-j','6','-p',package]
     args += ['--test',target] if target else ['--lib']
     args += ['--',name,'--test-threads=1']
@@ -68,6 +75,8 @@ def main():
             result['outcome'] = 'killed' if result['mutant']['failed'] else 'survived-or-unverified'
         finally:
             file.write_text(original)
+    if opt.case == 1:
+        target_file.write_text(original_tests)
     (out/'results.json').write_text(json.dumps(result,indent=2))
     print(json.dumps(result),flush=True)
     return int(result['outcome'] != 'killed')
