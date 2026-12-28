@@ -49,7 +49,7 @@ function snapshot(cwd) {
     const states = db.prepare(`SELECT c.test_path AS path,s.outcome,s.validity,s.pending_phase,s.observed_at
       FROM known_states s JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=? AND c.kind='test' ORDER BY c.test_path`).all(wt.id);
     const runs = db.prepare('SELECT id,test_files,started_at,ended_at,end_state FROM runs WHERE worktree_id=? ORDER BY started_at').all(wt.id);
-    return { files, keys, states, runs };
+    return { worktreeId: wt.id, files, keys, states, runs };
   } finally { db.close(); }
 }
 async function settled(cwd, label) {
@@ -68,14 +68,14 @@ async function settled(cwd, label) {
   throw new Error(`not settled: ${label}: ${status.stdout}`);
 }
 function logs(cwd, label) {
-  const log = join(cwd, '.squeal-logs');
+  const log = join(dirname(dbPath(cwd)), 'logs');
   if (existsSync(log)) cpSync(log, join(out, `${label}-logs`), { recursive: true });
   let text = '';
   function collect(p) {
     for (const e of readdirSync(p, { withFileTypes: true })) {
       const at = join(p, e.name);
       if (e.isDirectory()) collect(at);
-      else if (e.isFile() && /\.log$/.test(e.name)) text += readFileSync(at, 'utf8');
+      else if (e.isFile() && e.name === `daemon-${snapshot(cwd)?.worktreeId}.log`) text += readFileSync(at, 'utf8');
     }
   }
   if (existsSync(log)) collect(log);
@@ -94,14 +94,20 @@ function plain(cwd, label, expected) {
 function fixture(cwd) {
   mkdirSync(cwd); git(cwd, 'init', '-q');
   put(cwd, '.gitignore', 'node_modules\n.squeal-logs\n');
-  put(cwd, 'package.json', JSON.stringify({ private: true, type: 'module', devDependencies: { vitest: version } }));
+  put(cwd, 'package.json', JSON.stringify({ private: true, type: 'module', devDependencies: {
+    vitest: version, ...(scenario === 'published-alias' ? { '@rollup/plugin-alias': '6.0.0' } : {}),
+  } }));
   put(cwd, 'squeal.config.json', JSON.stringify({ baseline: { onStart: 'lookup-then-run-missing' },
     coverage: { enabled: false }, complexity: { enabled: false }, vitest: {} }));
   const custom = scenario === 'plugin-name' ? `
     plugins: [{ name: 'vite:resolve-dev', enforce: 'pre', resolveId(id) {
       if (id === './choice') return resolve(here, readFileSync(resolve(here, 'route.txt'), 'utf8').trim());
-    }}],` : '';
+    }}],` : scenario === 'published-alias' ? `
+    plugins: [alias({ entries: [{ find: './choice', replacement: 'choice-entry',
+      customResolver() { return resolve(here, readFileSync(resolve(here, 'route.txt'), 'utf8').trim()); }
+    }] })],` : '';
   put(cwd, 'vitest.config.mjs', `import { defineConfig } from 'vitest/config';
+${scenario === 'published-alias' ? "import alias from '@rollup/plugin-alias';" : ''}
 import { readFileSync } from 'node:fs'; import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -111,7 +117,7 @@ export default defineConfig({${custom} test: { include: ['tests/*.test.js'], max
   put(cwd, 'src/beta.js', 'export const value = 1;\n');
   put(cwd, 'src/choice.js', 'export const value = 1;\n');
   for (let i = 0; i < 150; i++) {
-    const chosen = i < 100 ? (scenario === 'plugin-name' ? './choice' : '../src/choice') : '../src/alpha.js';
+    const chosen = i < 100 ? (['plugin-name', 'published-alias'].includes(scenario) ? './choice' : '../src/choice') : '../src/alpha.js';
     put(cwd, `tests/f${String(i).padStart(3, '0')}.test.js`, `import { test, expect } from 'vitest';
 import { value } from '${chosen}';
 test('value ${i}', () => expect(value).toBe(1));\n`);
@@ -119,14 +125,15 @@ test('value ${i}', () => expect(value).toBe(1));\n`);
   run('pnpm', ['install'], cwd);
   git(cwd, 'add', '.'); git(cwd, '-c', 'user.name=Review', '-c', 'user.email=review@example.invalid', 'commit', '-qm', 'fixture');
 }
-const summary = { version, scenario, binary: bundle, status: 'not completed' };
+const sourceCommit = readFileSync(join(bundle, 'source-commit.txt'), 'utf8').trim();
+const summary = { version, scenario, sourceCommit, status: 'not completed' };
 let w1, w2, fresh;
 try {
   w1 = join(root, 'one'); fixture(w1);
   summary.initialPlain = plain(w1, 'one', 0);
   w2 = join(root, 'two'); git(w1, 'worktree', 'add', '--detach', w2, 'HEAD');
   run('pnpm', ['install', '--frozen-lockfile'], w2);
-  if (scenario === 'plugin-name') put(w2, 'route.txt', 'src/beta.js\n');
+  if (['plugin-name', 'published-alias'].includes(scenario)) put(w2, 'route.txt', 'src/beta.js\n');
   else if (scenario === 'near-extension') put(w2, 'src/choice.ts', 'export const value = 1;\n');
   else put(w2, 'note.txt', 'second worktree\n');
   summary.oneStart = squeal(w1, 'start').status;
@@ -134,7 +141,7 @@ try {
   // The cache writer is asynchronous. Require its successful log or fail this pilot.
   const waitUntil = Date.now() + 15000;
   let oneLog;
-  do { oneLog = logs(w1, 'one'); if (/\d+ of \d+ stored for other worktrees/.test(oneLog)) break; await sleep(200); } while (Date.now() < waitUntil);
+  do { oneLog = logs(w1, 'one'); if (sourceCommit.startsWith('859935cb75') || /\d+ of \d+ stored for other worktrees/.test(oneLog)) break; await sleep(200); } while (Date.now() < waitUntil);
   summary.stored = [...oneLog.matchAll(/(\d+) of (\d+) stored for other worktrees/g)].map(m => [Number(m[1]), Number(m[2])]);
   summary.twoStart = squeal(w2, 'start').status;
   const two = await settled(w2, 'two');
@@ -143,7 +150,8 @@ try {
   summary.takeovers = [...twoLog.matchAll(/(\d+) taken over from other worktrees, (\d+) refused/g)].map(m => ({ taken: +m[1], refused: +m[2] }));
   summary.beforePlain = plain(w2, 'two-before', 0);
   // Capture before the last-writer-wins closure table changes in another worktree.
-  summary.twoPaths = two.files.map(f => ({ path: f.path, paths: JSON.parse(f.closure_paths).sort() }));
+  summary.foreignRows = two.files.filter(f => f.updated_by !== two.worktreeId).map(f => ({ path: f.path, updatedBy: f.updated_by }));
+  summary.twoPaths = two.files.filter(f => f.updated_by === two.worktreeId).map(f => ({ path: f.path, paths: JSON.parse(f.closure_paths).sort() }));
   squeal(w2, 'stop'); squeal(w1, 'stop');
   // Fresh clone, same tracked content and uncommitted changes, no stored walks.
   fresh = join(root, 'fresh'); git(w1, 'clone', '--quiet', '--no-local', w1, fresh);
@@ -154,10 +162,12 @@ try {
   summary.freshPaths = freshSnap.files.map(f => ({ path: f.path, paths: JSON.parse(f.closure_paths).sort() }));
   const by = new Map(summary.freshPaths.map(f => [f.path, f.paths]));
   summary.inputDifferences = summary.twoPaths.filter(f => JSON.stringify(f.paths) !== JSON.stringify(by.get(f.path))).map(f => ({ path: f.path, taken: f.paths, fresh: by.get(f.path) }));
+  const freshKeys = new Map(freshSnap.keys.map(k => [k.path, k.key]));
+  summary.keyDifferences = two.keys.filter(k => k.key !== freshKeys.get(k.path)).map(k => ({ path: k.path, taken: k.key, fresh: freshKeys.get(k.path) }));
   squeal(fresh, 'stop');
   // Return to the receiving worktree and change the newly relevant input.
   squeal(w2, 'start'); await settled(w2, 'two-restart');
-  const changed = scenario === 'plugin-name' ? 'src/beta.js' : scenario === 'near-extension' ? 'src/choice.ts' : 'src/choice.js';
+  const changed = ['plugin-name', 'published-alias'].includes(scenario) ? 'src/beta.js' : scenario === 'near-extension' ? 'src/choice.ts' : 'src/choice.js';
   const before = snapshot(w2);
   put(w2, changed, 'export const value = 0;\n');
   const deadline = Date.now() + 25000;
