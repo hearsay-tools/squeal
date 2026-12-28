@@ -8,7 +8,11 @@ fn nested(t: &Scratch, unreadable: bool) {
     scratch::git(t, &["init", "-q", "vendor"]);
     if unreadable {
         t.write("vendor/data", "not the index blob");
-        fs::set_permissions(t.0.join("repo/vendor/data"), fs::Permissions::from_mode(0o000)).unwrap();
+        fs::set_permissions(
+            t.0.join("repo/vendor/data"),
+            fs::Permissions::from_mode(0o000),
+        )
+        .unwrap();
     }
 }
 
@@ -74,5 +78,14 @@ fn nested_file_becomes_an_exact_input_after_activation() {
     assert_eq!(b.files[0].decision, Decision::Accepted, "{b:?}");
     assert_eq!(b.files[0].remote.as_deref(), Some("fake"));
     assert_eq!(b.files[0].states[0].outcome, Outcome::Pass, "{b:?}");
+    // The per-run blob proof could also repair a missing declared file. The
+    // handoff itself must have retired the guest before it needed that retry.
+    assert_eq!(
+        fs::read_to_string(t.0.join("starts"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
     e.shutdown().unwrap();
 }
