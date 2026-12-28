@@ -1,0 +1,36 @@
+name: Lost remote probe (394), throwaway
+on:
+  push:
+    branches: [cez/60735288-lost-probe]
+    paths: [.github/lost-probe/**, .github/workflows/lost-probe.yml]
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1" }
+jobs:
+  lost:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [beta, stable]
+        scenario: [listing, run, twice, second]
+        full: [wait, not-run]
+    name: ${{ matrix.kind }}-${{ matrix.scenario }}-${{ matrix.full }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: squeal--v0.1.812, path: stable }
+      - uses: actions/setup-node@v4
+        with: { node-version: "26.13.0" }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir beta && gh release download squeal--v0.2.0-beta.242 -p squeal-linux-x64.tar.gz -D dl && tar xzf dl/squeal-linux-x64.tar.gz -C beta
+          I=$PWD/beta; [ ${{ matrix.kind }} = stable ] && I=$PWD/stable/plugins/claude-code
+          mkdir o; cp -r .github/lost-probe $RUNNER_TEMP/p
+          # Rounds mostly wait: five at a time.
+          for part in 1 3 5 7 9; do
+            LIMIT_MS=420000 FROM=$part node $RUNNER_TEMP/p/go.mjs ${{ matrix.kind }} $I ${{ matrix.scenario }} 2 o/${{ matrix.kind }}-${{ matrix.scenario }}-${{ matrix.full }}-$part.json ${{ matrix.full }} &
+          done; wait
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.kind }}-${{ matrix.scenario }}-${{ matrix.full }}", path: o, retention-days: 7 }
