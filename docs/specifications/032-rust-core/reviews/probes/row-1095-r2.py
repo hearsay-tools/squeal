@@ -5,6 +5,7 @@ import os
 import pathlib
 import random
 import signal
+import socket
 import sqlite3
 import statistics
 import subprocess
@@ -80,7 +81,31 @@ def launch(root):
                              cwd=root, env=env, stdout=log, stderr=log)
     children.append(p)
     wait(lambda: any(runtime.rglob('*.sock')) and p.poll() is None, 'daemon socket')
-    time.sleep(.15)
+    def ready():
+        # A published socket can still greet us as starting. Registration is
+        # only fixture setup; wait for its actual readiness rather than retry
+        # a product ps result or guess a startup sleep.
+        for path in runtime.rglob('*.sock'):
+            try:
+                with socket.socket(socket.AF_UNIX) as stream:
+                    stream.settimeout(.2)
+                    stream.connect(str(path))
+                    def exact(n):
+                        data = b''
+                        while len(data) < n:
+                            part = stream.recv(n-len(data))
+                            if not part:
+                                raise EOFError()
+                            data += part
+                        return data
+                    size = int.from_bytes(exact(4), 'big')
+                    greeting = json.loads(exact(size))
+                    if 'ready' in str(greeting).lower():
+                        return True
+            except (OSError, EOFError, ValueError):
+                pass
+        return False
+    wait(ready, 'daemon ready greeting')
     return p
 
 

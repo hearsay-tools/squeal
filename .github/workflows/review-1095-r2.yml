@@ -83,4 +83,5 @@ jobs:
             /tmp/review-r2/*.json
             /tmp/review-r2/*.log
             /tmp/review-r2/*.exit
+            /tmp/review-r2/ps-r2-*/daemon.log
           retention-days: 7
