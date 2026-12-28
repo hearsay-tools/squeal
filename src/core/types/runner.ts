@@ -87,6 +87,19 @@ export interface RunnerClosure {
    * with. Absent when the runner has none to report.
    */
   readonly globs?: readonly ModuleGlobs[];
+  /**
+   * Row 032-1082: the walk depends on something that neither these lists nor
+   * the runner's `walks` name, so no other worktree may take it over.
+   */
+  readonly ownWalk?: boolean;
+}
+
+/** Row 032-1082: what leads the imports of a project, as far as only the runner knows. */
+export interface WalkSettings {
+  /** Canonical text of the resolved settings that lead imports, absolute paths relativized. */
+  readonly settings: string;
+  /** Files and folders of the worktree that an alias names, there or not. */
+  readonly targets: readonly RelativePath[];
 }
 
 /** Row 023-13: one module's glob folders, as `ObservedInputs` gives listed directories. */
@@ -187,6 +200,12 @@ export interface RunnerEnvironment {
    * Absent: outside the worktree, or a runner with no such rule.
    */
   readonly filtersFrom?: RelativePath;
+  /**
+   * Row 032-1082: a walk of this project that another worktree made may stand
+   * here once the engine has compared the files that lead imports. Absent: every
+   * file is walked here. It enters no environment hash.
+   */
+  readonly walks?: WalkSettings;
   /** Canonical JSON of the resolved config, absolute paths relativized. */
   readonly resolvedConfig: string;
   /**

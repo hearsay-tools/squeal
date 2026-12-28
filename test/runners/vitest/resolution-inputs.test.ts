@@ -102,7 +102,9 @@ describe("the manifests a module's imports read (row 023-14)", () => {
       "test/b.test.ts": 'import { count } from "../src/registry";\n',
     });
     const inputs = (file: string) =>
-      moduleResolutionInputs(join(root, file), [], new WorktreePaths(root), parseAst);
+      moduleResolutionInputs(join(root, file), [], new WorktreePaths(root), parseAst).then(
+        (r) => r.paths,
+      );
     expect(await inputs("test/a.test.ts")).toEqual([
       join(root, "test/package.json"),
       join(root, "package.json"),
@@ -110,18 +112,38 @@ describe("the manifests a module's imports read (row 023-14)", () => {
     expect(await inputs("test/b.test.ts")).toEqual([]);
   });
 
+  // Row 032-1082: nobody may take over a walk that such an import could change.
+  it("a # import that led to none of its targets is lost, and so is a source that does not parse", async () => {
+    const root = worktree({
+      "package.json": JSON.stringify({ imports: { "#reg": ["./src/a.ts", "./src/b.ts"] } }),
+      "src/b.ts": "",
+      "test/a.test.ts": 'import "#reg";\n',
+      "test/none.test.ts": 'import "#none";\n',
+      "test/bad.test.ts": "import {{\n",
+    });
+    const lost = async (file: string, targets: string[]) => {
+      const to = targets.map((t) => join(root, t));
+      const at = new WorktreePaths(root);
+      return (await moduleResolutionInputs(join(root, file), to, at, parseAst)).lost;
+    };
+    expect(await lost("test/a.test.ts", ["src/b.ts"])).toBe(false);
+    expect(await lost("test/a.test.ts", [])).toBe(true);
+    expect(await lost("test/none.test.ts", ["src/b.ts"])).toBe(true);
+    expect(await lost("test/bad.test.ts", [])).toBe(true);
+  });
+
   it("a bare import keys a workspace link's manifest and the module's own package by name, not an installed one", async () => {
     const root = workspace({
       "package.json": JSON.stringify({ name: "self", exports: { "./sub": "./src/sub.ts" } }),
       "src/x.ts": 'import "@w/shared";\nimport "self/sub";\nimport "dep";\n',
     });
-    const inputs = await moduleResolutionInputs(
+    const { paths: inputs } = await moduleResolutionInputs(
       join(root, "src/x.ts"),
       [],
       new WorktreePaths(root),
       parseAst,
     );
-    expect(inputs.sort()).toEqual(
+    expect([...inputs].sort()).toEqual(
       [
         join(root, "packages/shared/package.json"),
         // The own package is found as the nearest manifest: one added here would take its place.
@@ -138,13 +160,13 @@ describe("the manifests a module's imports read (row 023-14)", () => {
       "test/a.test.ts": 'import { value } from "#chosen";\nimport "#rel";\n',
     });
     const target = join(root, "packages/shared/src/index.ts");
-    const inputs = await moduleResolutionInputs(
+    const { paths: inputs } = await moduleResolutionInputs(
       join(root, "test/a.test.ts"),
       [target],
       new WorktreePaths(root),
       parseAst,
     );
-    expect(inputs.sort()).toEqual(
+    expect([...inputs].sort()).toEqual(
       [
         join(root, "test/package.json"),
         join(root, "package.json"),
@@ -163,13 +185,13 @@ describe("the manifests a module's imports read (row 023-14)", () => {
       "src/x.ts": 'import "@w/shared/sub";\nimport "@w/shared/other";\n',
     });
     const shared = join(root, "packages/shared");
-    const inputs = await moduleResolutionInputs(
+    const { paths: inputs } = await moduleResolutionInputs(
       join(root, "src/x.ts"),
       [join(shared, "sub/a.ts"), join(shared, "other/index.ts"), join(root, "src/y.ts")],
       new WorktreePaths(root),
       parseAst,
     );
-    expect(inputs.sort()).toEqual(
+    expect([...inputs].sort()).toEqual(
       [
         join(shared, "package.json"),
         join(shared, "sub/package.json"),
@@ -187,7 +209,7 @@ describe("the manifests a module's imports read (row 023-14)", () => {
       "packages/shared/src/sub.ts": "",
       "src/x.ts": 'import "@w/shared/sub";\n',
     });
-    const inputs = await moduleResolutionInputs(
+    const { paths: inputs } = await moduleResolutionInputs(
       join(root, "src/x.ts"),
       [join(root, "packages/shared/src/sub.ts")],
       new WorktreePaths(root),

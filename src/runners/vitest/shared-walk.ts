@@ -1,0 +1,178 @@
+import { isAbsolute } from "node:path";
+import type { Plugin } from "vite";
+import type { TestProject } from "vitest/node";
+import { compare } from "../../core/fs/compare.js";
+import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
+import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
+import type { WalkSettings } from "../../core/types/runner.js";
+import { type ImportClosure, packageName } from "./graph.js";
+import { longerExtensions, type ProjectInputs } from "./project.js";
+
+/*
+ * Row 032-1082: a worktree may take over the walk of a test file that another
+ * worktree of the clone made, when the files that led its imports are the same
+ * here. The engine compares those. This module says what the engine cannot
+ * see: the settings that lead imports, and whether they lead them by the
+ * rules that the engine compares (`shared_walks` there).
+ *
+ * Whatever is not known to follow the rules is walked, never trusted.
+ */
+
+/**
+ * Plugins with a hook that could lead an import, whose published code was read
+ * for this row (Vite 8.4.0 and the one of Vitest 4.1.10, Vitest 4.1.10 and
+ * 5.0.3, `@vitejs/plugin-react` 6.0.3, `@tailwindcss/vite` 4.3.2). Each
+ * resolves only names of its own, or by the rules of Vite's resolver, and
+ * none reads another project file to decide what a module imports. Exact
+ * names: anyone can call a plugin `vite:mine`.
+ */
+const KNOWN_PLUGINS: ReadonlySet<string> = new Set([
+  "alias",
+  "builtin:oxc-runtime",
+  "builtin:vite-dynamic-import-vars",
+  "builtin:vite-json",
+  "builtin:vite-resolve",
+  "squeal:root",
+  "vite:asset",
+  "vite:asset-import-meta-url",
+  "vite:build-html",
+  "vite:bundled-dev-client-imports",
+  "vite:client-inject",
+  "vite:css",
+  "vite:css-analysis",
+  "vite:css-post",
+  "vite:define",
+  "vite:dynamic-import-vars",
+  "vite:forward-console",
+  "vite:html-inline-proxy",
+  "vite:import-analysis",
+  "vite:import-glob",
+  "vite:modulepreload-polyfill",
+  "vite:optimized-deps",
+  "vite:oxc",
+  "vite:pre-alias",
+  "vite:resolve-builtin",
+  "vite:resolve-builtin:get-environment",
+  "vite:resolve-dev",
+  "vite:wasm-helper",
+  "vite:watch-package-data",
+  "vite:worker",
+  "vite:worker-import-meta-url",
+  "vitest",
+  "vitest:automock",
+  "vitest:browser:loader",
+  "vitest:browser:loader:post",
+  "vitest:config",
+  "vitest:config:append",
+  "vitest:config:cli",
+  "vitest:config:server",
+  "vitest:config:server-defaults",
+  "vitest:coverage-transform",
+  "vitest:css-disable",
+  "vitest:css-empty-post",
+  "vitest:environments-module-runner",
+  "vitest:meta-env-replacer",
+  "vitest:mocks",
+  "vitest:normalize-optimizer",
+  "vitest:normalize-url",
+  "vitest:project",
+  "vitest:project:name",
+  "vitest:project:server",
+  "vitest:resolve-core",
+  "vitest:resolve-root",
+  "vitest:ssr-module-runner-fixer",
+  "vitest:tags",
+  "vitest:test-config",
+  "vitest:ui-injector",
+  "vite:react-refresh",
+  "vite:react-virtual-preamble",
+  "vite:react:refresh-wrapper",
+  "@tailwindcss/vite:generate:serve",
+  "@tailwindcss/vite:scan",
+]);
+
+/** A plugin with only these can do no more than give settings, which are compared. */
+const HARMLESS: ReadonlySet<string> = new Set([
+  "name",
+  "version",
+  "enforce",
+  "apply",
+  "api",
+  "config",
+  "configEnvironment",
+  "configResolved",
+  "closeBundle",
+  "buildEnd",
+]);
+
+function leads(plugin: Plugin): boolean {
+  if (KNOWN_PLUGINS.has(plugin.name)) return false;
+  return Object.entries(plugin).some(([key, v]) => v !== undefined && !HARMLESS.has(key));
+}
+
+/**
+ * The settings of `project` that lead its imports, and the files that its
+ * aliases name; `undefined` where one of them cannot be compared, so every
+ * walk is made here.
+ */
+export function walkSettings(
+  project: TestProject,
+  inputs: ProjectInputs,
+  paths: WorktreePaths,
+): WalkSettings | undefined {
+  if (Number.parseInt(project.vitest.version, 10) < 4 || longerExtensions(project)) return;
+  for (const file of [...inputs.configFiles]) {
+    if (!paths.isProjectFile(file) && !file.includes("/node_modules/")) return;
+  }
+  const { config, environments } = project.vite;
+  const targets = new Set<RelativePath>();
+  const said: unknown[] = [];
+  for (const each of [config, ...Object.values(environments).map((e) => e.config)]) {
+    const { resolve, plugins } = each;
+    if (resolve.tsconfigPaths === true || resolve.preserveSymlinks) return;
+    if (plugins.some(leads)) return;
+    const aliases: string[][] = [];
+    for (const { find, replacement, customResolver } of resolve.alias) {
+      if (customResolver !== undefined && customResolver !== null) return;
+      const to = aliasTarget(replacement, paths);
+      if (to === undefined) return;
+      if (to.path !== undefined && !/\$[\d&]/.test(to.path)) targets.add(to.path);
+      aliases.push([String(find), to.text]);
+    }
+    said.push({ ...resolve, alias: aliases, plugins: plugins.map((p) => p.name) });
+  }
+  said.push(config.publicDir, config.root, project.config.root);
+  const settings = JSON.stringify(said, (_, v) =>
+    v instanceof RegExp ? String(v) : typeof v === "string" ? paths.relativizeText(v) : v,
+  );
+  return { settings, targets: [...targets].sort(compare) };
+}
+
+/** Where an alias leads. `undefined`: to a file outside the worktree, which nothing compares. */
+function aliasTarget(
+  replacement: string,
+  paths: WorktreePaths,
+): { text: string; path?: RelativePath } | undefined {
+  const installed = replacement.lastIndexOf("/node_modules/");
+  if (installed >= 0) return { text: replacement.slice(installed) };
+  if (!isAbsolute(replacement)) {
+    // A package, or a path from the importer: the rules of any import.
+    return { text: replacement };
+  }
+  const file = replacement.replace(/\/+$/, "") as AbsolutePath;
+  if (file === paths.root) return { text: "." };
+  const path = paths.toRelative(file);
+  return path === null || !paths.isProjectFile(file) ? undefined : { text: path, path };
+}
+
+/** Whether a walk went through a file that no list names: outside the worktree and no package. */
+export function leftWorktree(graph: ImportClosure, paths: WorktreePaths): boolean {
+  for (const file of [...graph.files, ...graph.missing]) {
+    if (!paths.isProjectFile(file) && !file.includes("/node_modules/")) return true;
+  }
+  // A package by a path no lookup of the engine can follow.
+  for (const names of graph.bare.values()) {
+    for (const name of names) if (packageName(name) === null) return true;
+  }
+  return false;
+}

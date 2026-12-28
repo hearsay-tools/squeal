@@ -170,6 +170,15 @@ function packageRoot(
   }
 }
 
+export interface ModuleInputs {
+  readonly paths: readonly AbsolutePath[];
+  /**
+   * Row 032-1082: its source cannot be parsed, or a `#` import of it led to no
+   * target of the manifest. No list says which file would change that.
+   */
+  readonly lost: boolean;
+}
+
 /**
  * One walked module's resolution inputs (the module doc), `targets` being
  * its import targets. None when its source cannot be read or parsed: its
@@ -180,11 +189,13 @@ export async function moduleResolutionInputs(
   targets: Iterable<AbsolutePath>,
   paths: WorktreePaths,
   parse: ParseAst,
-): Promise<AbsolutePath[]> {
+): Promise<ModuleInputs> {
   const source = readSource(file);
-  const specifiers =
-    source === null ? NONE : ((await moduleSpecifiers(file, source, parse)) ?? NONE);
-  if (specifiers.subpaths.length === 0 && specifiers.bare.length === 0) return [];
+  const read = source === null ? null : await moduleSpecifiers(file, source, parse);
+  const specifiers = read ?? NONE;
+  if (specifiers.subpaths.length === 0 && specifiers.bare.length === 0) {
+    return { paths: [], lost: read === null && LANGS[extname(file)] !== undefined };
+  }
   const nearest = nearestManifests(dirname(file), paths.root);
   const ownManifest = nearest.at(-1);
   const own: Own = { nearest, data: manifestOf(ownManifest) };
@@ -218,11 +229,18 @@ export async function moduleResolutionInputs(
     const root = [...roots].find((r) => target.startsWith(`${r}/`));
     if (root !== undefined) for (const m of nearestManifests(dirname(target), root)) out.add(m);
   }
-  return [...out];
+  const led = new Set(targets);
+  const lost = specifiers.subpaths.some(
+    (s) =>
+      !importsTargets(own.data?.imports, s).some(
+        (t) => t.startsWith(".") && led.has(join(ownDir, t)),
+      ),
+  );
+  return { paths: [...out], lost };
 }
 
 /** Inputs per transform object: a re-transform reads the source and its targets again. */
-const read = new WeakMap<object, Promise<AbsolutePath[]>>();
+const read = new WeakMap<object, Promise<ModuleInputs>>();
 
 /**
  * The adapter's report for one closure: the resolution inputs of each walked
@@ -234,16 +252,19 @@ export async function resolutionInputs(
   graph: ImportClosure,
   paths: WorktreePaths,
   parse: ParseAst,
-): Promise<Set<AbsolutePath>> {
+): Promise<{ paths: ReadonlySet<AbsolutePath>; lost: boolean }> {
   const environment = project.vite.environments.ssr;
   const out = new Set<AbsolutePath>();
+  let lost = false;
   for (const [file, edges] of graph.edges ?? []) {
     const transform = environment?.moduleGraph.getModuleById(file)?.transformResult;
     if (!paths.isProjectFile(file) || !transform) continue;
     const targets = [...edges.static, ...edges.dynamic];
     const inputs = read.get(transform) ?? moduleResolutionInputs(file, targets, paths, parse);
     read.set(transform, inputs);
-    for (const path of await inputs) out.add(path);
+    const found = await inputs;
+    lost ||= found.lost;
+    for (const path of found.paths) out.add(path);
   }
-  return out;
+  return { paths: out, lost };
 }

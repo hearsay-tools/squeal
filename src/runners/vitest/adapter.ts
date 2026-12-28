@@ -82,6 +82,7 @@ import { resolutionInputs } from "./resolution-inputs.js";
 import { compareRefs, enumeratedChecks } from "./results.js";
 import { abandon, buildReport, execute, unattributedErrors, writeRunLog } from "./run.js";
 import { RuntimeImports } from "./runtime-imports.js";
+import { leftWorktree, walkSettings } from "./shared-walk.js";
 import { invalidateStale, SourceStamps } from "./sources.js";
 import { invalidateStructural } from "./stale.js";
 import { closeRejected, startupFailure, withStartup } from "./startup.js";
@@ -612,10 +613,11 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     // changes when one appears, incrementally and at bootstrap (review B1).
     // Row 023-14: the manifests its `#` and workspace imports read (`resolution-inputs.ts`).
     const parse = this.#node.parseAst;
+    const resolution = await resolutionInputs(project, graph, this.paths, parse);
     const files = new Set([
       ...graph.files,
       ...missingCandidates(graph, resolveExtensions(project)),
-      ...(await resolutionInputs(project, graph, this.paths, parse)),
+      ...resolution.paths,
     ]);
     files.add(snapshotPath(project, abs));
     const paths = [...files]
@@ -631,7 +633,16 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     const imports = fileImports(graph, this.paths, read, this.#imports);
     // Row 023-13: the folders its modules' globs list, which the core keys it with.
     const globs = await moduleGlobs(project, graph, this.paths, parse);
-    return { testFile, paths, packages, imports, ...(globs.length > 0 ? { globs } : {}) };
+    // Row 032-1082: what the engine cannot compare in another worktree is walked there.
+    const ownWalk = globs.length > 0 || resolution.lost || leftWorktree(graph, this.paths);
+    return {
+      testFile,
+      paths,
+      packages,
+      imports,
+      ...(globs.length > 0 ? { globs } : {}),
+      ...(ownWalk ? { ownWalk } : {}),
+    };
   }
 
   enumerate(testFile: TestFileRef): Promise<readonly EnumeratedCheck[]> {
@@ -699,6 +710,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
         const inputs = await projectInputs(vitest, project);
         // Spec 015 D11 (review 0.1.415 B3): the setup chains' roots and edges; no hash reads them.
         const configs = [vitest.vite.config.configFile, project.vite.config.configFile];
+        const walks = walkSettings(project, inputs, this.paths);
         const read = (file: AbsolutePath) =>
           this.#sources.readHash(project.vite.environments.ssr, file);
         envs.push({
@@ -714,6 +726,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
             this.paths,
             read,
           )),
+          ...(walks === undefined ? {} : { walks }),
         });
       }
       this.#keyedCoverage = this.#instanceCoverage === null ? [] : envs.map((e) => e.project);
