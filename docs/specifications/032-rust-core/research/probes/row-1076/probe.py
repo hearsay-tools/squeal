@@ -152,7 +152,7 @@ class Trial:
         (self.root / "node_modules").symlink_to(self.source / "node_modules", target_is_directory=True)
         controlled = self.opt.settings_group == "controlled"
         settings = "cache:false,isolate:false,maxWorkers:2,fileParallelism:true," if controlled else ""
-        self.write("vitest.config.mjs", "export default {test:{include:['test/*.test.mjs']," + settings + "},plugins:[{name:'probe-window',async load(id){if(id.includes('/test/')&&id.endsWith('.mjs'))await new Promise(r=>setTimeout(r," + str(self.opt.load_delay_ms) + "));}}]};\n")
+        self.write("vitest.config.mjs", "const probeDelay=process.argv.includes('runner-host')?" + str(self.opt.load_delay_ms) + ":0;export default {test:{include:['test/*.test.mjs']," + settings + "},plugins:[{name:'probe-window',async load(id){if(id.includes('/test/')&&id.endsWith('.mjs'))await new Promise(r=>setTimeout(r,probeDelay));}}]};\n")
         policy = {} if not controlled else dict(
             baseline=dict(onStart="lookup-only"), coverage=dict(enabled=False),
             runner=dict(tierSize=1 if self.opt.load_delay_ms >= 100 else 4, backlogTierSize=210, timeoutMs=120000, nice=0),
@@ -530,7 +530,7 @@ class Trial:
                 else:
                     self.helper(1, stamp + 1)
                 self.phase = "first-edit"
-                delay = self.rand.uniform(0, 6)
+                delay = self.rand.uniform(0, 6) if self.opt.first_delay is None else self.opt.first_delay
                 kill_window = None
                 if self.opt.case == "B":
                     delay = self.rand.uniform(0, self.listing_ms / 1000 + 1)
@@ -627,6 +627,7 @@ def main():
     parser.add_argument("--settings-group", choices=["defaults", "controlled"], required=True)
     parser.add_argument("--load-delay-ms", type=int, default=15)
     parser.add_argument("--kill-edit", choices=["helper", "branch"], default="helper")
+    parser.add_argument("--first-delay", type=float)
     parser.add_argument("--variant", type=int, choices=range(9))
     opt = parser.parse_args()
     trial = Trial(opt)
