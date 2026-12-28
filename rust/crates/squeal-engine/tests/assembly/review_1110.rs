@@ -1,0 +1,73 @@
+use super::*;
+use squeal_engine::outcomes::End;
+
+#[test]
+#[ignore = "review probe; real Vitest"]
+fn review_a_self_writing_import() {
+    let kind = std::env::var("PROBE_KIND").unwrap();
+    let editing = std::env::var("PROBE_EDIT").unwrap() == "yes";
+    let rounds: usize = std::env::var("PROBE_ROUNDS").unwrap_or("5".into()).parse().unwrap();
+    for round in 0..rounds {
+        let t = Scratch::new(&format!("review-a-{kind}-{editing}-{round}"));
+        discovery::install(&t);
+        fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
+        t.write("squeal.config.json", r#"{"baseline":{"onStart":"lookup-only"},"coverage":{"enabled":false},"runner":{"tierSize":60}}"#);
+        t.write("vitest.config.mjs", "export default {test:{cache:false,include:['*.test.mjs'],maxWorkers:2,fileParallelism:true}};");
+        t.write("shared.mjs", "export default 1;\n");
+        for n in 0..60 {
+            let action = if n < 8 { match kind.as_str() {
+                "touch" => "const d=new Date();utimesSync('shared.mjs',d,d);",
+                "same" => "writeFileSync('shared.mjs',readFileSync('shared.mjs'));",
+                "restore" => "const b=readFileSync('shared.mjs');writeFileSync('shared.mjs','export default 2;');writeFileSync('shared.mjs',b);",
+                _ => panic!("kind"),
+            }} else { "" };
+            t.write(&format!("t{n:02}.test.mjs"), &format!("import {{it,expect}} from 'vitest';import n from './shared.mjs';import {{readFileSync,writeFileSync,utimesSync}} from 'node:fs';it('t{n:02}',async()=>{{{action}await new Promise(r=>setTimeout(r,350));expect(n).toBe(1);}});"));
+        }
+        let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+        let start = Instant::now();
+        let now = || start.elapsed().as_millis() as u64;
+        until_in(60, || { pump(&mut e, now()); assert!(e.control().problem.is_none(), "{:?}", e.status()); e.control().ready });
+        let files = e.status().files.into_iter().map(|f| f.file).collect::<Vec<_>>();
+        assert_eq!(files.len(), 60);
+        e.request_backlog(&files).unwrap();
+        let measured = Instant::now();
+        let mut cuts = 0;
+        let mut accepted = 0;
+        let mut wrong = 0;
+        let mut edits = 0;
+        let mut next_edit = 10_000;
+        let mut finished = false;
+        while measured.elapsed() < Duration::from_secs(if editing {240} else {120}) {
+            if editing && measured.elapsed().as_millis() >= next_edit && edits < 12 {
+                edits += 1;
+                t.write("shared.mjs", &format!("export default 1; // edit {edits}\n"));
+                next_edit += 10_000;
+            }
+            if let Some(batch) = pump(&mut e, now()) {
+                if batch.end == End::Cancelled { cuts += 1; }
+                for f in &batch.files {
+                    if f.decision == Decision::Accepted {
+                        accepted += 1;
+                        wrong += usize::from(f.states.iter().any(|s| s.outcome != Outcome::Pass));
+                    }
+                }
+                println!("A_BATCH kind={kind} editing={editing} round={round} ms={} end={:?} accepted={accepted} wrong={wrong}", measured.elapsed().as_millis(), batch.end);
+            }
+            assert!(e.control().problem.is_none(), "{:?}", e.status());
+            let status = e.status();
+            let current = status.files.iter().filter(|f| f.current).count();
+            if (!editing || edits == 12) && current == 60 && !status.running && status.ready { finished = true; break; }
+            std::thread::sleep(Duration::from_millis(4));
+        }
+        let ms = measured.elapsed().as_millis();
+        let status = e.status();
+        let current = status.files.iter().filter(|f| f.current).count();
+        e.shutdown().unwrap();
+        let plain = Command::new(std::env::var("SQUEAL_NODE").unwrap()).args([concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest/vitest.mjs"), "run", "--reporter=json"]).current_dir(t.0.join("repo")).output().unwrap();
+        let text = String::from_utf8_lossy(&plain.stdout);
+        let report = squeal_json::parse(text.trim()).unwrap();
+        let plain_pass = report["numPassedTests"].as_i64().unwrap_or(0);
+        println!("A_RAW kind={kind} editing={editing} round={round} ms={ms} cuts={cuts} accepted={accepted} wrong={wrong} current={current} edits={edits} finished={finished} plain_pass={plain_pass} plain_ok={}",plain.status.success());
+        assert!(finished && wrong == 0 && plain.status.success() && plain_pass == 60, "unfinished/wrong round");
+    }
+}

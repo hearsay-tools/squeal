@@ -446,3 +446,6 @@ await import(bundle);
     }
     e.shutdown().unwrap();
 }
+
+#[path = "discovery/review_b.rs"]
+mod review_b;
