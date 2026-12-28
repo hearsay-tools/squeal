@@ -1,0 +1,60 @@
+# Independent row 032-1076 probes
+
+Candidate `d8b11f3e01a220b04ebb304a6d4e07456f47a51d`, base
+`00878f54a5175dcb77517b87057e75b0b67608be`. No counted run has happened
+when this script is first submitted to the coordinator.
+
+`probe.py` uses a generated Git repository, 420 Vitest files and a private HOME
+for each binary and shard. Exactly 210 files import one helper through two
+intermediaries. The helper has its own namesake test. Another 2,100 tracked
+files cross the production parallel-listing threshold. The Vitest load hook
+adds 15 ms per test module to expose listing and edit windows; it does not
+change assertions. A plain Vitest run must first pass all 420 files.
+
+Case A plans 20 shards per binary, 10 rounds per shard: 200 rounds for base and
+200 for head. Every round has a helper edit, a seeded delay between 0 and 6 s,
+and a second change. Nine kinds cycle: original text, another helper edit,
+intermediary import edit, added test, deleted test, renamed test, forced branch
+switch in the disposable repository, two successive further edits, and a
+second worktree sharing results. Plain Vitest runs on the final files and on
+the fix. Status is sampled about every 100 ms, including directory waits of
+1 ms. The directory selection does not request missing runs. Hooks use
+PostToolUse, PostToolBatch and Stop beside those reads. Raw snapshots, hook
+packets, file hashes, timings and runner JSON are retained. Reads crossing an
+edit boundary are excluded from wrong-current comparisons.
+
+Case B plans 8 shards per binary, 5 rounds per shard: 40 rounds for base and
+40 for head. Each waits for a witnessed open listing, uses a seeded delay of
+0 to 100 ms, and sends SIGKILL only to the exact supplied binary whose argv
+names this scratch Git common directory. `start` and the normal hooks resume
+work. No further edit occurs before comparison with plain Vitest. An attempt
+without an observed listing window is recorded as incomplete, never counted
+as a crash round. Pre-kill observations remain available to reject attempts
+whose actual window was outside the requested boundary.
+
+Case C (`mutations.py`) has one mutation for each of the eight product commits.
+It requires the named test to pass unchanged and then fail by assertion.
+Compilation errors, timeouts, skipped tests and zero matching tests do not
+kill a mutant. Changes are made only in the CI checkout and restored exactly.
+
+The probe workflow temporarily replaces `.github/workflows/rust-parity.yml`
+on the review branch only, because that existing workflow can be dispatched
+against a branch. It builds each binary once and reuses its artifact. At most
+40 case jobs run simultaneously. Test jobs have a ten-minute bound and use
+`set +e`. A driver stops starting new rounds after 510 seconds. Its JSON reports
+planned, attempted and completed counts separately. Missing rounds need a
+later explicitly reported shard; they are never filled with constant results.
+Source and runtime SHAs are recorded. The temporary workflow is not a product
+change and must not be integrated into the candidate.
+
+Notification interpretation needs the raw packet chronology, not just totals:
+an edit reverted before a test ended need not have a failure notification,
+and two different observed failures may legitimately have two messages.
+`told` counts every FAIL/PASS check line carrying a unique `probe-NNN` name;
+the findings will compare stable failure and recovery episodes individually.
+
+Limits of this first probe: no macOS, remote execution, low descriptor limit,
+unreadable directory, simulated processor count above 32, rollback or real
+used-store upgrade. Source review and targeted checks must report those
+separately. Timing includes probe load delay and does not stand for a product
+benchmark. A pending benchmark remains pending.
