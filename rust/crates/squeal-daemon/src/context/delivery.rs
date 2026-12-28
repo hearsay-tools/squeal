@@ -38,6 +38,9 @@ pub struct Delivery {
     slow: bool,
     groups: Vec<J>,
     commit: bool,
+    /// Tests that edits reach and that no listing has named since. The engine
+    /// knows them without another look, also in an answer for its files alone.
+    pub(crate) open: usize,
     own: Option<header::Own>,
     saw: Option<usize>,
     late: Option<header::LateKind>,
@@ -50,6 +53,7 @@ impl Delivery {
             slow_changed: self.slow,
             groups_changed: &self.groups,
             commit_changed: self.commit,
+            open: self.open,
             own: self.own,
             saw_edit: self.saw,
             late: self.late,
@@ -224,6 +228,7 @@ impl External {
             groups,
             commit,
             notice: notes.late.line,
+            open: fresh.map_or(0, |e| e.reached),
             own: notes.own,
             saw: notes.saw,
             late: notes.late.late,

@@ -20,6 +20,9 @@ pub struct News<'a> {
     pub slow_changed: bool,
     pub groups_changed: &'a [J],
     pub commit_changed: bool,
+    /// At least so many tests that edits reach are not listed since. Then there
+    /// is no `own` count, and this stands in its place (032-1076).
+    pub open: usize,
     pub own: Option<Own>,
     pub saw_edit: Option<usize>,
     pub late: Option<LateKind>,
@@ -78,6 +81,12 @@ impl Own {
             if self.owed == 1 { "has" } else { "have" }
         )
     }
+}
+
+fn still_open(files: usize) -> String {
+    let verb = if files == 1 { "is" } else { "are" };
+    let files = plural(files as f64, "test file");
+    format!("at least {files} that recent edits affect {verb} still to be checked.")
 }
 
 pub struct Parts {
@@ -213,6 +222,9 @@ impl Header {
                 return Ok(Some(js![rev, files, rest]));
             }
             let Some(o) = n.own else {
+                if n.open > 0 {
+                    return Ok(Some(js![rev, ": ", still_open(n.open), rest]));
+                }
                 return Ok(Some(js![rev, ".", rest]));
             };
             let counted = n.caught_up

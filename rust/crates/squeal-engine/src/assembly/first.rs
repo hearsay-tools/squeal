@@ -218,6 +218,24 @@ impl WorktreeEngine {
         self.scan.pick = Some(pick);
     }
 
+    /// How many tests the edits reach by the last whole inventory, that are not
+    /// listed since. Without those that run only when somebody asks, or at a stop.
+    pub(super) fn reached(&self) -> usize {
+        let Some(whole) = self.last_whole() else {
+            return 0;
+        };
+        let groups = self.config.facts.groups();
+        let held = |at: &str| matches!(at, "commit" | "manual" | "stop");
+        let waits = |id: &FileId| {
+            let group = groups.get(whole.owner(*id));
+            group.is_some_and(|g| g.index.is_some() && g.at.as_str().is_some_and(held))
+        };
+        let ids: HashSet<_> = self.affected.iter().chain(&self.first.affected).collect();
+        ids.into_iter()
+            .filter(|id| whole.contains(**id) && !waits(id))
+            .count()
+    }
+
     fn last_whole(&self) -> Option<&Inventory> {
         let last = self.first.before.as_ref().unwrap_or(&self.inventory);
         (!last.partial).then_some(last)

@@ -70,6 +70,9 @@ server projections, **not** JSON fields to accept from a hook client.
    off the tool boundary. An open notice with no affected files can clear
    silently. `Edits::count(spans)` supplies `News.own`; the producer owns
    re-key tracking, the saw-edit bit, advancing `since` and pruning.
+   During a listing there is no such count. `News.open` stands in its place
+   (032-1076): "at least N test files that recent edits affect are still to be
+   checked". Not "have not run": bytes from before can bring back a result.
 6. `header.context(&display, news, full, &changes, headline, notes.line.as_ref())`
    supplies the uncapped delta head. Pass `notes.late` and `notes.caught_up`
    in `News`. Set `full` at Stop. `Headline` carries the optional complete

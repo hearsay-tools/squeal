@@ -42,6 +42,8 @@ pub struct Evidence {
     /// The engine knows of no edit since its last publication. Not compared by
     /// `same`: a comparison with the disk says more.
     pub(crate) no_edit: bool,
+    /// `StatusView::reached`. Not compared: it says nothing of the files here.
+    pub(crate) reached: usize,
     pub files: Vec<File>,
 }
 
@@ -78,6 +80,7 @@ impl Evidence {
             conflict: false,
             looks_again: false,
             no_edit: false,
+            reached: 0,
             files: vec![],
         }
     }
@@ -150,6 +153,7 @@ impl Evidence {
         }
         after.looks_again = self.looks_again;
         after.no_edit = self.no_edit;
+        after.reached = self.reached;
         after == *self
     }
     /// For a look that did not pin an idle ledger. A store read after it must
@@ -452,6 +456,7 @@ fn select(
         conflict: c.conflict,
         looks_again,
         no_edit: c.no_edit,
+        reached: view.reached(),
         files,
         ..Evidence::new(
             view.worktree(),

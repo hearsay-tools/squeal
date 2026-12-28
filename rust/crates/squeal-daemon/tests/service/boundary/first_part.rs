@@ -9,6 +9,8 @@ use std::{os::unix::fs::PermissionsExt, path::PathBuf};
 mod before;
 #[path = "first_part/confirmed.rs"]
 mod confirmed;
+#[path = "first_part/open.rs"]
+mod open;
 #[path = "first_part/passes.rs"]
 mod passes;
 
@@ -38,6 +40,10 @@ fn tool() -> Hook {
 impl Repo {
     /// Both tests have passed, and the session was told so. Then `y` failed.
     fn new() -> Self {
+        Self::with(PASS, "1")
+    }
+    /// All wide tests are of this text, and `used.mjs` exports this.
+    fn with(wide: &str, used: &str) -> Self {
         let mut f = Fixture::new();
         runnable(&mut f.settings);
         let root = f.settings.root.clone();
@@ -58,12 +64,12 @@ impl Repo {
         );
         fs::write(root.join("squeal.config.json"), config).unwrap();
         for n in 0..WIDE {
-            fs::write(root.join(format!("wide{n:03}.test.mjs")), PASS).unwrap();
+            fs::write(root.join(format!("wide{n:03}.test.mjs")), wide).unwrap();
         }
         for name in ["x.test.mjs", "y.test.mjs", "z.spec.mjs"] {
             fs::write(root.join(name), PASS).unwrap();
         }
-        fs::write(root.join("used.mjs"), "export default 1;").unwrap();
+        fs::write(root.join("used.mjs"), format!("export default {used};")).unwrap();
         let id = f.register();
         let r = Self { f, node, id };
         r.run("x", PASS);

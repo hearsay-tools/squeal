@@ -193,7 +193,11 @@ and returns it with the guard. Only the tool and prompt news use it.
   "stale". Everything else is the message as it was without the question. A
   question that got no answer in time (all but the last 0.6 s of the hook) is
   not repeated by this agent for 30 s, and an engine whose comparison takes over
-  0.8 s is not asked.
+  0.8 s is not asked. The answer also has the number of tests that edits reach
+  and that are not listed since (`StatusView::reached`, 032-1076). The message
+  says it, a pass above all: it names one test of maybe thousands. The engine
+  has that set in memory. Without an answer the number is not said, and after a
+  start, before any whole listing, nobody knows it.
 - **The same question goes to an engine that has listed all** (032-926). Its
   comparison covers the whole tree and starts after the read, so a yes proves
   as much as beside a first part. It is asked in three cases:

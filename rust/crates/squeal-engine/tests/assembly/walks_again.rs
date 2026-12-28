@@ -90,6 +90,13 @@ fn beside(name: &str, change: fn(&Scratch), paused: bool, over: usize) -> Log {
         log.until(&mut e, |log, _| !log.runs.is_empty());
         assert_eq!(log.runs, [[test(5)]], "{name} {paused}");
         assert_eq!(log.first_parts(), [[test(5)]], "{name} {paused}");
+        // The others are listed again too. Only these two are an input of each.
+        let reached = if ["package", "settings"].contains(&name) {
+            13
+        } else {
+            0
+        };
+        assert_eq!(e.status_view().reached(), reached, "{name} {paused}");
         assert!(log.lists.iter().all(|l| l.0), "{name}: {:?}", log.lists);
     }
     log.rest(&mut e);
@@ -189,8 +196,13 @@ fn an_edit_that_most_tests_load_runs_its_own_test_first() {
         if over == 3 {
             assert_eq!(log.lists.last().map(|l| l.0), Some(true), "{:?}", log.lists);
             assert!(log.runs[0].contains(&test(5)), "{:?}", log.runs);
+            // Six load the file, and this part has some of them.
+            let left = 6 - log.runs[0].len();
+            assert!(left > 0);
+            assert_eq!(e.status_view().reached(), left);
         }
         log.rest(&mut e);
+        assert_eq!(e.status_view().reached(), 0);
         let wide = names(&set([5, 7, 8, 9, 10, 11])).len();
         assert_eq!(log.ran(), names(&set([5, 7, 8, 9, 10, 11])));
         assert_eq!(log.runs.iter().flatten().count(), wide, "{:?}", log.runs);

@@ -138,3 +138,41 @@ fn without_an_engine_only_the_hold_for_the_settings_moves() {
     let (lines, mark) = says(stopped, "", &format!("[{s}]"), &[], false);
     assert_eq!((lines, mark), (vec![], None));
 }
+
+/// Without a listing no own count can be made (032-1076).
+#[test]
+fn tests_that_are_still_open_are_said_with_their_least_number() {
+    let v = parse(
+        r#"{"revision":4,"runnerPartPending":true,"listingRunners":["vitest"],
+        "daemon":{"state":"alive","lastHeartbeatAt":90000}}"#,
+    )
+    .unwrap();
+    let h = Header::decode(&v, true).unwrap();
+    let d = Display {
+        command: &"sq".into(),
+        zone: &UTC,
+    };
+    let own = Own {
+        files: 3,
+        owed: 2,
+        unknown: 0,
+        since: None,
+    };
+    let line = |open, own| {
+        let news = News {
+            open,
+            own,
+            ..Default::default()
+        };
+        let line = h.parts(&d, Some(news)).unwrap().line;
+        line.unwrap().as_str().unwrap().to_owned()
+    };
+    let most =
+        "Revision 4: at least 2127 test files that recent edits affect are still to be checked. ";
+    assert!(line(2127, None).starts_with(most), "{}", line(2127, None));
+    let one = "Revision 4: at least 1 test file that recent edits affect is still to be checked. ";
+    assert!(line(1, None).starts_with(one), "{}", line(1, None));
+    assert!(!line(0, None).contains("checked"));
+    // The exact count of a listing goes first.
+    assert!(!line(1, Some(own)).contains("checked"));
+}

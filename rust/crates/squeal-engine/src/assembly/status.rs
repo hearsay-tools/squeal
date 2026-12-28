@@ -345,6 +345,11 @@ impl<'a> StatusView<'a> {
                 || e.inventory.partial
                 || !matches!(e.state, State::Ready | State::Quiet))
     }
+    /// At least so many tests that edits reach are not listed since, so nothing
+    /// says how they stand. 0 also if no whole listing came before.
+    pub fn reached(&self) -> usize {
+        self.engine.reached()
+    }
     /// How many files the listing leaves out on purpose. None without a whole listing.
     pub fn omitted(&self) -> Option<usize> {
         let e = self.engine;

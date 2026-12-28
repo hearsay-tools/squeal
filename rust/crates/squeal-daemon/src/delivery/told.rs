@@ -109,7 +109,9 @@ impl Draft<'_> {
         self.read.confirm(answer);
         let files = answer.files.iter();
         let files = files.map(|f| TestFileRef::new(&f.project, &f.path));
-        self.tell(tx, ext, Scope::Confirmed(files.collect()))
+        self.tell(tx, ext, Scope::Confirmed(files.collect()))?;
+        self.projection.context.open = answer.reached;
+        Ok(())
     }
 
     /// Tells those of `held_back` that are proven now, with the failures.
