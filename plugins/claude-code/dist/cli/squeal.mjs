@@ -63118,7 +63118,7 @@ var require_TsconfigPathsPlugin = __commonJS({
        * @returns {void}
        */
       apply(resolver) {
-        const aliasTarget = resolver.ensureHook("internal-resolve");
+        const aliasTarget2 = resolver.ensureHook("internal-resolve");
         const moduleTarget = resolver.ensureHook("module");
         resolver.getHook("raw-resolve").tapAsync("TsconfigPathsPlugin", (request, resolveContext, callback2) => {
           this._getTsconfigPathsMap(
@@ -63136,7 +63136,7 @@ var require_TsconfigPathsPlugin = __commonJS({
               aliasResolveHandler(
                 resolver,
                 selectedData.alias,
-                aliasTarget,
+                aliasTarget2,
                 request,
                 resolveContext,
                 (err3, result) => {
@@ -68143,8 +68143,11 @@ function packageRoot(specifier, from, own2, paths) {
 }
 async function moduleResolutionInputs(file, targets3, paths, parse17) {
   const source2 = readSource(file);
-  const specifiers = source2 === null ? NONE4 : await moduleSpecifiers(file, source2, parse17) ?? NONE4;
-  if (specifiers.subpaths.length === 0 && specifiers.bare.length === 0) return [];
+  const read8 = source2 === null ? null : await moduleSpecifiers(file, source2, parse17);
+  const specifiers = read8 ?? NONE4;
+  if (specifiers.subpaths.length === 0 && specifiers.bare.length === 0) {
+    return { paths: [], lost: read8 === null && LANGS[extname8(file)] !== void 0 };
+  }
   const nearest2 = nearestManifests(dirname57(file), paths.root);
   const ownManifest = nearest2.at(-1);
   const own2 = { nearest: nearest2, data: manifestOf2(ownManifest) };
@@ -68172,20 +68175,29 @@ async function moduleResolutionInputs(file, targets3, paths, parse17) {
     const root = [...roots].find((r) => target.startsWith(`${r}/`));
     if (root !== void 0) for (const m of nearestManifests(dirname57(target), root)) out2.add(m);
   }
-  return [...out2];
+  const led = new Set(targets3);
+  const lost = specifiers.subpaths.some(
+    (s) => !importsTargets(own2.data?.imports, s).some(
+      (t) => t.startsWith(".") && led.has(join119(ownDir, t))
+    )
+  );
+  return { paths: [...out2], lost };
 }
 async function resolutionInputs(project, graph, paths, parse17) {
   const environment = project.vite.environments.ssr;
   const out2 = /* @__PURE__ */ new Set();
+  let lost = false;
   for (const [file, edges] of graph.edges ?? []) {
     const transform = environment?.moduleGraph.getModuleById(file)?.transformResult;
     if (!paths.isProjectFile(file) || !transform) continue;
     const targets3 = [...edges.static, ...edges.dynamic];
     const inputs2 = read6.get(transform) ?? moduleResolutionInputs(file, targets3, paths, parse17);
     read6.set(transform, inputs2);
-    for (const path of await inputs2) out2.add(path);
+    const found4 = await inputs2;
+    lost ||= found4.lost;
+    for (const path of found4.paths) out2.add(path);
   }
-  return out2;
+  return { paths: out2, lost };
 }
 var NONE4, read6;
 var init_resolution_inputs = __esm({
@@ -68431,6 +68443,154 @@ var init_runtime_imports = __esm({
     };
     isFile3 = (path) => statSync34(path, { throwIfNoEntry: false })?.isFile() === true;
     isFolder = (path) => statSync34(path, { throwIfNoEntry: false })?.isDirectory() === true;
+  }
+});
+
+// src/runners/vitest/shared-walk.ts
+import { isAbsolute as isAbsolute31 } from "node:path";
+function leads(plugin) {
+  if (KNOWN_PLUGINS.has(plugin.name)) return false;
+  return Object.entries(plugin).some(([key5, v]) => v !== void 0 && !HARMLESS.has(key5));
+}
+function walkSettings(project, inputs2, paths) {
+  if (Number.parseInt(project.vitest.version, 10) < 4 || longerExtensions(project)) return;
+  for (const file of inputs2.configFiles) {
+    if (!paths.isProjectFile(file) && !file.includes("/node_modules/")) return;
+  }
+  const { config, environments: environments3 } = project.vite;
+  const targets3 = /* @__PURE__ */ new Set();
+  const said = [];
+  for (const each of [config, ...Object.values(environments3).map((e) => e.config)]) {
+    const { resolve: resolve71, plugins } = each;
+    if (resolve71.tsconfigPaths === true || resolve71.preserveSymlinks) return;
+    if (plugins.some(leads)) return;
+    const aliases = [];
+    for (const { find, replacement: replacement2, customResolver } of resolve71.alias) {
+      if (customResolver !== void 0 && customResolver !== null) return;
+      const to = aliasTarget(replacement2, paths);
+      if (to === void 0) return;
+      if (to.path !== void 0 && !/\$[\d&]/.test(to.path)) targets3.add(to.path);
+      aliases.push([String(find), to.text]);
+    }
+    said.push({ ...resolve71, alias: aliases, plugins: plugins.map((p) => p.name) });
+  }
+  const { publicDir } = config;
+  if (publicDir && !paths.isProjectFile(publicDir)) return;
+  const served2 = publicDir ? paths.toRelative(publicDir) : null;
+  said.push(config.publicDir, config.root, project.config.root);
+  const settings = JSON.stringify(
+    said,
+    (_, v) => v instanceof RegExp ? String(v) : typeof v === "string" ? paths.relativizeText(v) : v
+  );
+  return {
+    settings,
+    targets: [...targets3].sort(compare),
+    folders: served2 === null ? [] : [served2]
+  };
+}
+function aliasTarget(replacement2, paths) {
+  const installed3 = replacement2.lastIndexOf("/node_modules/");
+  if (installed3 >= 0) return { text: replacement2.slice(installed3) };
+  if (!isAbsolute31(replacement2)) {
+    return { text: replacement2 };
+  }
+  const file = replacement2.replace(/\/+$/, "");
+  if (file === paths.root) return { text: "." };
+  const path = paths.toRelative(file);
+  return path === null || !paths.isProjectFile(file) ? void 0 : { text: path, path };
+}
+function leftWorktree(graph, paths) {
+  for (const file of [...graph.files, ...graph.missing]) {
+    if (!paths.isProjectFile(file) && !file.includes("/node_modules/")) return true;
+  }
+  for (const names9 of graph.bare.values()) {
+    for (const name3 of names9) if (packageName(name3) === null) return true;
+  }
+  return false;
+}
+var KNOWN_PLUGINS, HARMLESS;
+var init_shared_walk = __esm({
+  "src/runners/vitest/shared-walk.ts"() {
+    "use strict";
+    init_compare();
+    init_graph();
+    init_project();
+    KNOWN_PLUGINS = /* @__PURE__ */ new Set([
+      "alias",
+      "builtin:oxc-runtime",
+      "builtin:vite-dynamic-import-vars",
+      "builtin:vite-json",
+      "builtin:vite-resolve",
+      "squeal:root",
+      "vite:asset",
+      "vite:asset-import-meta-url",
+      "vite:build-html",
+      "vite:bundled-dev-client-imports",
+      "vite:client-inject",
+      "vite:css",
+      "vite:css-analysis",
+      "vite:css-post",
+      "vite:define",
+      "vite:dynamic-import-vars",
+      "vite:forward-console",
+      "vite:html-inline-proxy",
+      "vite:import-analysis",
+      "vite:import-glob",
+      "vite:modulepreload-polyfill",
+      "vite:optimized-deps",
+      "vite:oxc",
+      "vite:pre-alias",
+      "vite:resolve-builtin",
+      "vite:resolve-builtin:get-environment",
+      "vite:resolve-dev",
+      "vite:wasm-helper",
+      "vite:watch-package-data",
+      "vite:worker",
+      "vite:worker-import-meta-url",
+      "vitest",
+      "vitest:automock",
+      "vitest:browser:loader",
+      "vitest:browser:loader:post",
+      "vitest:config",
+      "vitest:config:append",
+      "vitest:config:cli",
+      "vitest:config:server",
+      "vitest:config:server-defaults",
+      "vitest:coverage-transform",
+      "vitest:css-disable",
+      "vitest:css-empty-post",
+      "vitest:environments-module-runner",
+      "vitest:meta-env-replacer",
+      "vitest:mocks",
+      "vitest:normalize-optimizer",
+      "vitest:normalize-url",
+      "vitest:project",
+      "vitest:project:name",
+      "vitest:project:server",
+      "vitest:resolve-core",
+      "vitest:resolve-root",
+      "vitest:ssr-module-runner-fixer",
+      "vitest:tags",
+      "vitest:test-config",
+      "vitest:ui-injector",
+      "vite:react-refresh",
+      "vite:react-virtual-preamble",
+      "vite:react:refresh-wrapper",
+      "@tailwindcss/vite:generate:serve",
+      "@tailwindcss/vite:scan"
+    ]);
+    HARMLESS = /* @__PURE__ */ new Set([
+      "name",
+      "version",
+      "enforce",
+      "apply",
+      "api",
+      "config",
+      "configEnvironment",
+      "configResolved",
+      "closeBundle",
+      "buildEnd"
+    ]);
   }
 });
 
@@ -68841,6 +69001,7 @@ var init_adapter2 = __esm({
     init_results4();
     init_run4();
     init_runtime_imports();
+    init_shared_walk();
     init_sources2();
     init_stale();
     init_startup2();
@@ -69274,10 +69435,11 @@ var init_adapter2 = __esm({
         const abs = this.paths.toAbsolute(testFile.path);
         const graph = await importClosure(project, [abs]);
         const parse17 = this.#node.parseAst;
+        const resolution = await resolutionInputs(project, graph, this.paths, parse17);
         const files7 = /* @__PURE__ */ new Set([
           ...graph.files,
           ...missingCandidates(graph, resolveExtensions(project)),
-          ...await resolutionInputs(project, graph, this.paths, parse17)
+          ...resolution.paths
         ]);
         files7.add(snapshotPath(project, abs));
         const paths = [...files7].filter((f) => this.paths.isProjectFile(f)).map((f) => this.paths.toRelative(f)).filter((p) => p !== null).sort();
@@ -69285,7 +69447,15 @@ var init_adapter2 = __esm({
         const read8 = (file) => this.#sources.readHash(project.vite.environments.ssr, file);
         const imports2 = fileImports(graph, this.paths, read8, this.#imports);
         const globs4 = await moduleGlobs(project, graph, this.paths, parse17);
-        return { testFile, paths, packages, imports: imports2, ...globs4.length > 0 ? { globs: globs4 } : {} };
+        const ownWalk = globs4.length > 0 || resolution.lost || leftWorktree(graph, this.paths);
+        return {
+          testFile,
+          paths,
+          packages,
+          imports: imports2,
+          ...globs4.length > 0 ? { globs: globs4 } : {},
+          ...ownWalk ? { ownWalk } : {}
+        };
       }
       enumerate(testFile) {
         return this.#part(async (vitest) => {
@@ -69343,6 +69513,7 @@ var init_adapter2 = __esm({
           for (const project of vitest.projects) {
             const inputs2 = await projectInputs(vitest, project);
             const configs = [vitest.vite.config.configFile, project.vite.config.configFile];
+            const walks = walkSettings(project, inputs2, this.paths);
             const read8 = (file) => this.#sources.readHash(project.vite.environments.ssr, file);
             envs.push({
               ...projectEnvironment(project, inputs2, {
@@ -69356,7 +69527,8 @@ var init_adapter2 = __esm({
                 inputs2,
                 this.paths,
                 read8
-              )
+              ),
+              ...walks === void 0 ? {} : { walks }
             });
           }
           this.#keyedCoverage = this.#instanceCoverage === null ? [] : envs.map((e) => e.project);
@@ -120845,7 +121017,7 @@ function fileEndId(end2) {
 
 // src/cli/named-listing.ts
 import { statSync as statSync37 } from "node:fs";
-import { isAbsolute as isAbsolute31, join as join121, relative as relative20, resolve as resolve32, sep as sep28 } from "node:path";
+import { isAbsolute as isAbsolute32, join as join121, relative as relative20, resolve as resolve32, sep as sep28 } from "node:path";
 init_install_wait();
 init_refined();
 init_remote_status();
@@ -121257,9 +121429,9 @@ function newPaths(store, worktreeId, root, unmatched2) {
   return { revision: store.revisions.latest(worktreeId)?.number ?? 0, paths };
 }
 function insideRoot3(root, path) {
-  if (isAbsolute31(path) || path.split(/[\\/]/).includes("..")) return false;
+  if (isAbsolute32(path) || path.split(/[\\/]/).includes("..")) return false;
   const rel2 = relative20(root, resolve32(root, path));
-  return rel2 !== "" && rel2 !== ".." && !rel2.startsWith(`..${sep28}`) && !isAbsolute31(rel2);
+  return rel2 !== "" && rel2 !== ".." && !rel2.startsWith(`..${sep28}`) && !isAbsolute32(rel2);
 }
 function unlistedHolds(unlisted4, synced) {
   if (unlisted4 === void 0) return false;
@@ -122562,7 +122734,7 @@ function signal2(spec) {
 init_version();
 
 // src/core/daemon/write-protocol.ts
-import { isAbsolute as isAbsolute32 } from "node:path";
+import { isAbsolute as isAbsolute33 } from "node:path";
 var TYPES2 = /* @__PURE__ */ new Set(["lease", "release", "write", "write-status", "write-cancel"]);
 function isWriteRequest(request) {
   return TYPES2.has(request.type);
@@ -122638,7 +122810,7 @@ function parseImport(request) {
   const { worktreeId, storeSchema, file, fileHash, dryRun } = request;
   if (!isText3(worktreeId)) return '"worktreeId" must be a non-empty string';
   if (!Number.isInteger(storeSchema)) return '"storeSchema" must be an integer';
-  if (!isText3(file) || !isAbsolute32(file)) return '"file" must be an absolute path';
+  if (!isText3(file) || !isAbsolute33(file)) return '"file" must be an absolute path';
   if (typeof fileHash !== "string" || !/^[0-9a-f]{64}$/.test(fileHash)) {
     return '"fileHash" must be a SHA-256 in hex';
   }
@@ -123766,7 +123938,7 @@ function buildReading(store, worktreeId, states, keys, header2, files7, fixed, l
 
 // src/cli/named-selection.ts
 import { realpathSync as realpathSync25, statSync as statSync39 } from "node:fs";
-import { isAbsolute as isAbsolute33, relative as relative21, resolve as resolve33, sep as sep29 } from "node:path";
+import { isAbsolute as isAbsolute34, relative as relative21, resolve as resolve33, sep as sep29 } from "node:path";
 init_policy2();
 init_reverse_index();
 
@@ -124227,7 +124399,7 @@ function unmatchedOf(root, cwd, path, rel2, rows) {
     base: baseOf(root, cwd),
     ...starts.length > 0 ? { startsWith: [...new Set(starts)] } : {}
   };
-  if (rows === null || isAbsolute33(path) || own2.base === "") return own2;
+  if (rows === null || isAbsolute34(path) || own2.base === "") return own2;
   const fromRoot3 = worktreePath(root, root, path);
   const listed17 = fromRoot3 !== null && rows.some((row2) => row2.testFile.path === fromRoot3);
   return listed17 ? { ...own2, fromRoot: fromRoot3 } : own2;
@@ -124236,7 +124408,7 @@ function worktreePath(root, cwd, path) {
   for (const base of [cwd, realOrNull(cwd)]) {
     if (base === null) continue;
     const rel2 = relative21(root, resolve33(base, path));
-    const outside2 = rel2 === ".." || rel2.startsWith(`..${sep29}`) || isAbsolute33(rel2);
+    const outside2 = rel2 === ".." || rel2.startsWith(`..${sep29}`) || isAbsolute34(rel2);
     if (rel2 !== "" && !outside2) return rel2.split(sep29).join("/");
   }
   return null;
@@ -124246,7 +124418,7 @@ function folderPath(root, cwd, path) {
     if (base === null) continue;
     const at2 = resolve33(base, path);
     const rel2 = relative21(root, at2);
-    const outside2 = rel2 === ".." || rel2.startsWith(`..${sep29}`) || isAbsolute33(rel2);
+    const outside2 = rel2 === ".." || rel2.startsWith(`..${sep29}`) || isAbsolute34(rel2);
     if (!outside2 && isFolder2(at2)) return rel2.split(sep29).join("/");
   }
   return null;
@@ -124271,7 +124443,7 @@ function baseOf(root, cwd) {
     if (base === null) continue;
     const rel2 = relative21(root, base);
     if (rel2 === "") return "";
-    const outside2 = rel2 === ".." || rel2.startsWith(`..${sep29}`) || isAbsolute33(rel2);
+    const outside2 = rel2 === ".." || rel2.startsWith(`..${sep29}`) || isAbsolute34(rel2);
     if (!outside2) return rel2.split(sep29).join("/");
   }
   return cwd;
@@ -127724,7 +127896,7 @@ init_git3();
 init_refs();
 import { mkdtempSync as mkdtempSync9, readFileSync as readFileSync68, rmSync as rmSync21 } from "node:fs";
 import { tmpdir as tmpdir12 } from "node:os";
-import { isAbsolute as isAbsolute34, join as join126, resolve as resolve37 } from "node:path";
+import { isAbsolute as isAbsolute35, join as join126, resolve as resolve37 } from "node:path";
 var SCRATCH_REMOTE = "squeal";
 var DATED = "refs/dated";
 var LOCAL_TIMEOUT_MS4 = 3e4;
@@ -127845,7 +128017,7 @@ function processConfig() {
 }
 function remoteUrl(root, url) {
   const local3 = !/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && !/^[^/]+:/.test(url);
-  return local3 && !isAbsolute34(url) ? resolve37(root, url) : url;
+  return local3 && !isAbsolute35(url) ? resolve37(root, url) : url;
 }
 function offersFilter(trace) {
   let text5;
@@ -135590,7 +135762,7 @@ function print(read8, json3, io, notice = null) {
 // src/cli/codex/runtime.ts
 import { readdirSync as readdirSync38 } from "node:fs";
 import { homedir as homedir7 } from "node:os";
-import { isAbsolute as isAbsolute35, join as join142, resolve as resolve45 } from "node:path";
+import { isAbsolute as isAbsolute36, join as join142, resolve as resolve45 } from "node:path";
 
 // src/harness/codex/adapter/store.ts
 import { readFileSync as readFileSync75, rmSync as rmSync26 } from "node:fs";
@@ -136624,7 +136796,7 @@ var FOREGROUND_LOCK_WAIT_MS = 3e4;
 var codexHome = (env) => resolve45(env.CODEX_HOME || join142(env.HOME || homedir7(), ".codex"));
 function codexRuntimeData(env) {
   const data2 = env.PLUGIN_DATA ?? "";
-  if (data2 !== "" && isAbsolute35(data2)) return data2;
+  if (data2 !== "" && isAbsolute36(data2)) return data2;
   return join142(codexHome(env), "plugins", "data", `${PLUGIN_NAME}-${MARKETPLACE_NAME}`);
 }
 function codexAdapterRoot(env) {
@@ -136661,7 +136833,7 @@ function parse9(args2) {
   if (pluginRoot === void 0) return `${action} needs --plugin-root <absolute>`;
   for (const flag3 of ["--plugin-root", "--data"]) {
     const value = values2.get(flag3);
-    if (value !== void 0 && !isAbsolute35(value))
+    if (value !== void 0 && !isAbsolute36(value))
       return `${flag3} takes an absolute path, not "${value}"`;
   }
   const tag = values2.get("--tag") ?? null;
@@ -137769,12 +137941,12 @@ init_errors();
 init_git();
 init_git_layout();
 import { lstatSync as lstatSync13, readdirSync as readdirSync41, readFileSync as readFileSync83, realpathSync as realpathSync27, rmdirSync, rmSync as rmSync32 } from "node:fs";
-import { basename as basename27, dirname as dirname67, isAbsolute as isAbsolute38, join as join152, resolve as resolve47 } from "node:path";
+import { basename as basename27, dirname as dirname67, isAbsolute as isAbsolute39, join as join152, resolve as resolve47 } from "node:path";
 
 // src/core/checkout/checkout.ts
 import { randomBytes as randomBytes9 } from "node:crypto";
 import { constants as constants14, copyFileSync as copyFileSync4, mkdirSync as mkdirSync32, rmSync as rmSync31, unlinkSync as unlinkSync4 } from "node:fs";
-import { isAbsolute as isAbsolute36, join as join150, normalize as normalize7, sep as sep30 } from "node:path";
+import { isAbsolute as isAbsolute37, join as join150, normalize as normalize7, sep as sep30 } from "node:path";
 import { setTimeout as sleep16 } from "node:timers/promises";
 init_lock();
 init_git();
@@ -138120,7 +138292,7 @@ async function addCheckout(options) {
 function copyIntoCheckout(checkout, from, files7) {
   for (const file of files7) {
     const relative48 = normalize7(file);
-    if (isAbsolute36(relative48) || relative48 === ".." || relative48.startsWith(`..${sep30}`))
+    if (isAbsolute37(relative48) || relative48 === ".." || relative48.startsWith(`..${sep30}`))
       throw new Error(`squeal: ${file} is not a path inside the tree`);
     const parts3 = relative48.split(sep30).filter((part2) => part2 !== "" && part2 !== ".");
     const name3 = parts3.pop();
@@ -138211,13 +138383,13 @@ init_git_layout();
 import { execFile as execFile9 } from "node:child_process";
 import { statSync as statSync43 } from "node:fs";
 import { homedir as homedir8 } from "node:os";
-import { dirname as dirname66, isAbsolute as isAbsolute37, join as join151 } from "node:path";
+import { dirname as dirname66, isAbsolute as isAbsolute38, join as join151 } from "node:path";
 function cacheCheckoutsRoot(env = process.env, platform = process.platform) {
   return join151(cacheHome(env, platform), "squeal", "checkouts");
 }
 function cacheHome(env, platform) {
   const xdg = env.XDG_CACHE_HOME;
-  if (xdg !== void 0 && xdg !== "" && isAbsolute37(xdg)) return xdg;
+  if (xdg !== void 0 && xdg !== "" && isAbsolute38(xdg)) return xdg;
   const home = env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir8();
   return platform === "darwin" ? join151(home, "Library", "Caches") : join151(home, ".cache");
 }
@@ -138260,7 +138432,7 @@ function packageStore(root, command, timeoutMs = PACKAGE_STORE_TIMEOUT_MS) {
   return new Promise((resolve71) => {
     execFile9("pnpm", ["store", "path"], { cwd: root, timeout }, (error, stdout) => {
       const path = stdout.trim();
-      resolve71(error === null && isAbsolute37(path) ? path : null);
+      resolve71(error === null && isAbsolute38(path) ? path : null);
     });
   });
 }
@@ -138296,10 +138468,10 @@ function isSqueals(tree, commonDir) {
   if (lstatOrNull(dotGit2)?.isFile() !== true) return false;
   const line = /^gitdir: (.+)$/m.exec(readFileSync83(dotGit2, "utf8"))?.[1]?.trim();
   if (line === void 0) return false;
-  const admin = realpathSync27(isAbsolute38(line) ? line : resolve47(tree, line));
+  const admin = realpathSync27(isAbsolute39(line) ? line : resolve47(tree, line));
   if (dirname67(admin) !== join152(commonDir, "worktrees")) return false;
   const back = readFileSync83(join152(admin, "gitdir"), "utf8").trim();
-  if (realpathSync27(isAbsolute38(back) ? back : resolve47(admin, back)) !== realpathSync27(dotGit2))
+  if (realpathSync27(isAbsolute39(back) ? back : resolve47(admin, back)) !== realpathSync27(dotGit2))
     return false;
   return readFileSync83(join152(admin, "locked"), "utf8").trim() === "squeal";
 }
@@ -139409,7 +139581,7 @@ function refusals(chosen, needs) {
 // src/core/daemon/commit-listings.ts
 init_observed();
 import { readdirSync as readdirSync44, realpathSync as realpathSync29 } from "node:fs";
-import { dirname as dirname68, isAbsolute as isAbsolute39, join as join161, relative as relative24, sep as sep31 } from "node:path";
+import { dirname as dirname68, isAbsolute as isAbsolute40, join as join161, relative as relative24, sep as sep31 } from "node:path";
 function listingsHeld(root, blobs) {
   let tracked;
   let top2;
@@ -139420,7 +139592,7 @@ function listingsHeld(root, blobs) {
     const at2 = top2 === null ? null : walk4(top2, directory);
     if (top2 === null || at2 === null) return false;
     const inside2 = relative24(top2, at2);
-    if (inside2.startsWith("..") || isAbsolute39(inside2)) return false;
+    if (inside2.startsWith("..") || isAbsolute40(inside2)) return false;
     tracked ??= namesOf(blobs);
     const names9 = tracked.get(inside2.split(sep31).join("/"));
     if (names9 === void 0) return false;
@@ -146646,7 +146818,7 @@ function initAntigravity(io) {
 init_policy2();
 init_git_layout();
 init_glob();
-import { isAbsolute as isAbsolute41, join as join234, normalize as normalize11 } from "node:path";
+import { isAbsolute as isAbsolute42, join as join234, normalize as normalize11 } from "node:path";
 
 // src/cli/setup/block.ts
 init_git();
@@ -148852,7 +149024,7 @@ async function checkChoices(root, choices, env) {
   }
   if (choices.block !== null && choices.block !== "none") {
     const path = choices.block;
-    if (isAbsolute41(path) || normalize11(path).startsWith("..")) {
+    if (isAbsolute42(path) || normalize11(path).startsWith("..")) {
       return `--block takes a file inside the worktree, not "${path}"`;
     }
     const unfindable = await unfindableBlock(root, path);
@@ -149395,14 +149567,14 @@ init_git_layout();
 init_reverse_index();
 
 // src/core/proof/conditions.ts
-import { isAbsolute as isAbsolute42, relative as relative42, resolve as resolve61, sep as sep45 } from "node:path";
+import { isAbsolute as isAbsolute43, relative as relative42, resolve as resolve61, sep as sep45 } from "node:path";
 var NO_CONDITIONS = { env: [], without: [], keep: [] };
 function hasConditions(conditions) {
   return conditions.env.length > 0 || conditions.without.length > 0;
 }
 function under5(from, to) {
   const rel2 = relative42(from, to);
-  if (rel2 === ".." || rel2.startsWith(`..${sep45}`) || isAbsolute42(rel2)) return null;
+  if (rel2 === ".." || rel2.startsWith(`..${sep45}`) || isAbsolute43(rel2)) return null;
   return rel2.split(sep45).join("/");
 }
 function placeWithout(given3, cwd, root, home) {
@@ -154337,7 +154509,7 @@ init_reverse_index();
 
 // src/core/proof/own-home.ts
 import { constants as constants18, copyFileSync as copyFileSync5, lstatSync as lstatSync18, mkdirSync as mkdirSync40, readdirSync as readdirSync56 } from "node:fs";
-import { isAbsolute as isAbsolute43, join as join242, relative as relative43, resolve as resolve63, sep as sep46 } from "node:path";
+import { isAbsolute as isAbsolute44, join as join242, relative as relative43, resolve as resolve63, sep as sep46 } from "node:path";
 var OutOfBudget = class extends Error {
   constructor() {
     super("the budget ended while the kept paths were copied into the own HOME");
@@ -154351,7 +154523,7 @@ function placeKeep(given3, cwd, home, hidden, deadline) {
   const problem = (why2) => ({ usage: `--home-keep ${given3}: ${why2}` });
   if (home === void 0 || home === "") return problem("HOME is not set");
   const rel2 = relative43(resolve63(home), resolve63(cwd, given3));
-  if (rel2 === ".." || rel2.startsWith(`..${sep46}`) || isAbsolute43(rel2))
+  if (rel2 === ".." || rel2.startsWith(`..${sep46}`) || isAbsolute44(rel2))
     return problem("only a path under HOME can be kept");
   const path = rel2.split(sep46).join("/");
   const hiding = hidden.find((h) => within2(path, h));
@@ -155363,7 +155535,7 @@ init_git();
 
 // src/cli/status-at.ts
 import { existsSync as existsSync101, realpathSync as realpathSync49 } from "node:fs";
-import { isAbsolute as isAbsolute44, relative as relative44, resolve as resolve64, sep as sep47 } from "node:path";
+import { isAbsolute as isAbsolute45, relative as relative44, resolve as resolve64, sep as sep47 } from "node:path";
 init_version();
 init_git_layout();
 
@@ -156869,7 +157041,7 @@ async function statusAtCommand(args2, io, options = {}) {
 }
 function inRoot(root, cwd, path) {
   const rel2 = relative44(root, resolve64(cwd, path));
-  if (rel2 === ".." || rel2.startsWith(`..${sep47}`) || isAbsolute44(rel2)) return null;
+  if (rel2 === ".." || rel2.startsWith(`..${sep47}`) || isAbsolute45(rel2)) return null;
   return rel2.split(sep47).join("/");
 }
 
@@ -157632,7 +157804,7 @@ init_paths4();
 init_user_config();
 init_git_layout();
 import { homedir as homedir10 } from "node:os";
-import { isAbsolute as isAbsolute46, resolve as resolve65 } from "node:path";
+import { isAbsolute as isAbsolute47, resolve as resolve65 } from "node:path";
 import { setTimeout as sleep32 } from "node:timers/promises";
 
 // src/core/ps/containers.ts
@@ -157898,7 +158070,7 @@ init_heartbeat();
 init_stored();
 init_paths();
 import { readFileSync as readFileSync111, statSync as statSync62 } from "node:fs";
-import { isAbsolute as isAbsolute45, join as join252 } from "node:path";
+import { isAbsolute as isAbsolute46, join as join252 } from "node:path";
 
 // src/core/ps/reads.ts
 init_slot();
@@ -158036,7 +158208,7 @@ function daemonVerbAt(args2) {
 function found3(source2, row2, args2, at2, locks) {
   const script2 = args2[at2 - 1] ?? "";
   const given3 = args2[at2 + 1];
-  const root = given3 !== void 0 && isAbsolute45(given3) ? given3 : null;
+  const root = given3 !== void 0 && isAbsolute46(given3) ? given3 : null;
   const fromFd = lockFd(source2.fds(row2.pid));
   const lock2 = fromFd ?? (root === null ? null : lockOfRoot(root));
   const commonDir = lock2?.commonDir ?? null;
@@ -160357,7 +160529,7 @@ function placesOf(env, commonDir, options) {
     uid: options.uid ?? currentUid(),
     home: env.HOME !== void 0 && env.HOME !== "" ? env.HOME : homedir10(),
     userConfig: userConfigPath(env),
-    runtimeDir: xdg !== void 0 && xdg !== "" && isAbsolute46(xdg) ? xdg : null,
+    runtimeDir: xdg !== void 0 && xdg !== "" && isAbsolute47(xdg) ? xdg : null,
     tempDir: options.tempDir ?? "/tmp",
     commonDir,
     // Spec 026 D12.2 (row 026-20): names a remote runner host's machine.
@@ -161773,7 +161945,7 @@ init_open3();
 
 // src/cli/reach-args.ts
 init_check_groups();
-import { isAbsolute as isAbsolute47, relative as relative47, resolve as resolve66, sep as sep49 } from "node:path";
+import { isAbsolute as isAbsolute48, relative as relative47, resolve as resolve66, sep as sep49 } from "node:path";
 var IMPACT_USAGE = "squeal impact [<path>...] [--cut <from>[:<to>] ...] [--without-input <glob> ...] [--group <name>=<moment> ...] [--limit <n>] [--offset <n>] [--json]";
 var COUNTS = { "--limit": 1, "--offset": 0 };
 var LISTS2 = ["--cut", "--without-input", "--group"];
@@ -161837,7 +162009,7 @@ function parseImpactArgs(args2) {
 }
 function worktreePath3(root, cwd, path) {
   const rel2 = relative47(root, resolve66(cwd, path));
-  if (rel2 === ".." || rel2.startsWith(`..${sep49}`) || isAbsolute47(rel2)) return null;
+  if (rel2 === ".." || rel2.startsWith(`..${sep49}`) || isAbsolute48(rel2)) return null;
   return rel2.split(sep49).join("/");
 }
 function cutSpecOf(args2, where3, known4) {
@@ -162899,7 +163071,7 @@ init_paths2();
 init_load();
 init_records();
 init_text2();
-import { isAbsolute as isAbsolute48, resolve as resolve68 } from "node:path";
+import { isAbsolute as isAbsolute49, resolve as resolve68 } from "node:path";
 init_fingerprint();
 init_remote_status();
 init_text();
@@ -163001,7 +163173,7 @@ function parse15(args2) {
   return { kind: "ask", reason: reason3, paths };
 }
 function inWorktree(root, cwd, path) {
-  return toRelative(root, isAbsolute48(path) ? path : resolve68(cwd, path));
+  return toRelative(root, isAbsolute49(path) ? path : resolve68(cwd, path));
 }
 function busyLine(not, shown4, { busyMs }) {
   return refuse2(
@@ -165893,7 +166065,7 @@ init_log_file();
 init_arena_cap();
 init_paths5();
 import { realpathSync as realpathSync53 } from "node:fs";
-import { isAbsolute as isAbsolute49 } from "node:path";
+import { isAbsolute as isAbsolute50 } from "node:path";
 
 // src/core/store-process/server.ts
 init_open2();
@@ -166474,7 +166646,7 @@ var USAGE14 = "usage: squeal store-process <common dir> --store code\n";
 async function storeProcessCommand(args2, io) {
   dropArenaCap();
   const [dir2, flag3, file] = args2;
-  if (dir2 === void 0 || !isAbsolute49(dir2) || flag3 !== "--store" || file !== "code" || args2.length !== 3) {
+  if (dir2 === void 0 || !isAbsolute50(dir2) || flag3 !== "--store" || file !== "code" || args2.length !== 3) {
     io.stderr(USAGE14);
     return 2;
   }

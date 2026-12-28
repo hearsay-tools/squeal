@@ -180,14 +180,14 @@ struct Sum([u64; 4]);
 
 impl Sum {
     fn add(&mut self, digest: &Digest) {
-        for (sum, part) in self.0.iter_mut().zip(digest.chunks_exact(8)) {
-            *sum = sum.wrapping_add(u64::from_le_bytes(part.try_into().unwrap()));
+        for (sum, part) in self.0.iter_mut().zip(digest.as_chunks().0) {
+            *sum = sum.wrapping_add(u64::from_le_bytes(*part));
         }
     }
     fn close(self, count: u64) -> Digest {
         let mut bytes = [0; 40];
-        for (to, part) in bytes.chunks_exact_mut(8).zip(self.0) {
-            to.copy_from_slice(&part.to_le_bytes());
+        for (to, part) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(self.0) {
+            *to = part.to_le_bytes();
         }
         bytes[32..].copy_from_slice(&count.to_le_bytes());
         sha256(&[&bytes])

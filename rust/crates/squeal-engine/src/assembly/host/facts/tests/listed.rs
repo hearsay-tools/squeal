@@ -99,8 +99,7 @@ fn partial_listing() {
             &[],
             None,
             &e.config,
-            &mut e.remote,
-            &mut e.walks,
+            (&mut e.remote, &mut e.walks),
             budget,
         );
         assert!(matches!(

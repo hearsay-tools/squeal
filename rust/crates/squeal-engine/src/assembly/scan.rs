@@ -194,8 +194,7 @@ impl Scan {
         changes: &[InvalidatedPath],
         mut edit: Option<&mut kit::KitEdit>,
         config: &Config,
-        remote: &mut remote::Remote,
-        walks: &mut Walks,
+        (remote, walks): (&mut remote::Remote, &mut Walks),
         budget: Duration,
     ) -> Result<Poll, ClientError> {
         let mut progress = Poll::Waiting;
