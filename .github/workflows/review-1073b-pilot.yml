@@ -12,7 +12,11 @@ env:
 jobs:
   pilot:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        vitest: ['4.1.10', '5.0.3']
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -30,10 +34,10 @@ jobs:
       - name: Prepare local sshd privilege separation
         run: sudo -n mkdir -p /run/sshd
       - name: Run two-round independent probe
-        run: python3 .github/review1073b/probe.py --rounds 2
+        run: python3 .github/review1073b/probe.py --rounds 2 --version '${{ matrix.vitest }}'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: review-1073b-evidence
+          name: review-1073b-evidence-${{ matrix.vitest }}
           path: evidence
           retention-days: 7

@@ -1,0 +1,22 @@
+import { test, expect, vi } from 'vitest';
+import { mkdtempSync, writeFileSync, rmSync, appendFileSync } from 'node:fs';
+import { tmpdir, userInfo, hostname } from 'node:os';
+import { join } from 'node:path';
+import { load } from './lib/boot.mjs';
+
+const witness = @WITNESS@;
+test('temporary import', async () => {
+  @RESET@
+  const d = mkdtempSync(join(tmpdir(), 'review-1073b-'));
+  const file = join(d, 'm.mjs');
+  writeFileSync(file, 'export default 1');
+  appendFileSync(witness, JSON.stringify({
+    file: 'a.test.mjs', phase: 'run', user: userInfo().username,
+    host: hostname(), cwd: process.cwd(), temporary: file, at: Date.now()
+  }) + '\n');
+  try {
+    expect(await load(file)).toBe(1);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});

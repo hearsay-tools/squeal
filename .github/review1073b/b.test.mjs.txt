@@ -1,0 +1,12 @@
+import { test, expect } from 'vitest';
+import { appendFileSync } from 'node:fs';
+import { userInfo, hostname } from 'node:os';
+import { load } from './lib/boot.mjs';
+
+test('shared loader', () => {
+  appendFileSync(@WITNESS@, JSON.stringify({
+    file: 'b.test.mjs', phase: 'run', user: userInfo().username,
+    host: hostname(), cwd: process.cwd(), at: Date.now()
+  }) + '\n');
+  expect(typeof load).toBe('function');
+});

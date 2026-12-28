@@ -96,7 +96,7 @@ def artifact(side: str, name: str) -> pathlib.Path:
 
 def side_command(side: str, env: dict[str, str]) -> list[str]:
     if side == "stable":
-        return [env["NODE"], str(artifact(side, "index.js"))]
+        return [env["NODE"], str(artifact(side, "dist/cli/index.js"))]
     return [str(artifact(side, "squeal"))]
 
 
@@ -182,6 +182,31 @@ def start_daemon(root: pathlib.Path, side: str, env: dict[str, str], target: str
     return [run([*launch, "start"], root, env, 120)]
 
 
+def fixture_a(repo: pathlib.Path, version: str, witness: pathlib.Path) -> None:
+    source_dir = pathlib.Path(__file__).resolve().parent
+    for name in ("a.test.mjs", "b.test.mjs"):
+        text = (source_dir / (name + ".txt")).read_text()
+        text = text.replace("@WITNESS@", json.dumps(str(witness)))
+        text = text.replace("@RESET@", "vi.resetModules();" if version.startswith("4.") else "")
+        (repo / name).write_text(text)
+    (repo / "lib/boot.mjs").write_text("export { load } from './load.mjs';\n")
+    package = json.loads((repo / "package.json").read_text())
+    package["devDependencies"] = {"vitest": version}
+    (repo / "package.json").write_text(json.dumps(package))
+
+
+def oracle(repo: pathlib.Path, env: dict[str, str]) -> dict[str, Any]:
+    for path in repo.rglob("*.mjs"):
+        if "node_modules" not in path.parts:
+            syntax = run([env["NODE"], "--check", str(path)], repo, env, 30)
+            if syntax["code"] != 0:
+                raise AssertionError({"nodeCheck": syntax, "source": path.read_text()})
+    result = run(["pnpm", "exec", "vitest", "run", "--reporter=default"], repo, env, 120)
+    if result["code"] != 0:
+        raise AssertionError({"plainBeforeSqueal": result})
+    return result
+
+
 def run_vitest(side: str, version: str, round_no: int) -> dict[str, Any]:
     temp = pathlib.Path(tempfile.mkdtemp(prefix="review-1073b-a-"))
     temp.chmod(0o755)
@@ -201,24 +226,13 @@ def run_vitest(side: str, version: str, round_no: int) -> dict[str, Any]:
         witness.write_text("")
         witness.chmod(0o666)
         common_files(repo)
-        reset = "vi.resetModules();" if version.startswith("4.") else ""
-        source = (
-            "import {test,expect,vi} from 'vitest';import {load} from './lib/load.mjs';"
-            "import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';"
-            "import {join} from 'node:path';import {randomUUID} from 'node:crypto';"
-            f"{witness_js('A', witness)}test('temporary import',async()=>{{{reset}const d=mkdtempSync(join(tmpdir(),'review-1073b-'+randomUUID()+'-'));"
-            "const file=join(d,'m-'+randomUUID()+'.mjs');writeFileSync(file,'export default 1');"
-            "try{expect(await load(file)).toBe(1)}finally{rmSync(d,{recursive:true,force:true})}}});\n"
-        )
-        setup_vitest(repo, version, source)
+        fixture_a(repo, version, witness)
         subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
         subprocess.run(["git", "add", "."], cwd=repo, check=True)
         install = run(["pnpm", "install", "--ignore-scripts", "--no-frozen-lockfile"], repo, env, 180)
         if install["code"] != 0:
             raise RuntimeError(install)
-        plain_before = run(["pnpm", "exec", "vitest", "run", "--reporter=json"], repo, env, 120)
-        if plain_before["code"] != 0:
-            raise AssertionError({"plainBeforeSqueal": plain_before})
+        plain_before = oracle(repo, env)
         witness.write_text("")
         calls = start_daemon(repo, side, env, target, ssh_args)
         launch = side_command(side, env)
@@ -274,162 +288,19 @@ def run_vitest(side: str, version: str, round_no: int) -> dict[str, Any]:
         shutil.rmtree(temp, ignore_errors=True)
 
 
-def run_b(side: str, round_no: int) -> dict[str, Any]:
-    temp = pathlib.Path(tempfile.mkdtemp(prefix="review-1073b-b-"))
-    temp.chmod(0o755)
-    repo = temp / "repo"
-    home = temp / "home"
-    repo.mkdir(mode=0o755)
-    home.mkdir(mode=0o755)
-    node = shutil.which("node")
-    if node is None:
-        raise RuntimeError("node is not on PATH")
-    env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"), XDG_STATE_HOME=str(home / ".state"), XDG_CACHE_HOME=str(home / ".cache"), XDG_RUNTIME_DIR=str(home), NODE=node, GIT_NO_REPLACE_OBJECTS="1")
-    server = None
-    launch: list[str] | None = None
-    try:
-        server, ssh_args, target = sshd(temp)
-        witness = temp / "remote-proof.jsonl"
-        witness.write_text("")
-        witness.chmod(0o666)
-        common_files(repo)
-        gate = temp / "gate"
-        gate.write_text("hold\n")
-        gate.chmod(0o666)
-        gate_literal = json.dumps(str(gate))
-        witness_literal = json.dumps(str(witness))
-        source = (
-            "import {test,expect} from 'vitest';import {load} from './lib/load.mjs';"
-            "import {appendFileSync,existsSync} from 'node:fs';"
-            "import {userInfo} from 'node:os';import {pathToFileURL} from 'node:url';"
-            + witness_js("B", witness)
-            + "test('missed name',async()=>{const before=await load(pathToFileURL('gen/deep/m.mjs').href);"
-            "expect(before).toBe(0);"
-            + f"appendFileSync({witness_literal},JSON.stringify({{kind:'B-waiting',user:userInfo().username,at:Date.now()}})+'\\n');"
-            + f"while(existsSync({gate_literal}))await new Promise(r=>setTimeout(r,10));"
-            + f"appendFileSync({witness_literal},JSON.stringify({{kind:'B-released',user:userInfo().username,at:Date.now()}})+'\\n');}});\n"
-        )
-        setup_vitest(repo, "5.0.3", source)
-        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-        subprocess.run(["git", "add", "."], cwd=repo, check=True)
-        install = run(["pnpm", "install", "--ignore-scripts", "--no-frozen-lockfile"], repo, env, 180)
-        if install["code"] != 0:
-            raise RuntimeError(install)
-        calls = start_daemon(repo, side, env, target, ssh_args)
-        launch = side_command(side, env)
-        proof_rows: list[dict[str, Any]] = []
-        gate_wait = time.monotonic()
-        while time.monotonic() - gate_wait < 60:
-            proof_rows = remote_witness(ssh_args, target, repo, env, witness)
-            if any(row.get("kind") == "B" for row in proof_rows):
-                break
-            time.sleep(0.1)
-        (repo / "gen/deep").mkdir(parents=True)
-        (repo / "gen/deep/m.mjs").write_text("export default 2;\n")
-        gate.unlink()
-        waited = run([*launch, "status", "--wait", "60000", "--json", "a.test.mjs"], repo, env, 90)
-        calls.append(waited)
-        stored = json.loads(waited["stdout"])
-        final = {row.get("path"): {"state": row.get("state"), "verdict": row.get("verdict")} for row in status_rows(stored)}
-        plain = run(["pnpm", "exec", "vitest", "run", "--reporter=json"], repo, env, 120)
-        calls.append(plain)
-        proof_rows = remote_witness(ssh_args, target, repo, env, witness)
-        if not proof_rows or any(row["user"] != "guest" for row in proof_rows):
-            raise AssertionError({"remoteWitness": proof_rows})
-        return {"side": side, "round": round_no, "sourceSha": artifact(side, "source-sha.txt").read_text().strip(), "testFiles": base_files(repo), "stored": final, "plainExit": plain["code"], "remoteWitness": proof_rows, "createdAfterSync": True, "calls": calls}
-    finally:
-        if launch is not None:
-            run([*launch, "stop"], repo, env, 30)
-        pid_file = temp / "sshd.pid"
-        if pid_file.exists():
-            subprocess.run(["sudo", "-n", "kill", "-TERM", pid_file.read_text().strip()], check=False)
-        if server is not None:
-            server.terminate()
-            try:
-                server.wait(5)
-            except subprocess.TimeoutExpired:
-                server.kill()
-        shutil.rmtree(temp, ignore_errors=True)
-
-
-def run_c(side: str, round_no: int) -> dict[str, Any]:
-    temp = pathlib.Path(tempfile.mkdtemp(prefix="review-1073b-c-"))
-    temp.chmod(0o755)
-    repo = temp / "repo"
-    home = temp / "home"
-    repo.mkdir(mode=0o755)
-    home.mkdir(mode=0o755)
-    node = shutil.which("node")
-    if node is None:
-        raise RuntimeError("node is not on PATH")
-    env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"), XDG_STATE_HOME=str(home / ".state"), XDG_CACHE_HOME=str(home / ".cache"), XDG_RUNTIME_DIR=str(home), NODE=node, GIT_NO_REPLACE_OBJECTS="1")
-    server = None
-    launch: list[str] | None = None
-    try:
-        server, ssh_args, target = sshd(temp)
-        witness = temp / "remote-proof.jsonl"
-        witness.write_text("")
-        witness.chmod(0o666)
-        common_files(repo)
-        package = json.loads((repo / "package.json").read_text())
-        package["devDependencies"] = {"jest": "30.2.0"}
-        (repo / "package.json").write_text(json.dumps(package) + "\n")
-        for index in range(2000):
-            (repo / f"fixture-{index:04d}.test.mjs").write_text("export {};\n")
-        source = (
-            "import {test} from 'node:test';import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';"
-            "import {tmpdir} from 'node:os';import {join} from 'node:path';import {pathToFileURL} from 'node:url';"
-            f"{witness_js('C-node', witness)}test('node computed imports',async()=>{{for(let i=0;i<100;i++){{const d=mkdtempSync(join(tmpdir(),'review-1073b-c-'+crypto.randomUUID()+'-'));"
-            "const file=join(d,'m-'+crypto.randomUUID()+'.mjs');writeFileSync(file,'export default 1');await import(pathToFileURL(file).href);rmSync(d,{recursive:true,force:true})}}});\n"
-        )
-        (repo / "node.test.mjs").write_text(source)
-        (repo / "jest.test.cjs").write_text(
-            "const {test,expect}=require('@jest/globals');const {mkdtempSync,writeFileSync,rmSync}=require('node:fs');"
-            "const {tmpdir}=require('node:os');const {join}=require('node:path');const {createRequire}=require('node:module');"
-            f"const req=createRequire(__filename);test('jest computed requires',()=>{{for(let i=0;i<100;i++){{const d=mkdtempSync(join(tmpdir(),'review-1073b-j-'+require('node:crypto').randomUUID()+'-'));"
-            "const file=join(d,'m-'+require('node:crypto').randomUUID()+'.cjs');writeFileSync(file,'module.exports=1');expect(req(file)).toBe(1);rmSync(d,{recursive:true,force:true})}});"
-            f"require('node:fs').appendFileSync('remote-proof.jsonl',JSON.stringify({{kind:'C-jest',user:require('node:os').userInfo().username,host:require('node:os').hostname(),"
-            "testFiles:require('node:child_process').execFileSync('git',['ls-files','-z']).toString().split('\\0').filter(Boolean).length,at:Date.now()}})+'\\n');});\n"
-        )
-        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-        subprocess.run(["git", "add", "."], cwd=repo, check=True)
-        install = run(["pnpm", "install", "--ignore-scripts", "--no-frozen-lockfile"], repo, env, 240)
-        if install["code"] != 0:
-            raise RuntimeError(install)
-        calls = start_daemon(repo, side, env, target, ssh_args)
-        launch = side_command(side, env)
-        waited = run([*launch, "status", "--wait", "60000", "--json", "node.test.mjs", "jest.test.cjs"], repo, env, 120)
-        calls.append(waited)
-        payload = json.loads(waited["stdout"])
-        stored = {row.get("path"): {"state": row.get("state"), "verdict": row.get("verdict")} for row in status_rows(payload)}
-        witness = remote_witness(ssh_args, target, repo, env, witness)
-        if not witness or any(row["user"] != "guest" for row in witness):
-            raise AssertionError({"remoteWitness": witness})
-        return {"side": side, "round": round_no, "sourceSha": artifact(side, "source-sha.txt").read_text().strip(), "testFiles": base_files(repo), "stored": stored, "remoteWitness": witness, "calls": calls}
-    finally:
-        if launch is not None:
-            run([*launch, "stop"], repo, env, 30)
-        pid_file = temp / "sshd.pid"
-        if pid_file.exists():
-            subprocess.run(["sudo", "-n", "kill", "-TERM", pid_file.read_text().strip()], check=False)
-        if server is not None:
-            server.terminate()
-            try:
-                server.wait(5)
-            except subprocess.TimeoutExpired:
-                server.kill()
-        shutil.rmtree(temp, ignore_errors=True)
+# B, C and D: not built. Build after A discriminates base from head.
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--rounds", type=int, default=2)
+    parser.add_argument("--version", choices=["4.1.10", "5.0.3"])
     args = parser.parse_args()
     all_rows: list[dict[str, Any]] = []
     sides = ["base", "head"]
     for round_no in range(args.rounds):
         for side in sides:
-            for version in ("4.1.10", "5.0.3"):
+            for version in ([args.version] if args.version else ["4.1.10", "5.0.3"]):
                 try:
                     row = run_vitest(side, version, round_no)
                     if side == "base":
