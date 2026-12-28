@@ -1,0 +1,30 @@
+name: 1076 red and origin
+on:
+  push:
+    branches: [cez/60735288-own-243-2-red]
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  lost:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        which: [head, origin]
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: probe, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.which == ''origin'' && ''69529be66c93e8b55c841bf7900991a3f579f5e2'' || github.sha }}', path: src, persist-credentials: false}
+      - run: |
+          cd src
+          git rev-parse HEAD
+          if [ '${{ matrix.which }}' = origin ]; then cat ../probe/lost/base.rs >> rust/crates/squeal-engine/tests/assembly/walks_again.rs; fi
+          cd rust && rustup toolchain install
+      - uses: actions/setup-node@v4
+        with: {node-version-file: src/.node-version}
+      - run: cd src && npm install -g pnpm@$(node -p "require('./package.json').packageManager.split('@')[1].split('+')[0]") && pnpm install --frozen-lockfile
+      - run: |
+          cd src/rust; export SQUEAL_NODE=$(command -v node)
+          nice -n 10 cargo test -j 4 --locked -p squeal-engine --test assembly -- --include-ignored --nocapture --test-threads=1 walks_again::returned walks_again::lost
