@@ -115,6 +115,11 @@ impl Pass {
 }
 
 impl Listing {
+    /// A prepared run can be sent before the next look. A skipped or failed
+    /// confirmation cannot supply its proof of which names were present.
+    pub(crate) fn forget_launch_names(&mut self) {
+        self.names = None;
+    }
     pub(crate) fn set_deadline(&mut self, deadline: Option<std::time::Instant>) {
         self.repo.deadline = deadline;
     }

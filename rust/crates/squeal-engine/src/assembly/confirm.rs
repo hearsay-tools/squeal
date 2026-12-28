@@ -267,12 +267,24 @@ impl WorktreeEngine {
         // change, since the next runner may find one.
         let closed = self.state == State::Quiet;
         let hinted = closed && !batch.paths.is_empty();
-        self.listing.set_deadline(Some(end));
-        let pass = self.observe(&batch, at);
+        // The caller needs a fresh disk comparison, not yesterday's keys. If
+        // it cannot fit, leave the same full batch and producer evidence as a
+        // timeout in Git. The owner will look without this caller's deadline.
+        let pass = if self
+            .looks
+            .fits(end.saturating_duration_since(Instant::now()))
+        {
+            self.listing.set_deadline(Some(end));
+            let pass = self.observe(&batch, at);
+            self.listing.set_deadline(None);
+            pass
+        } else {
+            self.listing.forget_launch_names();
+            Err(io::ErrorKind::TimedOut.into())
+        };
         if pass.is_err() {
             self.deferred = Some(batch);
         }
-        self.listing.set_deadline(None);
         // A timeout cannot erase evidence already observed before the disk pass.
         if moved
             && pass

@@ -238,3 +238,59 @@ exit $code
     }
     assert!(disturbed > 1, "{disturbed}");
 }
+
+/// The short question gets the same timeout and no evidence, but does not
+/// start Git. The deferred full look still has to find the edit (032-1100).
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_confirmation_that_cannot_finish_leaves_the_edit_for_the_engine() {
+    use std::{io::ErrorKind, os::unix::fs::PermissionsExt};
+    let t = Scratch::new("short-look");
+    let git = t.0.join("git");
+    t.write(
+        "../git",
+        r#"#!/bin/sh
+if [ "$1" = status ] && [ -f ../slow ]; then
+    echo called >> ../called
+    /bin/sleep 0.4
+fi
+exec /usr/bin/git "$@"
+"#,
+    );
+    fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut e = WorktreeEngine::start(t.reg_with(git), Seed::default(), 0).unwrap();
+    let first = result(&mut e, 0);
+    assert_eq!(first.files[0].decision, Decision::Accepted);
+    t.write("../slow", "");
+    for _ in 0..3 {
+        assert!(e.confirm_inputs(1_000).unwrap());
+    }
+    let expired = e.poll_confirm_named(1_000, Instant::now()).unwrap_err();
+    let before = e.status();
+    assert!(before.ready && before.files[0].current);
+    t.write("n.mjs", "export default 2;");
+    t.write("../called", "");
+    let end = Instant::now() + Duration::from_millis(150);
+    let err = e.poll_confirm_named(1_001, end).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::TimedOut);
+    let after = e.status();
+    assert!(!after.ready && e.pending().is_none());
+    assert_eq!(after.revision, before.revision);
+    assert_eq!(after.files[0].key, before.files[0].key);
+    assert_eq!((after.problem, after.last_loss), (None, None));
+    let called = fs::read_to_string(t.0.join("called")).unwrap();
+    fs::remove_file(t.0.join("slow")).unwrap();
+    let next = result(&mut e, 0);
+    assert_ne!(next.files[0].key, first.files[0].key);
+    assert_eq!(next.files[0].decision, Decision::Accepted);
+    assert!(
+        next.files[0]
+            .states
+            .iter()
+            .any(|s| s.outcome == Outcome::Fail)
+    );
+    assert!(e.confirm_inputs(1_002).unwrap());
+    e.shutdown().unwrap();
+    assert_eq!(called, "", "short confirmation started Git: {err}");
+    assert_eq!(err.to_string(), expired.to_string());
+}

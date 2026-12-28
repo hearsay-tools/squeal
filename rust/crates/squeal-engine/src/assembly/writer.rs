@@ -378,10 +378,14 @@ impl WorktreeEngine {
             squeal_scheduler::Allocation::Remote(_) => 0,
         });
         self.listing.set_threads((self.reg.threads)(ended.sum()));
+        let began = batch.reconcile.then(std::time::Instant::now);
         let pass =
             self.listing
                 .stage_attached(&mut self.ledger, &mut self.watch, batch, self.now, at);
         let pass = self.looked(pass)?;
+        if let Some(began) = began {
+            self.looks.completed(began.elapsed());
+        }
         let impact = match &self.inventory.index {
             Some(i) => i.impact(&self.ledger, &pass).map(Some),
             None => {

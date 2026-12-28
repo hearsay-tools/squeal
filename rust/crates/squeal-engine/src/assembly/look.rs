@@ -15,6 +15,8 @@ const LONGEST_MS: u64 = 1000;
 #[derive(Default)]
 pub(super) struct Looks {
     disturbed: u32,
+    /// Recent successful full disk passes, not narrow hints or cut-off calls.
+    full: [Duration; 3],
     /// No look before this moment.
     pub again: u64,
     /// No hint is taken before this moment: the last look did without a folder
@@ -23,6 +25,19 @@ pub(super) struct Looks {
     /// How many of them were the look that judges a run. A full look that
     /// succeeds comes before each, so it must not end this count.
     pub last: u32,
+}
+
+impl Looks {
+    pub(super) fn completed(&mut self, took: Duration) {
+        self.full.rotate_right(1);
+        self.full[0] = took;
+    }
+
+    /// Give a short caller a chance until even the quickest recent look here
+    /// would run out of time. A new engine starts with zeroes (032-1100).
+    pub(super) fn fits(&self, left: Duration) -> bool {
+        self.full.iter().any(|&took| took < left)
+    }
 }
 
 impl WorktreeEngine {
