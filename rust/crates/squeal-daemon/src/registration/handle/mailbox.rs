@@ -86,13 +86,13 @@ impl Mailbox {
         &self,
         inputs: &[BorrowedFd<'_>],
         at_most: Duration,
-        owes: impl FnOnce() -> bool,
+        j: &Journal,
     ) -> Result<Option<Call>, ()> {
         let state = &self.shared.rest;
         let asked = matches!(*state.lock().unwrap(), Rest::Asked(_));
         let next = if !asked {
             Rest::Sleeping
-        } else if !owes() {
+        } else if !j.engine().has_unfinished_work() {
             Rest::Offered
         } else {
             Rest::Awake
