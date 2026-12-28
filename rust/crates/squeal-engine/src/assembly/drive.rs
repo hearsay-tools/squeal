@@ -154,7 +154,7 @@ impl WorktreeEngine {
         // Loss needs neither a live JS host nor rediscovery. Settle the flight
         // even if the user's next edit prevents recovery indefinitely.
         if self.pending().is_none()
-            && let Some(n) = self.flights.iter().position(Flight::lost_or_not_started)
+            && let Some(n) = (self.flights.iter()).position(|f| f.lost_or_not_started() || f.given_up)
         {
             self.flights[..=n].rotate_right(1);
             self.finish(at)?;

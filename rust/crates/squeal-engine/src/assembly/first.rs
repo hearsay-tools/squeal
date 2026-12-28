@@ -206,7 +206,7 @@ impl WorktreeEngine {
             over: self.reg.whole_listing,
             most: self.config.policy["tierSize"].as_i64().unwrap_or(1) as usize,
         };
-        if !unlisted && !self.may_pick(&pick) {
+        if !unlisted && (!self.may_pick(&pick) || !self.give_up_cut_runs(due)) {
             return;
         }
         if due && self.first.left_out {

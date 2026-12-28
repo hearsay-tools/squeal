@@ -3,7 +3,7 @@ use super::{Directory, Id, Keying, invalid, path};
 use crate::{
     listing::Listing,
     paths::{PathId, validate},
-    revision::Ledger,
+    revision::{Content, Ledger},
 };
 use squeal_json::Value;
 use squeal_keys::js::{compare_utf16, sort_utf16};
@@ -393,12 +393,57 @@ impl Keying {
             let local = selected(&file.0);
             let held = self.observed.files.entry(file.clone()).or_default();
             held.follow(ledger, file.1, &reads);
+            {
+                let name = |p: &PathId| {
+                    let there = match ledger.hash(*p) {
+                        Content::Present(_) => "there",
+                        Content::Absent => "absent",
+                        _ => "unknown",
+                    };
+                    format!(
+                        "{} {there}",
+                        String::from_utf8_lossy(ledger.paths().resolve(*p).unwrap_or(b"?"))
+                    )
+                };
+                let new = |a: &BTreeSet<PathId>, b: &BTreeSet<PathId>| {
+                    let all: Vec<_> = a.difference(b).collect();
+                    format!(
+                        "{} {:?}",
+                        all.len(),
+                        all.iter().take(6).map(|p| name(p)).collect::<Vec<_>>()
+                    )
+                };
+                let words = |a: &BTreeSet<String>, b: &BTreeSet<String>| {
+                    format!("{:?}", a.difference(b).take(4).collect::<Vec<_>>())
+                };
+                if !reads.paths.is_subset(&held.paths)
+                    || !reads.modules.is_subset(&held.modules)
+                    || !reads.outside.is_subset(&held.outside)
+                    || !reads.unnamed.is_subset(&held.unnamed)
+                {
+                    crate::trace::note(format!(
+                        "  LEARNED {} (held {}): paths {} modules {} outside {} unnamed {}",
+                        name(&file.1),
+                        held.paths.len(),
+                        new(&reads.paths, &held.paths),
+                        new(&reads.modules, &held.modules),
+                        words(&reads.outside, &held.outside),
+                        words(&reads.unnamed, &held.unnamed)
+                    ));
+                }
+            }
             let mut grew = grow(&mut held.paths, reads.paths);
             grew |= grow(&mut held.unnamed, reads.unnamed);
             grew |= grow(&mut held.modules, reads.modules);
             grew |= grow(&mut held.outside, reads.outside);
             grew |= grow(&mut held.directories.named, reads.directories.named);
             grew |= grow(&mut held.directories.recursive, reads.directories.recursive);
+            if grew {
+                crate::trace::note(format!(
+                    "  GREW {}",
+                    String::from_utf8_lossy(ledger.paths().resolve(file.1).unwrap_or(b"?"))
+                ));
+            }
             if grew && local {
                 growth.files.push(file);
             }

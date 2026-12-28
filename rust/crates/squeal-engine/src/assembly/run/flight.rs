@@ -36,6 +36,8 @@ pub(in crate::assembly) struct Flight {
     pub(super) cut: Option<Cut>,
     pub(super) timed_out: bool,
     pub(super) not_started: bool,
+    /// Cut, and what it finished is run again: see `give_up_cut_runs`.
+    pub(in crate::assembly) given_up: bool,
     pub remote: Option<String>,
     pub routed: bool,
     pub(super) machines: HashMap<TestFileRef, String>,
@@ -327,6 +329,8 @@ impl Flight {
     pub(super) fn completion(&self) -> Completion<'_> {
         if self.not_started {
             Completion::NotStarted
+        } else if self.given_up {
+            Completion::Cancelled(None)
         } else if self.timed_out {
             Completion::TimedOut(self.valid_report())
         } else {

@@ -318,6 +318,8 @@ while(existsSync('../gate')) await new Promise(r=>setTimeout(r,10));});",
         t.0.join("entered").exists()
     });
     calls(&t);
+    // On hold the edit does not cut the run at once (`early_cut.rs`).
+    e.hold_until(Some(u64::MAX));
     t.write("n.mjs", "//");
     e.reconcile();
     until(|| {
