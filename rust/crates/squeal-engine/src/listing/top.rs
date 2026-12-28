@@ -137,6 +137,10 @@ impl Listing {
         let names: Names = entries.iter().map(|(name, _)| name.clone()).collect();
         let view = proof(&entries);
         moved |= names != old.names || view != old.view || old.stamp.moved == 0;
+        if moved {
+            let new: Vec<_> = names.symmetric_difference(&old.names).map(|n| String::from_utf8_lossy(n).into_owned()).take(6).collect();
+            crate::trace::note(format!("ROOT moved: lost {} more {} times {} all {} came {:?} not ignored {:?} names {:?}", came.lost, came.more, times != old.times, all, came.names.keys().take(6).collect::<Vec<_>>(), went.iter().filter(|n| !ignored.contains(*n)).map(|n| String::from_utf8_lossy(n).into_owned()).take(6).collect::<Vec<_>>(), new));
+        }
         Ok(Top {
             stamp: Stamp {
                 names: digest(&names),
