@@ -112,6 +112,12 @@ impl WorktreeEngine {
         self.kit.get_or_insert_default();
     }
 
+    /// Next debounce or reconciliation deadline, for synchronizing a fixture
+    /// with a real native hint before a confirmation flushes it.
+    pub fn kit_watch_due(&self) -> u64 {
+        self.watch.due()
+    }
+
     /// Coordinate the next comparison only. Send events run on the worker,
     /// the first receive on the owner. Neither consumes or replaces the reply.
     pub fn kit_confirmation(&mut self, hook: impl Fn(Confirmation) + Send + Sync + 'static) {

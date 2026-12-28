@@ -76,6 +76,19 @@ fn branch(t: &Scratch) {
     }
 }
 
+// FSEvents delivers asynchronously. Step at a frozen watch clock until the
+// fixture's only write starts a debounce. Confirmation, not a watch step,
+// must then drain that hint. A full look without a hint cannot cut early.
+fn wait_for_hint(e: &mut WorktreeEngine) {
+    let before = e.kit_watch_due();
+    let frozen = now();
+    until(|| {
+        e.step(frozen, 1_000 + frozen as i64).unwrap();
+        assert!(e.pending().is_none());
+        e.kit_watch_due() < before
+    });
+}
+
 fn race(gap: Gap) {
     let t = Scratch::new(&format!("hint-{gap:?}"));
     let mut e = busy(&t, t.reg());
@@ -104,6 +117,7 @@ while(existsSync('../hold')) await new Promise(r=>setTimeout(r,10));} expect(n).
         "export {default} from './near'; // still passes",
     );
     if gap == Gap::Confirm {
+        wait_for_hint(&mut e);
         assert!(!e.confirm_inputs(1_000 + now() as i64).unwrap());
     } else {
         until(|| {
@@ -166,5 +180,73 @@ while(existsSync('../hold')) await new Promise(r=>setTimeout(r,10));} expect(n).
         assert_eq!(leaf.states[0].outcome, Outcome::Fail, "stale pass: {gap:?}");
         true
     });
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn unchanged_rewrite_keeps_the_cut_for_an_edit() {
+    noisy("same", "writeFileSync('shared.mjs','export default 1;');");
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn unchanged_touch_keeps_the_cut_for_an_edit() {
+    noisy("touch", "const d=new Date();utimesSync('shared.mjs',d,d);");
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn unchanged_restore_keeps_the_cut_for_an_edit() {
+    noisy(
+        "restore",
+        "writeFileSync('shared.mjs','export default 2;');writeFileSync('shared.mjs','export default 1;');",
+    );
+}
+
+/// The background writer changes a direct import of another test. Its final
+/// bytes are already back before the owner can drain the hint. Only the edit
+/// of the unrelated leaf should cut the blocked group.
+fn noisy(kind: &str, action: &str) {
+    let t = Scratch::new(&format!("hint-{kind}"));
+    let mut e = busy(&t, t.reg());
+    t.write("shared.mjs", PASS);
+    t.write("other.test.mjs", "import {it,expect} from 'vitest';import n from './shared.mjs';it('other',()=>expect(n).toBe(1));");
+    t.write(
+        "slow.test.mjs",
+        &format!(
+            r#"import {{it}} from 'vitest';
+import {{existsSync,utimesSync,writeFileSync}} from 'node:fs';
+it('slow',{{timeout:60000}},async()=>{{if(existsSync('../entered'))return;
+writeFileSync('../entered','');while(!existsSync('../go')) await new Promise(r=>setTimeout(r,10));
+{action}writeFileSync('../wrote','');
+while(existsSync('../gate')) await new Promise(r=>setTimeout(r,10));}});"#
+        ),
+    );
+    let run = backlog(&t, &mut e);
+    let rev = e.control().revision;
+    fs::write(t.0.join("go"), "").unwrap();
+    until(|| t.0.join("wrote").exists());
+    wait_for_hint(&mut e);
+    e.confirm_inputs(1_000 + now() as i64).unwrap();
+    // Give a spurious cancellation time to reach the blocked worker.
+    let start = Instant::now();
+    until(|| {
+        assert!(pump(&mut e, now()).is_none(), "false hint cut: {kind}");
+        start.elapsed() >= Duration::from_secs(2)
+    });
+    assert_eq!(e.active_tier().map(|t| t.id), Some(run));
+    assert_eq!(e.control().revision, rev);
+    t.write("leaf.mjs", FAIL);
+    let cut = super::busy::outcome(&mut e);
+    assert_eq!(cut.end, End::Cancelled);
+    let next = super::busy::outcome(&mut e);
+    let leaf = next
+        .files
+        .iter()
+        .find(|f| f.file.path == "leaf.test.mjs")
+        .unwrap();
+    assert_eq!(leaf.decision, Decision::Accepted);
+    assert_eq!(leaf.states[0].outcome, Outcome::Fail);
     e.shutdown().unwrap();
 }
