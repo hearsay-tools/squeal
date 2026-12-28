@@ -364,6 +364,8 @@ mod missed_found;
 mod missed_imports;
 #[path = "assembly/missed_names.rs"]
 mod missed_names;
+#[path = "assembly/missed_projects.rs"]
+mod missed_projects;
 #[path = "assembly/missed_there.rs"]
 mod missed_there;
 #[path = "assembly/moved_keys.rs"]
