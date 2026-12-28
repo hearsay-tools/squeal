@@ -13,8 +13,9 @@ use super::*;
 
 /// A run of many files tells them bit by bit: look when it seems to be over.
 const SILENT_MS: u64 = 2_000;
-/// Or when it goes on for this long.
-const LONGEST_MS: u64 = 30_000;
+/// Or when it goes on for this long. That run needs the processors: when 29
+/// worktrees look, that takes 7 to 10 s of processor time in all.
+const LONGEST_MS: u64 = 120_000;
 /// Each look costs a listing and a save, in every worktree that waits. So the
 /// next one comes after this many times what the last one took, which grows
 /// with the files, the worktrees and the load of the machine.
@@ -22,20 +23,34 @@ const PAUSE_TIMES: u64 = 20;
 const PAUSE_MS: u64 = 10_000;
 
 #[derive(Default)]
-pub(super) struct Later {
-    /// Told since the last look at the store, with their keys.
-    files: HashMap<TestFileRef, String>,
+struct Files {
+    /// With the key that each was told at.
+    named: HashMap<TestFileRef, String>,
     /// Any file: this worktree was at rest, or was not told all.
     all: bool,
+}
+
+impl Files {
+    fn none(&self) -> bool {
+        !self.all && self.named.is_empty()
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Later {
+    /// Told since the last look at the store. A listing for another reason
+    /// leaves them: to take over what a run elsewhere has so far costs that run
+    /// time, and once is enough.
+    told: Files,
     /// At rest: one that this worktree lacks was stored.
     pub missed: bool,
-    /// Those that the listing under way has looked for.
-    asked: HashSet<TestFileRef>,
+    /// Those that the next listing looks for, until one is published.
+    asked: Files,
     /// Failures of other worktrees that came later. A run here confirms them,
     /// at the file's normal priority: nobody here has edited for it.
     confirm: HashSet<TestFileRef>,
-    /// When the first and the newest of `files` came.
-    told: Option<(u64, u64)>,
+    /// When the first and the newest of `told` came.
+    came: Option<(u64, u64)>,
     /// When the listing for them began, until it is published.
     began: Option<u64>,
     /// Before this no other one.
@@ -43,12 +58,9 @@ pub(super) struct Later {
 }
 
 impl Later {
-    pub fn any(&mut self) {
-        self.all = true;
-    }
     /// Whether the store may have a result for this file that no listing saw.
     pub fn wants(&self, file: &TestFileRef) -> bool {
-        self.all || self.files.contains_key(file) || self.asked.contains(file)
+        self.asked.all || self.asked.named.contains_key(file)
     }
     pub fn confirms(&mut self, file: &TestFileRef) {
         self.confirm.insert(file.clone());
@@ -57,9 +69,11 @@ impl Later {
     pub fn confirmed(&mut self, file: &TestFileRef) -> bool {
         self.confirm.remove(file)
     }
-    /// The store was read for all files. What is told from here on is newer.
+    /// The store was read. What is told from here on is newer.
     pub fn looked(&mut self) {
-        self.asked.extend(self.files.drain().map(|(file, _)| file));
+        if self.asked.all {
+            (self.told, self.came) = Default::default();
+        }
     }
     /// That listing is published. Until then another one may have to look.
     pub fn published(&mut self, now: u64) {
@@ -67,20 +81,16 @@ impl Later {
             let took = now.saturating_sub(began);
             self.pause = now.saturating_add((took * PAUSE_TIMES).max(PAUSE_MS));
         }
-        self.asked.clear();
-        self.all = false;
+        self.asked = Files::default();
         self.missed = false;
-        if self.files.is_empty() {
-            self.told = None;
-        }
     }
     fn tell(&mut self, now: u64) {
-        self.told = Some((self.told.map_or(now, |(first, _)| first), now));
+        self.came = Some((self.came.map_or(now, |(first, _)| first), now));
     }
     fn due(&self, now: u64) -> bool {
         self.began.is_none()
             && now >= self.pause
-            && self.told.is_some_and(|(first, newest)| {
+            && self.came.is_some_and(|(first, newest)| {
                 now >= newest.saturating_add(SILENT_MS) || now >= first.saturating_add(LONGEST_MS)
             })
     }
@@ -96,8 +106,8 @@ impl WorktreeEngine {
             return;
         }
         match told {
-            Some(files) => self.later.files.extend(files.iter().cloned()),
-            None => self.later.all = true,
+            Some(files) => self.later.told.named.extend(files.iter().cloned()),
+            None => self.later.told.all = true,
         }
         self.later.tell(now);
     }
@@ -123,9 +133,10 @@ impl WorktreeEngine {
 
     /// The rest begins: does it miss something told a moment ago?
     pub(super) fn rest_later(&mut self) {
-        let told = self.later.files.iter();
-        self.later.missed = self.later.all || told.into_iter().any(|(f, k)| self.lacks(f, k));
-        self.later.any();
+        let (told, asked) = (&self.later.told, &self.later.asked);
+        let mut named = told.named.iter().chain(&asked.named);
+        self.later.missed = told.all || asked.all || named.any(|(f, k)| self.lacks(f, k));
+        self.later.asked.all = true;
     }
 
     /// Someone uses this worktree again. Ends its rest if it missed something.
@@ -148,24 +159,20 @@ impl WorktreeEngine {
         {
             return false;
         }
-        let mut later = std::mem::take(&mut self.later);
-        later.files.retain(|f, k| self.lacks(f, k));
-        let any = !later.files.is_empty()
-            || later.all
-                && (self.inventory.rows()).any(|(id, _, key)| {
-                    self.lacks(&self.inventory.file(&self.ledger, id), &key.key)
-                });
-        if any {
-            later.began = Some(now);
-        } else {
-            later.all = false;
+        self.later.came = None;
+        let mut told = std::mem::take(&mut self.later.told);
+        told.named.retain(|f, k| self.lacks(f, k));
+        told.all = told.all
+            && (self.inventory.rows())
+                .any(|(id, _, key)| self.lacks(&self.inventory.file(&self.ledger, id), &key.key));
+        if told.none() {
+            return false;
         }
-        later.told = None;
-        self.later = later;
-        if any {
-            self.regrow();
-        }
-        any
+        self.later.asked.all |= told.all;
+        self.later.asked.named.extend(told.named);
+        self.later.began = Some(now);
+        self.regrow();
+        true
     }
 }
 
@@ -182,13 +189,11 @@ mod tests {
                 later.tell(now);
             }
             if later.began.is_some_and(|at| now >= at + took) {
-                let told = later.told;
                 later.published(now);
-                later.told = told;
             }
             if later.due(now) {
                 looks.push(now);
-                (later.began, later.told) = (Some(now), None);
+                (later.began, later.came) = (Some(now), None);
             }
         }
         looks
@@ -198,7 +203,8 @@ mod tests {
     fn a_run_of_many_files_costs_few_looks() {
         assert_eq!(looks(100, 100, 200), [2100]);
         // One while it goes on, and one when it is over.
-        assert_eq!(looks(200, 40_000, 200), [30_000, 42_000]);
+        assert_eq!(looks(200, 60_000, 200), [62_000]);
+        assert_eq!(looks(200, 130_000, 200), [120_000, 132_000]);
         // Single results of slow tests, and looks that take long.
         assert_eq!(looks(5_000, 60_000, 200).len(), 7);
         assert_eq!(looks(5_000, 60_000, 3_000), [2_000, 65_000]);
