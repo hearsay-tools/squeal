@@ -1,0 +1,59 @@
+name: Named tests (throwaway branch)
+on: { push: { branches: ["cez/60735288-1076-named"] } }
+permissions: { contents: read }
+concurrency: { group: named-tests, cancel-in-progress: true }
+jobs:
+  named:
+    name: ${{ matrix.v }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        v: [lint, long, near-1, near-2, long-off, aside]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: variant
+        run: |
+          cd rust/crates; a=squeal-engine/src/assembly
+          case ${{ matrix.v }} in
+            before) git checkout 859935cb75 -- squeal-engine/src squeal-scheduler/src;;
+            no-lookup) sed -i 's/self.bar_aside(batch.reached_aside);//' $a/writer.rs;;
+            no-retry-bar) sed -i 's/self.answer_anew(files);//' $a/groups.rs;;
+            no-part-bar) sed -i 's/f.barred.extend(again);/let _ = again;/' $a/first/aside.rs;;
+            no-rank) ;;
+            long-off) sed -i "s/> self.reg.long_listing/> usize::MAX/" $a/first/needed.rs;;
+            no-bound) sed -i 's/const LISTINGS: u8 = 6/const LISTINGS: u8 = 200/' $a/first/aside.rs;;
+          esac
+          git diff --stat HEAD
+      - name: run
+        run: |
+          cd rust; export SQUEAL_NODE=$(command -v node); rc=0
+          t() { cargo test --locked -p squeal-engine --test assembly "$1" -- --include-ignored --test-threads 3 || rc=1; }
+          case ${{ matrix.v }} in
+            lint) cargo fmt --check || rc=1; cargo clippy --locked -p squeal-engine -p squeal-scheduler -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings || rc=1; cargo test --locked -p squeal-scheduler || rc=1; cargo test --locked -p squeal-daemon --features dev-harness --test registration_root_lock || rc=1;;
+            no-rank)
+              r=crates/squeal-scheduler/src/runs.rs; cp $r /tmp/r
+              sed -i 's/let whole = .*/let whole = false;/' $r; echo '== never'; cargo test --locked -p squeal-scheduler --test early || rc=1
+              cp /tmp/r $r; sed -i 's/let whole = .*/let whole = true;/' $r; echo '== always'; cargo test --locked -p squeal-scheduler --test early || rc=1;;
+            long|long-off) t walks_again::long;;
+            near-1) t early_cut; t walks_again;;
+            near-2) t first_part; t edit_first; t discovery::busy; t rests::; t listing_edits; t first_look; t first_run; t busy_yield;;
+            *) t cut_aside;;
+          esac
+          exit $rc
