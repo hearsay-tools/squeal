@@ -96,6 +96,9 @@ function fixture(cwd) {
   put(cwd, '.gitignore', 'node_modules\n.squeal-logs\n');
   put(cwd, 'package.json', JSON.stringify({ private: true, type: 'module', devDependencies: {
     vitest: version, ...(scenario === 'published-alias' ? { '@rollup/plugin-alias': '6.0.0' } : {}),
+    ...(['react5', 'react6'].includes(scenario) ? { react: '19.2.0', 'react-dom': '19.2.0',
+      '@vitejs/plugin-react': scenario === 'react5' ? '5.0.4' : '6.0.3' } : {}),
+    ...(scenario === 'tailwind' ? { '@tailwindcss/vite': '4.3.2', tailwindcss: '4.3.2' } : {}),
   } }));
   put(cwd, 'squeal.config.json', JSON.stringify({ baseline: { onStart: 'lookup-then-run-missing' },
     coverage: { enabled: false }, complexity: { enabled: false }, vitest: {} }));
@@ -105,17 +108,29 @@ function fixture(cwd) {
     }}],` : scenario === 'published-alias' ? `
     plugins: [alias({ entries: [{ find: './choice', replacement: 'choice-entry',
       customResolver() { return resolve(here, readFileSync(resolve(here, 'route.txt'), 'utf8').trim()); }
-    }] })],` : '';
+    }] })],` : ['react5', 'react6'].includes(scenario) ? 'plugins: [react()],' : scenario === 'tailwind' ? 'plugins: [tailwindcss()],' : '';
   put(cwd, 'vitest.config.mjs', `import { defineConfig } from 'vitest/config';
 ${scenario === 'published-alias' ? "import alias from '@rollup/plugin-alias';" : ''}
+${['react5', 'react6'].includes(scenario) ? "import react from '@vitejs/plugin-react';" : ''}
+${scenario === 'tailwind' ? "import tailwindcss from '@tailwindcss/vite';" : ''}
 import { readFileSync } from 'node:fs'; import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const here = fileURLToPath(new URL('.', import.meta.url));
-export default defineConfig({${custom} test: { include: ['tests/*.test.js'], maxWorkers: 2 } });\n`);
+export default defineConfig({${custom} test: { include: ['tests/*.test.js'], maxWorkers: 2,
+${scenario === 'workspace' ? "projects: [{ extends: true, test: { name: 'left', include: ['tests/f0*.test.js'] } }, { extends: true, test: { name: 'right', include: ['tests/f1*.test.js'] } }]," : ''}
+} });\n`);
   put(cwd, 'route.txt', 'src/alpha.js\n');
   put(cwd, 'src/alpha.js', 'export const value = 1;\n');
   put(cwd, 'src/beta.js', 'export const value = 1;\n');
   put(cwd, scenario === 'near-extension' ? 'src/choice.ts' : 'src/choice.js', 'export const value = 1;\n');
+  if (['react5', 'react6'].includes(scenario)) {
+    put(cwd, 'src/component.jsx', 'export default <span>probe</span>;\n');
+    put(cwd, 'src/choice.js', "import component from './component.jsx'; export const value = component ? 1 : 0;\n");
+  }
+  if (scenario === 'tailwind') {
+    put(cwd, 'src/theme.css', '@import "tailwindcss";\n');
+    put(cwd, 'src/choice.js', "import './theme.css'; export const value = 1;\n");
+  }
   for (let i = 0; i < 150; i++) {
     const chosen = i < 100 ? (['plugin-name', 'published-alias'].includes(scenario) ? './choice' : '../src/choice') : '../src/alpha.js';
     put(cwd, `tests/f${String(i).padStart(3, '0')}.test.js`, `import { test, expect } from 'vitest';

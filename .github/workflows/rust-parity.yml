@@ -7,16 +7,48 @@ env:
   GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_INCREMENTAL: "0"
 jobs:
-  pilot:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7df650ddab1d276811e80965fbf929960e4cb204
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - name: Build exact final-head binary
+        working-directory: rust
+        run: |
+          set +e
+          rustup toolchain install
+          cargo build --locked -p squeal-cli --features squeal-daemon/dev-harness
+          result=$?
+          mkdir -p ../built/plugins/claude-code
+          if [ "$result" = 0 ]; then cp target/debug/squeal ../built/squeal; fi
+          cp -R ../plugins/claude-code/dist ../built/plugins/claude-code/dist
+          git rev-parse HEAD > ../built/source-commit.txt
+          exit "$result"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: review1082-build-final
+          path: built
+          if-no-files-found: error
+  repair:
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
-      max-parallel: 12
+      max-parallel: 2
       matrix:
-        label: [head, base]
         version: [4.1.10, 5.0.3]
-        case: [control, near-extension, plugin-name, published-alias]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,11 +59,46 @@ jobs:
           node-version-file: .node-version
       - uses: actions/download-artifact@v4
         with:
-          name: review1082-build-${{ matrix.label }}
+          name: review1082-build-final
           path: built
-          run-id: 52269481412
-          github-token: ${{ github.token }}
-      - name: Independent pilot (uncounted)
+      - name: Reproduce published alias on repaired head
+        run: |
+          set +e
+          chmod +x built/squeal
+          node docs/specifications/032-rust-core/research/probes/review-1082/pilot.mjs built '${{ matrix.version }}' published-alias evidence
+          result=$?
+          node -e 'const s=require("./evidence/summary.json"); if(s.status!=="completed" || s.takeovers.some(x=>x.taken!==0) || s.currentFailuresAfterChange!==100 || s.wrongCurrentPasses.length || s.inputDifferences.length || s.keyDifferences.length) process.exit(1)'
+          check=$?
+          if [ "$result" != 0 ]; then exit "$result"; fi
+          exit "$check"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review1082-repair-${{ matrix.version }}
+          path: evidence
+  used-projects:
+    needs: repair
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        version: [4.1.10, 5.0.3]
+        case: [react5, react6, tailwind, workspace]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@v4
+        with:
+          name: review1082-build-final
+          path: built
+      - name: Exercise documented project configuration
         run: |
           set +e
           chmod +x built/squeal
@@ -40,6 +107,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: review1082-pilot-${{ matrix.label }}-${{ matrix.version }}-${{ matrix.case }}
+          name: review1082-used-${{ matrix.version }}-${{ matrix.case }}
           path: evidence
-          if-no-files-found: warn
