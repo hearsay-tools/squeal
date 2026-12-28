@@ -1,0 +1,85 @@
+name: Review 032-1110 repair filter
+on:
+  push:
+    branches: ["cez/60735288-rev-1110-probes"]
+    paths: [".github/workflows/review-1110-r2-filter.yml"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '4'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          if [ '${{ matrix.side }}' = base ]; then
+            git show 4e58f49e0b97d236f71af82c1407d18412010a3b:rust/crates/squeal-engine/src/assembly/early.rs > rust/crates/squeal-engine/src/assembly/early.rs
+            git show 4e58f49e0b97d236f71af82c1407d18412010a3b:rust/crates/squeal-engine/src/assembly/writer.rs > rust/crates/squeal-engine/src/assembly/writer.rs
+          fi
+      - run: python3 scripts/review-1110-instrument.py
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-review-1110
+          restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
+      - name: Compile the real engine and probes
+        run: |
+          cd rust
+          cargo test --locked -j 4 -p squeal-engine --test assembly --no-run --message-format=json > compile.json
+          python3 -c 'import json,shutil; a=[json.loads(l) for l in open("compile.json")]; p=[x["executable"] for x in a if x.get("executable") and x.get("target",{}).get("name")=="assembly"][0]; shutil.copy2(p,"review-assembly")'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-${{ matrix.side }}
+          path: rust/review-assembly
+  filtered:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+    env:
+      PROBE_ROUNDS: "1"
+      PROBE_KIND: same
+      PROBE_EDIT: "no"
+      PROBE_FILTERED: "yes"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-${{ matrix.side }}
+          path: rust
+      - run: |
+          chmod +x rust/review-assembly
+          mkdir -p rust/target/tmp
+          export SQUEAL_NODE=$(command -v node)
+          rust/review-assembly review_a_self_writing_import --ignored --nocapture --test-threads=1 2>&1 | tee filtered.log
+          test ${PIPESTATUS[0]} = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: filtered-${{ matrix.side }}
+          path: filtered.log

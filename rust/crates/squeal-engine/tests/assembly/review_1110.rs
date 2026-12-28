@@ -27,8 +27,8 @@ fn review_a_self_writing_import() {
         t.write("shared.mjs", if filtered { "export default 1;\r\n" } else { "export default 1;\n" });
         if filtered {
             crate::scratch::git(&t, &["config", "core.autocrlf", "true"]);
-            crate::scratch::git(&t, &["config", "filter.review.clean", "sed s/1/9/g"]);
-            crate::scratch::git(&t, &["config", "filter.review.smudge", "sed s/9/1/g"]);
+            crate::scratch::git(&t, &["config", "filter.review.clean", "/usr/bin/sed s/1/9/g"]);
+            crate::scratch::git(&t, &["config", "filter.review.smudge", "/usr/bin/sed s/9/1/g"]);
             t.write(".gitattributes", "shared.mjs text eol=crlf filter=review\n");
             crate::scratch::git(&t, &["add", "shared.mjs", ".gitattributes"]);
             crate::scratch::git(&t, &["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "filtered"]);
