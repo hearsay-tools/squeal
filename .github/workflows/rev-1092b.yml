@@ -1,7 +1,7 @@
-name: Review 1092b edges
+name: Review 1092b follow
 on:
   push:
-    branches: [cez/60735288-rev-1092b-edges]
+    branches: [cez/60735288-rev-1092b-follow]
     paths: [.github/rev-1092/**, .github/workflows/rev-1092b.yml]
 permissions: { contents: read, actions: read }
 env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
@@ -11,12 +11,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: A, runner: node, use: childstop, delay: 0, seed: 201, harness: claude-code }
-          - { kind: A, runner: node, use: childstop, delay: 10000, seed: 202, harness: claude-code }
-          - { kind: A, runner: node, use: before, delay: 0, seed: 203, harness: claude-code }
-          - { kind: A, runner: node, use: batch, delay: 0, seed: 204, harness: claude-code }
-          - { kind: A, runner: node, use: post, delay: 0, seed: 205, harness: codex }
-    name: ${{ matrix.kind }}-${{ matrix.runner }}-${{ matrix.use }}-${{ matrix.delay }}
+          - { kind: A, runner: node, use: followbatch, delay: 0, seed: 301, harness: claude-code, gap: 500 }
+          - { kind: A, runner: node, use: followbatch, delay: 0, seed: 302, harness: claude-code, gap: 3000 }
+          - { kind: A, runner: node, use: followstop, delay: 0, seed: 303, harness: claude-code, gap: 500 }
+          - { kind: A, runner: node, use: followstop, delay: 0, seed: 304, harness: claude-code, gap: 3000 }
+          - { kind: A, runner: node, use: prompt, delay: 0, seed: 305, harness: claude-code, gap: 0 }
+          - { kind: A, runner: node, use: prompt, delay: 10000, seed: 306, harness: claude-code, gap: 0 }
+          - { kind: A, runner: vitest, use: prompt, delay: 0, seed: 307, harness: claude-code, gap: 0 }
+          - { kind: A, runner: vitest, use: prompt, delay: 10000, seed: 308, harness: claude-code, gap: 0 }
+          - { kind: B, runner: node, use: daemon, delay: 0, seed: 309, harness: claude-code, gap: 0 }
+          - { kind: B, runner: node, use: edit, delay: 0, seed: 310, harness: claude-code, gap: 0 }
+    name: ${{ matrix.kind }}-${{ matrix.runner }}-${{ matrix.use }}-${{ matrix.delay }}-${{ matrix.gap }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -37,9 +42,9 @@ jobs:
             (cd /tmp/tpl && printf '{"type":"module"}\n' > package.json && pnpm add --ignore-scripts --save-dev vitest@5.0.3)
             m=/tmp/tpl/node_modules
           fi
-          HARNESS=${{ matrix.harness }} MODE=${{ matrix.use }} ONLY=${{ matrix.use }},${{ matrix.delay }} WIDE=2 node .github/rev-1092/probe.mjs ${{ matrix.kind }} 1 "$PWD/b" ${{ matrix.seed }} $m "$PWD/out"
+          ATTENDED=1 GAP=${{ matrix.gap }} HARNESS=${{ matrix.harness }} MODE=${{ matrix.use }} ONLY=${{ matrix.use }},${{ matrix.delay }} WIDE=2 node .github/rev-1092/probe.mjs ${{ matrix.kind }} 1 "$PWD/b" ${{ matrix.seed }} $m "$PWD/out"
       - if: always()
         run: mkdir -p out && cp /tmp/rv-trace out/ || true
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "out-${{ matrix.kind }}-${{ matrix.runner }}-${{ matrix.use }}-${{ matrix.delay }}", path: out, retention-days: 14 }
+        with: { name: "out-${{ matrix.kind }}-${{ matrix.runner }}-${{ matrix.use }}-${{ matrix.delay }}-${{ matrix.gap }}", path: out, retention-days: 14 }

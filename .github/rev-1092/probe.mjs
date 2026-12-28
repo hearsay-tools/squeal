@@ -68,7 +68,7 @@ async function clone(side, tag, count, heals) {
   const c = { side, tag, work, env, plugin, flag, roots, git, bin: join(builds, side, "squeal"), store: join(root, ".git/squeal/store.sqlite"), heals };
   c.cli = (r, ...a) => go(c.bin, a, r, env);
   c.hook = async (r, name, event, session, body = {}) => {
-    const x = await go(c.bin, ["hook", process.env.HARNESS ?? "claude-code", name], r, { ...env, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: r }, JSON.stringify({ cwd: r, permission_mode: "default", session_id: session, hook_event_name: event, ...body }));
+    const x = await go(c.bin, ["hook", process.env.HARNESS ?? "claude-code", name], r, { ...env, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: r, CLAUDE_CODE_SESSION_ATTENDED: process.env.ATTENDED ?? "0" }, JSON.stringify({ cwd: r, permission_mode: "default", session_id: session, hook_event_name: event, ...body }));
     let text = x.text; try { const j = JSON.parse(text); text = j.hookSpecificOutput?.additionalContext ?? j.reason ?? j.systemMessage ?? text; } catch {}
     return { code: x.code, text, err: x.err.slice(0, 300) };
   };
@@ -109,7 +109,7 @@ async function prepare(c) {
   if (!before) throw Error(`not ready: ${JSON.stringify(c.look().trees.map(states))}`);
   c.told = {};
   for (const [i, r] of c.roots.entries()) if (i) c.told[i] = [await c.start(r, "s"), await c.tool(r, "s"), await c.stop(r, "s"), await c.stop(r, "s")].map((x) => x.text);
-  if (process.env.ONLY?.startsWith("childstop,")) {
+  if ((process.env.ONLY?.startsWith("childstop,") || process.env.ONLY?.startsWith("follow"))) {
     c.childStarts = await Promise.all(c.roots.slice(1).map(r => c.hook(r, "session-start", "SessionStart", "s", {source:"startup",agent_id:"child",agent_type:"researcher"})));
   }
   c.stamp = before.stamp;
@@ -145,7 +145,15 @@ const USES = ["tool", "tools", "session", "stop", "status", "wait", "run"];
 async function use(c, r, what) {
   const t = now(); let x;
   if (what === "tools") { const calls = []; for (let k = 0; k < 14; k++) { const y = await c.tool(r, "s"); calls.push([Math.round(now() - t), y.text.slice(0, 700)]); if (/FAIL[^\n]*t1\.test/.test(y.text)) break; await sleep(3000); } return { use: what, began: t, took: Math.round(now() - t), code: 0, calls, text: calls.map((y) => y[1]).join("\n--\n"), err: "" }; }
-  if (what === "childstop") x = await c.hook(r, "stop", "SubagentStop", "s", {agent_id:"child",agent_type:"researcher",stop_hook_active:false});
+  if (what.startsWith("follow")) {
+    const child = await c.hook(r, "stop", "SubagentStop", "s", {agent_id:"child",agent_type:"researcher",stop_hook_active:false});
+    const gap = Number(process.env.GAP); await sleep(gap);
+    const mt=now();
+    const main=what === "followstop" ? await c.stop(r,"s") : await c.hook(r,"post-tool-batch","PostToolBatch","s",{tool_calls:[]});
+    x={...main,child,gap,mainTook:Math.round(now()-mt)};
+    return {use:what,began:t,took:Math.round(now()-t),...x};
+  }
+  else if (what === "childstop") x = await c.hook(r, "stop", "SubagentStop", "s", {agent_id:"child",agent_type:"researcher",stop_hook_active:false});
   else if (what === "before") x = await c.hook(r,"pre-tool-use","PreToolUse","s",{tool_name:"Bash",tool_input:{command:"ls"},tool_use_id:"direct1"});
   else if (what === "batch") x = await c.hook(r,"post-tool-batch","PostToolBatch","s",{tool_calls:[]});
   else if (what === "post") x = await c.hook(r,"post-tool-use","PostToolUse","s",{tool_name:"shell",tool_input:{command:"ls"},tool_use_id:"direct1"});
@@ -231,11 +239,14 @@ async function roundFault(side, tag, mode) {
     if (mode === "two") for (const r of c.roots.slice(1)) await c.start(r, "s2");
     if (!(await until(() => rested(c), 150000, 500))) throw Error("no rest");
     await c.tool(c.roots[0], "peer"); await sleep(1500);
+    const preFault = ["slow", "hang", "kill"].includes(mode) ? mode : ["edit","daemon"].includes(mode) ? "slow" : null;
+    if(preFault) for(let i=1;i<=5;i++) writeFileSync(join(c.work,"fault-wt"+i),preFault);
     const from = now(), w = watch(c), pass = learn(c);
-    if (!(await until(() => trace().filter(e => e.at >= from && ids(c).includes(e.id) && e.what.startsWith("grow quiet=true")).length >= 5, 60000, 5))) throw Error("not learned at rest");
+    await pass;
+    if (!(await until(() => c.learned(null,T1) && trace().filter(e => e.at >= from && ids(c).includes(e.id) && e.what.startsWith("grow quiet=true")).length >= 5, 60000, 5))) throw Error("not learned at rest");
     const marker = i => join(c.work, "fault-wt"+i);
     const fault = ["slow", "hang", "kill"].includes(mode) ? mode : ["edit","daemon"].includes(mode) ? "slow" : null;
-    if (fault) for (let i=1;i<=5;i++) writeFileSync(marker(i), fault);
+    // Faults were installed before the peer learned anything.
     const calls = [1,2,3,4,5].map(async i => {
       const began = now();
       const first = c.stop(c.roots[i], "s").then(x=>({...x,took:Math.round(now()-began)}));
@@ -249,7 +260,7 @@ async function roundFault(side, tag, mode) {
       return {i,first:await first,second:second ? await second:null};
     });
     if (mode === "daemon") {
-      await until(() => [1,2,3,4,5].some(i=>existsSync(marker(i)+".entered")),6000,5);
+      await until(() => [1,2,3,4,5].every(i=>existsSync(marker(i)+".entered")),6000,5);
       row.killed = daemonOf(c);
       for (const pid of row.killed) process.kill(Number(pid), "SIGKILL");
     }
