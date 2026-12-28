@@ -2,7 +2,7 @@ name: Walks on the line of 243 (032-1082), throwaway
 on:
   push:
     branches: [cez/60735288-walk-merged]
-    paths: [.github/join-probe/**, .github/workflows/walk-join.yml]
+    paths: [.github/join-probe/**, .github/workflows/walk-merged.yml]
 permissions: { contents: read, actions: read }
 env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
 jobs:
