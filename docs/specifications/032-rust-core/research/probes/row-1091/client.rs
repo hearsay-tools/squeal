@@ -74,11 +74,15 @@ fn independent_client_rounds() {
         let leaked_status=leaks(&status.stdout);
         let leaked_hook=leaks(&hook);
         let keeps_version=!repair || matches!(case,1|3) || text.contains("node@22.19.0") && status.stdout.contains("node@22.19.0");
+        let logs=fs::read_dir(repo.root.join(".git/squeal/logs")).unwrap().flatten().map(|f|fs::read_to_string(f.path()).unwrap_or_default()).collect::<String>();
+        let new_log=logs.lines().filter(|l|l.contains("remote pool box unreachable (")).collect::<Vec<_>>().join("\n");
+        let leaked_log=leaks(&new_log);
+        let log_ok=!repair || matches!(case,1|3) || !new_log.is_empty() && !leaked_log && new_log.contains("node@22.19.0");
         let expected=if case==1 || case==3 {Some(0)} else {Some(3)};
-        let fault=run.code!=expected || !responsive || initially!=usize::from(case==1 || case==3) || recovered==Some(false) || !keeps_version || (!matches!(case,1|3) && (!cause || leaked_run || leaked_status || leaked_hook));
+        let fault=run.code!=expected || !responsive || initially!=usize::from(case==1 || case==3) || recovered==Some(false) || !keeps_version || !log_ok || (!matches!(case,1|3) && (!cause || leaked_run || leaked_status || leaked_hook));
         faults+=usize::from(fault);
         let asks=fs::read_to_string(repo.runtime.join("asks")).unwrap_or_default();
-        eprintln!("REVIEW_B round={round} case={case} code={:?} ms={} executions={initially} cause={cause} leaked_run={leaked_run} leaked_status={leaked_status} leaked_hook={leaked_hook} keeps_version={keeps_version} sibling={responsive} recovered={recovered:?} asks={} fault={fault} text={text:?} status={:?}",run.code,run.took.as_millis(),asks.lines().count(),status.stdout);
+        eprintln!("REVIEW_B round={round} case={case} code={:?} ms={} executions={initially} cause={cause} leaked_run={leaked_run} leaked_status={leaked_status} leaked_hook={leaked_hook} keeps_version={keeps_version} leaked_log={leaked_log} log_ok={log_ok} sibling={responsive} recovered={recovered:?} asks={} asks_bad={} asks_good={} fault={fault} text={text:?} status={:?}",run.code,run.took.as_millis(),asks.lines().count(),asks.lines().filter(|s|*s=="bad").count(),asks.lines().filter(|s|*s=="good").count(),status.stdout);
     }
     eprintln!("REVIEW_B_SUMMARY version={} rounds={count} faults={faults}",if base {"base"} else {"head"});
     // Collect every round, including failures, before giving the verdict.
