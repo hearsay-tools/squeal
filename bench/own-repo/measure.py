@@ -211,6 +211,8 @@ def main():
     keep = {f:P(f).read_text() for f,*_ in PAIRS.values()}
     try:
         ready()
+        import detail
+        reports = detail.observe(store, G, side, P(dest))
         if mode == 'steady': series()
         else: pairs()
         # A concurrent background group can still be open when the last hook returns.
@@ -219,6 +221,7 @@ def main():
             if store('select 1 from runs where started_at between ? and ? and (ended_at is null or ended_at>?) and json_array_length(test_files)>4', start, last-1, last): break
             time.sleep(3)
         for row in rows: trace(row)
+        detail.selected(store, start, reports, out)
     finally:
         rc = run([*cli, 'stop']).returncode; out('stop', rc=rc); time.sleep(4)
     for file, text in keep.items(): P(file).write_text(text)
