@@ -1,0 +1,25 @@
+name: Resting peers (032-1092), throwaway
+on:
+  push:
+    branches: [cez/60735288-ring-sessions]
+    paths: [.github/join-probe/**, .github/workflows/later-probe.yml]
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
+jobs:
+  existing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '26.13.0' }
+      - uses: actions/download-artifact@v4
+        with: { path: dl/new, name: new, run-id: "52304576492", github-token: "${{ github.token }}" }
+      - run: |
+          mkdir -p b/new && tar xf dl/new/new.tar -C b/new
+          for x in stop tool prompt session; do
+            node .github/join-probe/cli.mjs "$x" 1 "$PWD/b" 2 - "$PWD/cli"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: existing, path: cli, retention-days: 14 }
