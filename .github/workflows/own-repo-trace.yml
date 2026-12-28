@@ -11,6 +11,11 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      matrix:
+        include:
+          - { side: A, ref: cez/60735288-own-repo-trace-before }
+          - { side: B, ref: '' }
     env:
       TARGET: x86_64-unknown-linux-musl
       CARGO_INCREMENTAL: "0"
@@ -19,6 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ matrix.ref || github.sha }}
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
@@ -36,7 +42,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             rust/target
-          key: own-repo-trace-${{ hashFiles('rust/Cargo.lock') }}-${{ github.sha }}
+          key: own-repo-trace-${{ hashFiles('rust/Cargo.lock') }}-${{ matrix.side }}-${{ github.sha }}
           restore-keys: own-repo-trace-${{ hashFiles('rust/Cargo.lock') }}-
       - run: |
           sudo apt-get update -q && sudo apt-get install -yq musl-tools
@@ -45,24 +51,20 @@ jobs:
           pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" --out bundles --version 0.2.0-beta.238 --commit "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v4
         with:
-          name: bundle
+          name: bundle-${{ matrix.side }}
           path: bundles
   case:
     needs: build
-    name: ${{ matrix.name }} ${{ matrix.round }}
+    name: series ${{ matrix.round }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 200
     strategy:
       fail-fast: false
       matrix:
-        name: [calm, group, group-many]
-        round: [1, 2, 3]
         include:
-          # Nothing in the background: the listing alone.
-          - { name: calm, cases: "few-1:b:30,few-1:f:30,few-2:b:30,few-2:f:30,some-1:b:30,some-1:f:30,some-2:b:30,some-2:f:30,many-1:b:30" }
-          # Catch-up has begun (120 s of quiet).
-          - { name: group, cases: "few-1:b:30,few-1:f:135,some-1:b:135,some-1:f:135,some-2:b:135" }
-          - { name: group-many, cases: "few-1:b:30,many-1:b:135,many-1:f:30" }
+          - { round: 1, order: S A B }
+          - { round: 2, order: A B S }
+          - { round: 3, order: B S A }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -73,38 +75,26 @@ jobs:
           bash /home/user/in/setup.sh "$COMMIT" S B
       - uses: actions/download-artifact@v4
         with:
-          name: bundle
-          path: /home/user/bundle
+          pattern: bundle-*
+          path: /home/user/bundles
       - uses: actions/download-artifact@v4
         with:
           name: pair-1
           path: /home/user/pair
           run-id: 52161023016
           github-token: ${{ github.token }}
-      - run: |
-          v=/home/user/B/home/.local/share/squeal/native/versions/0.2.0-beta.238
-          rm -r "$v" && mkdir "$v"
-          tar tzf /home/user/bundle/squeal-linux-x64.tar.gz | head -n 3
-          tar xzf /home/user/bundle/squeal-linux-x64.tar.gz -C "$v"
-          ls "$v"
-          for s in S B; do
-            mkdir -p /home/user/$s/w/.git/squeal && chmod 700 /home/user/$s/w/.git/squeal
-            gunzip -c /home/user/pair/$s/out/full.sqlite.gz > /home/user/$s/w/.git/squeal/store.sqlite
-            chmod 600 /home/user/$s/w/.git/squeal/store.sqlite
-          done
-          touch /home/user/trace.log
-          . /home/user/in/env.sh B; cd /home/user/B/w; clean squeal --version
+      - run: touch /home/user/trace.log && mkdir /home/user/all
       # Each side alone on the same machine, the first one by turns.
       - env:
-          CASES: ${{ matrix.cases }}
+          SERIES: "many-1:b,many-1:f,few-1:b,few-1:f,some-1:b,some-1:f,few-2:b,few-2:f,some-2:b,some-2:f,few-1:b,few-1:f"
         run: |
           rc=0
-          for s in ${{ matrix.round == 2 && 'B S' || 'S B' }}; do bash /home/user/in/side.sh $s || rc=1; done
+          for s in ${{ matrix.order }}; do bash /home/user/in/one.sh $s || rc=1; done
           exit $rc
       - if: always()
-        run: mkdir /home/user/all && cp -r /home/user/trace.log /home/user/machine.txt /home/user/S/out /home/user/all/ && mv /home/user/all/out /home/user/all/S && cp -r /home/user/B/out /home/user/all/B
+        run: cp /home/user/trace.log /home/user/machine.txt /home/user/all/
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: case-${{ matrix.name }}-${{ matrix.round }}
+          name: series-${{ matrix.round }}
           path: /home/user/all

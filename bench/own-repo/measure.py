@@ -3,9 +3,9 @@ import json, os, re, shlex, sqlite3, subprocess as sp, sys, threading, time, uui
 from pathlib import Path as P
 sys.path.insert(0, str(P(__file__).parent))
 from pairs import PAIRS
-side = sys.argv[1]; label = 'p1'; phases = 'again,cases,end'.split(','); PILOT = bool(os.environ.get('PILOT')); DEADLINE = float(os.environ.get('DEADLINE') or 0) or time.time() + 6 * 3600
+side = sys.argv[1]; label = 'p1'; phases = ('again,series,end' if os.environ.get('SERIES') else 'again,cases,end').split(','); PILOT = bool(os.environ.get('PILOT')); DEADLINE = float(os.environ.get('DEADLINE') or 0) or time.time() + 6 * 3600
 W = P(f'/home/user/{side}/w'); OUT = P(f'/home/user/{side}/out'); OUT.mkdir(parents=True, exist_ok=True); G = W / '.git/squeal'
-os.chdir(W); now = time.monotonic; NAME = {'S': 'stable', 'B': 'beta'}[side]
+os.chdir(W); now = time.monotonic; NAME = os.environ.get('WHO') or {'S': 'stable', 'B': 'beta'}[side]
 rec = open(OUT / 'steps.jsonl', 'a')
 def out(step, **k):
     line = json.dumps(dict(side=NAME, label=label, step=step, at=round(time.time(), 1), **k)); rec.write(line + '\n'); rec.flush(); print(line[:1500], flush=True)
@@ -192,6 +192,30 @@ def cases():
         edit(n, how == 'b', settle=0, limit=400)
         with trace.open('a') as f: f.write(f'{int(time.time() * 1000)} ==== {c}: told\n')
     for f, x in keep.items(): (W / f).write_text(x)
+def series():
+    """SERIES: name:b|f,... one edit each STEP seconds, whatever the last one still does. The work left before each, and at the end."""
+    trace = P('/home/user/trace.log'); step = 170; begin = int(time.time() * 1000)
+    x, took = event('SessionStart', 'src/core/store/paths.ts'); out('session', took=round(took, 2), text=x[:300])
+    t0 = time.time() + 30; plan = os.environ['SERIES'].split(','); c0 = cpu()
+    def due(n):
+        c = status().get('testFileCounts') or {}; total, l = left(); out('due', n=n, at_s=round(time.time() - t0), cpu=round(cpu() - c0), counts=c, without_result=len(l), pending=sum(q is not None for _, _, q in l))
+        with trace.open('a') as f: f.write(f'{int(time.time() * 1000)} ==== {NAME} due before {n}: {len(l)}\n')
+    for n, c in enumerate(plan):
+        time.sleep(max(0, t0 + n * step - 5 - time.time())); due(n); name, how = c.split(':'); time.sleep(max(0, t0 + n * step - time.time()))
+        with trace.open('a') as f: f.write(f'{int(time.time() * 1000)} ==== {NAME} {c}: file saved\n')
+        edit(name, how == 'b', settle=0, limit=step - 15)
+        with trace.open('a') as f: f.write(f'{int(time.time() * 1000)} ==== {NAME} {c}: told\n')
+    time.sleep(max(0, t0 + len(plan) * step - 5 - time.time())); due(len(plan))
+    rows = []; done = {}; kept = {}
+    for i, a, b, state, files in runs(begin):
+        try: r = json.loads((G / 'runs' / i / 'report.json').read_text())['report']; fin = [f['path'] for f in r.get('completedFiles') or []]
+        except (OSError, ValueError, KeyError, TypeError): fin = None
+        saved = [q[0] for q in store('select distinct c.test_path from results r join checks c on c.id=r.check_id where r.run_id=?', i)]
+        rows.append(dict(id=i, start=round(a / 1000 - t0, 1), end=b and round(b / 1000 - t0, 1), state=state, files=[f['path'] for f in json.loads(files)], finished=fin, saved=saved))
+        for f in fin or []: done[f] = done.get(f, 0) + 1
+        for f in saved: kept[f] = kept.get(f, 0) + 1
+    (OUT / 'series.json').write_text(json.dumps(rows)); (OUT / 'left.json').write_text(json.dumps(left()[1]))
+    out('series', runs=len(rows), planned=sum(len(r['files']) for r in rows), finished=sum(done.values()), files_finished=len(done), finished_again=sum(v - 1 for v in done.values()), saved=sum(kept.values()), files_saved=len(kept), cpu=round(cpu() - c0), no_report=sum(r['finished'] is None for r in rows))
 bad = 0
 for ph in phases:
     try: globals()[ph]()
