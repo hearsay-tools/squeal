@@ -1,0 +1,29 @@
+name: Review 1076b lost
+on:
+  push:
+    branches: [cez/60735288-rev-1076b-lost]
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  lost:
+    name: lost ${{ matrix.which }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: base, sha: 5c97420da87f4f4941367e1b514c8afbe3fef7cf}
+          - {which: head, sha: 66526a2f10c45cfd8fc1833f2cbd54f531d42ecc}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: probe}
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.sha }}', path: src}
+      - run: cat probe/lost/${{ matrix.which }}.rs >> src/rust/crates/squeal-engine/tests/assembly/walks_again.rs; cd src/rust && rustup toolchain install
+      - uses: actions/setup-node@v4
+        with: {node-version-file: src/.node-version}
+      - run: cd src && npm install -g pnpm@$(node -p "require('./package.json').packageManager.split('@')[1].split('+')[0]") && pnpm install --frozen-lockfile
+      - run: |
+          cd src/rust; export SQUEAL_NODE=$(command -v node)
+          for i in 1 2 3; do cargo test --locked -p squeal-engine --test assembly -- --include-ignored --nocapture --test-threads=1 walks_again::lost || true; done
