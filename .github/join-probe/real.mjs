@@ -1,7 +1,7 @@
 // Row 032-1082, throwaway: further worktrees of a real project, beta.242 (old) beside the new head.
 // node real.mjs <alone|edit|five> <builds dir> <project> <install file> <out> <rounds>
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { idOf, visibility } from "../../bench/evidence.mjs";
 const [kind, builds, project, installFile, out, n] = process.argv.slice(2);
@@ -36,7 +36,24 @@ async function side(name) {
 }
 function tree(s) { const root = join(s.work, `wt${s.roots.length}`); run(s, "git", ["worktree", "add", "-q", "-b", `wt${s.roots.length}`, root], s.roots[0]); run(s, "sh", ["-c", install], root); s.roots.push(root); return root; }
 const confirmed = (s, root) => s.name === "old" || has(s, root, "all confirmed here") || log(s, root).some((l) => / 0 taken over/.test(l));
+// Listings so far, of every daemon (the builds here write a byte for each).
+const marks = () => { try { return readdirSync("/tmp/join-marks").reduce((n, f) => n + statSync(join("/tmp/join-marks", f)).size, 0); } catch { return 0; } };
 const sides = [await side("old"), await side("new")];
+if (kind.startsWith("window")) {
+  // The same three minutes for both, with the first worktree there ("window") or stopped ("window-only").
+  for (let i = 0; i < Number(n); i++) for (const s of i % 2 ? [...sides].reverse() : sides) {
+    for (const o of sides) run(o, o.bin, ["stop"], o.roots[0], true);
+    if (kind === "window") { run(s, s.bin, ["start"], s.roots[0]); await sleep(5000); await quiet(); }
+    const root = tree(s); await quiet();
+    const a = stat(), m = marks(), t = now(), parts = [];
+    const r = await go(s, ["start"], root);
+    for (let k = 1; k <= 18; k++) { await sleep(Math.max(0, t + k * 10000 - now())); parts.push(Math.round(stat().busy - a.busy)); }
+    say({ kind, side: s.name, round: i, code: r.code, cpu: parts.at(-1), each10s: parts, listings: marks() - m, log: log(s, root), first: log(s, s.roots[0]) });
+    run(s, s.bin, ["stop"], root, true);
+  }
+  for (const s of sides) run(s, s.bin, ["stop"], s.roots[0], true);
+  process.exit(0);
+}
 // Small tests that import a source of the project, spread over the list.
 const tests = run(sides[0], "git", ["ls-files", "-s", "--", "*.test.ts"], sides[0].roots[0]).stdout.trim().split("\n").map((l) => l.split("\t")[1])
   .filter((f) => { const t = readFileSync(join(sides[0].roots[0], f), "utf8"); return t.length < 6000 && /from ["']\.\.?\//.test(t) && !/spawn|exec|daemon|fetch|timeout/i.test(t); });
