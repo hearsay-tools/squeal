@@ -65,6 +65,7 @@ import { VitestObserver } from "./observe.js";
 import { noteOnce, withoutOptimizer } from "./optimizer.js";
 import { OutsideImports } from "./outside-imports.js";
 import { ownRoot } from "./own-root.js";
+import { traced } from "../../core/runner-host/host.js";
 import { closurePackages, environmentPackages } from "./packages.js";
 import {
   configFiles,
@@ -592,13 +593,18 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     return this.#closures.ask(testFile, (begin) =>
       this.#part(async (vitest, hold) => {
         const turn = begin();
+        traced(`turn begins with ${turn.left} walks`);
         const walk = (on: Vitest) =>
           turn.answer(
             (ref) => this.#closureOn(on, ref),
             () => this.#stale(on),
           );
         await walk(vitest);
-        while (turn.left > 0) await walk(await this.#instance(hold));
+        while (turn.left > 0) {
+          traced(`turn stale, ${turn.left} again`);
+          await walk(await this.#instance(hold));
+        }
+        traced("turn ends");
       }),
     );
   }

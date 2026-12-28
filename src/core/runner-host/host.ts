@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
 import type { PoolLease } from "../capacity/pool.js";
@@ -429,9 +430,12 @@ export async function serveRunnerHost(options: ServeOptions): Promise<void> {
       return;
     }
     const { id, m, a } = message;
+    const what = `${id} ${m} ${JSON.stringify(a?.[0] ?? null).slice(0, 120)}`;
+    traced(`asked ${what}`);
     (m === "cancel" || m === "close" ? answer(id, m, a) : within(() => answer(id, m, a))).then(
       (r) => {
         tellValues();
+        traced(`answers ${id} ${m}`);
         send({ id, r: r === undefined ? null : r });
         // The reply is written: the process may exit now.
         if (m === "close") finish();
@@ -495,4 +499,11 @@ function call(adapter: HostedAdapter, method: string, args: readonly unknown[]):
     default:
       return Promise.reject(new Error(`runner host: unknown request ${method}`));
   }
+}
+
+/** Throwaway: one line per event. */
+export function traced(text: string): void {
+  try {
+    appendFileSync("/home/user/trace.log", `${Date.now()}   HOST ${process.pid} ${text}\n`);
+  } catch {}
 }
