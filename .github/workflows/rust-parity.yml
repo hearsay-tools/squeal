@@ -5,7 +5,7 @@ on:
     inputs:
       stage:
         type: choice
-        options: [build, pilot, window, count, mutations, verify, performance]
+        options: [build, pilot, window, count, supplement, mutations, verify, performance]
         required: true
         default: build
       build_run:
@@ -101,7 +101,7 @@ jobs:
           key: row1076-v2-${{ matrix.version }}-${{ hashFiles('rust/Cargo.lock') }}
 
   plan:
-    if: inputs.stage == 'pilot' || inputs.stage == 'window' || inputs.stage == 'count'
+    if: inputs.stage == 'pilot' || inputs.stage == 'window' || inputs.stage == 'count' || inputs.stage == 'supplement'
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -116,6 +116,8 @@ jobs:
               matrix=[dict(version=v,shard=6,rounds=1,variant=1,case='A',group='controlled',delay=300,edit='helper',hold=6) for v in ['base','head']]
           elif os.environ['STAGE']=='pilot':
               matrix=[dict(version=v,shard=s,rounds=1,variant=1 if s==0 else 6,case='B' if s>=20 else 'A',group='defaults' if s==0 else 'controlled',delay=100 if s in [6,20] else 15,edit='branch' if s==21 else 'helper') for v in ['base','head'] for s in [0,6,20,21]]
+          elif os.environ['STAGE']=='supplement':
+              matrix=[dict(version=v,shard=s,rounds=1 if 118<=s<136 else 2,variant=8 if s<118 else -1,case='B' if s==145 else 'A',group='defaults' if s<106 else 'controlled',delay=300 if 118<=s<145 else 15,edit='branch' if s==145 else 'helper') for v in ['base','head'] for s in range(100,146)]
           else:
               matrix=[dict(version=v,shard=s,rounds=3 if s<18 else 4 if s<60 or s>=80 else 2,variant=-1,case='A' if s<60 or s>=80 else 'B',group='defaults' if s<18 else 'controlled',delay=300 if 18<=s<39 or 60<=s<72 or s>=80 else 15,edit='branch' if 72<=s<80 else 'helper') for v in ['base','head'] for s in range(92)]
           for row in matrix: row.setdefault('hold', -1)
@@ -124,7 +126,7 @@ jobs:
               row['files']=600 if slow else 420
               row['readers']=400 if slow else 210
               row['depth']=0
-              row['lookup']=5 if (os.environ['STAGE']=='window' or row['case']=='B' and row['edit']=='helper' or 18<=row['shard']<29 or 80<=row['shard']<86) else 0
+              row['lookup']=5 if (os.environ['STAGE']=='window' or row['case']=='B' and row['edit']=='helper' or 18<=row['shard']<29 or 80<=row['shard']<86 or 118<=row['shard']<136) else 0
               targeted=row['case']=='A' and slow and not row['lookup']
               row['minimum']=0.2 if targeted else 0
               row['maximum']=1.8 if targeted else 6

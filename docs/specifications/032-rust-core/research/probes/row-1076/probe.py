@@ -463,8 +463,9 @@ class Trial:
         elif variant == 8:
             if self.peer is None:
                 peer = self.scratch / f"peer-{self.round}"
-                self.git("worktree", "add", "--detach", str(peer), self.clean)
+                self.git("worktree", "add", "--no-checkout", "--detach", str(peer), self.clean)
                 (peer / "node_modules").symlink_to(self.source / "node_modules", target_is_directory=True)
+                self.git("restore", "--source", self.clean, "--staged", "--worktree", "--", ".", root=peer)
                 self.peer = peer
                 # The peer ends with the same tested files and can share keys.
                 self.helper_peer(1, stamp)
@@ -535,6 +536,7 @@ class Trial:
                 self.phase = "editing-first"
                 if self.opt.case == "B" and self.opt.kill_edit == "branch":
                     self.git("switch", "-f", "--detach", self.alternate)
+                    self.last_edit = time.monotonic() - self.start
                 else:
                     self.helper(1, stamp + 1)
                 self.phase = "first-edit"
@@ -594,6 +596,7 @@ class Trial:
                     before_second = [s for s in self.snapshots if s["t"] <= second_began]
                 result["lastBeforeSecond"] = before_second[-1] if before_second else before_edit
                 result["secondChangeAt"] = second_began
+                result["firstChangeAt"] = first_start
                 result["beforeEditRevision"] = before_edit.get("revision")
                 self.results.append(result)
                 self.record("round-result", result=result)
