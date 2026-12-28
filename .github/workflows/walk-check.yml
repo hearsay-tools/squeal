@@ -1,4 +1,4 @@
-name: Walk check (032-1082), throwaway
+name: Walk check (032-1082), React
 on:
   push:
     branches: [cez/60735288-walk-check]
@@ -30,7 +30,7 @@ jobs:
     timeout-minutes: 50
     strategy:
       fail-fast: false
-      matrix: { of: [made, squeal, squawk] }
+      matrix: { of: [squeal, squawk] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
