@@ -91,7 +91,10 @@ const KNOWN_PLUGINS: ReadonlySet<string> = new Set([
   "@tailwindcss/vite:scan",
 ]);
 
-/** A plugin with only these can do no more than give settings, which are compared. */
+/**
+ * A plugin with only these leads no import: they give settings, which are read
+ * after them and compared, or serve a page or a build, which no test run has.
+ */
 const HARMLESS: ReadonlySet<string> = new Set([
   "name",
   "version",
@@ -101,6 +104,10 @@ const HARMLESS: ReadonlySet<string> = new Set([
   "config",
   "configEnvironment",
   "configResolved",
+  "configureVitest",
+  "transformIndexHtml",
+  "generateBundle",
+  "writeBundle",
   "closeBundle",
   "buildEnd",
 ]);

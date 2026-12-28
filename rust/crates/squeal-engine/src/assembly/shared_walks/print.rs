@@ -78,9 +78,13 @@ struct Names {
     changed: i128,
 }
 
-/// Without its last ending.
+/// Without its last ending. The dot that hides a name begins none: `.git`, a
+/// file in some worktrees and a folder in others, is not near `.agents`.
 fn stem(name: &str) -> &str {
-    name.rfind('.').map_or(name, |dot| &name[..dot])
+    match name.rfind('.') {
+        Some(dot) if dot > 0 => &name[..dot],
+        _ => name,
+    }
 }
 
 /// None in a folder that is not there.
