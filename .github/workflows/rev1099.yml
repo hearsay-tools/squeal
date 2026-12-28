@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [Aextra, Bextra, E]
+        trial: [R]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,7 +34,7 @@ jobs:
           key: review1099-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
       - name: Fixtures
-        if: matrix.trial != 'C' && matrix.trial != 'V'
+        if: matrix.trial != 'C' && matrix.trial != 'V' && matrix.trial != 'R'
         run: |
           cp -r probe1099 /tmp/pr1099
           for v in 5.0.3 4.1.10; do
@@ -42,7 +42,7 @@ jobs:
             (cd /tmp/v$v && printf '{"type":"module","dependencies":{"vitest":"%s","vite":"8.4.0"}}' "$v" > package.json && pnpm install --no-frozen-lockfile --config.minimum-release-age=0)
           done
       - name: Build and compare
-        if: matrix.trial != 'C' && matrix.trial != 'V'
+        if: matrix.trial != 'C' && matrix.trial != 'V' && matrix.trial != 'R'
         run: |
           set -eux
           for side in base head; do
@@ -62,6 +62,14 @@ jobs:
           git switch --detach fd1555d2d658da75bdaeeebcf31b6ad79bdba607
           pnpm install --frozen-lockfile
           python3 -u /tmp/pr1099/mutations.py
+      - name: Rust formatting and scoped lint
+        if: matrix.trial == 'R'
+        run: |
+          git switch --detach fd1555d2d658da75bdaeeebcf31b6ad79bdba607
+          cd rust
+          cargo fmt --check
+          cargo clippy --locked -p squeal-engine --all-targets -- -D warnings
+          git status --short
       - name: Exact candidate verification
         if: matrix.trial == 'V'
         run: |
