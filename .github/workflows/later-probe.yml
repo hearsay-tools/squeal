@@ -3,11 +3,11 @@ on:
   push:
     branches: [cez/60735288-later-probe]
     paths: [.github/join-probe/**, .github/workflows/later-probe.yml]
-permissions: { contents: read }
+permissions: { contents: read, actions: read }
 env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
 jobs:
   beta:
-    strategy: { matrix: { include: [{ name: old, ref: 00878f54a5175dcb77517b87057e75b0b67608be }, { name: new, ref: 5ddbbf31977d428dcc2630d24d08c3195ed8fade }] } }
+    strategy: { matrix: { include: [{ name: new, ref: b60cafe5285d50aa7590b73a027c2f546036e555 }] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -30,27 +30,8 @@ jobs:
       - run: tar cf ${{ matrix.name }}.tar -C o .
       - uses: actions/upload-artifact@v4
         with: { name: "${{ matrix.name }}", path: "${{ matrix.name }}.tar", retention-days: 7 }
-  stable:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with: { path: probe }
-      - uses: actions/checkout@v4
-        with: { ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe, path: src }
-      - uses: pnpm/action-setup@v6.1.0
-        with: { package_json_file: src/package.json }
-      - uses: actions/setup-node@v4
-        with: { node-version: "26.13.0" }
-      - run: |
-          cd src
-          pnpm install --frozen-lockfile && pnpm run build
-          mkdir -p ../o && cp -a plugins/claude-code ../o/plugin
-      - run: tar cf stable.tar -C o .
-      - uses: actions/upload-artifact@v4
-        with: { name: stable, path: stable.tar, retention-days: 7 }
   probe:
-    needs: [beta, stable]
+    needs: [beta]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -75,7 +56,11 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "26.13.0" }
       - uses: actions/download-artifact@v4
-        with: { path: dl }
+        with: { path: dl/new, name: new }
+      - uses: actions/download-artifact@v4
+        with: { path: dl/old, name: old, run-id: "52245641369", github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { path: dl/stable, name: stable, run-id: "52245641369", github-token: "${{ github.token }}" }
       - run: |
           for x in old new stable; do mkdir -p b/$x && tar xf dl/$x/$x.tar -C b/$x; done
           lscpu | grep 'Model name'
