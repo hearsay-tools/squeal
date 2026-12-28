@@ -151,11 +151,14 @@ if (kind === "quiet" || kind === "busy") {
 } else if (kind === "crowd") {
   // 30 joined worktrees. What do they cost while nothing is stored, while the first one goes on, and at rest?
   const TREES = 30;
-  const cpu = (s) => { let ticks = 0, rss = 0, hosts = 0; for (const p of readdirSync("/proc")) if (/^\d+$/.test(p)) try {
+  // Each process of this side by name; the daemon is the one that is no node. CPU in ns from schedstat.
+  const cpu = (s) => { let ns = 0, rss = 0, hosts = 0; const names = {}; for (const p of readdirSync("/proc")) if (/^\d+$/.test(p)) try {
     if (!readFileSync(`/proc/${p}/environ`, "utf8").includes(`HOME=${s.env.HOME}\0`)) continue;
-    if (!readlinkSync(`/proc/${p}/exe`).endsWith("/squeal")) { hosts++; continue; }
-    const f = readFileSync(`/proc/${p}/stat`, "utf8").split(") ")[1].split(" "); ticks += Number(f[11]) + Number(f[12]); rss += Number(f[21]) * 4096;
-  } catch {} return { s: ticks / 100, rss, others: hosts }; };
+    const exe = readlinkSync(`/proc/${p}/exe`).split("/").pop(); names[exe] = (names[exe] ?? 0) + 1;
+    if (exe.startsWith("node")) { hosts++; continue; }
+    for (const t of readdirSync(`/proc/${p}/task`)) ns += Number(readFileSync(`/proc/${p}/task/${t}/schedstat`, "utf8").split(" ")[0]);
+    rss += Number(readFileSync(`/proc/${p}/stat`, "utf8").split(") ")[1].split(" ")[21]) * 4096;
+  } catch {} return { s: ns / 1e9, rss, others: hosts, names }; };
   for (const name of order(Number(part), ["old", "new"])) {
     const s = side(name, `c`);
     const roots = Array.from({ length: TREES }, () => addTree(s));
@@ -172,8 +175,13 @@ if (kind === "quiet" || kind === "busy") {
     while (!seen().every((r) => r.current >= 200)) { if (now() > end) throw Error(`join: ${JSON.stringify(seen())}`); await sleep(500); }
     await sleep(5000);
     const span = async (what, work) => { const a = cpu(s), t = now(); const extra = await work(); const b = cpu(s);
-      say({ kind, side: name, part, what, seconds: +((now() - t) / 1000).toFixed(1), daemonCpu: +(b.s - a.s).toFixed(2), share: +((b.s - a.s) / ((now() - t) / 1000)).toFixed(5), rss: b.rss, others: b.others, ...extra }); };
+      say({ kind, side: name, part, what, seconds: +((now() - t) / 1000).toFixed(1), daemonCpu: +(b.s - a.s).toFixed(4), names: b.names, share: +((b.s - a.s) / ((now() - t) / 1000)).toFixed(5), rss: b.rss, others: b.others, ...extra }); };
     await span("nothing stored", () => sleep(60000));
+    await span("the first worktree stores 300 of a third content", async () => {
+      for (const f of other) appendFileSync(f, "// third\n");
+      const r = await go(s.bin, ["run", "--all", "--wait", "600000"], s.roots[0], s.env); await sleep(12000);
+      return { code: r.code, current: seen().map((x) => x.current) };
+    });
     await span("the first worktree runs the other 300", async () => {
       run("git", ["checkout", "-q", "--", "."], s.roots[0], s.env);
       const r = await go(s.bin, ["run", "--all", "--wait", "600000"], s.roots[0], s.env);
@@ -185,6 +193,46 @@ if (kind === "quiet" || kind === "busy") {
     while (cpu(s).others > 12 && now() - rest < 200000) await sleep(2000);
     await span("at rest, nothing stored", () => sleep(60000));
     await span("at rest, the first one runs all again", async () => { const r = await go(s.bin, ["run", "--all", "--force", "--wait", "600000"], s.roots[0], s.env); await sleep(15000); return { code: r.code, tail: r.text.slice(-300) }; });
+    for (const r of s.roots) stop(s, r);
+  }
+} else if (kind === "restart" || kind === "edit") {
+  // Joined at 200 of 500; the first one stores the other 300. Then the daemon is killed before they are taken
+  // over, or a joined worktree breaks 5 of these tests in that moment.
+  const { DatabaseSync } = await import("node:sqlite");
+  const pids = (s) => readdirSync("/proc").filter((p) => { try { return /^\d+$/.test(p) && readFileSync(`/proc/${p}/environ`, "utf8").includes(`HOME=${s.env.HOME}\0`) && !readlinkSync(`/proc/${p}/exe`).split("/").pop().startsWith("node"); } catch { return false; } });
+  for (let i = 0; i < joins; i++) for (const name of order(i, ["old", "new"])) {
+    const s = side(name, `${kind}${i}`);
+    const roots = [0, 1, 2].map(() => addTree(s));
+    const files = run("git", ["ls-files"], s.roots[0], s.env).stdout.split("\n").filter((f) => /\.test\.[mc]?[jt]sx?$/.test(f));
+    for (const f of files.slice(200)) appendFileSync(join(s.roots[0], f), "\n// other\n");
+    run(s.bin, ["start"], s.roots[0], s.env);
+    await go(s.bin, ["run", "--all", "--wait", "600000"], s.roots[0], s.env);
+    for (const r of roots) run(s.bin, ["start"], r, s.env);
+    const seen = () => visibility(s.store, roots).map((x) => x.current);
+    const until = async (f, ms) => { const end = now() + ms; while (now() < end) { try { if (f()) return true; } catch {} await sleep(50); } return false; };
+    if (!(await until(() => seen().every((c) => c >= 200), 180000))) throw Error(`join ${seen()}`);
+    await sleep(11000);
+    run("git", ["checkout", "-q", "--", "."], s.roots[0], s.env);
+    const pass = go(s.bin, ["run", "--all", "--wait", "600000"], s.roots[0], s.env);
+    await until(() => visibility(s.store, [s.roots[0]])[0].current >= FILES - 5, 300000);
+    const before = seen(), at = now();
+    const broken = files.slice(-5);
+    if (kind === "restart") {
+      for (const p of pids(s)) process.kill(Number(p), "SIGKILL");
+      await pass;
+      for (const r of [...roots, s.roots[0]]) run(s.bin, ["start"], r, s.env, true);
+    } else for (const f of broken) appendFileSync(join(roots[0], f), "\nimport { it as now } from \"vitest\";\nnow(\"is broken here\", () => { throw Error(\"broken\"); });\n");
+    const want = kind === "edit" ? [FILES - 5, FILES, FILES] : [FILES, FILES, FILES];
+    // An old pass that counts for a broken test, at any time from two seconds after the edit on.
+    let wrong = 0;
+    const bad = () => { const db = new DatabaseSync(join(s.store, "store.sqlite"), { readOnly: true }); try { return db.prepare(`SELECT count(*) n FROM known_states s JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=? AND s.validity='current' AND c.kind='file' AND c.test_path IN (${broken.map(() => "?")}) AND NOT EXISTS (SELECT 1 FROM known_states x JOIN checks d ON d.id=x.check_id WHERE x.worktree_id=s.worktree_id AND d.test_path=c.test_path AND x.outcome='fail')`).get(idOf(roots[0]), ...broken).n; } finally { db.close(); } };
+    const all = await until(() => { if (kind === "edit" && now() - at > 2000) wrong = Math.max(wrong, bad()); return JSON.stringify(seen()) === JSON.stringify(want); }, 60000);
+    await sleep(3000);
+    const status = kind === "edit" ? run(s.bin, ["status", "--wait", "60000", ...broken], roots[0], s.env, true) : null;
+    const db = new DatabaseSync(join(s.store, "store.sqlite"), { readOnly: true });
+    const runs = roots.map((r) => db.prepare("SELECT count(*) n FROM runs WHERE worktree_id=?").get(idOf(r)).n); db.close();
+    say({ kind, side: name, part, round: i, before, after: seen(), all: all ? Math.round(now() - at - 3000) : null, wrong, ends: kind === "edit" ? bad() : null, status: status?.status, runs });
+    if (kind === "edit") await pass;
     for (const r of s.roots) stop(s, r);
   }
 } else throw Error(kind);

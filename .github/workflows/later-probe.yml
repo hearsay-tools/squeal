@@ -7,7 +7,7 @@ permissions: { contents: read }
 env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
 jobs:
   beta:
-    strategy: { matrix: { include: [{ name: old, ref: 00878f54a5175dcb77517b87057e75b0b67608be }, { name: new, ref: bfc3ed63dff1e43c9e151e680db0cdcf8c433e1a }] } }
+    strategy: { matrix: { include: [{ name: old, ref: 00878f54a5175dcb77517b87057e75b0b67608be }, { name: new, ref: f353b6eab7da9957362403bcab844f50335b38f0 }] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -52,6 +52,8 @@ jobs:
         include:
           - { kind: firstpass, joins: 3, part: 1 }
           - { kind: firstpass, joins: 3, part: 2 }
+          - { kind: restart, joins: 5, part: 1 }
+          - { kind: edit, joins: 5, part: 1 }
           - { kind: crowd, joins: 1, part: 1 }
           - { kind: crowd, joins: 1, part: 2 }
           - { kind: crowd, joins: 1, part: 3 }
