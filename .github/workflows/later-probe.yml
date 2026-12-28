@@ -16,8 +16,15 @@ jobs:
       - uses: actions/checkout@v4
         with: { ref: "${{ matrix.ref }}", path: src }
       - uses: actions/cache@v4
-        with: { path: "~/.cargo/registry\nsrc/rust/target", key: "later-probe-${{ matrix.name }}-${{ matrix.ref }}", restore-keys: later-probe- }
+        with: { path: "~/.cargo/registry\nsrc/rust/target", key: "later-probe2-${{ matrix.name }}-${{ matrix.ref }}", restore-keys: later-probe- }
       - run: |
+          # Only counts listings, in the daemon's log.
+          python3 -I - <<'P'
+          p = "src/rust/crates/squeal-engine/src/assembly/scan/cache.rs"
+          t = open(p).read(); a = "fn regrow(&mut self) {\n"
+          assert t.count(a) == 1
+          open(p, "w").write(t.replace(a, a + "        eprintln!(\"PROBE regrow {}\", self.worktree());\n"))
+          P
           cd src/rust && rustup toolchain install && cargo build --release --locked -p squeal-cli --bin squeal
           mkdir -p ../../o && cp target/release/squeal ../../o/ && cp -a ../plugins/claude-code ../../o/plugin
       - run: tar cf ${{ matrix.name }}.tar -C o .
@@ -45,18 +52,17 @@ jobs:
   probe:
     needs: [beta, stable]
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { kind: firstpass, joins: 3, part: 1 }
-          - { kind: firstpass, joins: 3, part: 2 }
-          - { kind: restart, joins: 5, part: 1 }
-          - { kind: edit, joins: 5, part: 1 }
-          - { kind: crowd, joins: 1, part: 1 }
-          - { kind: crowd, joins: 1, part: 2 }
-          - { kind: crowd, joins: 1, part: 3 }
+          - { kind: moved, joins: 2, part: 0 }
+          - { kind: moved, joins: 2, part: 2 }
+          - { kind: passcrowd, joins: 2, part: 0 }
+          - { kind: passcrowd, joins: 2, part: 1 }
+          - { kind: passcrowd, joins: 2, part: 2 }
+          - { kind: passcrowd, joins: 2, part: 3 }
     name: ${{ matrix.kind }}-${{ matrix.part }}
     steps:
       - uses: actions/checkout@v4

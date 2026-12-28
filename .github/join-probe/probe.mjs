@@ -44,7 +44,7 @@ const go = (cmd, args, cwd, env) => new Promise((ok) => {
 function addTree(s) {
   const i = s.roots.length, root = join(s.work, `wt${i}`);
   run("git", ["worktree", "add", "-q", "-b", `wt${i}`, root], s.roots[0], s.env);
-  run("cp", [kind === "crowd" ? "-al" : "-a", join(s.roots[0], "node_modules"), join(root, "node_modules")], s.work, s.env);
+  run("cp", [kind === "crowd" || kind === "passcrowd" ? "-al" : "-a", join(s.roots[0], "node_modules"), join(root, "node_modules")], s.work, s.env);
   s.roots.push(root);
   return root;
 }
@@ -234,6 +234,93 @@ if (kind === "quiet" || kind === "busy") {
     say({ kind, side: name, part, round: i, before, after: seen(), all: all ? Math.round(now() - at - 3000) : null, wrong, ends: kind === "edit" ? bad() : null, status: status?.status, runs });
     if (kind === "edit") await pass;
     for (const r of s.roots) stop(s, r);
+  }
+} else if (kind === "moved") {
+  // B has taken over all 500, then the peer edits. What is B told, and does B run anything?
+  const { DatabaseSync } = await import("node:sqlite");
+  const hook = (s, root, name, body) => {
+    const plugin = join(builds, s.name, "plugin");
+    const [cmd, ...args] = s.name === "stable" ? [join(plugin, "hooks/run"), ...(name === "session-start" ? [] : ["--if-squeal"]), process.execPath, "--disable-warning=ExperimentalWarning", join(plugin, "dist", `${name}.mjs`)] : [s.bin, "hook", "claude-code", name];
+    const r = spawnSync(cmd, args, { cwd: root, env: { ...s.env, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: root }, encoding: "utf8", input: JSON.stringify({ cwd: root, permission_mode: "default", ...body }) });
+    let text = r.stdout; try { const j = JSON.parse(text); text = j.hookSpecificOutput?.additionalContext ?? j.reason ?? text; } catch {}
+    return { code: r.status, text: text.slice(0, 1500), err: r.stderr.slice(0, 300) };
+  };
+  let turn = 0;
+  const FORMS = [["stable", "after"], ["old", "after"], ["new", "after"], ["new", "before"]];
+  const shift = [...FORMS.slice(Number(part)), ...FORMS.slice(0, Number(part))];
+  for (const [name, when] of shift) for (const edit of ["all", "one"]) {
+    const s = side(name, `${when}-${edit}`);
+    const b = addTree(s);
+    const tests = run("git", ["ls-files"], s.roots[0], s.env).stdout.split("\n").filter((f) => /\.test\.[mc]?[jt]sx?$/.test(f));
+    const count = () => visibility(s.store, [b])[0].current;
+    const sess = (id) => ({ session_id: `${id}` });
+    run(s.bin, ["start"], s.roots[0], s.env);
+    if (when === "before") {
+      run(s.bin, ["start"], b, s.env);
+      for (const end = now() + 60000; now() < end; await sleep(200)) if (visibility(s.store, [b])[0].inventory === FILES) break;
+      await sleep(3000);
+    }
+    await go(s.bin, ["run", "--all", "--wait", "600000"], s.roots[0], s.env);
+    if (when === "after") run(s.bin, ["start"], b, s.env);
+    const full = await (async () => { for (const end = now() + 90000; now() < end; await sleep(200)) if (count() === FILES) return true; return false; })();
+    await sleep(3000);
+    const runs = () => { const db = new DatabaseSync(join(s.store, "store.sqlite"), { readOnly: true }); try { return db.prepare("SELECT count(*) n FROM runs WHERE worktree_id=?").get(idOf(b)).n; } finally { db.close(); } };
+    const say2 = (at, fresh) => {
+      const id = fresh ?? "first";
+      const row = { kind, side: name, when, edit, part, at, runsBefore: runs(), stored: count() };
+      if (fresh) row.start = hook(s, b, "session-start", { ...sess(id), hook_event_name: "SessionStart", source: "startup" });
+      const tool = { tool_name: "Bash", tool_input: { command: "ls" }, tool_use_id: `t${++turn}` };
+      row.pre = hook(s, b, "pre-tool-use", { ...sess(id), hook_event_name: "PreToolUse", ...tool });
+      row.batch = hook(s, b, "post-tool-batch", { ...sess(id), hook_event_name: "PostToolBatch", tool_calls: [{ ...tool, tool_output: "", tool_output_error: false }] });
+      const st = run(s.bin, ["status"], b, s.env, true); row.status = { code: st.status, text: st.stdout.slice(0, 1500) };
+      row.peer = visibility(s.store, [s.roots[0]])[0].current; row.storedAfter = count(); row.runsAfter = runs();
+      say(row);
+    };
+    say2("before the edit", "first");
+    if (!full) say({ kind, side: name, when, edit, part, at: "B never had all" });
+    appendFileSync(join(s.roots[0], edit === "all" ? "src/core.ts" : tests[0]), "\n// the peer edits\n");
+    const t = now();
+    const wait = async (ms) => { while (now() - t < ms) await sleep(50); };
+    hook(s, s.roots[0], "session-start", { ...sess("peer"), hook_event_name: "SessionStart", source: "startup" });
+    hook(s, s.roots[0], "post-tool-batch", { ...sess("peer"), hook_event_name: "PostToolBatch", tool_calls: [{ tool_name: "Edit", tool_input: { file_path: join(s.roots[0], edit === "all" ? "src/core.ts" : tests[0]), old_string: "x", new_string: "y" }, tool_use_id: `p${++turn}`, tool_output: "ok", tool_output_error: false }] });
+    say2("at once", "second");
+    await wait(20000); say2("20 s, no new session");
+    await wait(60000); say2("60 s", "third");
+    for (const end = now() + 60000; now() < end; await sleep(500)) if (visibility(s.store, [s.roots[0]])[0].current === FILES) break;
+    await sleep(15000); say2("peer done and 15 s", "fourth");
+    for (const r of s.roots) stop(s, r);
+  }
+} else if (kind === "passcrowd") {
+  // The first worktree's first pass, alone and with 29 others at the same content. Whole machine, and each side.
+  const OTHERS = 29;
+  const sides = ["old", "new", "stable"].map((name) => { const s = side(name, "pc"); for (let i = 0; i < OTHERS; i++) addTree(s); return s; });
+  const lines = (s) => { let n = 0; const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) walk(join(d, e.name)); else if (/\.log/.test(e.name)) n += readFileSync(join(d, e.name), "utf8").split("PROBE regrow").length - 1; }; walk(s.store); return n; };
+  const cpu = (s) => { let ns = 0; for (const p of readdirSync("/proc")) if (/^\d+$/.test(p)) try {
+    if (!readFileSync(`/proc/${p}/environ`, "utf8").includes(`HOME=${s.env.HOME}\0`) || readlinkSync(`/proc/${p}/exe`).split("/").pop().startsWith("node")) continue;
+    for (const t of readdirSync(`/proc/${p}/task`)) ns += Number(readFileSync(`/proc/${p}/task/${t}/schedstat`, "utf8").split(" ")[0]);
+  } catch {} return ns / 1e9; };
+  const busy = () => { const f = readFileSync("/proc/stat", "utf8").split("\n")[0].trim().split(/\s+/).slice(1).map(Number); return (f[0] + f[1] + f[2] + f[5] + f[6]) / 100; };
+  let k = Number(part);
+  for (let i = 0; i < joins; i++) for (const s of order(i + k, sides)) for (const others of order(i + k, [0, OTHERS])) {
+    // Nothing is kept from the round before: this probe made the store and nobody else reads it.
+    rmSync(s.store, { recursive: true, force: true });
+    const trees = s.roots.slice(1, 1 + others);
+    run(s.bin, ["start"], s.roots[0], s.env);
+    for (const r of trees) run(s.bin, ["start"], r, s.env);
+    const open = [s.roots[0], ...trees];
+    for (const end = now() + 240000; ; await sleep(500)) { if (now() > end) throw Error("not listed"); try { if (visibility(s.store, open).every((r) => r.inventory === FILES)) break; } catch {} }
+    await quiet();
+    const a = { t: now(), c: cpu(s), b: busy(), l: lines(s) };
+    const r = await go(s.bin, ["run", "--all", "--wait", "600000"], s.roots[0], s.env);
+    const m = { t: now(), c: cpu(s), b: busy(), l: lines(s) };
+    let all = null;
+    while (now() - m.t < 15000) { if (all === null && trees.length && visibility(s.store, trees).every((x) => x.current === FILES)) all = Math.round(now() - m.t); await sleep(250); }
+    const e = { t: now(), c: cpu(s), b: busy(), l: lines(s) };
+    const f = (x) => +x.toFixed(2);
+    say({ kind, side: s.name, part, round: i, others, code: r.code, pass: f((m.t - a.t) / 1000), daemon: s.name === "stable" ? null : f(m.c - a.c), machine: f(m.b - a.b), listings: m.l - a.l,
+      afterDaemon: s.name === "stable" ? null : f(e.c - m.c), afterMachine: f(e.b - m.b), afterListings: e.l - m.l, othersAll: all, current: visibility(s.store, trees).map((x) => x.current) });
+    for (const r of open) stop(s, r);
+    await sleep(4000);
   }
 } else throw Error(kind);
 for (const f of ["rust.jsonl", "ts.jsonl"]) if (existsSync(join(MARKS, f))) cpSync(join(MARKS, f), join(out, f));
