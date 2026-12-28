@@ -43,7 +43,7 @@ class F:
   env=dict(self.env)
   if self.bin==HEAD:env['SQUEAL_RUNNER_HOST']=str(ROOT/'drop-runtime/dist/cli/squeal.mjs')
   name='session-start' if event=='SessionStart' else 'post-tool-use'
-  payload={'session_id':'review','cwd':str(self.r),'hook_event_name':event,'source':'startup','tool_name':'Bash','tool_input':{'command':'true'}}
+  payload={'session_id':'review-'+self.r.name,'cwd':str(self.r),'hook_event_name':event,'source':'startup','tool_name':'Bash','tool_input':{'command':'true'}}
   r=sp.run(prefix+['hook','claude-code',name],cwd=self.r,env=env,input=json.dumps(payload),text=True,capture_output=True,timeout=30)
   emit(event='hook',phase=event,bin=str(self.bin),rc=r.returncode,out=r.stdout,err=r.stderr)
   return r.stdout

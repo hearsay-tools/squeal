@@ -84,7 +84,7 @@ def daemons(x):
  return out
 def launch(x,root,hook):
  a=[str(HEAD),'hook','claude-code','session-start'] if hook else [str(HEAD),'start']
- r=sp.run(a,cwd=root,env=env(x),input=json.dumps({'session_id':'review','cwd':str(root),'hook_event_name':'SessionStart','source':'startup'}) if hook else None,text=True,capture_output=True,timeout=40)
+ r=sp.run(a,cwd=root,env=env(x),input=json.dumps({'session_id':'newcomer-'+root.name,'cwd':str(root),'hook_event_name':'SessionStart','source':'startup'}) if hook else None,text=True,capture_output=True,timeout=40)
  return dict(root=root.name,hook=hook,rc=r.returncode,err=r.stderr[-300:],out=r.stdout[-1200:])
 def upgrade(n,mode):
  x=F();main=x.r
@@ -94,6 +94,7 @@ def upgrade(n,mode):
   told=x.hook('SessionStart')+x.hook('PostToolUse')
   at(x,linked,lambda:x.hook('SessionStart')) if linked else None
   old=rows(x);oldAt=verdict_at(x,main);oldExport=x.cli('export').returncode
+  for q in main.glob('squeal-results-*'):q.unlink()
   live=mode in('live','livehook','stagger')
   if live:
    edit='data/just.txt' if n%2 else 'notes.md'
@@ -164,7 +165,8 @@ def upgrade(n,mode):
   counted=ok and(mode!='kill' or bool(kills))
   leftover=sorted(end['ids']&old['ids'])
   fault=bool(wrong or res['main']['mismatch'] or res['linked']['mismatch'] or back=='pass' or tv=='pass' or 'pass' in headAt or leftover or retold or any(not k['consistent'] for k in kills) or 'pass' in str(before.get('at')))
-  emit(event='ROUND',case=CASE,part=PART,round=n,mode=mode,counted=counted,FAULT=fault,seed=log,edit=edit,daemonsBefore=len(aliveBefore),oldAt=oldAt,oldExportRc=oldExport,before=before,polls=len(polls),pollErrors=len(errs),pollStates=states,wrongPolls=wrong[:5],firstLaunchAt=t0,firstPoll=min(p[0] for p in polls) if polls else None,launches=L if n==0 else[{k:l[k] for k in('root','hook','rc','err')} for l in L],kills=kills,stagger=stag,result=res,afterEditBack=back,headAt=headAt,third=tv,oldRowsBefore=len(old['ids']),leftover=leftover,mark=end['mark'],toldBefore=[k for k in('red.test.mjs','test_red.py') if k in told],news=news[-700:],newsLinked=newsL[-700:],retold=retold,aBefore=old['a'],aAfter=end['a'])
+  opened=['registered at revision' in o for o in(news,newsL)]
+  emit(event='ROUND',case=CASE,part=PART,round=n,mode=mode,openedAgain=opened,counted=counted,FAULT=fault,seed=log,edit=edit,daemonsBefore=len(aliveBefore),oldAt=oldAt,oldExportRc=oldExport,before=before,polls=len(polls),pollErrors=len(errs),pollStates=states,wrongPolls=wrong[:5],firstLaunchAt=t0,firstPoll=min(p[0] for p in polls) if polls else None,launches=L if n==0 else[{k:l[k] for k in('root','hook','rc','err')} for l in L],kills=kills,stagger=stag,result=res,afterEditBack=back,headAt=headAt,third=tv,oldRowsBefore=len(old['ids']),leftover=leftover,mark=end['mark'],toldBefore=[k for k in('red.test.mjs','test_red.py') if k in told],news=news[-700:],newsLinked=newsL[-700:],retold=retold,aBefore=old['a'],aAfter=end['a'])
   return counted
  finally:
   for r in x.roots:
