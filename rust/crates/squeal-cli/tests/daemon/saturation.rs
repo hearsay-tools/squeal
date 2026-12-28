@@ -2,7 +2,7 @@
 use super::*;
 use std::{io::Write, process::Stdio, thread};
 
-fn invoke(repo: &Repo, n: usize, args: &[&str]) -> String {
+fn invoke(repo: &Repo, n: usize, args: &[&str]) -> (i32, String) {
     let mut cli = repo.cli();
     let root = repo.runtime.join(n.to_string());
     cli.current_dir(&root);
@@ -29,23 +29,102 @@ fn invoke(repo: &Repo, n: usize, args: &[&str]) -> String {
         cli.args(args).output().unwrap()
     };
     let text = String::from_utf8(out.stdout).unwrap();
+    let elapsed = now.elapsed();
+    let error = String::from_utf8(out.stderr).unwrap();
     println!(
         "tree {n} {args:?} {:?} exit {:?}: {text:?} stderr {:?}",
-        now.elapsed(),
+        elapsed,
         out.status.code(),
-        String::from_utf8(out.stderr).unwrap()
+        error
     );
-    text
+    if n == 33 && !args.contains(&"20000") {
+        assert!(
+            elapsed < Duration::from_millis(1500),
+            "{args:?} took {elapsed:?}"
+        );
+    }
+    (out.status.code().unwrap(), text + &error)
 }
 
 const OPEN: &[&str] = &["session-start", "SessionStart"];
 const TOOL: &[&str] = &["post-tool-use", "PostToolUse"];
 
 #[test]
-fn next_session_is_served() {
+fn full_registry_answers_once_and_never_blames_the_shared_process() {
     if std::env::var_os("GITHUB_ACTIONS").is_none() {
         return;
     }
+    let repo = trees();
+    let mut holds = vec![];
+    for i in 1..=32 {
+        start(&repo, i);
+        // Each worktree has a command in progress and an edit waiting for it.
+        holds.push(
+            repo.cli()
+                .current_dir(repo.runtime.join(i.to_string()))
+                .args(["hold", "--", "cat"])
+                .stdin(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+    }
+    let (layout, owner) = repo.ready();
+    let count = || {
+        call(&layout, &owner, Request::Stats)["roots"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    until(|| {
+        call(&layout, &owner, Request::Stats)["roots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["observation"]["held"].as_bool() == Some(true))
+            .count()
+            == 32
+    });
+    for i in 1..=32 {
+        edit(&repo, i);
+    }
+    let refused = |args: &[&str], code| {
+        let (exit, text) = invoke(&repo, 33, args);
+        assert_eq!(exit, code, "{text}");
+        assert!(
+            text.contains("32 worktrees") && text.contains("squeal stop"),
+            "{text}"
+        );
+        assert!(!text.contains("end that process"), "{text}");
+    };
+    refused(OPEN, 0);
+    for args in [TOOL, TOOL, &["stop", "Stop"]] {
+        assert_eq!(invoke(&repo, 33, args), (0, String::new()));
+    }
+    refused(&["start"], 1);
+    refused(&["status"], 0);
+    refused(&["status", "--wait", "3000"], 0);
+    refused(&["status", "--wait", "3000", "x.test.mjs"], 3);
+    refused(&["run", "tests", "x.test.mjs"], 1);
+    assert_eq!(count(), 32);
+    for hold in &mut holds {
+        drop(hold.stdin.take());
+    }
+    for mut hold in holds {
+        assert!(hold.wait().unwrap().success());
+    }
+    assert_eq!(invoke(&repo, 1, &["stop"]).0, 0);
+    let by = end();
+    while count() == 32 && Instant::now() < by {
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(count(), 31);
+    assert!(invoke(&repo, 33, TOOL).1.contains("SQUEAL · registered"));
+    assert_eq!(count(), 32);
+    repo.shutdown();
+}
+
+fn trees() -> Repo {
     let repo = Repo::new();
     seed(&repo.root, &repo.runtime);
     for i in 1..=33 {
@@ -59,47 +138,117 @@ fn next_session_is_served() {
                 .success()
         );
         fs::create_dir(root.join("node_modules")).unwrap();
-        if i <= 32 {
-            invoke(&repo, i, OPEN);
-        }
     }
+    repo
+}
+fn until(mut ready: impl FnMut() -> bool) {
+    let by = Instant::now() + Duration::from_secs(30);
+    while !ready() {
+        assert!(Instant::now() < by, "did not settle");
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+fn start(repo: &Repo, i: usize) {
+    let (exit, msg) = invoke(repo, i, OPEN);
+    assert_eq!(exit, 0);
+    assert!(msg.contains("SQUEAL · registered"), "{i}: {msg}");
+}
+fn edit(repo: &Repo, i: usize) {
+    let js = format!(
+        "import test from 'node:test'; test('broken',()=>{{throw Error('tree-{i}-broken')}});"
+    );
+    fs::write(repo.runtime.join(format!("{i}/x.test.mjs")), js).unwrap();
+}
+fn served(repo: &Repo, i: usize) -> bool {
     let (layout, owner) = repo.ready();
-    let count = || {
-        call(&layout, &owner, Request::Stats)["roots"]
-            .as_array()
-            .unwrap()
-            .len()
+    let root = repo.runtime.join(i.to_string());
+    let id = squeal_store::layout::worktree_id_for(&root).unwrap();
+    let stats = call(&layout, &owner, Request::Stats);
+    let roots = stats["roots"].as_array().unwrap();
+    assert!(roots.len() <= 32);
+    roots.iter().any(|r| r["worktree"].as_str() == Some(&id))
+}
+const WAIT: &[&str] = &["status", "--wait", "20000", "x.test.mjs"];
+fn failure(repo: &Repo, i: usize) {
+    let (code, text) = invoke(repo, i, WAIT);
+    assert_eq!(code, 1, "{text}");
+}
+fn once(repo: &Repo, i: usize) {
+    let told = || {
+        invoke(repo, i, TOOL)
+            .1
+            .contains(&format!("tree-{i}-broken"))
     };
-    thread::sleep(Duration::from_secs(3));
-    println!("roots before {}", count());
-    let open = invoke(&repo, 33, OPEN);
-    fs::write(
-        repo.runtime.join("33/x.test.mjs"),
-        "import test from 'node:test'; test('broken',()=>{throw Error('tree 33')});",
-    )
-    .unwrap();
-    invoke(&repo, 33, TOOL);
-    for args in [
-        &["start"][..],
-        &["status"],
-        &["status", "--wait", "3000"],
-        &["status", "--wait", "3000", "x.test.mjs"],
-        &["run", "x.test.mjs"],
-        &["run", "tests", "x.test.mjs"],
-        TOOL,
-        &["stop", "Stop"],
-    ] {
-        invoke(&repo, 33, args);
+    until(told);
+    for _ in 0..3 {
+        assert!(!told(), "tree {i}: duplicate");
     }
-    invoke(&repo, 1, &["stop"]);
-    thread::sleep(Duration::from_secs(3));
-    println!("roots after release {}", count());
-    invoke(&repo, 33, &["status"]);
-    invoke(&repo, 33, TOOL);
-    thread::sleep(Duration::from_secs(2));
-    println!("roots after tool {}", count());
-    invoke(&repo, 33, &["status"]);
-    invoke(&repo, 33, TOOL);
+}
+
+#[test]
+fn resting_trees_return_with_their_ledger_and_receipts() {
+    if std::env::var_os("GITHUB_ACTIONS").is_none() {
+        return;
+    }
+    let repo = trees();
+    // Two known failures. Only the first session has heard its news.
+    for i in 1..=3 {
+        start(&repo, i);
+        assert_eq!(
+            invoke(&repo, i, &["run", "tests", "x.test.mjs", "--wait", "20000"]).0,
+            0
+        );
+        if i != 3 {
+            edit(&repo, i);
+            failure(&repo, i);
+            if i == 1 {
+                once(&repo, i);
+            }
+        }
+        thread::sleep(Duration::from_millis(500));
+    }
+    for i in 4..=32 {
+        start(&repo, i);
+    }
+    start(&repo, 33);
+    assert!(!served(&repo, 1));
+    invoke(&repo, 33, &["status", "--wait", "20000"]);
+    edit(&repo, 33);
+    failure(&repo, 33);
+    once(&repo, 33);
+    let msg = invoke(&repo, 1, TOOL).1;
+    assert!(served(&repo, 1));
+    assert!(!msg.contains("tree-1-broken"), "{msg}");
+    assert!(
+        invoke(&repo, 1, &["status"])
+            .1
+            .contains("Known failures: 1")
+    );
+    assert!(!served(&repo, 2));
+    once(&repo, 2);
+    assert!(served(&repo, 2));
+    assert!(!served(&repo, 3));
+    // No hook, watcher or explicit run. Plain status must discover the edit.
+    edit(&repo, 3);
+    let status = invoke(&repo, 3, &["status"]).1;
+    assert!(
+        !status.contains("1 passed") && !status.contains("1 test file current"),
+        "{status}"
+    );
+    assert!(served(&repo, 3));
+    failure(&repo, 3);
+    once(&repo, 3);
+    let lost = (4..=32).find(|&i| !served(&repo, i)).unwrap();
     repo.shutdown();
-    assert!(open.contains("SQUEAL · registered"));
+    let lock = fs::File::open(repo.root.join(".git/squeal/daemon-lifetime.lock")).unwrap();
+    until(|| lock.try_lock().is_ok());
+    drop(lock);
+    edit(&repo, lost);
+    invoke(&repo, lost, &["status"]);
+    let layout = Scratch::open_live_in(&repo.root, Some(repo.runtime.clone())).unwrap();
+    assert!(socket::ping(&layout, end()).is_err());
+    assert_eq!(invoke(&repo, 1, &["start"]).0, 0);
+    failure(&repo, lost);
+    once(&repo, lost);
+    repo.shutdown();
 }

@@ -368,7 +368,9 @@ fn ask(s: &Scratch, p: &Pong, op: &Request, end: Instant) -> Result<socket::Repl
 }
 fn refused(what: &str, why: Refusal) -> Box<dyn std::error::Error> {
     let text = format!("{what}: {why:?}");
-    if why == Refusal::Busy {
+    if why == Refusal::Full {
+        serving::refused(why).into()
+    } else if why == Refusal::Busy {
         serving::busy().into()
     } else if why == Refusal::Unavailable {
         Left(text).into()
