@@ -51,9 +51,15 @@ fn repository_root(root: &Path, common: &Path) -> PathBuf {
 }
 /// Select the same repository and pool stack before any worktree registers.
 pub fn configured_remote(common: &Path, pools: PathBuf) -> bool {
-    load_remote_settings_at(pools)
-        .stack_for(&repository_root(common, common), common)
-        .is_some_and(|(_, stack)| stack.pools.iter().any(|p| p.lane().is_some()))
+    let mut omitted = Omitted::default();
+    let settings = load_remote_settings_at(pools, &mut omitted);
+    let root = repository_root(common, common);
+    omitted.file_or_pool
+        || (!omitted.repositories.is_empty()
+            && find_entry(&root, common, |key| omitted.repositories.get(key)).is_some())
+        || settings
+            .stack_for(&root, common)
+            .is_some_and(|(_, stack)| stack.pools.iter().any(|p| p.lane().is_some()))
 }
 
 impl DaemonOptions {
