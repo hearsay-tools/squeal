@@ -2,6 +2,7 @@
 #[cfg(test)]
 mod cap;
 mod checkpoint;
+mod kept;
 #[cfg(test)]
 mod paced;
 use super::*;

@@ -2,6 +2,7 @@
 //! held at the first connection. The fake ssh blocks on a file gate, so the
 //! walk is in progress for as long as the test chooses, with no real guest.
 mod held;
+mod kept;
 mod reason;
 mod stop;
 

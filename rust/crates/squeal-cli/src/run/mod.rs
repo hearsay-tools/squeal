@@ -144,13 +144,17 @@ impl Plan {
         };
         let (live, mut first) = serving::opened(&self.root, end, || {
             let live = Live::connect(&self.root, end, true)?;
-            live.wake()?;
-            let first = if self.lint.is_some() {
-                live.snapshot(true, false)?
-            } else {
-                listed(&live)?
-            };
-            Ok((live, first))
+            let first = live.wake().and_then(|()| {
+                if self.lint.is_some() {
+                    live.snapshot(true, false)
+                } else {
+                    listed(&live)
+                }
+            });
+            match first {
+                Ok(first) => Ok((live, first)),
+                Err(e) => Err(live.kept(self, e)),
+            }
         })?;
         if let Some(lint) = &self.lint {
             return lint.run(self, io, &live, &first);

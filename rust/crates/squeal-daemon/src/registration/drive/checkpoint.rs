@@ -246,25 +246,55 @@ impl Tracker {
         }
     }
     pub fn start(&mut self, owner: &Owner, e: &WorktreeEngine, call: Call) {
-        let reply = match self.admit(owner, e, &call) {
+        let reply = Some(call.reply.clone());
+        let reply = match self.admit(owner, e, &call.command, reply) {
             Ok(None) => return, // the opening write now owns the reply
             Ok(Some(receipt)) => Ok(receipt),
             Err(error) => Err(error),
         };
         let _ = call.reply.try_send(reply);
     }
+    /// As `start`, for a request whose client has gone. False: not now.
+    pub fn start_kept(
+        &mut self,
+        owner: &Owner,
+        e: &WorktreeEngine,
+        fast: bool,
+        force: bool,
+    ) -> io::Result<bool> {
+        let view = e.status_view();
+        let asked = Command::Explicit(Explicit::Checkpoint {
+            revision: view.control().revision,
+            withdrawals: view.withdrawals() as i64,
+            fast,
+            force,
+        });
+        match self.admit(owner, e, &asked, None) {
+            Ok(_) => Ok(true),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::InvalidInput
+                ) =>
+            {
+                Ok(false)
+            }
+            Err(e) => Err(e),
+        }
+    }
     fn admit(
         &mut self,
         owner: &Owner,
         e: &WorktreeEngine,
-        call: &Call,
+        asked: &Command,
+        reply: Option<Reply>,
     ) -> io::Result<Option<Response>> {
         let Command::Explicit(Explicit::Checkpoint {
             revision,
             withdrawals,
             fast,
             force,
-        }) = call.command
+        }) = *asked
         else {
             unreachable!()
         };
@@ -354,7 +384,7 @@ impl Tracker {
             );
         }
         let write = store::open(owner, &active)?;
-        let opening = Slot::Opening(active, write, Some(call.reply.clone()));
+        let opening = Slot::Opening(active, write, reply);
         if covering.is_some() {
             self.children.push(opening);
         } else {
