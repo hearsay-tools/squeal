@@ -80,7 +80,7 @@ def stop(p):
 try:
  cmd(['git','init','-q',root]); (root/'squeal.config.json').write_text('{"nodeTest":[{"name":"node","include":["*.test.cjs"]}]}')
  cmd(['git','add','.'],root); cmd(['git','-c','user.name=probe','-c','user.email=probe@example.org','commit','-qm','init'],root)
- # Forty actual open worktrees and 100,000 waiting rows on the same clone.
+ # Forty git worktrees; the existing clone cap serves32, with100,000 waiting rows.
  # Deleted/stopped roots are replaced by new registrations.
  allroots=[root]
  for i in range(1,40):
@@ -88,16 +88,17 @@ try:
   cmd(['git','worktree','add','-q','-b','many%d'%i,target],root)
   allroots.append(target)
  p=launch()
- for i,target in enumerate(allroots):
+ for i,target in enumerate(allroots[:32]):
   cmd([exe,'daemon',target],target)
   wait(lambda:stored(allroots[:i+1]),'settled timing registration '+str(i))
- wait(lambda:len(held(p))==40,'forty worktrees'); wait(lambda:stored(allroots),'all stored registrations'); p.send_signal(signal.SIGSTOP)
+ allroots=allroots[:32]
+ wait(lambda:len(held(p))==32,'thirty-two served worktrees'); wait(lambda:stored(allroots),'all stored registrations'); p.send_signal(signal.SIGSTOP)
  db=sqlite3.connect(store,timeout=2); allids=dict(db.execute('select root,id from worktrees'))
  db.execute('delete from test_file_keys')
  for r in allroots:
-  db.executemany("insert into test_file_keys(worktree_id,project,path,key,revision,pending) values (?,'probe',?,'k',1,'queued')",((allids[str(r)],f'test-{k}.test.cjs') for k in range(2500)))
+  db.executemany("insert into test_file_keys(worktree_id,project,path,key,revision,pending) values (?,'probe',?,'k',1,'queued')",((allids[str(r)],f'test-{k}.test.cjs') for k in range(3125)))
  db.commit(); db.close()
- counts={str(r):(2500,0) for r in allroots}; check(p,allroots,counts)
+ counts={str(r):(3125,0) for r in allroots}; check(p,allroots,counts)
  # Writer runs continuously; log each commit's duration and associate it with the concurrent reader.
  halt=threading.Event(); writes=[]; phase=['idle']; errors=[]
  def writer():
@@ -114,13 +115,13 @@ try:
   for label,binary in [('base',BASE/'base-bin'),('head',exe)] if i%2==0 else [('head',exe),('base',BASE/'base-bin')]:
    phase[0]=label; j,elapsed,code=ps(binary); times[label].append(elapsed*1000); exits[label][code]=exits[label].get(code,0)+1
    if label=='head':
-    d=rows(j,p)[0]; assert len(d['worktrees'])==40,d
+    d=rows(j,p)[0]; assert len(d['worktrees'])==32,d
     assert d['work']['pending']==100000 and d['work']['running']==0,d
  halt.set(); thread.join(); assert not errors,errors
  # Successful hook-equivalent writers took no timeout while the daemon was unable to answer IPC.
  def stats(xs):
   xs=sorted(xs); return {'n':len(xs),'median_ms':statistics.median(xs),'p95_ms':xs[int(.95*(len(xs)-1))],'max_ms':max(xs)}
- results['B']={'ps':{k:stats(v) for k,v in times.items()},'exit_codes':exits,'writes':{k:stats([v for label,v in writes if label==k]) for k in times},'writer_errors':errors,'daemon_sigstopped':True,'worktrees':40,'test_rows':100000}
+ results['B']={'ps':{k:stats(v) for k,v in times.items()},'exit_codes':exits,'writes':{k:stats([v for label,v in writes if label==k]) for k in times},'writer_errors':errors,'daemon_sigstopped':True,'worktrees':40,'served_worktrees':32,'test_rows':100000}
  (TMP/'timings.json').write_text(json.dumps({'ps':times,'writes':writes}))
  stop(p)
  # Read-only checks on a quiescent clone: contents, sizes and file set remain stable.
