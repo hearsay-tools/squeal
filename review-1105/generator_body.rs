@@ -8,7 +8,7 @@ fn next(r: &mut u64) -> usize {
 fn advance(e: &mut WorktreeEngine, log: &mut Log, whole: bool, allow: bool) {
     let mut saw = false;
     until(|| {
-        if allow {
+        if allow || whole || e.partial_inventory() {
             log.step(e);
         } else {
             e.step_with(0, 1000, |_| None, |_| {}).unwrap();
