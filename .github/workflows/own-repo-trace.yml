@@ -14,7 +14,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { side: A, ref: b3c49fcd0fb34182025d2ff05ba7ce7d8590d06b }
+          - { side: A, ref: 5f00123086e8a89cfc80a73b49110fb1c838d01e }
           - { side: C, ref: '' }
     env:
       TARGET: x86_64-unknown-linux-musl
