@@ -75,7 +75,19 @@ pub(crate) fn gone(root: &Path, rel: &Path) -> bool {
 /// Is the project's `name` what a load looked for on its way to a module that
 /// this run found at `/name` (`outside`, 032-880)? The ending can differ: beside
 /// `/tmp/m.mjs` it asks for `tmp/m.mts` and `tmp/m/index.js`.
-fn on_the_way(name: &str, outside: &[&str]) -> bool {
+fn on_the_way(name: &str, outside: &[&str], root: Option<&str>) -> bool {
+    // RuntimeImports.#targets joins the absolute URL path to the Vitest
+    // project's root. Only undo that join for comparison: the learned input
+    // and every check of absence still use the full worktree path.
+    let name = match root {
+        None | Some(".") => name,
+        Some(dir) => {
+            let Some(relative) = name.strip_prefix(dir).and_then(|p| p.strip_prefix('/')) else {
+                return false;
+            };
+            relative
+        }
+    };
     outside.iter().any(|file| {
         let stem = Path::new(file).with_extension("");
         let path = format!("/{name}");
@@ -110,14 +122,14 @@ impl Listing {
     /// leaves out: (B) one the run both read and wrote (`rewritten`), or
     /// (A) one git ignores below a directory the run wrote (`written`). A name
     /// two files of this report claim is no file's own. Also those that no load
-    /// of the run found (`absent`). `loads`: this file's runner reports only what
-    /// it has loaded.
-    pub(crate) fn scratch(
+    /// of the run found (`absent`). `project` gives whether this file's runner
+    /// reports only loads, and the Vitest root if known.
+    pub(crate) fn scratch<'a>(
         &self,
         ledger: &Ledger,
         launch: &Launch,
         rows: &[Value],
-        loads: impl Fn(&TestFileRef) -> bool,
+        project: impl Fn(&TestFileRef) -> (bool, Option<&'a str>),
     ) -> io::Result<Scratch> {
         let mut claims = vec![];
         let mut asked = vec![];
@@ -152,10 +164,11 @@ impl Listing {
                 }
                 other.insert(file.clone(), names);
             }
+            let (loads, root) = project(&file);
             let outside: Vec<_> = strings(row, "outside").collect();
             for p in new.into_iter().filter(|p| absent.contains(p)) {
                 // Of a run elsewhere nothing here tells who made a name there.
-                let counts = launch.there.is_none() || on_the_way(p, &outside);
+                let counts = launch.there.is_none() || on_the_way(p, &outside, root);
                 if counts && seen.insert(p) {
                     let again = fixed(p, &random).map(Path::to_owned);
                     claims.push((file.clone(), p, Kind::Missed { again }));
@@ -166,7 +179,6 @@ impl Listing {
             }
             // What was loaded was there, so something made it during the run.
             let there: HashSet<_> = strings(row, "modules").collect();
-            let loads = loads(&file);
             for p in strings(row, "paths").chain(strings(row, "directories")) {
                 let mut dirs = Path::new(p).ancestors().skip(1);
                 let fixed = fixed(p, &random);

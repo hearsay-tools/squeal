@@ -311,12 +311,15 @@ impl WorktreeEngine {
         // the run is judged. A git or disk error proves nothing, so every path
         // stays an input and refuses the run.
         let index = self.inventory.index.as_ref();
-        let loads = |file: &TestFileRef| {
-            let project = index.and_then(|i| i.projects.get(&file.project));
-            project.is_some_and(|p| {
-                let runner = &p.environment.descriptor.runner_name;
-                matches!(&**runner, "node-test" | "pytest")
-            })
+        let project = |file: &TestFileRef| {
+            let Some(p) = index.and_then(|i| i.projects.get(&file.project)) else {
+                return (false, None);
+            };
+            let runner = p.environment.descriptor.runner_name.as_str();
+            (
+                matches!(runner, "node-test" | "pytest"),
+                p.vitest_root.as_deref(),
+            )
         };
         // The run has read all it will, and nothing of it is saved yet.
         if let (Some(launch), Some(rows)) = (&mut f.launch, v["observed"].as_array()) {
@@ -325,7 +328,7 @@ impl WorktreeEngine {
         let scratch = match (&f.launch, v["observed"].as_array()) {
             (Some(launch), Some(rows)) => self
                 .listing
-                .scratch(&self.ledger, launch, rows, loads)
+                .scratch(&self.ledger, launch, rows, project)
                 .unwrap_or_default(),
             _ => Scratch::default(),
         };

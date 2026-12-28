@@ -356,7 +356,11 @@ make the same key.
 
 Only names that a load looked for on its way to a module outside the project
 count: the same row has that module in `outside`, at `/` and the name, or with
-another ending (`on_the_way`). Any other missed name of a guest, `./x.mjs` or one
+another ending (`on_the_way`). In Vitest the name is relative to the project's
+`resolvedConfig.root`, not the test directory or the worktree (032-1099).
+Only the comparison drops that prefix. The proof and the learned missing part
+keep it, so a later `app/tmp` invalidates the run in `app`.
+Any other missed name of a guest, `./x.mjs` or one
 in the project's own `tmp`, is refused once, as before: somebody can have made it
 there for a moment, and only the names that a run has in its key speak for that.
 `outside` has real paths, so where the temporary folder is a link (`/tmp` on a Mac)
