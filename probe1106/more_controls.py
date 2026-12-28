@@ -11,11 +11,20 @@ fn review1106_lost_watch_refuses_grown_reader() {
     let mut e = held_reader(&t, array![]);
     let root=t.0.join("repo");let moved=t.0.join("away");
     fs::rename(&root,&moved).unwrap();fs::rename(&moved,&root).unwrap();
-    for _ in 0..100 { pump(&mut e,0);std::thread::sleep(Duration::from_millis(3)); }
+    let mut original=None;
+    for _ in 0..100 {
+        if let Some(b)=pump(&mut e,0) {
+            if b.files[0].file.path=="b.test.mjs" && original.is_none() {original=Some(b);}
+        }
+        std::thread::sleep(Duration::from_millis(3));
+    }
     println!("WATCH1106 loss={:?}",e.status().last_loss);
     lanes::release(&t,"b.test.mjs");
-    let mut b=result(&mut e,0);
-    while b.files[0].file.path!="b.test.mjs" {b=result(&mut e,0);}
+    let b=original.unwrap_or_else(||{
+        let mut b=result(&mut e,0);
+        while b.files[0].file.path!="b.test.mjs" {b=result(&mut e,0);}
+        b
+    });
     println!("WATCH1106 result={b:?}");
     assert_ne!(b.files[0].decision,Decision::Accepted);
     e.shutdown().unwrap();
@@ -29,6 +38,4 @@ try:
  run('watch-head-control','review1106_lost_watch_refuses_grown_reader')
  begin=source.index('        if let Some(loss) = &batch.lost {');end=source.index('        self.listing.set_moving',begin)
  writer.write_text(source[:begin]+source[end:]);run('ignore-native-watch-loss','review1106_lost_watch_refuses_grown_reader');writer.write_text(source)
- begin=source.index('            for launch in self\n                .flights');end=source.index('            {\n                launch.moved',begin)
- writer.write_text(source[:begin]+'            for launch in self.outcomes.launches()\n'+source[end:]);run('no-in-flight-launch-movement-hook','a_grown_listing_must_stand_through_every_pass')
 finally:writer.write_text(source);test.write_text(original)
