@@ -16,8 +16,8 @@ f='squeal.config.json'; d=json.load(open(f)); d['baseline']['onStart']='lookup-o
 P
   clean git commit -qam "look up only"
   watched start clean squeal start; sleep 60
-  for f in $FILES; do watched "$(basename $f .test.ts)" clean squeal run $f; clean squeal why $f 2>&1 | grep -A2 'Known state' || true; done
-  watched together clean squeal run $FILES
+  for f in $FILES; do watched "$(basename $f .test.ts)" clean squeal run tests $f --wait 240000; clean squeal why $f 2>&1 | grep -A2 'Known state' || true; done
+  watched together clean squeal run tests $FILES --wait 240000
   clean squeal stop || echo "stop: $?"
 else
   for f in $FILES; do n=$(basename $f .test.ts); watched $n clean pnpm exec vitest run $f
