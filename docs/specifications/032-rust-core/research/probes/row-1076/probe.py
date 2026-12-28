@@ -152,10 +152,10 @@ class Trial:
         (self.root / "node_modules").symlink_to(self.source / "node_modules", target_is_directory=True)
         controlled = self.opt.settings_group == "controlled"
         settings = "cache:false,isolate:false,maxWorkers:2,fileParallelism:true," if controlled else ""
-        self.write("vitest.config.mjs", "export default {test:{include:['test/*.test.mjs']," + settings + "},plugins:[{name:'probe-window',async load(id){if(id.includes('/test/')&&id.endsWith('.mjs'))await new Promise(r=>setTimeout(r,15));}}]};\n")
+        self.write("vitest.config.mjs", "export default {test:{include:['test/*.test.mjs']," + settings + "},plugins:[{name:'probe-window',async load(id){if(id.includes('/test/')&&id.endsWith('.mjs'))await new Promise(r=>setTimeout(r," + str(self.opt.load_delay_ms) + "));}}]};\n")
         policy = {} if not controlled else dict(
             baseline=dict(onStart="lookup-only"), coverage=dict(enabled=False),
-            runner=dict(tierSize=4, backlogTierSize=210, timeoutMs=120000, nice=0),
+            runner=dict(tierSize=1 if self.opt.load_delay_ms >= 100 else 4, backlogTierSize=210, timeoutMs=120000, nice=0),
             stop=dict(waitMs=0, blockOnKnownFailures=False, requireFullSuite=False))
         self.write("squeal.config.json", json.dumps(policy))
         self.record("settings", group="controlled" if controlled else "defaults", policy=policy)
@@ -179,6 +179,8 @@ class Trial:
         self.git("add", "src/helper.mjs", "test/branch.test.mjs")
         self.git("commit", "-qm", "alternate helper and additional test")
         self.alternate = self.git("rev-parse", "HEAD")
+        if self.opt.case == "B" and self.opt.kill_edit == "branch":
+            self.branch_truth = self.truth("alternate-fixture-check")
         self.git("switch", "--detach", self.clean)
         self.baseline = self.truth("fixture-check")
         if len(self.baseline) != N or any(v != "pass" for v in self.baseline.values()):
@@ -264,6 +266,8 @@ class Trial:
                           listed=j.get("testFilesListed"), refinedRevision=j.get("refinedRevision"),
                           runnerPartPending=j.get("runnerPartPending"),
                           listingOpen=j.get("testFilesListed") is False or j.get("runnerPartPending") is True,
+                          ownCurrent=current.get(self.testname(0)),
+                          otherReadersNotCurrent=sum(self.testname(i) not in current for i in range(1, HALF)),
                           ageSinceEditMs=age)
         with self.lock:
             self.snapshots.append(row)
@@ -393,7 +397,10 @@ class Trial:
         self.phase = "calibration"
         durations = []
         for stamp in [-10]:
-            self.helper(1, stamp)
+            if self.opt.kill_edit == "branch":
+                self.git("switch", "-f", "--detach", self.alternate)
+            else:
+                self.helper(1, stamp)
             began = time.monotonic()
             opened = None
             while time.monotonic() - began < 60:
@@ -406,7 +413,10 @@ class Trial:
                     durations.append(1000 * (time.monotonic() - opened))
                     break
                 time.sleep(.02)
-            self.helper(0, 0)
+            if self.opt.kill_edit == "branch":
+                self.git("switch", "-f", "--detach", self.clean)
+            else:
+                self.helper(0, 0)
             self.await_current(self.baseline)
         if durations:
             self.listing_ms = sum(durations) / len(durations)
@@ -509,38 +519,31 @@ class Trial:
                     self.helper_peer(0, 0)
                 reset_settled = self.await_current(self.baseline)
                 with self.lock:
+                    before_edit = self.snapshots[-1] if self.snapshots else {}
                     self.snapshots = []
                     self.packets = []
                     self.pending_raw = {}
                 first_start = time.monotonic() - self.start
                 self.phase = "editing-first"
-                self.helper(1, stamp + 1)
+                if self.opt.case == "B" and self.opt.kill_edit == "branch":
+                    self.git("switch", "-f", "--detach", self.alternate)
+                else:
+                    self.helper(1, stamp + 1)
                 self.phase = "first-edit"
                 delay = self.rand.uniform(0, 6)
                 kill_window = None
                 if self.opt.case == "B":
-                    end = time.monotonic() + 30
-                    while time.monotonic() < end:
-                        self.snapshot()
-                        with self.lock:
-                            last = self.snapshots[-1] if self.snapshots else {}
-                        if last.get("listingOpen"):
-                            break
-                        time.sleep(.02)
-                    else:
-                        self.results.append(dict(round=self.round, outcome="no-witnessed-open-listing", completed=False))
-                        self.save()
-                        continue
-                    delay = self.rand.uniform(0, self.listing_ms / 1000)
+                    delay = self.rand.uniform(0, self.listing_ms / 1000 + 1)
                     time.sleep(delay)
-                    self.snapshot()
                     with self.lock:
-                        at_kill = self.snapshots[-1]
-                        told_before_kill = [p for p in self.packets if any(identifier == "000" for _,identifier in p["told"])]
-                    kill_window = dict(listingMs=self.listing_ms, delayMs=delay*1000, listedAtKill=at_kill["listed"], listingOpenAtKill=at_kill["listingOpen"], ownTestAlreadyTold=bool(told_before_kill))
-                    self.record("kill-window", listingMs=self.listing_ms, delayMs=delay*1000,
-                                listedAtKill=at_kill["listed"], listingOpenAtKill=at_kill["listingOpen"], ownTestAlreadyTold=bool(told_before_kill),
-                                observationAt=at_kill["t"])
+                        at_kill = self.snapshots[-1] if self.snapshots else before_edit
+                        told_before_kill = [p for p in self.packets if p["began"] >= first_start and any(v == "FAIL" and identifier == "000" for v,identifier in p["told"])]
+                    kill_window = dict(edit=self.opt.kill_edit, listingMs=self.listing_ms, delayMs=delay*1000,
+                                       listedAtKill=at_kill.get("listed"), listingOpenAtKill=at_kill.get("listingOpen"),
+                                       ownCurrent=at_kill.get("ownCurrent"), notCurrent=at_kill.get("notCurrent"),
+                                       ownTestAlreadyTold=bool(told_before_kill), observationAt=at_kill.get("t"),
+                                       observationAgeMs=1000*(time.monotonic()-self.start-at_kill["t"]) if at_kill else None)
+                    self.record("kill-window", **kill_window)
                     self.kill_daemon()
                     self.phase = "final"
                     start = time.monotonic() - self.start
@@ -553,7 +556,8 @@ class Trial:
                     label = self.mutate_second(variant, stamp + 1)
                     self.phase = "final"
                     start = time.monotonic() - self.start
-                first = self.compare(self.first_truth, "first-edit", first_start)
+                first_truth = self.branch_truth if self.opt.case == "B" and self.opt.kill_edit == "branch" else self.first_truth
+                first = self.compare(first_truth, "first-edit", first_start)
                 truth = self.truth("final")
                 settled = self.await_current(truth)
                 final = self.compare(truth, "final", start)
@@ -576,6 +580,9 @@ class Trial:
                               told=self.notifications(self.round),
                               expectedFinal=dict(files=len(truth),failures=[p for p,v in truth.items() if v=="fail"]),
                               expectedFixed=dict(files=len(fixed_truth),failures=[p for p,v in fixed_truth.items() if v=="fail"]))
+                with self.lock:
+                    before_second = [s for s in self.snapshots if s["t"] <= start]
+                result["lastBeforeSecond"] = before_second[-1] if before_second else before_edit
                 self.results.append(result)
                 self.record("round-result", result=result)
                 self.save()
@@ -597,6 +604,7 @@ class Trial:
         summary = dict(case=self.opt.case, version=self.opt.version, binary=self.opt.version,
                        sha=BASE if self.opt.version == "base" else HEAD,
                        planned=self.opt.rounds, group=self.opt.settings_group,
+                       loadDelayMs=self.opt.load_delay_ms, killEdit=self.opt.kill_edit,
                        listingWindowMs=self.listing_ms, attempted=len(self.results),
                        completed=sum("final" in r for r in self.results), results=self.results)
         (self.out / "results.json").write_text(json.dumps(summary, indent=2))
@@ -613,6 +621,8 @@ def main():
     parser.add_argument("--rounds", type=int, required=True)
     parser.add_argument("--kill-window-ms", type=float, default=0)
     parser.add_argument("--settings-group", choices=["defaults", "controlled"], required=True)
+    parser.add_argument("--load-delay-ms", type=int, default=15)
+    parser.add_argument("--kill-edit", choices=["helper", "branch"], default="helper")
     parser.add_argument("--variant", type=int, choices=range(9))
     opt = parser.parse_args()
     trial = Trial(opt)
