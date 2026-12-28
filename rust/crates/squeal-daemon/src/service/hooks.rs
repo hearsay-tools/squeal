@@ -288,7 +288,12 @@ impl Service {
         end: Instant,
         driver: impl FnOnce(&mut Live<'_>) -> Reply,
     ) -> Reply {
-        let engine = self.registry.lock().unwrap().active(root, id, end)?;
+        // Until the receipt resolves, pin a poll without renewing the grace.
+        let engine = if matches!(hook.action, Action::Poll(_)) {
+            self.registry.lock().unwrap().background(root, id, end)?
+        } else {
+            self.registry.lock().unwrap().active(root, id, end)?
+        };
         self.engine_event(engine, supplied, hook, end, driver)
     }
 
@@ -336,7 +341,11 @@ impl Service {
         let env =
             hook_registration::environment(&self.scratch, &engine.settings, engine.handle.temp())?;
         let source = Active::Engine(engine.clone());
-        let fence = LiveFence::driver(self, &source, &key, hook.harness, pins.as_ref(), changes);
+        let mut fence =
+            LiveFence::driver(self, &source, &key, hook.harness, pins.as_ref(), changes);
+        if let (Action::Poll(id), Some((_, pin))) = (&hook.action, &pins) {
+            fence.background = engine.book.stamped(pin, id);
+        }
         let mut ctx = Live {
             scratch: &self.scratch,
             settings: &engine.settings,

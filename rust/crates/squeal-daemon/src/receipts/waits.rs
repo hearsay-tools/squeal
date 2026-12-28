@@ -18,6 +18,16 @@ pub(super) struct Wait<P> {
     idle_news_by: Option<Instant>,
     // None during a projection. Keep the token cancellable but not reusable.
     state: Option<P>,
+    // Provisional during checkout. Any intervening write vetoes the
+    // observation, even if it finishes before the poll returns.
+    may_yield: bool,
+}
+
+#[cfg(feature = "daemon-allocator")]
+impl<P> Wait<P> {
+    pub(super) fn pins(&self, now: Instant) -> bool {
+        self.deadline > now && (self.state.is_none() || !self.may_yield)
+    }
 }
 
 /// Owned state for one poll, not a lane, guard, transaction or reservation.
@@ -27,6 +37,7 @@ pub struct Poll<P> {
     id: WaitId,
     deadline: Instant,
     pub state: P,
+    pub(crate) empty_idle: bool,
 }
 
 impl<P> Poll<P> {
@@ -119,6 +130,7 @@ impl<E, P> Authority<E, P> {
                 idle_news_by,
                 deadline,
                 state: Some(state),
+                may_yield: false,
             });
             Ok(id)
         })
@@ -128,13 +140,24 @@ impl<E, P> Authority<E, P> {
         self.with_slot(pin, |slot| {
             let index = slot.wait_index(id)?;
             let wait = &mut slot.waits[index];
+            let state = wait.state.take().ok_or(Error::Stale)?;
+            wait.may_yield = wait.idle_news_by.is_some();
             Ok(Poll {
                 pin: pin.clone(),
                 id: id.clone(),
                 deadline: wait.deadline,
-                state: wait.state.take().ok_or(Error::Stale)?,
+                state,
+                empty_idle: false,
             })
         })
+    }
+
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn stamped(&self, pin: &Pin, id: &WaitId) -> bool {
+        self.access(pin, |slot| {
+            Ok(slot.waits[slot.wait_index(id)?].idle_news_by.is_some())
+        })
+        .unwrap_or(false)
     }
 
     /// After a Busy checkout, rotate only parked Slow or stamped Idle. The
@@ -190,6 +213,7 @@ impl<E, P> Authority<E, P> {
             }
             wait.id = next.clone();
             wait.state = Some(poll.state);
+            wait.may_yield &= poll.empty_idle;
             Ok(next)
         })
     }
@@ -224,6 +248,14 @@ impl<E, P> Authority<E, P> {
 }
 
 impl<E, P> Slot<E, P> {
+    pub(super) fn begin_write(&mut self) {
+        self.write = super::Write::Busy;
+        // A later End can leave new scope on the same turn.
+        for wait in &mut self.waits {
+            wait.may_yield = false;
+        }
+    }
+
     fn wait_index(&self, id: &WaitId) -> Result<usize, Error> {
         let index = self
             .waits

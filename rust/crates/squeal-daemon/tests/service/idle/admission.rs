@@ -315,3 +315,6 @@ fn a_returning_waiter_replaces_only_its_own_parked_token() {
     let last = pending(s.call(Action::Poll(last)).unwrap());
     s.call(Action::Cancel(last)).unwrap();
 }
+
+#[path = "admission/pressure.rs"]
+mod pressure;

@@ -25,6 +25,9 @@ impl Activity {
     }
     pub(super) fn touch(&mut self, now: Instant) {
         self.used = self.used.max(now);
+        self.contact(now)
+    }
+    pub(super) fn contact(&mut self, now: Instant) {
         self.since = self.since.max(now)
     }
 
