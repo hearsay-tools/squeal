@@ -1,4 +1,4 @@
-name: Walk check (032-1082), one name once
+name: Walk check (032-1082), syntax tree
 on:
   push:
     branches: [cez/60735288-walk-check]
@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-        with: { ref: cez/60735288-shared-walks }
+        with: { ref: cez/60735288-walk-forms }
       - uses: actions/cache@v4
         with: { path: "~/.cargo/registry\nrust/target", key: "walk-check-${{ github.sha }}", restore-keys: "walk-check-\nwalk-join-new-\nlater-probe3-" }
       - uses: pnpm/action-setup@v4
