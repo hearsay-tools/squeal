@@ -74,7 +74,7 @@ fn independent_client_rounds() {
         let leaked_status=leaks(&status.stdout);
         let leaked_hook=leaks(&hook);
         let keeps_version=!repair || matches!(case,1|3) || text.contains("node@22.19.0") && status.stdout.contains("node@22.19.0");
-        let logs=fs::read_dir(repo.root.join(".git/squeal/logs")).unwrap().flatten().map(|f|fs::read_to_string(f.path()).unwrap_or_default()).collect::<String>();
+        let logs=fs::read_dir(repo.root.join(".git/squeal/logs")).into_iter().flatten().flatten().map(|f|fs::read_to_string(f.path()).unwrap_or_default()).collect::<String>();
         let new_log=logs.lines().filter(|l|l.contains("remote pool box unreachable (")).collect::<Vec<_>>().join("\n");
         let leaked_log=leaks(&new_log);
         let log_ok=!repair || matches!(case,1|3) || !new_log.is_empty() && !leaked_log && new_log.contains("node@22.19.0");
