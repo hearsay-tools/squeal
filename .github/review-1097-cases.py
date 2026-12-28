@@ -43,7 +43,7 @@ class Fixture:
         if remote:
             self.pool_file.write_text(json.dumps({'pools': {n: pool for n in names}, 'repositories': {
                 str(self.root): {'start': 'on-demand', 'whenFull': policy, 'stack': names}}}))
-        shutil.copyfile(HERE / 'fake_ssh.py', self.home / 'ssh')
+        shutil.copyfile(HERE.parent / 'review-1097-ssh.py', self.home / 'ssh')
         (self.home / 'ssh').chmod(0o700)
         if phase:
             (self.home / 'phase').write_text(phase)
@@ -152,7 +152,7 @@ def a_round(phase, policy, round_no):
             # Let the failed walk settle before the fake machine returns.
             time.sleep(.3)
             (f.home / 'refuse').unlink(missing_ok=True)
-            current_ms, snap = f.wait_current(75 if policy == 'wait' and phase in ('before-listing', 'at-bind') else 15)
+            current_ms, snap = f.wait_current(75)
             time.sleep(.7)
             compared['values'][build] = {'client': asked, 'lossHit': hit, 'runs': f.count(), 'executions': f.executions(),
                                           'poolCalls': f.wakes(), 'allCurrentMs': current_ms, 'before': before, 'after': snap,

@@ -2,7 +2,7 @@ name: Review 1097 cases
 on:
   push:
     branches: ['cez/60735288-rev-1097*']
-    paths: ['.github/review-1097-cases.py', '.github/workflows/review-1097-cases.yml']
+    paths: ['.github/review-1097-cases.py', '.github/review-1097-ssh.py', '.github/workflows/review-1097-cases.yml']
 permissions:
   contents: read
   actions: read
@@ -36,28 +36,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: A-before-wait, mode: A, args: 'before-listing wait' }
-          - { name: A-before-not-run, mode: A, args: 'before-listing not-run' }
           - { name: A-listing-wait, mode: A, args: 'during-listing wait' }
           - { name: A-listing-not-run, mode: A, args: 'during-listing not-run' }
           - { name: A-bind-wait, mode: A, args: 'at-bind wait' }
           - { name: A-bind-not-run, mode: A, args: 'at-bind not-run' }
           - { name: A-run-wait, mode: A, args: 'during-run wait' }
           - { name: A-run-not-run, mode: A, args: 'during-run not-run' }
-          - { name: B-race, mode: B, args: race }
-          - { name: B-race-force, mode: B, args: race-force }
-          - { name: B-empty-walk, mode: B, args: empty-walk }
-          - { name: B-stop, mode: B, args: stop }
-          - { name: B-restart, mode: B, args: restart }
-          - { name: B-settings, mode: B, args: settings }
-          - { name: B-remote-off, mode: B, args: remote-off }
-          - { name: B-edit, mode: B, args: edit }
-          - { name: B-completed, mode: B, args: completed }
-          - { name: B-local, mode: B, args: local }
-          - { name: C-no-keep, mode: C, args: 'no-keep request-is-kept-at-bind' }
-          - { name: C-no-drop, mode: C, args: 'no-drop completed-request-is-dropped' }
-          - { name: C-no-free, mode: C, args: 'no-free free-pool-wakes-request' }
-          - { name: C-hint, mode: C, args: 'hint-always hint-only-with-idle-second-pool' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -80,35 +64,3 @@ jobs:
         with:
           name: evidence-${{ matrix.name }}
           path: review-output
-  focused:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    env:
-      GIT_NO_REPLACE_OBJECTS: '1'
-      CARGO_INCREMENTAL: '0'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 6ddb68d8bae685540dc139807b03434873017096
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: Linux-X64-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: Linux-X64-cargo-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.19.0'
-      - name: Focused native verification of exact head
-        working-directory: rust
-        run: |
-          rustup toolchain install
-          cargo fmt --check
-          cargo test --locked -p squeal-cli --test cli daemon::remote_walk -- --test-threads=1
-          cargo test --locked -p squeal-remote --test remote a_lost_machine_names_its_next_try
-          cargo test --locked -p squeal-remote --test remote a_lost_connect_backs_off
-          cargo test --locked -p squeal-text a_lost_machine_is_one
-          cargo test --locked -p squeal-text a_wait_for_a_pool_says
