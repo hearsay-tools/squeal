@@ -56,9 +56,11 @@ def recount(rows):
                 if call['t']-call['result']['ms']/1000 >= edited[row['root']]
                 and packet.get('revision') == row['revision']
                 and packet.get('selection',{}).get('testFiles') == row['rows']]
-            refused = row.get('noVerdict')
+            refused = (row['noVerdict'] and row.get('reason') in ['unsynced','deadline']) if 'noVerdict' in row else None
             if refused is None and candidates:
-                refused = all(packet.get('selection',{}).get('result')=='none' for _,packet in candidates)
+                refused = all(packet.get('selection',{}).get('result')=='none'
+                    and packet.get('selection',{}).get('reason') in ['unsynced','deadline']
+                    for _,packet in candidates)
             metrics['refused'] += refused is True
             if row['crossed']:
                 metrics['crossed'] += 1
