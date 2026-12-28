@@ -2,6 +2,7 @@
 //! while a gated test runs, then the daemon stops, dies or drops only this
 //! root. After an explicit start the test runs again and fails, and the same
 //! waiter process tells it once. No hook runs in between unless a case says so.
+mod pressure;
 use super::super::handover::{killed::kill, start};
 use super::*;
 use std::path::{Path, PathBuf};

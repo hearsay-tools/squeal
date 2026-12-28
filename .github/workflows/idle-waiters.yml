@@ -1,0 +1,37 @@
+name: Idle waiters 1104
+on:
+  push:
+    branches: ['cez/60735288-idle-waiters-probe']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: rust
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: rustup toolchain install && rustc --version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - name: Parked sessions
+        run: |
+          cat /proc/loadavg
+          awk '$1>=12{exit 1}' /proc/loadavg
+          nice -n 10 cargo test --locked -j 4 -p squeal-cli --test cli -- daemon::restart::waiter::resumed::pressure --nocapture
