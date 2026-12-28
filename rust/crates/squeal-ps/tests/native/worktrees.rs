@@ -43,6 +43,7 @@ impl Clone {
         let life = squeal.join("daemon-lifetime.lock");
         fs::File::create(&life).unwrap();
         fs::create_dir_all(clone.base().join("proc/1/fd")).unwrap();
+        fs::create_dir_all(clone.base().join("proc/1/fdinfo")).unwrap();
         fs::write(clone.base().join("proc/locks"), "").unwrap();
         clone.lock(&life, "FLOCK");
         clone.daemon();
@@ -66,17 +67,28 @@ impl Clone {
         process(self.base(), 1, 0, "squeal", &args);
     }
 
-    fn open(&self, file: &Path) {
+    /// Its descriptor's `fdinfo`.
+    fn open(&self, file: &Path) -> PathBuf {
         self.fds.set(self.fds.get() + 1);
-        let fd = self.base().join(format!("proc/1/fd/{}", self.fds.get()));
-        symlink(file, fd).unwrap();
+        let fd = self.fds.get();
+        symlink(file, self.base().join(format!("proc/1/fd/{fd}"))).unwrap();
+        let info = self.base().join(format!("proc/1/fdinfo/{fd}"));
+        fs::write(&info, "pos:\t0\n").unwrap();
+        info
+    }
+
+    /// Held by the daemon, and missing in `/proc/locks`.
+    fn lock_unlisted(&self, file: &Path, kind: &str) -> String {
+        let info = self.open(file);
+        let key = self.source.file_key(file).unwrap();
+        let line = format!("1: {kind}  ADVISORY  WRITE 1 {key} 0 EOF\n");
+        fs::write(&info, format!("pos:\t0\nlock:\t{line}")).unwrap();
+        line
     }
 
     fn lock(&self, file: &Path, kind: &str) {
-        self.open(file);
+        let line = self.lock_unlisted(file, kind);
         let locks = self.base().join("proc/locks");
-        let key = self.source.file_key(file).unwrap();
-        let line = format!("1: {kind} ADVISORY WRITE 1 {key} 0 EOF\n");
         fs::write(&locks, fs::read_to_string(&locks).unwrap() + &line).unwrap();
     }
 
@@ -376,4 +388,25 @@ fn a_typescript_daemon_in_the_same_clone_keeps_its_line() {
         (head.to_owned(), line.replace(&id[..8], "<id>"))
     };
     assert_eq!(line("beside", true), line("alone", false));
+}
+
+/// The kernel builds `/proc/locks` in pieces, so one read can skip a lock that is held.
+#[test]
+fn a_lock_that_the_table_skips_is_still_served() {
+    let clone = Clone::new("skipped");
+    clone.serve("app", 12, 0);
+    clone.lock_unlisted(&clone.worktree("trees/skipped", 5, 0), "POSIX");
+    let text = clone.text(&[]);
+    assert_eq!(cells(&text), pair("2 worktrees", "17 pending"));
+}
+
+#[test]
+fn a_lock_that_cannot_be_told_gives_no_sum() {
+    let clone = Clone::new("untold");
+    clone.serve("app", 12, 0);
+    let info = clone.open(&clone.worktree("trees/untold", 5, 0));
+    fs::remove_file(info).unwrap();
+    let text = clone.text(&["--full"]);
+    assert_eq!(cells(&text), pair("?", "work unknown"));
+    assert!(text.contains("daemon 1 worktrees: "), "{text}");
 }
