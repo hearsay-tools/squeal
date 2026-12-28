@@ -102,6 +102,7 @@ export HOME
 mkdir -p "$HOME"
 cd "$HOME"
 for cmd; do :; done
+case "$cmd" in *" runner-host "*) echo start >> "$HOME/../starts";; esac
 [ -f "$HOME/../frames.sed" ] || exec sh -c "$cmd"
 sh -c "$cmd" | LC_ALL=C sed -u -f "$HOME/../frames.sed"
 "##,
