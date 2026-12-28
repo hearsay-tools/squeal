@@ -364,7 +364,8 @@ impl Outcomes {
                 self.running.remove(&id);
                 // An absent file is an input, but no part of the key.
                 let grown = now.as_ref().is_some_and(|now| {
-                    (now.key != s.key || now.inputs.len() != s.inputs.len())
+                    now.loaded.is_empty()
+                        && (now.key != s.key || now.inputs.len() != s.inputs.len())
                         && stood(&now.inputs, &s.absent(ledger), &own)
                         && s.grown(now).is_some_and(|new| {
                             reply.names(&s, now, ledger, &new.files)
@@ -391,7 +392,14 @@ impl Outcomes {
                     if grown {
                         s.grow(&now);
                     }
-                    out.decision = if stood(&s.inputs, &s.absent(ledger), &own) {
+                    // Only at the very same key, never for a grown one. A
+                    // later disk movement than the ledger still vetoes it.
+                    let mut stable = own;
+                    let certified = now.loaded.iter().all(|&p| {
+                        !moved.contains(&p) && reply.loaded(ledger, &s.file, p) == Some(true)
+                    });
+                    stable.extend(&now.loaded);
+                    out.decision = if certified && stood(&s.inputs, &s.absent(ledger), &stable) {
                         reply.decide(&mut out, &s, &now, ledger, previous, &self.roots)
                     } else {
                         Decision::Unstable

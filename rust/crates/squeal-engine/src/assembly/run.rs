@@ -80,6 +80,9 @@ impl WorktreeEngine {
             let rest = Rest {
                 runs: rest.runs,
                 next: match rest.wait_ms {
+                    Some(_) if f.env.contains_key(&id) && !f.barred.contains(&id) && !f.bar_all => {
+                        Next::Env
+                    }
                     Some(_) if rest.names => Next::Names,
                     Some(ms) => Next::At(at.saturating_add(ms as i64)),
                     None => {
@@ -145,6 +148,14 @@ impl WorktreeEngine {
                         .map(of_key);
                 }
                 let mut current = of_key(index.current(&self.ledger, file)?);
+                if let Some(paths) = f.env.get(&id) {
+                    for &p in paths {
+                        if !self.keying.is_setting(&self.ledger, file, index, p) {
+                            return None;
+                        }
+                        current.loaded.push(p);
+                    }
+                }
                 if let Some(name) = self.config.hosts[inv.part(id)].remote() {
                     current = current.on_remote(name);
                 }
@@ -248,6 +259,11 @@ impl WorktreeEngine {
             self.scheduler.took(f.tier.id, ms);
         }
         self.scheduler.finish(f.tier.id, end, reports);
+        if !f.bar_all {
+            for id in f.env.keys().filter(|id| !f.barred.contains(id)) {
+                self.scheduler.wait_for_edit(*id);
+            }
+        }
         for work in grown {
             self.scheduler.cached(work);
         }

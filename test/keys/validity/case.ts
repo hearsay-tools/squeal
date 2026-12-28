@@ -334,6 +334,8 @@ export interface StoreInput {
 
 /** A fixture the Vitest adapter runs, each run held until the paths it names are heard touched. */
 export interface VitestInput {
+  /** 032-1096: the first instant the host may load project code, with an inactive unreadable file. */
+  readonly hostWithDeniedEnv?: string;
   /** The fixture's files: `$STARTED` and `$HOLD` stand for the held runs' markers, as string literals. */
   readonly files: Readonly<Record<string, string>>;
   /** Policy `vitest.exclude`: test-file globs Squeal does not list (row 011-95). */

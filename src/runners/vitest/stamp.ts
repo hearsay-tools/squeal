@@ -3,6 +3,7 @@ import { lstat, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { isMissing } from "../../core/fs/errors.js";
 import { lstatOrNull } from "../../core/fs/git-layout.js";
+import { blobHash } from "../../core/hash/blob.js";
 import { RACY_WINDOW_MS } from "../../core/hash/stat-cache.js";
 import type { AbsolutePath, EpochMs } from "../../core/types/common.js";
 import type { FileStat } from "../../core/types/watcher.js";
@@ -24,15 +25,15 @@ export function changedBefore(stat: FileStat, at: EpochMs): boolean {
 /** The stat, then the bytes' hash; `null` when the file is gone. */
 export async function readStamp(
   file: AbsolutePath,
+  blob = false,
 ): Promise<{ stat: FileStat; hash: string } | null> {
   const stat = await statOrNull(file);
   if (stat === null) return null;
   try {
+    const bytes = await readFile(file);
     return {
       stat,
-      hash: createHash("sha1")
-        .update(await readFile(file))
-        .digest("hex"),
+      hash: blob ? blobHash(bytes, "sha1") : createHash("sha1").update(bytes).digest("hex"),
     };
   } catch (error) {
     if (isMissing(error)) return null;

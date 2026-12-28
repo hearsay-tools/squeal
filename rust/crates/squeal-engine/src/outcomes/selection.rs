@@ -257,6 +257,7 @@ impl Selection {
 
 /// The independently revalidated key. None at the call site means no proof.
 pub struct Current {
+    pub(crate) loaded: Vec<PathId>,
     pub(super) key: String,
     pub(super) inputs: Vec<PathId>,
     facts: Facts,
@@ -272,6 +273,7 @@ pub struct Current {
 impl Current {
     pub fn local(key: impl Into<String>) -> Self {
         Self {
+            loaded: vec![],
             key: key.into(),
             inputs: vec![],
             facts: None,

@@ -512,6 +512,19 @@ impl WorktreeEngine {
         // The bytes, not a touch: for that the adapter makes another instance.
         let anew = (batch.pass.revision().changes().iter())
             .any(|c| index.is_some_and(|index| index.starts_with(c.path)));
+        // Delay the decision on a writer until the report tells what the
+        // executing process loaded. A listing, patch or other input still bars.
+        let env: Vec<_> = rev
+            .changes()
+            .iter()
+            .map(|c| c.path)
+            .chain(rev.touched().iter().copied())
+            .collect();
+        let settings = !batch.lost
+            && !batch.force_withdrawal
+            && !env.is_empty()
+            && batch.pass.redeclared().is_empty()
+            && index.is_some_and(|i| env.iter().all(|&p| i.starts_with(p)));
         let numbered = rev.number().is_some();
         if numbered {
             self.note_edit(rev);
@@ -538,16 +551,32 @@ impl WorktreeEngine {
             self.restart = true;
         }
         if let Some(impact) = batch.impact {
-            for file in &impact.affected {
-                if let Some(id) = self.inventory.id(&self.ledger, file) {
-                    self.affected.insert(id);
+            let affected: HashSet<_> = impact
+                .affected
+                .iter()
+                .filter_map(|file| self.inventory.id(&self.ledger, file))
+                .collect();
+            self.affected.extend(&affected);
+            for f in &mut self.flights {
+                for (&id, file) in f.tier.files.iter().zip(&f.files) {
+                    if !affected.contains(&id) {
+                        continue;
+                    }
+                    if settings
+                        && !f.routed
+                        && !impact.patches
+                        && !impact.listing_readers.contains(file)
+                        && self.inventory.index.as_ref().is_some_and(|i| {
+                            i.projects
+                                .get(&file.project)
+                                .is_some_and(|k| env.iter().all(|p| k.optional.contains(p)))
+                        })
+                    {
+                        f.env.entry(id).or_default().extend(&env);
+                    } else {
+                        f.barred.insert(id);
+                    }
                 }
-            }
-            for f in self.flights.iter_mut() {
-                // Publication clears affected. Keep this tier's impacts even if a
-                // revert restores the selected key and the run was never cancelled.
-                f.barred
-                    .extend(f.tier.files.iter().filter(|id| self.affected.contains(id)));
             }
             if !impact.invalidations.is_empty() {
                 // The next scan tells the hosts every edit since the last

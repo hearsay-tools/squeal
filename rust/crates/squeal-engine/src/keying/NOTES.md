@@ -245,8 +245,12 @@ a project without any has the keys of before.
 - A new revision of one starts new host processes (`Index::starts_with`). A new
   Vitest alone is not enough: `import "dotenv/config"` in a configuration runs
   once in a process.
-- They are data, not code (`is_code`): a test that writes one with every run
-  rests (032-585). Else it would start a process with every run.
+- When only these settings move, a local Vitest `RunReport.envLoaded` can
+  vouch for a root file's Git blob or its absence (`null`). It must agree
+  across the process's starts and with the ledger at the original key.
+  A test that reads, imports or declares the file gets no such exception.
+  Neither does a run without proof. After three refused runs for these
+  writes, the next run waits for an edit or a request, not a timer.
 - One that Git ignores is not sent to another machine. The project's hash of it
   is then `unsent:<hash>`, so no result from there answers for a worktree that
   runs its tests with the file, nor the other way round. The lane does not

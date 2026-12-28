@@ -239,7 +239,9 @@ impl WorktreeEngine {
             // key beside the original. Its old key stays barred.
             f.overtaken |= !vitest_batch
                 && self.hold.is_none_or(|t| t <= now)
-                && f.tier.files.iter().all(|id| self.affected.contains(id));
+                && f.tier.files.iter().all(|id| {
+                    self.affected.contains(id) && (f.barred.contains(id) || !f.env.contains_key(id))
+                });
             let may_end = !self.restart
                 && self.config.hosts[f.part].at().cut_ends_worker()
                 && f.looks_and_ends_soon(&self.scheduler, now);

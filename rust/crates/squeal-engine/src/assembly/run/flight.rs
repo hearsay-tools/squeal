@@ -52,6 +52,8 @@ pub(in crate::assembly) struct Flight {
     /// nothing the run wrote can be told from an input. A guest's tree is.
     pub launch: Option<crate::listing::Launch>,
     pub barred: HashSet<FileId>,
+    /// A local run may still count if only its preloaded settings moved.
+    pub env: HashMap<FileId, HashSet<PathId>>,
     /// Linked folders that moved since it was sent (032-613).
     pub moved: folders::Moved,
     /// Those that refused runs before, while it can write there.

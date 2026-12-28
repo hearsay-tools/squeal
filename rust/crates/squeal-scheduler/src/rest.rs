@@ -196,6 +196,14 @@ impl Scheduler {
         }
     }
 
+    /// Repeated env-only writes will not settle by waiting longer. A new
+    /// key or an explicit request wakes the file as usual.
+    pub fn wait_for_edit(&mut self, id: FileId) {
+        if let Some(entry) = self.files.get_mut(&id).filter(|e| e.rest.is_some()) {
+            entry.rest = Some(Rest::Asked);
+        }
+    }
+
     /// The files that will run again, but not now.
     pub fn resting(&self) -> impl Iterator<Item = &Work> {
         (self.files.values())
