@@ -5,7 +5,7 @@ on:
     inputs:
       stage:
         type: choice
-        options: [build, pilot, window, count, supplement, delivery, order, mutations, verify, performance]
+        options: [build, build-final, pilot, window, count, supplement, delivery, data, order, mutations, verify, performance]
         required: true
         default: build
       build_run:
@@ -41,17 +41,17 @@ env:
 
 jobs:
   build:
-    if: inputs.stage == 'build'
+    if: inputs.stage == 'build' || inputs.stage == 'build-final'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        version: [base, head]
+        version: ${{ inputs.stage == 'build-final' && fromJSON('["final"]') || fromJSON('["base","head"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.version == 'base' && '00878f54a5175dcb77517b87057e75b0b67608be' || 'd8b11f3e01a220b04ebb304a6d4e07456f47a51d' }}
+          ref: ${{ matrix.version == 'base' && '00878f54a5175dcb77517b87057e75b0b67608be' || matrix.version == 'final' && 'a8f7c1c1f0dc0a2af0ccdb3f6e26eea22a5a7ff8' || 'd8b11f3e01a220b04ebb304a6d4e07456f47a51d' }}
       - uses: actions/cache/restore@v4
         with:
           path: |
@@ -101,7 +101,7 @@ jobs:
           key: row1076-v2-${{ matrix.version }}-${{ hashFiles('rust/Cargo.lock') }}
 
   plan:
-    if: inputs.stage == 'pilot' || inputs.stage == 'window' || inputs.stage == 'count' || inputs.stage == 'supplement' || inputs.stage == 'delivery'
+    if: inputs.stage == 'pilot' || inputs.stage == 'window' || inputs.stage == 'count' || inputs.stage == 'supplement' || inputs.stage == 'delivery' || inputs.stage == 'data'
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -120,14 +120,20 @@ jobs:
               matrix=[dict(version=v,shard=s,rounds=1 if 118<=s<136 else 2,variant=8 if s<118 else -1,case='B' if s==145 else 'A',group='defaults' if s<106 else 'controlled',delay=300 if 118<=s<145 else 15,edit='branch' if s==145 else 'helper') for v in ['base','head'] for s in range(100,146)]
           elif os.environ['STAGE']=='delivery':
               matrix=[dict(version=v,shard=200+i,rounds=1,variant=variant,case='A',group=group,delay=300 if i==5 else 15,edit='helper',hold=hold,drain=True) for v in ['base','head'] for i,(variant,group,hold) in enumerate([(5,'defaults',4.945739515),(3,'defaults',4),(2,'controlled',4),(3,'controlled',4),(7,'defaults',4),(7,'controlled',1)])]
+          elif os.environ['STAGE']=='data':
+              matrix=[dict(version='final',shard=300+i,rounds=1,variant=variant,case='A',group='defaults' if i<2 else 'controlled',delay=15,edit='helper',hold=3,drain=True,data=True) for i,variant in enumerate([1,7,1,7])]
           else:
               matrix=[dict(version=v,shard=s,rounds=3 if s<18 else 4 if s<60 or s>=80 else 2,variant=-1,case='A' if s<60 or s>=80 else 'B',group='defaults' if s<18 else 'controlled',delay=300 if 18<=s<39 or 60<=s<72 or s>=80 else 15,edit='branch' if 72<=s<80 else 'helper') for v in ['base','head'] for s in range(92)]
           for row in matrix: row.setdefault('hold', -1)
           for row in matrix: row.setdefault('drain', False)
+          for row in matrix: row.setdefault('data', False)
           for row in matrix:
               slow=row['delay']>=100
               row['files']=600 if slow else 420
               row['readers']=400 if slow else 210
+              if row['data']:
+                  row['files']=600
+                  row['readers']=400
               row['depth']=0
               row['lookup']=5 if (os.environ['STAGE']=='window' or row['case']=='B' and row['edit']=='helper' or 18<=row['shard']<29 or 80<=row['shard']<86 or 118<=row['shard']<136 or row['shard']==205) else 0
               targeted=row['case']=='A' and slow and not row['lookup']
@@ -173,6 +179,7 @@ jobs:
           if test '${{ matrix.variant }}' -ge 0; then variant=(--variant '${{ matrix.variant }}'); fi
           if test '${{ matrix.hold }}' != '-1'; then variant+=(--first-delay '${{ matrix.hold }}'); fi
           if test '${{ matrix.drain }}' = true; then variant+=(--drain-news); fi
+          if test '${{ matrix.data }}' = true; then variant+=(--data-reads); fi
           if test "$case" = B; then
             if test '${{ matrix.version }}' = base; then window='${{ inputs.kill_window_base }}'; else window='${{ inputs.kill_window_head }}'; fi
             if test '${{ matrix.edit }}' = branch; then
@@ -324,28 +331,41 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: 859935cb75fd36b294e4153f161913445164bf83
+          ref: a8f7c1c1f0dc0a2af0ccdb3f6e26eea22a5a7ff8
           path: candidate
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: candidate/.node-version
+          cache: pnpm
+          cache-dependency-path: candidate/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: candidate
       - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
+            rust/target
           key: row1076-v2-head-${{ hashFiles('candidate/rust/Cargo.lock') }}
       - name: Review bounded scheduler repair
         shell: bash
         run: |
           set +e
+          export SQUEAL_NODE="$(command -v node)"
           mkdir -p "$RUNNER_TEMP/evidence"
+          if test -d rust/target; then mv rust/target candidate/rust/target; fi
           cd candidate/rust
           rustup toolchain install
           git rev-parse HEAD > "$RUNNER_TEMP/evidence/source-sha.txt"
           git status --porcelain > "$RUNNER_TEMP/evidence/before-status.txt"
           cargo test --locked -j 6 -p squeal-scheduler > "$RUNNER_TEMP/evidence/scheduler.log" 2>&1
           suite=$?
+          cargo test --locked -j 6 -p squeal-engine --test assembly -- discovery::early_cut:: --ignored --test-threads=1 > "$RUNNER_TEMP/evidence/early-cut.log" 2>&1
+          engine=$?
           cd ../..
           mutations=0
-          for number in 8 9 10; do
+          for number in 8 9 10 11; do
             python3 "$PROBES/mutations.py" --source "$PWD/candidate" --case "$number" --out "$RUNNER_TEMP/evidence/mutation-$number"
             code=$?
             if test "$code" != 0; then mutations=1; fi
@@ -356,9 +376,17 @@ jobs:
           cargo test --locked -j 6 -p squeal-scheduler --test review_order1076 > "$RUNNER_TEMP/evidence/independent.log" 2>&1
           independent=$?
           rm crates/squeal-scheduler/tests/review_order1076.rs
-          printf '{"suite":%s,"mutations":%s,"independent":%s}\n' "$suite" "$mutations" "$independent" > "$RUNNER_TEMP/evidence/codes.json"
+          cd ../..
+          cat "$PROBES/walk-count.rs" >> candidate/rust/crates/squeal-engine/src/assembly/scan/cache.rs
+          cat "$PROBES/cut-inputs.rs" >> candidate/rust/crates/squeal-engine/tests/assembly/discovery/early_cut.rs
+          cd candidate/rust
+          cargo test --locked -j 6 -p squeal-engine --lib -- review_conservative_affected_ends_201_walks_after_a_small_count --nocapture > "$RUNNER_TEMP/evidence/count-probe.log" 2>&1
+          count_probe=$?
+          cargo test --locked -j 6 -p squeal-engine --test assembly -- review_a_cut_run_does_not_keep_a_completed_file_after_its_input_moves --ignored --test-threads=1 > "$RUNNER_TEMP/evidence/cut-probe.log" 2>&1
+          cut_probe=$?
+          printf '{"suite":%s,"engine":%s,"mutations":%s,"independent":%s,"count_probe":%s,"cut_probe":%s}\n' "$suite" "$engine" "$mutations" "$independent" "$count_probe" "$cut_probe" > "$RUNNER_TEMP/evidence/codes.json"
           cat "$RUNNER_TEMP/evidence/codes.json"
-          test "$suite$mutations$independent" = 000
+          test "$suite$engine$mutations$independent$count_probe$cut_probe" = 000000
       - uses: actions/upload-artifact@v4
         if: always()
         with:

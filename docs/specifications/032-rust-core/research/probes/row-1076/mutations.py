@@ -36,6 +36,8 @@ CASES = [
      "squeal-scheduler", "early", "slow_files_whose_run_was_cut_let_the_others_run", False),
     ("859935cb75:runs", "crates/squeal-scheduler/src/runs.rs", "entry.work.priority = entry.work.priority.min(before);", "entry.work.priority = entry.work.priority;",
      "squeal-scheduler", "early", "a_front_place_comes_with_an_edit_and_only_a_run_uses_it_up", False),
+    ("a8f7c1c1f0", ENGINE + "assembly/scan/cache.rs", "left.count()", "0",
+     "squeal-engine", "assembly", "a_folder_that_tests_write_into_costs_a_cut_run_nothing", True),
 ]
 
 

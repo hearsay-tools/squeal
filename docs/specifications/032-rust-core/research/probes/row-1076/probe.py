@@ -117,7 +117,12 @@ class Trial:
         self.record("write", path=name, sha256=hashlib.sha256(text.encode()).hexdigest())
 
     def helper(self, mode, stamp):
-        self.write("src/helper.mjs", self.helper_text(mode, stamp))
+        if self.opt.data_reads:
+            self.write("src/helper.json", json.dumps(dict(mode=mode, stamp=stamp)))
+            if not (self.root / "src/helper.mjs").exists():
+                self.write("src/helper.mjs", "import {readFileSync} from 'node:fs';export const value=i=>{const {mode}=JSON.parse(readFileSync(new URL('./helper.json',import.meta.url),'utf8'));const first=(mode-1)*3;return mode&&i>=first&&i<first+3?1:0;};\n")
+        else:
+            self.write("src/helper.mjs", self.helper_text(mode, stamp))
 
     @staticmethod
     def helper_text(mode, stamp):
@@ -184,7 +189,7 @@ class Trial:
         self.git("switch", "-c", "fixture-other")
         self.helper(2, 2)
         self.write("test/branch.test.mjs", self.test(300).replace("probe-300", "probe-998"))
-        self.git("add", "src/helper.mjs", "test/branch.test.mjs")
+        self.git("add", "src", "test/branch.test.mjs")
         self.git("commit", "-qm", "alternate helper and additional test")
         self.alternate = self.git("rev-parse", "HEAD")
         if self.opt.case == "B" and self.opt.kill_edit == "branch":
@@ -624,12 +629,13 @@ class Trial:
 
     def save(self):
         summary = dict(case=self.opt.case, version=self.opt.version, binary=self.opt.version,
-                       sha=BASE if self.opt.version == "base" else HEAD,
+                       sha=BASE if self.opt.version == "base" else "a8f7c1c1f0dc0a2af0ccdb3f6e26eea22a5a7ff8" if self.opt.version == "final" else HEAD,
                        planned=self.opt.rounds, group=self.opt.settings_group,
                        loadDelayMs=self.opt.load_delay_ms, killEdit=self.opt.kill_edit,
                        fixtureFiles=self.n, helperReaders=self.half,
                        walkDepth=getattr(self.opt, "walk_depth", 0),
                        lookupDelayMs=getattr(self.opt, "lookup_delay_ms", 0),
+                       dataReads=getattr(self.opt, "data_reads", False),
                        listingWindowMs=self.listing_ms, attempted=len(self.results),
                        completed=sum("final" in r for r in self.results), results=self.results)
         (self.out / "results.json").write_text(json.dumps(summary, indent=2))
@@ -640,7 +646,7 @@ def main():
     parser.add_argument("--source", required=True)
     parser.add_argument("--binary", required=True)
     parser.add_argument("--out", required=True)
-    parser.add_argument("--version", choices=["base", "head"], required=True)
+    parser.add_argument("--version", choices=["base", "head", "final"], required=True)
     parser.add_argument("--case", choices=["A", "B"], required=True)
     parser.add_argument("--shard", type=int, required=True)
     parser.add_argument("--rounds", type=int, required=True)
@@ -656,6 +662,7 @@ def main():
     parser.add_argument("--first-delay-min", type=float, default=0)
     parser.add_argument("--first-delay-max", type=float, default=6)
     parser.add_argument("--drain-news", action="store_true")
+    parser.add_argument("--data-reads", action="store_true")
     parser.add_argument("--variant", type=int, choices=range(9))
     opt = parser.parse_args()
     trial = Trial(opt)
