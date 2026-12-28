@@ -1,7 +1,7 @@
 name: Own repository, traced (branch only)
 on:
   push:
-    branches: ["cez/60735288-own-repo-trace2"]
+    branches: ["cez/60735288-own-repo-first"]
 permissions:
   contents: read
   actions: read
@@ -101,52 +101,4 @@ jobs:
         if: always()
         with:
           name: case-${{ matrix.name }}-${{ matrix.round }}
-          path: /home/user/all
-  series:
-    needs: build
-    name: series ${{ matrix.round }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 200
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { round: 1, order: A B }
-          - { round: 2, order: B A }
-          - { round: 3, order: A B }
-          - { round: 4, order: B A }
-          - { round: 5, order: A B }
-          - { round: 6, order: B A }
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: |
-          sudo mkdir -p /home/user && sudo chown "$USER" /home/user
-          mkdir /home/user/in && cp bench/own-repo/* /home/user/in/
-          bash /home/user/in/setup.sh "$COMMIT" S B
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: bundle-*
-          path: /home/user/bundles
-      - uses: actions/download-artifact@v4
-        with:
-          name: pair-1
-          path: /home/user/pair
-          run-id: 52161023016
-          github-token: ${{ github.token }}
-      - run: touch /home/user/trace.log && mkdir /home/user/all
-      # Each side alone on the same machine, the first one by turns.
-      - env:
-          SERIES: "many-1:b,many-1:f,few-1:b,few-1:f,some-1:b,some-1:f,few-2:b,few-2:f,some-2:b,some-2:f,few-1:b,few-1:f"
-        run: |
-          rc=0
-          for s in ${{ matrix.order }}; do bash /home/user/in/one.sh $s || rc=1; done
-          exit $rc
-      - if: always()
-        run: cp /home/user/trace.log /home/user/machine.txt /home/user/all/
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: series-${{ matrix.round }}
           path: /home/user/all
