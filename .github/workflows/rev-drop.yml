@@ -13,9 +13,9 @@ jobs:
   matrix:
     strategy:
       fail-fast: false
-      max-parallel: 18
+      max-parallel: 25
       matrix:
-        case: [PILOT-restart-one 0 0, PILOT-restart 0 0, PILOT-restart-py 0 0, PILOT-restart-2 0 0, PILOT-restart-py-2 0 0, PILOT-first-one 0 0, PILOT-first-py-2 0 0]
+        case: [MUT-start 0 2, A-start 0 4, A-start 1 4, A-start 2 2, A-hook 0 4, A-hook 1 4, A-hook 2 2, A-both 0 4, A-both 1 4, A-both 2 2, A-kill 0 4, A-kill 1 4, A-kill 2 2, A-live 0 4, A-live 1 4, A-live 2 2, A-livehook 0 4, A-livehook 1 4, A-livehook 2 2, A-stagger 0 3, A-stagger 1 2, C-stable 0 3, C-stable 1 2, C-beta 0 3, C-beta 1 2]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:

@@ -9,12 +9,17 @@ RNG=random.Random(f'{CASE}{PART}')
 if CASE.startswith('MUT-'):
  HEAD=run.HEAD=ROOT/'drop-runtime/squeal-mut'
 A='a.test.mjs'
-_pool=F.pool
-def pool(self):
- # One remote runner (Vitest) per worktree, as in the series that gave wrong
- # passes: a second one makes beta.245 sync again before the first Run.
- _pool(self);p=self.h/'.config/squeal/pools.json';c=json.loads(p.read_text());c['pools']['box']['runners']=['vitest'];put(p,json.dumps(c))
-F.pool=pool
+PY=('test_right.py','test_red.py')
+def pytest_on(x,on):
+ """The wrong pass is seeded with Vitest only: a second remote runner makes beta.245 sync again before the first Run."""
+ c=json.loads((x.r/'squeal.config.json').read_text());q=x.h/'.config/squeal/pools.json';g=json.loads(q.read_text())
+ if on:
+  put(x.r/'test_right.py',"def test_right():\n    assert True\n");put(x.r/'test_red.py',"def test_red():\n    assert False, 'unchanged failure'\n")
+  c['pytest']=[{'name':'py','include':['test_*.py'],'python':'/tmp/pyenv/bin/python'}];x.paths=[p for p in x.paths if p not in PY]+['test_right.py','test_red.py']
+ else:
+  for f in PY:(x.r/f).unlink(missing_ok=True)
+  c.pop('pytest',None);x.paths=[p for p in x.paths if p not in PY]
+ g['pools']['box']['runners']=['vitest','pytest'] if on else ['vitest'];put(q,json.dumps(g));put(x.r/'squeal.config.json',json.dumps(c));x.commit('pytest '+str(on))
 now=lambda:time.time_ns()//1000000
 def env(x):return dict(x.env,SQUEAL_RUNNER_HOST=str(ROOT/'drop-runtime/dist/cli/squeal.mjs'))
 def at(x,root,fn):
@@ -38,12 +43,13 @@ def verdict_at(x,root):
  except Exception as e:return 'ERR '+(r.stderr or str(e))[-200:]
 def seed_both(x,need_linked=True):
  """Edit after the Tree manifest was sent, before the first Run request, no other edit."""
- x.start();x.run();x.await_values();linked=None;main=x.r;log=[]
+ pytest_on(x,False);x.start();x.run();x.await_values();linked=None;main=x.r;log=[];py=True
  for attempt in range(12):
   bad=main/'data/bad.mjs'
   if linked:
    at(x,linked,x.stop);x.cmd('git','worktree','remove','--force',str(linked));x.cmd('git','branch','-D','linked');x.roots=[main];linked=None
-  if bad.exists():bad.unlink();x.commit('good again');x.start();x.run();x.await_values()
+  if bad.exists():
+   x.stop();bad.unlink();x.commit('good again');pytest_on(x,False);x.start();x.run();x.await_values()
   x.stop();begin=now();marks={}
   def mutate():
    until=time.monotonic()+15
@@ -58,8 +64,10 @@ def seed_both(x,need_linked=True):
   a=dict(attempt=attempt,trees=sum(e.get('method')=='tree' and e['event']=='request' for e in ev),delay=marks.get('delay'),treeToEdit=marks.get('at',0)-(tree or 0),editToRun=(rn or 0)-marks.get('at',0),hit=hit,main=[v,p]);log.append(a)
   if not(v=='pass' and p=='fail'):continue
   if not need_linked:return True,None,log
+  if py:x.stop();pytest_on(x,True);x.start();x.cli('run','--all','--wait=10000')
   x.commit('the bad file is committed');s=x.await_values()
-  a['mainCommitted']=x.values(s).get(A)
+  a['pytest']=py;a['mainCommitted']=x.values(s).get(A);a['all']=x.values(s)
+  if a['mainCommitted']!='pass':py=attempt%2==0;continue
   linked=x.linked()
   at(x,linked,x.start);s=settle(x,linked);lv=x.values(s).get(A)
   if lv not in('pass','fail'):at(x,linked,lambda:x.cli('run','--all','--wait=10000'));s=settle(x,linked);lv=x.values(s).get(A)
@@ -152,7 +160,7 @@ def upgrade(n,mode):
   wrong=[p for p in polls if p[4]=='current' and p[5]=='pass'];errs=[p for p in polls if p[4]=='ERR']
   states={}
   for p in polls:states[f'{p[2]}:{p[3]}:{p[4]}/{p[5]}/{p[6]}']=states.get(f'{p[2]}:{p[3]}:{p[4]}/{p[5]}/{p[6]}',0)+1
-  retold=[k for k in('red.test.mjs','test_red.py') if k in news or k in newsL]
+  retold=[k for k in('red.test.mjs','test_red.py') if k in told and(k in news or k in newsL)]
   counted=ok and(mode!='kill' or bool(kills))
   leftover=sorted(end['ids']&old['ids'])
   fault=bool(wrong or res['main']['mismatch'] or res['linked']['mismatch'] or back=='pass' or tv=='pass' or 'pass' in headAt or leftover or retold or any(not k['consistent'] for k in kills) or 'pass' in str(before.get('at')))
@@ -190,45 +198,9 @@ def back(n,via):
   for r in x.roots:
    try:at(x,r,x.stop)
    except Exception:pass
-def pilot(tag):
- """One setting per job; prints every attempt with what the test itself saw."""
- import shutil
- first,py,leases='first' in tag,'py' in tag,2 if '2' in tag else 1
- def fixture():
-  x=F()
-  if not py:
-   for f in('test_right.py','test_red.py'):(x.r/f).unlink()
-   c=json.loads((x.r/'squeal.config.json').read_text());del c['pytest'];put(x.r/'squeal.config.json',json.dumps(c));x.paths=[p for p in x.paths if p.endswith('.mjs')];x.commit('vitest only')
-  if 'one' in tag:
-   for f in('right.test.mjs','red.test.mjs'):(x.r/f).unlink()
-   x.paths=[p for p in x.paths if p not in('right.test.mjs','red.test.mjs')];x.commit('one file')
-  q=x.h/'.config/squeal/pools.json';c=json.loads(q.read_text());c['pools']['box']['maxLeases']=leases;put(q,json.dumps(c));return x
- x=None;t0=time.monotonic();n=0
- while time.monotonic()-t0<100:
-  if first or not x:
-   if x:x.stop()
-   x=fixture()
-   if not first:x.start();x.await_values()
-  bad=x.r/'data/bad.mjs'
-  if bad.exists():bad.unlink();x.await_values()
-  if not first:x.stop()
-  begin=now();m={}
-  def mutate():
-   until=time.monotonic()+15
-   while time.monotonic()<until:
-    if any(e.get('method')=='tree' and e['event']=='request' and e['at']>=begin for e in x.wire()):
-     d=RNG.uniform(.05,.6);time.sleep(d);put(bad,f'bad {n}');m['at']=now();return
-    time.sleep(.003)
-  t=threading.Thread(target=mutate);t.start();x.start()
-  if first:x.status(1000)
-  else:x.cli('run','--all','--force','--wait=1000')
-  t.join(20);s=x.await_values();v=x.values(s).get(A);seen=[json.loads(l) for l in x.seen.read_text().splitlines()];o=x.oracle().get(A);z=m.get('at',0)
-  emit(event='PILOT',tag=tag,n=n,a=[v,o],wrong=v=='pass' and o=='fail',wire=[[e['method'],e['event'][:4],e['at']-z] for e in x.wire() if e.get('method') in('tree','start','run','write') and e['at']>=begin],seen=[[q['bad'],q['at']-z] for q in seen if q['name']=='a' and q['at']>=begin]);n+=1
- x.stop()
-if CASE.startswith('PILOT'):pilot(CASE);sys.exit()
 done=0;t0=time.monotonic()
 for n in range(PART*100,PART*100+ROUNDS+4):
- if done>=ROUNDS or time.monotonic()-t0>1500:break
+ if done>=ROUNDS or time.monotonic()-t0>1100:break
  try:
   mode=CASE.split('-',1)[1]
   done+=bool(back(n,mode) if CASE.startswith('C-') else upgrade(n,mode))
