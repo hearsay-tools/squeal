@@ -101,6 +101,13 @@ async function ready(tag) {
 /** The daemon of this side: it starts with a cleared environment, so by its program. */
 const daemons = (s) => { const own = join(builds, s.name) + "/"; return readdirSync("/proc").filter((p) => { try { return /^\d+$/.test(p) && readlinkSync(`/proc/${p}/exe`).startsWith(own); } catch { return false; } }); };
 const daemonCpu = (s) => { const l = daemons(s); if (!l.length) throw Error(`no daemon of ${s.name}`); let ns = 0; for (const p of l) for (const t of readdirSync(`/proc/${p}/task`)) try { ns += Number(readFileSync(`/proc/${p}/task/${t}/schedstat`, "utf8").split(" ")[0]); } catch {} return ns / 1e9; };
+  const hook = (s, root, name, body) => {
+    const plugin = join(builds, s.name, "plugin");
+    const [cmd, ...args] = s.name === "stable" ? [join(plugin, "hooks/run"), ...(name === "session-start" ? [] : ["--if-squeal"]), process.execPath, "--disable-warning=ExperimentalWarning", join(plugin, "dist", `${name}.mjs`)] : [s.bin, "hook", "claude-code", name];
+    const r = spawnSync(cmd, args, { cwd: root, env: { ...s.env, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: root }, encoding: "utf8", input: JSON.stringify({ cwd: root, permission_mode: "default", ...body }) });
+    let text = r.stdout; try { const j = JSON.parse(text); text = j.hookSpecificOutput?.additionalContext ?? j.reason ?? text; } catch {}
+    return { code: r.status, text: text.slice(0, 1500), err: r.stderr.slice(0, 300) };
+  };
 const order = (i, pair) => (i % 2 ? [...pair].reverse() : pair);
 function busyWork(count) {
   const kids = [];
@@ -260,16 +267,42 @@ if (kind === "quiet" || kind === "busy") {
     say({ kind, side: name, round: i, code: r.code, atRest, untouched, idle, asked, waited: { ms: Math.round(now() - t), code: w.status, text: w.stdout.slice(0, 700), stored: seen() } });
     for (const r of s.roots) stop(s, r);
   }
+} else if (kind === "wake") {
+  // Three worktrees at 200 of 500 are at rest while the first one stores the other 300. Each is then used in one way.
+  const { DatabaseSync } = await import("node:sqlite");
+  for (let i = 0; i < joins; i++) for (const name of order(i + Number(part), ["old", "new", "stable"])) {
+    const s = side(name, `wake${i}`);
+    const roots = [0, 1, 2].map(() => addTree(s));
+    const files = run("git", ["ls-files"], s.roots[0], s.env).stdout.split("\n").filter((f) => /\.test\.[mc]?[jt]sx?$/.test(f));
+    for (const f of files.slice(200)) appendFileSync(join(s.roots[0], f), "\n// other\n");
+    run(s.bin, ["start"], s.roots[0], s.env);
+    await go(s.bin, ["run", "--all", "--wait", "600000"], s.roots[0], s.env);
+    for (const r of roots) run(s.bin, ["start"], r, s.env);
+    const seen = () => visibility(s.store, roots).map((x) => x.current);
+    for (const end = now() + 60000; now() < end && !seen().every((c) => c >= 200); ) await sleep(200);
+    await sleep(140000);
+    run("git", ["checkout", "-q", "--", "."], s.roots[0], s.env);
+    await go(s.bin, ["run", "--all", "--wait", "600000"], s.roots[0], s.env);
+    await sleep(15000);
+    const untouched = seen();
+    const tool = (r, id, k) => { const t = { tool_name: "Bash", tool_input: { command: "ls" }, tool_use_id: `t${k}` };
+      return { pre: hook(s, r, "pre-tool-use", { session_id: id, hook_event_name: "PreToolUse", ...t }), batch: hook(s, r, "post-tool-batch", { session_id: id, hook_event_name: "PostToolBatch", tool_calls: [{ ...t, tool_output: "", tool_output_error: false }] }) }; };
+    const start = (r, id) => hook(s, r, "session-start", { session_id: id, hook_event_name: "SessionStart", source: "startup" });
+    const status = (r) => { const x = run(s.bin, ["status"], r, s.env, true); return { code: x.status, text: x.stdout.slice(0, 900) }; };
+    const uses = [["session start", (r) => start(r, "w0")], ["status", status], ["tool call", (r) => tool(r, "w2", 1)]];
+    for (const [k, [use, act]] of uses.entries()) {
+      const count = () => seen()[k], t = now(), first = act(roots[k]), took = Math.round(now() - t);
+      let all = null;
+      while (now() - t < 45000) { if (count() === FILES) { all = Math.round(now() - t); break; } await sleep(50); }
+      const db = new DatabaseSync(join(s.store, "store.sqlite"), { readOnly: true });
+      const runs = db.prepare("SELECT count(*) n FROM runs WHERE worktree_id=?").get(idOf(roots[k])).n; db.close();
+      say({ kind, side: name, part, round: i, use, untouched: untouched[k], took, first, all, stored: count(), runs, thenTool: tool(roots[k], `w${k}`, 2), thenStatus: status(roots[k]) });
+    }
+    for (const r of s.roots) stop(s, r);
+  }
 } else if (kind === "moved") {
   // B has taken over all 500, then the peer edits. What is B told, and does B run anything?
   const { DatabaseSync } = await import("node:sqlite");
-  const hook = (s, root, name, body) => {
-    const plugin = join(builds, s.name, "plugin");
-    const [cmd, ...args] = s.name === "stable" ? [join(plugin, "hooks/run"), ...(name === "session-start" ? [] : ["--if-squeal"]), process.execPath, "--disable-warning=ExperimentalWarning", join(plugin, "dist", `${name}.mjs`)] : [s.bin, "hook", "claude-code", name];
-    const r = spawnSync(cmd, args, { cwd: root, env: { ...s.env, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: root }, encoding: "utf8", input: JSON.stringify({ cwd: root, permission_mode: "default", ...body }) });
-    let text = r.stdout; try { const j = JSON.parse(text); text = j.hookSpecificOutput?.additionalContext ?? j.reason ?? text; } catch {}
-    return { code: r.status, text: text.slice(0, 1500), err: r.stderr.slice(0, 300) };
-  };
   let turn = 0;
   const FORMS = [["stable", "after"], ["old", "after"], ["new", "after"], ["new", "before"]];
   const shift = [...FORMS.slice(Number(part)), ...FORMS.slice(0, Number(part))];

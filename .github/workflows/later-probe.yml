@@ -57,16 +57,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: moved, joins: 2, part: 0 }
-          - { kind: rest, joins: 2, part: 0 }
-          - { kind: restart, joins: 5, part: 1 }
-          - { kind: crowd, joins: 1, part: 1 }
-          - { kind: crowd, joins: 1, part: 2 }
-          - { kind: moved, joins: 2, part: 2 }
-          - { kind: passcrowd, joins: 2, part: 0 }
-          - { kind: passcrowd, joins: 2, part: 1 }
-          - { kind: passcrowd, joins: 2, part: 2 }
-          - { kind: passcrowd, joins: 2, part: 3 }
+          - { kind: wake, joins: 1, part: 0 }
+          - { kind: wake, joins: 1, part: 1 }
+          - { kind: wake, joins: 1, part: 2 }
     name: ${{ matrix.kind }}-${{ matrix.part }}
     steps:
       - uses: actions/checkout@v4
