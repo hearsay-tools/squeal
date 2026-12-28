@@ -1,5 +1,6 @@
 //! 032-1091: the gateway of a machine that has just started answers before it reaches the machine.
 use super::{super::servers::accept, Tls, TunnelOptions, client, env, head, upgrade};
+use squeal_remote::provider::RemoteTunnel;
 use std::{
     io::{Read, Write},
     net::TcpListener,
