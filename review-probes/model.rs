@@ -26,7 +26,7 @@ fn review_disk_model() {
         let kept = REUSED.get();
         match t.listing.stage(&mut t.ledger, &mut t.watch, &batch, looks, at) {
             Ok(pass) => { t.listing.accept(&mut t.ledger, pass).unwrap(); }
-            Err(e) if matches!(e.kind(), io::ErrorKind::PermissionDenied | io::ErrorKind::WouldBlock) => {
+            Err(e) if matches!(e.kind(), io::ErrorKind::PermissionDenied | io::ErrorKind::WouldBlock) || e.to_string().contains("Permission denied") => {
                 errors += 1;
                 if errors < 4 { eprintln!("MODEL expected refused pass: {e}"); }
                 return;

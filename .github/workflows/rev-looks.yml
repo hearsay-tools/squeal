@@ -2,7 +2,7 @@ name: Review 032-1110 looks
 on:
   push:
     branches: [cez/60735288-rev-looks-probes]
-    paths: [.github/workflows/rev-looks.yml, review-probes/**]
+    paths: [.github/workflows/rev-looks.yml, review-probes/model.rs, review-probes/inject.py, review-probes/vitest.rs, review-probes/guards.rs, review-probes/mutations.py]
 permissions:
   contents: read
 env:

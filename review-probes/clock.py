@@ -5,8 +5,12 @@ before=os.fstat(fd)
 real=time.time_ns();mono=time.monotonic_ns()
 changed=False
 try:
-    time.clock_settime_ns(time.CLOCK_REALTIME,before.st_ctime_ns)
+    time.clock_settime_ns(time.CLOCK_REALTIME,before.st_ctime_ns-1_000_000_000)
     changed=True
+    early=os.open('early.ignored',os.O_CREAT|os.O_WRONLY,0o644,dir_fd=fd)
+    os.close(early)
+    # No parent stat between writes: this also exercises multigrain kernels.
+    time.clock_settime_ns(time.CLOCK_REALTIME,before.st_ctime_ns)
     f=os.open('late.ignored',os.O_CREAT|os.O_WRONLY|os.O_EXCL,0o644,dir_fd=fd)
     os.close(f)
     after=os.fstat(fd)

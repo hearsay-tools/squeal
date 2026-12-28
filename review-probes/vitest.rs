@@ -7,7 +7,7 @@ fn review_real_vitest_200_rounds() {
     fs::write(r.root.join(".gitignore"), "node_modules/\n*.ignored\n").unwrap();
     std::os::unix::fs::symlink(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest"), r.root.join("node_modules/vitest")).unwrap();
     fs::write(r.root.join("package.json"), "{\"type\":\"module\"}").unwrap();
-    fs::write(r.root.join("squeal.config.json"), "{\"coverage\":{\"enabled\":false},\"tierSize\":20}").unwrap();
+    fs::write(r.root.join("squeal.config.json"), "{\"coverage\":{\"enabled\":false}}").unwrap();
     fs::write(r.root.join("vitest.config.mjs"), "export default {test:{cache:false,isolate:true,include:['*.test.mjs'],maxWorkers:1}};").unwrap();
     fs::create_dir(r.root.join("box")).unwrap();
     fs::write(r.root.join("box/input.txt"), "input").unwrap();
