@@ -120,6 +120,7 @@ try:
    assert d['worktrees'] is None or [w['root'] for w in d['worktrees']] in ([],[str(root)]),(i,d)
   races.append({'iteration':i,'kill_delay':delay,'exit':q.returncode,'rows':rows(j,p)})
  results['A_kill_races']={'runs':30,'bad_answers':0}; (TMP/'races.json').write_text(json.dumps(races))
+ (BASE/'A-results.json').write_text(json.dumps(results,indent=2)); (TMP/'races.json').write_text(json.dumps(races)); (TMP/'snapshots.json').write_text(json.dumps(raw))
  # Forty actual open worktrees and 100,000 waiting rows on the same clone.
  # Deleted/stopped roots are replaced by new registrations.
  p=launch(); allroots=[root]
@@ -127,8 +128,8 @@ try:
  for i in range(1,40):
   target=TMP/('many/w%d'%i); target.parent.mkdir(exist_ok=True)
   cmd(['git','worktree','add','-q','-b','many%d'%i,target],root)
-  cmd([exe,'daemon',target],target); allroots.append(target)
- wait(lambda:len(held(p))==40,'forty worktrees'); p.send_signal(signal.SIGSTOP)
+  cmd([exe,'daemon',target],target); allroots.append(target); wait(lambda:stored(allroots),'settled timing registrations')
+ wait(lambda:len(held(p))==40,'forty worktrees'); wait(lambda:stored(allroots),'all stored registrations'); p.send_signal(signal.SIGSTOP)
  db=sqlite3.connect(store,timeout=2); allids=dict(db.execute('select root,id from worktrees'))
  db.execute('delete from test_file_keys')
  for r in allroots:
