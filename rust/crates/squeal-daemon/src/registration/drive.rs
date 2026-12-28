@@ -156,9 +156,12 @@ impl Owner {
             driver.take_kept(self, j.engine_mut());
             driver.checkpoint.tick(self, j.engine_mut())?;
             driver.claims.tick(&self.pool, j.engine_mut())?;
-            if later.tick(&self.pool, j.engine_mut())
-                || self.mail.after_rest() && j.engine_mut().look_after_rest()
-            {
+            // A store-only hook sent no command. Give it the same time for
+            // comparison, without restarting the delay on every Stop poll.
+            if self.mail.after_rest() && !later.waits() && j.engine().control().missed {
+                later.hook(self.pool.now());
+            }
+            if later.tick(&self.pool, j.engine_mut()) {
                 driver.active(j.engine_mut());
             }
             driver.turns.expire(j.engine_mut(), self.pool.now());
@@ -223,6 +226,7 @@ impl Owner {
             if driver.finish_refresh(j, &self.pool, &self.mail, &mut analysis)? {
                 wake = self.pool.now();
             }
+            let waking = self.mail.after_rest() && !j.engine().control().quiet;
             if commit
                 || analysis.preparing()
                 || driver.checkpoint.busy()
@@ -236,19 +240,16 @@ impl Owner {
             j.log_loss();
             let now = self.pool.now();
             self.mail.unwatched(j.engine().watch_limit().is_some());
-            self.mail
-                .publish(driver.counters.observe(j.engine().control(), now));
-            // The first publication can queue a test. Keep the look open for
-            // Stop until it has a result, but never into another rest.
-            if self.mail.after_rest() {
-                let c = j.engine().control();
-                if !c.missed
-                    && (c.quiet
-                        || c.ready && !c.running && j.engine().unfinished().next().is_none())
-                {
-                    self.mail.looked();
-                }
+            let observed = driver.counters.observe(j.engine().control(), now);
+            // A listing can queue a test. Let Stop follow it to its result,
+            // but never carry the request over to the next rest.
+            if waking
+                && (observed.quiet
+                    || observed.ready && !observed.running && !j.engine().runs_more())
+            {
+                self.mail.looked();
             }
+            self.mail.publish(observed);
             #[cfg(test)]
             (self.pool.probe)(faults::Cut::Published, j);
             if driver.throttle(now) {

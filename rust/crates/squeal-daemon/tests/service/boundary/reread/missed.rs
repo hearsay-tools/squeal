@@ -79,9 +79,16 @@ fn missed(harness: Harness, first: Option<Event>) {
     if let Some(first) = first {
         let text = deliver(&p, event(harness, "main", None, first));
         assert!(!text.contains(CONFIRMED), "{text}");
-        // Observe only the owner's published control data, never ask it to list.
-        wait(|| !p.asleep());
-        p.settled(root, &p.id);
+        // Wait for the failure in the store alone. No command to the owner
+        // between this hook and Stop may start the missing listing for it.
+        let wt = squeal_store::layout::worktree_id_of_real_path(root.to_str().unwrap());
+        wait(|| {
+            writer::snapshot(&p.f.service.scratch, StoreKind::Main, |tx| {
+                tx.prepare("SELECT 1 FROM known_states WHERE worktree_id=? AND outcome='fail'")?
+                    .exists([&wt])
+            })
+            .unwrap()
+        });
     }
     let text = deliver(&p, stop());
     assert!(

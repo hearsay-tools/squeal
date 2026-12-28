@@ -396,13 +396,12 @@ impl Handle {
     pub(crate) fn look_if_missed(&self) -> bool {
         let shared = &self.0.shared;
         let last = shared.last.lock().unwrap();
-        if last.is_some_and(|o| o.quiet && o.missed) {
-            shared.after_rest.store(true, Ordering::Release);
+        if last.is_some_and(|o| o.quiet && o.missed)
+            && !shared.after_rest.swap(true, Ordering::AcqRel)
+        {
             shared.bell.ring();
-            true
-        } else {
-            shared.after_rest.load(Ordering::Acquire)
         }
+        shared.after_rest.load(Ordering::Acquire)
     }
     /// The hook of a tool or a prompt. Where the watch sees each edit this
     /// does nothing. It never waits: the results come with a later hook.
