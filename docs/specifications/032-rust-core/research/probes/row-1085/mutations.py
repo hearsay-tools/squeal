@@ -44,6 +44,8 @@ def main():
         original_tests = target_file.read_text()
         target_file.write_text(original_tests+Path(__file__).with_name('failure-witness.rs').read_text())
     args = ['cargo','test','--locked','-j','6','-p',package]
+    if package == 'squeal-daemon':
+        args += ['--features','dev-harness']
     args += ['--test',target] if target else ['--lib']
     args += ['--',name,'--test-threads=1']
     if ignored:

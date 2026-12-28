@@ -62,6 +62,7 @@ class Trial:
         self.samples, self.packets = [], []
         self.oracles = {}
         self.requests = []
+        self.generations = {}
         self.start = time.monotonic()
         self.rand = random.Random(1085000+number)
         self.variant = opt.variant if opt.variant is not None else number % 14
@@ -90,8 +91,16 @@ class Trial:
     def put(self, root, path, text):
         dest = root / path
         dest.parent.mkdir(parents=True, exist_ok=True)
+        self.generations[root.name] = self.generations.get(root.name,0)+1
         dest.write_text(text)
+        self.generations[root.name] += 1
         self.record('write', root=root.name, path=path, sha=hashlib.sha256(text.encode()).hexdigest())
+
+    def remove(self, root, path):
+        self.generations[root.name] = self.generations.get(root.name,0)+1
+        (root/path).unlink()
+        self.generations[root.name] += 1
+        self.record('unlink', root=root.name, path=path)
 
     def tree(self, root):
         h = hashlib.sha256()
@@ -100,7 +109,13 @@ class Trial:
             if rel.parts[0] in ['.git', 'node_modules'] or not path.is_file():
                 continue
             h.update(str(rel).encode())
-            h.update(path.read_bytes())
+            try:
+                h.update(path.read_bytes())
+            except FileNotFoundError:
+                return 'changing'
+        lock = root / 'node_modules/.yarn-state.yml'
+        if lock.exists():
+            h.update(lock.read_bytes())
         return h.hexdigest()
 
     def sql(self, query, args=()):
@@ -112,6 +127,7 @@ class Trial:
         return self.sql('SELECT w.root,k.path,k.key,k.pending FROM test_file_keys k JOIN worktrees w ON w.id=k.worktree_id ORDER BY w.root,k.path')
 
     def snapshot(self, root, wait=False):
+        generation = self.generations.get(root.name,0)
         before = self.tree(root)
         args = ['status', '--json', '.']
         if wait:
@@ -125,7 +141,8 @@ class Trial:
             self.record('unreadable-status', root=root.name, result=p)
             return None
         current = {r['path']: r.get('verdict') for r in rows if r['state'] == 'current'}
-        row = self.record('snapshot', root=root.name, tree=after, crossed=before != after,
+        row = self.record('snapshot', root=root.name, tree=after, crossed=before != after or generation % 2 != 0 or generation != self.generations.get(root.name,0),
+                          generationBefore=generation, generationAfter=self.generations.get(root.name,0),
                           current=current, counts=j.get('testFileCounts'),
                           revision=j.get('revision'), listed=j.get('testFilesListed'),
                           rows=rows)
@@ -142,6 +159,8 @@ class Trial:
                       tool_input=dict(file_path=str(root / 'src/shared.mjs')),
                       tool_use_id=use, tool_output='ok', tool_output_error=False)])
         before = self.snapshot(root)
+        witnesses_before = self.sql("SELECT c.test_path,s.origin_kind,s.outcome FROM known_states s JOIN worktrees w ON w.id=s.worktree_id JOIN checks c ON c.id=s.check_id WHERE w.root=? AND s.outcome='fail'",(str(root),))
+        phase = self.phase
         p = self.run(root, 'hook', 'claude-code', entry, stdin=json.dumps(packet), timeout=6)
         after = self.snapshot(root)
         try:
@@ -156,9 +175,13 @@ class Trial:
         told = re.findall(r'(?m)^\s*(FAIL|PASS)\s+.*probe-(\d+)', text)
         failed_paths = ['test/t'+name.zfill(3)+'.test.mjs' for verdict,name in told if verdict=='FAIL']
         witnesses = self.sql("SELECT c.test_path,s.origin_kind,s.outcome FROM known_states s JOIN worktrees w ON w.id=s.worktree_id JOIN checks c ON c.id=s.check_id WHERE w.root=? AND s.outcome='fail'",(str(root),)) if failed_paths else []
+        own_before = {r['test_path'] for r in witnesses_before if r['origin_kind']=='own'}
         own = {r['test_path'] for r in witnesses if r['origin_kind']=='own'}
         row = self.record('hook', root=root.name, event=event, response=p,
-                          failureOwn=all(path in own for path in failed_paths), failureWitness=witnesses,
+                          failureOwn=all(path in own_before for path in failed_paths),
+                          failureAbsentAfter=any(path not in own for path in failed_paths),
+                          failureDuringCall=any(path not in own_before and path in own for path in failed_paths),
+                          failureWitness=witnesses, failureWitnessBefore=witnesses_before, phaseAtCall=phase,
                           stated=stated, actual=actual,
                           countMismatch=stable and stated is not None and stated != actual[0],
                           told=told)
@@ -169,6 +192,8 @@ class Trial:
         n = 0
         while not self.stop.is_set():
             for root in self.roots:
+                if self.stop.is_set():
+                    break
                 self.snapshot(root, wait=n % 5 == 4)
             n += 1
             self.stop.wait(.15)
@@ -178,6 +203,8 @@ class Trial:
         entries = [('post-tool-batch', 'PostToolBatch'), ('stop', 'Stop')]
         while not self.stop.is_set():
             for root in self.roots:
+                if self.stop.is_set():
+                    break
                 self.hook(root, *entries[n % 2])
             n += 1
             self.stop.wait(.35)
@@ -216,6 +243,14 @@ class Trial:
     def helper(mode, first=0):
         return f'export const value=i=>{mode}&&i>={first}&&i<{first+3}?1:0;\n'
 
+    def install(self, root):
+        modules = root / 'node_modules'
+        modules.mkdir()
+        (modules / 'vitest').symlink_to(self.source / 'node_modules/vitest', target_is_directory=True)
+        # An installed lock, the surface that Squeal fingerprints. A root
+        # pnpm-lock.yaml alone does not describe the symlinked installation.
+        (modules / '.yarn-state.yml').write_text('__metadata:\n  version: 1\n')
+
     def prepare(self):
         self.git('init', '-q')
         self.git('config', 'user.name', 'Review probe')
@@ -250,9 +285,9 @@ class Trial:
         for name in names:
             at = self.scratch / name
             self.git('worktree', 'add', '-q', '--detach', str(at))
-            (at / 'node_modules').symlink_to(self.source / 'node_modules', target_is_directory=True)
+            self.install(at)
             self.put(at, 'src/untracked.mjs', 'export const extra=0;\n')
-        (self.root / 'node_modules').symlink_to(self.source / 'node_modules', target_is_directory=True)
+        self.install(self.root)
         self.put(self.root, 'src/untracked.mjs', 'export const extra=0;\n')
         baseline = self.truth(self.root, 'fixture-check')
         if any(v != 'pass' for v in baseline.values()):
@@ -283,7 +318,7 @@ class Trial:
             p = reader / 'vitest.config.mjs'
             self.put(reader, 'vitest.config.mjs', p.read_text().replace("__CONFIG__:'0'", "__CONFIG__:'1'"))
         elif variant == 4:
-            self.put(reader, 'pnpm-lock.yaml', "lockfileVersion: '9.0'\nimporters: {}\n# other\n")
+            self.put(reader, 'node_modules/.yarn-state.yml', '__metadata:\n  version: 2\n')
         elif variant == 5:
             self.put(reader, 'data.txt', '1')
         elif variant == 7:
@@ -311,7 +346,7 @@ class Trial:
             if variant == 13:
                 self.put(root, 'transient.txt', 'made and deleted\n')
                 self.truth(root, 'transient')
-                (root / 'transient.txt').unlink()
+                self.remove(root, 'transient.txt')
         for root in self.roots:
             self.run(root, 'start')
             self.until_listed(root)
@@ -415,7 +450,7 @@ class Trial:
                         self.put(root, 'transient.txt', 'made and deleted\n')
                     time.sleep(self.rand.uniform(0,.3))
                     for root in [reader, self.root]:
-                        (root / 'transient.txt').unlink()
+                        self.remove(root, 'transient.txt')
             result = run.result()
         self.record('writer-run-ended', result=result)
         if self.opt.case == 'D':
@@ -442,7 +477,9 @@ class Trial:
             self.settle()
         self.stop.set()
         for thread in threads:
-            thread.join(15)
+            thread.join(30)
+        if any(thread.is_alive() for thread in threads):
+            raise SetupError('sampling thread still active; idle interval is unverified')
         idle = None
         if self.opt.case == 'D':
             pid = self.daemon_pid()
@@ -484,7 +521,7 @@ class Trial:
         failure_before_own = []
         for packet in self.packets:
             if any(verdict=='FAIL' for verdict,_ in packet['told']):
-                if packet.get('failureOwn') is False:
+                if packet.get('failureAbsentAfter'):
                     failure_before_own.append(packet)
         for request in self.requests:
             runs = self.sql('SELECT r.started_at,r.test_files FROM runs r JOIN worktrees w ON w.id=r.worktree_id WHERE w.root=? AND r.started_at>=?', (str(self.scratch/request['root']),request['at']))
@@ -494,8 +531,16 @@ class Trial:
                     paths.add(file.get('path') if isinstance(file,dict) else file)
             request['ranFilesAfterRequest'] = sorted(paths)
             request['all200Ran'] = len(paths)==200
+        episodes = []
+        if self.variant == 12:
+            for root in self.roots:
+                for verdict in ['FAIL','PASS']:
+                    for i in range(3):
+                        key = f'{root.name}:{verdict}:{i:03}'
+                        number = counts.get(key,0)
+                        episodes.append(dict(root=root.name, verdict=verdict, test=i, expected=1, observed=number, matches=number==1))
         summary = dict(round=self.number, version=self.opt.version, variant=self.variant,
-                       case=self.opt.case, final=final, requests=self.requests, idle=idle, failureBeforeOwn=failure_before_own, wrongCurrent=wrong, notifications=counts,
+                       case=self.opt.case, final=final, requests=self.requests, idle=idle, failureBeforeOwn=failure_before_own, episodes=episodes, wrongCurrent=wrong, notifications=counts,
                        countMismatches=[p for p in self.packets if p['countMismatch']],
                        beforeCurrent={r:sum(f['state']=='current' for f in rows or []) for r,rows in before.items()},
                        runs=self.sql('SELECT w.root,r.test_files,r.end_state FROM runs r JOIN worktrees w ON w.id=r.worktree_id'),

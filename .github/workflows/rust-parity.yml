@@ -64,7 +64,7 @@ jobs:
         working-directory: rust
         run: |
           set +e
-          cargo test --locked -j 6 -p squeal-daemon --test store_and_engine --no-run
+          cargo test --locked -j 6 -p squeal-daemon --features dev-harness --test store_and_engine --no-run
           a=$?
           cargo test --locked -j 6 -p squeal-cli --test cli --no-run
           b=$?
