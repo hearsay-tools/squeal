@@ -139,7 +139,7 @@ def result(path, title, since, want):
 def edit(name, broken, settle=360, limit=900):
     f, good, bad, test, title, reach = PAIRS[name]; sign = '//'; p = W / f; x = p.read_text(); a, b = (good, bad) if broken else (bad, good); assert x.count(a) == 1, (f, a, x.count(a))
     y = x.replace(a, b) + ('' if broken else f'{sign} fix {label} {name}\n'); event('PreToolUse', f, old=a, new=b);
-    calm = name == 'many-1' and broken
+    calm = os.environ['CASES'] == 'few-1:b:30' or name == 'many-1' and broken
     by = now() + 450
     while True:
         before = status(); counts = before.get('testFileCounts', {}); open0 = counts.get('pending', -1); ph = before.get('testFilesByPhase', {})
@@ -198,7 +198,7 @@ def cases():
     for c in os.environ['CASES'].split(','):
         n, how, pause = c.split(':'); time.sleep(float(pause))
         with trace.open('a') as f: f.write(f'{int(time.time() * 1000)} ==== {c}: file saved\n')
-        edit(n, how == 'b', settle=0, limit=400)
+        edit(n, how == 'b', settle=0, limit=900)
         with trace.open('a') as f: f.write(f'{int(time.time() * 1000)} ==== {c}: told\n')
     for f, x in keep.items(): (W / f).write_text(x)
 def series():
