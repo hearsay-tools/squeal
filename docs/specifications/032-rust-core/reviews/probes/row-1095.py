@@ -39,6 +39,13 @@ def held(p):
  except FileNotFoundError: pass
  return sorted(set(out))
 
+def stored(expected):
+ try:
+  db=sqlite3.connect('file:'+str(root/'.git/squeal/store.sqlite')+'?mode=ro',uri=True,timeout=.1)
+  names={r[0] for r in db.execute('select root from worktrees')}; db.close()
+  return set(map(str,expected)).issubset(names)
+ except sqlite3.Error: return False
+
 def rows(j,p):
  return [d for r in j['repositories'] for d in r['daemons'] if d['pid']==p.pid]
 
@@ -74,14 +81,14 @@ try:
  cmd(['git','init','-q',root]); (root/'squeal.config.json').write_text('{"nodeTest":[{"name":"node","include":["*.test.cjs"]}]}')
  cmd(['git','add','.'],root); cmd(['git','-c','user.name=probe','-c','user.email=probe@example.org','commit','-qm','init'],root)
  p=launch(); check(p,[]); roots=[root]
- cmd([exe,'daemon',root],root); wait(lambda:len(held(p))==1,'one worktree')
+ cmd([exe,'daemon',root],root); wait(lambda:len(held(p))==1,'one worktree'); wait(lambda:stored(roots),'stored first registration')
  check(p,roots)
  for i in range(1,12):
   target=TMP/('trees/%d/repo'%i if i in (1,2) else 'trees/w%d'%i)
   target.parent.mkdir(parents=True,exist_ok=True)
   cmd(['git','worktree','add','-q','-b','branch%d'%i,target],root)
   cmd([exe,'daemon',target],target); roots.append(target)
-  wait(lambda:len(held(p))==len(roots),'held '+str(len(roots)))
+  wait(lambda:len(held(p))==len(roots),'held '+str(len(roots))); wait(lambda:stored(roots),'stored registrations')
   if len(roots) in (3,12): check(p,roots)
  p.send_signal(signal.SIGSTOP)
  store=root/'.git/squeal/store.sqlite'; db=sqlite3.connect(store,timeout=2)
