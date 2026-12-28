@@ -152,11 +152,17 @@ async function roundA(k) {
   row.valid = !isHead || (row.taken[0]?.[0] ?? 0) > 0;
   row.compare = compare(first.s, fresh); row.earlyKeys = compare(early, fresh).keys.length;
   row.wrongNow = first.bad; row.freshWrong = wrong(fresh, truth);
+  // A change of another feature, while the runner here has transformed next to nothing.
+  const others = drawable([]).filter(d => !row.drawn.some(g => g.feature === d.feature));
+  row.live = pick(others); changeOf(row.live).make(w, 0);
+  row.liveWait = squeal(w, 'status', '--wait', '60000', changeOf(row.live).at).status;
+  const between = await plain(w, 'live'); row.wrongLive = (await judge(w, between, 'live')).bad;
+  row.liveMoved = [...between].filter(([p, o]) => truth.get(p) !== o).length;
   for (const f of flips) put(w, f.at, f.text(1 - row.value));
   const wait = squeal(w, 'status', '--wait', '60000', ...flips.map(f => f.at)); row.wait = wait.status;
   const after = await plain(w, 'after');
   const last = await judge(w, after, 'after');
-  row.moved = [...after].filter(([p, o]) => truth.get(p) !== o).length;
+  row.moved = [...after].filter(([p, o]) => between.get(p) !== o).length;
   row.wrongAfter = last.bad;
   drop(w);
   return row;
@@ -251,10 +257,10 @@ try {
       add('rounds'); if (row.valid) add('valid');
       add('takenWalks', row.taken.reduce((n, t) => n + t[0], 0)); add('refusedWalks', row.taken.reduce((n, t) => n + t[1], 0));
       add('comparedKeys', TESTS); add('comparedInputs', row.compare.inputRows);
-      for (const [name, list] of [['otherKeys', row.compare.keys], ['otherInputs', row.compare.inputs], ['wrongNow', row.wrongNow], ['wrongAfter', row.wrongAfter], ['freshWrong', row.freshWrong]])
-        if (list.length) { add(name, list.length); add(`${name}Rounds`); console.log(k, row.kind ?? '', name, JSON.stringify(row.drawn), JSON.stringify(count_(list.map(featureOf)))); }
-      add('wrongPass', [...row.wrongNow, ...row.wrongAfter].filter(t => t.includes(' pass is ')).length);
-      add('moved', row.moved ?? 0);
+      for (const [name, list] of [['otherKeys', row.compare.keys], ['otherInputs', row.compare.inputs], ['wrongNow', row.wrongNow], ['wrongLive', row.wrongLive ?? []], ['wrongAfter', row.wrongAfter], ['freshWrong', row.freshWrong]])
+        if (list.length) { add(name, list.length); add(`${name}Rounds`); console.log(k, row.kind ?? '', name, JSON.stringify(row.drawn), name === 'wrongLive' ? JSON.stringify(row.live) : '', JSON.stringify(count_(list.map(featureOf)))); }
+      add('wrongPass', [...row.wrongNow, ...(row.wrongLive ?? []), ...row.wrongAfter].filter(t => t.includes(' pass is ')).length);
+      add('moved', row.moved ?? 0); add('liveMoved', row.liveMoved ?? 0);
     } catch (e) { add('errors'); note({ round: k, error: String(e.stack).slice(0, 3000) }); console.log(k, String(e).slice(0, 600)); if ((total.errors ?? 0) > 3) throw e; }
   }
   summary.status = 'completed';
