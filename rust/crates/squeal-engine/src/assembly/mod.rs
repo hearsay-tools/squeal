@@ -87,7 +87,7 @@ fn slot(n: usize) -> io::Result<u32> {
 /// With the rest listed after it, an edit's own test is told 0.2 s sooner beside
 /// 2,000 tests and 0.1 s sooner beside 1,000. Beside 500 the second listing
 /// costs what it saves (the benchmark's project, 032-1076).
-const LONG_LISTING: usize = 1_000;
+const LONG_LISTING: usize = 100;
 
 pub struct Registration {
     pub env: WorktreeEnv,
