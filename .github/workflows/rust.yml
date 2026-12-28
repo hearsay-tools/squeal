@@ -86,4 +86,5 @@ jobs:
       - run: python3 probes/1098/mutate.py ${{ matrix.m }} && git diff --stat && git diff rust
       - run: cd rust && rustup toolchain install && cargo test --locked -p squeal-cli --test cli -- daemon::saturation --test-threads=1
       - if: ${{ !cancelled() }}
-        run: cd rust && cargo test --locked -p squeal-daemon --features dev-harness --lib -- service:: registration:: hook_presence::
+        run: |
+          cd rust && cargo test --locked -p squeal-daemon --features dev-harness --lib -- service:: registration:: hook_presence::
