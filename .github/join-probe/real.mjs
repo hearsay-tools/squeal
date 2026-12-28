@@ -99,3 +99,4 @@ for (let i = 0; i < Number(n); i++) for (const s of i % 2 ? [...sides].reverse()
 }
 for (const s of sides) run(s, s.bin, ["stop"], s.roots[0], true);
 // merged line
+// loose ends
