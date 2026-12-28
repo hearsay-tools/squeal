@@ -21,7 +21,7 @@ use crate::{
 };
 use git::{Repository, Status};
 use inspect::{Entry, Root};
-use squeal_watch::{Batch as Hints, Watch, WatchSpec};
+use squeal_watch::{Batch as Hints, Entries, Watch, WatchSpec};
 use squeal_worktree::WorktreeEnv;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -208,8 +208,19 @@ impl Listing {
         now: u64,
         created_at: i64,
     ) -> io::Result<Pass> {
-        self.observe(ledger, watch, hints, now, created_at, &mut None)
-            .inspect_err(|_| subscription::failed(watch))
+        let mut came = Entries::default();
+        self.observe(
+            ledger,
+            watch,
+            hints,
+            now,
+            created_at,
+            (&mut None, &mut came),
+        )
+        .inspect_err(|_| {
+            watch.restore_entries(came);
+            watch.request_reconcile();
+        })
     }
 
     fn observe(
@@ -219,12 +230,16 @@ impl Listing {
         hints: &Hints,
         now: u64,
         created_at: i64,
-        synced: &mut Option<Synced>,
+        (synced, came): (&mut Option<Synced>, &mut Entries),
     ) -> io::Result<Pass> {
         let (mut status, membership) = self.membership(ledger)?;
         let full = self.full
             || hints.reconcile
             || hints.lost.is_some()
+            // After a failed look, narrow hints only cover the old Git scope.
+            // A new index, status, or registration needs all names again.
+            || self.names.is_none()
+                && self.membership.as_ref().is_none_or(|old| !Arc::ptr_eq(old, &membership))
             || ledger.head().is_none_or(|h| h.head != status.head)
             || hints.paths.iter().any(|p| {
                 p.file_name()
@@ -364,7 +379,7 @@ impl Listing {
             members: membership.clone(),
             opaque: std::mem::take(&mut status.excluded),
         });
-        let top = self.look_top(&root, &membership, &status.ignored, watch)?;
+        let top = self.look_top(&root, &membership, &status.ignored, watch, came)?;
         let batch = Batch {
             trigger,
             created_at,
@@ -397,15 +412,15 @@ impl Listing {
         {
             None
         } else {
-            let spec = self.spec(ledger, excluded, &rules)?;
-            *synced = Some(Synced::new(self, ledger, excluded, &rules));
-            Some(spec)
+            Some(self.spec(ledger, excluded, &rules)?)
         };
         walk.verify(threads, &root)?;
         inner.verify(threads, &root)?;
         root.verify(&self.repo.root)?;
         if let Some(spec) = spec {
+            // Last fallible operation. An error still belongs to the old watch.
             watch.update(spec)?;
+            *synced = Some(Synced::new(self, ledger, excluded, &rules));
         }
         let changed = revision.changes().iter().map(|c| c.path);
         let link = |id: &PathId| self.rules.leading.contains(id) || rules.leading.contains(id);

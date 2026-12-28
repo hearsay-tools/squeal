@@ -11,12 +11,6 @@ pub(super) struct Synced {
     folders: BTreeSet<PathId>,
 }
 
-/// The next look starts anew, and knows nothing of what came and went.
-pub(super) fn failed(watch: &mut Watch) {
-    watch.request_reconcile();
-    watch.lose_entries();
-}
-
 impl Synced {
     pub(super) fn new(
         listing: &Listing,
@@ -60,12 +54,22 @@ impl Listing {
         created_at: i64,
     ) -> io::Result<Pass> {
         let mut synced = self.synced.take();
-        self.names = None;
-        let mut pass = self
-            .observe(ledger, watch, hints, now, created_at, &mut synced)
-            .inspect_err(|_| failed(watch))?;
-        // Leave no proof on any error, including a failed update.
+        let mut came = Default::default();
+        let pass = self.observe(
+            ledger,
+            watch,
+            hints,
+            now,
+            created_at,
+            (&mut synced, &mut came),
+        );
+        // `observe` changes this only after a successful watch update, even
+        // for a comparison whose pass the writer will never see.
         self.synced = synced;
+        let mut pass = pass.inspect_err(|_| {
+            self.names = None; // No launch proof until a look succeeds.
+            watch.restore_entries(came);
+        })?;
         self.names = Some(pass.names.clone());
         // No write rests on it, and a run is judged by the last look.
         if let Some(top) = pass.top.take() {
@@ -166,3 +170,6 @@ mod tests {
         fs::remove_dir_all(tmp)
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod retry;
