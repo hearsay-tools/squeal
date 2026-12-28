@@ -130,6 +130,10 @@ def cell(arg):
             # what taking the guest's first answer without a look here would have given
             rec['naiveWouldBeWrong']=bool(mine) and bool(rec['looks']) and rec['plain'][FILES[0]]=='fail' and (rec['looks'][0][1]==1 if order=='both' else rec['looks'][0][0 if order=='look' else 1]==0)
             # late: the change came, the answer that stands may still be the old one; ask once more after 3 s
+            rec['stop']=[]
+            if any('squeal stop' in str(got[x]['reason']) for x in FILES):
+                for t in (4,10):
+                    time.sleep(t);g2,p=quiet(f,FILES);rec['stop'].append([t,g2[FILES[0]],len(f.ran())])
             wrong=lambda s,j:[x for x in FILES if s[x]['state']=='current' and s[x]['verdict']!=j[x]]
             if wrong(got,rec['plain']):
                 time.sleep(3);got,p=quiet(f,FILES);rec['squeal3s']=got

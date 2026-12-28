@@ -21,5 +21,9 @@ elif mode=='full':
 elif mode=='stop':
     # "run cancelled: squeal stop" came on 4-core machines only: base and head in turn in one job
     for i in range(12): add(f'S-{i}','s.py 12 base,head '+('parentlink' if i%2 else 'parentlink,link'),PAR=4)
+elif mode=='stop2':
+    # the cell in which it was seen, base and head on machines of the same kind, four rows side by side as then
+    for i in range(10):
+        for x in ('head','base'): add(f'T-{x}-{i}',f'b.py 20 {x} parentlink/held/here/look,link/held/here/look,parentlink/later/here/look,moved/held/here/look',PAR=4)
 else: raise SystemExit(f'no mode {mode}')
 print(json.dumps(dict(include=J)))
