@@ -10,7 +10,7 @@ fn setup(case: usize, round: usize, repair: bool) -> (Repo, Gate, std::ffi::OsSt
     commit(&repo);
     let config=repo.runtime.join(".config/squeal"); fs::create_dir_all(&config).unwrap();
     let pool=|target:&str| object!{"target"=>target,"maxLeases"=>2,"runners"=>array!["node-test"],"lanes"=>"all","planning"=>"remote","whenLost"=>"not-run","diskCheck"=>object!{"enabled"=>false}};
-    let address=if repair {["node@123-worker.example.org","node@10.1.2.3","node@1box"][(round/5)%3]} else {"node@123-worker.example.org"};
+    let address=if repair {["node@123-worker.example.org","user@10.1.2.3","node@1box"][(round/5)%3]} else {"node@123-worker.example.org"};
     let settings=object!{"pools"=>object!{"box"=>pool(if case==4 {address} else {"bad"}),"second"=>pool("good")},"repositories"=>object!{repo.root.to_str().unwrap()=>object!{"start"=>"on-demand","whenFull"=>if case==2 || case==4 {"wait"} else {"not-run"},"stack"=>if case==3 {array!["box","second"]} else {array!["box"]}}}};
     fs::write(config.join("pools.json"),to_string(&settings)).unwrap();
     let failure=format!("{address}: Permission denied (publickey).{}",if repair {" tool node@22.19.0"} else {""});
@@ -69,7 +69,7 @@ fn independent_client_rounds() {
             recovered=Some(again.code==Some(0) && executions(&repo)==1);
         }
         let cause=text.contains("Permission denied");
-        let leaks=|s:&str| ["node@123-worker.example.org","node@10.1.2.3","node@1box"].iter().any(|a|s.contains(a));
+        let leaks=|s:&str| ["node@123-worker.example.org","user@10.1.2.3","node@1box"].iter().any(|a|s.contains(a));
         let leaked_run=leaks(&text);
         let leaked_status=leaks(&status.stdout);
         let leaked_hook=leaks(&hook);
@@ -79,7 +79,7 @@ fn independent_client_rounds() {
         let leaked_log=leaks(&new_log);
         let log_ok=!repair || matches!(case,1|3) || !new_log.is_empty() && !leaked_log && new_log.contains("node@22.19.0");
         let expected=if case==1 || case==3 {Some(0)} else {Some(3)};
-        let fault=run.code!=expected || !responsive || initially!=usize::from(case==1 || case==3) || recovered==Some(false) || !keeps_version || !log_ok || (!matches!(case,1|3) && (!cause || leaked_run || leaked_status || leaked_hook));
+        let fault=run.code!=expected || !responsive || initially!=usize::from(case==1 || case==3) || recovered==Some(false) || !keeps_version || !log_ok || leaked_run || leaked_status || leaked_hook || leaked_log || (!matches!(case,1|3) && !cause);
         faults+=usize::from(fault);
         let asks=fs::read_to_string(repo.runtime.join("asks")).unwrap_or_default();
         eprintln!("REVIEW_B round={round} case={case} code={:?} ms={} executions={initially} cause={cause} leaked_run={leaked_run} leaked_status={leaked_status} leaked_hook={leaked_hook} keeps_version={keeps_version} leaked_log={leaked_log} log_ok={log_ok} sibling={responsive} recovered={recovered:?} asks={} asks_bad={} asks_good={} fault={fault} text={text:?} status={:?}",run.code,run.took.as_millis(),asks.lines().count(),asks.lines().filter(|s|*s=="bad").count(),asks.lines().filter(|s|*s=="good").count(),status.stdout);
