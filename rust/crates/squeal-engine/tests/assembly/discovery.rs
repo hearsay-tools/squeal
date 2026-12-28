@@ -384,6 +384,9 @@ mod cut_wait;
 #[path = "discovery/early_cut.rs"]
 mod early_cut;
 
+#[path = "discovery/hint_cut.rs"]
+mod hint_cut;
+
 #[path = "discovery/busy_proving.rs"]
 mod busy_proving;
 
