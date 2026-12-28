@@ -431,13 +431,12 @@ impl WorktreeEngine {
         let Some(on) = walks.on.clone() else {
             return;
         };
-        // Not known yet: at the next rest.
-        if !walks.know() || walks.asked.is_empty() {
-            return;
+        let known = walks.know();
+        let mut asked = std::mem::take(&mut walks.asked);
+        if !known {
+            asked.retain(|_, at| *at >= walks.since - STEP_NS);
         }
-        let asked = std::mem::take(&mut walks.asked);
-        let before = walks.known.clone();
-        if before.is_empty() {
+        if asked.is_empty() || known && walks.known.is_empty() {
             return;
         }
         let (mut projects, mut own) = (vec![], vec![]);
@@ -449,7 +448,20 @@ impl WorktreeEngine {
         if projects.is_empty() || own.is_empty() {
             return;
         }
+        let (tell, before) = channel();
+        let before = if known {
+            let _ = tell.send(walks.known.clone());
+            before
+        } else {
+            // A short listing ends first. The thread waits, and tells it on.
+            walks.before.replace(before).expect("a question")
+        };
         let work = move || {
+            let before = before.recv().unwrap_or_default();
+            let _ = tell.send(before.clone());
+            if before.is_empty() {
+                return;
+            }
             let all = own.len();
             let Some((mut tree, now)) = look(&on.root, &projects) else {
                 return;

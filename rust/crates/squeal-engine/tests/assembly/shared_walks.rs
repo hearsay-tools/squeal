@@ -201,7 +201,10 @@ fn filled(name: &str) -> (Scratch, Arc<Store>, BTreeMap<String, String>) {
     let (t, store) = (worktree(name), Arc::new(Store::default()));
     let (mut e, said) = start(&t, Some(&store), false);
     let keys = settled(&mut e);
-    until(|| said.all().iter().any(|line| line.contains("stored")));
+    let end = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < end && !said.all().iter().any(|line| line.contains("stored")) {
+        std::thread::sleep(Duration::from_millis(4));
+    }
     said.has("0 taken over from other worktrees, 0 refused, 0 always made here; 6 made here");
     said.has("6 of 6 stored for other worktrees");
     e.shutdown().unwrap();
@@ -297,7 +300,9 @@ fn two_worktrees_that_join_at_once_share() {
                 .unwrap()
         };
         let both = [run("join-one"), run("join-two")];
-        both.map(|thread| thread.join().unwrap());
+        for thread in both {
+            thread.join().unwrap();
+        }
         // Whoever comes later takes the walks of either.
         until(|| !store.is_empty());
         let t = worktree("join-three");
