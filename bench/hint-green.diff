@@ -1,0 +1,173 @@
+diff --git a/rust/crates/squeal-engine/src/assembly/early.rs b/rust/crates/squeal-engine/src/assembly/early.rs
+index 636cbc8891..cdf5418386 100644
+--- a/rust/crates/squeal-engine/src/assembly/early.rs
++++ b/rust/crates/squeal-engine/src/assembly/early.rs
+@@ -7 +7 @@ use super::*;
+-use crate::revision::Staged;
++use crate::revision::{Content, Staged, hint_blob};
+@@ -12,3 +12,4 @@ impl WorktreeEngine {
+-    /// A single hint at the test itself or a known import can cost a false cut
+-    /// (e.g. a touch). It cannot satisfy a read: the caller still observes the
+-    /// entire batch, and neither a revision nor a result bypasses its writer.
++    /// Only changed bytes of a test or direct import justify spending a cut.
++    /// A touch or a test rewriting the same bytes must leave it for the next
++    /// edit. On doubt wait for the full observation, which always runs and
++    /// alone can supply a revision or a result to the writer.
+@@ -25 +26 @@ impl WorktreeEngine {
+-            && self.ledger.record(id).is_some()
++            && let Content::Present(old) = self.ledger.hash(id)
+@@ -27,0 +29,6 @@ impl WorktreeEngine {
++            if lanes.is_empty()
++                || !hint_blob(self.reg.env.root(), self.listing.format(), name.as_bytes())
++                    .is_ok_and(|hash| hash.is_some_and(|new| new != old))
++            {
++                return Ok(());
++            }
+diff --git a/rust/crates/squeal-engine/src/revision/disk.rs b/rust/crates/squeal-engine/src/revision/disk.rs
+index ae6fa333cc..70b5182c7a 100644
+--- a/rust/crates/squeal-engine/src/revision/disk.rs
++++ b/rust/crates/squeal-engine/src/revision/disk.rs
+@@ -293,0 +294,39 @@ impl<C: FnMut() -> i64> Source for Disk<'_, C> {
++/// Scheduling only. Never feed this read to the ledger. Re-resolve the
++/// name through no-follow parents on both sides of the bounded read. A
++/// changing size, replacement or unreadable path leaves the cut to staging.
++pub(crate) fn hint_blob(
++    root: &Path,
++    format: ObjectFormat,
++    path: &[u8],
++) -> io::Result<Option<String>> {
++    const LIMIT: u64 = 1024 * 1024;
++    let fd = open(root, DIRECTORY, Mode::empty())?;
++    let disk = Disk::listed(root, &fd, format, || 0)?;
++    let regular = |s: rustix::fs::Stat| {
++        if FileType::from_raw_mode(s.st_mode).is_file() {
++            FileStat::from_disk(&s).map(Some)
++        } else {
++            Ok(None)
++        }
++    };
++    let stat = || {
++        disk.at(path, |dir, name| {
++            regular(statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?)
++        })
++    };
++    let Some(before) = stat()? else {
++        return Ok(None);
++    };
++    if before.size > LIMIT {
++        return Ok(None);
++    }
++    let hash = disk.at(path, |dir, name| {
++        let file = openat(dir, name, READ, Mode::empty())?;
++        if regular(rustix::fs::fstat(&file)?)? != Some(before) {
++            return Ok(None);
++        }
++        hash_reader(File::from(file), before.size, format).map(Some)
++    })?;
++    Ok(if stat()? == Some(before) { hash } else { None })
++}
++
+@@ -313,0 +353,24 @@ mod tests {
++    #[test]
++    fn hint_is_bounded_and_follows_neither_parent_nor_leaf_links() {
++        use std::{fs, os::unix::fs::symlink};
++        let tmp = std::env::temp_dir().canonicalize().unwrap();
++        let root = tmp.join(format!("squeal-hint-{}", std::process::id()));
++        fs::create_dir(&root).unwrap();
++        fs::create_dir(root.join("src")).unwrap();
++        fs::write(root.join("src/a"), "new").unwrap();
++        let format = ObjectFormat::Sha256;
++        let read = |name: &str| hint_blob(&root, format, name.as_bytes());
++        assert_eq!(read("src/a").unwrap(), Some(blob_hash(b"new", format)));
++        symlink("src", root.join("alias")).unwrap();
++        symlink("src/a", root.join("leaf")).unwrap();
++        assert!(read("alias/a").is_err());
++        assert!(read("leaf").unwrap().is_none());
++        assert!(read("src/gone").unwrap().is_none());
++        fs::File::create(root.join("src/large"))
++            .unwrap()
++            .set_len(1024 * 1024 + 1)
++            .unwrap();
++        assert!(read("src/large").unwrap().is_none());
++        fs::remove_dir_all(root).unwrap();
++    }
++
+diff --git a/rust/crates/squeal-engine/src/revision/mod.rs b/rust/crates/squeal-engine/src/revision/mod.rs
+index 9a698b3433..7b2e5c533f 100644
+--- a/rust/crates/squeal-engine/src/revision/mod.rs
++++ b/rust/crates/squeal-engine/src/revision/mod.rs
+@@ -12 +12 @@ pub(crate) use disk::OPENS;
+-pub(crate) use disk::down;
++pub(crate) use disk::{down, hint_blob};
+diff --git a/rust/crates/squeal-engine/tests/assembly/discovery/hint_cut.rs b/rust/crates/squeal-engine/tests/assembly/discovery/hint_cut.rs
+index 3b0f4dafa3..56687b6732 100644
+--- a/rust/crates/squeal-engine/tests/assembly/discovery/hint_cut.rs
++++ b/rust/crates/squeal-engine/tests/assembly/discovery/hint_cut.rs
+@@ -170,0 +171,67 @@ while(existsSync('../hold')) await new Promise(r=>setTimeout(r,10));} expect(n).
++
++#[test]
++#[ignore = "requires SQUEAL_NODE and pnpm install"]
++fn unchanged_rewrite_keeps_the_cut_for_an_edit() {
++    noisy("same", "writeFileSync('shared.mjs','export default 1;');");
++}
++
++#[test]
++#[ignore = "requires SQUEAL_NODE and pnpm install"]
++fn unchanged_touch_keeps_the_cut_for_an_edit() {
++    noisy("touch", "const d=new Date();utimesSync('shared.mjs',d,d);");
++}
++
++#[test]
++#[ignore = "requires SQUEAL_NODE and pnpm install"]
++fn unchanged_restore_keeps_the_cut_for_an_edit() {
++    noisy(
++        "restore",
++        "writeFileSync('shared.mjs','export default 2;');writeFileSync('shared.mjs','export default 1;');",
++    );
++}
++
++/// The background writer changes a direct import of another test. Its final
++/// bytes are already back before the owner can drain the hint. Only the edit
++/// of the unrelated leaf should cut the blocked group.
++fn noisy(kind: &str, action: &str) {
++    let t = Scratch::new(&format!("hint-{kind}"));
++    let mut e = busy(&t, t.reg());
++    t.write("shared.mjs", PASS);
++    t.write("other.test.mjs", "import {it,expect} from 'vitest';import n from './shared.mjs';it('other',()=>expect(n).toBe(1));");
++    t.write(
++        "slow.test.mjs",
++        &format!(
++            r#"import {{it}} from 'vitest';
++import {{existsSync,utimesSync,writeFileSync}} from 'node:fs';
++it('slow',{{timeout:60000}},async()=>{{if(existsSync('../entered'))return;
++writeFileSync('../entered','');while(!existsSync('../go')) await new Promise(r=>setTimeout(r,10));
++{action}writeFileSync('../wrote','');
++while(existsSync('../gate')) await new Promise(r=>setTimeout(r,10));}});"#
++        ),
++    );
++    let run = backlog(&t, &mut e);
++    let rev = e.control().revision;
++    fs::write(t.0.join("go"), "").unwrap();
++    until(|| t.0.join("wrote").exists());
++    e.confirm_inputs(1_000 + now() as i64).unwrap();
++    // Give a spurious cancellation time to reach the blocked worker.
++    let start = Instant::now();
++    until(|| {
++        assert!(pump(&mut e, now()).is_none(), "false hint cut: {kind}");
++        start.elapsed() >= Duration::from_secs(2)
++    });
++    assert_eq!(e.active_tier().map(|t| t.id), Some(run));
++    assert_eq!(e.control().revision, rev);
++    t.write("leaf.mjs", FAIL);
++    let cut = super::busy::outcome(&mut e);
++    assert_eq!(cut.end, End::Cancelled);
++    let next = super::busy::outcome(&mut e);
++    let leaf = next
++        .files
++        .iter()
++        .find(|f| f.file.path == "leaf.test.mjs")
++        .unwrap();
++    assert_eq!(leaf.decision, Decision::Accepted);
++    assert_eq!(leaf.states[0].outcome, Outcome::Fail);
++    e.shutdown().unwrap();
++}

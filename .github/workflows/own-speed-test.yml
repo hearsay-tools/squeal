@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ["26.13.0"]
+        node: ["22.19.0", "26.13.0"]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,14 +46,103 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: probe
-          sparse-checkout: bench/hint-red.rs
+          sparse-checkout: bench/hint-green.diff
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - name: Unchanged imports must not consume a cut
+      - run: git apply --unidiff-zero probe/bench/hint-green.diff
+      - name: Hint blob and disk neighbours
+        working-directory: rust
         run: |
-          cp probe/bench/hint-red.rs rust/crates/squeal-engine/tests/assembly/discovery/hint_cut.rs
-          cd rust
+          trap 'grep -E "^test |^error|^assertion.*failed" unit.log' EXIT
+          cargo test --locked -j 4 -p squeal-engine --lib revision::disk:: >unit.log 2>&1
+          grep -q 'hint_is_bounded.*ok' unit.log
+      - name: Edit, cut, save, second run, first part, long inventory
+        working-directory: rust
+        run: |
           export SQUEAL_NODE=$(command -v node)
-          trap 'grep -E "^test |^error|^false hint cut|^assertion|^ *(left|right):|^thread .*panicked at [a-z]+/" red.log' EXIT
-          if cargo test --locked -j 4 -p squeal-engine --test assembly discovery::hint_cut::unchanged -- --ignored --test-threads=2 >red.log 2>&1; then exit 1; fi
-          for kind in same touch restore; do grep -q "false hint cut: $kind" red.log; done
+          trap 'grep -E "^test |^error|^assertion.*failed|^ *(left|right):|^false hint cut|^late cut:|^still waiting|^thread .*panicked at [a-z]+/" engine.log' EXIT
+          cargo test --locked -j 4 -p squeal-engine --test assembly -- --include-ignored --test-threads=2 discovery::hint_cut:: discovery::early_cut:: discovery::busy:: discovery::cut_aside:: discovery::cut_wait:: discovery::busy_yield:: discovery::edit:: discovery::second_edit:: beside_hung:: walks_again::long:: > engine.log 2>&1
+          grep -q "^test .*watch_cuts_before_revision_ack_and_a_second_save_wins .*ok" engine.log
+          grep -q '^test .*a_declared_input_cuts_early_only_when_imported .*ok' engine.log
+      - name: fmt and clippy
+        if: always() && matrix.node == '26.13.0'
+        working-directory: rust
+        run: |
+          cargo fmt --all -- --check > fmt.log 2>&1 || { grep -E '^[-+]' fmt.log | head -30; exit 1; }
+          cargo clippy --locked -j 4 -p squeal-scheduler -p squeal-engine --all-targets -- -D warnings > clippy.log 2>&1 || { grep -A6 '^error' clippy.log | sed -E 's@/home/[^/]+/@~/@g'; exit 1; }
+          grep Finished clippy.log
+  shapes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kind: touch, shape: normal, edits: 'yes', first: base }
+          - { kind: same, shape: normal, edits: 'yes', first: fix }
+          - { kind: restore, shape: normal, edits: 'yes', first: base }
+          - { kind: touch, shape: normal, edits: 'no', first: fix }
+          - { kind: same, shape: normal, edits: 'no', first: base }
+          - { kind: restore, shape: normal, edits: 'no', first: fix }
+          - { kind: touch, shape: one-1, edits: 'no', first: base }
+          - { kind: touch, shape: one-60, edits: 'no', first: fix }
+          - { kind: touch, shape: twenty, edits: 'no', first: base }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 22fc265b72b282b4edb87a7671cfb235960ed7fa
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: probe
+          sparse-checkout: |
+            bench/hint-green.diff
+            bench/review-shape.rs
+            bench/shape.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-noise
+          restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile > install.log 2>&1 && pnpm run build > build.log 2>&1
+      - name: Paired self-writing background group with plain Vitest
+        env:
+          PROBE_KIND: ${{ matrix.kind }}
+          PROBE_SHAPE: ${{ matrix.shape }}
+          PROBE_EDIT: ${{ matrix.edits }}
+          PROBE_ROUNDS: '1'
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          mkdir rows
+          git apply --unidiff-zero probe/bench/hint-green.diff
+          cp probe/bench/review-shape.rs rust/crates/squeal-engine/tests/assembly/review_1110.rs
+          printf '\nmod review_1110;\n' >> rust/crates/squeal-engine/tests/assembly.rs
+          order='base fix'
+          if [ '${{ matrix.first }}' = fix ]; then order='fix base'; fi
+          for side in $order; do
+            python3 probe/bench/shape.py "$side"
+            status=0
+            (cd rust && cargo test --locked -j 4 -p squeal-engine --test assembly review_a_self_writing_import -- --ignored --nocapture --test-threads=1) > shape.log 2>&1 || status=$?
+            grep -E 'A_(BEGIN|BATCH|EDIT|RAW|PRE_RAW)|HINT_CUT|LOOK_CUT|^test result|^error' shape.log | tee "rows/$side.log"
+            test "$status" = 0
+            grep -q 'plain_pass=60 plain_ok=true' shape.log
+            if grep -q 'HINT_CUT shared=true' shape.log; then exit 1; fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shape-${{ matrix.shape }}-${{ matrix.kind }}-${{ matrix.edits }}
+          path: rows
