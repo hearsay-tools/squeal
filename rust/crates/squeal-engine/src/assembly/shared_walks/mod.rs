@@ -17,7 +17,7 @@ use squeal_wire::runner::{Closure, Environment, WalkSettings};
 use std::{
     sync::{
         Arc,
-        mpsc::{Receiver, Sender, TryRecvError, channel},
+        mpsc::{Receiver, TryRecvError, channel},
     },
     thread,
     time::{Instant, SystemTime, UNIX_EPOCH},
@@ -467,3 +467,6 @@ impl WorktreeEngine {
             .spawn(work);
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -682,3 +682,6 @@ fn leaves(value: &Value, star: bool, out: &mut Vec<String>) -> Decided<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+pub(super) mod tests;
