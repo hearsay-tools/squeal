@@ -1,0 +1,57 @@
+name: Review 032-1110 real clock rollback
+on:
+  push:
+    branches: [cez/60735288-rev-looks-probes]
+    paths: [.github/workflows/rev-looks-clock.yml, review-probes/clock.*]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '4'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  clock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+        fs: [ext4, tmpfs]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-26.13.0-unused
+          restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
+      - name: Exact candidate with clock probe
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          cp -r review-probes "$RUNNER_TEMP/probes"
+          if [ "$SIDE" = base ]; then git checkout --detach 1a69a352a854d66f8b000a59c2f5f444b361c2e6; else git checkout --detach 262cbcae773bc0c2a5a4bf92eb2710cce2394199; fi
+          cp -r "$RUNNER_TEMP/probes" review-probes
+          cat review-probes/clock.rs >> rust/crates/squeal-engine/src/listing/scratch/tests.rs
+      - name: Bounded realtime rollback on this disposable VM only
+        shell: bash
+        env:
+          PROBE_FS: ${{ matrix.fs }}
+        run: |
+          if [ "$PROBE_FS" = tmpfs ]; then export TMPDIR=/dev/shm; else export TMPDIR="$RUNNER_TEMP"; fi
+          cd rust
+          cargo test --locked -j 4 -p squeal-engine --lib review_real_clock_rollback -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/clock.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clock-${{ matrix.side }}-${{ matrix.fs }}
+          path: ${{ runner.temp }}/clock.log
