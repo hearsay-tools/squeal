@@ -5,6 +5,7 @@ mod inspect;
 mod leads;
 pub(crate) use leads::{Inside, Leads, Loaded, Place};
 mod scratch;
+mod split;
 mod still;
 mod subscription;
 mod top;
@@ -71,6 +72,8 @@ pub struct Listing {
     declared: declared::Declared,
     /// See `Root::moving`.
     moving: bool,
+    /// How many threads the next looks may use.
+    threads: usize,
     /// How often `below` went over all files. Diagnostic only.
     searches: std::cell::Cell<u64>,
     /// From the last look, accepted or not.
@@ -119,6 +122,10 @@ impl Listing {
     /// that nobody can read whole is then not listed, instead of an error.
     pub(crate) fn set_moving(&mut self, moving: bool) {
         self.moving = moving;
+    }
+    /// No more threads than this for each of the next looks. One is always there.
+    pub fn set_threads(&mut self, threads: usize) {
+        self.threads = threads;
     }
     pub(crate) fn root(&self) -> &Path {
         &self.repo.root
@@ -172,6 +179,7 @@ impl Listing {
             trees: trees::Trees::default(),
             declared: Default::default(),
             moving: false,
+            threads: 1,
             searches: Default::default(),
             top: Default::default(),
             topped: None,
@@ -240,6 +248,7 @@ impl Listing {
         let mut candidates = Vec::with_capacity(selection.len());
         let mut root = Root::open(&self.repo.root)?;
         root.moving = self.moving;
+        let threads = split::Threads::new(self.threads);
         let mut walk = inspect::Walk::default();
         let mut inner = inspect::Walk::into_nested();
         let mut through = HashSet::new();
@@ -255,12 +264,16 @@ impl Listing {
         };
         let mut inspected = HashMap::with_capacity(selection.len());
         let mut unseen = Vec::new();
-        for (id, scope) in selection {
+        let seen = walk.inspect_all(threads, &root, ledger, &selection)?;
+        for ((id, scope), seen) in selection.into_iter().zip(seen) {
             if preflight && rules.held.contains(&id) {
                 continue;
             }
             let rel = path(ledger.paths().require(id)?);
-            let mut entry = walk.inspect(&root, rel)?;
+            let mut entry = match seen {
+                Some(entry) => entry,
+                None => walk.inspect(&root, rel)?,
+            };
             // Git never classified a path hidden by a boundary at preflight.
             if preflight && outside.contains(&id) && !matches!(entry, Entry::Outside) {
                 return Err(inspect::moved());
@@ -361,7 +374,7 @@ impl Listing {
         let mut source = Disk::listed(&self.repo.root, &root.fd, self.repo.format, || created_at)?
             .through(through);
         let revision = ledger.stage_inspected(&mut source, batch, &inspected)?;
-        let mut observed = self.observe_views(&root, ledger, &revision)?;
+        let mut observed = self.observe_views(threads, &root, ledger, &revision)?;
         let top_moved = self.top_moved(&top);
         observed.name_top(top_moved);
         let declared = self.observe_declared(&root, ledger, &names.opaque, hints, full)?;
@@ -388,8 +401,8 @@ impl Listing {
             *synced = Some(Synced::new(self, ledger, excluded, &rules));
             Some(spec)
         };
-        walk.verify(&root)?;
-        inner.verify(&root)?;
+        walk.verify(threads, &root)?;
+        inner.verify(threads, &root)?;
         root.verify(&self.repo.root)?;
         if let Some(spec) = spec {
             watch.update(spec)?;

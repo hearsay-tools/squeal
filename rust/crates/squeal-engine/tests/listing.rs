@@ -297,3 +297,6 @@ fn accepted_membership_never_hides_untracked_or_status_invisible_edits() -> io::
 
 #[path = "listing/comparison.rs"]
 mod comparison;
+
+#[path = "listing/split.rs"]
+mod split;

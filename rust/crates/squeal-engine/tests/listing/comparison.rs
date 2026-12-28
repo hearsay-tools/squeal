@@ -30,15 +30,28 @@ exec /usr/bin/git "$@"
 
 #[test]
 fn reject_ancestor_replacement_between_inspection_and_staging() -> io::Result<()> {
-    for (label, swap) in [
-        ("rename", "mv src old; mkdir src; mv old/sub src/sub"),
-        ("link", "mv src old; ln -s old src"),
-        ("nested", "mkdir src/.git"),
+    for (label, threads, swap) in [
+        ("rename", 1, "mv src old; mkdir src; mv old/sub src/sub"),
+        ("link", 1, "mv src old; ln -s old src"),
+        ("nested", 1, "mkdir src/.git"),
+        (
+            "rename-split",
+            4,
+            "mv src old; mkdir src; mv old/sub src/sub",
+        ),
+        ("link-split", 4, "mv src old; ln -s old src"),
+        ("nested-split", 4, "mkdir src/.git"),
     ] {
         let repo = Repo::new_named(label);
+        // Enough for a look on several threads.
+        if threads > 1 {
+            for i in 0..2_500 {
+                repo.write(format!("many/{}/{i}", i % 50), "file");
+            }
+        }
         repo.write("src/sub/one", "one");
         repo.write("src/sub/two", "two");
-        if label == "nested" {
+        if label.starts_with("nested") {
             // Evict src's descriptors before the swap; closed groups must
             // still reject a late checkout marker.
             for i in 0..130 {
@@ -49,6 +62,7 @@ fn reject_ancestor_replacement_between_inspection_and_staging() -> io::Result<()
         // Force a deterministic race at the ignore check. Even the leaf inodes
         // and bytes survive these replacements.
         let mut e = with_ignore(&repo, swap)?;
+        e.listing.set_threads(threads);
         let error = e
             .stage(&full(), 0)
             .err()

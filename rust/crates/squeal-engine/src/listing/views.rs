@@ -201,7 +201,7 @@ fn identity(dir: &File) -> io::Result<Identity> {
     })
 }
 
-type Entries = Vec<(Vec<u8>, FileType)>;
+pub(super) type Entries = Vec<(Vec<u8>, FileType)>;
 /// So often a folder that moves is read in one look.
 const READS: usize = 3;
 

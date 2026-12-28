@@ -32,6 +32,15 @@ the run prefix, independent of server identity, time, root and token counter.
 settings private and in memory for equality. No implicit Node, git, PATH,
 worktree temp, version, cwd or host environment.
 
+## Threads of a look (032-1076)
+
+`threads.rs` answers before each look of the engine how many threads it may use:
+the processors that background tests may fill (three quarters), less the local
+workers that all runs of the clone hold now, at least one. The workers of the
+engine's own runs that have ended are not counted: those runs do nothing while
+they wait for this look. The look asks for no place in the pool and never waits.
+Two worktrees that look at the same moment do not see each other.
+
 ## Hosted registration (032-410, in the service since 032-556)
 
 `Owners::hosted(scratch, main, host: Host, temp_parent, quiet_after)` builds

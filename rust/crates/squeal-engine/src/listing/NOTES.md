@@ -68,6 +68,13 @@
 
 ## Bounds and choices
 
+- A look may use several threads (`split.rs`, `set_threads`, 032-1076) in three
+  of its parts: the files, the listed folders and the comparison of all folders
+  at the end. The parts still follow each other, so each read begins after the
+  look began and the folders are compared last. Each thread has a walk of its
+  own; what they found of the same folder must agree, or the look fails as it
+  does for a folder that moved. Staging, git and what one entry decides about
+  another stay on one thread. A part below 2,000 names is not split.
 - One object-format probe at registration, one status for initial rules.
   Each stage: one porcelain v2 status. Reuse accepted git member ids
   only for the same registration and ledger, identical status bytes and
