@@ -92,7 +92,7 @@ impl Drop for Bound {
     }
 }
 impl Pool {
-    fn bind(self: &Arc<Self>, spec: &LaneSpec, exporting: Arc<AtomicBool>) -> Arc<Bound> {
+    fn bind(self: &Arc<Self>, spec: &LaneSpec, export: connect::Export) -> Arc<Bound> {
         let mut bound = Bound::local(spec);
         let mut config = self.config.lane.clone();
         if !config.runners.contains(&spec.runner) {
@@ -115,7 +115,7 @@ impl Pool {
             config,
             self.o.machine.clone(),
             spec.local.clone(),
-            self.connector(spec.clone(), exporting),
+            self.connector(spec.clone(), export),
         );
         l.eager = false;
         l.retry = spec.retry.clone();
@@ -170,7 +170,7 @@ impl Pool {
 /// A live dispatch handle. Do not cache a lane across a pool walk.
 pub struct Runner {
     route: Route,
-    exporting: Arc<AtomicBool>,
+    export: connect::Export,
 }
 enum Route {
     One(Arc<Bound>),
@@ -178,21 +178,29 @@ enum Route {
 }
 impl Runner {
     pub(super) fn wrap(remote: &DaemonRemote, spec: LaneSpec) -> Self {
-        let exporting = Arc::<AtomicBool>::default();
-        let flag = exporting.clone();
+        let export = connect::Export::new(spec.per_pass);
+        let receipt = export.clone();
         let route = match remote {
-            DaemonRemote::Legacy(p) => Route::One(p.bind(&spec, flag)),
+            DaemonRemote::Legacy(p) => Route::One(p.bind(&spec, receipt)),
             DaemonRemote::Stack(r) => {
                 Route::Stack(r.wrap(Arc::new(Bound::local(&spec)), move |p| {
-                    p.bind(&spec, flag.clone())
+                    p.bind(&spec, receipt.clone())
                 }))
             }
         };
-        Self { route, exporting }
+        Self { route, export }
     }
-    /// True from the first tree read, even during a still-unbound pool walk.
-    pub fn export_started(&self) -> bool {
-        self.exporting.load(Ordering::Acquire)
+    /// Before adopting a prepared host, check the tree that preceded the
+    /// first invalidations. Pending only while building that tree.
+    pub fn activate(
+        &self,
+        matches: impl FnOnce(std::collections::HashMap<String, String>) -> bool,
+    ) -> std::task::Poll<bool> {
+        self.export.activate(matches)
+    }
+    /// A newly created active host has missed no prior invalidations.
+    pub fn activate_fresh(&self) {
+        self.export.dismiss();
     }
     fn dispatch(&self, which: AsyncMember) -> Dispatch<Bound> {
         match &self.route {
