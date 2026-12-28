@@ -1,0 +1,649 @@
+{
+  "name": "stress@ts-ace84ed8f3eb-r2",
+  "files": 500,
+  "worktrees": 6,
+  "load": 100,
+  "ageRounds": 0,
+  "ageLists": "none",
+  "ff": null,
+  "churn": false,
+  "cli": "bin/squeal",
+  "phases": {
+    "startMain": {
+      "ms": 1352.7426169999999,
+      "code": 0,
+      "killed": false,
+      "stdout": "Squeal daemon spawned for /home/user/results-pair-E4ZhbR/leg/wt0\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+      "stderr": ""
+    },
+    "runAll": {
+      "ms": 420596.960073,
+      "code": 0,
+      "killed": false,
+      "stdout": "Checkpoint 6e402c75-cd83-4703-9671-231b61590eef completed at revision 0: no known failures; 500 test files, 0 already current, 500 run now\nCheckpoint 6e402c75-cd83-4703-9671-231b61590eef started at revision 0: 500 test files to run, 0 already current\n\nRevision: 0\nKnown failures: 0; all 500 test files current\nAffected checks: 3500 passed (3000 tests, 500 test files loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 222 files wait for coverage records; 1 file unknown (1 because no test Squeal runs loads them); squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+      "stderr": ""
+    },
+    "analysisSettleMs": 1849.9094310000073,
+    "baselineSettledMs": 423799.96794,
+    "startOthers": [
+      {
+        "ms": 667.0819829999818,
+        "code": 0,
+        "killed": false,
+        "stdout": "Squeal daemon spawned for /home/user/results-pair-E4ZhbR/leg/wt1\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      {
+        "ms": 746.928460999974,
+        "code": 0,
+        "killed": false,
+        "stdout": "Squeal daemon spawned for /home/user/results-pair-E4ZhbR/leg/wt2\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      {
+        "ms": 974.3000780000002,
+        "code": 0,
+        "killed": false,
+        "stdout": "Squeal daemon spawned for /home/user/results-pair-E4ZhbR/leg/wt3\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      {
+        "ms": 850.3124049999751,
+        "code": 0,
+        "killed": false,
+        "stdout": "Squeal daemon spawned for /home/user/results-pair-E4ZhbR/leg/wt4\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      {
+        "ms": 881.9349910000456,
+        "code": 0,
+        "killed": false,
+        "stdout": "Squeal daemon spawned for /home/user/results-pair-E4ZhbR/leg/wt5\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      }
+    ],
+    "storeQuiet": {
+      "ms": 2000.1144240000285,
+      "settled": true,
+      "polls": 1,
+      "lastPct": 0
+    },
+    "sessions": [
+      {
+        "code": 0,
+        "signal": null
+      },
+      {
+        "code": 0,
+        "signal": null
+      },
+      {
+        "code": 0,
+        "signal": null
+      },
+      {
+        "code": 0,
+        "signal": null
+      },
+      {
+        "code": 0,
+        "signal": null
+      },
+      {
+        "code": 0,
+        "signal": null
+      }
+    ]
+  },
+  "format": "squeal-pair/1",
+  "profile": "default",
+  "backend": "ts",
+  "errors": [
+    "Error: lost daemon during idle\n    at boundary (file:///home/user/bench/paired-sessions.mjs:182:58)\n    at async sessions (file:///home/user/bench/paired-sessions.mjs:223:26)\n    at async measure (file:///home/user/bench/paired-cell.mjs:161:17)\n    at async pairedCell (file:///home/user/bench/paired-cell.mjs:230:5)\n    at async file:///home/user/bench/run-cell.mjs:156:3"
+  ],
+  "clone": "d06b53333e4fd4c6",
+  "cases": 6,
+  "functions": 0,
+  "startup": [
+    {
+      "spawn": 5010.18501,
+      "lastPoll": 447999.367033,
+      "ready": 6363.150696,
+      "returned": 6363.159026,
+      "publication": [
+        42098.822004,
+        42300.034257
+      ],
+      "firstResult": [
+        194156.433912,
+        194361.778584
+      ],
+      "status": {
+        "code": 0,
+        "revision": 0,
+        "files": {
+          "current": 500,
+          "pending": 0,
+          "stale": 0,
+          "unknown": 0
+        },
+        "codeFiles": 1002,
+        "coverage": {
+          "v": 1,
+          "threshold": 30,
+          "crap": 0,
+          "uncovered": 0,
+          "files": 1002,
+          "waitingForRuns": 0,
+          "waitingForRecords": 0,
+          "unknown": {
+            "no-loader": 1
+          }
+        }
+      },
+      "settled": 428810.15295,
+      "quiet": 430810.104675
+    },
+    {
+      "spawn": 430810.128424,
+      "lastPoll": 447999.367033,
+      "ready": 431477.264587,
+      "returned": 431477.267597,
+      "status": {
+        "code": 0,
+        "revision": 0,
+        "files": {
+          "current": 500,
+          "pending": 0,
+          "stale": 0,
+          "unknown": 0
+        },
+        "codeFiles": 1002,
+        "coverage": {
+          "v": 1,
+          "threshold": 30,
+          "crap": 0,
+          "uncovered": 0,
+          "files": 557,
+          "waitingForRuns": 0,
+          "waitingForRecords": 0,
+          "unknown": {}
+        }
+      },
+      "publication": [
+        438599.429915,
+        438806.641532
+      ],
+      "firstResult": [
+        438599.429915,
+        438806.641532
+      ],
+      "settled": 442711.389635,
+      "quiet": 452289.956027
+    },
+    {
+      "spawn": 431477.279507,
+      "lastPoll": 447999.367033,
+      "ready": 432224.274206,
+      "returned": 432224.279106,
+      "status": {
+        "code": 0,
+        "revision": 0,
+        "files": {
+          "current": 500,
+          "pending": 0,
+          "stale": 0,
+          "unknown": 0
+        },
+        "codeFiles": 1002,
+        "coverage": {
+          "v": 1,
+          "threshold": 30,
+          "crap": 0,
+          "uncovered": 0,
+          "files": 817,
+          "waitingForRuns": 0,
+          "waitingForRecords": 0,
+          "unknown": {}
+        }
+      },
+      "publication": [
+        441052.093996,
+        441264.293051
+      ],
+      "firstResult": [
+        441052.093996,
+        441264.293051
+      ],
+      "settled": 446759.230972,
+      "quiet": 452289.964787
+    },
+    {
+      "spawn": 432224.290975,
+      "lastPoll": 447999.367033,
+      "ready": 433198.659392,
+      "returned": 433198.662711,
+      "status": {
+        "code": 0,
+        "revision": 0,
+        "files": {
+          "current": 500,
+          "pending": 0,
+          "stale": 0,
+          "unknown": 0
+        },
+        "codeFiles": 1002,
+        "coverage": {
+          "v": 1,
+          "threshold": 30,
+          "crap": 0,
+          "uncovered": 0,
+          "files": 275,
+          "waitingForRuns": 0,
+          "waitingForRecords": 0,
+          "unknown": {}
+        }
+      },
+      "publication": [
+        441898.54002,
+        442382.845428
+      ],
+      "firstResult": [
+        441898.54002,
+        442382.845428
+      ],
+      "settled": 446426.958846,
+      "quiet": 452289.966207
+    },
+    {
+      "spawn": 433198.672871,
+      "lastPoll": 447999.367033,
+      "ready": 434049.039645,
+      "returned": 434049.042865,
+      "status": {
+        "code": 0,
+        "revision": 0,
+        "files": {
+          "current": 500,
+          "pending": 0,
+          "stale": 0,
+          "unknown": 0
+        },
+        "codeFiles": 1002,
+        "coverage": {
+          "v": 1,
+          "threshold": 30,
+          "crap": 0,
+          "uncovered": 0,
+          "files": 551,
+          "waitingForRuns": 0,
+          "waitingForRecords": 0,
+          "unknown": {}
+        }
+      },
+      "publication": [
+        443814.670589,
+        444066.538477
+      ],
+      "firstResult": [
+        443814.670589,
+        444066.538477
+      ],
+      "settled": 448195.277103,
+      "quiet": 452289.966957
+    },
+    {
+      "spawn": 434049.051565,
+      "lastPoll": 447999.367033,
+      "ready": 434931.037294,
+      "returned": 434931.042044,
+      "status": {
+        "code": 0,
+        "revision": 0,
+        "files": {
+          "current": 500,
+          "pending": 0,
+          "stale": 0,
+          "unknown": 0
+        },
+        "codeFiles": 1002,
+        "coverage": {
+          "v": 1,
+          "threshold": 30,
+          "crap": 0,
+          "uncovered": 0,
+          "files": 224,
+          "waitingForRuns": 0,
+          "waitingForRecords": 0,
+          "unknown": {}
+        }
+      },
+      "publication": [
+        444379.334152,
+        444685.766408
+      ],
+      "firstResult": [
+        444379.334152,
+        444685.766408
+      ],
+      "settled": 447999.356623,
+      "quiet": 452289.967377
+    }
+  ],
+  "pollError": "Error: unable to open database file",
+  "joinStats": null,
+  "owners": [
+    {
+      "pid": 353375,
+      "startTicks": 785931,
+      "parent": 353363,
+      "exe": "/home/user/node-v26.13.0-linux-x64/bin/node",
+      "type": "daemon",
+      "first": 5613.168169,
+      "exit": 1299749.829752,
+      "last": 1299648.829704,
+      "ownCpuS": 24.64
+    },
+    {
+      "pid": 360157,
+      "startTicks": 828480,
+      "parent": 360148,
+      "exe": "/home/user/node-v26.13.0-linux-x64/bin/node",
+      "type": "daemon",
+      "first": 431138.356019,
+      "exit": 1309697.981376,
+      "last": 1309597.976052,
+      "ownCpuS": 20.11
+    },
+    {
+      "pid": 360197,
+      "startTicks": 828557,
+      "parent": 360170,
+      "exe": "/home/user/node-v26.13.0-linux-x64/bin/node",
+      "type": "daemon",
+      "first": 431843.835762,
+      "exit": 1349708.828514,
+      "last": 1349604.829272,
+      "ownCpuS": 16.53
+    },
+    {
+      "pid": 360246,
+      "startTicks": 828641,
+      "parent": 360215,
+      "exe": "/home/user/node-v26.13.0-linux-x64/bin/node",
+      "type": "daemon",
+      "first": 432753.523359,
+      "exit": 1136743.331205,
+      "last": 1136643.702888,
+      "ownCpuS": 14.7
+    },
+    {
+      "pid": 360287,
+      "startTicks": 828725,
+      "parent": 360262,
+      "exe": "/home/user/node-v26.13.0-linux-x64/bin/node",
+      "type": "daemon",
+      "first": 433556.627684,
+      "exit": 1407871.209657,
+      "last": 1407770.941584,
+      "ownCpuS": 22.11
+    },
+    {
+      "pid": 360333,
+      "startTicks": 828808,
+      "parent": 360309,
+      "exe": "/home/user/node-v26.13.0-linux-x64/bin/node",
+      "type": "daemon",
+      "first": 434389.887752,
+      "exit": 1190136.519062,
+      "last": 1190036.048722,
+      "ownCpuS": 14.86
+    }
+  ],
+  "baseline": [
+    {
+      "revision": 0,
+      "files": 500,
+      "executed": 3,
+      "current": 500,
+      "checks": 3500,
+      "inherited": 0,
+      "counts": 501,
+      "complexity": 501,
+      "crap": 501,
+      "uncovered": 501,
+      "manifests": 500,
+      "parts": 2980,
+      "statusRevision": 0,
+      "sources": 501,
+      "lint": null,
+      "keysHash": "92a3f384eab4272320c55e094ef2493cfdf0031cf068f38aebe0b94fbccc5485",
+      "id": "68afcfa5de16aef9"
+    },
+    {
+      "revision": 0,
+      "files": 500,
+      "executed": 0,
+      "current": 500,
+      "checks": 3500,
+      "inherited": 500,
+      "counts": 501,
+      "complexity": 501,
+      "crap": 501,
+      "uncovered": 501,
+      "manifests": 500,
+      "parts": 2980,
+      "statusRevision": 0,
+      "sources": 501,
+      "lint": null,
+      "keysHash": "92a3f384eab4272320c55e094ef2493cfdf0031cf068f38aebe0b94fbccc5485",
+      "id": "8c2193513c5bc7a5"
+    },
+    {
+      "revision": 0,
+      "files": 500,
+      "executed": 0,
+      "current": 500,
+      "checks": 3500,
+      "inherited": 500,
+      "counts": 501,
+      "complexity": 501,
+      "crap": 501,
+      "uncovered": 501,
+      "manifests": 500,
+      "parts": 2980,
+      "statusRevision": 0,
+      "sources": 501,
+      "lint": null,
+      "keysHash": "92a3f384eab4272320c55e094ef2493cfdf0031cf068f38aebe0b94fbccc5485",
+      "id": "37ea5882ac52dab4"
+    },
+    {
+      "revision": 0,
+      "files": 500,
+      "executed": 0,
+      "current": 500,
+      "checks": 3500,
+      "inherited": 500,
+      "counts": 501,
+      "complexity": 501,
+      "crap": 501,
+      "uncovered": 501,
+      "manifests": 500,
+      "parts": 2980,
+      "statusRevision": 0,
+      "sources": 501,
+      "lint": null,
+      "keysHash": "92a3f384eab4272320c55e094ef2493cfdf0031cf068f38aebe0b94fbccc5485",
+      "id": "dee1360402c4b5fb"
+    },
+    {
+      "revision": 0,
+      "files": 500,
+      "executed": 0,
+      "current": 500,
+      "checks": 3500,
+      "inherited": 500,
+      "counts": 501,
+      "complexity": 501,
+      "crap": 501,
+      "uncovered": 501,
+      "manifests": 500,
+      "parts": 2980,
+      "statusRevision": 0,
+      "sources": 501,
+      "lint": null,
+      "keysHash": "92a3f384eab4272320c55e094ef2493cfdf0031cf068f38aebe0b94fbccc5485",
+      "id": "a31a9398ac1e12e6"
+    },
+    {
+      "revision": 0,
+      "files": 500,
+      "executed": 0,
+      "current": 500,
+      "checks": 3500,
+      "inherited": 500,
+      "counts": 501,
+      "complexity": 501,
+      "crap": 501,
+      "uncovered": 501,
+      "manifests": 500,
+      "parts": 2980,
+      "statusRevision": 0,
+      "sources": 501,
+      "lint": null,
+      "keysHash": "92a3f384eab4272320c55e094ef2493cfdf0031cf068f38aebe0b94fbccc5485",
+      "id": "fa7bcef991461816"
+    }
+  ],
+  "idle": {
+    "samples": 593,
+    "gaps": 2,
+    "pss": 1823617838.3485618,
+    "pssPerRoot": 303936306.391427,
+    "rss": 2564705125.79357,
+    "rssPerRoot": 427450854.2989283,
+    "cpuPct": 3.2999999999999354
+  },
+  "before": null,
+  "lastStop": 1405415.560814,
+  "sessionCpuS": 473.2000000000001,
+  "postStop": [],
+  "preStop": null,
+  "shutdown": [
+    {
+      "ms": 693.1410590000451,
+      "code": 0,
+      "killed": false,
+      "stdout": "No daemon running for /home/user/results-pair-E4ZhbR/leg/wt0; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    },
+    {
+      "ms": 550.077814000193,
+      "code": 0,
+      "killed": false,
+      "stdout": "No daemon running for /home/user/results-pair-E4ZhbR/leg/wt1; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    },
+    {
+      "ms": 676.7952260000166,
+      "code": 0,
+      "killed": false,
+      "stdout": "No daemon running for /home/user/results-pair-E4ZhbR/leg/wt2; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    },
+    {
+      "ms": 535.8726830000523,
+      "code": 0,
+      "killed": false,
+      "stdout": "No daemon running for /home/user/results-pair-E4ZhbR/leg/wt3; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    },
+    {
+      "ms": 2300.962104999926,
+      "code": 0,
+      "killed": false,
+      "stdout": "Squeal daemon stopped for /home/user/results-pair-E4ZhbR/leg/wt4; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    },
+    {
+      "ms": 598.7713269998785,
+      "code": 0,
+      "killed": false,
+      "stdout": "No daemon running for /home/user/results-pair-E4ZhbR/leg/wt5; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    }
+  ],
+  "logs": {
+    "store": {
+      "longWrites": 13,
+      "lockFailures": 0,
+      "longWriteHoldsMs": [
+        674,
+        342,
+        300,
+        346,
+        591,
+        290,
+        322,
+        487,
+        485,
+        357,
+        485,
+        272,
+        490
+      ]
+    },
+    "storeProcess": {
+      "written": 2066,
+      "failed": 0,
+      "queueWaitMaxMs": 213,
+      "busyMs": 12923,
+      "stops": 1,
+      "failedLines": 0,
+      "relay": {
+        "sent": 2066,
+        "direct": 1,
+        "failed": 0
+      }
+    },
+    "hookWriteWait": {
+      "seen": true,
+      "taken": 468,
+      "p95MaxMs": 661,
+      "maxMs": 661,
+      "longWaitsMs": [
+        661,
+        304,
+        477,
+        476,
+        468
+      ]
+    }
+  },
+  "closed": true,
+  "integrity": {
+    "store": {
+      "integrity": [
+        "ok"
+      ],
+      "foreignKeys": 0,
+      "ok": true
+    },
+    "code": {
+      "integrity": [
+        "ok"
+      ],
+      "foreignKeys": 0,
+      "ok": true
+    },
+    "lint": {
+      "disabled": true
+    }
+  },
+  "machine": {
+    "sha256Before": 1381.6666666666667,
+    "sha256After": 1364,
+    "stealPct": 0.004255530416403652
+  }
+}

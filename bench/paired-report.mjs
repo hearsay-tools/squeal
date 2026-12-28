@@ -175,6 +175,8 @@ function leg(dir, meta, plan, standard, errors, intervals) {
     final: c.final.map((e) => [e.keysHash, e.parts, e.counts, e.lint]),
   };
   const lost = c.final.reduce((n, e) => n + (e.lostCoverage ?? 0), 0);
+  // Two versions key alike work by other names: only their edits and counts compare.
+  const work = { ...match, baseline: null, final: c.final.map((e) => [e.counts, e.lint]) };
   // Coverage parts compare only between legs that have them all; lost-coverage.mjs.
   const without = { ...match, final: c.final.map((e) => [e.keysHash, e.counts, e.lint]) };
   return {
@@ -182,6 +184,7 @@ function leg(dir, meta, plan, standard, errors, intervals) {
     lost,
     match: JSON.stringify(match),
     matchWithoutParts: JSON.stringify(without),
+    matchWork: JSON.stringify(work),
     diagnostic: diagnostic(c),
   };
 }
@@ -209,7 +212,9 @@ function matchPairs(meta, legs, errors) {
   }
   for (const pair of pairs.values()) {
     const [a, b] = pair;
-    const by = pair.some((c) => legs[c.name]?.lost) ? "matchWithoutParts" : "match";
+    const versions = new Set(meta.plugins.map((p) => p.version));
+    const parts = pair.some((c) => legs[c.name]?.lost) ? "matchWithoutParts" : "match";
+    const by = meta.plugins.length === 2 && versions.size === 2 ? "matchWork" : parts;
     if (meta.plugins.length === 1 && pair.length === 1 && a.backend === "ts") continue;
     if (
       pair.length !== 2 ||

@@ -1,0 +1,4 @@
+2026-12-28T02:57:45.815Z [194026] squeal daemon: slow hook, session start, 273 ms: 164 before the daemon, HEAD 0, turn 0, reads 66 (CPU 63, 0 KB from the disk), engine 38, stored 0, other 2
+2026-12-28T02:58:13.553Z [194026] squeal daemon: slow hook, after a tool, 171 ms: 22 before the daemon, HEAD 0, turn 0, reads 80 (CPU 62, 0 KB from the disk), engine 61, stored 0, other 6
+2026-12-28T02:58:27.518Z [194026] squeal daemon: slow hook, before a tool, 169 ms: 15 before the daemon, HEAD 0, turn 0, reads 97 (CPU 91, 0 KB from the disk), engine 55, stored 0, other 1
+2026-12-28T03:03:23.064Z [194026] squeal daemon: slow hook, stop, 294 ms: 7 before the daemon, HEAD 0, turn 0, reads 214 (CPU 148, 0 KB from the disk), engine 61, stored 8, other 3
