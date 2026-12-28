@@ -3,7 +3,7 @@
 import atexit, json, os, random, signal, sqlite3, subprocess, sys, tempfile, threading, time
 CASE,BIN,ROUNDS,LABEL=sys.argv[1:]; BIN=os.path.abspath(BIN); ROUNDS=int(ROUNDS)
 H=os.path.realpath(tempfile.mkdtemp(prefix='rev1104-',dir='/tmp')); os.chmod(H,0o700)
-ENV=dict(PATH=os.environ['PATH'],HOME=H,TMPDIR=H,XDG_RUNTIME_DIR=H,GIT_NO_REPLACE_OBJECTS='1',CLAUDE_CODE_SESSION_ATTENDED='1',SQUEAL_WAITER_TIMEOUT_MS='3540000')
+ENV=dict(SQUEAL_RUNNER_HOST=os.path.abspath('plugins/claude-code/dist/cli/squeal.mjs'),PATH=os.environ['PATH'],HOME=H,TMPDIR=H,XDG_RUNTIME_DIR=H,GIT_NO_REPLACE_OBJECTS='1',CLAUDE_CODE_SESSION_ATTENDED='1',SQUEAL_WAITER_TIMEOUT_MS='3540000')
 R=H+'/repo';os.mkdir(R)
 W={}; ids={}; faults=[]; unfinished=[]; completed=0; yielded=0
 rng=random.Random(1104)
@@ -222,11 +222,11 @@ def B():
   if not ok:fail(r,'wrong final result',kind=kind,value=v,want=want)
   if kind in ('edit','finish-fail','finish-pass','second-stop'):
    # Collect whichever channel won. The main waiter may have woken by exit 2.
-   outs=[]
+   outs=[];second_outs=[]
    for key in [(V,'s'+str(V)),(V,'second')]:
     p=W.get(key)
     if p and p.poll() is not None:
-     so,se=p.communicate();outs.append(dict(code=p.returncode,out=so,err=se,ms=0))
+     so,se=p.communicate();(second_outs if key[1]=='second' else outs).append(dict(code=p.returncode,out=so,err=se,ms=0))
    seen=sum(marker in txt(o) for o in outs)
    if want==marker:
     if seen:ns=[hook(V,'post-tool-batch') for _ in range(3)];n=seen+sum(marker in txt(o) for o in ns)
@@ -234,7 +234,7 @@ def B():
     if n!=1:fail(r,'failure count',kind=kind,count=n,waiter=outs,hooks=ns)
     known[V]=marker
    else:n=0;ns=[hook(V,'post-tool-batch') for _ in range(3)];known[V]=None
-   res.update(waiter_outputs=outs,news=ns,told=n)
+   res.update(waiter_outputs=outs,second_outputs=second_outs,news=ns,told=n)
   if kind=='term':
    p=W[(V,'s'+str(V))];exited=wait(lambda:p.poll() is not None,3);res['terminated']=exited
    if not exited:fail(r,'waiter ignored SIGTERM')
