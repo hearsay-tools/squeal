@@ -1,0 +1,74 @@
+name: Review 032-1106 edges
+on:
+  push:
+    branches: ['cez/60735288-rev-1106-edges']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  exercise:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [E]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 64
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            rust/target
+          key: review1106-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            review1099-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+            ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Fixtures
+        if: matrix.trial != 'P'
+        run: |
+          cp -r probe1106 /tmp/pr1106
+          for v in 5.0.3 4.1.10; do
+            mkdir /tmp/v$v
+            (cd /tmp/v$v && printf '{"type":"module","dependencies":{"vitest":"%s","vite":"8.4.0"}}' "$v" > package.json && pnpm install --no-frozen-lockfile --config.minimum-release-age=0)
+          done
+      - name: Build and compare
+        if: matrix.trial != 'P'
+        run: |
+          set -eux
+          for side in base head; do
+            case $side in
+              head) git switch --detach 6f26ff322a07fe2b18d3188ef0ccd6073209b690 ;;
+              base) git switch --detach a0d18f4d3d ;;
+            esac
+            (cd rust && cargo build --locked -p squeal-cli -q -j 4)
+            git status --short
+            timeout 360 python3 -u /tmp/pr1106/go.py "$side" "${{ matrix.trial }}"
+          done
+      - name: Per-launch cost in core
+        if: matrix.trial == 'P'
+        run: |
+          cp -r probe1106 /tmp/pr1106
+          git switch --detach 6f26ff322a07fe2b18d3188ef0ccd6073209b690
+          python3 /tmp/pr1106/perf.py
+          cd rust
+          cargo test --locked -j 4 -p squeal-engine --lib review1106_launch_cost -- --nocapture
+      - uses: actions/cache/save@v4
+        if: always() && matrix.trial == 'pilot'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            rust/target
+          key: review1106-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}

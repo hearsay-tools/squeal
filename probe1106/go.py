@@ -108,3 +108,19 @@ if CASE in ['pilot','A']:
 if CASE.startswith('B'):
  part=int(CASE[1:])
  for n in range(part*10,part*10+10):run(n,wrong)
+if CASE=='E':
+ import pickle
+ for n,folder in enumerate(['data','.']):
+  x=Fixture('5.0.3',[f't{i:02}.test.mjs' for i in range(12)])
+  put(x.r/'setup.mjs',"import fs from 'node:fs';const names=fs.readdirSync("+json.dumps(folder)+");globalThis.bad=fs.readFileSync('data/seed.mjs','utf8')!=='good'||fs.existsSync('data/absent');")
+  x.commit('edge')
+  try:
+   x.start();s=x.status(16000);records=x.records();emit(edgeFolder=folder,result=x.result(s),counts={p:records.count(p) for p in x.paths},db=x.db(),plain=x.plain())
+  finally:x.close()
+ saved=Path('/tmp/rev1106-used.pickle')
+ if SIDE=='base':x=Fixture('5.0.3',['a.test.mjs','b.test.mjs'])
+ else:x=Fixture.__new__(Fixture);x.__dict__.update(pickle.loads(saved.read_bytes()))
+ try:
+  old=len(x.records());x.start();s=x.status(12000);new=len(x.records());emit(usedStore=True,before=old,after=new,result=x.result(s),db=x.db())
+ finally:x.close()
+ if SIDE=='base':saved.write_bytes(pickle.dumps(x.__dict__))
