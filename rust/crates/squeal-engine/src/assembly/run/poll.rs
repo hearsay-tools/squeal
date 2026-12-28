@@ -102,7 +102,7 @@ impl WorktreeEngine {
             } else if !f.clean()
                 && let Some(part) = self.cache.get_mut(&f.part)
             {
-                part.forget(&f.files);
+                part.forget(&f.extended());
             }
             // Its processes are gone: another file can have its place (032-602).
             if f.clean() && self.scheduler.answered(f.tier.id) {
@@ -200,6 +200,18 @@ impl Flight {
         files
             .iter()
             .all(|v| TestFileRef::from_json(v).is_some_and(|file| selected.remove(&file)))
+    }
+
+    /// The files whose walks this run can have made longer in a way that its
+    /// results need. One that a cut left unfinished has no result, and what it
+    /// loads is as true as before the run: its next run reports the rest, and
+    /// is not saved at a key without it (032-1076).
+    pub(in crate::assembly) fn extended(&self) -> Vec<TestFileRef> {
+        if !self.stopped() {
+            return self.files.clone();
+        }
+        let done = self.completions().iter();
+        done.filter_map(TestFileRef::from_json).collect()
     }
 
     /// Cut, or at its time limit, and its runner told how it ended. That says
