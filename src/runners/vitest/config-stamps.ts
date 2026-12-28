@@ -1,11 +1,11 @@
 import { readdir } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { mapConcurrent } from "../../core/fs/concurrency.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import { isRacy, sameStat } from "../../core/hash/stat-cache.js";
 import type { AbsolutePath, EpochMs } from "../../core/types/common.js";
 import type { FileStat } from "../../core/types/watcher.js";
-import { changedBefore, readStamp, statOrNull } from "./stamp.js";
+import { changedBefore, missingSince, readStamp, statOrNull } from "./stamp.js";
 
 /** At the root: a script, where config files and what they import usually sit, or an env file. */
 const ROOT_INPUT = /\.[cm]?[jt]sx?$|^\.env(?:\.|$)/;
@@ -45,7 +45,7 @@ export class ConfigStamps {
     await mapConcurrent([...files], async (file) => {
       const hashedAt = now();
       // Until Vitest resolves the mode, some root env files are only guesses.
-      const read = await readStamp(file).catch((error: unknown) => {
+      const read = await readStamp(file, true).catch((error: unknown) => {
         if (!/^\.env(?:\.|$)/.test(basename(file))) throw error;
         deferred.set(file, error);
         return null;
@@ -53,6 +53,29 @@ export class ConfigStamps {
       if (read !== null) stamps.set(file, { ...read, hashedAt });
     });
     return new ConfigStamps(takenAt, deferred, stamps);
+  }
+
+  /** Only root files pre-stamped before createVitest. An earlier instance or
+   * imported package in this process can hold a value too, so require evidence
+   * back to process start. An absent path needs its parent to vouch for it. */
+  async loaded(root: string, files: ReadonlySet<string>) {
+    const loaded = new Map<string, string | null>();
+    for (const file of files) {
+      if (dirname(file) !== root || !basename(file).startsWith(".env")) continue;
+      const before = this.stamps.get(file);
+      if (!before) {
+        if ((await statOrNull(file)) === null && missingSince(file, performance.timeOrigin))
+          loaded.set(file, null);
+      } else if (
+        changedBefore(before.stat, performance.timeOrigin) &&
+        changedBefore({ ...before.stat, ctimeMs: before.stat.mtimeMs }, this.takenAt)
+      ) {
+        const after = await readStamp(file, true);
+        if (after?.hash === before.hash && sameStat(before.stat, after.stat))
+          loaded.set(file, before.hash);
+      }
+    }
+    return loaded;
   }
 
   /** `optional`: files that need not be there, so one that never was is sure (row 032-1096). */
@@ -68,7 +91,9 @@ export class ConfigStamps {
       if (stat === null) return stamp !== undefined || !optional.has(file);
       if (!stamp) return !changedBefore(stat, this.takenAt);
       if (!sameStat(stat, stamp.stat)) return true;
-      return isRacy(stamp.stat, stamp.hashedAt) && (await readStamp(file))?.hash !== stamp.hash;
+      return (
+        isRacy(stamp.stat, stamp.hashedAt) && (await readStamp(file, true))?.hash !== stamp.hash
+      );
     });
     return list.filter((_, i) => moved[i]).sort();
   }

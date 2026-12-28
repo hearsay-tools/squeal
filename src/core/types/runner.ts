@@ -587,6 +587,8 @@ export interface FileRemote {
 }
 
 export interface RunReport {
+  /** 032-1096: local Vitest process startup proof only. Git blob or proven absence. */
+  readonly envLoaded?: Readonly<Record<RelativePath, string | null>>;
   readonly end: RunEnd;
   readonly durationMs: number;
   /**

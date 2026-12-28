@@ -306,6 +306,7 @@ impl<'a> Report<'a> {
                 let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
                 format!("next run not before {h:02}:{m:02}:{s:02} UTC")
             }
+            Next::Env => "check whether a test or setup writes this file; it runs again after an edit, or when you ask".to_owned(),
             Next::Names => "it runs again after an edit, or when you ask".to_owned(),
             Next::Group { name, commit } => {
                 let moment = if *commit {

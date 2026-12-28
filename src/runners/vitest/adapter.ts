@@ -54,6 +54,7 @@ import {
 } from "./coverage.js";
 import { closeEmptied } from "./empty-closed.js";
 import { everyEnvFile, GivenVariables } from "./env-files.js";
+import { type Loaded, observingSetup } from "./env-loaded.js";
 import { environmentGraph, projectEnvironment } from "./environment.js";
 import { exclusion } from "./exclude.js";
 import { Gate, type Hold } from "./gate.js";
@@ -137,6 +138,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
   /** The current instance's config files, stamped before the next one reads them (task 001-157). */
   #configFiles = new Set<AbsolutePath>();
   /** What was on disk of them before the current instance read them. */
+  #loaded: Loaded = new Map();
   #config: ConfigStamps | null = null;
   /** Row 032-1096: what the current instance set in this process's environment. */
   readonly #given = new GivenVariables();
@@ -322,6 +324,11 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
       this.#configFiles = configFiles(vitest);
       this.#config = config;
       this.#unsure = await this.#unsureOf(config, vitest);
+      this.#loaded =
+        this.#observer.active &&
+        !vitest.projects.some((p) => p.isBrowserEnabled() || !p.config.isolate)
+          ? await config.loaded(this.paths.root, everyEnvFile(vitest, this.paths.root))
+          : new Map();
       this.#touches.since(heard);
       this.#excluded = excludedStamp(excluded, excludedFiles);
       this.#excludedFile = createInputMatcher(excludedFiles);
@@ -784,13 +791,16 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
         // Also when nothing records the reads: `#outside` learns from it what Vite served.
         this.#runtimeImports.attach(vitest);
         try {
-          let execution = await execute(
-            vitest,
-            specs,
-            options.timeoutMs,
-            collector,
-            options.signal,
-            options.beforeForce,
+          const loaded = this.#loaded;
+          let execution = await observingSetup(loaded, () =>
+            execute(
+              vitest,
+              specs,
+              options.timeoutMs,
+              collector,
+              options.signal,
+              options.beforeForce,
+            ),
           );
           // Spec 015 D8: taken before a close below empties the instance (review 0.1.295 B3).
           const batches = coverage === null ? [] : coverage.take(vitest);
@@ -809,7 +819,17 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
           );
           // Task 013-06: read before a close below empties the instance.
           const reran = mayHaveRun(vitest, moved, testFiles, this.paths);
-          const reread = mayHaveReadTouched(vitest, touched, testFiles, this.paths);
+          const reread = mayHaveReadTouched(
+            vitest,
+            {
+              ...touched,
+              inputs: touched.inputs.filter(
+                (file) => !loaded.has(file) || touched.index?.names(file),
+              ),
+            },
+            testFiles,
+            this.paths,
+          );
           const declared = virtualReads(vitest, testFiles, this.paths);
           const outside = this.#outside.take(vitest, testFiles);
           const broken = runnerFailure(collector, { paths: this.paths, tempDirs: this.#tempDirs });
@@ -884,6 +904,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
           }
           // One persisted note for status, besides the crash's delivered line (D5).
           if (broken !== null && report.failure !== null) this.#note(report.failure);
+          report = withEnvLoaded(report, loaded, this.paths);
           writeRunLog(options, collector, report);
           return report;
         } finally {
@@ -1026,4 +1047,10 @@ function excludedStamp(projects: readonly string[], files: readonly string[]): s
 
 function supported(specs: readonly TestSpecification[]): TestSpecification[] {
   return specs.filter((s) => s.pool !== "typescript");
+}
+
+function withEnvLoaded(report: RunReport, loaded: Loaded, paths: WorktreePaths): RunReport {
+  if (!loaded.size) return report;
+  const envLoaded = Object.fromEntries([...loaded].map(([p, hash]) => [paths.toRelative(p), hash]));
+  return { ...report, envLoaded };
 }

@@ -236,47 +236,5 @@ fn an_edit_while_nothing_runs_and_another_worktree_have_keys_of_their_own() {
     assert_eq!(other, key(&one, &Outcome::Pass));
 }
 
-/// 032-585: it runs ever more seldom, and says why. Without an end it would
-/// start a new process with every run.
-#[test]
-#[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn a_test_that_writes_an_env_file_with_every_run_rests() {
-    for (name, body) in [
-        (".env", "fs.writeFileSync('.env','A='+Date.now())"),
-        (
-            ".env.local",
-            "fs.writeFileSync('.env.local','A='+Date.now())",
-        ),
-        (".env.local", "fs.writeFileSync('.env.local','A=1')"),
-    ] {
-        let t = project(&format!("env-writes-{}", body.len()), "vitest", FORMS[0]);
-        t.write(
-            "a.spec.mjs",
-            &format!(
-                "import {{it}} from 'vitest';import fs from 'node:fs';it('v',()=>{{{body}}});"
-            ),
-        );
-        let mut live = Live::start(&t);
-        let resting = |live: &mut Live| {
-            live.step();
-            let known = live.0.status().files.first()?.known.as_ref()?.states[0]
-                .summary
-                .clone();
-            Some(known?.to_string_lossy().contains("3 runs in a row"))
-        };
-        until_in(30, || resting(&mut live).unwrap_or(false));
-        assert_eq!(live.rest(), 0, "{body}");
-        let status = live.0.status();
-        assert_eq!(status.files[0].phase, Some(Phase::Unknown), "{body}");
-        let why = status.files[0].known.as_ref().unwrap().states[0]
-            .summary
-            .clone();
-        let why = why.unwrap().to_string_lossy().into_owned();
-        assert!(
-            why.contains(name) && live.2.len() <= 4,
-            "{body}: {why} {:?}",
-            live.2
-        );
-        live.0.shutdown().unwrap();
-    }
-}
+#[path = "env_files/writers.rs"]
+mod writers;

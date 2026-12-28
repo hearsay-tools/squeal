@@ -391,7 +391,11 @@ impl Outcomes {
                     if grown {
                         s.grow(&now);
                     }
-                    out.decision = if stood(&s.inputs, &s.absent(ledger), &own) {
+                    // Only at the very same key, never for a grown one. A
+                    // later disk movement than the ledger still vetoes it.
+                    let mut stable = own;
+                    stable.extend(now.loaded.iter().filter(|p| !moved.contains(p)));
+                    out.decision = if stood(&s.inputs, &s.absent(ledger), &stable) {
                         reply.decide(&mut out, &s, &now, ledger, previous, &self.roots)
                     } else {
                         Decision::Unstable

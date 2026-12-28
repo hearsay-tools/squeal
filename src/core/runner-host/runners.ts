@@ -31,6 +31,8 @@ type AdapterBuilder = (
 /** Per-kind adapter builders, each keeping its own lazy import. */
 const BUILD: Record<RunnerKind, AdapterBuilder> = {
   vitest: async (root, start, hooks) => {
+    const { observeSetup } = await import("../../runners/vitest/env-loaded.js");
+    observeSetup();
     const { createVitestAdapter } = await import("../../runners/vitest/index.js");
     const { childEnv, maxWorkers } = start.options;
     const coverage = vitestCoverage(start, hooks);

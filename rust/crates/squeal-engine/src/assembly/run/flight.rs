@@ -52,6 +52,8 @@ pub(in crate::assembly) struct Flight {
     /// nothing the run wrote can be told from an input. A guest's tree is.
     pub launch: Option<crate::listing::Launch>,
     pub barred: HashSet<FileId>,
+    /// A local run may still count if only its preloaded settings moved.
+    pub env: HashMap<FileId, HashSet<PathId>>,
     /// Linked folders that moved since it was sent (032-613).
     pub moved: folders::Moved,
     /// Those that refused runs before, while it can write there.
@@ -317,6 +319,44 @@ impl Flight {
         self.loss.is_some() || self.not_started
     }
     /// Retain the raw reply through ack, not as publication or planning input.
+    /// `is_setting` checks previous observations; the report also knows
+    /// first reads, including those a test rewrote and then removed.
+    pub(super) fn loaded(&self, ledger: &Ledger, file: &TestFileRef, p: PathId) -> bool {
+        use crate::revision::Content;
+        let Some(report) = self.valid_report() else {
+            return false;
+        };
+        let Some(name) = ledger
+            .paths()
+            .resolve(p)
+            .and_then(|b| str::from_utf8(b).ok())
+        else {
+            return false;
+        };
+        let Some(hash) = report["envLoaded"].get(name) else {
+            return false;
+        };
+        let matches = match ledger.hash(p) {
+            Content::Present(h) => hash.as_str() == Some(h),
+            Content::Absent => *hash == Value::Null,
+            Content::Unknown => false,
+        };
+        matches
+            && !report["observed"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|row| {
+                    TestFileRef::from_json(&row["testFile"]).as_ref() == Some(file)
+                        && ["paths", "rewritten", "modules"].iter().any(|&field| {
+                            row[field]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .any(|v| v.as_str() == Some(name))
+                        })
+                })
+    }
     pub(in crate::assembly) fn valid_report(&self) -> Option<&Value> {
         self.report.as_ref().filter(|_| self.loss.is_none())
     }
