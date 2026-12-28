@@ -1,0 +1,107 @@
+name: Row 032-1095 locks probe
+on:
+  push:
+    branches: ["cez/60735288-ps-worktrees-2-probe"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  OLD: 8008ff5067c97a088967da49be79abea2c52b45e
+  RED: aa9905dc0c90f6a8b28100fa9e628305aea594f2
+  FIX: ba729989c54f8dff57b33ecf884ecbf3f879f7f8
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: The new tests are red before the repair
+        shell: bash
+        run: |
+          git checkout -q --detach $RED
+          cd rust
+          cargo test --locked -p squeal-ps --test native worktrees 2>&1 | tee /tmp/red.txt || true
+          grep -q 'a_lock_that_the_table_skips_is_still_served ... FAILED' /tmp/red.txt
+      - name: After it, format, lints and all tests of ps
+        shell: bash
+        run: |
+          git checkout -q --detach $FIX
+          cd rust
+          cargo fmt --check
+          cargo test --locked --no-fail-fast -p squeal-ps
+          cargo test --locked -p squeal-cli --test cli ps::
+          cargo clippy --locked -p squeal-ps -p squeal-cli --all-targets -- -D warnings
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Both binaries
+        shell: bash
+        run: |
+          mkdir /tmp/bins
+          cp docs/specifications/032-rust-core/reviews/probes/row-1095-locks.py /tmp/bins/locks.py
+          for side in old:$OLD head:$FIX; do
+            git checkout -q --detach ${side#*:}
+            (cd rust && cargo build --locked -p squeal-cli)
+            cp rust/target/debug/squeal /tmp/bins/${side%%:*}-bin
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bins
+          path: /tmp/bins
+          retention-days: 3
+  probe:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: bins
+          path: /tmp/review
+      - name: Before and after beside busy locks
+        run: |
+          git checkout -q --detach $FIX
+          ln -s "$GITHUB_WORKSPACE" /tmp/review/head
+          chmod +x /tmp/review/*-bin
+          python3 /tmp/review/locks.py
