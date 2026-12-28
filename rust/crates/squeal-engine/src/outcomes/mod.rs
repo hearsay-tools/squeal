@@ -355,7 +355,7 @@ impl Outcomes {
         let mut files = Vec::new();
         for ((mut s, id), now) in flight.files.into_iter().zip(ids).zip(now) {
             let outside = now.as_ref().is_some_and(|now| now.outside);
-            s.settle_scratch(&flight.root);
+            s.settle_scratch(&flight.root, ledger);
             s.never = reply.never(&s, ledger, flight.launch.as_ref());
             let own = s.own(ledger);
             let previous = self.known.get(&id).map_or(&[][..], |k| &k.states);
