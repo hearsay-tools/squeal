@@ -164,13 +164,6 @@ impl WorktreeEngine {
         if self.state != State::Ready || !self.can_confirm() {
             return Ok(false);
         }
-        // The run that waits is the only one to ask for its session.
-        let dead = self.hosts.iter().position(|h| !h.healthy());
-        if let Some(part) = dead.filter(|_| self.awaits_walks()) {
-            self.walks.unconfirmed.interrupt();
-            self.lost_session(part, "the test runner ended before it confirmed the walks")?;
-            return Ok(true);
-        }
         if !self.published() {
             return Ok(false);
         }

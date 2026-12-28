@@ -604,31 +604,34 @@ fn a_first_part_waits_for_no_walk() {
     assert_ne!(keys, one);
 }
 
-/// The edits come while the walks are taken over and not confirmed.
+/// The edited source has the name of a test that does not load it. The first
+/// part walks that test, and is given up as no test of the edit. The listing
+/// after it goes on from the walks that were taken over.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_first_part_keeps_no_walk_that_was_taken_over() {
     let (_a, store, _) = picked("early-one");
     let b = picks("early-two", "two");
-    b.write("node_modules/.slow", "");
-    let (mut e, said) = start_first(&b, &store, 3);
+    b.write("src/t0.mjs", "export default 0;");
+    let (mut e, _) = start_first(&b, &store, 3);
+    until_in(30, || {
+        pump(&mut e, 0);
+        e.unconfirmed() == TESTS
+    });
+    assert!(!e.status().ready);
+    b.write("src/t0.mjs", "export default 1;");
+    let own = alone(&b);
+    e.reconcile();
     until_in(30, || {
         pump(&mut e, 0);
         e.status().ready
     });
-    said.has("6 taken over from other worktrees");
-    for n in 0..3 {
-        let edit = "import all from './pick.mjs';export default all;\n";
-        b.write(&format!("src/s{n}.mjs"), &format!("{edit}// {n}"));
-        e.reconcile();
-        for _ in 0..40 {
-            pump(&mut e, 0);
-            std::thread::sleep(Duration::from_millis(5));
-        }
+    for f in e.status().files {
+        let known = e.has_unconfirmed(&f.file) || f.key == own[&f.file.path];
+        assert!(known, "{}", f.file.path);
     }
-    let keys = confirmed(&mut e);
+    assert_eq!(confirmed(&mut e), own);
     e.shutdown().unwrap();
-    assert_eq!(keys, alone(&b));
 }
 
 /// Nothing confirms a walk after a stop, so its runs are not kept for that.
@@ -670,6 +673,8 @@ fn a_test_runner_that_ends_before_the_walks_are_confirmed_starts_again() {
             .status();
         assert!(kill.unwrap().success());
     }
+    // The engine finds its end and the unanswered walks at the same look.
+    std::thread::sleep(Duration::from_millis(500));
     fs::remove_file(b.0.join("repo/node_modules/.slow")).unwrap();
     let begin = Instant::now();
     until_in(40, || {
