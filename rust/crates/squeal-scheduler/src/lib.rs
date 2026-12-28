@@ -302,6 +302,10 @@ struct Entry {
     cap: usize,
     /// Runs refused in a row, whatever key each selected.
     refused: u32,
+    /// Refused ones among them that an edit had cut. Those do not count.
+    spared: u8,
+    /// The run that `refused` counted last. An edit can still cut it.
+    counted: Option<RunId>,
     /// Only names in the worktree itself moved during the last of them.
     by_names: bool,
     /// Those names at the start of each.

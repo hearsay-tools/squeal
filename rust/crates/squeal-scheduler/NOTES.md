@@ -110,6 +110,12 @@ moved and whoever wrote them. After three in a row the next run waits 30 s,
 then twice as long each time, at most 10 minutes (`rest.rs`). An edit that
 cannot be told apart is run after that rest at the latest.
 
+- A refused run that gave way to an edit (`Cancel::Backlog`) does not count: the
+  edit moved the inputs (032-1079). It can be cut before or after the key moves.
+  Six such runs at most, until the row starts again, for what a test writes looks
+  like an edit too: one that cuts its own run each time rests after nine. A run
+  whose last open file moved (`Cancel::Superseded`) counts, since a test that
+  writes its own input ends each run so. Names (032-910) count as well.
 - `Phase::Unknown` to the outside, so no wait, group or full run waits for it.
   While its last run is still open it is `Queued`: that run tells the reason.
 - `rests_if_refused(run, id)` gives the engine the count and the time for that

@@ -120,6 +120,9 @@ impl Scheduler {
         }
         f.hung = f.hung_at().is_some_and(|at| at <= now);
         f.cancelled = Some(reason);
+        if reason == Cancel::Backlog {
+            self.pardon(run);
+        }
     }
 
     fn preempt(&self, f: &Flight, now: u64, wake: &mut Wake) -> Option<Cancel> {
@@ -261,7 +264,8 @@ impl Scheduler {
             }
             let refused = results.get(&id) == Some(&Report::Unstable);
             if refused && end != End::NotStarted {
-                entry.refuse(asked, names.as_ref());
+                let cut = f.cancelled == Some(Cancel::Backlog);
+                entry.refuse(run, (asked, cut), names.as_ref());
             }
             if end == End::NotStarted {
                 // It had no turn. A newer edit can have given it a better place.

@@ -216,6 +216,7 @@ impl Scheduler {
         let open = self.runs(work.id);
         let asked = self.asked_only(&work);
         let names = self.moved_names(&work);
+        let cut = self.open_run_is_cut(work.id);
         let old = self.files.get_mut(&work.id);
         if let Some(e) = old.as_deref()
             && e.work.revision > work.revision
@@ -241,7 +242,7 @@ impl Scheduler {
             let outside = entry.work.outside && !open && !names_only;
             let ours = open || names_only || outside;
             if !same && ours && !entry.work.forced && !entry.work.edited {
-                entry.carry(old, asked, outside, names.as_ref());
+                entry.carry(old, (asked, cut), outside, names.as_ref());
                 if entry.rest.is_some() {
                     entry.origin = origin.kept();
                     self.files.insert(entry.work.id, entry);
@@ -310,6 +311,8 @@ impl Entry {
             phase,
             cap: usize::MAX,
             refused: 0,
+            spared: 0,
+            counted: None,
             by_names: false,
             tried: vec![],
             rest: None,
