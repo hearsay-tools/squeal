@@ -287,3 +287,53 @@ if trial=='timing':
 if trial=='secondary':
  for n in range(3):
   run(n,nested,'5.0.3');run(n,unused,'5.0.3')
+def paths(n,kind):
+ x=Fixture('5.0.3');d=x.root/'.env.local'
+ try:
+  if kind=='directory':d.mkdir();write(d/'pyvenv.cfg','version=3.12\n')
+  if kind=='dangling':d.symlink_to('absent.local')
+  if kind=='unused':d=x.root/'.env.production.local';write(d,'NOT_TEST=1');d.chmod(0)
+  if kind=='normal':write(d,'NOT_TEST=1')
+  x.launch();s=x.wait(limit=8000);say('path',n,kind,vector(s),x.plain(),s['selection'].get('reason'),action(s.get('failedRunners')),action(s.get('selection',{}))[:500]);
+  if vector(s)!='pppp':
+   say('info',x.cli('status').stdout[:750])
+   for f in x.home.rglob('*.log'):
+    if f.is_file() and f.stat().st_size<1000000:say('log',f.name,opt(f)[-550:])
+  return True
+ finally:x.close()
+if trial=='paths':
+ for n,k in enumerate(['normal','directory','dangling','unused']):run(n,paths,k)
+def ciMoves(n,k):
+ import gzip
+ x=Fixture('5.0.3');x.env['CI']='true';p=x.root/'.env.test';ignored=x.root/'.env.local'
+ def commit():
+  x.cmd('git','add','.');x.cmd('git','-c','user.name=probe','-c','user.email=test@example.com','commit','-qm','plugin')
+ write(x.root/'vitest.config.mjs',"""import {loadEnv} from 'vite';
+export default ({mode})=>{const wrong=loadEnv(mode,process.cwd(),'').PRIVATE?.startsWith('bad');
+return {plugins:[{name:'project-option',enforce:'pre',transform(s,id){if(id.endsWith('/source.mjs'))return 'export const x='+ (wrong?'2':'1')}}],test:{cache:false,include:['*.test.mjs']}}}""")
+ for f in tests:write(x.root/f,"import {it} from 'vitest';import {x} from './source.mjs';it('test',()=>{if(x!==1)throw Error('wrong option')})")
+ if k in ['edit','delete']:write(p,'PRIVATE=good\n')
+ if k=='delete':write(x.root/'vitest.config.mjs',opt(x.root/'vitest.config.mjs').replace("loadEnv(mode,process.cwd(),'').PRIVATE?.startsWith('bad')","!loadEnv(mode,process.cwd(),'').PRIVATE"))
+ if k=='ignored':write(ignored,'PRIVATE=good\n')
+ commit();sleep(2.2);r=x.cli('ci','record','--out','../parts','--',str(x.src/'.bin/vitest'),'run');
+ if k=='ignored':write(ignored,'PRIVATE=bad\n')
+ e=x.cli('ci','export','--parts','../parts','--out','../out.gz','--with-input-hashes');f=x.home/'out.gz'
+ if not f.exists():say('ci-unavailable',k,r.returncode,e.returncode,out(e),out(r));return False
+ b=json.loads(gzip.decompress(f.read_bytes()));exported={f['key'] for f in b.get('testFiles',[])};passed=sum(1 for f in b['results'] if f.get('kind')=='file' and f.get('outcome')=='pass')
+ if k!='ignored':
+  if k=='delete':p.unlink()
+  else:write(p,'PRIVATE=bad\n')
+  commit()
+ sel=x.cli('ci','select','--export','../out.gz','--to','HEAD','--match-runner-env','--format','json');say('select',n,k,sel.returncode,sel.stdout[:900],sel.stderr[:200]);
+ try:
+  x.launch();s=x.wait();db=sqlite3.connect(x.root/'.git/squeal/store.sqlite');new={f[0] for f in db.execute('select key from test_file_keys')};say('ciMoves',n,k,r.returncode,e.returncode,len(exported),'passed',passed,'matchesAfter',len(exported&new),'final',vector(s),'plain',x.plain(),'env',[[pair[0] for pair in env['descriptor']['files']] for env in b['environments']]);return bool(exported)
+ finally:x.close()
+if trial=='ciMoves':
+ for n,k in enumerate(['edit','create','delete','ignored']):run(n,ciMoves,k)
+if trial=='resting':
+ x=Fixture('5.0.3','same');write(x.root/'.env.local','GENERATED=1\n');write(x.root/'squeal.config.json',action({'coverage':{'enabled':False},'baseline':{'onStart':'lookup-then-run-missing'}}))
+ try:
+  x.launch();t=start()
+  for at in [5,15,32,40,52,75,105,115]:
+   sleep(max(0,at-ms(t)/1000));s=x.status();say('rests',at,opt(x.marker).count('\n'),action(s['testFileCounts']),action(s['testFilesByPhase']))
+ finally:x.close()
