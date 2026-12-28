@@ -19,13 +19,21 @@ def pytest_on(x,on):
  else:
   for f in PY:(x.r/f).unlink(missing_ok=True)
   c.pop('pytest',None);x.paths=[p for p in x.paths if p not in PY]
- g['pools']['box']['runners']=['vitest','pytest'] if on else ['vitest'];put(q,json.dumps(g));put(x.r/'squeal.config.json',json.dumps(c));x.commit('pytest '+str(on))
+ g['pools']['box'].update(runners=['vitest','pytest'] if on else ['vitest'],maxLeases=3 if on else 2);put(q,json.dumps(g));put(x.r/'squeal.config.json',json.dumps(c));x.commit('pytest '+str(on))
 now=lambda:time.time_ns()//1000000
 def env(x):return dict(x.env,SQUEAL_RUNNER_HOST=str(ROOT/'drop-runtime/dist/cli/squeal.mjs'))
+# The current worktree is per thread: polls must not move the main thread.
+_tl=threading.local()
+F.r=property(lambda self:getattr(_tl,'r',None) or self._r,lambda self,v:setattr(self,'_r',v))
 def at(x,root,fn):
- old=x.r;x.r=root
+ old=getattr(_tl,'r',None);_tl.r=root
  try:return fn()
- finally:x.r=old
+ finally:_tl.r=old
+def head(x,root,*a):return sp.run([str(HEAD),*a],cwd=root,env=env(x),text=True,capture_output=True,timeout=45)
+def install(x,version):
+ src=ROOT/('assets245' if version.endswith('245') else 'assets246');b=OLD if version.endswith('245') else HEAD
+ r=sp.run([str(x.h/'.local/bin/squeal') if version.endswith('246') else str(b),'update','--version',version,'--source',str(src),'--yes'],cwd=x.h,env=x.env,text=True,capture_output=True,timeout=90)
+ return dict(rc=r.returncode,out=r.stdout[-900:],err=r.stderr[-500:])
 def rows(x):
  with sqlite3.connect(f'file:{x.common}/squeal/store.sqlite?mode=ro',uri=True,timeout=10) as db:
   ids={r[0] for r in db.execute("select r.run_id from results r join checks c on c.id=r.check_id where c.kind in('test','file')")}
@@ -83,19 +91,21 @@ def daemons(x):
    if b'--serve-live' in cmd and str(x.common).encode() in cmd:out.append((int(p.name),str(HEAD).encode() in cmd))
  return out
 def launch(x,root,hook):
- a=[str(HEAD),'hook','claude-code','session-start'] if hook else [str(HEAD),'start']
- r=sp.run(a,cwd=root,env=env(x),input=json.dumps({'session_id':'newcomer-'+root.name,'cwd':str(root),'hook_event_name':'SessionStart','source':'startup'}) if hook else None,text=True,capture_output=True,timeout=40)
+ b=str(HEAD if x.bin!=x.h/'.local/bin/squeal' else x.bin);a=[b,'hook','claude-code','session-start'] if hook else [b,'start']
+ r=sp.run(a,cwd=root,env=env(x) if b==str(HEAD) else x.env,input=json.dumps({'session_id':'newcomer-'+root.name,'cwd':str(root),'hook_event_name':'SessionStart','source':'startup'}) if hook else None,text=True,capture_output=True,timeout=40)
  return dict(root=root.name,hook=hook,rc=r.returncode,err=r.stderr[-300:],out=r.stdout[-1200:])
 def upgrade(n,mode):
- x=F();main=x.r
+ x=F();main=x.r;inst=None
  try:
+  if mode=='update':
+   inst=[install(x,'0.2.0-beta.245')];x.bin=x.h/'.local/bin/squeal';assert inst[0]['rc']==0,inst
   ok,linked,log=seed_both(x)
   if not ok:emit(event='NOSEED',case=CASE,round=n,seed=log);return False
   told=x.hook('SessionStart')+x.hook('PostToolUse')
   at(x,linked,lambda:x.hook('SessionStart')) if linked else None
   old=rows(x);oldAt=verdict_at(x,main);oldExport=x.cli('export').returncode
   for q in main.glob('squeal-results-*'):q.unlink()
-  live=mode in('live','livehook','stagger')
+  live=mode in('live','update')
   if live:
    edit='data/just.txt' if n%2 else 'notes.md'
    for r in(main,linked):put(r/edit,'just before')
@@ -103,10 +113,11 @@ def upgrade(n,mode):
   else:
    for r in(main,linked):at(x,r,x.stop)
    edit=None;aliveBefore=daemons(x)
-  x.bin=HEAD;polls=[];stop=threading.Event()
+  if mode!='update':x.bin=HEAD
+  polls=[];stop=threading.Event()
   def sample(root,when):
    t=now()
-   try:s=st(x,root);f=next((f for f in s.get('selection',{}).get('testFiles',[]) if f['path']==A),{})
+   try:s=json.loads(head(x,root,'status','--json',*x.paths).stdout);f=next((f for f in s.get('selection',{}).get('testFiles',[]) if f['path']==A),{})
    except Exception as e:polls.append([t,now(),root.name,when,'ERR',repr(e)[:80],None]);return
    polls.append([t,now(),root.name,when,f.get('state'),f.get('verdict'),s.get('selection',{}).get('reason')])
   before={}
@@ -117,20 +128,38 @@ def upgrade(n,mode):
    with concurrent.futures.ThreadPoolExecutor(8) as ex:
     i=0
     while not stop.is_set():
-     root=main if i%2==0 or mode=='stagger' else linked
+     root=main if i%2==0 else linked
      ex.submit(sample,root,'poll');i+=1;stop.wait(.05)
   sampler=threading.Thread(target=poll);sampler.start();time.sleep(.06);L=[];kills=[];t0=now()
-  hook=mode in('hook','livehook') or(mode=='kill' and n%2==1)
+  hook=mode=='hook' or(mode in('kill','live','update') and n%2==1)
   def go(root):L.append(launch(x,root,hook))
   ts=[threading.Thread(target=go,args=(main,))]
-  if mode=='both' or(mode in('live','livehook') and n%4<2):ts.append(threading.Thread(target=go,args=(linked,)))
+  if mode=='update':inst.append(install(x,'0.2.0-beta.246'))
+  if mode=='both' or(live and n%4<2):ts.append(threading.Thread(target=go,args=(linked,)))
+  base=max(int(q) for q in os.listdir('/proc') if q.isdigit())
+  def fresh():
+   for q in os.listdir('/proc'):
+    if q.isdigit() and int(q)>base:
+     try:c=open(f'/proc/{q}/cmdline','rb').read()
+     except OSError:continue
+     if b'--serve-live' in c and str(HEAD).encode() in c and b'systemd-run' not in c:return int(q)
   for t in ts:t.start()
+  refused=None
+  if mode=='live':
+   for t in ts:t.join(45)
+   refused=[l['rc'] for l in L];stops=[head(x,r,'stop').returncode for r in(main,linked)];refused.append(stops)
+   if any(h is False for p,h in daemons(x)):
+    x.bin=OLD
+    for r in(main,linked):at(x,r,x.stop)
+    x.bin=HEAD;refused.append('stopped by beta.245')
+   ts=[threading.Thread(target=go,args=(r,)) for r in(main,linked)]
+   for t in ts:t.start()
   if mode=='kill':
    for _ in range(4):
     until=time.monotonic()+10;pid=None
-    while time.monotonic()<until and not pid:pid=next((p for p,h in daemons(x) if h),None)
+    while time.monotonic()<until and not pid:pid=fresh()
     if not pid:break
-    d=RNG.uniform(0,.09);time.sleep(d)
+    d=RNG.choice([0,RNG.uniform(0,.01),RNG.uniform(0,.03),RNG.uniform(0,.09)]);time.sleep(d);base=pid
     try:os.kill(pid,signal.SIGKILL)
     except OSError:continue
     time.sleep(.02);r=rows(x);left=len(r['ids']&old['ids']);kills.append(dict(delay=round(d,3),mark=r['mark'],oldRunsLeft=left,consistent=(left==0)==r['mark']))
@@ -138,14 +167,7 @@ def upgrade(n,mode):
     t=threading.Thread(target=go,args=(main,));t.start();ts.append(t)
   for t in ts:t.join(45)
   stag=None
-  if mode=='stagger':
-   # the other session still uses the old program for a while
-   x.bin=OLD;put(linked/'notes2.md','x')
-   def old_side():
-    h=x.hook('PostToolUse');s=x.await_values(8);return dict(hook=h[-400:],values=x.values(s),err=str(s.get('error'))[-200:],startRc=x.start().returncode)
-   stag=at(x,linked,old_side);x.bin=HEAD
-   L.append(launch(x,linked,True))
-  if mode!='both' and mode!='stagger' and len(ts)==1 or mode=='kill':L.append(launch(x,linked,False))
+  if len(ts)==1 or mode=='kill':L.append(launch(x,linked,False))
   if mode=='kill':x.start()
   fm=settle(x,main);fl=settle(x,linked);news=x.hook('PostToolUse');newsL=at(x,linked,lambda:x.hook('PostToolUse'))
   stop.set();sampler.join(60);end=rows(x);res={}
@@ -166,7 +188,7 @@ def upgrade(n,mode):
   leftover=sorted(end['ids']&old['ids'])
   fault=bool(wrong or res['main']['mismatch'] or res['linked']['mismatch'] or back=='pass' or tv=='pass' or 'pass' in headAt or leftover or retold or any(not k['consistent'] for k in kills) or 'pass' in str(before.get('at')))
   opened=['registered at revision' in o for o in(news,newsL)]
-  emit(event='ROUND',case=CASE,part=PART,round=n,mode=mode,openedAgain=opened,counted=counted,FAULT=fault,seed=log,edit=edit,daemonsBefore=len(aliveBefore),oldAt=oldAt,oldExportRc=oldExport,before=before,polls=len(polls),pollErrors=len(errs),pollStates=states,wrongPolls=wrong[:5],firstLaunchAt=t0,firstPoll=min(p[0] for p in polls) if polls else None,launches=L if n==0 else[{k:l[k] for k in('root','hook','rc','err')} for l in L],kills=kills,stagger=stag,result=res,afterEditBack=back,headAt=headAt,third=tv,oldRowsBefore=len(old['ids']),leftover=leftover,mark=end['mark'],toldBefore=[k for k in('red.test.mjs','test_red.py') if k in told],news=news[-700:],newsLinked=newsL[-700:],retold=retold,aBefore=old['a'],aAfter=end['a'])
+  emit(event='ROUND',case=CASE,part=PART,round=n,mode=mode,openedAgain=opened,counted=counted,FAULT=fault,seed=log,edit=edit,daemonsBefore=len(aliveBefore),oldAt=oldAt,oldExportRc=oldExport,before=before,polls=len(polls),pollErrors=len(errs),pollStates=states,wrongPolls=wrong[:5],firstLaunchAt=t0,firstPoll=min(p[0] for p in polls) if polls else None,launches=L if n==0 else[{k:l[k] for k in('root','hook','rc','err')} for l in L],kills=kills,stagger=stag,refused=refused,installs=inst,daemonsAfter=daemons(x),keysPending=[k for k in end['keys'] if k[3]],result=res,afterEditBack=back,headAt=headAt,third=tv,oldRowsBefore=len(old['ids']),leftover=leftover,mark=end['mark'],toldBefore=[k for k in('red.test.mjs','test_red.py') if k in told],news=news[-700:],newsLinked=newsL[-700:],retold=retold,aBefore=old['a'],aAfter=end['a'])
   return counted
  finally:
   for r in x.roots:
@@ -185,6 +207,7 @@ def back(n,via):
     rc=at(x,r,x.start).returncode
     for _ in range(6):
      v=x.values(st(x,r)).get(A);polls.append(v)
+    if b==STABLE:at(x,r,lambda:x.cli('run','--all','--wait=20000'))
     f=settle(x,r);v=x.values(f);p=oracle(x,r)
     out[f'{name}:{r.name}']=dict(rc=rc,values=v,polls=polls[-6:],mismatch={k:[a,p.get(k)] for k,a in v.items() if a in('pass','fail') and a!=p.get(k)},unfinished=[k for k in x.paths if v.get(k) not in('pass','fail')])
    for r in(main,linked):at(x,r,x.stop)
