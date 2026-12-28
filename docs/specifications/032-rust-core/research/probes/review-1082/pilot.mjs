@@ -82,10 +82,10 @@ function logs(cwd, label) {
   return text;
 }
 function plain(cwd, label, expected) {
-  const r = run('node', ['node_modules/vitest/vitest.mjs', 'run', '--reporter=json', '--maxWorkers=2'], cwd, false);
+  const report = join(out, `${label}-vitest.json`);
+  const r = run('node', ['node_modules/vitest/vitest.mjs', 'run', '--reporter=json', `--outputFile=${report}`, '--maxWorkers=2'], cwd, false);
   let data;
-  try { data = JSON.parse(r.stdout.slice(r.stdout.indexOf('{'))); } catch { throw new Error(`plain Vitest gave no JSON: ${r.stdout}`); }
-  writeFileSync(join(out, `${label}-vitest.json`), JSON.stringify(data, null, 2));
+  try { data = JSON.parse(readFileSync(report, 'utf8')); } catch { throw new Error(`plain Vitest gave no JSON: ${r.stdout}`); }
   if (data.numTotalTests !== 150 || (expected !== undefined && data.numFailedTests !== expected))
     throw new Error(`bad plain fixture: ${data.numTotalTests} tests, ${data.numFailedTests} failed, expected ${expected}`);
   return { exit: r.status, tests: data.numTotalTests, failed: data.numFailedTests,
@@ -115,7 +115,7 @@ export default defineConfig({${custom} test: { include: ['tests/*.test.js'], max
   put(cwd, 'route.txt', 'src/alpha.js\n');
   put(cwd, 'src/alpha.js', 'export const value = 1;\n');
   put(cwd, 'src/beta.js', 'export const value = 1;\n');
-  put(cwd, 'src/choice.js', 'export const value = 1;\n');
+  put(cwd, scenario === 'near-extension' ? 'src/choice.ts' : 'src/choice.js', 'export const value = 1;\n');
   for (let i = 0; i < 150; i++) {
     const chosen = i < 100 ? (['plugin-name', 'published-alias'].includes(scenario) ? './choice' : '../src/choice') : '../src/alpha.js';
     put(cwd, `tests/f${String(i).padStart(3, '0')}.test.js`, `import { test, expect } from 'vitest';
@@ -134,7 +134,7 @@ try {
   w2 = join(root, 'two'); git(w1, 'worktree', 'add', '--detach', w2, 'HEAD');
   run('pnpm', ['install', '--frozen-lockfile'], w2);
   if (['plugin-name', 'published-alias'].includes(scenario)) put(w2, 'route.txt', 'src/beta.js\n');
-  else if (scenario === 'near-extension') put(w2, 'src/choice.ts', 'export const value = 1;\n');
+  else if (scenario === 'near-extension') put(w2, 'src/choice.js', 'export const value = 1;\n');
   else put(w2, 'note.txt', 'second worktree\n');
   summary.oneStart = squeal(w1, 'start').status;
   await settled(w1, 'one');
@@ -156,7 +156,7 @@ try {
   // Fresh clone, same tracked content and uncommitted changes, no stored walks.
   fresh = join(root, 'fresh'); git(w1, 'clone', '--quiet', '--no-local', w1, fresh);
   run('pnpm', ['install', '--frozen-lockfile'], fresh);
-  for (const f of ['route.txt', 'src/choice.ts', 'note.txt']) if (existsSync(join(w2, f))) cpSync(join(w2, f), join(fresh, f));
+  for (const f of ['route.txt', 'src/choice.js', 'note.txt']) if (existsSync(join(w2, f))) cpSync(join(w2, f), join(fresh, f));
   summary.freshStart = squeal(fresh, 'start').status;
   const freshSnap = await settled(fresh, 'fresh');
   summary.freshPaths = freshSnap.files.map(f => ({ path: f.path, paths: JSON.parse(f.closure_paths).sort() }));
@@ -167,7 +167,7 @@ try {
   squeal(fresh, 'stop');
   // Return to the receiving worktree and change the newly relevant input.
   squeal(w2, 'start'); await settled(w2, 'two-restart');
-  const changed = ['plugin-name', 'published-alias'].includes(scenario) ? 'src/beta.js' : scenario === 'near-extension' ? 'src/choice.ts' : 'src/choice.js';
+  const changed = ['plugin-name', 'published-alias'].includes(scenario) ? 'src/beta.js' : 'src/choice.js';
   const before = snapshot(w2);
   put(w2, changed, 'export const value = 0;\n');
   const deadline = Date.now() + 25000;
