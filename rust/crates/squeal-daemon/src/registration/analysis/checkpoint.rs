@@ -108,7 +108,8 @@ impl Analysis {
         for row in view.file_details() {
             let f = row.file;
             let file = TestFileRef::new(f.project, f.path);
-            if !names.is_empty() && !names.contains(f.path) {
+            let whole = || names.iter().any(|name| view.starts_with(f.project, name));
+            if !names.is_empty() && !names.contains(f.path) && !whole() {
                 let mut walk = (self.walks.paths(&file, f.key)).ok_or(io::ErrorKind::WouldBlock)?;
                 if !walk.any(|name| names.contains(name) && !own.contains(name)) {
                     continue;
