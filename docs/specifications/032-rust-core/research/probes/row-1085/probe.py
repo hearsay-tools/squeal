@@ -60,9 +60,11 @@ class Trial:
         self.lock = threading.Lock()
         self.stop = threading.Event()
         self.samples, self.packets = [], []
+        self.oracles = {}
+        self.requests = []
         self.start = time.monotonic()
         self.rand = random.Random(1085000+number)
-        self.variant = opt.variant if opt.variant is not None else number % 12
+        self.variant = opt.variant if opt.variant is not None else number % 14
         self.phase = 'prepare'
 
     def record(self, kind, **data):
@@ -151,10 +153,15 @@ class Trial:
         stated = int(counts.group(1) or counts.group(3)) if counts else None
         actual = [sum(r['state'] == 'current' for r in rows) for rows in [before, after] if rows is not None]
         stable = len(actual) == 2 and actual[0] == actual[1]
+        told = re.findall(r'(?m)^\s*(FAIL|PASS)\s+.*probe-(\d+)', text)
+        failed_paths = ['test/t'+name.zfill(3)+'.test.mjs' for verdict,name in told if verdict=='FAIL']
+        witnesses = self.sql("SELECT c.test_path,s.origin_kind,s.outcome FROM known_states s JOIN worktrees w ON w.id=s.worktree_id JOIN checks c ON c.id=s.check_id WHERE w.root=? AND s.outcome='fail'",(str(root),)) if failed_paths else []
+        own = {r['test_path'] for r in witnesses if r['origin_kind']=='own'}
         row = self.record('hook', root=root.name, event=event, response=p,
+                          failureOwn=all(path in own for path in failed_paths), failureWitness=witnesses,
                           stated=stated, actual=actual,
                           countMismatch=stable and stated is not None and stated != actual[0],
-                          told=re.findall(r'(?m)^\s*(FAIL|PASS)\s+.*probe-(\d+)', text))
+                          told=told)
         with self.lock:
             self.packets.append(row)
 
@@ -188,6 +195,9 @@ class Trial:
         path.write_text(json.dumps(raw).replace(str(self.scratch), '<scratch>').replace(str(self.source), '<source>'))
         if len(result) != 200 or None in result.values():
             raise SetupError('plain oracle did not answer all 200 files')
+        fingerprint = self.tree(root)
+        self.oracles.setdefault(root.name, {})[fingerprint] = result
+        self.record('oracle', root=root.name, tree=fingerprint, truth=result, label=label)
         return result
 
     def until_listed(self, root):
@@ -202,6 +212,10 @@ class Trial:
     def keys_for(self, root):
         return {r['path']:r['key'] for r in self.keys() if r['root'] == str(root) and r['key']}
 
+    @staticmethod
+    def helper(mode, first=0):
+        return f'export const value=i=>{mode}&&i>={first}&&i<{first+3}?1:0;\n'
+
     def prepare(self):
         self.git('init', '-q')
         self.git('config', 'user.name', 'Review probe')
@@ -209,7 +223,11 @@ class Trial:
         self.put(self.root, '.gitignore', 'node_modules/\n')
         self.put(self.root, 'package.json', '{"name":"review-1085","private":true,"type":"module"}')
         self.put(self.root, 'pnpm-lock.yaml', "lockfileVersion: '9.0'\nimporters: {}\n")
-        self.put(self.root, 'src/shared.mjs', 'export const shared=0;\n')
+        self.put(self.root, 'src/shared.mjs', self.helper(0))
+        self.put(self.root, 'src/other.mjs', self.helper(0, 100))
+        for side, helper in [('left','shared'), ('right','other')]:
+            self.put(self.root, f'src/{side}/one.mjs', f"export {{value}} from '../{helper}.mjs';\n")
+            self.put(self.root, f'src/{side}/two.mjs', "export {value} from './one.mjs';\n")
         self.put(self.root, 'data.txt', '0')
         self.put(self.root, 'vitest.config.mjs', "export default {define:{__CONFIG__:'0'},test:{include:['test/*.test.mjs'],isolate:false,maxWorkers:2,fileParallelism:true}};\n")
         self.put(self.root, 'squeal.config.json', json.dumps(dict(
@@ -217,18 +235,19 @@ class Trial:
             runner=dict(tierSize=20, backlogTierSize=200, hostIdleMinutes=1),
             stop=dict(waitMs=0, blockOnKnownFailures=False, requireFullSuite=False))))
         for i in range(200):
-            # First ten have a runtime-read dependency as well as static imports.
-            extra = "expect(Number(fs.readFileSync('data.txt','utf8'))).toBe(0);" if i < 10 else ''
+            # First three have a runtime-read dependency as well as static imports.
+            extra = "expect(Number(fs.readFileSync('data.txt','utf8'))).toBe(0);" if i < 3 else ''
             text = ("import {it,expect} from 'vitest';import fs from 'node:fs';"
-                    "import {shared} from '../src/shared.mjs';import {extra} from '../src/untracked.mjs';"
+                    f"import {{value}} from '../src/{'left' if i < 100 else 'right'}/two.mjs';import {{extra}} from '../src/untracked.mjs';"
                     f"it('probe-{i:03}',async()=>{{await new Promise(r=>setTimeout(r,2));"
-                    f"expect(shared+extra+__CONFIG__).toBe(0);{extra}}});\n")
+                    f"expect(value({i})+({i}<3?extra+__CONFIG__:0)).toBe(0);{extra}}});\n")
             self.put(self.root, f'test/t{i:03}.test.mjs', text)
         # untracked.mjs is intentionally not committed, then supplied separately
         # to each worktree before it starts. Its import must enter the key.
         self.git('add', '.')
         self.git('commit', '-qm', 'generated 200-file fixture')
-        for name in ['warm', 'reader', 'third']:
+        names = ['warm', 'reader', 'third'] + (['fourth','fifth','sixth'] if self.opt.case == 'D' else [])
+        for name in names:
             at = self.scratch / name
             self.git('worktree', 'add', '-q', '--detach', str(at))
             (at / 'node_modules').symlink_to(self.source / 'node_modules', target_is_directory=True)
@@ -250,10 +269,14 @@ class Trial:
         self.roots += [self.scratch / 'reader']
         if self.number % 2 or self.opt.stage == 'pilot':
             self.roots += [self.scratch / 'third']
+        if self.opt.case == 'D':
+            self.roots += [self.scratch / n for n in ['third','fourth','fifth','sixth'] if self.scratch / n not in self.roots]
         reader = self.roots[1]
         variant = self.variant
+        if self.opt.case == 'D':
+            self.put(reader, 'data.txt', '1')
         if variant == 1:
-            self.put(reader, 'src/shared.mjs', 'export const shared=1;\n')
+            self.put(reader, 'src/shared.mjs', self.helper(1))
         elif variant == 2:
             self.put(reader, 'src/untracked.mjs', 'export const extra=1;\n')
         elif variant == 3:
@@ -265,8 +288,30 @@ class Trial:
             self.put(reader, 'data.txt', '1')
         elif variant == 7:
             self.git('switch', '-qc', 'alternate', root=reader)
-            self.put(reader, 'src/shared.mjs', 'export const shared=1;\n')
+            self.put(reader, 'src/shared.mjs', self.helper(1))
             self.git('commit', '-qam', 'alternate import', root=reader)
+        if variant == 12:
+            for root in self.roots:
+                self.put(root, 'src/shared.mjs', self.helper(1))
+        # Every state we deliberately enter has a real runner oracle, computed
+        # before Squeal starts, including intermediate B and transient files.
+        for root in self.roots:
+            self.truth(root, 'initial')
+            original = (root / 'src/shared.mjs').read_text()
+            if variant in [6,10,12,13]:
+                self.put(root, 'src/shared.mjs', self.helper(1))
+                self.truth(root, 'intermediate-B')
+                self.put(root, 'src/shared.mjs', self.helper(0))
+                self.truth(root, 'return-A')
+                self.put(root, 'src/shared.mjs', original)
+            if variant == 10:
+                self.put(root, 'src/other.mjs', self.helper(1,100))
+                self.truth(root, 'other-helper-B')
+                self.put(root, 'src/other.mjs', self.helper(0,100))
+            if variant == 13:
+                self.put(root, 'transient.txt', 'made and deleted\n')
+                self.truth(root, 'transient')
+                (root / 'transient.txt').unlink()
         for root in self.roots:
             self.run(root, 'start')
             self.until_listed(root)
@@ -280,7 +325,7 @@ class Trial:
                     writerKeyed=len(wk), readerKeyed=len(rk))
         if variant in [1,2,3,4,5,7] and not differences:
             raise SetupError('difference did not change any key')
-        if variant == 0 and wk != rk:
+        if variant == 0 and self.opt.case != 'D' and wk != rk:
             raise SetupError('equal worktrees have unequal keys')
         if variant == 9:
             # Public setting takes whole minutes. Do not invent a private
@@ -288,7 +333,7 @@ class Trial:
             time.sleep(62)
         return before
 
-    def crash_after_store(self):
+    def daemon_pid(self):
         # fuser identifies only the daemon holding THIS scratch lifetime lock.
         lock = self.root / '.git/squeal/daemon-lifetime.lock'
         p = command(['fuser', lock], self.root, self.env)
@@ -299,11 +344,40 @@ class Trial:
         cmdline = Path(f'/proc/{pid}/cmdline').read_bytes().decode().replace('\0',' ')
         if 'squeal' not in cmdline or 'daemon' not in cmdline:
             raise SetupError('pid is not scratch daemon')
-        self.record('sigkill', pid=pid, cmdline=cmdline)
+        return pid
+
+    def crash_after_store(self):
+        delay = self.rand.uniform(0, 2.5)
+        time.sleep(delay)
+        pid = self.daemon_pid()
+        self.record('crash-window-final', delay=delay, keys=self.keys(),
+                    states=self.sql('SELECT worktree_id,count(*) n FROM known_states GROUP BY worktree_id'))
+        self.record('sigkill', pid=pid)
         os.kill(pid, signal.SIGKILL)
         time.sleep(.1)
         for root in self.roots:
             self.run(root, 'start')
+
+    def settle(self):
+        began = time.monotonic()
+        all_current = False
+        end = began+self.opt.settle
+        last = {}
+        while time.monotonic() < end:
+            for root in self.roots:
+                rows = self.snapshot(root)
+                last[root.name] = rows
+            all_current = all(rows is not None and len(rows)==200 and all(r['state']=='current' for r in rows) for rows in last.values())
+            if all_current:
+                break
+            time.sleep(.3)
+        self.record('settled', allCurrent=all_current, ms=round((time.monotonic()-began)*1000), rows=last)
+        # Allow delivery to consume the result, then sample twice for repeats.
+        for _ in range(2):
+            for root in self.roots:
+                self.hook(root, 'post-tool-batch', 'PostToolBatch')
+            time.sleep(.5)
+        return all_current
 
     def execute(self):
         before = self.prepare()
@@ -317,19 +391,36 @@ class Trial:
                 thread.start()
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             run = pool.submit(self.run, self.root, 'run', '--all', '--wait', '45000', timeout=50)
-            if self.variant in [6,8,10,11]:
+            if self.variant in [6,8,10,11,13]:
                 time.sleep(self.rand.uniform(.05, .6))
                 reader = self.roots[1]
                 if self.variant == 6:
-                    self.put(reader, 'src/shared.mjs', 'export const shared=1;\n')
+                    self.put(reader, 'src/shared.mjs', self.helper(1))
                 elif self.variant == 8:
-                    self.run(reader, 'run', '--all', '--force', '--wait', '45000', timeout=50)
+                    at = int(time.time()*1000)
+                    p = self.run(reader, 'run', '--all', '--force', '--wait', '45000', timeout=50)
+                    self.requests.append(dict(root=reader.name, at=at, forced=True, result=p))
                 elif self.variant == 10:
-                    self.put(self.root, 'src/shared.mjs', 'export const shared=1;\n')
+                    self.put(self.root, 'src/other.mjs', self.helper(1,100))
+                elif self.variant == 11:
+                    at = int(time.time()*1000)
+                    p = self.run(reader, 'run', '--all', '--wait', '45000', timeout=50)
+                    self.requests.append(dict(root=reader.name, at=at, forced=False, result=p))
                 else:
-                    self.run(reader, 'run', '--all', '--wait', '45000', timeout=50)
+                    for root in [reader, self.root]:
+                        self.put(root, 'src/shared.mjs', self.helper(1))
+                    time.sleep(self.rand.uniform(0,6))
+                    for root in [reader, self.root]:
+                        self.put(root, 'src/shared.mjs', self.helper(0))
+                        self.put(root, 'transient.txt', 'made and deleted\n')
+                    time.sleep(self.rand.uniform(0,.3))
+                    for root in [reader, self.root]:
+                        (root / 'transient.txt').unlink()
             result = run.result()
         self.record('writer-run-ended', result=result)
+        if self.opt.case == 'D':
+            for root in [self.roots[1], self.root, self.roots[1]]:
+                self.run(root, 'run', '--all', '--force', '--wait', '45000', timeout=50)
         if self.opt.case == 'B':
             # Prove the result was actually committed, and the receiving
             # worktree still lacks it, before killing the daemon.
@@ -338,19 +429,32 @@ class Trial:
             self.record('crash-window', saved=saved, receiverKnown=known, rows=self.keys())
             if not saved:
                 raise SetupError('nothing stored before crash')
-            if known:
-                raise SetupError('receiver already has states before crash')
             self.crash_after_store()
         for root in self.roots:
             self.hook(root, 'session-start', 'SessionStart')
-        end = time.monotonic()+self.opt.settle
-        while time.monotonic() < end:
-            for root in self.roots:
-                self.snapshot(root)
-            time.sleep(.3)
+        self.settle()
+        if self.variant == 12:
+            self.phase = 'fix'
+            self.put(self.root, 'src/shared.mjs', self.helper(0))
+            time.sleep(self.rand.uniform(0,6))
+            for root in self.roots[1:]:
+                self.put(root, 'src/shared.mjs', self.helper(0))
+            self.settle()
         self.stop.set()
         for thread in threads:
             thread.join(15)
+        idle = None
+        if self.opt.case == 'D':
+            pid = self.daemon_pid()
+            def cpu():
+                fields = Path(f'/proc/{pid}/stat').read_text().rsplit(')',1)[1].split()
+                return (int(fields[11])+int(fields[12]))/os.sysconf('SC_CLK_TCK')
+            def runs():
+                return self.sql('SELECT count(*) n FROM runs')[0]['n']
+            before_cpu, before_runs = cpu(), runs()
+            time.sleep(30)
+            idle = dict(seconds=30, cpuSeconds=cpu()-before_cpu, beforeRuns=before_runs, afterRuns=runs())
+            self.record('idle-without-calls', **idle)
         final = {}
         wrong = []
         for root in self.roots:
@@ -362,19 +466,36 @@ class Trial:
             final[root.name] = dict(truth=truth, current=current, correct=matches,
                                     unknown=200-len(current), tree=fingerprint)
             for sample in self.samples:
-                if sample['root'] != root.name or sample['tree'] != fingerprint or sample['crossed']:
+                if sample['root'] != root.name or sample['crossed']:
+                    continue
+                oracle = self.oracles[root.name].get(sample['tree'])
+                if oracle is None:
+                    self.record('unverified-intermediate-sample', root=root.name, tree=sample['tree'], t=sample['t'])
                     continue
                 for path, verdict in sample['current'].items():
-                    if truth.get(path) != verdict:
+                    if oracle.get(path) != verdict:
                         wrong.append(dict(root=root.name, path=path, got=verdict,
-                                          expected=truth.get(path), t=sample['t']))
+                                          expected=oracle.get(path), t=sample['t']))
         counts = {}
         for packet in self.packets:
             for verdict, name in packet['told']:
                 key = f"{packet['root']}:{verdict}:{name}"
                 counts[key] = counts.get(key, 0)+1
+        failure_before_own = []
+        for packet in self.packets:
+            if any(verdict=='FAIL' for verdict,_ in packet['told']):
+                if packet.get('failureOwn') is False:
+                    failure_before_own.append(packet)
+        for request in self.requests:
+            runs = self.sql('SELECT r.started_at,r.test_files FROM runs r JOIN worktrees w ON w.id=r.worktree_id WHERE w.root=? AND r.started_at>=?', (str(self.scratch/request['root']),request['at']))
+            paths = set()
+            for item in runs:
+                for file in json.loads(item['test_files']):
+                    paths.add(file.get('path') if isinstance(file,dict) else file)
+            request['ranFilesAfterRequest'] = sorted(paths)
+            request['all200Ran'] = len(paths)==200
         summary = dict(round=self.number, version=self.opt.version, variant=self.variant,
-                       case=self.opt.case, final=final, wrongCurrent=wrong, notifications=counts,
+                       case=self.opt.case, final=final, requests=self.requests, idle=idle, failureBeforeOwn=failure_before_own, wrongCurrent=wrong, notifications=counts,
                        countMismatches=[p for p in self.packets if p['countMismatch']],
                        beforeCurrent={r:sum(f['state']=='current' for f in rows or []) for r,rows in before.items()},
                        runs=self.sql('SELECT w.root,r.test_files,r.end_state FROM runs r JOIN worktrees w ON w.id=r.worktree_id'),
@@ -392,12 +513,12 @@ def main():
     p = argparse.ArgumentParser()
     for arg in ['source','binary','version','out']:
         p.add_argument('--'+arg, required=True)
-    p.add_argument('--case', choices=['A','B'], default='A')
+    p.add_argument('--case', choices=['A','B','D'], default='A')
     p.add_argument('--stage', default='count')
     p.add_argument('--shard', type=int, default=0)
     p.add_argument('--rounds', type=int, default=1)
     p.add_argument('--variant', type=int)
-    p.add_argument('--settle', type=float, default=6)
+    p.add_argument('--settle', type=float, default=45)
     opt = p.parse_args()
     results = []
     for n in range(opt.rounds):
@@ -409,6 +530,7 @@ def main():
             result = dict(round=trial.number, completed=False, error=repr(e))
         finally:
             trial.close()
+        result = json.loads(json.dumps(result).replace(str(trial.scratch),'<scratch>').replace(str(trial.source),'<source>'))
         results.append(result)
         print(json.dumps({k:v for k,v in result.items() if k not in ['final','runs']}), flush=True)
     out = Path(opt.out)

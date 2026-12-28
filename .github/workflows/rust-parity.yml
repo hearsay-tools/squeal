@@ -4,12 +4,12 @@ on:
     inputs:
       stage:
         type: choice
-        options: [build, pilot, count, crash, mutations, verify]
+        options: [build, pilot, count, crash, idle, mutations, verify]
         default: build
         required: true
       head_sha:
         type: string
-        default: a5f64875b732f6f4a97dfcd6f9cb7bd76faf7fc0
+        default: 12050b65096445345895676b3bbb86b85f2354ce
         required: true
       build_run:
         type: string
@@ -80,7 +80,7 @@ jobs:
             rust/target
           key: row1085-${{ matrix.version }}-${{ inputs.head_sha }}
   plan:
-    if: inputs.stage == 'pilot' || inputs.stage == 'count' || inputs.stage == 'crash'
+    if: inputs.stage == 'pilot' || inputs.stage == 'count' || inputs.stage == 'crash' || inputs.stage == 'idle'
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -93,9 +93,11 @@ jobs:
           import json,os
           stage=os.environ['STAGE']
           if stage=='pilot':
-              rows=[dict(version=v,shard=i,rounds=1,variant=i,case='A') for v in ['base','head'] for i in range(6)]
+              rows=[dict(version=v,shard=i,rounds=1,variant=i,case='A') for v in ['base','head'] for i in range(14)]
           elif stage=='count':
               rows=[dict(version=v,shard=i,rounds=5,variant=-1,case='A') for v in ['base','head'] for i in range(40)]
+          elif stage=='idle':
+              rows=[dict(version=v,shard=i,rounds=1,variant=0,case='D') for v in ['base','head'] for i in range(5)]
           else:
               rows=[dict(version=v,shard=i,rounds=5,variant=0,case='B') for v in ['base','head'] for i in range(8)]
           with open(os.environ['GITHUB_OUTPUT'],'a') as f: f.write('matrix='+json.dumps(dict(include=rows))+'\n')
