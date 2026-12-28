@@ -5,8 +5,12 @@ use super::*;
 // Listing is not completion: only F0's own report, proven on H0, settles a file.
 
 pub(super) fn busy(t: &Scratch, reg: Registration) -> WorktreeEngine {
+    busy_with(t, reg, r#"{"coverage":{"enabled":false}}"#)
+}
+
+pub(super) fn busy_with(t: &Scratch, reg: Registration, config: &str) -> WorktreeEngine {
     install(t);
-    t.write("squeal.config.json", r#"{"coverage":{"enabled":false}}"#);
+    t.write("squeal.config.json", config);
     t.write(
         "vitest.config.mjs",
         r#"import {appendFileSync} from 'node:fs';

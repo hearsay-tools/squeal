@@ -30,6 +30,41 @@ fn passed(batch: &ResultBatch) -> Vec<&str> {
     passed.map(|f| f.file.path.as_str()).collect()
 }
 
+/// 032-1109. There is no saved run to say what the test read. Its static
+/// import is enough to give way, not the declaration on its own.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_declared_input_cuts_early_only_when_imported() {
+    for (path, imported) in [("unused.mjs", false), ("leaf.mjs", true)] {
+        let t = Scratch::new(&format!("early-declared-{imported}"));
+        t.write("unused.mjs", "export default 1;");
+        let config = r#"{"coverage":{"enabled":false},"inputs":{"leaf.test.mjs":["leaf.mjs","unused.mjs"]}}"#;
+        let mut e = busy::busy_with(&t, t.reg(), config);
+        backlog(&t, &mut e);
+        t.write(path, "export default 2;");
+        let (executing, _) = at_the_next_list(&t, &mut e);
+        assert_eq!(
+            executing, !imported,
+            "background still running at list: {path}"
+        );
+        if imported {
+            let cut = outcome(&mut e);
+            assert_eq!(cut.end, End::Cancelled);
+            assert!(!passed(&cut).contains(&"leaf.test.mjs"));
+            let next = outcome(&mut e);
+            let leaf = next
+                .files
+                .iter()
+                .find(|f| f.file.path == "leaf.test.mjs")
+                .unwrap();
+            assert_eq!(leaf.decision, Decision::Accepted);
+            assert_eq!(leaf.states[0].outcome, Outcome::Fail);
+        }
+        fs::remove_file(t.0.join("gate")).unwrap();
+        e.shutdown().unwrap();
+    }
+}
+
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn an_edit_cuts_the_background_run_before_it_lists() {

@@ -41,6 +41,23 @@ enum Silent {
 }
 
 impl Flight {
+    /// Like stable's requeueFile, give the silent tail of a launched backlog
+    /// group a new place among ties. A refused result is not silence. A
+    /// replacement, a wait or a requested run keeps the place it was given.
+    fn rotates(&self, end: End, entry: &Entry) -> bool {
+        self.cancelled == Some(Cancel::Backlog)
+            && matches!(end, End::Cancelled | End::Completed)
+            && self.tier.kind == Kind::Backlog
+            && !self.tier.many
+            && entry.origin == Origin::Backlog
+            && entry.batch.is_none()
+            && !entry.requested
+            && !entry.work.forced
+            && !entry.work.second
+            && !entry.work.remote()
+            && entry.work.group.is_none()
+    }
+
     fn silent(&self, end: End) -> Silent {
         let tier = &self.tier;
         if end == End::TimedOut || self.cancelled == Some(Cancel::Timeout) {
@@ -296,6 +313,9 @@ impl Scheduler {
                 // What hung would hang in the run of the edit that cut it too.
                 entry.cut |= f.cancelled == Some(Cancel::Yield) || f.hung;
                 entry.work.here |= end == End::Returned;
+                if !results.contains_key(&id) && f.rotates(end, entry) {
+                    self.files.get_mut(&id).unwrap().seq = self.sequence();
+                }
             }
         }
         true

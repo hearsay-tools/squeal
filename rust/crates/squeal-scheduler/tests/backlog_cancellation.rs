@@ -226,3 +226,74 @@ fn catch_up_beside_many_waiting_group_files_finishes_in_one_run() {
     assert!(matches!(s.step(200_001, |_| None), Step::Idle(None)));
     assert!(s.queued().all(|w| w.group.is_some()));
 }
+
+/// 032-1109. Like stable's requeueFile: the unreported rest of a launched
+/// group waits behind untouched ties, including after an edit's first part.
+#[test]
+fn a_cut_rotates_only_the_unfinished_backlog_ties() {
+    for aside in [false, true] {
+        let mut s = Scheduler::new(Policy::new(1, 3, None));
+        for n in 0..7 {
+            s.enqueue(0, work(n), Origin::Backlog);
+        }
+        let run = start(&mut s, 0);
+        assert_eq!(run.files, [0, 1, 2].map(|n| work(n).id));
+        assert!(s.edit_comes(1, run.id, Lane(0)));
+        if aside {
+            s.wait_aside(run.id);
+            let rest = s.set_aside(|_| false);
+            s.enqueue(2, work(9), Origin::Edit);
+            let edit = start(&mut s, 2);
+            assert_eq!(edit.files, [work(9).id]);
+            complete(&mut s, &edit);
+            s.take_back(rest);
+        }
+        assert!(s.finish(run.id, End::Cancelled, [(work(1).id, Report::Accepted)]));
+        let fresh = start(&mut s, 30_000);
+        assert_eq!(fresh.files, [3, 4, 5].map(|n| work(n).id));
+        complete(&mut s, &fresh);
+        let tail = start(&mut s, 30_001);
+        assert_eq!(tail.files, [6, 0, 2].map(|n| work(n).id));
+        complete(&mut s, &tail);
+        assert_eq!(s.queued().count(), 0);
+    }
+}
+
+#[test]
+fn a_lost_offer_preserves_the_front_and_a_refusal_is_not_silence() {
+    let mut s = Scheduler::new(Policy::new(1, 2, None));
+    for n in 0..5 {
+        s.enqueue(0, work(n), Origin::Backlog);
+    }
+    let offer = start(&mut s, 0);
+    assert!(s.edit_comes(1, offer.id, Lane(0)));
+    s.finish(offer.id, End::NotStarted, []);
+    let run = start(&mut s, 30_000);
+    assert_eq!(run.files, offer.files);
+    assert!(s.edit_comes(30_001, run.id, Lane(0)));
+    s.finish(run.id, End::Cancelled, [(work(0).id, Report::Unstable)]);
+    assert_eq!(start(&mut s, 60_000).files, [work(0).id, work(2).id]);
+}
+
+#[test]
+fn many_cuts_give_every_tie_a_turn_then_quiet_finishes_the_long_file() {
+    let mut s = Scheduler::new(Policy::new(1, 2, None));
+    for n in 0..8 {
+        s.enqueue(0, work(n), Origin::Backlog);
+    }
+    for cycle in 0..24 {
+        let now = cycle * 30_000;
+        let run = start(&mut s, now);
+        let first = (cycle % 4) as u32 * 2;
+        assert_eq!(run.files, [work(first).id, work(first + 1).id]);
+        assert!(s.edit_comes(now + 1, run.id, Lane(0)));
+        s.finish(run.id, End::Cancelled, []);
+        // Independent edits between runs reset the fruitless-run safeguard.
+        s.note_revision(now + 2);
+    }
+    for _ in 0..4 {
+        let run = start(&mut s, 750_000);
+        complete(&mut s, &run);
+    }
+    assert!((0..8).all(|n| s.state(work(n).id).unwrap().1 == Phase::Settled));
+}
