@@ -357,7 +357,9 @@ pub(crate) fn left(s: &Scratch, p: &Pong, e: &io::Error, end: Instant) -> bool {
 
 fn ask(s: &Scratch, p: &Pong, op: &Request, end: Instant) -> Result<socket::Reply> {
     socket::call(s, p, op, end).map_err(|e| {
-        if left(s, p, &e, end) {
+        if serving::cut_short(&e, end) {
+            io::Error::from(io::ErrorKind::TimedOut).into()
+        } else if left(s, p, &e, end) {
             Left(e.to_string()).into()
         } else {
             e.into()
@@ -825,6 +827,9 @@ fn stop_with(
     }))
 }
 
+#[cfg(test)]
+#[path = "native_limit_tests.rs"]
+mod limit_tests;
 #[cfg(test)]
 #[path = "native_stop_tests.rs"]
 mod stop_tests;

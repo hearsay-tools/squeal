@@ -15,6 +15,7 @@ use crate::model::pids::{PidMap, PidSet};
 use crate::model::reads::names;
 use crate::model::types::PsUnknown;
 use crate::model::work::phase_on;
+use crate::model::worktrees::ServedWorktree;
 
 use super::flags_files::{lock_file_worktree_id, socket_worktree_id};
 use super::model::{FlagFindings, PsModel};
@@ -27,6 +28,8 @@ pub struct WindowRead<'a> {
     pub model: PsModel<'a>,
     pub host: PsHost,
     pub costs: PidMap<ProcessCost>,
+    /// What each native daemon serves (032-1095).
+    pub served: PidMap<Vec<ServedWorktree>>,
     pub boot_time: Option<f64>,
     pub unknown: Vec<PsUnknown>,
 }
