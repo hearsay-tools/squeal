@@ -1,0 +1,51 @@
+name: Review 1097 second builds
+on:
+  push:
+    branches: ['cez/60735288-rev-1097*']
+    paths: ['.github/review-1097-r2-mutate.py', '.github/workflows/review-1097-r2-build.yml']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [r2-base, r2-head, r2-no-announce, r2-no-settle, r2-no-force, r2-no-expiry]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: cp .github/review-1097-r2-mutate.py "$RUNNER_TEMP/mutate.py"
+      - name: Pin reviewed sources and mutate
+        env:
+          BUILD: ${{ matrix.build }}
+        run: |
+          if [ "$BUILD" = r2-base ]; then
+            git checkout --detach 5c97420da8
+          else
+            git checkout --detach fc28971a77bd1a1c808ff5e98dd6d8f93b974a52
+          fi
+          python3 "$RUNNER_TEMP/mutate.py" "$BUILD"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: Linux-X64-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: Linux-X64-cargo-
+      - name: Build pinned binary
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo build --locked -p squeal-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binary-${{ matrix.build }}
+          path: rust/target/debug/squeal
