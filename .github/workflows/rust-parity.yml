@@ -171,7 +171,7 @@ jobs:
           window=0
           variant=()
           if test '${{ matrix.variant }}' -ge 0; then variant=(--variant '${{ matrix.variant }}'); fi
-          if test '${{ matrix.hold }}' -ge 0; then variant+=(--first-delay '${{ matrix.hold }}'); fi
+          if test '${{ matrix.hold }}' != '-1'; then variant+=(--first-delay '${{ matrix.hold }}'); fi
           if test '${{ matrix.drain }}' = true; then variant+=(--drain-news); fi
           if test "$case" = B; then
             if test '${{ matrix.version }}' = base; then window='${{ inputs.kill_window_base }}'; else window='${{ inputs.kill_window_head }}'; fi
