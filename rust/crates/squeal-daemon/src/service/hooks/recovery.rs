@@ -44,7 +44,8 @@ impl Service {
         prior: Option<&Prior>,
         end: Instant,
     ) -> Result<(Option<Pins>, u64)> {
-        let fence = LiveFence::new(self, Some(engine), hook.harness);
+        let mut fence = LiveFence::new(self, Some(engine), hook.harness);
+        fence.background = matches!(hook.action, Action::Poll(_));
         let changes = || engine.changes.now(key);
         let entry = self.lifecycle.live_requester(end, || {
             #[cfg(test)]

@@ -50,8 +50,8 @@ fn invoke(repo: &Repo, n: usize, args: &[&str]) -> (i32, String) {
     (out.status.code().unwrap(), text + &error)
 }
 
-// Both fixtures fill a clone. Keep their peaks apart on small CI machines.
-static CLONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+// These fixtures fill a clone. Keep their peaks apart on small CI machines.
+pub(super) static CLONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 const OPEN: &[&str] = &["session-start", "SessionStart"];
 const TOOL: &[&str] = &["post-tool-use", "PostToolUse"];
 

@@ -42,6 +42,19 @@ for Cancel and Verdict, never a second Prepare to continue a wait.
   for that touch. A client cancellation or hard operation expiry is not a
   terminal poll and does not touch the consumer.
 
+## Giving up a watch under pressure (032-1104)
+
+Only a confirmed, stamped Claude wait can yield. A poll that sees no saved
+files and no new-file scope marks the parked receipt. A write to that
+consumer clears the mark, even between checkout and return: a late End can
+leave debt on the same turn. Checkout itself still pins the engine. A poll
+and its identity checks count as contact for expiry, not as fresh use for
+`make_room`. Admission and other hooks still count as use.
+
+The displaced waiter keeps its lock and original deadline. `resume_wait`
+looks for a replacement but never starts one. A new edit outside the old
+Stop scope belongs to the next turn, not to that waiter.
+
 ## Evidence and limits
 
 TS reads stored rows at end and when selecting idle news. A fresh Rust

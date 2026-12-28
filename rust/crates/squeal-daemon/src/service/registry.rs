@@ -170,6 +170,21 @@ impl Registry {
         }
         Ok(engine)
     }
+    // A background wait is still contact for ordinary expiry. It is not
+    // use for the grace under pressure, even on repeated identity checks.
+    pub(super) fn background(
+        &mut self,
+        root: &Path,
+        id: &str,
+        end: Instant,
+    ) -> Result<Arc<Engine>, Refusal> {
+        self.accepting(end)?;
+        let engine = self.stop_target(root, id)?.clone();
+        if let Some(Slot::Active { activity, .. }) = self.roots.get_mut(root.as_os_str()) {
+            activity.contact(Instant::now());
+        }
+        Ok(engine)
+    }
     // Unlike a client observation, even a successful pin here is not use.
     fn stop_target(&self, root: &Path, id: &str) -> Result<&Arc<Engine>, Refusal> {
         match self.roots.get(root.as_os_str()) {

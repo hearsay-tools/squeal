@@ -12,11 +12,11 @@ test('first error',async()=>{
  throw Error('broken');
 });"#;
 impl Live {
-    fn blocked(&self) {
+    pub(super) fn blocked(&self) {
         self.edit(BLOCK);
         wait(|| self.handle.temp().join("entered").exists());
     }
-    fn release(&self) {
+    pub(super) fn release(&self) {
         fs::write(self.handle.temp().join("go"), "").unwrap();
         self.settled();
     }
@@ -41,7 +41,7 @@ impl Session<'_> {
             )
             .unwrap();
     }
-    fn seed(&self, idle: Idle) {
+    pub(super) fn seed(&self, idle: Idle) {
         self.apply(Write::End {
             at_revision: idle.revision,
             idle,

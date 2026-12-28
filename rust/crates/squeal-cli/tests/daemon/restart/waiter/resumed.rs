@@ -2,6 +2,7 @@
 //! while a gated test runs, then the daemon stops, dies or drops only this
 //! root. After an explicit start the test runs again and fails, and the same
 //! waiter process tells it once. No hook runs in between unless a case says so.
+mod pressure;
 use super::super::handover::{killed::kill, start};
 use super::*;
 use std::path::{Path, PathBuf};
@@ -113,31 +114,52 @@ fn an_idle_waiter_wakes_once_after_a_killed_daemon_is_started() {
     idle.wakes_once();
 }
 
-/// A linked worktree in the same clone, with an attended session and waiter.
-fn sibling(repo: &Repo) -> (PathBuf, Waiter) {
-    let dir = repo.runtime.join("sibling");
+fn linked(repo: &Repo, name: &str) -> PathBuf {
+    let dir = repo.runtime.join(name);
     git(
         repo,
         &["worktree", "add", "--detach", "-q", dir.to_str().unwrap()],
     );
     fs::create_dir_all(dir.join("node_modules")).unwrap();
-    let hook = |name: &str| {
-        let mut child = repo
-            .cli()
-            .current_dir(&dir)
-            .env("CLAUDE_CODE_SESSION_ATTENDED", "1")
-            .env("SQUEAL_WAITER_TIMEOUT_MS", LONG)
-            .args(["hook", "claude-code", name])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let payload = claude_payload("SessionStart", object! {"session_id" => "sibling"});
-        let mut stdin = child.stdin.take().unwrap();
-        stdin.write_all(payload.as_bytes()).unwrap();
-        Waiter(Some(child))
-    };
+    dir
+}
+
+fn attended(
+    repo: &Repo,
+    dir: &Path,
+    session: &str,
+    command: &str,
+    event: &str,
+    ms: &str,
+) -> Waiter {
+    let mut child = repo
+        .cli()
+        .current_dir(dir)
+        .env("CLAUDE_CODE_SESSION_ATTENDED", "1")
+        .env("SQUEAL_WAITER_TIMEOUT_MS", ms)
+        .args(["hook", "claude-code", command])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let payload = claude_payload(
+        event,
+        object! {"session_id" => session, "stop_hook_active" => false},
+    );
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(payload.as_bytes())
+        .unwrap();
+    Waiter(Some(child))
+}
+
+/// A linked worktree in the same clone, with an attended session and waiter.
+fn sibling(repo: &Repo) -> (PathBuf, Waiter) {
+    let dir = linked(repo, "sibling");
+    let hook = |name| attended(repo, &dir, "sibling", name, "SessionStart", LONG);
     let out = hook("session-start").output();
     assert!(text(&out).contains("registered at revision"), "{out:?}");
     let waiter = hook("waiter");
