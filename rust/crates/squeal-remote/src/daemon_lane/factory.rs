@@ -49,6 +49,13 @@ fn repository_root(root: &Path, common: &Path) -> PathBuf {
         .and_then(|p| p.canonicalize().ok())
         .unwrap_or_else(|| common.into())
 }
+/// Select the same repository and pool stack before any worktree registers.
+pub fn configured_remote(common: &Path, pools: PathBuf) -> bool {
+    load_remote_settings_at(pools)
+        .stack_for(&repository_root(common, common), common)
+        .is_some_and(|(_, stack)| stack.pools.iter().any(|p| p.lane().is_some()))
+}
+
 impl DaemonOptions {
     // Like scheduler D1.1: stop at a complete deferred selector, including
     // coverage of all listed entries by separate whole-project groups.
