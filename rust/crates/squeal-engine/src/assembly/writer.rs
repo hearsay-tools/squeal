@@ -369,6 +369,13 @@ impl WorktreeEngine {
             self.loss(format!("watch: {loss:?}"));
         }
         self.listing.set_moving(self.folders_move());
+        let ended = self.flights.iter().filter(|f| !f.active());
+        let ended = ended.map(|f| match f.tier.allocation {
+            squeal_scheduler::Allocation::Local(workers) => workers,
+            squeal_scheduler::Allocation::Unleased => f.files.len(),
+            squeal_scheduler::Allocation::Remote(_) => 0,
+        });
+        self.listing.set_threads((self.reg.threads)(ended.sum()));
         let pass =
             self.listing
                 .stage_attached(&mut self.ledger, &mut self.watch, batch, self.now, at);

@@ -4,6 +4,7 @@
 use super::busy::{self, backlog, busy, now, outcome, starts};
 use super::*;
 use squeal_engine::outcomes::FileOutcome;
+use squeal_store::repos::TestFileRef;
 
 /// Whether the background run still goes on when the next list is published,
 /// and how many sessions there were by then.
@@ -58,6 +59,12 @@ fn an_edit_cuts_the_background_run_before_it_lists() {
 fn a_new_test_cuts_the_background_run_when_it_is_listed() {
     let t = Scratch::new("early-new");
     let mut e = busy(&t, t.reg());
+    // Its walk takes a while, so the cut run has ended before the next list.
+    t.write(
+        "vitest.config.mjs",
+        "const load=id=>id.endsWith('new.test.mjs')?new Promise(r=>setTimeout(r,2000)):undefined;
+export default {test:{cache:false,include:['*.test.mjs'],maxWorkers:2},plugins:[{name:'slow',load}]};",
+    );
     backlog(&t, &mut e);
     let new = "import {it} from 'vitest'; it('new',()=>{});";
     t.write("new.test.mjs", new);
@@ -165,7 +172,8 @@ fn after_a_cut_a_widely_loaded_file_still_runs_its_own_test_first() {
     reg.whole_listing = 5;
     let mut e = busy(&t, reg);
     t.write("mid.mjs", "import './leaf.mjs';");
-    for i in 0..8 {
+    // With the edit's own test two runs of an edit. More would wait for quiet.
+    for i in 0..7 {
         let text = "import {it} from 'vitest';import './mid.mjs';it('w',()=>{});";
         t.write(&format!("wide{i}.test.mjs"), text);
     }
@@ -202,7 +210,7 @@ fn after_a_cut_a_widely_loaded_file_still_runs_its_own_test_first() {
         let s = e.status();
         lists.contains(&false) && !s.running && s.files.iter().all(|f| f.current)
     });
-    assert_eq!(lists[0], true, "{lists:?}");
+    assert!(lists[0], "{lists:?}");
     assert!(early.contains(&"leaf.test.mjs".into()), "{early:?} {ran:?}");
     // What the cut run had finished runs once more, and nothing is lost.
     let runs = |name: &str| ran.iter().filter(|f| *f == name).count();

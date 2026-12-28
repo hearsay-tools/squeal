@@ -107,6 +107,10 @@ pub struct Registration {
     /// first part of a longer listing costs a second round of its calls, about
     /// the time of so many walks (032-560).
     pub whole_listing: usize,
+    /// How many threads one look at the files may use now, its own included. It
+    /// is told how many workers of this worktree's runs have ended, but still
+    /// hold their places.
+    pub threads: std::sync::Arc<dyn Fn(usize) -> usize + Send + Sync>,
     /// Where the kernel counts the processes it ended for lack of memory.
     pub vmstat: PathBuf,
 }
@@ -150,6 +154,7 @@ impl Registration {
             background: Placement::Local,
             promoted: Placement::Local,
             whole_listing: 200,
+            threads: std::sync::Arc::new(|_| 1),
             vmstat: "/proc/vmstat".into(),
         }
     }

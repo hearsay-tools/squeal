@@ -14,7 +14,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { side: A, ref: cez/60735288-own-repo-trace-before }
+          - { side: A, ref: 976d1ce90d5943c23a8f9a38791af156ef898590 }
           - { side: B, ref: '' }
     env:
       TARGET: x86_64-unknown-linux-musl
@@ -55,13 +55,17 @@ jobs:
           path: bundles
   case:
     needs: build
-    name: series ${{ matrix.round }}
+    name: ${{ matrix.name }} ${{ matrix.round }}
     runs-on: ubuntu-24.04
     timeout-minutes: 200
     strategy:
       fail-fast: false
       matrix:
+        name: [calm, group]
+        round: [1, 2, 3]
         include:
+          - { name: calm, cases: "few-1:b:30,few-1:f:30,some-1:b:30,some-1:f:30,few-2:b:30,few-2:f:30,some-2:b:30,some-2:f:30,many-1:b:30,many-1:f:30" }
+          - { name: group, cases: "few-1:b:30,few-1:f:135,some-1:b:135,some-1:f:135,some-2:b:135" }
           - { round: 1, order: S A B }
           - { round: 2, order: A B S }
           - { round: 3, order: B S A }
@@ -86,7 +90,7 @@ jobs:
       - run: touch /home/user/trace.log && mkdir /home/user/all
       # Each side alone on the same machine, the first one by turns.
       - env:
-          SERIES: "many-1:b,many-1:f,few-1:b,few-1:f,some-1:b,some-1:f,few-2:b,few-2:f,some-2:b,some-2:f,few-1:b,few-1:f"
+          CASES: ${{ matrix.cases }}
         run: |
           rc=0
           for s in ${{ matrix.order }}; do bash /home/user/in/one.sh $s || rc=1; done
@@ -96,5 +100,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: series-${{ matrix.round }}
+          name: case-${{ matrix.name }}-${{ matrix.round }}
           path: /home/user/all

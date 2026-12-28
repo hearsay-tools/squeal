@@ -4,7 +4,8 @@
 use super::{
     Listing, Pass,
     inspect::Root,
-    views::{Affected, Directory, Read, Views, bare, directory, listing, look},
+    split::Threads,
+    views::{Affected, Directory, Entries, Read, Views, bare, directory, listing, look},
 };
 use crate::{
     paths::PathId,
@@ -65,23 +66,41 @@ impl Observed {
 struct Looks<'a> {
     root: &'a Root,
     views: Views,
-    children: HashMap<Directory, Vec<(Vec<u8>, FileType)>>,
+    children: HashMap<Directory, Entries>,
+    /// Those that the pass before had too, read on several threads.
+    ahead: HashMap<Directory, (Read, Entries)>,
+}
+
+/// With the entries that a tree can go on through.
+fn folders(root: &Root, name: &str) -> io::Result<(Read, Entries)> {
+    let (read, mut entries) = look(root, name)?;
+    entries.retain(|(_, kind)| matches!(kind, FileType::Directory | FileType::Symlink));
+    entries.shrink_to_fit();
+    Ok((read, entries))
 }
 
 impl Looks<'_> {
     fn look(&mut self, ledger: &Ledger, dir: Directory) -> io::Result<()> {
         if !self.views.contains_key(&dir) {
-            let (read, entries) = look(self.root, bare(ledger, dir)?)?;
+            let (read, entries) = match self.ahead.remove(&dir) {
+                Some(found) => found,
+                None => folders(self.root, bare(ledger, dir)?)?,
+            };
             self.views.insert(dir, Some(read));
-            self.children.insert(
-                dir,
-                entries
-                    .into_iter()
-                    .filter(|(_, kind)| matches!(kind, FileType::Directory | FileType::Symlink))
-                    .collect(),
-            );
+            self.children.insert(dir, entries);
         }
         Ok(())
+    }
+
+    /// One that cannot be read is left for `look`, which says why.
+    fn look_ahead(&mut self, threads: Threads, ledger: &Ledger, known: &Views) {
+        let dirs: Vec<_> = known.keys().copied().collect();
+        let parts = threads.each(&dirs, |part| {
+            let read =
+                |&dir: &Directory| Some((dir, folders(self.root, bare(ledger, dir).ok()?).ok()?));
+            part.iter().filter_map(read).collect::<Vec<_>>()
+        });
+        self.ahead.extend(parts.into_iter().flatten());
     }
 
     fn follow(&mut self, ledger: &mut Ledger, top: Directory) -> io::Result<Tree> {
@@ -199,6 +218,7 @@ impl Listing {
 
     pub(super) fn observe_views(
         &self,
+        threads: Threads,
         root: &Root,
         ledger: &mut Ledger,
         revision: &Staged,
@@ -208,7 +228,9 @@ impl Listing {
             root,
             views: Views::new(),
             children: HashMap::new(),
+            ahead: HashMap::new(),
         };
+        looks.look_ahead(threads, ledger, &self.views);
         let mut moved = BTreeSet::new();
         let mut first = true;
         let mut roots = BTreeMap::new();

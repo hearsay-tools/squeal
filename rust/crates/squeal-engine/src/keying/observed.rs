@@ -366,11 +366,15 @@ fn grow<T: Ord>(set: &mut BTreeSet<T>, additions: BTreeSet<T>) -> bool {
 }
 
 impl Keying {
-    /// The caller retires the live selection if the growth reaches it.
+    /// The caller retires the live selection if the growth reaches it. `led`
+    /// says if modules from outside the worktree cost their test its result
+    /// (`Leads::why`). Else they are in no key, and are only kept: a run can
+    /// load others each time, in the temporary folder (032-1076).
     pub(crate) fn merge_shared(
         &mut self,
         ledger: &mut Ledger,
         selected: impl Fn(&str) -> bool,
+        led: impl Fn(&Ledger, &[String]) -> bool,
         report: Option<&Value>,
         globs: &[GlobListings],
     ) -> io::Result<Growth> {
@@ -435,7 +439,9 @@ impl Keying {
             let mut grew = grow(&mut held.paths, reads.paths);
             grew |= grow(&mut held.unnamed, reads.unnamed);
             grew |= grow(&mut held.modules, reads.modules);
-            grew |= grow(&mut held.outside, reads.outside);
+            let new: Vec<_> = reads.outside.difference(&held.outside).cloned().collect();
+            grew |= !new.is_empty() && led(ledger, &new);
+            held.outside.extend(new);
             grew |= grow(&mut held.directories.named, reads.directories.named);
             grew |= grow(&mut held.directories.recursive, reads.directories.recursive);
             if grew {

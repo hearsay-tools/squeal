@@ -192,7 +192,7 @@ mod tests {
         let mut keying = Keying::default();
         let mut merge = |ledger: &mut Ledger, row: Value| {
             let rows = object! {"observed" => array![row]};
-            let grown = keying.merge_shared(ledger, |_| true, Some(&rows), &[]);
+            let grown = keying.merge_shared(ledger, |_| true, |_, _| true, Some(&rows), &[]);
             let grown = grown.unwrap().any();
             let id = ledger.paths().lookup(b"a.js").unwrap();
             (

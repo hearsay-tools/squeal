@@ -14,6 +14,7 @@ pub mod projection;
 mod remote;
 mod root_lock;
 mod temp;
+mod threads;
 mod trace;
 mod turns;
 
@@ -227,6 +228,7 @@ impl Owner {
         reg.coverage_provider = coverage::provider(&reg.cli);
         let bell = self.mail.bell().clone();
         reg.ring = Arc::new(move || bell.ring());
+        reg.threads = Arc::new(threads::of_a_look(self.pool.capacity.clone()));
         Journal::start(
             &self.pool.scratch,
             &self.pool.writer,

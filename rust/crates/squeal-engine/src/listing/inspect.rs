@@ -1,5 +1,5 @@
 //! No-follow directory descent, including on extra inputs that bypass ignores.
-use super::{Scope, path};
+use super::{Scope, path, split::Threads};
 use crate::{
     paths::PathId,
     revision::{FileStat, Ledger, down},
@@ -8,7 +8,7 @@ use rustix::fs::{self, AtFlags, FileType, Mode, OFlags, Stat};
 use rustix::io::Errno;
 use squeal_watch::Watch;
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet, hash_map},
     ffi::OsStr,
     io,
     os::fd::OwnedFd,
@@ -263,6 +263,48 @@ impl Walk {
         Ok((input, outside))
     }
 
+    /// What `inspect` says of all these, on several threads. None: ask again
+    /// there. That is for a folder, which would stay open. Each thread has a
+    /// walk of its own, and this one takes over its folders: two that found
+    /// another folder at one name do not agree, as when one walk opens it again.
+    pub fn inspect_all(
+        &mut self,
+        threads: Threads,
+        root: &Root,
+        ledger: &Ledger,
+        selection: &[(PathId, Scope)],
+    ) -> io::Result<Vec<Option<Entry>>> {
+        let nested = self.nested;
+        let parts = threads.each(selection, |part| {
+            let mut walk = Walk {
+                nested,
+                ..Self::default()
+            };
+            let mut found = Vec::with_capacity(part.len());
+            for &(id, _) in part {
+                let entry = walk.inspect(root, path(ledger.paths().require(id)?))?;
+                found.push((!matches!(entry, Entry::Directory(_))).then_some(entry));
+            }
+            walk.spill();
+            Ok((found, walk.closed))
+        });
+        let parts = parts.into_iter().collect::<io::Result<Vec<_>>>()?;
+        let mut all = Vec::with_capacity(selection.len());
+        for (found, folders) in parts {
+            all.extend(found);
+            for (path, stat) in folders {
+                match self.closed.entry(path) {
+                    hash_map::Entry::Vacant(slot) => _ = slot.insert(stat),
+                    hash_map::Entry::Occupied(before) if !root.moving => {
+                        verify(before.get(), Ok(stat))?;
+                    }
+                    hash_map::Entry::Occupied(_) => (),
+                }
+            }
+        }
+        Ok(all)
+    }
+
     pub fn inspect(&mut self, root: &Root, path: &Path) -> io::Result<Entry> {
         self.inspect_at(root, path)
             .map_err(|e| io::Error::new(e.kind(), format!("inspect {path:?}: {e}")))
@@ -343,18 +385,22 @@ impl Walk {
 
     // Reopen every edge without following links and recheck markers too:
     // one could appear before the first fstat.
-    pub fn verify(mut self, root: &Root) -> io::Result<()> {
+    pub fn verify(mut self, threads: Threads, root: &Root) -> io::Result<()> {
         if root.moving {
             return Ok(());
         }
         self.spill();
-        for (path, before) in self.closed {
-            let Entry::Directory(fd) = root.resolve(&path, self.nested, descend)? else {
-                return Err(moved());
-            };
-            verify(&before, fs::fstat(fd))?;
-        }
-        Ok(())
+        let nested = self.nested;
+        let folders: Vec<_> = self.closed.into_iter().collect();
+        let parts = threads.each(&folders, |part| {
+            part.iter().try_for_each(|(path, before)| {
+                let Entry::Directory(fd) = root.resolve(path, nested, descend)? else {
+                    return Err(moved());
+                };
+                verify(before, fs::fstat(fd))
+            })
+        });
+        parts.into_iter().collect()
     }
 }
 

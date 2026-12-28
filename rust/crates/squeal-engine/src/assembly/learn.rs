@@ -32,14 +32,13 @@ fn without(row: &Value, scratch: &Scratch) -> Value {
 }
 
 /// The files that the run of this one read, and if it loaded them. Nothing else:
-/// no directory, and no module from outside the worktree, which can cost it its
-/// result (032-880).
+/// no directory.
 fn files_read(row: &Value) -> Option<Vec<(&str, bool)>> {
     let list = |field: &str| match row.get(field) {
         None => Some(&[][..]),
         Some(v) => v.as_array().map(Vec::as_slice),
     };
-    let others = ["directories", "recursive", "outside"];
+    let others = ["directories", "recursive"];
     if !others.iter().all(|f| list(f).is_some_and(<[_]>::is_empty)) {
         return None;
     }
@@ -52,18 +51,35 @@ fn files_read(row: &Value) -> Option<Vec<(&str, bool)>> {
     Some(paths)
 }
 
+/// Do links of the project lead to one of these modules from outside it? As the
+/// links are now: one that comes later is an edit, and its keys ask again.
+fn led(listing: &Listing) -> impl Fn(&Ledger, &[String]) -> bool + '_ {
+    let leads = std::cell::OnceCell::new();
+    move |ledger, loaded| {
+        let leads = leads.get_or_init(|| listing.leads(ledger));
+        leads.why(loaded).is_some()
+    }
+}
+
 impl WorktreeEngine {
     /// The published keys have all that these runs read: their walks name it, or
     /// it was recorded before. A new listing would make the same keys (032-602).
     /// The record can still grow, by names that only the walk had: the stable
     /// release leaves those out (032-1031). Ask before the merge.
     fn walked(&self, part: usize, learned: &Value) -> bool {
+        let led = led(&self.listing);
         let walked = |row: &Value| {
             let file = TestFileRef::from_json(&row["testFile"])?;
             let walk = self.cache.get(&part)?.walk(&file)?;
             // Without its graph the walk is not complete: the run can add to it.
             walk.imports.as_ref()?;
             let read = files_read(row)?;
+            // One from outside the worktree can cost it its result (032-880).
+            let outside = row["outside"].as_array().into_iter().flatten();
+            let outside: Option<Vec<_>> = outside.map(|p| Some(p.as_str()?.into())).collect();
+            if outside.is_none_or(|new| !new.is_empty() && led(&self.ledger, &new)) {
+                return None;
+            }
             (read.iter())
                 .all(|&(p, loaded)| {
                     crate::keying::walks(walk, p)
@@ -117,9 +133,13 @@ impl WorktreeEngine {
             Some(index) => index.projects.contains_key(name),
             None => cold.as_ref().is_none_or(|projects| projects.contains(name)),
         };
-        let growth = self
-            .keying
-            .merge_shared(&mut self.ledger, selected, observed, globs)?;
+        let growth = self.keying.merge_shared(
+            &mut self.ledger,
+            selected,
+            led(&self.listing),
+            observed,
+            globs,
+        )?;
         if !growth.any() {
             return Ok(false);
         }
@@ -342,9 +362,13 @@ impl WorktreeEngine {
         let known = self.walked(part, &learned);
         // Merge with the same monotone sets as a peer update. Unlike loading
         // a seed, a repeated observation must not expire the published index.
-        let growth = self
-            .keying
-            .merge_shared(&mut self.ledger, |_| true, Some(&learned), &[])?;
+        let growth = self.keying.merge_shared(
+            &mut self.ledger,
+            |_| true,
+            led(&self.listing),
+            Some(&learned),
+            &[],
+        )?;
         let shared = growth.shared;
         crate::trace::note(format!(
             "  learned: grown {} shared {shared} known {known}",

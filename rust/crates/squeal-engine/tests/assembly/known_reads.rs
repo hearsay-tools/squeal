@@ -3,6 +3,8 @@
 use super::contract::children;
 use super::lanes::{FAIL, PASS, Watched};
 use super::*;
+#[path = "known_reads/temporary.rs"]
+mod temporary;
 
 const FILES: [&str; 5] = ["a", "b", "c", "d", "e"];
 
