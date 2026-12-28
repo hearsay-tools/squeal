@@ -1,0 +1,52 @@
+name: Review 1073c
+on:
+  push:
+    branches: ['cez/60735288-rev-1073c*']
+    paths: ['.github/review1073c/**', .github/workflows/review-1073c.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs: {matrix: '${{ steps.p.outputs.matrix }}'}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - id: p
+        run: echo "matrix=$(python3 .github/review1073c/plan.py "$(cat .github/review1073c/mode)")" >> "$GITHUB_OUTPUT"
+  cell:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {run-id: 52189011825, github-token: '${{ github.token }}', pattern: 'review-1073b-*', path: dl}
+      - name: Lay out the three versions and check their commits
+        run: |
+          mkdir -p art evidence; chmod 777 evidence
+          for s in base head stable; do mv "dl/review-1073b-$s" "art/$s"; done
+          chmod +x art/base/squeal art/head/squeal
+          [ "$(cat art/base/source-sha.txt)" = a72e0f0771afba3aafb3c5afb9d6a58ba78fcad0 ]
+          [ "$(cat art/head/source-sha.txt)" = 5b2c63ae8340fe2d37c639b9f649d5fdd98fb6b1 ]
+          [ "$(cat art/stable/source-sha.txt)" = ace84ed8f3eb094a23aca0bf28fb20aa36366dfe ]
+      - name: Image with the real sshd and its second user
+        run: |
+          docker build -q -t r1073c .github/review1073c
+          docker run -d --init --name r1073c -v "$PWD/art:/art:ro" -v "$PWD/.github/review1073c:/probe:ro" -v "$PWD/evidence:/evidence" r1073c /probe/boot.sh
+          sleep 3
+      - name: Run the cells
+        run: docker exec -u host ${{ matrix.env }} r1073c python3 -B /probe/${{ matrix.cmd }}
+      - name: Count the rows
+        if: always()
+        run: python3 .github/review1073c/sum.py evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'review-1073c-${{ matrix.name }}', path: evidence, retention-days: 7}

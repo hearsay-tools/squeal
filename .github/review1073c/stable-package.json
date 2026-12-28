@@ -1,0 +1,1 @@
+{"name": "s", "private": true, "type": "module", "dependencies": {"acorn": "^8.19.0", "chokidar": "^5.0.0", "enhanced-resolve": "^5.26.0", "es-module-lexer": "^3.0.3", "smol-toml": "^1.9.1", "web-tree-sitter": "^0.27.1"}}
