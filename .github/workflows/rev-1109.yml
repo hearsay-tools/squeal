@@ -1,0 +1,133 @@
+name: Independent row 1109 review
+on:
+  push:
+    branches: [cez/60735288-rev-1109-probes]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '4'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: probes
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.side == 'head' && '3c15c77bd702e970e3880f69fb3e5494caa7c705' || '563be17803d41e8b32dfe05ec504fb2ef53c29be' }}
+          path: code
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: code/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - run: cd code && pnpm install --frozen-lockfile
+      - name: Verify the clean candidate
+        if: matrix.side == 'head'
+        working-directory: code
+        run: |
+          git rev-parse HEAD
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git diff --exit-code
+      - if: matrix.side == 'base'
+        run: cd code && pnpm run build
+      - run: cd code/rust && rustup toolchain install
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            code/rust/target
+          key: rev1109-${{ matrix.side }}-${{ hashFiles('code/rust/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            rev1109-${{ matrix.side }}-${{ hashFiles('code/rust/Cargo.lock') }}-
+      - name: Build original binary, focused tests and randomized model
+        run: bash probes/review-probes/check.sh ${{ matrix.side }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-${{ matrix.side }}
+          path: |
+            code/review-logs
+            code/rust/target/release/squeal
+            code/plugins/claude-code/dist
+          include-hidden-files: true
+  real:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+        round: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-${{ matrix.side }}
+          path: built
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Real edits and plain Vitest comparison
+        env:
+          SIDE: ${{ matrix.side }}
+          ROUND: ${{ matrix.round }}
+        run: |
+          chmod +x built/rust/target/release/squeal
+          node review-probes/real.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-${{ matrix.side }}-${{ matrix.round }}
+          path: review-output
+  mutations:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: rev1109-head-${{ hashFiles('rust/Cargo.lock') }}-${{ github.sha }}
+      - run: python3 review-probes/mutations.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutations
+          path: review-output
