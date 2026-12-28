@@ -39,7 +39,7 @@ impl Repo {
             ("packages/p/node_modules/dep/index.js", ""),
             ("alias/index.ts", ""),
             ("package.json", r#"{"type":"module"}"#),
-            ("pnpm-lock.yaml", "lockfileVersion: '9.0'\n"),
+            ("node_modules/.pnpm/lock.yaml", "lockfileVersion: '9.0'\n"),
             ("node_modules/installed/index.js", ""),
             ("conf/base.json", "{}"),
             ("conf/tsconfig.json", r#"{"extends":"./base"}"#),
@@ -126,7 +126,12 @@ const CHANGES: &[Change] = &[
     ),
     (
         "a manifest that leads elsewhere",
-        |r| r.write("packages/p/package.json", r#"{"main":"./main.js"}"#),
+        |r| {
+            r.write(
+                "packages/p/package.json",
+                r#"{"main":"./lib/x.js","module":"es.js"}"#,
+            )
+        },
         &["Folder(\"packages/p\")", "print"],
     ),
     (

@@ -43,6 +43,9 @@ fn install(t: &Scratch) {
         });
     }
     symlink(vitest, new.join("vitest")).unwrap();
+    // Without it nothing tells which packages these are.
+    let lock = ".pnpm/lock.yaml";
+    fs::copy(own.join(lock), new.join(lock)).unwrap();
 }
 fn copy(from: &Path, to: &Path, linked: &mut impl FnMut(&Path)) {
     fs::create_dir_all(to).unwrap();
@@ -70,7 +73,6 @@ fn worktree(name: &str) -> Scratch {
     fs::create_dir(t.0.join("repo/src")).unwrap();
     t.write(".gitignore", "node_modules/\n");
     t.write("package.json", r#"{"type":"module"}"#);
-    t.write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
     t.write(
         "squeal.config.json",
         r#"{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#,

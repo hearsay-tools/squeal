@@ -142,12 +142,12 @@ fn a_project_is_the_same_only_with_the_same_settings_and_packages() {
     };
     assert_ne!(scopes(&r, &other), plain);
     r.write(
-        "pnpm-lock.yaml",
+        "node_modules/.pnpm/lock.yaml",
         "lockfileVersion: '9.0'\npackages:\n  a@1.0.0: {}\n",
     );
     assert_ne!(scopes(&r, &project()), plain);
     // Nothing tells which packages are there.
-    std::fs::remove_file(r.0.join("pnpm-lock.yaml")).unwrap();
+    std::fs::remove_file(r.0.join("node_modules/.pnpm/lock.yaml")).unwrap();
     assert_eq!(scopes(&r, &project()), Scopes::new());
 }
 
@@ -181,6 +181,7 @@ fn a_walk_beside_a_change_is_not_stored() {
 fn a_walk_with_a_loose_end_is_not_stored() {
     let r = Repo::new("loose");
     let before = scopes(&r, &project());
+    assert_eq!(kept(&r, &before, walk(&r), LATER), 1);
     type Case = (&'static str, fn(&mut Closure));
     let cases: &[Case] = &[
         ("the runner says so", |c| c.own_walk = true),
