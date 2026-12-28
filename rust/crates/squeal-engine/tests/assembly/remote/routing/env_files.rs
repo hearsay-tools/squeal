@@ -16,6 +16,9 @@ fn an_ignored_env_file_moves_the_key_and_keeps_the_results_of_a_lane() {
     let pool = object! {"stack"=>array!["a","b"],"whenFull"=>"wait","start"=>"on-demand"};
     let peer = object! {"files"=>array!["a.test.mjs"],"envFiles"=>array![".env",".env.local"]};
     let mut e = setup(&t, pool, peer);
+    // Count starts for env changes, not a pre-baseline export (032-1108).
+    assert!(pump(&mut e, 0).is_none());
+    assert!(e.ledger().head().is_some());
     e.remote().unwrap().wake();
     let mut keys = vec![];
     for step in [None, Some("A=1"), Some("A=2")] {
