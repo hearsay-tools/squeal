@@ -452,7 +452,7 @@ fn a_guest_launch_holds_only_proven_views_of_its_own_epoch() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_settled_view_saves_both_descents_but_a_same_tick_or_lost_watch_does_not() {
-    use crate::revision::OPENS;
+    use crate::listing::views::OBSERVATIONS;
     use squeal_watch::Loss;
     use std::os::unix::fs::MetadataExt;
 
@@ -468,13 +468,13 @@ fn a_settled_view_saves_both_descents_but_a_same_tick_or_lost_watch_does_not() {
             reconcile: true,
             lost,
         };
-        let start = OPENS.get();
+        let start = OBSERVATIONS.get();
         let pass = t
             .listing
             .stage(&mut t.ledger, &mut t.watch, &batch, 1, at)
             .unwrap();
         t.listing.accept(&mut t.ledger, pass).unwrap();
-        OPENS.get() - start
+        OBSERVATIONS.get() - start
     };
     // Even when the next pass is much later, a read in the very tick of
     // the change cannot prove it saw the last entry of that tick.
@@ -482,6 +482,7 @@ fn a_settled_view_saves_both_descents_but_a_same_tick_or_lost_watch_does_not() {
     let racy = measure(later, None);
     let settled = measure(later, None);
     let lost = measure(later, Some(Loss::Dropped));
-    assert_eq!(racy, lost);
-    assert_eq!(settled + 4, racy, "directory still reopened");
+    assert_eq!(racy, 1, "same tick must read");
+    assert_eq!(lost, 1, "loss must read");
+    assert_eq!(settled, 0, "directory still reopened");
 }

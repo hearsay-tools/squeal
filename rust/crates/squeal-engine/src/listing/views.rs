@@ -225,7 +225,12 @@ pub(super) fn look(root: &Root, name: &str) -> io::Result<(Read, Entries)> {
     }
 }
 
+#[cfg(all(test, target_os = "linux"))]
+thread_local!(pub(super) static OBSERVATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+
 fn observe(root: &Root, rel: &Path) -> io::Result<(Read, Entries)> {
+    #[cfg(all(test, target_os = "linux"))]
+    OBSERVATIONS.set(OBSERVATIONS.get() + 1);
     // Git does not describe a nested repository, but a listing needs no git.
     let mut entry = root.inspect(rel)?;
     let nested = matches!(entry, Entry::Outside);
