@@ -237,6 +237,15 @@ fn drive_step(
             return Err(Refusal::Conflict);
         }
     }
+    // A Stop can itself be the first use. Park without a lease inside its
+    // existing budget, leaving half a second for the read and vote.
+    if ctx.engine()?.look_if_missed()
+        && ctx.pins.is_some()
+        && state.machine.ensure_if_stale()
+        && step.entry().clock.now() + 500 < state.machine.deadline()
+    {
+        return step.pending(ctx, State::Fast(state), 25);
+    }
     if ctx.pins.is_none() {
         if let Some(wait) = observe::grace(ctx, &owner, &step, &mut state)? {
             ctx.recheck()?;

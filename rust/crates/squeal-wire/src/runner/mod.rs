@@ -6,7 +6,7 @@ mod run;
 mod shared;
 
 pub use observations::{
-    Affected, Closure, Environment, Invalidation, ModuleGlobs, affected, closure,
+    Affected, Closure, Environment, Invalidation, ModuleGlobs, WalkSettings, affected, closure,
     environment_entry, environments, files, invalidation,
 };
 pub use pending::Pending;

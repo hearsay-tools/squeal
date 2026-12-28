@@ -67,7 +67,7 @@ impl WorktreeEngine {
         // A still-expired idle timer must not close a freshly woken host
         // between its inventory ack and dispatch. Nor before the answer to a
         // group that asks whether an agent works.
-        if self.runnable() || self.asks_paused() {
+        if !self.walks.unconfirmed.is_empty() || self.runnable() || self.asks_paused() {
             return Ok(false);
         }
         // Retiring the hosts also drops the live key token. A sleeping
@@ -81,6 +81,7 @@ impl WorktreeEngine {
         self.rest_later();
         self.keying.invalidate();
         self.state = State::Quiet;
+        self.keep_walks_for_others();
         // The next hosts go on from these walks (032-550).
         let mut cache = std::mem::take(&mut self.cache);
         cache.values_mut().for_each(scan::Part::pack);

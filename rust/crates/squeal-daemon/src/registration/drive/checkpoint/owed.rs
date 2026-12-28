@@ -160,6 +160,7 @@ impl Tracker {
             selected: HashMap::new(),
             dirty: true,
             asks: vec![],
+            confirms: false,
         };
         let forced = debt.original.as_ref().is_some_and(|o| o.forced);
         let mut ran = debt.original.as_ref().map(|o| o.ran.clone());

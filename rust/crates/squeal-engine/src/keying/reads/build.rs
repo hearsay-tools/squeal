@@ -157,6 +157,13 @@ pub(in crate::keying) fn build(
             patch_unbounded: false,
             environment,
             filters_from: host.filters_from.clone(),
+            vitest_root: if runner.runner_name == "vitest" {
+                squeal_json::parse(&runner.resolved_config)
+                    .ok()
+                    .and_then(|config| config["root"].as_str().map(str::to_owned))
+            } else {
+                None
+            },
             installed,
             folders: Default::default(),
             note,

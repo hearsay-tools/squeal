@@ -53,7 +53,7 @@ jobs:
           version: "0.12.2"
           enable-cache: true
       - run: uv python install 3.10 3.13
-      - run: pnpm exec vitest run test/keys test/runners/vitest/env-files.test.ts test/runners/vitest/env-loaded.test.ts test/daemon/report-merge.test.ts
+      - run: pnpm exec vitest run test/keys test/runners/vitest/env-files.test.ts test/runners/vitest/env-loaded.test.ts test/daemon/report-merge.test.ts test/runner-host/vitest-parity.test.ts
       - if: always()
         run: pnpm run typecheck
       - if: always()

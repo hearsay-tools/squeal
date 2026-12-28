@@ -103,3 +103,11 @@ clean-up of a write-ahead log that took over 300 ms, as the stable release does
 for long writes. A detached daemon says nothing else about its start. Times,
 store names and counts only: no path, no test name and no text of a failure.
 Nobody waits for the line.
+
+## The folder of walks (032-1082)
+
+`walks/` beside the stores has one file for each project state that walks were
+made in (`src/walks.rs`). It is no database: stable reads the stores and does
+not know this, and a reader needs a list and its print from one write. Each file
+is replaced as a whole and ends with a digest. It is a cache, so anybody may
+delete it. At most 16 files and 64 MB are kept.

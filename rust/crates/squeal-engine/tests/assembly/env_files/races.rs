@@ -149,7 +149,7 @@ export default async ({{mode}}) => {{
     assert_eq!(got, Outcome::Pass, "{phase}: hosts {pids:?}");
     assert_ne!(
         pids.lines().next(),
-        pids.lines().last(),
+        pids.lines().next_back(),
         "{phase}: {pids:?}"
     );
 }

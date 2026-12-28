@@ -1,7 +1,7 @@
 use super::*;
 use std::time::Instant;
 
-const WINDOW: usize = 32;
+pub(super) const WINDOW: usize = 32;
 
 enum Slot {
     Pending(Pending<Closure>),
@@ -35,6 +35,7 @@ impl Scan {
     pub(super) fn closures(
         &mut self,
         host: &mut Session,
+        walks: &mut Walks,
         budget: Duration,
     ) -> Result<Poll, ClientError> {
         let window = &mut self.window.slots;
@@ -53,7 +54,10 @@ impl Scan {
                     .and_then(|part| part.take(&file))
                 {
                     Some(c) => Slot::Ready(c),
-                    None => Slot::Pending(host.closure(&file, wire_budget)?),
+                    None => {
+                        walks.asks(&file);
+                        Slot::Pending(host.closure(&file, wire_budget)?)
+                    }
                 };
                 window.push_back((file, slot));
                 progress = Poll::Progressed;
@@ -62,7 +66,9 @@ impl Scan {
                 if let Slot::Pending(call) = slot
                     && let Some(reply) = call.try_take()
                 {
-                    *slot = Slot::Ready(reply?);
+                    let walk = reply?;
+                    walks.walk(&walk);
+                    *slot = Slot::Ready(walk);
                     progress = Poll::Progressed;
                 }
             }

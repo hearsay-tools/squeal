@@ -17,6 +17,7 @@ pub(crate) struct LiveFence<'a> {
     changes: u64,
     reserved: bool,
     revoked: bool,
+    pub(super) background: bool,
 }
 impl Drop for LiveFence<'_> {
     fn drop(&mut self) {
@@ -36,6 +37,7 @@ impl<'a> LiveFence<'a> {
             changes: 0,
             reserved: false,
             revoked: false,
+            background: false,
         }
     }
     pub(super) fn active(service: &'a Service, source: &'a Active, harness: Harness) -> Self {
@@ -91,7 +93,11 @@ impl<'a> LiveFence<'a> {
     pub(super) fn check(&self, end: Instant) -> Result<()> {
         let mut r = self.service.registry.lock().unwrap();
         if let Some(e) = self.engine {
-            let active = r.active(&e.settings.root, &e.route.registration, end)?;
+            let active = if self.background {
+                r.background(&e.settings.root, &e.route.registration, end)?
+            } else {
+                r.active(&e.settings.root, &e.route.registration, end)?
+            };
             if !std::ptr::eq(e, active.as_ref()) {
                 return Err(Refusal::Conflict);
             }

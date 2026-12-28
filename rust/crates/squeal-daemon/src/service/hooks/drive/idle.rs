@@ -366,6 +366,7 @@ fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply
             IdleAction::Wake(_) => return wake::claim(ctx, step, &owner),
         }
     } else {
+        step.empty_idle();
         let Some(State::Idle(machine)) = step.state_mut() else {
             return Err(Refusal::Invalid);
         };

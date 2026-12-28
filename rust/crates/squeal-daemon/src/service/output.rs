@@ -54,6 +54,7 @@ fn file(f: File) -> Value {
         Phase::Unknown => "unknown",
     });
     let (awaits, rests, again) = (f.awaits_moment, f.rests, f.looks_again);
+    let unconfirmed = f.unconfirmed;
     let mut row = object! {"project"=>f.project,"path"=>f.path,"key"=>f.key,"current"=>f.current,"phase"=>phase,"known"=>f.known.map(known)};
     // Only when set: prior clients and frame sizes stay as they were.
     if awaits && let Value::Object(o) = &mut row {
@@ -64,6 +65,9 @@ fn file(f: File) -> Value {
     }
     if again && let Value::Object(o) = &mut row {
         o.insert("looksAgain", true);
+    }
+    if unconfirmed && let Value::Object(o) = &mut row {
+        o.insert("unconfirmed", true);
     }
     row
 }
@@ -197,6 +201,7 @@ mod tests {
             awaits_moment: false,
             rests: true,
             looks_again: false,
+            unconfirmed: false,
         };
         let mut detail = project(1, 0, || std::iter::once(row), std::iter::empty).unwrap();
         assert_eq!(
@@ -212,11 +217,12 @@ mod tests {
             awaits_moment: true,
             rests: false,
             looks_again: true,
+            unconfirmed: true,
             known: None,
         };
         assert_eq!(
             squeal_json::to_string(&file(waiting)),
-            r#"{"project":"app","path":"m.mjs","key":"k","current":false,"phase":"queued","known":null,"awaitsMoment":true,"looksAgain":true}"#
+            r#"{"project":"app","path":"m.mjs","key":"k","current":false,"phase":"queued","known":null,"awaitsMoment":true,"looksAgain":true,"unconfirmed":true}"#
         );
     }
 

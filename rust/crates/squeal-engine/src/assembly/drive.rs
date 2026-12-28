@@ -322,6 +322,14 @@ impl WorktreeEngine {
             self.reconcile();
         }
         self.look_again_at_failures();
+        if self.walks.unconfirmed.is_under_way() {
+            if self.confirm_walks()? {
+                return Ok(now);
+            }
+            if self.walks.unconfirmed.is_asked() {
+                wake = wake.min(soon);
+            }
+        }
         match self.state {
             State::Dirty => {
                 let Ok(retry) = permit else {
@@ -373,7 +381,7 @@ impl WorktreeEngine {
                         &self.invalidations,
                         self.kit.as_deref_mut().and_then(kit::KitTrace::pending),
                         &self.config,
-                        &mut self.remote,
+                        (&mut self.remote, &mut self.walks),
                         budget,
                     ) {
                         Ok(polled) => polled,
@@ -468,6 +476,9 @@ impl WorktreeEngine {
             State::Ready if self.flights.first().is_some_and(|f| !f.active()) => {
                 if self.start_before_saving(at, grant, sample)? {
                     return Ok(now);
+                }
+                if self.awaits_walks() {
+                    return Ok(wake.min(soon));
                 }
                 if self.is_proven() {
                     self.finish_after(at, true)?;

@@ -83,6 +83,11 @@ impl WorktreeEngine {
         let mut ended = self.flights.iter().filter(|f| !f.active()).peekable();
         ended.peek().is_some() && (self.gather.began.is_some() || !self.all_wait())
     }
+    /// The files that waits have asked for in these last seconds.
+    pub(super) fn awaited(&self) -> impl Iterator<Item = &TestFileRef> {
+        let awaited = self.gather.awaited.iter();
+        awaited.filter(|w| w.1 > self.now).flat_map(|w| &w.0)
+    }
     pub fn asked(&self) -> bool {
         self.gather.asked
     }

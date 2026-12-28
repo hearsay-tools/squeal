@@ -94,14 +94,29 @@ describe("the Vitest adapter through a runner host", DAEMON_SLOW, () => {
           refs,
           project.runOptions({ fileEnded: (f) => ended.push(f) }),
         );
-        return { report: steady(report), ended: ended.map((f) => f.path).sort() };
+        const { envLoaded, ...result } = report;
+        return {
+          envLoaded,
+          result: { report: steady(result), ended: ended.map((f) => f.path).sort() },
+        };
       },
       "basic",
       {},
       { observe: () => true },
     );
-    expect(remote).toEqual(local);
-    expect((local.report as RunReport).end).toBe("completed");
+    // Only the dedicated host can vouch for the process's first possible read.
+    // A copy made within the filesystem tick proves no absence, even there.
+    expect(local.envLoaded).toBeUndefined();
+    if (remote.envLoaded !== undefined) {
+      expect(remote.envLoaded).toEqual({
+        ".env": null,
+        ".env.local": null,
+        ".env.test": null,
+        ".env.test.local": null,
+      });
+    }
+    expect(remote.result).toEqual(local.result);
+    expect((local.result.report as RunReport).end).toBe("completed");
   });
 
   it("hands over the same coverage payloads, sources by path", async () => {
