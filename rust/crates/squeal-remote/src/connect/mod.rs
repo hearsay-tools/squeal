@@ -3,6 +3,8 @@
 mod adapter;
 pub(crate) mod channel;
 mod exit;
+mod export;
+pub(crate) use export::Export;
 mod paths;
 mod pump;
 mod session;
@@ -129,7 +131,7 @@ pub struct Launch {
     /// `STOP_GRACE` (`State::abandon`).
     pub exit: Arc<AtomicBool>,
     /// The owner may still be waiting for this host when its tree is read.
-    pub(crate) exporting: Arc<AtomicBool>,
+    pub(crate) export: Export,
     /// Set once ssh let a command in.
     pub let_in: Arc<AtomicBool>,
 }
@@ -153,7 +155,7 @@ impl Launch {
             log: Arc::new(|_| {}),
             before_force: Arc::new(|_, _, done| done()),
             exit: Arc::default(),
-            exporting: Arc::default(),
+            export: Export::default(),
             let_in: Arc::default(),
         }
     }

@@ -1,0 +1,42 @@
+name: 032-1108 start sync regression
+on:
+  push:
+    branches: ['cez/60735288-start-manifest4']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  exercise:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [red]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 64
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            rust/target
+          key: review1106-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            review1099-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+            ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Discriminating test
+        run: |
+          cd rust
+          cargo clippy --locked -j 4 -p squeal-engine -p squeal-daemon -p squeal-remote --features squeal-daemon/dev-harness --all-targets -- -D warnings
+          SQUEAL_NODE=$(command -v node) cargo test --locked -j 4 -p squeal-engine --test assembly -- --ignored edits_between_export routing::provisional:: routing::env_files:: --test-threads=1 --nocapture

@@ -507,9 +507,6 @@ impl WorktreeEngine {
         let rev = batch.pass.revision();
         let changed = batch.changed();
         if batch.withdraws(&self.ledger) {
-            // Includes the first pass: it establishes a baseline, not a
-            // log of edits since a pending guest read its tree.
-            self.retire_exported()?;
             self.regrown = false;
             self.note_withdrawal()?;
         }

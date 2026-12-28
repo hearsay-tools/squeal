@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     remote_setup::{SetupAnswer, setup_refusal},
-    tree::{WRITE_BYTES, owner::TreeOwner, tree_entries, writes_for},
+    tree::{Manifest, WRITE_BYTES, export_entries, export_writes, owner::TreeOwner},
     tree_wire::{HostCore, InstallAnswer, TreeAnswer, TreeEntry, TreeWrite},
 };
 use squeal_keys::js::is_js_whitespace;
@@ -136,14 +136,17 @@ impl Launch {
             .into(),
             sole: sole_tree(&self.places),
         };
-        self.exporting
-            .store(true, std::sync::atomic::Ordering::Release);
-        let entries = tree_entries(&self.env)?;
+        let receipt = self.export.begin();
+        let mut sent = receipt.as_ref().map(|_| Manifest::default());
+        let entries = export_entries(&self.env, sent.as_mut())?;
         let manifest = entries.iter().map(TreeEntry::json).collect::<Vec<_>>();
         let answer = ch.call(Method::Tree, vec![manifest.into(), owner.json()])?;
         let missing = TreeAnswer::from_json(&answer)?.missing;
         let paths = entries.into_iter().map(|e| e.path).collect::<Vec<_>>();
-        let writes = writes_for(root, &missing, &paths, WRITE_BYTES);
+        let writes = export_writes(root, &missing, &paths, WRITE_BYTES, sent.as_mut());
+        if let (Some(send), Some(sent)) = (receipt, sent) {
+            let _ = send.send(sent.blobs);
+        }
         for w in &writes {
             ch.call(Method::Write, vec![w.json()])?;
         }
