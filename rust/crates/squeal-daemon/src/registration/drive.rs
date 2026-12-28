@@ -122,7 +122,7 @@ impl Owner {
             self.mail.turned();
             let input = match rest {
                 Some((inputs, at_most)) => {
-                    let owes = || driver.kept.any() || j.engine().has_unfinished_work();
+                    let owes = || j.engine().has_unfinished_work();
                     match self.mail.offer(&inputs, at_most, owes) {
                         Ok(call) => call,
                         Err(()) => {

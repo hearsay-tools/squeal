@@ -240,3 +240,72 @@ fn a_full_run_is_not_kept_where_no_pool_is_waited_for() {
     assert!(said.contains("not run until the next code edit"), "{said}");
     assert!(!said.contains("the request runs"), "{said}");
 }
+
+/// 032-1098: the oldest owner sleeps with no queued files, but it has promised
+/// a run. Under pressure it declines and the next resting owner yields instead.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_kept_request_keeps_its_place_but_not_the_next_one() {
+    if std::env::var_os("GITHUB_ACTIONS").is_none() {
+        return;
+    }
+    let (repo, gate, _) = start_with("wait");
+    let refuse = repo.runtime.join("refuse");
+    fs::write(
+        &refuse,
+        "ssh: connect to host one port 22: Connection refused",
+    )
+    .unwrap();
+    gate.open();
+    let asked = bounded(
+        &repo,
+        &["run", "--all", "--wait", "20000"],
+        Duration::from_secs(25),
+    );
+    let said = text(&asked);
+    assert!(
+        said.contains("; the request runs once a lease is claimed"),
+        "{said}"
+    );
+    let (layout, owner) = repo.ready();
+    let roots = || {
+        super::super::call(&layout, &owner, Request::Stats)["roots"]
+            .as_array()
+            .unwrap()
+            .to_vec()
+    };
+    let original = roots()[0]["registration"].clone();
+    let local = repo.runtime.join("local");
+    fs::create_dir(&local).unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    for i in 2..=33 {
+        let root = repo.runtime.join(i.to_string());
+        let added = repo
+            .command("git")
+            .args(["worktree", "add", "--detach", "-q"])
+            .arg(&root)
+            .status()
+            .unwrap();
+        assert!(added.success());
+        // Siblings use a home without a pool. Only the original can start the run.
+        let join = repo
+            .cli()
+            .env("HOME", &local)
+            .arg("daemon")
+            .arg(&root)
+            .output()
+            .unwrap();
+        assert!(join.status.success(), "worktree {i}: {join:?}");
+    }
+    let active = roots();
+    assert_eq!(active.len(), 32);
+    assert!(
+        active.iter().any(|r| r["registration"] == original),
+        "worktree 33 displaced the owner of the promised run"
+    );
+    assert_eq!(runs(&repo), 0);
+    fs::remove_file(refuse).unwrap();
+    assert_eq!(started(&repo, Duration::from_secs(90)), 1, "forgotten");
+    passed(&repo);
+    repo.shutdown();
+}
