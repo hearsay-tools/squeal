@@ -39,7 +39,7 @@ def processes():
   if p.isdigit():
    try:
     args=open('/proc/'+p+'/cmdline').read().split('\0')
-    if len(args)>2 and args[0].endswith('squeal') and args[1].startswith('--serve-live') and args[2].startswith(H):result.append(int(p))
+    if len(args)>2 and args[1].startswith('--serve-live') and args[2].startswith(H):result.append(int(p))
    except OSError:pass
  return result
 def kill_daemon():

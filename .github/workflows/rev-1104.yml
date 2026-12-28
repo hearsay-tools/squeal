@@ -73,7 +73,8 @@ jobs:
       - name: B, drawn boundary events
         if: matrix.case == 'B'
         run: |
-          python3 probes/1104/probe.py B /tmp/squeal-head1104 70 head | tee /tmp/B-head.jsonl
+          python3 probes/1104/probe.py B /tmp/squeal-head1104 63 head | tee /tmp/B-head.jsonl
+          python3 probes/1104/probe.py B /tmp/squeal-base1104 14 base | tee /tmp/B-base.jsonl
       - name: D, base controls and quiet-window comparisons
         if: matrix.case == 'D'
         run: |
