@@ -521,6 +521,18 @@ impl WorktreeEngine {
             self.earlier.note(first, changes());
             self.moves.note(changes());
         }
+        // A new reader isn't in impact. Remember even a move that a later
+        // pass undoes, before or after learning handed the launch to outcomes.
+        if !batch.pass.moved().is_empty() {
+            for launch in self
+                .flights
+                .iter_mut()
+                .filter_map(|f| f.launch.as_mut())
+                .chain(self.outcomes.launches())
+            {
+                launch.moved(&self.ledger, batch.pass.moved());
+            }
+        }
         self.listing.accept(&mut self.ledger, batch.pass)?;
         if numbered {
             // A previous listing refusal is not evidence about the new revision.

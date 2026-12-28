@@ -400,7 +400,7 @@ fn a_remote_miss_needs_the_exact_project_root() {
     let mut t = Tree::new("project-root", "", &["app/a", "other/b"]);
     std::os::unix::fs::symlink("app", t.root().join("link")).unwrap();
     t.pass(1).unwrap();
-    let launch = t.listing.launch_there().unwrap();
+    let launch = t.listing.launch_there(&t.ledger, t.ledger.epoch()).unwrap();
     for (root, path, expected) in [
         ("app", "app/tmp/x.mjs", true),
         ("other", "app/tmp/x.mjs", false),
@@ -420,5 +420,31 @@ fn a_remote_miss_needs_the_exact_project_root() {
             .scratch(&t.ledger, &launch, &[row], |_| (false, Some(root)))
             .unwrap();
         assert_eq!(scratch.files.contains_key(&file), expected, "{root} {path}");
+    }
+}
+
+#[test]
+fn a_guest_launch_holds_only_proven_views_of_its_own_epoch() {
+    let mut t = Tree::new(
+        "guest-views",
+        "ignored/\n",
+        &["src/f", "ignored/f", "later/f"],
+    );
+    std::os::unix::fs::symlink("src", t.root().join("linked")).unwrap();
+    for name in ["src/", "ignored/", "linked/", "gone/"] {
+        t.listing.name(&mut t.ledger, name).unwrap();
+    }
+    t.pass(1).unwrap();
+    let epoch = t.ledger.epoch();
+    let launch = t.listing.launch_there(&t.ledger, epoch).unwrap();
+    t.listing.name(&mut t.ledger, "later/").unwrap();
+    t.pass(2).unwrap();
+    let delayed = t.listing.launch_there(&t.ledger, epoch).unwrap();
+    for name in ["src", "ignored", "linked", "gone", "later"] {
+        let id = t.ledger.paths().lookup(name.as_bytes()).unwrap();
+        let hash = t.listing.hash(&t.ledger, &format!("{name}/")).unwrap_or("");
+        assert_eq!(launch.held(id, hash), name == "src", "{name}");
+        assert!(!launch.held(id, "different"));
+        assert!(!delayed.held(id, hash));
     }
 }
