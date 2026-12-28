@@ -101,15 +101,36 @@ const featureOf = path => path.split('/').pop().split('-')[1];
 const count_ = list => { const c = {}; for (const x of list) c[x] = (c[x] ?? 0) + 1; return c; };
 
 // ---- worktree 1
+// A test added from another branch. That branch walked it and it failed.
+// A sibling cannot reuse the failure. Does a short listing save the new run?
+const redPath='tests/red.test.ts';
+const redTest=`import {test,expect} from 'vitest'; test('red',()=>expect(0).toBe(1));`;
+async function partial(k){
+  const w=await tree(), row=active={round:k,kind:'partial',drawn:[]};
+  rmSync(join(w,redPath));
+  const at=Date.now();row.start=squeal(w,'start').status;
+  await observe(w,row,at); TESTS--;
+  try {await settled(w,common,'without');} finally {TESTS++;}
+  row.add=Date.now()-at;put(w,redPath,redTest);
+  await sleep(2500);sample(w,row,at,snapshot(w,common));
+  row.wait=squeal(w,'status','--wait','12000',redPath);
+  delete row.wait.output;
+  const s=snapshot(w,common);evidence(row,s.id);sample(w,row,at,s);
+  row.red=s.states.find(x=>x.path===redPath);row.key=s.keys.find(x=>x.path===redPath);
+  row.wrongNow=row.red?.outcome==='fail'&&row.red.validity==='current'?[]:['no failure'];row.wrongAfter=[];row.freshWrong=[];row.compare={keys:[],inputs:[],inputRows:0};
+  drop(w);return row;
+}
+
 const one = join(root, 'one'); mkdirSync(one);
 git(one, 'init', '-q');
-TESTS = build(one, version, { faults, per:mode==='a'||mode==='b'?1:7, projects: false }).tests;
+TESTS = build(one, version, { faults, per:mode==='a'||mode==='b'?1:mode==='partial'?9:7, projects: mode==='a' && seed%4===3 }).tests;
 if(mode==='b')gate(one);
+if(mode==='partial'){put(one,redPath,redTest);TESTS++;}
 run('pnpm', ['install'], one);
 git(one, 'add', '-A'); git(one, 'commit', '-qm', 'fixture');
 const common = join(one, '.git');
-const summary = { commit, version, mode, seed, tests: TESTS, projects: false, status: 'not completed', total };
-let serial = 0;
+const summary = { commit, version, mode, seed, tests: TESTS, projects: mode==='a' && seed%4===3, status: 'not completed', total };
+let serial = 0, active;
 async function tree(name = `w${serial++}`) {
   const w = join(root, name);
   git(one, 'worktree', 'add', '-q', '--detach', w, 'HEAD');
@@ -151,6 +172,19 @@ const daemon = () => {
 const walks = join(storeOf(common), 'walks');
 
 const confirmed = text => [...text.matchAll(/all confirmed here ([.\d]+) s .*?: (\d+) the same, (\d+) not/g)].map(m=>m.slice(1).map(Number));
+function hook(w,row,at,begin=false) {
+  const entry=begin?'session-start':'post-tool-batch';
+  const input=JSON.stringify({cwd:w,session_id:`review-${seed}-${row.round}`,hook_event_name:begin?'SessionStart':'PostToolBatch',source:'startup',tool_calls:[{tool_name:'Read'}]});
+  const r=spawnSync(join(built,'squeal'),['hook','claude-code',entry],{cwd:w,env,input,encoding:'utf8',timeout:8000});
+  const text=(r.stdout+r.stderr).replaceAll('\\n','\n');
+  (row.hooks??=[]).push({entry,ms:Date.now()-at,code:r.status,text});
+}
+async function told(w,row,at,truth) {
+  row.wrongFirst=[...new Set(row.samples.flatMap(s=>s.current).filter(p=>truth.get(p)==='fail'))];
+  for(let i=0;i<3;i++){hook(w,row,at);if(i<2&&row.wrongFirst.length)await sleep(250);}
+  row.told=row.wrongFirst.map(path=>[path,row.hooks.flatMap(h=>h.text.split('\n')).filter(l=>l.includes('FAIL  ')&&l.includes(path)).length]);
+}
+
 function evidence(row, id) {
   const text = log(common,id);
   row.id=id; row.taken=taken(text); row.confirmed=confirmed(text);
@@ -179,23 +213,24 @@ async function observe(w,row,at) {
     }
     await sleep(15);
   }
-  row.observeMs=Date.now()-at;
+  row.observeMs=Date.now()-at;row.observeOpen=row.open;
   return first??s;
 }
 
 async function roundA(k) {
   const row = { round: k, value: k % 2 }, w = await tree();
-  row.drawn = faults.length ? draw(faults.length) : draw(1 + Math.floor(random() * 3));
+  active=row; row.drawn = faults.length ? draw(faults.length) : draw(1 + Math.floor(random() * 3));
   for (const d of row.drawn) changeOf(d).make(w, row.value);
   const flips = row.drawn.map(d => changeOf(d));
-  const at=Date.now(); const start = squeal(w, 'start'); if (start.status) row.start = start.stderr;
+  const at=Date.now(); const start = squeal(w, 'start'); if (start.status) row.start = start.stderr; hook(w,row,at,true);
   const early = await observe(w,row,at); await settled(w,common,'taking');
+  sample(w,row,at,snapshot(w,common));
   const freshOf = alone(w, `${relative(root, w)}-f`);
   const fresh = await freshOf;
   const truth = await plain(w, 'before');
   const first = await judge(w, truth, 'first');
   evidence(row,first.s.id); sample(w,row,at,first.s);
-  row.compare = compare(first.s, fresh); row.earlyKeys = compare(early, fresh).keys.length;
+  await told(w,row,at,truth); row.compare = compare(first.s, fresh); row.earlyKeys = compare(early, fresh).keys.length;
   row.wrongNow = first.bad; row.freshWrong = wrong(fresh, truth);
   // A change of another feature, while the runner here has transformed next to nothing.
   const others = drawable([]).filter(d=>d.feature!=='env').filter(d => liveOnly ? d.feature === liveOnly : !row.drawn.some(g => g.feature === d.feature));
@@ -236,7 +271,7 @@ const KINDS=['edit','kill','branch','stop','pair','unloadable','runner','hang','
 async function roundB(k){
   const kind=KINDS[(k+seed)%KINDS.length], d=drawable(faults)[0], f=changeOf(d);
   const w=await tree(), row={round:k,kind,drawn:[d],at:Math.floor(random()*450)};
-  const sibling=kind==='pair'?await tree():null;
+  active=row; const sibling=kind==='pair'?await tree():null;
   const prepare=(x,v)=>{
     put(x,f.at,f.text(v)+`// ${seed} ${k} ${x===w}\n`);
     put(x,'node_modules/.pause','1');
@@ -247,7 +282,7 @@ async function roundB(k){
     git(w,'checkout','-qb','from'+k);git(w,'add','-A');git(w,'commit','-qm','from');
     git(w,'checkout','-qb','to'+k);put(w,'src/near/pick.ts','export const value = 0;\n');git(w,'add','-A');git(w,'commit','-qm','to');git(w,'checkout','-q','from'+k);
   }
-  const start=Date.now(); row.start=squeal(w,'start').status;
+  const start=Date.now(); row.start=squeal(w,'start').status; hook(w,row,start,true);
   if(sibling)row.peerStart=squeal(sibling,'start').status;
   const walking=x=>join(x,'node_modules/.walking'),release=x=>rmSync(join(x,'node_modules/.pause'),{force:true});
   const until=Date.now()+10000;
@@ -278,7 +313,7 @@ async function roundB(k){
   const fresh=await alone(w,`f${k}`),truth=await plain(w,'b');
   const first=await judge(w,truth,kind); evidence(row,s.id);
   row.compare=compare(first.s,fresh);row.wrongNow=first.bad;row.freshWrong=wrong(fresh,truth);row.wrongAfter=[];
-  sample(w,row,start,first.s);
+  sample(w,row,start,first.s);await told(w,row,start,truth);
   if(sibling){const peer=await judge(sibling,truth,'pair'); row.peer={wrong:peer.bad};evidence(row.peer,peer.s.id);drop(sibling);}
   drop(w);return row;
 }
@@ -287,13 +322,13 @@ try {
   squeal(one, 'start');
   const s = await settled(one, common, 'one');
   const truth = await plain(one, 'one'); const bad = wrong(s, truth);
-  if (bad.length || [...truth.values()].includes('fail')) throw new Error(`the first worktree is not right: ${bad} ${[...truth].filter(([, o]) => o === 'fail')}`);
+  if (bad.length || mode!=='partial' && [...truth.values()].includes('fail')) throw new Error(`the first worktree is not right: ${bad} ${[...truth].filter(([, o]) => o === 'fail')}`);
   for (let i = 0; isHead && i < 100 && !storedLines(log(common, s.id)).length; i++) await sleep(100);
   summary.first = { taken: taken(log(common, s.id)), stored: storedLines(log(common, s.id)) };
   for (let k = 0; k < count && Date.now() < end; k++) {
-    const began = Date.now();
+    active=null;const began = Date.now();
     try {
-      const row = await (mode === 'b' ? roundB : roundA)(k);
+      const row = await (mode === 'b' ? roundB : mode==='partial'?partial:roundA)(k);
       row.ms = Date.now() - began; note(row);
       add('rounds'); if (row.valid) add('valid');
       add('takenWalks', row.taken.reduce((n, t) => n + t[0], 0)); add('refusedWalks', row.taken.reduce((n, t) => n + t[1], 0));
@@ -302,7 +337,7 @@ try {
         if (list.length) { add(name, list.length); add(`${name}Rounds`); console.log(k, row.kind ?? '', name, JSON.stringify(row.drawn), name === 'wrongLive' ? JSON.stringify(row.live) : '', JSON.stringify(count_(list.map(featureOf)))); }
       add('wrongPass', [...row.wrongNow, ...(row.wrongLive ?? []), ...row.wrongAfter].filter(t => t.includes(' pass is ')).length);
       add('moved', row.moved ?? 0); add('liveMoved', row.liveMoved ?? 0);
-    } catch (e) { add('errors'); note({ round: k, error: String(e.stack).slice(0, 3000) }); console.log(k, String(e).slice(0, 600)); if ((total.errors ?? 0) > 3) throw e; }
+    } catch (e) { add('errors'); note({ ...active, round: k, error: String(e.stack).slice(0, 3000) }); console.log(k, String(e).slice(0, 600)); if ((total.errors ?? 0) > 3) throw e; }
   }
   summary.status = 'completed';
 } catch (e) { summary.status = 'probe error'; summary.error = String(e.stack).slice(0, 4000); }
