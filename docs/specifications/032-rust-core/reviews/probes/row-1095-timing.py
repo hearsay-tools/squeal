@@ -93,6 +93,7 @@ try:
   wait(lambda:stored(allroots[:i+1]),'settled timing registration '+str(i))
  allroots=allroots[:32]
  wait(lambda:len(held(p))==32,'thirty-two served worktrees'); wait(lambda:stored(allroots),'all stored registrations'); p.send_signal(signal.SIGSTOP)
+ store=root/'.git/squeal/store.sqlite'
  db=sqlite3.connect(store,timeout=2); allids=dict(db.execute('select root,id from worktrees'))
  db.execute('delete from test_file_keys')
  for r in allroots:
