@@ -271,10 +271,15 @@ fn drive_step(
     let mut reads = 0;
     loop {
         reads += 1;
+        let history = driver.unlisted(ctx, &owner)?;
         let cut = driver.cut(ctx);
         let by = reread::until(ctx, reads);
         let by = cut.map_or(by, |cut| by.min(cut));
-        let next = match driver.observe(ctx, observe::Source::Live(&owner), by) {
+        let source = match &history {
+            Some(ext) => observe::Source::Recorded(ext.policy()),
+            None => observe::Source::Live(&owner),
+        };
+        let next = match driver.observe(ctx, source, by) {
             Ok(next) => next,
             Err(miss) => {
                 if miss.moved

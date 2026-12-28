@@ -14,6 +14,9 @@ pub(super) fn mode<'a>(ctx: &Live<'_>, owner: &'a Owner<'_>) -> Result<Mode<'a>>
     if handoff(ctx)?.is_none() {
         return Ok(Mode::History(owner.environment()));
     }
+    if unlisted(ctx)? {
+        return Ok(Mode::RecordedStop(owner.environment()));
+    }
     // Inspection demotes every result. Use it only when every required file
     // is actually pending. A settled sibling needs a fresh proof (032-136).
     let evidence = owner.inspect(ctx.deadline).map_err(unavailable)?;

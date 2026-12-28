@@ -80,7 +80,7 @@ impl<'a> Driver<'a> {
             pin: &c,
             turn: pin(ctx)?.turn(),
             harness: self.step.entry().harness,
-            endpoint: matches!(mode, Mode::Fresh(_) | Mode::Pending(_)),
+            endpoint: ctx.history.is_none() && !matches!(mode, Mode::History(_)),
             process: process.as_ref(),
             command: &command,
             at: now()?,

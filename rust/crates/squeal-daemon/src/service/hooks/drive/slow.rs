@@ -155,7 +155,11 @@ fn run_with_turn(
                 step.finish(ctx)?;
                 #[cfg(test)]
                 probe::effect();
-                return report::take(ctx, Mode::Fresh(&owner), harness, &prepare, *hold, || true);
+                let mode = match mode {
+                    Mode::RecordedStop(_) => mode,
+                    _ => Mode::Fresh(&owner),
+                };
+                return report::take(ctx, mode, harness, &prepare, *hold, || true);
             }
         }
     };

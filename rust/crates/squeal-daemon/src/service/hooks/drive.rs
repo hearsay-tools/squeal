@@ -39,6 +39,13 @@ fn pin<'a>(ctx: &'a Live<'_>) -> Result<&'a receipts::Pin> {
     Ok(&ctx.pins.as_ref().ok_or(Refusal::Conflict)?.1)
 }
 
+/// Whether a runner cannot list its files. The live proof does not cover the
+/// files that are kept for it, so a Stop reads what is recorded (032-1087).
+fn unlisted(ctx: &Live<'_>) -> Result<bool> {
+    let last = ctx.engine()?.last();
+    Ok(last.is_ok_and(|o| o.failed_runners > 0))
+}
+
 // Never sleep past a nearer Idle news cutoff. In Claude's final touch
 // interval a quarantined writer still gets the ordinary delay, not a spin.
 fn parked_delay(news_by: Option<Instant>) -> u32 {

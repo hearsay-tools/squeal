@@ -32,6 +32,22 @@ impl Driver<'_> {
         }
     }
 
+    /// Beside a runner that cannot list its files the engine proves nothing: its
+    /// inventory lacks them. The Stop then decides on what is recorded, as a
+    /// session start tells it, instead of ending in "hook unavailable".
+    pub(super) fn unlisted(
+        &self,
+        ctx: &Live<'_>,
+        owner: &hook_read::Owner<'_>,
+    ) -> Result<Option<context::External>> {
+        if !unlisted(ctx)? {
+            return Ok(None);
+        }
+        let process = self.step.prepare().process.as_ref();
+        let ext = owner.external(now()?, process, ctx.presence()?, ctx.deadline);
+        ext.map(Some).map_err(unavailable)
+    }
+
     /// The end of the live reads while a failure may be untold. After a first
     /// try, or for a poll that starts later, they have all the time.
     pub(super) fn cut(&self, ctx: &Live<'_>) -> Option<Instant> {
