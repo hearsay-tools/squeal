@@ -236,6 +236,8 @@ impl WorktreeEngine {
                 self.before = None;
                 self.compared.set(None);
                 self.later.published(self.now);
+            } else {
+                self.later.gave_way();
             }
             self.listed.publish();
             self.stands = Some(self.withdrawals);

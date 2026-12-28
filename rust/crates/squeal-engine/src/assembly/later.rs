@@ -90,6 +90,11 @@ impl Later {
         self.asked = Files::default();
         self.missed = false;
     }
+    /// An edit has made a first part of that listing (`first.rs`). Its tests
+    /// run before the rest is listed, and that time is none that the look took.
+    pub fn gave_way(&mut self) {
+        self.began = None;
+    }
     fn tell(&mut self, now: u64, more: bool) {
         self.more = more;
         self.came = Some((self.came.map_or(now, |(first, _)| first), now));
@@ -229,5 +234,25 @@ mod tests {
         // Single results of slow tests, and looks that take long.
         assert_eq!(looks(20_000, 60_000, 200), [15_000, 35_000, 55_000, 65_200]);
         assert_eq!(looks(20_000, 60_000, 3_000), [15_000, 78_000]);
+    }
+
+    #[test]
+    fn the_tests_of_an_edit_lengthen_no_pause() {
+        let (file, key) = (TestFileRef::new("", "a.test.ts"), "k".to_owned());
+        let mut later = Later {
+            began: Some(1_000),
+            ..Default::default()
+        };
+        later.asked.named.insert(file.clone(), key);
+        // The edit came. Its tests run for a minute before the rest is listed.
+        later.gave_way();
+        assert!(later.wants(&file), "the rest looks for it still");
+        later.tell(30_000, false);
+        later.published(61_000);
+        assert!(!later.wants(&file));
+        assert!(
+            later.due(61_000),
+            "what was told meanwhile is looked for now"
+        );
     }
 }
