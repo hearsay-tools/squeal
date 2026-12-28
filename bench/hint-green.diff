@@ -24,18 +24,14 @@ index 636cbc8891..cdf5418386 100644
 +                return Ok(());
 +            }
 diff --git a/rust/crates/squeal-engine/src/assembly/kit.rs b/rust/crates/squeal-engine/src/assembly/kit.rs
-index 256a3e1779..a2d6fbefb0 100644
+index 256a3e1779..acba57d506 100644
 --- a/rust/crates/squeal-engine/src/assembly/kit.rs
 +++ b/rust/crates/squeal-engine/src/assembly/kit.rs
-@@ -114,0 +115,10 @@ impl WorktreeEngine {
-+    /// Collect the next real watch batch without processing it. A confirmation
-+    /// race can now start after delivery, even on an asynchronous native feed.
-+    /// Leave the batch for the owner just as a pending write would.
-+    pub fn kit_defer_batch(&mut self, now: u64) -> Option<&squeal_watch::Batch> {
-+        if self.deferred.is_none() {
-+            self.deferred = self.watch.drain(now);
-+        }
-+        self.deferred.as_ref()
+@@ -114,0 +115,6 @@ impl WorktreeEngine {
++    /// Next debounce or reconciliation deadline, for synchronizing a fixture
++    /// with a real native hint before a confirmation flushes it.
++    pub fn kit_watch_due(&self) -> u64 {
++        self.watch.due()
 +    }
 +
 diff --git a/rust/crates/squeal-engine/src/revision/disk.rs b/rust/crates/squeal-engine/src/revision/disk.rs
@@ -115,17 +111,26 @@ index 9a698b3433..7b2e5c533f 100644
 -pub(crate) use disk::down;
 +pub(crate) use disk::{down, hint_blob};
 diff --git a/rust/crates/squeal-engine/tests/assembly/discovery/hint_cut.rs b/rust/crates/squeal-engine/tests/assembly/discovery/hint_cut.rs
-index 3b0f4dafa3..e6dcdb0bc4 100644
+index 3b0f4dafa3..902a050364 100644
 --- a/rust/crates/squeal-engine/tests/assembly/discovery/hint_cut.rs
 +++ b/rust/crates/squeal-engine/tests/assembly/discovery/hint_cut.rs
-@@ -106,0 +107,6 @@ while(existsSync('../hold')) await new Promise(r=>setTimeout(r,10));} expect(n).
-+        // FSEvents delivers asynchronously. A full comparison without the
-+        // hint can see the edit, but cannot be expected to cut on that hint.
-+        until(|| e.kit_defer_batch(now()).is_some());
-+        let batch = e.kit_defer_batch(now()).unwrap();
-+        assert_eq!(batch.paths, [PathBuf::from("leaf.mjs")]);
-+        assert!(batch.lost.is_none());
-@@ -170,0 +177,67 @@ while(existsSync('../hold')) await new Promise(r=>setTimeout(r,10));} expect(n).
+@@ -78,0 +79,13 @@ fn branch(t: &Scratch) {
++// FSEvents delivers asynchronously. Step at a frozen watch clock until the
++// fixture's only write starts a debounce. Confirmation, not a watch step,
++// must then drain that hint. A full look without a hint cannot cut early.
++fn wait_for_hint(e: &mut WorktreeEngine) {
++    let before = e.kit_watch_due();
++    let frozen = now();
++    until(|| {
++        e.step(frozen, 1_000 + frozen as i64).unwrap();
++        assert!(e.pending().is_none());
++        e.kit_watch_due() < before
++    });
++}
++
+@@ -106,0 +120 @@ while(existsSync('../hold')) await new Promise(r=>setTimeout(r,10));} expect(n).
++        wait_for_hint(&mut e);
+@@ -170,0 +185,68 @@ while(existsSync('../hold')) await new Promise(r=>setTimeout(r,10));} expect(n).
 +
 +#[test]
 +#[ignore = "requires SQUEAL_NODE and pnpm install"]
@@ -171,6 +176,7 @@ index 3b0f4dafa3..e6dcdb0bc4 100644
 +    let rev = e.control().revision;
 +    fs::write(t.0.join("go"), "").unwrap();
 +    until(|| t.0.join("wrote").exists());
++    wait_for_hint(&mut e);
 +    e.confirm_inputs(1_000 + now() as i64).unwrap();
 +    // Give a spurious cancellation time to reach the blocked worker.
 +    let start = Instant::now();
