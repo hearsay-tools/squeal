@@ -6,41 +6,73 @@ on:
 permissions: { contents: read, actions: read }
 env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
 jobs:
-  probe:
+  beta:
+    strategy: { matrix: { include: [{ name: new, ref: 12050b65096445345895676b3bbb86b85f2354ce }, { name: old, ref: 00878f54a5 }] } }
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
+    env: { CARGO_PROFILE_RELEASE_STRIP: none }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe }
+      - uses: actions/checkout@v4
+        with: { path: src, fetch-depth: 0 }
+      - run: git -C src checkout -q ${{ matrix.ref }}
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\nsrc/rust/target", key: "later-probe4-${{ matrix.name }}-${{ hashFiles('probe/.github/join-probe/trace.py') }}", restore-keys: "later-probe4-${{ matrix.name }}-\nlater-probe3-" }
+      - run: |
+          python3 -I probe/.github/join-probe/trace.py src/rust/crates/squeal-engine/src
+          cd src/rust && rustup toolchain install && cargo build --release --locked -p squeal-cli --bin squeal
+          mkdir -p ../../o && cp target/release/squeal ../../o/ && cp -a ../plugins/claude-code ../../o/plugin
+      - run: tar cf ${{ matrix.name }}.tar -C o .
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.name }}", path: "${{ matrix.name }}.tar", retention-days: 7 }
+  probe:
+    needs: [beta]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
     strategy:
       fail-fast: false
+      max-parallel: 12
       matrix:
         include:
-          - { kind: restcrowd, joins: 1, part: 0 }
-          - { kind: restcrowd, joins: 1, part: 1 }
-          - { kind: restcrowd, joins: 1, part: 2 }
-          - { kind: restcrowd, joins: 1, part: 3 }
-          - { kind: restcrowd, joins: 1, part: 4 }
-          - { kind: restcrowd, joins: 1, part: 5 }
-          - { kind: restcrowd, joins: 1, part: 6 }
-          - { kind: restcrowd, joins: 1, part: 7 }
-    name: ${{ matrix.kind }}-${{ matrix.part }}
+          - { modules: link, others: 5, part: 0, sides: "new,old", second: "1" }
+          - { modules: copy, others: 5, part: 0, sides: "new,old", second: "1" }
+          - { modules: pnpm, others: 5, part: 0, sides: "new,old", second: "1" }
+          - { modules: pnpm, others: 5, part: 1, sides: "new,old", second: "1" }
+          - { modules: pnpm, others: 5, part: 2, sides: "old,new,stable", second: "" }
+          - { modules: pnpm, others: 5, part: 3, sides: "old,new,stable", second: "" }
+          - { modules: pnpm, others: 5, part: 4, sides: "old,new,stable", second: "" }
+          - { modules: pnpm, others: 5, part: 5, sides: "old,new,stable", second: "" }
+          - { modules: pnpm, others: 5, part: 6, sides: "old,new,stable", second: "" }
+          - { modules: pnpm, others: 5, part: 7, sides: "old,new,stable", second: "" }
+          - { modules: pnpm, others: 10, part: 2, sides: "old,new,stable", second: "" }
+          - { modules: pnpm, others: 10, part: 3, sides: "old,new,stable", second: "" }
+          - { modules: pnpm, others: 10, part: 4, sides: "old,new,stable", second: "" }
+          - { modules: pnpm, others: 10, part: 5, sides: "old,new,stable", second: "" }
+          - { modules: pnpm, others: 10, part: 6, sides: "old,new,stable", second: "" }
+          - { modules: pnpm, others: 10, part: 7, sides: "old,new,stable", second: "" }
+    name: ${{ matrix.modules }}-${{ matrix.others }}-${{ matrix.part }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: "26.13.0" }
       - uses: actions/download-artifact@v4
-        with: { path: dl/new, name: new, run-id: "52257075306", github-token: "${{ github.token }}" }
+        with: { path: dl/new, name: new }
       - uses: actions/download-artifact@v4
-        with: { path: dl/old, name: old, run-id: "52245641369", github-token: "${{ github.token }}" }
+        with: { path: dl/old, name: old }
       - uses: actions/download-artifact@v4
         with: { path: dl/stable, name: stable, run-id: "52245641369", github-token: "${{ github.token }}" }
       - run: |
           for x in old new stable; do mkdir -p b/$x && tar xf dl/$x/$x.tar -C b/$x; done
-          lscpu | grep 'Model name'
+          lscpu | grep 'Model name'; df -h /tmp | tail -1
           node bench/gen-project.mjs /tmp/template 500
-          cd /tmp/template && npm install --no-audit --no-fund >/dev/null 2>&1
+          cd /tmp/template
+          if [ "${{ matrix.modules }}" = pnpm ]; then npm install -g pnpm@10.18.0 >/dev/null; pnpm install >/dev/null; else npm install --no-audit --no-fund >/dev/null 2>&1; fi
           git init -q -b main . && git add -A && git -c user.name=p -c user.email=p@example.test commit -qm base
-      - run: FILES=500 node .github/join-probe/probe.mjs ${{ matrix.kind }} ${{ matrix.joins }} "$PWD/b" ${{ matrix.part }} /tmp/template "$PWD/out"
+      - run: FILES=500 node .github/join-probe/probe.mjs restcrowd 1 "$PWD/b" ${{ matrix.part }} /tmp/template "$PWD/out"
+        env: { MODULES: "${{ matrix.modules }}", OTHERS: "${{ matrix.others }}", SIDES: "${{ matrix.sides }}", SECOND: "${{ matrix.second }}" }
       - if: always()
-        run: mkdir -p out
+        run: mkdir -p out && cp /tmp/rest-trace out/ || true
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "out-${{ matrix.kind }}-${{ matrix.part }}", path: out, retention-days: 14 }
+        with: { name: "out-${{ matrix.modules }}-${{ matrix.others }}-${{ matrix.part }}", path: out, retention-days: 14 }

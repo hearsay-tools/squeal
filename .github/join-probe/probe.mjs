@@ -44,7 +44,10 @@ const go = (cmd, args, cwd, env) => new Promise((ok) => {
 function addTree(s) {
   const i = s.roots.length, root = join(s.work, `wt${i}`);
   run("git", ["worktree", "add", "-q", "-b", `wt${i}`, root], s.roots[0], s.env);
-  run("cp", [["crowd", "passcrowd", "restcrowd"].includes(kind) ? "-al" : "-a", join(s.roots[0], "node_modules"), join(root, "node_modules")], s.work, s.env);
+  const how = process.env.MODULES ?? "link";
+  // Every worktree has its own real install, from one pnpm store as users have it.
+  if (how === "pnpm") run("pnpm", ["install", "--frozen-lockfile", "--prefer-offline"], root, { ...process.env, CI: "1" });
+  else run("cp", [how === "link" ? "-al" : "-a", join(s.roots[0], "node_modules"), join(root, "node_modules")], s.work, s.env);
   s.roots.push(root);
   return root;
 }
@@ -350,11 +353,30 @@ if (kind === "quiet" || kind === "busy") {
   }
 } else if (kind === "passcrowd" || kind === "restcrowd") {
   // The first worktree's first pass, alone and with 29 others at the same content. Whole machine, and each side.
-  const OTHERS = 29;
-  const sides = ["old", "new", "stable"].map((name) => { const s = side(name, "pc"); for (let i = 0; i < OTHERS; i++) addTree(s); return s; });
+  const OTHERS = Number(process.env.OTHERS ?? 29);
+  const TRACE = "/tmp/rest-trace";
+  const traced = () => { try { return readFileSync(TRACE, "utf8").split("\n").filter(Boolean); } catch { return []; } };
+  /** How often each reason, and in how many worktrees. */
+  const reasons = (from) => { const m = {}; for (const l of traced().slice(from)) { const [, tree, why, more] = l.split("\t"); const key = why === "growth" || why === "batch" ? `${why}: ${more.slice(0, 140)}` : `${why}: ${more.slice(0, 400)}`; (m[key] ??= { n: 0, trees: new Set() }).n++; m[key].trees.add(tree); } return Object.entries(m).map(([why, x]) => ({ why, n: x.n, trees: x.trees.size })); };
+  const sides = (process.env.SIDES ?? "old,new,stable").split(",").map((name) => { const s = side(name, "pc"); for (let i = 0; i < OTHERS; i++) addTree(s); return s; });
   const lines = () => readdirSync("/tmp/join-marks").reduce((n, f) => n + readFileSync(join("/tmp/join-marks", f), "utf8").length, 0);
   const cpu = (s) => (s.name === "stable" ? 0 : daemonCpu(s));
   const busy = () => { const f = readFileSync("/proc/stat", "utf8").split("\n")[0].trim().split(/\s+/).slice(1).map(Number); return (f[0] + f[1] + f[2] + f[5] + f[6]) / 100; };
+  /** Later passes of the same worktree, with the others at rest again: an edit of every file's import, twice. */
+  async function second(s, trees, runners) {
+    for (const n of [1, 2]) {
+      const t0 = now(); while (now() - t0 < 135000 || (runners() > 0 && now() - t0 < 240000)) await sleep(2000);
+      await quiet();
+      const rest = runners(), seen = traced().length, a = { t: now(), c: cpu(s), b: busy(), l: lines(s) };
+      const file = join(s.roots[0], "src/core.ts");
+      writeFileSync(file, `${readFileSync(file, "utf8")}\nexport const extra${n} = ${n};\n`);
+      await sleep(1000);
+      const r = await go(s.bin, ["run", "--all", "--wait", "600000"], s.roots[0], s.env);
+      await sleep(15000);
+      const f = (x) => +x.toFixed(2);
+      say({ kind: "edit", modules: process.env.MODULES ?? "link", side: s.name, part, n, others: trees.length, runners: rest, code: r.code, took: f((now() - a.t) / 1000), daemon: f(cpu(s) - a.c), machine: f(busy() - a.b), listings: lines(s) - a.l, woke: reasons(seen) });
+    }
+  }
   let k = Number(part);
   for (let i = 0; i < joins; i++) for (const s of order(i + k, sides)) for (const others of order(i + k, [0, OTHERS])) {
     // Nothing is kept from the round before: this probe made the store and nobody else reads it.
@@ -370,6 +392,7 @@ if (kind === "quiet" || kind === "busy") {
     if (kind === "restcrowd") { while (now() - t0 < 130000 || (runners() > 0 && now() - t0 < 200000)) await sleep(2000); }
     const rested = { before, after: runners(), waited: Math.round((now() - t0) / 1000) };
     await quiet();
+    const seen = traced().length;
     const a = { t: now(), c: cpu(s), b: busy(), l: lines(s) };
     const r = await go(s.bin, ["run", "--all", "--wait", "600000"], s.roots[0], s.env);
     const m = { t: now(), c: cpu(s), b: busy(), l: lines(s) };
@@ -378,10 +401,13 @@ if (kind === "quiet" || kind === "busy") {
     const e = { t: now(), c: cpu(s), b: busy(), l: lines(s) };
     const f = (x) => +x.toFixed(2);
     say({ kind, side: s.name, part, round: i, others, rested, code: r.code, pass: f((m.t - a.t) / 1000), daemon: s.name === "stable" ? null : f(m.c - a.c), machine: f(m.b - a.b), listings: m.l - a.l,
-      afterDaemon: s.name === "stable" ? null : f(e.c - m.c), afterMachine: f(e.b - m.b), afterListings: e.l - m.l, othersAll: all, current: visibility(s.store, trees).map((x) => x.current) });
+      afterDaemon: s.name === "stable" ? null : f(e.c - m.c), afterMachine: f(e.b - m.b), afterListings: e.l - m.l, othersAll: all, current: visibility(s.store, trees).map((x) => x.current), woke: reasons(seen) });
+    if (process.env.SECOND && others) await second(s, trees, runners);
     for (const r of open) stop(s, r);
     await sleep(4000);
   }
 } else throw Error(kind);
 for (const f of ["rust.jsonl", "ts.jsonl"]) if (existsSync(join(MARKS, f))) cpSync(join(MARKS, f), join(out, f));
 writeFileSync(join(out, "done"), String(rows.length));
+
+if (existsSync("/tmp/rest-trace")) cpSync("/tmp/rest-trace", join(out, "rest-trace"));
