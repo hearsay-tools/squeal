@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       max-parallel: 25
       matrix:
-        case: [A-hook 10 3, A-hook 11 3, A-hook 12 2, A-hook 13 2, A-kill 10 3, A-kill 11 3, A-kill 12 2, A-kill 13 2, A-live 10 3, A-live 11 3, A-live 12 2, A-live 13 2]
+        case: [C-stable 20 2, C-stable 21 2, C-control-stable 20 2]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:

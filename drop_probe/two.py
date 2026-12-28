@@ -217,9 +217,12 @@ def back(n,via):
     out[f'{name}:{r.name}']=dict(rc=rc,values=v,polls=polls[-6:],mismatch={k:[a,p.get(k)] for k,a in v.items() if a in('pass','fail') and a!=p.get(k)},unfinished=[k for k in x.paths if v.get(k) not in('pass','fail')])
    for r in(main,linked):at(x,r,x.stop)
    return rows(x)
-  h1=phase('head1',HEAD);
+  N=OLD if via.startswith('control') else HEAD;h1=phase('head1',N)
   for r in(main,linked):put(r/'data/later.txt','work for the older program')
-  mid=phase(via,STABLE if via=='stable' else OLD);h2=phase('head2',HEAD)
+  mid=phase(via,STABLE if 'stable' in via else OLD);h2=phase('head2',N);x.bin=N
+  for r in(main,linked):
+   at(x,r,x.start);at(x,r,lambda:x.cli('run','--all','--wait=20000'));f=settle(x,r);v=x.values(f);p=oracle(x,r)
+   out[f'afterRun:{r.name}']=dict(rc=0,values=v,polls=[],mismatch={k:[a,p.get(k)] for k,a in v.items() if a in('pass','fail') and a!=p.get(k)},unfinished=[k for k in x.paths if v.get(k) not in('pass','fail')])
   lost=[i for i in mid['n'] if mid['n'][i]>h2['n'].get(i,0)]
   bad=any(o['mismatch'] or 'pass' in o['polls'] or o['rc'] for o in out.values())
   emit(event='ROUND',case=CASE,round=n,part=PART,counted=ok,FAULT=bool(bad or lost or set(old['ids'])&set(h1['ids'])),seed=log,phases=out,oldLeftAfterHead1=len(old['ids']&h1['ids']),rowsPerRun=dict(head1=h1['n'],middle=mid['n'],head2=h2['n']),lostRuns=lost,marks=[h1['mark'],mid['mark'],h2['mark']])
