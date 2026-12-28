@@ -1,4 +1,4 @@
-import sys,os,time,json,tempfile,subprocess as sp,sqlite3,shutil,random,traceback
+import threading,sys,os,time,json,tempfile,subprocess as sp,sqlite3,shutil,random,traceback
 from pathlib import Path
 side,trial=sys.argv[1:]
 bin=str(Path('rust/target/debug/squeal').resolve())
@@ -143,7 +143,22 @@ def edit(n,kind,op,v,name,delay):
   if op=='quick':x.set('good1');sleep(.035)
   x.set(None if op=='delete' else 'bad2');t=start()
   if kind=='startup' and n%2==0:x.source(4)
-  after=x.poll(4);took=ms(t);named=x.status(name,wait=6500);final=x.wait(limit=6000) if vector(after) not in ('pppp','ffff') else x.status(*tests);trace=opt(x.marker).count('\n');oracle=x.plain()
+  done=threading.Event();pathless=[]
+  def samples():
+   while not done.is_set():
+    a=x.status();pathless.append([ms(t),a.get('revision'),a.get('testFileCounts',{}).get('current'),a.get('knownFailureCounts',{}).get('current')]);done.wait(.045)
+  bg=threading.Thread(target=samples);bg.start()
+  try:
+   after=x.poll(4);took=ms(t);named=x.status(name,wait=6500);final=x.wait(limit=6000) if vector(after) not in ('pppp','ffff') else x.status(*tests);trace=opt(x.marker).count('\n')
+  finally:done.set();bg.join()
+  with sqlite3.connect(x.root/'.git/squeal/store.sqlite') as db:
+   edits=[[num,[q['path'] for q in json.loads(ch)]] for num,ch in db.execute('select number,changes from revisions order by number')]
+  last=max((num for num,paths in edits if name in paths),default=None)
+  for a in x.paths:pathless.append([0,a.get('revision'),a.get('testFileCounts',{}).get('current'),a.get('knownFailureCounts',{}).get('current')])
+  known=lambda r:last!=None and r!=None and r>=last
+  old=any(known(r) and now==4 and fail==0 for _,r,now,fail in pathless) or any(known(row[4]) and row[5]=='pppp' for row in x.samples+[ [0,0,0,0,o['selection']['verdict']['revision'],vector(o)] for o in (named,final)])
+  say('auditA',n,'envRev',last,'old',old,'changes',action(edits),'samples',len(pathless),action([r for i,r in enumerate(pathless) if not i or pathless[i-1][1:]!=r[1:]]))
+  oracle=x.plain()
   say('edit',n,v,kind,op,name,delay,hit,'before',before,'after',vector(after),'named',vector(named),'final',vector(final),'plain',oracle,'startMs',x.start,'elapsed',took,'seen',trace,'poll',len(x.paths),action(x.samples))
   x.diagnostics();return hit and len(oracle)==4 and '-' not in oracle and all(c in 'pf' for c in vector(final))
  finally:x.close()
@@ -202,7 +217,7 @@ def run(n,fn,*args):
  except Exception:
   say('unfinished',n,args);traceback.print_exc()
 if trial.startswith('A'):
- part=int(trial[1:]);rng=random.Random(1096);pairs=[(kind,op) for kind in ['rest','during','startup','together'] for op in ['edit','create','delete','quick']];rng.shuffle(pairs)
+ part=int(trial[1:]);rng=random.Random(1096+part);pairs=[(kind,op) for kind in ['rest','during','startup','together'] for op in ['edit','create','delete','quick']];rng.shuffle(pairs)
  for i,(kind,op) in enumerate(pairs):
   n=part*16+i;run(n,edit,kind,op,'4.1.10' if i in (0,5) else '5.0.3',['.env','.env.local','.env.test','.env.test.local'][(part+i)%4],rng.randrange(4,111))
 if trial=='trees':
@@ -221,7 +236,7 @@ export default async ({{mode}})=>{{
 const good=loadEnv(mode,process.cwd()+'/settings','').OPT?.startsWith('good');
 fs.appendFileSync('{x.marker}','start '+(good?'old':'new')+'\\n');
 await new Promise(r=>setTimeout(r,300));
-return {{envDir:'settings',test:{{cache:false,env:{{OPT:good?'good':'bad'}},include:['*.test.mjs']}}}}}}''')
+return {{envDir:'settings',define:{{__FLAG__:'\"good\"'}},resolve:{{alias:{{'@choice':process.cwd()+'/good.mjs'}}}},test:{{cache:false,env:{{OPT:good?'good':'bad'}},include:['*.test.mjs']}}}}}}''')
   x.launch();hit=sync(x.marker,'start old');x.set(None);t=start();s=x.wait();end=ms(t);sleep(.5);second=x.status(*tests);trace=opt(x.marker).count('start new');plain=x.plain();say('nested',n,hit,vector(s),vector(second),plain,'new starts',trace,'ms',end);return hit
  finally:x.close()
 if trial=='nested':
@@ -238,7 +253,7 @@ def cmd_case(n,v):
   x.launch();initial=x.wait();a=hook(x,'SessionStart','session-start');x.set('bad');sleep(2.4);b=hook(x,'PostToolBatch','post-tool-batch');c=hook(x,'PostToolBatch','post-tool-batch');s=x.status(*tests);r=x.cli('run','--all','--wait','15000');z=x.status(*tests);x.close();x.set('good2');x.launch();restart=x.wait();say('commands',n,v,vector(initial),a,b,c,vector(s),'run',r.returncode,vector(z),'stop+edit+start',vector(restart));x.diagnostics();return True
  finally:x.close()
 def unused(n,v):
- x=Fixture(v);f=x.root/'.env.production';write(f,'NOT_TEST=1');f.chmod(0)
+ x=Fixture(v);f=x.root/'.env.production.local';write(f,'NOT_TEST=1');f.chmod(0)
  try:
   x.launch();s=x.wait(limit=7000);say('unused',n,v,vector(s),s.get('failedRunners'),s['selection'].get('reason'),x.plain());return True
  finally:x.close()
@@ -268,3 +283,7 @@ if trial=='timing':
  try:
   x.launch();s=x.wait();db=sqlite3.connect(x.root/'.git/squeal/store.sqlite');say('no_env',vector(s),db.execute('select count(*) from runs').fetchone()[0],db.execute('select key from test_file_keys order by path').fetchall())
  finally:x.close()
+
+if trial=='secondary':
+ for n in range(3):
+  run(n,nested,'5.0.3');run(n,unused,'5.0.3')
