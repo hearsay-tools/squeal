@@ -1,0 +1,47 @@
+name: Review 1092b mutations
+on:
+  push:
+    branches: [cez/60735288-rev-1092b-edges]
+    paths: [.github/rev-1092/**, .github/workflows/rev-1092b.yml, .github/workflows/rev-1092b-mutations.yml]
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
+jobs:
+  mutation:
+    strategy: { fail-fast: false, matrix: { m: [none, before, boundary, fast, never, early, wait] } }
+    name: C-${{ matrix.m }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.19.0" }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: pnpm install --frozen-lockfile
+      - run: python3 -I .github/rev-1092/mutate2.py ${{ matrix.m }} && git diff -- rust
+      - name: Tests distinguishing the request lifecycle
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
+          set +e
+          cargo test --locked -j 4 -p squeal-daemon --features dev-harness --lib -- asleep::missed:: --ignored --test-threads=1 > ../mutation.log 2>&1
+          result=$?
+          cat ../mutation.log
+          echo "TEST_EXIT=$result"
+          if ! grep -Eq '^running [1-9][0-9]* tests' ../mutation.log; then exit 2; fi
+          echo "$result" > ../mutation.exit
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "mutation-${{ matrix.m }}", path: "mutation.*", retention-days: 7 }
