@@ -544,6 +544,7 @@ class Trial:
                                        ownTestAlreadyTold=bool(told_before_kill), observationAt=at_kill.get("t"),
                                        observationAgeMs=1000*(time.monotonic()-self.start-at_kill["t"]) if at_kill else None)
                     self.record("kill-window", **kill_window)
+                    second_began = time.monotonic() - self.start
                     self.kill_daemon()
                     self.phase = "final"
                     start = time.monotonic() - self.start
@@ -551,6 +552,7 @@ class Trial:
                     label = "SIGKILL-restart"
                 else:
                     time.sleep(delay)
+                    second_began = time.monotonic() - self.start
                     self.phase = "changing"
                     variant = self.opt.variant if self.opt.variant is not None else (self.opt.shard * 10 + local) % 9
                     label = self.mutate_second(variant, stamp + 1)
@@ -581,8 +583,10 @@ class Trial:
                               expectedFinal=dict(files=len(truth),failures=[p for p,v in truth.items() if v=="fail"]),
                               expectedFixed=dict(files=len(fixed_truth),failures=[p for p,v in fixed_truth.items() if v=="fail"]))
                 with self.lock:
-                    before_second = [s for s in self.snapshots if s["t"] <= start]
+                    before_second = [s for s in self.snapshots if s["t"] <= second_began]
                 result["lastBeforeSecond"] = before_second[-1] if before_second else before_edit
+                result["secondChangeAt"] = second_began
+                result["beforeEditRevision"] = before_edit.get("revision")
                 self.results.append(result)
                 self.record("round-result", result=result)
                 self.save()
