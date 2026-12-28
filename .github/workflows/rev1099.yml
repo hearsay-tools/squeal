@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [pilot]
+        trial: [A, B]
     steps:
       - uses: actions/checkout@v4
         with:

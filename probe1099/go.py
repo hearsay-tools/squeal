@@ -4,7 +4,9 @@ from pathlib import Path
 SIDE, CASE = sys.argv[1:]
 BIN = str(Path('rust/target/debug/squeal').resolve())
 RNG = random.Random(1099)
-def emit(**v): print(json.dumps(dict(side=SIDE,case=CASE,**v),sort_keys=True),flush=True)
+RECORDS=[]
+def emit(**v):
+ RECORDS.append(v);print(json.dumps(dict(side=SIDE,case=CASE,**v),sort_keys=True),flush=True)
 def put(p,s): p.parent.mkdir(parents=True,exist_ok=True);p.write_text(s)
 def text(p): return p.read_text() if p.exists() else ''
 def js(v): return json.dumps(v)
@@ -141,7 +143,7 @@ def wrong(n):
   # Settle watcher processing without using plain Vitest to stimulate Squeal.
   time.sleep(.25);final=x.status(1200);records=x.records();db=x.db();oracle=x.plain();observed=x.result(final)
   wrongpass=any(v=='pass' and oracle.get(p)=='fail' for p,v in observed.items())
-  eligible=any(v=='fail' for v in oracle.values()) and (during or all(v=='pass' for v in x.result(before).values()))
+  eligible=any(v=='fail' for v in oracle.values()) and (during or (bool(x.result(before)) and all(v=='pass' for v in x.result(before).values())))
   emit(round=n,version=version,form=form,during=during,placement=placement,trackedStem=n%5==0,delayMs=delay,before=x.result(before),after=x.result(after),final=observed,plain=oracle,wrongPass=wrongpass,eligible=eligible,db=db,executions=len(records),away=all(r['cwd']!=str(x.r) for r in records),input=str(at.relative_to(x.r)),reason=final['selection'].get('reason'))
   if wrongpass:emit(fault=dict(input=text(at),test=text(x.r/x.paths[0]),status=final));return False
   if not records or 'error' in oracle:emit(unfinished=n,why='no test executions or oracle failed');return False
@@ -158,6 +160,9 @@ if CASE=='A':
  for n in range(10):run(n,cold)
 if CASE=='B':
  for n in range(40):run(n,wrong)
+ from collections import Counter
+ rows=[r for r in RECORDS if r.get('eligible')]
+ emit(summary=dict(eligible=len(rows),byPlacement=dict(Counter(r['placement'] for r in rows)),byForm=dict(Counter(r['form'] for r in rows)),byTime=dict(Counter('during' if r['during'] else 'rest' for r in rows)),unfinished=[r['unfinished'] for r in RECORDS if 'unfinished' in r]))
 if CASE=='keys':
  import pickle
  saved=Path('/tmp/r1099-used-fixture')
