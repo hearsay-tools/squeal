@@ -1,7 +1,7 @@
 name: Own repository, traced (branch only)
 on:
   push:
-    branches: ["cez/60735288-own-repo-trace"]
+    branches: ["cez/60735288-own-repo-crash"]
 permissions:
   contents: read
   actions: read
@@ -14,7 +14,6 @@ jobs:
     strategy:
       matrix:
         include:
-          - { side: A, ref: cez/60735288-own-repo-trace-order }
           - { side: B, ref: '' }
     env:
       TARGET: x86_64-unknown-linux-musl
@@ -46,6 +45,7 @@ jobs:
           restore-keys: own-repo-trace-${{ hashFiles('rust/Cargo.lock') }}-
       - run: |
           sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          export CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
           export RUSTFLAGS='-C target-feature=+crt-static' CC_x86_64_unknown_linux_musl=musl-gcc CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc
           (cd rust && cargo build --locked --release --target "$TARGET" -p squeal-cli)
           pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" --out bundles --version 0.2.0-beta.238 --commit "$(git rev-parse HEAD)"
@@ -61,14 +61,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [calm, group]
-        round: [1, 2, 3]
+        name: [group]
+        round: [1, 2]
         include:
-          - { name: calm, cases: "few-1:b:30,few-1:f:30,some-1:b:30,some-1:f:30,few-2:b:30,few-2:f:30,some-2:b:30,some-2:f:30,many-1:b:30,many-1:f:30" }
-          - { name: group, cases: "few-1:b:30,few-1:f:135,some-1:b:135,some-1:f:135,some-2:b:135" }
-          - { round: 1, order: S A B }
-          - { round: 2, order: A B S }
-          - { round: 3, order: B S A }
+          - { name: group, cases: "few-1:b:30,few-1:f:135,some-1:b:30" }
+          - { round: 1, order: B }
+          - { round: 2, order: B }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -101,52 +99,4 @@ jobs:
         if: always()
         with:
           name: case-${{ matrix.name }}-${{ matrix.round }}
-          path: /home/user/all
-  series:
-    needs: build
-    name: series ${{ matrix.round }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 200
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { round: 1, order: A B }
-          - { round: 2, order: B A }
-          - { round: 3, order: A B }
-          - { round: 4, order: B A }
-          - { round: 5, order: A B }
-          - { round: 6, order: B A }
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: |
-          sudo mkdir -p /home/user && sudo chown "$USER" /home/user
-          mkdir /home/user/in && cp bench/own-repo/* /home/user/in/
-          bash /home/user/in/setup.sh "$COMMIT" S B
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: bundle-*
-          path: /home/user/bundles
-      - uses: actions/download-artifact@v4
-        with:
-          name: pair-1
-          path: /home/user/pair
-          run-id: 52161023016
-          github-token: ${{ github.token }}
-      - run: touch /home/user/trace.log && mkdir /home/user/all
-      # Each side alone on the same machine, the first one by turns.
-      - env:
-          SERIES: "many-1:b,many-1:f,few-1:b,few-1:f,some-1:b,some-1:f,few-2:b,few-2:f,some-2:b,some-2:f,few-1:b,few-1:f"
-        run: |
-          rc=0
-          for s in ${{ matrix.order }}; do bash /home/user/in/one.sh $s || rc=1; done
-          exit $rc
-      - if: always()
-        run: cp /home/user/trace.log /home/user/machine.txt /home/user/all/
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: series-${{ matrix.round }}
           path: /home/user/all

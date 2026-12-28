@@ -4,6 +4,12 @@ pub fn note(text: impl AsRef<str>) {
     static LOG: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
     let Ok(mut log) = LOG.lock() else { return };
     if log.is_none() {
+        std::panic::set_hook(Box::new(|info| {
+            let trace = std::backtrace::Backtrace::force_capture();
+            if let Ok(mut f) = std::fs::File::options().append(true).open("/home/user/trace.log") {
+                let _ = writeln!(f, "PANIC {info}\n{trace}");
+            }
+        }));
         *log = std::fs::File::options()
             .append(true)
             .open("/home/user/trace.log")
