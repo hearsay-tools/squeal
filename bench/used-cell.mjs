@@ -118,10 +118,14 @@ export async function makeUsed(ctx, made, scale, oddNames = true) {
     runAllMs: cell.phases.runAll.ms,
     history: JSON.parse(r.stdout),
     keysHash: cell.baseline[0].keysHash,
+    version: versionOf(o.plugin),
   };
   writeFileSync(join(made, "made.json"), `${JSON.stringify(info, null, 2)}\n`);
   return info;
 }
+
+const versionOf = (plugin) =>
+  JSON.parse(readFileSync(join(plugin, "package.json"), "utf8")).version;
 
 /** Copies the made store to the leg's clone and reads its shape before anything starts. */
 async function restore({ o, cell, dir }) {
@@ -254,15 +258,18 @@ async function startAll(ctx, step) {
  * allowed and counted; a wrong or missing result, or keys that differ, is not.
  */
 async function proveStart(ctx, revisions) {
-  const { cell, meter } = ctx;
+  const { cell, meter, o } = ctx;
   cell.joinStats = await ctx.bridge.stats();
   meter.sample();
   cell.owners = daemonsOf(meter.alive());
   cell.baseline = verified(ctx, revisions, false);
   cell.used.reruns = cell.baseline.map((b) => ({ runs: b.executed, inherited: b.inherited }));
+  // Another version may name the same key differently, and then runs every file once. Its worktrees
+  // must agree with each other; the run and its time are in the report.
+  const own = versionOf(o.plugin) === cell.used.made.version;
+  const expected = own ? cell.used.made.keysHash : cell.baseline[0].keysHash;
   for (const proof of cell.baseline)
-    if (proof.keysHash !== cell.used.made.keysHash)
-      throw Error("keys differ from the made store's");
+    if (proof.keysHash !== expected) throw Error("keys differ from the made store's");
 }
 
 /** Ends what a failed stop left, so the other leg can have the machine and the path. */
