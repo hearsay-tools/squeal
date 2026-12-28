@@ -50,3 +50,25 @@ insert('../keying/mod.rs','if extras != self.extras || declared != self.declared
 insert('drive.rs','batch.reconcile |= self.state == State::Fence;','deferred','usize::from(self.state == State::Fence)')
 insert('drive.rs','// Always close the discovery window','explicit_fence')
 insert('complete.rs','self.watch.request_reconcile();\n        }\n        Ok(())','key_retry')
+# Detailed gap attribution. Emit only spans over 10 ms in hot owner loops.
+daemon=Path('rust/crates/squeal-daemon/src'); p=daemon/'lib.rs';p.write_text(p.read_text()+helper)
+def spans(p, seq):
+ t=p.read_text()
+ for a,key in seq:
+  assert t.count(a)==1,(p,a,t.count(a))
+  mark='let bench_since=std::time::Instant::now();' if not key else 'if bench_since.elapsed().as_millis()>=10 {crate::bench_tick("'+key+'",bench_since.elapsed().as_millis() as usize);} let bench_since=std::time::Instant::now();'
+  t=t.replace(a,mark+'\n'+a)
+ p.write_text(t)
+spans(daemon/'registration/drive.rs', [ ('let input = driver.next_asker(input);',''),('if let Some(call) = input','owner_sync'),('driver.remote.tick(self, j.engine_mut())?;','owner_control'),('let mut wake = driver.step(j.engine_mut(), &self.pool, admission)?;','owner_pre'),('if driver.turns.answer(self, j.engine_mut()) {','owner_step'),('analysis.before_poll(j.engine())?;','owner_turn'),('let inventory = matches!(','before_poll'),('driver.counters.coverage = j.coverage_stats();','owner_poll'),('driver.counters.coverage.passes = analysis.passes();','owner_analysis'),('self.mail.trace.observe(j.engine(), changed);','owner_report'),('let waking = self.mail.after_rest()','owner_refresh'),('delay = driver.delay(self.pool.now(), wake);','owner_tail')])
+spans(daemon/'registration/analysis/mod.rs',[('let tests = if coverage {',''),('let listed = view.omitted().is_some();','analysis_tests'),('let files = if changed {',''),('let input = Arc::new(Input {','analysis_files'),('self.coverage.take();','analysis_input'),('if changed {\n                    self.releases','analysis_code'),('self.last = Some(input);','analysis_lint')])
+spans(daemon/'journal/mod.rs',[('self.engine.ack_with_retained(token, commit.retained)?;',''),('self.engine.owe_second_looks(commit.looks);','engine_ack'),('Ok(Progress::Committed(commit.notifications))','refresh_shared')])
+spans(base/'assembly/drive.rs',[('self.reap_finished()?;',''),('let more = self.drain(event)?;','engine_reap'),('let listed = self.ended().next().is_some();','engine_drain'),('self.check_project_nodes();','engine_poll'),('if self.pending().is_some() {','engine_check'),('let batch = self.deferred.take();','engine_watch'),('self.resume_remote()?;','engine_busy'),('match self.state {','engine_pre')])
+insert('drive.rs','if self.start_before_saving(at, grant, sample)? {','ended_ready','self.unconfirmed()')
+insert('drive.rs','if self.awaits_walks() {','no_refill')
+insert('drive.rs','self.complete(at)?;','before_complete')
+insert('quiet.rs','if self.stopping || !in_slot || self.is_full() || self.saves_first() {','slot','usize::from(in_slot)')
+insert('first.rs','let due = std::mem::take(&mut self.first.due);','first_due','usize::from(self.first.due) + 2 * usize::from(self.first.open)')
+insert('first/aside.rs','self.first.due = due;','still_active','usize::from(due)')
+insert('writer.rs','self.keying.ack_globs();','ack_globs')
+insert('run/poll.rs','let kept = f.clean() || f.stopped();','gave_way','usize::from(f.gave_way())')
+insert('complete.rs','if self.completion_moved(at)? {','checking_run')
