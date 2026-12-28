@@ -1,13 +1,13 @@
 name: Review 1076b
 on:
   push:
-    branches: [cez/60735288-rev-1076b]
+    branches: [cez/60735288-rev-1076b-confirm]
 permissions: {contents: read, actions: read}
 env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
 jobs:
   plan:
     runs-on: ubuntu-24.04
-    outputs: {rounds: '${{ steps.p.outputs.rounds }}', mutations: '${{ steps.p.outputs.mutations }}'}
+    outputs: {rounds: '${{ steps.p.outputs.rounds }}'}
     steps:
       - uses: actions/checkout@v4
       - id: p
@@ -15,7 +15,7 @@ jobs:
           python3 review-1076b/plan.py >> "$GITHUB_OUTPUT"
   rounds:
     needs: plan
-    name: rounds ${{ matrix.case }}${{ matrix.shard }}
+    name: rounds ${{ matrix.who }} ${{ matrix.shard }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy: {fail-fast: false, matrix: {include: '${{ fromJSON(needs.plan.outputs.rounds) }}'}}
@@ -25,40 +25,16 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version, cache: pnpm}
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
-        with: {run-id: 52301417869, github-token: '${{ github.token }}', path: bin}
+      # new: the repaired head with the threshold at 1000 ("base") and at 100 ("head"). old: beta.243 and the first head.
+      - env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          run=${{ matrix.who == 'new' && '52315506063' || '52301417869' }}
+          for n in base head; do
+            for i in $(seq 60); do gh run download $run -n $n -D bin/$n && break; sleep 15; done
+          done
       - run: |
           chmod +x bin/base/base bin/head/head; sha256sum bin/*/*
-          python3 review-1076b/probe.py --source "$PWD" --base bin/base/base --head bin/head/head --out "$RUNNER_TEMP/e" --case ${{ matrix.case }} --shard ${{ matrix.shard }} --rounds ${{ matrix.rounds }} --repeat
+          python3 review-1076b/probe.py --source "$PWD" --base bin/base/base --head bin/head/head --out "$RUNNER_TEMP/e" --case ${{ matrix.case }} --shard ${{ matrix.shard }} --rounds ${{ matrix.rounds }} --repeat --kinds ${{ matrix.kinds }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: 'rounds-${{ matrix.case }}${{ matrix.shard }}', path: '${{ runner.temp }}/e'}
-  mutation:
-    needs: plan
-    name: mutation ${{ matrix.m }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    strategy: {fail-fast: false, matrix: {m: '${{ fromJSON(needs.plan.outputs.mutations) }}'}}
-    steps:
-      - uses: actions/checkout@v4
-      - run: cd rust && rustup toolchain install
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with: {node-version-file: .node-version, cache: pnpm}
-      - run: pnpm install --frozen-lockfile
-      - run: |
-          python3 review-1076b/mutate.py ${{ matrix.m }}; git diff -- rust
-          cd rust; export SQUEAL_NODE=$(command -v node)
-          cargo test --locked --no-fail-fast -p squeal-scheduler > ../s.txt 2>&1 || true
-          cargo test --locked --no-fail-fast -p squeal-engine --test assembly -- --include-ignored --test-threads=2 discovery:: walks_again:: > ../e.txt 2>&1 || true
-          cd ..; grep -hE "^test .*FAILED|^test result|^error|panicked" s.txt e.txt | sort | uniq -c
-          grep -q "^test result" s.txt; grep -q "^test result" e.txt

@@ -18,6 +18,7 @@ ap.add_argument("--files", type=int, default=420)
 ap.add_argument("--readers", type=int, default=40)
 ap.add_argument("--lookup", type=int, default=5, help="ms per walk in the listing")
 ap.add_argument("--repeat", action="store_true")
+ap.add_argument("--kinds", default="back")
 ap.add_argument("--settle", type=int, default=240)
 O = ap.parse_args()
 SRC, OUT = Path(O.source).resolve(), Path(O.out).resolve()
@@ -216,7 +217,7 @@ class Side:
         r = self.rand
         kind = (A_KINDS if O.case == "A" else B_KINDS)[(O.shard + k) % (9 if O.case == "A" else 5)]
         if O.repeat:
-            kind = "back"
+            kind = O.kinds.split(",")[k % len(O.kinds.split(","))]
         stamp = (O.shard + 1) * 1000 + (k + 1) * 10
         prelude, d0, d1 = (O.case == "B" or k % 2 == 1 or O.repeat), r.uniform(0.8, 2.6), r.uniform(3, 5.5) if O.repeat else r.uniform(0, 6)
         t_begin, log, wall = self.now(), [], time.time() * 1000
@@ -239,10 +240,14 @@ class Side:
                 end = time.monotonic() + 15
                 while time.monotonic() < end and not self.acted(t_break, 1e9):
                     time.sleep(.02)
+            elif kind == "back-own":  # the edit is taken back right after its first part, beside others whose own tests fill the tier
+                end = time.monotonic() + 15
+                while time.monotonic() < end and not any(t_break < s["t"] and s["cur"].get(name(0)) == "fail" for s in list(self.samples)):
+                    time.sleep(.02)
             else:
                 time.sleep(d1)
             t_second = self.now()
-            {"back": lambda: self.helper(0, 0), "other": lambda: self.write(f"src/m/m{N-1}.mjs", f"export const second = i => 1; // {stamp}\n"),
+            {"back": lambda: self.helper(0, 0), "back-own": lambda: self.back_own(stamp), "three": lambda: self.three(stamp), "other": lambda: self.write(f"src/m/m{N-1}.mjs", f"export const second = i => 1; // {stamp}\n"),
              "newfile": lambda: self.write("test/new.test.mjs", self.test(1).replace("probe-001", "probe-901")),
              "ownimport": lambda: self.own(1, stamp), "fixture": lambda: self.write("data/fixture.json", '{"bad":1,"n":%d}\n' % stamp),
              "folder": lambda: self.write("shared/bad.txt", f"{stamp}\n"), "again": lambda: self.middle(1, stamp),
@@ -334,6 +339,17 @@ class Side:
 
     def current_keys(self, truth):
         return {p: [key, outcome, pending] for p, key, pending, outcome in sorted(self.keys()) if p in truth}
+
+    def back_own(self, stamp):
+        self.helper(0, 0)
+        for i in range(N - 4, N):
+            self.write(name(i), self.test(i) + f"// {stamp}\n")
+
+    def three(self, stamp):
+        for n in range(3):
+            self.helper(n % 2, 0 if n % 2 == 0 else stamp + n)
+            time.sleep(self.rand.uniform(.3, 3))
+        self.helper(0, 0)
 
     def wait_on(self, k, truth, wall, t_last):
         """No edit and no request: does the missing test get its result after all, and what were its runs?"""
