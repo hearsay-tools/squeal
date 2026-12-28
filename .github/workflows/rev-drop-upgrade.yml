@@ -1,0 +1,42 @@
+name: Review saved result drop
+on:
+  push:
+    branches: ['cez/60735288-rev-drop-upgrade']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  matrix:
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        case: [A-start, A-hook, A-both, A-kill, A-live, A-live-hook, C-stable, C-beta, lost]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - uses: actions/download-artifact@v4
+        with: {name: drop-runtime-stamped, path: /tmp/drop-bins, run-id: 52358648243, github-token: "${{ github.token }}"}
+      - name: Fixtures and pilot
+        run: |
+          set -o pipefail
+          chmod +x /tmp/drop-bins/drop-runtime/squeal /tmp/drop-bins/drop-beta/bin/squeal
+          mkdir -p /tmp/v5.0.3 /tmp/drop-output
+          printf '{"type":"module","dependencies":{"vitest":"5.0.3","vite":"8.4.0"}}' > /tmp/v5.0.3/package.json
+          (cd /tmp/v5.0.3 && pnpm install --no-frozen-lockfile --config.minimum-release-age=0)
+          python3 -m venv /tmp/pyenv
+          /tmp/pyenv/bin/pip install pytest
+          case '${{ matrix.case }}' in
+            C-*|P|lost) DROP_EXTRA='${{ matrix.case }}' python3 -u drop_probe/extra.py 2>&1 | tee /tmp/drop-output/values.jsonl ;;
+            *) python3 -u drop_probe/run.py '${{ matrix.case }}' 2>&1 | tee /tmp/drop-output/values.jsonl ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "drop-${{ matrix.case }}", path: /tmp/drop-output}

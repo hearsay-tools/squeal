@@ -41,7 +41,7 @@ try:
             if method:
                 if method=='start':
                     log(event='prepared',method=method)
-                    time.sleep(.8)
+                    time.sleep(.4)
                 log(event='reply',method=method)
         except (ValueError, IndexError): pass
         sys.stdout.buffer.write(line);sys.stdout.buffer.flush()

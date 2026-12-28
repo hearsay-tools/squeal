@@ -17,8 +17,8 @@ class F:
   put(self.r/'.gitignore','node_modules/\n__pycache__/\n.pytest_cache/\n')
   put(self.r/'data/seed.mjs','good')
   put(self.r/'squeal.config.json',json.dumps({'runner':{'tierSize':4},'coverage':{'enabled':False},'baseline':{'onStart':'lookup-only'},'pytest':[{'name':'py','include':['test_*.py'],'python':'/tmp/pyenv/bin/python'}]}))
-  put(self.r/'vitest.config.mjs',"import fs from 'node:fs'; const bad=fs.readdirSync('data').some(n=>n.endsWith('.mjs')&&fs.readFileSync('data/'+n,'utf8').includes('bad')); export default {define:{__BAD_SNAPSHOT__:JSON.stringify(bad)},test:{include:['*.test.mjs'],setupFiles:['./setup.mjs'],maxWorkers:2}}")
-  put(self.r/'setup.mjs',"import fs from 'node:fs'; globalThis.bad=__BAD_SNAPSHOT__;globalThis.observed=Date.now();")
+  put(self.r/'vitest.config.mjs',"export default {test:{include:['*.test.mjs'],setupFiles:['./setup.mjs'],maxWorkers:2}}")
+  put(self.r/'setup.mjs',"import fs from 'node:fs'; globalThis.bad=fs.readdirSync('data').some(n=>n.endsWith('.mjs')&&fs.readFileSync('data/'+n,'utf8').includes('bad'));globalThis.observed=Date.now();")
   for name,body in [('a','if(globalThis.bad)throw Error("bad snapshot")'),('right',''),('red','throw Error("unchanged failure")')]:
    put(self.r/(name+'.test.mjs'),"import {it} from 'vitest';import fs from 'node:fs';it('"+name+"',()=>{fs.appendFileSync("+json.dumps(str(self.seen))+",JSON.stringify({name:"+json.dumps(name)+",bad:globalThis.bad,at:globalThis.observed})+'\\n');"+body+"});")
   put(self.r/'test_right.py',"def test_right():\n    assert True\n")
@@ -89,21 +89,31 @@ class F:
   shutil.copytree(self.r/'node_modules',r/'node_modules',symlinks=True);self.roots.append(r);return r
 
 def seed(x,wrong=True):
- # The old runner copies good source, then the fixture adds a bad file while
- # the start reply is deliberately delayed. Observation logs prove what ran.
- x.start();t=threading.Thread(target=x.run);t.start()
- deadline=time.monotonic()+25;hit=False
- while time.monotonic()<deadline:
-  if any(e.get('method')=='start' and e['event']=='prepared' for e in x.wire()):
-   if wrong:put(x.r/'data/bad.mjs','bad')
-   hit=True;break
-  time.sleep(.003)
- t.join(35);assert not t.is_alive(),'start thread hung'
- r=type('Demand',(),{'returncode':0})();s=x.await_values();v=x.values(s);db=x.db();plain=x.oracle()
- obs=x.seen.read_text().splitlines() if x.seen.exists() else []
- proven=wrong and v.get('a.test.mjs')=='pass' and plain.get('a.test.mjs')=='fail'
- emit(event='seed',wire=x.wire(),hit=hit,wrong=proven,values=v,plain=plain,rows=db,observations=obs,demandRc=r.returncode,status=s if len(v)!=5 else None)
- return proven
+ # Reproduce the earlier real-beta failure at restart, sampling only after the
+ # new Tree export and before Run. Never edit during an observed test run.
+ x.start();x.run();x.await_values()
+ for attempt in range(12):
+  bad=x.r/'data/bad.mjs'
+  if bad.exists():bad.unlink();x.run();x.await_values()
+  x.stop();begin=time.time_ns()//1000000;marks={}
+  def mutate():
+   until=time.monotonic()+15
+   while time.monotonic()<until:
+    if any(e.get('method')=='tree' and e['event']=='request' and e['at']>=begin for e in x.wire()):
+     delay=[0,.05,.1,.2,.3,.4,.5,.6][attempt%8];time.sleep(delay)
+     if wrong:put(bad,'bad')
+     marks.update(at=time.time_ns()//1000000,delay=delay);return
+    time.sleep(.003)
+  t=threading.Thread(target=mutate);t.start();x.start();r=x.cli('run','--all','--force','--wait=1000');t.join(20)
+  assert not t.is_alive(),'mutation thread hung'
+  status=x.await_values();values=x.values(status);db=x.db();plain=x.oracle()
+  events=[e for e in x.wire() if e['at']>=begin];runs=[e['at'] for e in events if e.get('method')=='run' and e['event']=='request']
+  trees=[e['at'] for e in events if e.get('method')=='tree' and e['event']=='request']
+  hit=bool(trees and runs and marks and min(trees)<=marks['at']<=min(runs))
+  proven=wrong and hit and values.get('a.test.mjs')=='pass' and plain.get('a.test.mjs')=='fail'
+  emit(event='seed',attempt=attempt,hit=hit,wrong=proven,marks=marks,wire=events,values=values,plain=plain,rows=db,observations=x.seen.read_text().splitlines() if x.seen.exists() else [],demandRc=r.returncode,status=status if len(values)!=len(x.paths) else None)
+  if proven or not wrong:return proven
+ return False
 
 def upgrade(n,mode):
  x=F();ok=False
