@@ -209,7 +209,7 @@ impl Listing {
         created_at: i64,
     ) -> io::Result<Pass> {
         self.observe(ledger, watch, hints, now, created_at, &mut None)
-            .inspect_err(|_| subscription::failed(watch))
+            .inspect_err(|e| subscription::failed(watch, e))
     }
 
     fn observe(
@@ -405,6 +405,7 @@ impl Listing {
         {
             None
         } else {
+            crate::trace::note(format!("WATCH anew: lost {:?} rearm {} {}", hints.lost, watch.needs_rearm(), synced.as_ref().map_or("not synced".into(), |s| s.unlike(self, ledger, excluded, &rules))));
             let spec = self.spec(ledger, excluded, &rules)?;
             *synced = Some(Synced::new(self, ledger, excluded, &rules));
             Some(spec)

@@ -12,12 +12,17 @@ pub(super) struct Synced {
 }
 
 /// The next look starts anew, and knows nothing of what came and went.
-pub(super) fn failed(watch: &mut Watch) {
+pub(super) fn failed(watch: &mut Watch, why: &io::Error) {
+    crate::trace::note(format!("LOOK failed: {:?} {why}", why.kind()));
     watch.request_reconcile();
     watch.lose_entries();
 }
 
 impl Synced {
+    pub(super) fn unlike(&self, listing: &Listing, ledger: &Ledger, excluded: &BTreeSet<PathBuf>, rules: &Rules) -> String {
+        let new: Vec<_> = self.excluded.symmetric_difference(excluded).take(5).collect();
+        format!("extras {} owner {} excluded {new:?} links {} folders {:?}", !Arc::ptr_eq(&self.registration, &listing.registration), !Arc::ptr_eq(&self.owner, ledger.owner()), self.links != rules.links, self.folders.symmetric_difference(&rules.folders).take(5).filter_map(|id| ledger.paths().require(*id).ok()).collect::<Vec<_>>())
+    }
     pub(super) fn new(
         listing: &Listing,
         ledger: &Ledger,
@@ -63,7 +68,7 @@ impl Listing {
         self.names = None;
         let mut pass = self
             .observe(ledger, watch, hints, now, created_at, &mut synced)
-            .inspect_err(|_| failed(watch))?;
+            .inspect_err(|e| failed(watch, e))?;
         // Leave no proof on any error, including a failed update.
         self.synced = synced;
         self.names = Some(pass.names.clone());
