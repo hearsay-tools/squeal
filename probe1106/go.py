@@ -222,7 +222,7 @@ if CASE=='S':
    if mismatch:
     for pause in [.2,1,3,6]:
      time.sleep(max(0,pause-(time.monotonic()-clock)));st=x.status();later.append(dict(afterMs=round((time.monotonic()-clock)*1000),status=x.result(st)))
-    forced=x.cli('run','--force','--wait=5000','b.test.mjs');later.append(dict(forcedCode=forced.returncode,forcedText=(forced.stdout+forced.stderr)[-1800:],status=x.result(x.status())))
+    forced=x.cli('run','--fast','--force','--wait=5000');later.append(dict(forcedCode=forced.returncode,forcedText=(forced.stdout+forced.stderr)[-1800:],status=x.result(x.status())))
    emit(round=n,version=x.v,action=action,held=held,delayMs=delay,revertSpanMs=span,marks=marks,observations=records,warm=warm,initial=initial,final=observed,plain=oracle,mismatch=mismatch,faults=faults,db=db,later=later,reason=final['selection'].get('reason'))
   finally:x.close()
  for n in [0,4]:run(n,race)
