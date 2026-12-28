@@ -10,7 +10,7 @@ fn setup(case: usize) -> (Repo, Gate, std::ffi::OsString) {
     commit(&repo);
     let config=repo.runtime.join(".config/squeal"); fs::create_dir_all(&config).unwrap();
     let pool=|target:&str| object!{"target"=>target,"maxLeases"=>2,"runners"=>array!["node-test"],"lanes"=>"all","planning"=>"remote","whenLost"=>"not-run","diskCheck"=>object!{"enabled"=>false}};
-    let settings=object!{"pools"=>object!{"box"=>pool(if case==4 {"node@123-worker.example.org"} else {"bad"}),"second"=>pool("good")},"repositories"=>object!{repo.root.to_str().unwrap()=>object!{"start"=>"on-demand","whenFull"=>if case==2 || case==4 {"wait"} else {"not-run"},"stack"=>if case==3 {array!["box","second"]} else {array!["box"]}}};
+    let settings=object!{"pools"=>object!{"box"=>pool(if case==4 {"node@123-worker.example.org"} else {"bad"}),"second"=>pool("good")},"repositories"=>object!{repo.root.to_str().unwrap()=>object!{"start"=>"on-demand","whenFull"=>if case==2 || case==4 {"wait"} else {"not-run"},"stack"=>if case==3 {array!["box","second"]} else {array!["box"]}}}};
     fs::write(config.join("pools.json"),to_string(&settings)).unwrap();
     if matches!(case,0|2|3|4) {fs::write(repo.runtime.join("offline"),"").unwrap();}
     let ssh=repo.runtime.join("ssh");
