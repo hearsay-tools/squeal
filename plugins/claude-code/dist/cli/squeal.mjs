@@ -68491,7 +68491,8 @@ function walkSettings(project, inputs2, paths) {
       if (to.path !== void 0 && !/\$[\d&]/.test(to.path)) targets3.add(to.path);
       aliases.push([String(find), to.text]);
     }
-    said.push({ ...resolve71, alias: aliases, plugins: plugins.map((p) => p.name) });
+    const leading2 = plugins.filter((p) => p.resolveId || p.load || p.transform);
+    said.push({ ...resolve71, alias: aliases, plugins: leading2.map((p) => p.name) });
   }
   const { publicDir } = config;
   if (publicDir && !paths.isProjectFile(publicDir)) return;

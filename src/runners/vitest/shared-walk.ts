@@ -169,7 +169,10 @@ export function walkSettings(
       if (to.path !== undefined && !/\$[\d&]/.test(to.path)) targets.add(to.path);
       aliases.push([String(find), to.text]);
     }
-    said.push({ ...resolve, alias: aliases, plugins: plugins.map((p) => p.name) });
+    // Those that can lead an import. Vite adds others by who started it: one
+    // that forwards the console for an agent, one that sets the root for us.
+    const leading = plugins.filter((p) => p.resolveId || p.load || p.transform);
+    said.push({ ...resolve, alias: aliases, plugins: leading.map((p) => p.name) });
   }
   const { publicDir } = config;
   if (publicDir && !paths.isProjectFile(publicDir)) return;
