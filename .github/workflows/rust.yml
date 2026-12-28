@@ -4,13 +4,13 @@ on:
     inputs:
       phase:
         type: choice
-        options: [pilot, counted, mutations]
+        options: [pilot, counted, mutations, verify]
         default: pilot
 permissions:
   contents: read
 jobs:
   probe:
-    if: inputs.phase != 'mutations'
+    if: inputs.phase == 'pilot' || inputs.phase == 'counted'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -108,7 +108,7 @@ jobs:
           name: review-1091-mutation-${{ matrix.kind }}
           path: '*.log'
   verify:
-    if: inputs.phase == 'pilot'
+    if: inputs.phase == 'verify'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
