@@ -492,7 +492,6 @@ fn serve_layout(
     initial: Option<crate::socket::Settings>,
     after_bind: &dyn Fn(),
 ) -> io::Result<()> {
-    let _panics = crate::panics::watch(&scratch);
     let mut start = Start::new(&scratch, None);
     let guard = if inherited {
         ServerGuard::inherit(&scratch)?

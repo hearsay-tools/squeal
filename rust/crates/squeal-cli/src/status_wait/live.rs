@@ -216,7 +216,7 @@ impl Live {
     }
     pub(super) fn wake(&self, end: Instant, io: &mut crate::Io<'_>) {
         if Instant::now() < end
-            && let Err(e) = self.explicit(Explicit::Wake(None), end)
+            && let Err(e) = self.explicit(Explicit::Wake, end)
         {
             let _ = writeln!(io.stderr, "squeal status: remote wake not confirmed: {e}");
         }

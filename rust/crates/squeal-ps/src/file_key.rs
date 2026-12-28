@@ -23,11 +23,6 @@ pub fn device_key(dev: u64, ino: u64) -> String {
     format!("{major:02x}:{minor:02x}:{ino}")
 }
 
-/// `key.slice(key.lastIndexOf(":") + 1)`.
-pub fn inode_of(key: &str) -> &str {
-    key.rfind(':').map_or(key, |at| &key[at + 1..])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

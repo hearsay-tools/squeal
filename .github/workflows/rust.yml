@@ -27,5 +27,6 @@ jobs:
             ~/.cargo/git/db
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-1098-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - run: cargo test --locked -p squeal-cli --test cli -- a_kept_request_keeps_its_place --nocapture --test-threads=1
-
+      - run: cargo test --locked -p squeal-cli --test cli -- daemon::saturation --nocapture --test-threads=1
+      - run: cargo test --locked -p squeal-daemon --features dev-harness --test daemon_service -- --test-threads=1 socket::protocol socket::round
+      - run: cargo clippy --locked -p squeal-cli -p squeal-daemon --all-targets -- -D warnings

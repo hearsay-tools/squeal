@@ -245,59 +245,26 @@ impl Tracker {
             child.recheck();
         }
     }
-    /// Whether it was admitted.
-    pub fn start(&mut self, owner: &Owner, e: &WorktreeEngine, call: Call) -> bool {
-        let reply = Some(call.reply.clone());
-        let reply = match self.admit(owner, e, &call.command, reply) {
-            Ok(None) => return true, // the opening write now owns the reply
+    pub fn start(&mut self, owner: &Owner, e: &WorktreeEngine, call: Call) {
+        let reply = match self.admit(owner, e, &call) {
+            Ok(None) => return, // the opening write now owns the reply
             Ok(Some(receipt)) => Ok(receipt),
             Err(error) => Err(error),
         };
-        let admitted = reply.is_ok();
         let _ = call.reply.try_send(reply);
-        admitted
-    }
-    /// As `start`, for a request whose client has gone. False: not now.
-    pub fn start_kept(
-        &mut self,
-        owner: &Owner,
-        e: &WorktreeEngine,
-        fast: bool,
-        force: bool,
-    ) -> io::Result<bool> {
-        let view = e.status_view();
-        let asked = Command::Explicit(Explicit::Checkpoint {
-            revision: view.control().revision,
-            withdrawals: view.withdrawals() as i64,
-            fast,
-            force,
-        });
-        match self.admit(owner, e, &asked, None) {
-            Ok(_) => Ok(true),
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::InvalidInput
-                ) =>
-            {
-                Ok(false)
-            }
-            Err(e) => Err(e),
-        }
     }
     fn admit(
         &mut self,
         owner: &Owner,
         e: &WorktreeEngine,
-        asked: &Command,
-        reply: Option<Reply>,
+        call: &Call,
     ) -> io::Result<Option<Response>> {
         let Command::Explicit(Explicit::Checkpoint {
             revision,
             withdrawals,
             fast,
             force,
-        }) = *asked
+        }) = call.command
         else {
             unreachable!()
         };
@@ -387,7 +354,7 @@ impl Tracker {
             );
         }
         let write = store::open(owner, &active)?;
-        let opening = Slot::Opening(active, write, reply);
+        let opening = Slot::Opening(active, write, Some(call.reply.clone()));
         if covering.is_some() {
             self.children.push(opening);
         } else {

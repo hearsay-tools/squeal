@@ -1,6 +1,5 @@
 //! The stable release's own daemon log. A detached daemon's stderr is /dev/null.
 use super::Scratch;
-use crate::panics;
 use squeal_store::{StoreKind, layout};
 use std::{
     fs,
@@ -46,15 +45,7 @@ impl Scratch {
     pub fn log_ended(&self, e: &io::Error) {
         if let Some(id) = self.own_log() {
             let why = e.to_string().replace('\n', " ");
-            let after = panics::last().map_or(String::new(), |p| format!(", after a thread {p}"));
-            self.log(&id, &format!("{ENDED}{why}{after}"));
-        }
-    }
-
-    /// The same for a panic, which no caller comes back from.
-    pub(crate) fn log_panicked(&self, panic: &str) {
-        if let Some(id) = self.own_log() {
-            self.log(&id, &format!("{ENDED}{panic}"));
+            self.log(&id, &format!("{ENDED}{why}"));
         }
     }
 

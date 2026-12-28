@@ -163,8 +163,6 @@ fn options(i: &Fields) -> Decoded<OutstandingOptions> {
         all: flag("all")?,
         base: o.opt("base", text)?,
         locked: flag("locked")?,
-        // TypeScript has no such option.
-        remote_lost: false,
     })
 }
 

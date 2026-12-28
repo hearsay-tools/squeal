@@ -142,21 +142,15 @@ impl Plan {
                 || live.inventory(false),
             )
         };
-        let full = matches!(self.args.mode, Mode::All | Mode::Fast);
-        let full = full.then_some(self.args.mode == Mode::Fast);
         let (live, mut first) = serving::opened(&self.root, end, || {
             let live = Live::connect(&self.root, end, true)?;
-            let first = live.wake(full).and_then(|()| {
-                if self.lint.is_some() {
-                    live.snapshot(true, false)
-                } else {
-                    listed(&live)
-                }
-            });
-            match first {
-                Ok(first) => Ok((live, first)),
-                Err(e) => Err(live.kept(self, e)),
-            }
+            live.wake()?;
+            let first = if self.lint.is_some() {
+                live.snapshot(true, false)?
+            } else {
+                listed(&live)?
+            };
+            Ok((live, first))
         })?;
         if let Some(lint) = &self.lint {
             return lint.run(self, io, &live, &first);

@@ -5,7 +5,6 @@
 
 use std::path::Path;
 
-use crate::file_key::inode_of;
 use crate::js::{number_text, string_to_number};
 use crate::proc_parse::{
     ListenerLine, boot_time, cpu_time, kilobytes, listener_line, lock_line, pressure, stat_row,
@@ -183,47 +182,6 @@ impl PsSource for ProcSource {
                 .filter_map(|fd| self.proc.link(&format!("{dir}/{}", number_text(fd))))
                 .collect(),
         )
-    }
-
-    /// By `fdinfo`, which the kernel writes under the file's own lock. `/proc/locks` is built in
-    /// pieces: while other processes take and drop locks, a read can skip one that is held.
-    fn open_locks(
-        &self,
-        pid: f64,
-        wanted: &dyn Fn(&str) -> bool,
-    ) -> Option<Vec<(String, Option<bool>)>> {
-        let pid = number_text(pid);
-        let mut found = Vec::new();
-        for name in self.proc.names(&format!("{pid}/fd"))? {
-            let Some(fd) = pid_of(&name) else { continue };
-            let fd = number_text(fd);
-            let link = || self.proc.link(&format!("{pid}/fd/{fd}"));
-            let Some(path) = link().filter(|p| wanted(p)) else {
-                continue;
-            };
-            let info = self.proc.text(&format!("{pid}/fdinfo/{fd}"));
-            // Closed meanwhile: the number can name another file now.
-            if link().as_ref() != Some(&path) {
-                continue;
-            }
-            // It can have named another file between two equal links. By inode, as
-            // `lock_holders.rs`: btrfs shows another device there than `stat`.
-            let key = self.file_key(Path::new(&path));
-            let held = info.zip(key).and_then(|(info, key)| {
-                let locks: Vec<_> = info
-                    .lines()
-                    .filter_map(|line| lock_line(line.strip_prefix("lock:")?))
-                    .collect();
-                let own = locks.iter().all(|l| inode_of(&l.file) == inode_of(&key));
-                own.then(|| {
-                    locks.iter().any(|l| {
-                        l.kind == "POSIX" && !l.blocked && l.access == crate::Access::Write
-                    })
-                })
-            });
-            found.push((path, held));
-        }
-        Some(found)
     }
 
     fn lifetime_lock_held(&self, pid: f64, path: &Path) -> Option<bool> {

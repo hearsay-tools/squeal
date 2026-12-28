@@ -1,7 +1,7 @@
 //! 032-1095: the worktrees a native clone daemon serves, and the work that waits in each. The
 //! daemon holds `<common>/squeal/locks/<worktree id>.sqlite` from before it opens a worktree
-//! until it has closed it (`squeal-daemon`'s `root_lock.rs`), so the locks of its open files say
-//! what is open now. The store cannot: a row and its `serving` time outlive the close.
+//! until it has closed it (`squeal-daemon`'s `root_lock.rs`), so its open files and the lock
+//! table say what is open now. The store cannot: a row and its `serving` time outlive the close.
 
 use std::fs;
 use std::io::ErrorKind::{NotADirectory, NotFound};
@@ -10,11 +10,12 @@ use std::path::Path;
 use rusqlite::Connection;
 
 use crate::PsSource;
-use crate::model::discover::{FoundDaemon, lock_file_parts};
+use crate::model::discover::{FoundDaemon, holds, lock_file_parts};
 use crate::model::pids::PidMap;
 use crate::model::sql::{all, get};
 use crate::model::types::PsUnknown;
 use crate::model::work::{PENDING, open_store};
+use crate::types::LockEntry;
 
 /// One worktree a native daemon serves. Without a readable store only its id is known.
 #[derive(Debug, Clone, PartialEq)]
@@ -33,7 +34,11 @@ pub struct ServedReading {
     pub unknown: Vec<PsUnknown>,
 }
 
-pub fn read_served(source: &dyn PsSource, daemons: &[FoundDaemon]) -> ServedReading {
+pub fn read_served(
+    source: &dyn PsSource,
+    daemons: &[FoundDaemon],
+    locks: Option<&[LockEntry]>,
+) -> ServedReading {
     let mut out = ServedReading::default();
     for d in daemons.iter().filter(|d| d.is_native()) {
         let pid = squeal_json::number(d.row.pid);
@@ -41,7 +46,7 @@ pub fn read_served(source: &dyn PsSource, daemons: &[FoundDaemon]) -> ServedRead
             let what = format!("daemon {pid} {what}");
             out.unknown.push(PsUnknown::new(what, why));
         };
-        let Some(ids) = open_ids(source, d) else {
+        let Some(ids) = open_ids(source, d, locks) else {
             let why = "its open files cannot be read, or it ended meanwhile";
             name("worktrees", why);
             name("work", why);
@@ -69,18 +74,23 @@ pub fn read_served(source: &dyn PsSource, daemons: &[FoundDaemon]) -> ServedRead
     out
 }
 
-/// The ids whose lock `d` holds; `None` when that cannot be told for each open lock file.
-fn open_ids(source: &dyn PsSource, d: &FoundDaemon) -> Option<Vec<String>> {
-    let id_of = |path: &str| {
-        let (common, id) = lock_file_parts(path)?;
-        (d.common_dir.as_deref() == Some(common.as_str())).then_some(id)
-    };
-    let mut ids = Vec::new();
-    for (path, held) in source.open_locks(d.row.pid, &|p| id_of(p).is_some())? {
-        if held? {
-            ids.extend(id_of(&path));
-        }
-    }
+/// The ids whose lock `d` holds. Without a lock table (macOS) an open lock file is the evidence:
+/// the daemon closes one that it does not get.
+fn open_ids(
+    source: &dyn PsSource,
+    d: &FoundDaemon,
+    locks: Option<&[LockEntry]>,
+) -> Option<Vec<String>> {
+    let mut ids: Vec<String> = source
+        .open_paths(d.row.pid)?
+        .iter()
+        .filter_map(|path| {
+            let (common, id) = lock_file_parts(path)?;
+            let own = d.common_dir.as_deref() == Some(common.as_str());
+            let held = holds(source, d.row.pid, Some(path), locks) != Some(false);
+            (own && held).then_some(id)
+        })
+        .collect();
     ids.sort();
     ids.dedup();
     Some(ids)

@@ -34,19 +34,8 @@ pub fn remote_lines(remote: Option<&JsString>) -> Vec<JsString> {
     match remote {
         None => Vec::new(),
         Some(line) if starts_with(line, IDLE_RELEASED_PREFIX) => vec![line.clone()],
-        Some(line) if lease_wait_of(line).is_some() => vec![js![
-            "Remote: ",
-            line,
-            "; Squeal looks again by itself, at an unreachable pool once a minute"
-        ]],
         Some(line) => vec![js!["Remote: ", line]],
     }
-}
-
-/// The summary names the lane's own next try (`remote_summary_line`), so the machine is away.
-pub fn remote_lost(line: &JsString) -> bool {
-    line.to_string_lossy()
-        .contains("; Squeal tries again by itself from ")
 }
 
 /// `containerLines(s)`: `Containers: <line>` while the daemon keeps one.
@@ -149,29 +138,4 @@ fn an_unlisted_worktree_says_why_no_pool_was_free() {
     );
     let starts = "stack dormant: starts on first code edit or squeal run (a)";
     assert_eq!(said(starts), DORMANT_UNLISTED);
-}
-
-#[test]
-fn a_lost_machine_is_one_that_its_lane_tries_again() {
-    let line = "pool a: ssh a: unreachable (x); Squeal tries again by itself from 2026-11-24T12:00:00.000Z; edit runs of node-test";
-    assert!(remote_lost(&line.into()));
-    assert!(!remote_lost(&"pool a: ssh a: awake".into()));
-}
-
-#[test]
-fn a_wait_for_a_pool_says_that_nobody_has_to_ask_again() {
-    let said = |line: &str| {
-        remote_lines(Some(&line.into()))[0]
-            .to_string_lossy()
-            .into_owned()
-    };
-    let line = "stack dormant: waiting for lease: a unreachable (x)";
-    assert_eq!(
-        said(line),
-        format!(
-            "Remote: {line}; Squeal looks again by itself, at an unreachable pool once a minute"
-        )
-    );
-    let line = "pool a: ssh a: awake";
-    assert_eq!(said(line), format!("Remote: {line}"));
 }

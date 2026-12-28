@@ -108,7 +108,7 @@ impl WorktreeEngine {
 
     /// Merge a committed observation snapshot between writes, including during a run.
     /// Retry WouldBlock after ack. Returns true when growth fences admission and
-    /// requires new keys. Other projects are retained for future selections.
+    /// requests a full pass. Other projects are retained for future selections.
     pub fn merge_shared(
         &mut self,
         observed: Option<&Value>,
@@ -146,14 +146,7 @@ impl WorktreeEngine {
         if growth.shared || !self.can_grow_files() {
             self.keying.invalidate();
             self.note_withdrawal()?;
-            if self.state == State::Quiet && !growth.shared {
-                // The peer withdrew these keys in the write that added the reads
-                // (journal::shared::publish). The withdrawal bars comparison asleep;
-                // list on the next use, not in every resting worktree (032-1092).
-                self.later.missed = true;
-            } else {
-                self.reconcile();
-            }
+            self.reconcile();
             return Ok(true);
         }
         let ids = growth.files.iter();

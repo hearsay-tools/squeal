@@ -103,16 +103,8 @@ fn each_answer_and_the_end_ring_once_they_can_be_taken() {
         let _ = tell.send(());
     }));
     let first = client.request(Method::TestFiles, vec![], WAIT).unwrap();
-    // The greeting's reply can ring too, if its ring comes after `on_answer`.
-    let mut one = None;
-    for _ in 0..2 {
-        rung.recv_timeout(WAIT).unwrap();
-        one = first.try_take();
-        if one.is_some() {
-            break;
-        }
-    }
-    assert_eq!(one.unwrap().unwrap(), "one");
+    rung.recv_timeout(WAIT).unwrap();
+    assert_eq!(first.try_take().unwrap().unwrap(), "one");
     let second = client.request(Method::TestFiles, vec![], WAIT).unwrap();
     rung.recv_timeout(WAIT).unwrap();
     assert!(second.try_take().unwrap().is_err());

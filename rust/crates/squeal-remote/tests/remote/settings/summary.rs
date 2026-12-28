@@ -100,47 +100,6 @@ fn newest_proof_worst_lane_and_earliest_disk_recheck() {
     }
 }
 
-/// #394: what a person reads while the machine is away.
-#[test]
-fn a_lost_machine_names_its_next_try_and_what_helps_beside_another_pool() {
-    let lost = |state, reason: Option<&str>| LaneReport {
-        reason: reason.map(str::to_owned),
-        retry_at: Some(AT),
-        ..LaneReport::new(state)
-    };
-    let tries = "Squeal tries again by itself from 2026-11-24T12:00:00.000Z";
-    let stays = "this daemon stays with lan: squeal stop, then squeal start looks at each pool again (local, lan)";
-    for state in [LaneState::Refused, LaneState::Unreachable] {
-        for reason in [None, Some("ssh exited 255")] {
-            let mut later = lost(state, reason);
-            later.retry_at = Some(AT + 60_000);
-            let reports = [later, lost(state, reason)];
-            let line = remote_summary_line(&input(&reports)).unwrap();
-            assert!(line.contains(&format!("; {tries}; ")), "{line}");
-            let bound = StackState::Remote {
-                pool: "lan",
-                line: &line,
-            };
-            let alone = stack_summary_line(bound, "lan", &[]);
-            assert_eq!(alone, format!("pool lan: {line}"));
-            let bound = stack_summary_line(bound, "local, lan", &[]);
-            assert_eq!(bound, format!("{alone}; {stays}"));
-            let facts = summary_facts(&bound);
-            assert_eq!((facts.reason, facts.next_check), (reason, None));
-            assert!(facts.planning_remote);
-        }
-    }
-    // Nothing is said of a machine that answers, or of a try that nobody makes.
-    for report in [
-        lost(LaneState::Ready, None),
-        LaneReport::new(LaneState::Unreachable),
-    ] {
-        let reports = [report];
-        let line = remote_summary_line(&input(&reports)).unwrap();
-        assert!(!line.contains("by itself"), "{line}");
-    }
-}
-
 #[test]
 fn every_lane_shape_round_trips_alone_and_as_a_bound_pool() {
     use LaneState::*;
