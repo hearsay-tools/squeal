@@ -21,6 +21,7 @@ export class Side {
     this.hooks = [];
     this.phase = null;
     this.env = {
+      GIT_NO_REPLACE_OBJECTS: "1",
       HOME: join(work, "home"),
       XDG_RUNTIME_DIR: join(work, "run"),
       TMPDIR: join(work, "tmp"),

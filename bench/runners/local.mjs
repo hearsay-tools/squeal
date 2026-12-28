@@ -118,6 +118,7 @@ async function session() {
 
   await sleep(3000);
   for (const i of [5, 6, 17, 28]) await breakAndFix("edit", first, i);
+  return; // 032-1100 edits only
   for (const i of runner === "mixed" ? [20, 21] : [20])
     for (const broken of [true, false]) {
       const path = plan.dataPath(i);
