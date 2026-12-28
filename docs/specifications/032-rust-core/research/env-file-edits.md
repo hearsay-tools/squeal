@@ -2,7 +2,7 @@
 
 **Answer: the beta and stable do the same. After an edit of an env file that Vite or the config reads, both keep the old pass, in every form and every round.** No regression of the beta. In one form (an alias) the beta heals with a restart and stable does not.
 
-Compared: the published Linux package of `0.2.0-beta.242` (`055be0f6a9`) and stable from its tag `squeal--v0.1.812` (`ace84ed8f3`). Vitest 5.0.3 with Vite 8.4.0, Node 26. Run 52281284122 on GitHub's machines, each round with folders and a store of its own version. Plain Vitest failed the test after the edit in every round.
+Compared: the published Linux package of `0.2.0-beta.242` (`055be0f6a9`) and stable from its tag `squeal--v0.1.812` (`ace84ed8f3`). Vitest 5.0.3 with Vite 8.4.0, Node 26. Runs 52281284122 and 52283444925 on GitHub's machines, each version with folders and a store of its own. Plain Vitest failed the test after the edit in every round.
 
 ## What stays after the edit
 
@@ -15,33 +15,33 @@ Read after the daemon settled, at least 6 seconds after the edit. The answers ar
 
 ## Table
 
-Each cell: does the old pass stay, and in how many rounds. "Heals with" is the same for all rounds of a cell. Tried ways: `run --all`, `run --all --force`, an edit of a source file (first one the test does not import, then one it does), `squeal stop` and `start`. Four rounds of each way, so 16 edits in a full cell.
+Each cell: does the old pass stay, and in how many rounds. "Heals with" is the same for all rounds of a cell. Tried ways: `run --all`, `run --all --force`, an edit of a source file (first one the test does not import, then one it does), `squeal stop` and `start`. At least four rounds of each way, so 16 edits or more in a cell.
 
 | Form, and the file that changes | Beta: old pass stays | Stable: old pass stays | Beta heals with | Stable heals with |
 | --- | --- | --- | --- | --- |
 | 1. `import.meta.env`, no config: `.env` | yes, 16 of 16 | yes, 16 of 16 | stop and start | stop and start |
 | 1. the same: `.env.test` | yes, 16 of 16 | yes, 16 of 16 | stop and start | stop and start |
-| 1. the same: `.env.local` | yes, 16 of 16 | yes, 9 of 9 | stop and start | stop and start |
-| 1. the same: `.env.test.local` | yes, 16 of 16 | yes, 9 of 9 | stop and start | stop and start |
+| 1. the same: `.env.local` | yes, 24 of 24 | yes, 17 of 17 | stop and start | stop and start |
+| 1. the same: `.env.test.local` | yes, 24 of 24 | yes, 17 of 17 | stop and start | stop and start |
 | 2. `loadEnv` gives `test.env`: `.env` | yes, 16 of 16 | yes, 16 of 16 | stop and start | stop and start |
 | 2. the same: `.env.test` | yes, 16 of 16 | yes, 16 of 16 | stop and start | stop and start |
-| 2. the same: `.env.local` | yes, 16 of 16 | yes, 9 of 9 | stop and start | stop and start |
-| 2. the same: `.env.test.local` | yes, 16 of 16 | yes, 8 of 8 | stop and start | stop and start |
+| 2. the same: `.env.local` | yes, 24 of 24 | yes, 17 of 17 | stop and start | stop and start |
+| 2. the same: `.env.test.local` | yes, 24 of 24 | yes, 16 of 16 | stop and start | stop and start |
 | 3. `loadEnv` gives `define` | yes, 16 of 16 | yes, 16 of 16 | stop and start | stop and start |
 | 3. `loadEnv` gives a plugin option | yes, 16 of 16 | yes, 16 of 16 | none of the four | none of the four |
 | 4. `loadEnv` picks an alias | yes, 16 of 16 | yes, 16 of 16 | stop and start | none of the four |
 | 5. the config reads the file with `readFileSync` into `test.env` | yes, 16 of 16 | yes, 16 of 16 | stop and start | stop and start |
 | 5. the config has `import 'dotenv/config'` | yes, 16 of 16 | yes, 16 of 16 | none of the four | none of the four |
 | 6. form 1, `.env.test` created | yes, 16 of 16 | yes, 16 of 16 | stop and start | stop and start |
-| 6. form 1, `.env.local` created | yes, 16 of 16 | yes, 9 of 9 | stop and start | stop and start |
+| 6. form 1, `.env.local` created | yes, 24 of 24 | yes, 17 of 17 | stop and start | stop and start |
 | 6. form 1, `.env.test` deleted | yes, 16 of 16 | yes, 16 of 16 | stop and start | stop and start |
 | 6. form 1, `.env.local` deleted | yes, 16 of 16 | yes, 16 of 16 | stop and start | stop and start |
 | 6. form 2, `.env.test` created | yes, 16 of 16 | yes, 16 of 16 | stop and start | stop and start |
-| 6. form 2, `.env.local` created | yes, 16 of 16 | yes, 8 of 8 | stop and start | stop and start |
+| 6. form 2, `.env.local` created | yes, 24 of 24 | yes, 16 of 16 | stop and start | stop and start |
 | 6. form 2, `.env.test` deleted | yes, 16 of 16 | yes, 16 of 16 | stop and start | stop and start |
 | 6. form 2, `.env.local` deleted | yes, 16 of 16 | yes, 16 of 16 | stop and start | stop and start |
 
-The `.local` rows with fewer than 16 on stable met a time limit (cause 2 below). Run 52283444925 fills them; its numbers are not in yet.
+Six `.local` rows have other totals: stable met a time limit in the first run (cause 2 below), and the second run added rounds for both versions.
 
 More rounds, the same result in both versions:
 
@@ -79,4 +79,4 @@ On branch `cez/60735288-rev-1082b-env`, `probes/env-file-edits/`: `forms.mjs` ha
 
     HEAL=all,force,source,restart node probe.mjs <beta|stable> <package folder> <prepared folder> <form> <rounds> <out.jsonl>
 
-`HEAL` also takes `restartforce` and `wait`. `DEFAULTS=1` uses Squeal's default settings. Every run has its own `HOME`, `XDG_*` folders and store. The workflow on this branch is for the probe only and is never to be integrated.
+`HEAL` also takes `restartforce` and `wait`. `DEFAULTS=1` uses Squeal's default settings. Every run has its own `HOME`, `XDG_*` folders and store. The two runs used the first commit of the probe. Later it also got `restartforce`, the key in each row and a longer wait after a start, which the local runs used. The workflow on this branch is for the probe only and is never to be integrated.
