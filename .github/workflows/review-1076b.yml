@@ -17,7 +17,7 @@ jobs:
     needs: plan
     name: rounds ${{ matrix.case }}${{ matrix.shard }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 28
+    timeout-minutes: 40
     strategy: {fail-fast: false, matrix: {include: '${{ fromJSON(needs.plan.outputs.rounds) }}'}}
     steps:
       - uses: actions/checkout@v4

@@ -20,7 +20,7 @@ M = {  # name: (commit, file, old, new)
  "nearly-all-twice": ("d6fee74", E+"first/needed.rs", "long.saturating_sub(own) >", "long.saturating_sub(own * 0) >"),
  "rest-forgets-the-edit": ("d6fee74", E+"first.rs", "        self.first.affected.extend(left);\n", "        drop(left.collect::<Vec<_>>());\n"),
  "folder-rule-for-files": ("2aa16f2", E+"scan/cache.rs", "filter(|(f, c)| !ends(f, c, &paths));", "filter(|(f, _)| !paths.contains(f.path.as_str()));"),
- "folder-makes-wide": ("2aa16f2", E+"scan/cache.rs", "        let left = self.closures.iter()", "        if changes.is_empty() { return 0; }\n        let left = self.closures.iter()"),
+ "folder-makes-wide": ("2aa16f2", E+"first/needed.rs", "listed.saturating_sub(holds) >", "listed.saturating_sub(holds.saturating_sub(self.affected.len())) >"),
 }
 if len(sys.argv) == 1:
     import json; print(json.dumps(list(M)))

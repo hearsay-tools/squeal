@@ -213,7 +213,7 @@ class Side:
     # --- one round
     def round(self, k):
         r = self.rand
-        kind = (A_KINDS if O.case == "A" else B_KINDS)[(O.shard * O.rounds + k) % (9 if O.case == "A" else 5)]
+        kind = (A_KINDS if O.case == "A" else B_KINDS)[(O.shard + k) % (9 if O.case == "A" else 5)]
         stamp = (O.shard + 1) * 1000 + (k + 1) * 10
         prelude, d0, d1 = (O.case == "B" or k % 2 == 1), r.uniform(0.8, 2.6), r.uniform(0, 6)
         t_begin, log, wall = self.now(), [], time.time() * 1000
@@ -232,7 +232,12 @@ class Side:
         t_break = self.now()
         extra = {}
         if O.case == "A":
-            time.sleep(d1)
+            if k == 0:  # the second change comes while only the first part is listed
+                end = time.monotonic() + 15
+                while time.monotonic() < end and not self.acted(t_break, 1e9):
+                    time.sleep(.02)
+            else:
+                time.sleep(d1)
             t_second = self.now()
             {"back": lambda: self.helper(0, 0), "other": lambda: self.write(f"src/m/m{N-1}.mjs", f"export const second = i => 1; // {stamp}\n"),
              "newfile": lambda: self.write("test/new.test.mjs", self.test(1).replace("probe-001", "probe-901")),
