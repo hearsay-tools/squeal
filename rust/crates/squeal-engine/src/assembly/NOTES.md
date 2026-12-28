@@ -553,6 +553,10 @@ Only Vitest from version 4 on gives what is needed (`Environment::walks`,
   - the walk is not stored for others. The next daemon takes it over again and
     confirms it again.
   - the worktree does not rest.
+- **Nothing waits where nothing is confirmed.** The first part of a listing
+  makes all its walks here, as its runs are saved before the whole list exists.
+  After a stop, a run whose walk is not confirmed is dropped at once. If the
+  test runner ends while a run waits for it, the runner starts again.
 - **What a source may hold.** Vite writes the imports of a glob from the files
   that are there, and no path of the walk names one that only another worktree
   has. So the runner reads the syntax tree of each module, not its text. The

@@ -103,12 +103,20 @@ impl WorktreeEngine {
     }
 
     /// The first run that has ended and needs a walk still. One that has all
-    /// goes before it.
+    /// goes before it. Where nothing confirms a walk nothing waits for one:
+    /// those results are dropped, and their tests run again.
     pub(in crate::assembly) fn awaits_walks(&mut self) -> bool {
-        let unconfirmed = &self.walks.unconfirmed;
-        if unconfirmed.is_empty() {
+        if self.walks.unconfirmed.is_empty() {
             return false;
         }
+        if !self.can_confirm() || self.restart {
+            for f in self.flights.iter_mut().filter(|f| !f.active()) {
+                let files = f.files.iter().zip(&f.tier.files);
+                let open = files.filter(|(file, _)| self.walks.unconfirmed.has(file));
+                f.barred.extend(open.map(|(_, id)| *id));
+            }
+        }
+        let unconfirmed = &self.walks.unconfirmed;
         // Nothing of a barred file is saved, so nothing waits for its walk.
         let free = |f: &Flight| {
             let mut files = f.files.iter().zip(&f.tier.files);
@@ -147,14 +155,23 @@ impl WorktreeEngine {
             })
     }
 
+    fn can_confirm(&self) -> bool {
+        !self.stopping && !self.inventory.partial && !self.tentative_inventory()
+    }
+
     /// Goes on with the walks. True: one was another, and a listing is due.
     pub(in crate::assembly) fn confirm_walks(&mut self) -> io::Result<bool> {
-        if self.stopping
-            || self.state != State::Ready
-            || !self.published()
-            || self.inventory.partial
-            || self.tentative_inventory()
-        {
+        if self.state != State::Ready || !self.can_confirm() {
+            return Ok(false);
+        }
+        // The run that waits is the only one to ask for its session.
+        let dead = self.hosts.iter().position(|h| !h.healthy());
+        if let Some(part) = dead.filter(|_| self.awaits_walks()) {
+            self.walks.unconfirmed.interrupt();
+            self.lost_session(part, "the test runner ended before it confirmed the walks")?;
+            return Ok(true);
+        }
+        if !self.published() {
             return Ok(false);
         }
         self.take_confirmed()?;
@@ -172,7 +189,7 @@ impl WorktreeEngine {
             let part = id.map(|id| self.inventory.part(id));
             let Some(part) = part.filter(|p| matches!(self.hosts.get(*p), Some(Host::Js(_))))
             else {
-                self.walks.unconfirmed.drop(&file);
+                self.give_up_walk(&file);
                 continue;
             };
             if self.published_walk(part, &file).is_none() {
@@ -210,10 +227,7 @@ impl WorktreeEngine {
                 Some(Err(e)) => {
                     // The next listing asks the runner, and tells what is wrong.
                     self.walks.unconfirmed.refuted.insert(call.file);
-                    if self.fail_part(call.part, &e.to_string()) {
-                        return Ok(());
-                    }
-                    return Err(io::Error::other(e));
+                    return self.lost_session(call.part, &e.to_string());
                 }
             }
         }
@@ -221,15 +235,38 @@ impl WorktreeEngine {
         Ok(())
     }
 
-    /// Its runs so far were of a key that was not the file's.
-    fn differs(&mut self, file: TestFileRef) {
-        if let Some(id) = self.inventory.id(&self.ledger, &file) {
+    /// The part starts again, or all of them do.
+    fn lost_session(&mut self, part: usize, why: &str) -> io::Result<()> {
+        if !self.fail_part(part, why) {
+            return Err(io::Error::other(why));
+        }
+        self.reconcile();
+        Ok(())
+    }
+
+    /// Its runner is gone, or the file. The next listing walks it again.
+    fn give_up_walk(&mut self, file: &TestFileRef) {
+        self.bar(file);
+        for part in self.cache.values_mut() {
+            part.forget(std::slice::from_ref(file));
+        }
+        self.walks.unconfirmed.drop(file);
+    }
+
+    /// Its runs so far count for nothing.
+    fn bar(&mut self, file: &TestFileRef) {
+        if let Some(id) = self.inventory.id(&self.ledger, file) {
             for f in self.flights.iter_mut() {
                 if f.tier.files.contains(&id) {
                     f.barred.insert(id);
                 }
             }
         }
+    }
+
+    /// Its runs so far were of a key that was not the file's.
+    fn differs(&mut self, file: TestFileRef) {
+        self.bar(&file);
         let unconfirmed = &mut self.walks.unconfirmed;
         let rounds = unconfirmed.since.map_or(0, |(_, n)| n);
         if unconfirmed.differ.is_empty() {

@@ -28,6 +28,10 @@ impl Part {
             self.closures.remove(file);
         }
     }
+    /// Without the walks that this worktree has not confirmed.
+    pub(super) fn forget_taken(&mut self, unconfirmed: &Unconfirmed) {
+        self.closures.retain(|file, _| !unconfirmed.has(file));
+    }
     pub(in crate::assembly) fn environments(&self) -> &[Environment] {
         &self.environments
     }

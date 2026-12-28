@@ -568,6 +568,123 @@ fn a_result_whose_walk_turns_out_different_is_dropped() {
     assert_eq!(dropped.len(), 3, "{dropped:?}");
 }
 
+/// A listing of more files than `over` has a first part with an edit's tests.
+fn start_first(b: &Scratch, store: &Arc<Store>, over: usize) -> (WorktreeEngine, Said) {
+    let mut reg = b.reg();
+    reg.whole_listing = over;
+    start_with(reg, Some(store))
+}
+/// Until a run has ended whose files wait for their walks.
+fn held(e: &mut WorktreeEngine) {
+    until_in(30, || {
+        pump(e, 0);
+        let s = e.control();
+        s.settling && e.unconfirmed() > 0
+    });
+}
+
+/// It runs and is saved before anything is confirmed.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_first_part_waits_for_no_walk() {
+    let (a, store, one) = picked("first-one");
+    let b = picks("first-two", "two");
+    fs::remove_file(b.0.join("repo/t0.test.mjs")).unwrap();
+    let (mut e, _) = start_first(&b, &store, 3);
+    until_in(30, || {
+        pump(&mut e, 0);
+        e.status().ready
+    });
+    let test = fs::read_to_string(a.0.join("repo/t0.test.mjs")).unwrap();
+    b.write("t0.test.mjs", &test);
+    e.reconcile();
+    let keys = confirmed(&mut e);
+    e.shutdown().unwrap();
+    assert_eq!(keys, alone(&b));
+    assert_ne!(keys, one);
+}
+
+/// The edits come while the walks are taken over and not confirmed.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_first_part_keeps_no_walk_that_was_taken_over() {
+    let (_a, store, _) = picked("early-one");
+    let b = picks("early-two", "two");
+    b.write("node_modules/.slow", "");
+    let (mut e, said) = start_first(&b, &store, 3);
+    until_in(30, || {
+        pump(&mut e, 0);
+        e.status().ready
+    });
+    said.has("6 taken over from other worktrees");
+    for n in 0..3 {
+        let edit = "import all from './pick.mjs';export default all;\n";
+        b.write(&format!("src/s{n}.mjs"), &format!("{edit}// {n}"));
+        e.reconcile();
+        for _ in 0..40 {
+            pump(&mut e, 0);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    let keys = confirmed(&mut e);
+    e.shutdown().unwrap();
+    assert_eq!(keys, alone(&b));
+}
+
+/// Nothing confirms a walk after a stop, so its runs are not kept for that.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_stop_waits_for_no_walk() {
+    let (_a, store, one) = picked("end-one");
+    let b = picks("end-two", "two");
+    b.write("node_modules/.slow", "");
+    let (mut e, _) = start(&b, Some(&store));
+    held(&mut e);
+    e.stop_runs().unwrap();
+    let mut wrong = 0;
+    until_in(3, || {
+        for file in pump(&mut e, 0).into_iter().flat_map(|batch| batch.files) {
+            let path = &file.file.path;
+            let picks = ["t0.", "t1.", "t2."].iter().any(|t| path.starts_with(t));
+            let saved = file.decision == Decision::Accepted;
+            wrong += usize::from(saved && picks && one[path] == file.key);
+        }
+        !e.has_unsaved_runs()
+    });
+    assert_eq!(wrong, 0);
+    e.shutdown().unwrap();
+}
+
+/// The run that waits is the only one that would ask it.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_test_runner_that_ends_before_the_walks_are_confirmed_starts_again() {
+    let (_a, store, _) = picked("dead-one");
+    let b = picks("dead-two", "two");
+    b.write("node_modules/.slow", "");
+    let (mut e, _) = start(&b, Some(&store));
+    held(&mut e);
+    for pid in e.status().hosts {
+        let kill = Command::new("kill")
+            .args(["-KILL", &pid.to_string()])
+            .status();
+        assert!(kill.unwrap().success());
+    }
+    fs::remove_file(b.0.join("repo/node_modules/.slow")).unwrap();
+    let begin = Instant::now();
+    until_in(40, || {
+        pump(&mut e, begin.elapsed().as_millis() as u64);
+        let s = e.status();
+        let all = s.files.len() == TESTS && s.files.iter().all(|f| f.current);
+        e.unconfirmed() == 0 && s.ready && !s.running && all
+    });
+    let keys: BTreeMap<_, _> = (e.status().files.into_iter())
+        .map(|f| (f.file.path, f.key))
+        .collect();
+    e.shutdown().unwrap();
+    assert_eq!(keys, alone(&b));
+}
+
 /// Whoever waits for an answer has the runner. A file that somebody asks about
 /// comes first all the same.
 #[test]
