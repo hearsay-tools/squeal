@@ -64,9 +64,9 @@ pub(in crate::assembly) struct Flight {
     pub bar_all: bool,
     /// An edit moved the keys of all its files.
     pub overtaken: bool,
-    /// It ran in a slot and ended cleanly, so its place in the pool is free
-    /// before the save. Known here and not only by the scheduler: settings
-    /// that change replace that one meanwhile (032-602).
+    /// It ran in a slot and ended cleanly, or was set aside, so its place in
+    /// the pool is free before the save. Known here and not only by the
+    /// scheduler: settings that change replace that one meanwhile (032-602).
     pub left_place: bool,
     /// It ended well and can wait for others (`gather.rs`).
     pub waits: bool,

@@ -38,7 +38,12 @@ impl WorktreeEngine {
             self.first.due = due;
             return false;
         }
-        self.flights.iter_mut().for_each(|f| f.aside = true);
+        for f in &mut self.flights {
+            f.aside = true;
+            // It ran, and no result of it needs that place again. Without an
+            // offer from the pool it could not take one.
+            f.left_place = true;
+        }
         true
     }
 

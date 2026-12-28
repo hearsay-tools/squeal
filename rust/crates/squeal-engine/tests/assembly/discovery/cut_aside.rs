@@ -5,23 +5,37 @@ use super::busy::{self, busy, now, ready};
 use super::*;
 use crate::linked_folders::{npm, package};
 use squeal_engine::{assembly::FileStatus, outcomes::FileOutcome};
+use squeal_scheduler::capacity::{Admission, Capacity};
 use squeal_store::repos::TestFileRef;
 
-/// What was published and saved since the edit.
-#[derive(Default)]
+/// What was published and saved since the edit. The pool is asked after each
+/// step, as the daemon does: a tier that takes a place there needs an offer.
 struct Seen {
+    seat: Admission,
     /// Whether each list was a first part.
     parts: Vec<bool>,
     /// With the number of whole lists before it.
     saved: Vec<(usize, ResultBatch)>,
 }
 impl Seen {
+    fn new() -> Self {
+        let pool = Capacity::new(8.try_into().unwrap(), 1.try_into().unwrap());
+        Self {
+            seat: pool.register().unwrap(),
+            parts: vec![],
+            saved: vec![],
+        }
+    }
     fn wholes(&self) -> usize {
         self.parts.iter().filter(|part| !**part).count()
     }
     /// True: a list was published, and nothing else has happened since.
     fn step(&mut self, e: &mut WorktreeEngine) -> bool {
-        e.step(now(), 1_000 + now() as i64).unwrap();
+        let at = now();
+        let mut turn = self.seat.turn(at);
+        let step = e.step_with(at, 1_000 + at as i64, |ask| turn.offer(ask), |_| {});
+        turn.finish(e.charged_tiers());
+        step.unwrap();
         assert!(e.status().problem.is_none(), "{:?}", e.status());
         let Some((token, write)) = e.pending() else {
             return false;
@@ -34,6 +48,7 @@ impl Seen {
             self.saved.push((self.wholes(), batch.clone()));
         }
         e.ack(token).unwrap();
+        self.seat.turn(now()).interrupted(e.charged_tiers());
         listed
     }
     #[track_caller]
@@ -100,7 +115,7 @@ fn did(t: &Scratch, name: &str) -> usize {
 
 /// `leaf`, `other` and `bad` have ended in the open run, and `slow` has not.
 /// More tests than a first part has room for load `y.mjs`, as `other` does.
-fn start(name: &str, prepare: fn(&Scratch)) -> (Scratch, WorktreeEngine) {
+fn start(name: &str, prepare: fn(&Scratch)) -> (Scratch, WorktreeEngine, Seen) {
     let t = Scratch::new(name);
     let mut reg = t.reg();
     reg.whole_listing = 0;
@@ -125,16 +140,14 @@ fn start(name: &str, prepare: fn(&Scratch)) -> (Scratch, WorktreeEngine) {
     let files: Vec<_> = files.filter(|f| theirs.contains(&f.path)).collect();
     assert_eq!(files.len(), 4);
     e.request_backlog(&files).unwrap();
-    until(|| {
-        pump(&mut e, now());
+    let mut seen = Seen::new();
+    seen.until(&mut e, |_, _| {
         t.0.join("entered").exists() && did(&t, "other") == 1 && did(&t, "bad") == 1
     });
     let end = Instant::now() + Duration::from_millis(500);
-    while Instant::now() < end {
-        pump(&mut e, now());
-    }
+    seen.until(&mut e, |_, _| Instant::now() >= end);
     assert_eq!(e.active_tiers().count(), 1);
-    (t, e)
+    (t, e, seen)
 }
 
 /// The edit has cut the run, and its first part is published.
@@ -142,8 +155,7 @@ fn aside(name: &str) -> (Scratch, WorktreeEngine, Seen) {
     aside_with(name, |_| ())
 }
 fn aside_with(name: &str, prepare: fn(&Scratch)) -> (Scratch, WorktreeEngine, Seen) {
-    let (t, mut e) = start(name, prepare);
-    let mut seen = Seen::default();
+    let (t, mut e, mut seen) = start(name, prepare);
     t.write("leaf.mjs", "export default 2;");
     seen.until(&mut e, |seen, _| !seen.parts.is_empty());
     assert_eq!(seen.parts, [true]);
