@@ -90,7 +90,7 @@ class F:
 def seed(x,wrong=True):
  # The old runner copies good source, then the fixture adds a bad file while
  # the start reply is deliberately delayed. Observation logs prove what ran.
- t=threading.Thread(target=x.start);t.start()
+ x.start();t=threading.Thread(target=x.run);t.start()
  deadline=time.monotonic()+25;hit=False
  while time.monotonic()<deadline:
   if any(e.get('method')=='start' and e['event']=='request' for e in x.wire()):
@@ -98,7 +98,7 @@ def seed(x,wrong=True):
    hit=True;break
   time.sleep(.003)
  t.join(35);assert not t.is_alive(),'start thread hung'
- r=x.run();s=x.await_values();v=x.values(s);db=x.db();plain=x.oracle()
+ r=type('Demand',(),{'returncode':0})();s=x.await_values();v=x.values(s);db=x.db();plain=x.oracle()
  obs=x.seen.read_text().splitlines() if x.seen.exists() else []
  proven=wrong and v.get('a.test.mjs')=='pass' and plain.get('a.test.mjs')=='fail'
  emit(event='seed',hit=hit,wrong=proven,values=v,plain=plain,rows=db,observations=obs,demandRc=r.returncode,status=s if len(v)!=5 else None)
@@ -110,7 +110,10 @@ def upgrade(n,mode):
   proven=seed(x)
   # Seed the linked worktree with the same bad tree and old shared pass.
   old_hook=x.hook('SessionStart')+x.hook('PostToolUse');linked=x.linked();put(linked/'data/bad.mjs','bad');root=x.r;x.r=linked;x.start();linked_before=x.await_values();linked_proven=x.values(linked_before).get('a.test.mjs')=='pass' and x.oracle().get('a.test.mjs')=='fail';x.r=root
-  if mode!='live':x.stop()
+  if mode not in ['live','live-hook']:
+   for path in x.roots:
+    x.r=path;x.stop()
+   x.r=root
   else:put(root/'data/just-before.txt','new')
   x.bin=HEAD
   before=x.status();export=x.cli('export');at=x.cli('status','--at','HEAD','--json')
@@ -126,7 +129,7 @@ def upgrade(n,mode):
    while not stop_poll.is_set():
     began=time.monotonic();s=x.status();reads.append({'when':'poll','at':time.time_ns()//1000000,'v':x.values(s),'reason':s.get('selection',{}).get('reason')});stop_poll.wait(max(0,.05-(time.monotonic()-began)))
   sampler=threading.Thread(target=poll);sampler.start()
-  ts=[threading.Thread(target=start_at,args=(root,mode=='hook'))]
+  ts=[threading.Thread(target=start_at,args=(root,mode in ['hook','live-hook']))]
   if mode=='both':ts.append(threading.Thread(target=start_at,args=(linked,)))
   for t in ts:t.start()
   if mode=='kill':
@@ -137,7 +140,7 @@ def upgrade(n,mode):
     if not p.name.isdigit():continue
     try:
      cmd=(p/'cmdline').read_bytes().replace(b'\0',b' ')
-     if b'--serve-live' in cmd and str(root/'.git').encode() in cmd:
+     if b'--serve-live' in cmd and str(HEAD).encode() in cmd and str(root/'.git').encode() in cmd:
       os.kill(int(p.name),signal.SIGKILL);killed.append(int(p.name))
     except (OSError,ValueError):pass
    emit(event='kill',round=n,delay=delay,pids=killed,markAtKill=mark_at_kill)
@@ -145,7 +148,7 @@ def upgrade(n,mode):
   for t in ts:t.join(35)
   if mode=='kill':x.start()
   final=x.await_values();new_hook=x.hook('PostToolUse');stop_poll.set();sampler.join(45);after=x.db();oracle=x.oracle();v=x.values(final)
-  emit(event='upgrade-result',round=n,mode=mode,provenSeed=proven,linkedProvenSeed=linked_proven,counted=proven and linked_proven,reads=reads,values=v,plain=oracle,mismatch={p:[a,oracle.get(p)] for p,a in v.items() if a in ['pass','fail'] and a!=oracle.get(p)},oldFailureDelivered=('red.test.mjs' in old_hook and 'test_red.py' in old_hook),unchangedFailureRetold=('red.test.mjs' in new_hook or 'test_red.py' in new_hook),unfinished=len(v)!=5 or any(a not in ['pass','fail'] for a in v.values()),db=after,status=final)
+  emit(event='upgrade-result',round=n,mode=mode,provenSeed=proven,linkedProvenSeed=linked_proven,counted=proven and linked_proven and (mode!='kill' or bool(killed)),reads=reads,values=v,plain=oracle,mismatch={p:[a,oracle.get(p)] for p,a in v.items() if a in ['pass','fail'] and a!=oracle.get(p)},oldFailureDelivered=('red.test.mjs' in old_hook and 'test_red.py' in old_hook),unchangedFailureRetold=('red.test.mjs' in new_hook or 'test_red.py' in new_hook),unfinished=len(v)!=5 or any(a not in ['pass','fail'] for a in v.values()),db=after,status=final)
   x.stop();saved=x.db();x.start();x.await_values();emit(event='second-start',round=n,mode=mode,unchangedRows=saved==x.db(),db=x.db())
   put(root/'red.test.mjs',(root/'red.test.mjs').read_text().replace('throw Error("unchanged failure")',''))
   put(root/'test_red.py','def test_red():\n    assert True\n')
