@@ -28,6 +28,7 @@ class Fixture:
   if layout=='link':
    self.roots=['linked'];(self.r/'packages/app').mkdir(parents=True);(self.r/'linked').symlink_to('packages/app')
   if layout=='parent':self.roots=['packages/app']
+  if layout=='outside':self.roots=['packages/app']
   self.paths=[];configs=[]
   self.d=Path(tempfile.mkdtemp(prefix='squeal1099-',dir='/tmp'))
   for i,form in enumerate(forms):
@@ -41,6 +42,7 @@ class Fixture:
    if layout=='parent':
     cfg=at/'config/vitest.config.mjs';extra="root:new URL('../',import.meta.url).pathname,"
    include="['src/*.test.mjs']"
+   if layout=='outside':extra="root:new URL('../../../',import.meta.url).pathname,";include="['repo/packages/app/src/*.test.mjs']"
    put(cfg,f"export default {{{extra}test:{{name:'p{i}',cache:false,include:{include},maxWorkers:1}}}}")
    configs.append(str(cfg.relative_to(self.r)))
   if layout!='root':put(self.r/'vitest.config.mjs',f'export default {{test:{{projects:{js(configs)}}}}}')
@@ -175,3 +177,33 @@ if CASE=='keys':
   emit(upgrade=x.result(s),db=before,after=after,executions=len(x.records()))
  finally:x.close()
  if SIDE=='base':saved.write_bytes(pickle.dumps(x.__dict__))
+
+def edge(n,layout):
+ x=Fixture(n,'5.0.3',['one'],layout,stable=True)
+ try:
+  x.launch();s=x.status(7000);records=x.records();oracle=x.plain()
+  emit(round=n,layout=layout,result=x.result(s),plain=oracle,records=records,db=x.db(),info=x.cli('status').stdout)
+  return True
+ finally:x.close()
+
+def transient(n):
+ x=Fixture(n,'5.0.3',['one'],stable=True,held=True)
+ try:
+  p=x.r/x.paths[0];body=p.read_text();body=body.replace('while(fs.existsSync(',f'if(process.cwd()!=={js(str(x.r))})while(fs.existsSync(');put(p,body)
+  x.cmd('git','add','.');x.cmd('git','-c','user.name=probe','-c','user.email=test@example.com','commit','-qm','gate')
+  put(x.gate,'held');x.launch();before=x.status(2000)
+  by=time.monotonic()+10
+  while not text(x.mark) and time.monotonic()<by:time.sleep(.01)
+  if not text(x.mark):emit(unfinished=n,why='transient run did not enter');return False
+  rel=str(x.d).lstrip('/')+'/index.mjs';shadow=x.r/x.roots[0]/rel
+  put(shadow,'export default 2;');time.sleep(.08);during=x.plain()
+  # Only remove the exact directory the probe made, never any standing parent.
+  shutil.rmtree(shadow.parent)
+  time.sleep(.08);x.gate.unlink();after=x.status(6000);records=x.records()
+  emit(round=n,transient=True,before=x.result(before),duringPlain=during,after=x.result(after),finalPlain=x.plain(),executions=len(records),db=x.db(),input=str(shadow.relative_to(x.r)))
+  return True
+ finally:x.close()
+
+if CASE=='E':
+ for n,layout in enumerate(['link','outside']):run(n,edge,layout)
+ for n in range(3):run(n,transient)

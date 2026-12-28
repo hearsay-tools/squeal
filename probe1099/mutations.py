@@ -17,6 +17,7 @@ def restore():
 try:
  run('head-control','unit');run('head-control','integration')
  s=sources[scratch];begin=s.index('    let name = match root {');end=s.index('    outside.iter().any',begin)
+ scratch.write_text(s[:begin]+"    let _ = root; let name = name.split_once('/').map_or(name, |(_, p)| p);\n"+s[end:]);run('strip-prefix-for-every-project','unit');restore()
  scratch.write_text(s[:begin]+'    let _ = root;\n'+s[end:]);run('no-prefix-for-every-project','unit');restore()
  scratch.write_text(s.replace('                return false;','                return on_the_way(name, outside, None);',1));run('strip-prefix-fallback','unit');restore()
  learn.write_text(sources[learn].replace('i.projects.get(&file.project)','i.projects.values().next()'));run('first-project-root-for-all','integration');restore()
