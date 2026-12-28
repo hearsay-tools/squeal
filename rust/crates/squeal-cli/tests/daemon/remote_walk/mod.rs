@@ -3,6 +3,8 @@
 //! walk is in progress for as long as the test chooses, with no real guest.
 mod held;
 mod kept;
+// It finds the machine's processes in /proc.
+#[cfg(target_os = "linux")]
 mod lost;
 mod reason;
 mod stop;

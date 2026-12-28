@@ -27,7 +27,6 @@ fn status(repo: &Repo) -> String {
     bounded(repo, &["status"], Duration::from_secs(5)).stdout
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn a_lost_machine_is_tried_again_and_status_says_when_and_what_helps() {
     for stack in [&["box"][..], &["box", "spare"]] {
