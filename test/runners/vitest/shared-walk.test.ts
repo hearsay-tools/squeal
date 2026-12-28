@@ -40,6 +40,24 @@ describe("vitest adapter: the settings that lead imports", SLOW, () => {
     expect((await walks(plugin("mine", more))).walks).toBeDefined();
   });
 
+  const react = (version: string) => ({
+    "node_modules/@vitejs/plugin-react/package.json": `{ "name": "@vitejs/plugin-react", "version": "${version}", "exports": "./index.js" }`,
+    "node_modules/@vitejs/plugin-react/index.js": "",
+  });
+  it.each([
+    ["shares with 6", "6.0.3", "vite:react-babel", "options() {}", true],
+    ["walks with another hook", "6.0.3", "vite:react-babel", "options() {}, transform() {}", false],
+    ["walks with another major version", "5.1.0", "vite:react-babel", "options() {}", false],
+    ["walks with another name", "6.0.3", "mine", "options() {}", false],
+  ])("the Babel plugin of React: %s", async (_, version, name, hooks, shared) => {
+    const { walks: w } = await walks(plugin(name, hooks), react(version));
+    expect(w !== undefined).toBe(shared);
+  });
+  it("walks where the Babel plugin of React is of no known package", async () => {
+    const { walks: w } = await walks(plugin("vite:react-babel", "options() {}"));
+    expect(w).toBeUndefined();
+  });
+
   it("compares the settings as a plugin of Vitest leaves them", async () => {
     const { walks: w } = await walks(
       plugin(
