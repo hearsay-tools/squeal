@@ -297,3 +297,31 @@ fn many_cuts_give_every_tie_a_turn_then_quiet_finishes_the_long_file() {
     }
     assert!((0..8).all(|n| s.state(work(n).id).unwrap().1 == Phase::Settled));
 }
+
+#[test]
+fn an_uncut_return_does_not_rotate() {
+    let mut s = Scheduler::new(Policy::new(1, 2, None));
+    for path in 0..5 {
+        s.enqueue(0, work(path), Origin::Backlog);
+    }
+    let run = start(&mut s, 0);
+    assert!(s.finish(run.id, End::Cancelled, []));
+    assert_eq!(start(&mut s, 30_000).files, run.files);
+}
+
+#[test]
+fn a_many_edit_keeps_its_front_after_a_cut() {
+    let mut s = Scheduler::new(Policy::new(1, 4, None));
+    for path in 0..8 {
+        let mut w = work(path);
+        w.many = true;
+        w.duration_ms = Some(1);
+        s.enqueue(0, w, Origin::Edit);
+    }
+    let run = start(&mut s, 0);
+    assert_eq!(run.kind, Kind::Backlog);
+    assert!(run.many);
+    assert!(s.edit_comes(1, run.id, Lane(0)));
+    assert!(s.finish(run.id, End::Cancelled, []));
+    assert_eq!(start(&mut s, 30_000).files[0], run.files[0]);
+}
