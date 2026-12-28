@@ -33,5 +33,5 @@ jobs:
           for i in $(seq 1 $n); do
             s=$(date +%s); rm -f /tmp/probe-test
             cargo test --locked -p squeal-daemon --features dev-harness --lib slow_then_fast_saves_running_key -- --include-ignored --test-threads=1 --nocapture > one.log 2>&1 && r=ok || r=FAILED
-            echo "repeat $i $r $(( $(date +%s) - s )) s"; d=$(( $(date +%s) - s )); if [ $r != ok ] || [ $d -ge 8 ] || [ $i = 5 ]; then grep -aE '^error|test result|FAILED|panicked|PROBE' one.log; cat /tmp/probe-test; fi
+            echo "repeat $i $r $(( $(date +%s) - s )) s"; d=$(( $(date +%s) - s )); if [ $r != ok ] || [ $d -ge 8 ] || [ $i = 5 ]; then grep -aE '^error|test result|FAILED|panicked|PROBE' one.log; cat /tmp/probe-test 2>/dev/null || true; fi
           done
