@@ -30,8 +30,14 @@ export const VITEST_ENV_FILES: readonly Case[] = [
         ".env.production.local": "OTHER=1\n",
         ".env": "VITE_WORD=one\n",
         ".env.test": "TEST=1\n",
-        "vitest.config.ts":
-          'export default {test:{include:["*.test.ts"],globalSetup:"./setup.ts"}};',
+        ".env.test.local": "OPT=local\n",
+        "vitest.config.ts": `import {join} from "node:path";
+export default {
+  plugins: [{name:"declare-env",configResolved(config) {
+    config.configFileDependencies.push(join(config.root, ".env.test.local"));
+  }}],
+  test:{include:["*.test.ts"],globalSetup:"./setup.ts"}
+};`,
         "setup.ts": `import {existsSync} from "node:fs";
 export default function() { existsSync(".env.local"); }`,
         [TEST.path]: `import { expect, it } from "vitest";

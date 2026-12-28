@@ -313,7 +313,7 @@ async function startHost(input: VitestInput, root: string) {
     chmodSync(join(root, input.hostWithDeniedEnv), 0);
     // Outside the filesystem tick, so that the host can prove the initial bytes.
     await new Promise((resolve) => setTimeout(resolve, 50));
-    VitestAdapter.host?.();
+    VitestAdapter.host?.(Date.now());
   }
 }
 

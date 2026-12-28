@@ -128,7 +128,18 @@ fn changes_each_time() {
                 "{why}"
             );
         }
+        // An edit to the writer wakes that file. Editing the shared
+        // input wakes the others too, even without an explicit request.
         t.write("a.spec.mjs", &spec(FORMS[0].2));
+        until(|| {
+            live.step();
+            live.0
+                .status()
+                .files
+                .iter()
+                .any(|f| f.file.path == "a.spec.mjs" && f.current)
+        });
+        t.write(name, "A=stable");
         live.ends(&Outcome::Pass);
         live.0.shutdown().unwrap();
     }
