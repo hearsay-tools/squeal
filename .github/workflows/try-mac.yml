@@ -26,6 +26,8 @@ jobs:
       - run: rustup toolchain install
       - run: cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run
       - run: |
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE SQUEAL_BIN=$PWD/target/debug/squeal
+          cargo build --locked -p squeal-cli
           n=20; [ '${{ matrix.what }}' = 'control::slow::' ] && n=6
           for i in $(seq 1 $n); do
             s=$(date +%s)
