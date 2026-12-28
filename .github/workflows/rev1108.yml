@@ -46,6 +46,7 @@ jobs:
           done
       - name: Pin repair head
         run: |
+          git fetch origin ab4014d2b0c8040a73aaf1cbbc88bcd3ff1413b3
           git switch --detach ab4014d2b0c8040a73aaf1cbbc88bcd3ff1413b3
           git rev-parse HEAD
           git status --short
