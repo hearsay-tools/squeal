@@ -51,6 +51,10 @@ function handle({ id, m, a }) {
   const reply = (r) => process.stdout.write(`${marker}${JSON.stringify({ id, r })}\n`);
   const log = (s) => fs.appendFileSync("calls", `${process.pid} ${s}\n`);
   before(m, log);
+  if (m === "tree" && config.listPythonTree) {
+    config.files = config.files.filter((p) => !p.endsWith(".py"));
+    for (const { path } of a[0]) if (path.endsWith(".py")) config.files.push(path);
+  }
   if (m === "tree") return reply({ missing: [] });
   if (m === "install") return reply({ ran: false, command: null });
   if (m === "start") {

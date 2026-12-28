@@ -26,7 +26,15 @@ pub(super) fn offline(t: &Scratch, when_lost: &str) -> WorktreeEngine {
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
     e.configure_remote(|o| {
         o.start_host = Arc::new(|_| Err("offline".into()));
-        o.log = Arc::new(|s| eprintln!("{s}"));
+        let home = t.0.clone();
+        o.log = Arc::new(move |s| {
+            eprintln!("{s}");
+            let hold = home.join("hold-export");
+            if s.contains(": tree of ") && hold.exists() {
+                fs::write(home.join("exported"), "").unwrap();
+                until(|| !hold.exists());
+            }
+        });
     })
     .unwrap();
     e
@@ -102,6 +110,7 @@ export HOME
 mkdir -p "$HOME"
 cd "$HOME"
 for cmd; do :; done
+case "$cmd" in *" runner-host "*) echo start >> "$HOME/../starts";; esac
 [ -f "$HOME/../frames.sed" ] || exec sh -c "$cmd"
 sh -c "$cmd" | LC_ALL=C sed -u -f "$HOME/../frames.sed"
 "##,
@@ -121,7 +130,15 @@ sh -c "$cmd" | LC_ALL=C sed -u -f "$HOME/../frames.sed"
             opts.launch.places.node = "node".into();
             squeal_remote::connect::start_remote_host(opts)
         });
-        o.log = Arc::new(|s| eprintln!("{s}"));
+        let home = t.0.clone();
+        o.log = Arc::new(move |s| {
+            eprintln!("{s}");
+            let hold = home.join("hold-export");
+            if s.contains(": tree of ") && hold.exists() {
+                fs::write(home.join("exported"), "").unwrap();
+                until(|| !hold.exists());
+            }
+        });
     })
     .unwrap();
     e
