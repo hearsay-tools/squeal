@@ -1,0 +1,37 @@
+name: Review drop repair delta
+on:
+  push:
+    branches: ['cez/60735288-rev-drop-delta']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 64}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            rust/target
+          key: review1108-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Exact repair focused checks
+        run: |
+          set -o pipefail
+          git fetch origin 4b1b009db792bf8a94df002650453c0d0eec46f4
+          git switch --detach 4b1b009db792bf8a94df002650453c0d0eec46f4
+          mkdir /tmp/drop-delta-output
+          git rev-parse HEAD | tee /tmp/drop-delta-output/sha.txt
+          (cd rust && cargo test --locked -j 4 -p squeal-daemon --features dev-harness --lib results::inventory::tests::upgrade -- --nocapture --test-threads=1) 2>&1 | tee /tmp/drop-delta-output/focused.log
+          git status --short | tee /tmp/drop-delta-output/tree.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: drop-delta, path: /tmp/drop-delta-output}
