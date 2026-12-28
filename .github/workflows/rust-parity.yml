@@ -26,6 +26,9 @@ on:
       branch_window_head:
         default: "0"
         type: string
+      mutation_cases:
+        default: "[0,1,2,3,4,5,6,7]"
+        type: string
 
 permissions:
   contents: read
@@ -116,6 +119,13 @@ jobs:
           else:
               matrix=[dict(version=v,shard=s,rounds=3 if s<18 else 4 if s<60 else 2,variant=-1,case='A' if s<60 else 'B',group='defaults' if s<18 else 'controlled',delay=300 if 18<=s<39 or 60<=s<72 else 15,edit='branch' if s>=72 else 'helper') for v in ['base','head'] for s in range(80)]
           for row in matrix: row.setdefault('hold', -1)
+          for row in matrix:
+              slow=row['delay']>=100
+              row['files']=600 if slow else 420
+              row['readers']=400 if slow else 210
+              if os.environ['STAGE']=='count' and row['shard'] in [39,40,41]:
+                  row['files']=400
+                  row['readers']=row['shard']+160
           with open(os.environ['GITHUB_OUTPUT'],'a') as f:
               f.write('matrix='+json.dumps(dict(include=matrix))+'\n')
           PYTHON
@@ -158,7 +168,7 @@ jobs:
               if test '${{ matrix.version }}' = base; then window='${{ inputs.branch_window_base }}'; else window='${{ inputs.branch_window_head }}'; fi
             fi
           fi
-          python3 "$PROBES/probe.py" --source "$PWD" --binary "$PWD/built/squeal" --version '${{ matrix.version }}' --case "$case" --shard '${{ matrix.shard }}' --rounds '${{ matrix.rounds }}' --settings-group '${{ matrix.group }}' --load-delay-ms '${{ matrix.delay }}' --kill-edit '${{ matrix.edit }}' --kill-window-ms "$window" "${variant[@]}" --out "$RUNNER_TEMP/evidence"
+          python3 "$PROBES/probe.py" --source "$PWD" --binary "$PWD/built/squeal" --version '${{ matrix.version }}' --case "$case" --shard '${{ matrix.shard }}' --rounds '${{ matrix.rounds }}' --settings-group '${{ matrix.group }}' --files '${{ matrix.files }}' --helper-readers '${{ matrix.readers }}' --load-delay-ms '${{ matrix.delay }}' --kill-edit '${{ matrix.edit }}' --kill-window-ms "$window" "${variant[@]}" --out "$RUNNER_TEMP/evidence"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -168,13 +178,13 @@ jobs:
 
   mutations:
     needs: rounds
-    if: always() && (inputs.stage == 'count' || inputs.stage == 'mutations')
+    if: always() && inputs.stage == 'mutations'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        mutation: ${{ fromJSON(inputs.stage == 'pilot' && '[0]' || '[0,1,2,3,4,5,6,7]') }}
+        mutation: ${{ fromJSON(inputs.mutation_cases) }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0

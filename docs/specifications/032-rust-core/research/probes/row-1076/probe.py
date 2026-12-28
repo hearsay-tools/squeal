@@ -45,6 +45,8 @@ def command(argv, cwd, env, stdin=None, timeout=60):
 class Trial:
     def __init__(self, opt):
         self.opt = opt
+        self.n = getattr(opt, "files", N)
+        self.half = getattr(opt, "helper_readers", self.n // 2)
         self.source = Path(opt.source).resolve()
         self.binary = Path(opt.binary).resolve()
         self.out = Path(opt.out).resolve()
@@ -130,7 +132,7 @@ class Trial:
         return "test/helper.test.mjs" if i == 0 else f"test/t{i:03}.test.mjs"
 
     def test(self, i):
-        if i < HALF:
+        if i < self.half:
             load = "import {second} from '../src/two.mjs';"
             value = f"second({i})"
         else:
@@ -162,8 +164,8 @@ class Trial:
         self.helper(0, 0)
         self.middle(0, 0)
         self.write("src/two.mjs", "import {first} from './one.mjs'; export const second=i=>first(i);\n")
-        for i in range(N):
-            if i >= HALF:
+        for i in range(self.n):
+            if i >= self.half:
                 self.write(f"src/independent/m{i}.mjs", "export const value=0;\n")
             self.write(self.testname(i), self.test(i))
         # Extra tracked directories ensure a production look crosses the 2,000-name
@@ -183,8 +185,8 @@ class Trial:
             self.branch_truth = self.truth("alternate-fixture-check")
         self.git("switch", "--detach", self.clean)
         self.baseline = self.truth("fixture-check")
-        if len(self.baseline) != N or any(v != "pass" for v in self.baseline.values()):
-            raise SetupError("generated fixture did not pass all 420 files in plain Vitest")
+        if len(self.baseline) != self.n or any(v != "pass" for v in self.baseline.values()):
+            raise SetupError("generated fixture did not pass all files in plain Vitest")
         self.helper(1, -1)
         self.first_truth = self.truth("first-edit-oracle")
         if sum(v == "fail" for v in self.first_truth.values()) != 3:
@@ -267,7 +269,7 @@ class Trial:
                           runnerPartPending=j.get("runnerPartPending"),
                           listingOpen=j.get("testFilesListed") is False or j.get("runnerPartPending") is True,
                           ownCurrent=current.get(self.testname(0)),
-                          otherReadersNotCurrent=sum(self.testname(i) not in current for i in range(1, HALF)),
+                          otherReadersNotCurrent=sum(self.testname(i) not in current for i in range(1, self.half)),
                           ageSinceEditMs=age)
         with self.lock:
             self.snapshots.append(row)
@@ -436,9 +438,9 @@ class Trial:
         elif variant == 3:
             self.write("test/new.test.mjs", self.test(1).replace("probe-001", "probe-999"))
         elif variant == 4:
-            (self.root / self.testname(208)).unlink()
+            (self.root / self.testname(min(self.half-2, 208))).unlink()
         elif variant == 5:
-            (self.root / self.testname(208)).rename(self.root / "test/renamed.test.mjs")
+            (self.root / self.testname(min(self.half-2, 208))).rename(self.root / "test/renamed.test.mjs")
         elif variant == 6:
             before = self.git("rev-parse", "HEAD")
             self.git("switch", "-f", "--detach", self.alternate)
@@ -609,6 +611,7 @@ class Trial:
                        sha=BASE if self.opt.version == "base" else HEAD,
                        planned=self.opt.rounds, group=self.opt.settings_group,
                        loadDelayMs=self.opt.load_delay_ms, killEdit=self.opt.kill_edit,
+                       fixtureFiles=self.n, helperReaders=self.half,
                        listingWindowMs=self.listing_ms, attempted=len(self.results),
                        completed=sum("final" in r for r in self.results), results=self.results)
         (self.out / "results.json").write_text(json.dumps(summary, indent=2))
@@ -628,6 +631,8 @@ def main():
     parser.add_argument("--load-delay-ms", type=int, default=15)
     parser.add_argument("--kill-edit", choices=["helper", "branch"], default="helper")
     parser.add_argument("--first-delay", type=float)
+    parser.add_argument("--files", type=int, default=N)
+    parser.add_argument("--helper-readers", type=int, default=HALF)
     parser.add_argument("--variant", type=int, choices=range(9))
     opt = parser.parse_args()
     trial = Trial(opt)
