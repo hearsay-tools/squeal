@@ -3,6 +3,10 @@ on:
   push:
     branches: ['cez/60735288-rev-1096b-r3-probe']
   workflow_dispatch:
+    inputs:
+      trials:
+        type: string
+        default: '["Qrecreate","Qconfig-loaded","Qresolved"]'
 permissions:
   contents: read
 env:
@@ -16,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [Qrecreate, Qconfig-loaded, Qresolved, Lduring, Ltwo, Lstarting, Ldies, projects]
+        trial: ${{ fromJSON(inputs.trials || '["Qrecreate","Qconfig-loaded","Qresolved"]') }}
     steps:
       - uses: actions/checkout@v4
         with:

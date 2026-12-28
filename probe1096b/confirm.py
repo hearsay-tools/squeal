@@ -7,7 +7,6 @@ def require(want,why):
  if not want: raise AssertionError(why)
 
 def marked(x,stage,package=True):
- config(x,package=package)
  p=x.root/'vitest.config.mjs'
  t=opt(p).replace("mark('config-enter');","mark('config-enter:'+process.pid+':'+Date.now());")
  # Hold the selected phase until the controller releases it. Plain Vitest sees the release.
