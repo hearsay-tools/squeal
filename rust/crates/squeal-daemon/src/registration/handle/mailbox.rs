@@ -179,6 +179,12 @@ impl Mailbox {
     pub fn unwatched(&self, yes: bool) {
         self.shared.unwatched.store(yes, Ordering::Relaxed);
     }
+    pub fn after_rest(&self) -> bool {
+        self.shared.after_rest.load(Ordering::Acquire)
+    }
+    pub fn looked(&self) {
+        self.shared.after_rest.store(false, Ordering::Release);
+    }
     pub fn publish(&self, o: Observation) {
         *self.shared.last.lock().unwrap() = Some(o);
     }
