@@ -11,8 +11,12 @@
 //! that one looks for every file without a result.
 use super::*;
 
-/// A run of many files tells them bit by bit: look when it seems to be over.
+/// That worktree has no more to run: look when nothing else comes.
 const SILENT_MS: u64 = 2_000;
+/// It has more, and saves what has ended every few seconds (`gather.rs`). A
+/// look between two saves costs its run time. Longer than this: a slow test,
+/// or that worktree has stopped.
+const BETWEEN_MS: u64 = 15_000;
 /// Or when it goes on for this long. That run needs the processors: when 29
 /// worktrees look, that takes 7 to 10 s of processor time in all.
 const LONGEST_MS: u64 = 120_000;
@@ -51,6 +55,8 @@ pub(super) struct Later {
     confirm: HashSet<TestFileRef>,
     /// When the first and the newest of `told` came.
     came: Option<(u64, u64)>,
+    /// The worktree that told last had more to run.
+    more: bool,
     /// When the listing for them began, until it is published.
     began: Option<u64>,
     /// Before this no other one.
@@ -84,22 +90,30 @@ impl Later {
         self.asked = Files::default();
         self.missed = false;
     }
-    fn tell(&mut self, now: u64) {
+    fn tell(&mut self, now: u64, more: bool) {
+        self.more = more;
         self.came = Some((self.came.map_or(now, |(first, _)| first), now));
     }
     fn due(&self, now: u64) -> bool {
         self.began.is_none()
             && now >= self.pause
             && self.came.is_some_and(|(first, newest)| {
-                now >= newest.saturating_add(SILENT_MS) || now >= first.saturating_add(LONGEST_MS)
+                let silent = if self.more { BETWEEN_MS } else { SILENT_MS };
+                now >= newest.saturating_add(silent) || now >= first.saturating_add(LONGEST_MS)
             })
     }
 }
 
 impl WorktreeEngine {
     /// Another worktree of the clone has stored results for these files at
-    /// these keys. None: for some, and nobody knows which.
-    pub fn stored_elsewhere(&mut self, now: u64, told: Option<&[(TestFileRef, String)]>) {
+    /// these keys, and may have `more` to run. None: for some, and nobody knows
+    /// which.
+    pub fn stored_elsewhere(
+        &mut self,
+        now: u64,
+        told: Option<&[(TestFileRef, String)]>,
+        more: bool,
+    ) {
         if self.state == State::Quiet {
             // `quiet` has asked for all: only whether it is worth a listing.
             self.later.missed |= told.is_none_or(|files| self.lacks_any(files));
@@ -109,7 +123,12 @@ impl WorktreeEngine {
             Some(files) => self.later.told.named.extend(files.iter().cloned()),
             None => self.later.told.all = true,
         }
-        self.later.tell(now);
+        self.later.tell(now, more);
+    }
+
+    /// During the save of a run: whether others go on or wait.
+    pub fn runs_more(&self) -> bool {
+        self.flights.len() > 1 || self.scheduler.queued().next().is_some()
     }
 
     /// This file has no result here at this very key, its key now, and none is
@@ -181,12 +200,12 @@ mod tests {
     use super::*;
 
     /// Looks of one worktree while another one tells a result every `step` ms
-    /// until `end`, when a look takes `took` ms.
+    /// until `end`, when a look takes `took` ms. Only the last says it is the last.
     fn looks(step: u64, end: u64, took: u64) -> Vec<u64> {
         let (mut later, mut looks) = (Later::default(), vec![]);
         for now in (0..end + 400_000).step_by(100) {
             if now <= end && now % step == 0 {
-                later.tell(now);
+                later.tell(now, now + step <= end);
             }
             if later.began.is_some_and(|at| now >= at + took) {
                 later.published(now);
@@ -205,8 +224,10 @@ mod tests {
         // One while it goes on, and one when it is over.
         assert_eq!(looks(200, 60_000, 200), [62_000]);
         assert_eq!(looks(200, 130_000, 200), [120_000, 132_000]);
+        // It saves every few seconds.
+        assert_eq!(looks(5_000, 60_000, 200), [62_000]);
         // Single results of slow tests, and looks that take long.
-        assert_eq!(looks(5_000, 60_000, 200).len(), 7);
-        assert_eq!(looks(5_000, 60_000, 3_000), [2_000, 65_000]);
+        assert_eq!(looks(20_000, 60_000, 200), [15_000, 35_000, 55_000, 65_200]);
+        assert_eq!(looks(20_000, 60_000, 3_000), [15_000, 78_000]);
     }
 }

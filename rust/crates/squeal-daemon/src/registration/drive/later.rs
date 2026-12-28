@@ -40,11 +40,11 @@ impl Later {
             let (posts, count) = board.since(self.seen);
             self.seen = count;
             match posts {
-                None => e.stored_elsewhere(now, None),
+                None => e.stored_elsewhere(now, None, false),
                 Some(posts) => {
                     for post in &posts {
                         if *post.root != *e.worktree() {
-                            e.stored_elsewhere(now, Some(&post.files));
+                            e.stored_elsewhere(now, Some(&post.files), post.more);
                         }
                     }
                 }

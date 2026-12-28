@@ -154,8 +154,8 @@ impl Worker<'_> {
                     if let Some(stamp) = &job.result {
                         let _ = stamp.set(committed);
                     }
-                    let stored = std::mem::take(&mut job.stores);
-                    self.queue.stored().post(&job.root, stored);
+                    let (stored, more) = std::mem::take(&mut job.stores);
+                    self.queue.stored().post(&job.root, stored, more);
                     let (whole, rows) = (committed - start, db.total_changes() - before);
                     self.queue.record(&job, whole, rows, false);
                     if matches!(job.behavior, TransactionBehavior::Immediate) {

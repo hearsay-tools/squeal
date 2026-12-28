@@ -766,9 +766,11 @@ file that waits for its turn is not owed another, and one that runs here takes
 nothing: its own run answers, and another's result would throw it away.
 
 Looks are rare on purpose: 29 worktrees beside a first pass that looked every
-ten seconds made it 14% slower. One comes when nothing was posted for two
-seconds, or 30 after the first post, and then none for 20 times as long as it
-took, at least ten seconds. That time grows with files, worktrees and load, so
+ten seconds made it 14% slower. A post says whether its worktree
+has more to run. If not, a look comes two seconds later. If so, it comes when
+nothing was posted for 15 seconds, as a run saves every few seconds, or two
+minutes after the first post. Then none comes for 20 times as long as it took,
+at least ten seconds. That time grows with files, worktrees and load, so
 the looks of all worktrees together stay a small share of any machine.
 
 A post is dropped when its key is not the file's: a listing that moves a key

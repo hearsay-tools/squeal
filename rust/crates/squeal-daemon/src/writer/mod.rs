@@ -88,8 +88,9 @@ pub struct Job<T> {
     guard: Option<Box<Apply<T>>>,
     apply: Box<Mutation<T>>,
     signal: Option<Arc<AtomicU64>>,
-    /// The results that `apply` stores, for the other worktrees.
-    stores: Vec<(TestFileRef, String)>,
+    /// The results that `apply` stores, for the other worktrees, and whether
+    /// this one has more to run.
+    stores: (Vec<(TestFileRef, String)>, bool),
 }
 
 impl Effect {
@@ -215,7 +216,7 @@ impl<T> Job<T> {
             guard: None,
             apply,
             signal: None,
-            stores: vec![],
+            stores: Default::default(),
         }
     }
 
@@ -227,8 +228,8 @@ impl<T> Job<T> {
 
     /// Tell the other worktrees of these results, each with its key, after the
     /// commit (032-1085).
-    pub(crate) fn stores(mut self, files: Vec<(TestFileRef, String)>) -> Self {
-        self.stores = files;
+    pub(crate) fn stores(mut self, files: Vec<(TestFileRef, String)>, more: bool) -> Self {
+        self.stores = (files, more);
         self
     }
 

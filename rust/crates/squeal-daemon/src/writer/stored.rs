@@ -17,6 +17,8 @@ pub(crate) struct Post {
     pub root: Arc<str>,
     /// With the key that each result was stored at.
     pub files: Vec<(TestFileRef, String)>,
+    /// That worktree has more to run.
+    pub more: bool,
 }
 
 #[derive(Default)]
@@ -27,13 +29,13 @@ pub(crate) struct Board {
 }
 
 impl Board {
-    pub fn post(&self, root: &Arc<str>, files: Vec<(TestFileRef, String)>) {
+    pub fn post(&self, root: &Arc<str>, files: Vec<(TestFileRef, String)>, more: bool) {
         if files.is_empty() {
             return;
         }
         let root = root.clone();
         let mut posts = self.posts.lock().unwrap();
-        posts.push_back(Arc::new(Post { root, files }));
+        posts.push_back(Arc::new(Post { root, files, more }));
         let mut kept: usize = posts.iter().map(|p| p.files.len()).sum();
         while kept > KEPT && posts.len() > 1 {
             kept -= posts.pop_front().unwrap().files.len();
@@ -61,7 +63,7 @@ fn each_reader_gets_what_is_new_or_that_it_missed_some() {
     let board = Board::default();
     let post = |root: &str, n: usize| {
         let file = |i| (TestFileRef::new("app", format!("{i}.test.mjs")), "k".into());
-        board.post(&root.into(), (0..n).map(file).collect());
+        board.post(&root.into(), (0..n).map(file).collect(), false);
     };
     let read = |seen| {
         let (posts, count) = board.since(seen);
