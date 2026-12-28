@@ -85,3 +85,60 @@ fn a_module_behind_a_link_still_asks_for_a_listing() {
     assert!(!files.find(|f| f.file.path == "c.test.mjs").unwrap().current);
     w.e.shutdown().unwrap();
 }
+
+/// A module that somebody else keeps outside the worktree, and that another one
+/// replaces between two runs. Nothing tells of that, with or without a listing:
+/// the result stays, and the next run sees what is there then. Where the project
+/// has a link that leads outside, the test keeps no result (032-880).
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_shared_module_outside_is_what_each_run_finds() {
+    for link in [None, Some("made"), Some("far")] {
+        let name = format!("known-shared-{}", link.unwrap_or("none"));
+        let body = format!("{LOAD}if(load(process.cwd()+'/../made/m.cjs')!==1)throw Error('m');");
+        let t = project(&name, move |name| match name {
+            "c" => body.clone(),
+            _ => String::new(),
+        });
+        let made = |n: u8| fs::write(t.0.join("made/m.cjs"), format!("module.exports={n};"));
+        fs::create_dir(t.0.join("made")).unwrap();
+        fs::create_dir(t.0.join("far")).unwrap();
+        made(1).unwrap();
+        if let Some(to) = link {
+            symlink(t.0.join(to), t.0.join("repo/link")).unwrap();
+        }
+        let mut w = Watched::new(WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap());
+        let quiet = |w: &Watched| w.e.control().ready && !w.e.control().running;
+        w.until("all", |w| {
+            let seen = |name: &str| !w.said(&format!("{name}.test.mjs")).is_empty();
+            FILES.iter().all(|name| seen(name)) && quiet(w)
+        });
+        let before = w.said("c.test.mjs");
+        made(2).unwrap();
+        w.e.reconcile();
+        let end = Instant::now() + Duration::from_millis(700);
+        w.until("nothing", |w| Instant::now() > end && quiet(w));
+        assert_eq!(w.said("c.test.mjs"), before, "{link:?}");
+        for (n, text) in [(2, "// b"), (1, "// c")] {
+            made(n).unwrap();
+            t.write("c.mjs", &format!("export default 1;{text}"));
+            let had = w.said("c.test.mjs").len();
+            w.until("the edit", |w| w.said("c.test.mjs").len() > had && quiet(w));
+        }
+        let kept = |outcome| match link {
+            None => (Decision::Accepted, Some(outcome)),
+            Some(_) => (Decision::Seen, Some(outcome)),
+        };
+        let mut all = w.said("c.test.mjs");
+        if link.is_some() {
+            // The run that found the module, before its key could speak of it.
+            assert_eq!(all.remove(0), (Decision::Stale, None));
+        }
+        let wanted = [Outcome::Pass, Outcome::Fail, Outcome::Pass].map(kept);
+        assert_eq!(all, wanted, "{link:?}");
+        let status = w.e.status();
+        let row = status.files.iter().find(|f| f.file.path == "c.test.mjs");
+        assert_eq!(row.unwrap().current, link.is_none());
+        w.e.shutdown().unwrap();
+    }
+}
