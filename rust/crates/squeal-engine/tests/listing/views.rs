@@ -119,12 +119,14 @@ fn ignored_entries_and_replacements_move_a_settled_parent_without_hints() -> io:
     let mut e = repo.start(Ledger::default())?;
     e.listing.name(&mut e.ledger, "src/d/")?;
     let dir = repo.0.join("src/d");
-    let at = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as i64
-        + 10_000;
+    // Settle the initial observation. Changes after the first add can land
+    // in the same clock tick and must still be read.
+    std::thread::sleep(std::time::Duration::from_millis(2100));
     let mut check = |names: &[&str], changed: bool| -> io::Result<()> {
+        let at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
         let pass = e
             .listing
             .stage(&mut e.ledger, &mut e.watch, &full(), 1, at)?;

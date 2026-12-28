@@ -64,6 +64,18 @@ impl Root {
         }
     }
 
+    /// Only local filesystems with fine-grained directory change times. A
+    /// moving pass skips final verification, so its early stats prove nothing.
+    pub(super) fn trusts_times(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if !self.moving {
+            // ext, XFS, tmpfs. In particular no network or overlay mounts.
+            return fs::fstatfs(&self.fd)
+                .is_ok_and(|s| matches!(s.f_type as u32, 0xEF53 | 0x5846_5342 | 0x0102_1994));
+        }
+        false
+    }
+
     // Directory views deliberately re-resolve descendants for the second read.
     pub fn inspect(&self, path: &Path) -> io::Result<Entry> {
         self.resolve(path, false, leaf)
@@ -385,6 +397,14 @@ impl Walk {
     pub fn spill(&mut self) {
         self.gone.clear();
         self.spill_except(None);
+    }
+
+    /// Only a parent already opened in this pass on the worktree device.
+    /// `verify` below reopens it from the root before any view can escape.
+    pub(super) fn parent(&self, root: &Root, name: &Path) -> Option<&Stat> {
+        self.closed
+            .get(name)
+            .filter(|s| s.st_dev == root.before.st_dev)
     }
 
     // Reopen every edge without following links and recheck markers too:

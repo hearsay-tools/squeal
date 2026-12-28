@@ -97,8 +97,13 @@
   root after staging. The live no-follow leaf stat replaces the first ledger
   stat for files and links only. Hash and re-stat unsettled, changed and
   unverified inputs; never publish an unstable read.
-- Every named directory is re-read on every pass, including ignored entries
-  on disk. A module glob's expansion (`below`) uses accepted membership: it
+- Every named directory is checked on every pass, including ignored entries
+  on disk. A non-recursive read may reuse the last acknowledged digests only
+  for a worktree-device parent already inspected and verified by this walk
+  (Linux ext, XFS or tmpfs). Device, inode, mtime and ctime must match and
+  both times must have settled before *both* looks. No shortcut on watch
+  loss, rearm, moving reads, a link, a nested boundary or an unknown view.
+  A hint never proves anything unchanged. A module glob's expansion (`below`) uses accepted membership: it
   can only match files. Per-directory
   limit: 2,000,000 entries. The view keeps only identity and digests, not
   names or serialized trees. Ordinary local filesystem calls do not have a

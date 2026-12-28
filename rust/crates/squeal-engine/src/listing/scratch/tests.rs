@@ -484,5 +484,6 @@ fn a_settled_view_saves_both_descents_but_a_same_tick_or_lost_watch_does_not() {
     let lost = measure(later, Some(Loss::Dropped));
     assert_eq!(racy, 1, "same tick must read");
     assert_eq!(lost, 1, "loss must read");
-    assert_eq!(settled, 0, "directory still reopened");
+    let trusted = Root::open(&t.root()).unwrap().trusts_times() && meta.ctime_nsec() != 0;
+    assert_eq!(settled, usize::from(!trusted), "directory still reopened");
 }

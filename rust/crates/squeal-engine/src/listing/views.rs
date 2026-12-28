@@ -4,6 +4,7 @@ use super::{
     Listing,
     inspect::{Entry, Root},
     path,
+    scratch::Stamp,
 };
 use crate::{
     paths::{PathId, validate},
@@ -18,25 +19,40 @@ use squeal_keys::{
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs::File,
     io,
-    os::unix::fs::MetadataExt,
     path::Path,
+    time::Duration,
 };
 
 pub(super) type Directory = Option<PathId>;
 pub(super) type Views = BTreeMap<Directory, Option<Read>>;
 
-#[derive(Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub(super) struct Read {
     names: Option<String>,
     view: ViewRead,
-    identity: Option<Identity>,
+    identity: Option<Stamp>,
     /// In a nested repository, or its own folder (032-880).
     nested: bool,
 }
 
 impl Read {
+    /// The view had to be settled when read, not just now. Keep the file
+    /// ledger's two-second margin as well as Stamp's coarse-clock guard.
+    pub(super) fn holds(&self, stat: &rustix::fs::Stat, at: i64) -> bool {
+        let Some(id) = self.identity else {
+            return false;
+        };
+        let Ok(ms) = u64::try_from(at.saturating_sub(2_000)) else {
+            return false;
+        };
+        !self.nested
+            && self.listed()
+            && self.view != ViewRead::Unknown
+            && id == Stamp::new(stat)
+            && id.proof(Duration::from_millis(ms)).is_some()
+    }
+
     pub fn nested(&self) -> bool {
         self.nested
     }
@@ -184,23 +200,6 @@ impl Listing {
     }
 }
 
-#[derive(PartialEq, Eq)]
-struct Identity {
-    dev: u64,
-    ino: u64,
-    mtime: (i64, i64),
-    ctime: (i64, i64),
-}
-fn identity(dir: &File) -> io::Result<Identity> {
-    let m = dir.metadata()?;
-    Ok(Identity {
-        dev: m.dev(),
-        ino: m.ino(),
-        mtime: (m.mtime(), m.mtime_nsec()),
-        ctime: (m.ctime(), m.ctime_nsec()),
-    })
-}
-
 pub(super) type Entries = Vec<(Vec<u8>, FileType)>;
 /// So often a folder that moves is read in one look.
 const READS: usize = 3;
@@ -238,7 +237,7 @@ fn observe(root: &Root, rel: &Path) -> io::Result<(Read, Entries)> {
         entry = root.inspect_nested(rel)?;
     }
     let dir = match entry {
-        Entry::Directory(fd) => File::from(fd),
+        Entry::Directory(fd) => fd,
         Entry::Link(_) | Entry::Outside => return Ok((Read::unlisted(), vec![])),
         entry => {
             let kind = match entry {
@@ -255,7 +254,7 @@ fn observe(root: &Root, rel: &Path) -> io::Result<(Read, Entries)> {
             return Ok((read, vec![]));
         }
     };
-    let before = identity(&dir)?;
+    let before = Stamp::of(&dir)?;
     let mut entries = Vec::new();
     for item in Dir::read_from(&dir)? {
         let item = item?;
@@ -280,7 +279,7 @@ fn observe(root: &Root, rel: &Path) -> io::Result<(Read, Entries)> {
         false => root.inspect(rel)?,
     };
     let after = match again {
-        Entry::Directory(fd) => Some(identity(&File::from(fd))?),
+        Entry::Directory(fd) => Some(Stamp::of(&fd)?),
         _ => None,
     };
     if after.as_ref() != Some(&before) {
