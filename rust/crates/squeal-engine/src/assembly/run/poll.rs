@@ -214,6 +214,14 @@ impl Flight {
         done.filter_map(TestFileRef::from_json).collect()
     }
 
+    /// A background run that gave way, and has ended or soon will.
+    pub(in crate::assembly) fn gave_way(&self) -> bool {
+        self.tier.kind == Kind::Backlog
+            && self.cutting()
+            && !self.timed_out
+            && (self.active() || self.stopped())
+    }
+
     /// Cut, or at its time limit, and its runner told how it ended. That says
     /// nothing against what the files beside it load (032-777).
     fn stopped(&self) -> bool {

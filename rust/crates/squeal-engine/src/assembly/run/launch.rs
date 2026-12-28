@@ -236,6 +236,7 @@ impl WorktreeEngine {
             cut: None,
             timed_out: false,
             not_started: false,
+            given_up: false,
             remote,
             routed,
             machines: HashMap::new(),

@@ -4,6 +4,7 @@
 use super::busy::{self, backlog, busy, now, outcome, starts};
 use super::*;
 use squeal_engine::outcomes::FileOutcome;
+use squeal_store::repos::TestFileRef;
 
 /// Whether the background run still goes on when the next list is published,
 /// and how many sessions there were by then.
@@ -58,6 +59,12 @@ fn an_edit_cuts_the_background_run_before_it_lists() {
 fn a_new_test_cuts_the_background_run_when_it_is_listed() {
     let t = Scratch::new("early-new");
     let mut e = busy(&t, t.reg());
+    // Its walk takes a while, so the cut run has ended before the next list.
+    t.write(
+        "vitest.config.mjs",
+        "const load=id=>id.endsWith('new.test.mjs')?new Promise(r=>setTimeout(r,2000)):undefined;
+export default {test:{cache:false,include:['*.test.mjs'],maxWorkers:2},plugins:[{name:'slow',load}]};",
+    );
     backlog(&t, &mut e);
     let new = "import {it} from 'vitest'; it('new',()=>{});";
     t.write("new.test.mjs", new);
@@ -152,5 +159,62 @@ while(existsSync('../gate')) await new Promise(r=>setTimeout(r,10));});";
     let quick = |c: &String| c == "b1.test.mjs" || c == "b0.test.mjs";
     assert!(calls.iter().all(quick), "{calls:?}");
     fs::remove_file(t.0.join("gate")).unwrap();
+    kept_walks::assert_true(&t, e);
+}
+
+/// Most tests load the edited file, and the run that it cut waits for its save.
+/// The edit's own test does not wait for all the walks because of that.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn after_a_cut_a_widely_loaded_file_still_runs_its_own_test_first() {
+    let t = Scratch::new("early-wide");
+    let mut reg = t.reg();
+    reg.whole_listing = 5;
+    let mut e = busy(&t, reg);
+    t.write("mid.mjs", "import './leaf.mjs';");
+    // With the edit's own test two runs of an edit. More would wait for quiet.
+    for i in 0..7 {
+        let text = "import {it} from 'vitest';import './mid.mjs';it('w',()=>{});";
+        t.write(&format!("wide{i}.test.mjs"), text);
+    }
+    busy::ready(&mut e);
+    let files = e.status().files.into_iter().map(|f| f.file);
+    let slow = |f: &TestFileRef| ["slow.test.mjs", "other.test.mjs"].contains(&f.path.as_str());
+    let files: Vec<_> = files.filter(slow).collect();
+    e.request_backlog(&files).unwrap();
+    until(|| {
+        pump(&mut e, now());
+        e.active_tier().is_some() && t.0.join("entered").exists()
+    });
+    t.write("leaf.mjs", "export default 2;");
+    // The first list after the edit, and what ran before the whole one.
+    // The background rests for 20 s after a cut.
+    let (mut lists, mut early, mut ran) = (vec![], vec![], vec![]);
+    until_in(45, || {
+        e.step(now(), 1_000 + now() as i64).unwrap();
+        assert!(e.status().problem.is_none(), "{:?}", e.status());
+        if let Some((token, write)) = e.pending() {
+            match write {
+                Write::Inventory(_) => lists.push(e.partial_inventory()),
+                Write::Results(batch) => {
+                    let files = passed(batch).into_iter().map(str::to_owned);
+                    ran.extend(files);
+                    if !lists.contains(&false) {
+                        early.clone_from(&ran);
+                    }
+                }
+                Write::Revision(_) => (),
+            }
+            e.ack(token).unwrap();
+        }
+        let s = e.status();
+        lists.contains(&false) && !s.running && s.files.iter().all(|f| f.current)
+    });
+    assert!(lists[0], "{lists:?}");
+    assert!(early.contains(&"leaf.test.mjs".into()), "{early:?} {ran:?}");
+    // What the cut run had finished runs once more, and nothing is lost.
+    let runs = |name: &str| ran.iter().filter(|f| *f == name).count();
+    assert_eq!((runs("other.test.mjs"), runs("slow.test.mjs")), (1, 1));
+    assert_eq!(runs("leaf.test.mjs"), 1);
     kept_walks::assert_true(&t, e);
 }

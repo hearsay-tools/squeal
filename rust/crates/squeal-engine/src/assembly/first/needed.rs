@@ -3,11 +3,12 @@ use super::*;
 
 impl WorktreeEngine {
     /// The scan that begins has to walk a long listing, though one is
-    /// published. An open run belongs to that one and is judged by it.
+    /// published. An open run belongs to that one and is judged by it, but
+    /// one that gave way does not hold up the edit (`give_up_cut_runs`).
     /// Its kept walks are not told of the edit yet: those that it reaches are
     /// walked again too, for a widely imported file most of them (032-1076).
     pub(super) fn walks_again(&self) -> bool {
-        if !self.flights.is_empty() || self.tentative_inventory() {
+        if !self.flights.iter().all(Flight::gave_way) || self.tentative_inventory() {
             return false;
         }
         let mut reached = HashMap::<_, usize>::new();
@@ -38,5 +39,21 @@ impl WorktreeEngine {
                 && pick.paths.contains(&c.path)
         };
         self.invalidations.iter().any(added) || !pick.of(&files).is_empty()
+    }
+
+    /// The runs that the edit cut would be judged by the whole listing, and the
+    /// edit would wait for it. Most of what they finished is of old keys now, as
+    /// the edit reaches most tests. So nothing of them is saved, and all their
+    /// files wait in the queue again. False while one still runs: its end
+    /// begins the listing anew, and the edit gets its place then.
+    pub(super) fn give_up_cut_runs(&mut self, due: bool) -> bool {
+        if self.flights.iter().any(Flight::active) {
+            self.first.due = due;
+            return false;
+        }
+        for f in &mut self.flights {
+            f.given_up = true;
+        }
+        true
     }
 }
