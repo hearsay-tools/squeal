@@ -10,6 +10,5 @@ if [ $s = B ]; then
   rm -rf "$v"; mkdir "$v"; tar xzf /home/user/bundles/bundle-$who/squeal-linux-x64.tar.gz -C "$v"
   . /home/user/in/env.sh B; clean squeal --version
 fi
-echo "$(date +%s%3N) #### $who" >> /home/user/trace.log
 rc=0; WHO=$who bash /home/user/in/side.sh $s || rc=$?
 cp -r /home/user/$s/out /home/user/all/$who; exit $rc
