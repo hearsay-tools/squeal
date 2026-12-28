@@ -41,7 +41,8 @@ def finish(x,n,kind,action,marks,wait_start):
     details={}
     if absent:
         details=dict(selection=final.get('selection'),logs=[dict(path=str(p.relative_to(x.h)),tail=p.read_text(errors='replace')[-2500:]) for p in x.h.rglob('*.log') if p.stat().st_size<1000000][:4])
-    emit(round=n,kind=kind,action=action,version=x.v,marks=marks,treeTimes=trees,startReplyTimes=starts,runTimes=runs,hitWindow=hit,starts=len(starts),firstCurrentAfterEditMs=first,final=observed,plain=oracle,mismatch=mismatch,unfinished=bool(absent),unfinishedDetails=details,observations=before_plain,db=x.db())
+    observed_times=[json.loads(line)['at'] for line in before_plain if line.startswith('{') and json.loads(line).get('at',0)>=marks['begin']]
+    emit(round=n,kind=kind,action=action,version=x.v,marks=marks,treeTimes=trees,startReplyTimes=starts,runTimes=runs,hitWindow=hit,starts=len(starts),firstExecutionMs=min(observed_times)-marks['begin'] if observed_times else None,firstCurrentAfterEditMs=first,final=observed,plain=oracle,mismatch=mismatch,unfinished=bool(absent),unfinishedDetails=details,observations=before_plain,db=x.db())
 def trial(n,kind='A'):
     version='4.1.10' if n%5==0 else '5.0.3'
     x=Fixture(version,['a.test.mjs']);configure(x)
@@ -95,7 +96,8 @@ def trial(n,kind='A'):
                     faults.append('no new export/start observed');return
                 delay=rng.randrange(0,601);marks['drawMs']=delay;marks['trigger']=trigger
                 time.sleep(delay/1000);marks['mutationAt']=time.time_ns()//1000000
-                if kind=='stream':
+                if kind=='unchanged':return
+                elif kind=='stream':
                     for i in range(100):put(x.r/f'data/new{i:03}.mjs','bad');time.sleep(.1)
                     marks['lastEditAt']=time.time_ns()//1000000
                 elif action in ['add','branch']:
@@ -113,7 +115,7 @@ def trial(n,kind='A'):
         worker=threading.Thread(target=mutate);worker.start()
         if mode!='reconnect':x.start()
         # A forced demand causes a new remote connection after simulated loss.
-        if mode=='reconnect':x.cli('run','--force','--wait=1000','a.test.mjs')
+        if mode in ['restart','reconnect']:x.cli('run','--force','--wait=1000','a.test.mjs')
         else:x.status(1000)
         worker.join(28)
         if worker.is_alive():raise RuntimeError('mutation thread did not finish')
@@ -126,6 +128,7 @@ if CASE=='pilot': rounds=[(0,'A'),(1,'A'),(2,'A')]
 elif CASE.startswith('A'):rounds=[(n,'A') for n in range(int(CASE[1:])*10,int(CASE[1:])*10+10)]
 elif CASE.startswith('B'):rounds=[(n,'stream') for n in range(int(CASE[1:])*5,int(CASE[1:])*5+5)]
 elif CASE.startswith('I'):rounds=[(n,'ignored') for n in range(int(CASE[1:])*5,int(CASE[1:])*5+5)]
+elif CASE.startswith('N'):rounds=[(n,'unchanged') for n in range(5)]
 else:raise ValueError(CASE)
 for n,kind in rounds:
     try:trial(n,kind)

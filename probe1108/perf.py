@@ -19,6 +19,7 @@ test = r'''
 #[test]
 fn review1108_comparison_cost() {
     use crate::revision::Content;
+    use std::str;
     for count in [3000_usize, 30000_usize] {
         let files = (0..count).map(|i| format!("d{:04}/f{i:05}", i / 100)).collect::<Vec<_>>();
         let refs = files.iter().map(String::as_str).collect::<Vec<_>>();
