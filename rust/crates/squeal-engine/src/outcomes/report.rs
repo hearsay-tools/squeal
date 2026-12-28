@@ -319,6 +319,54 @@ impl<'a> Report<'a> {
         format!("{reason}{named}; {next}")
     }
 
+    /// Throwaway: has this file finished in the run?
+    pub fn done(&self, file: &TestFileRef) -> bool {
+        self.files.get(file).is_some_and(|row| row.completed)
+    }
+
+    /// Throwaway: what it read that its key did not hold.
+    pub fn uncovered(&self, s: &Selection, now: Option<&Current>, ledger: &Ledger) -> String {
+        let row = self.files.get(&s.file).and_then(|row| row.observed);
+        let Some(row) = row else {
+            return " | nothing observed".into();
+        };
+        let mut held = s.inputs.iter().collect::<HashSet<_>>();
+        let absent = s.absent(ledger);
+        held.extend(absent.iter());
+        let mut text = String::new();
+        for field in [
+            "paths",
+            "modules",
+            "direct",
+            "rewritten",
+            "directories",
+            "recursive",
+        ] {
+            let paths = row
+                .get(field)
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten();
+            let unheld: Vec<_> = (paths.filter_map(Value::as_str))
+                .filter(|p| {
+                    let id = ledger.paths().lookup(p.as_bytes());
+                    !s.scratch.contains(*p)
+                        && match field {
+                            "directories" | "recursive" => now.is_none_or(|now| {
+                                !s.listings.covers(&now.listings, ledger, self.epoch, p)
+                            }),
+                            _ => id.is_none_or(|id| !held.contains(&id)),
+                        }
+                })
+                .collect();
+            if !unheld.is_empty() {
+                let first = unheld.iter().take(4).copied().collect::<Vec<_>>().join(" ");
+                text += &format!(" | {field} unheld {}: {first}", unheld.len());
+            }
+        }
+        text
+    }
+
     /// A guest's proof holds the selected files and those the run named, and
     /// says nothing of a file that only another run has read.
     pub fn names(&self, s: &Selection, now: &Current, ledger: &Ledger, new: &[PathId]) -> bool {

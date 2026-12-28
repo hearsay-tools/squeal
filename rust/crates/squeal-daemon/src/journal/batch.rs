@@ -122,6 +122,7 @@ impl Journal {
                 }
             }
             Write::Inventory(_) => {
+                let begun = Instant::now();
                 let exact = ledger::Inventory::capture(
                     &self.cursor,
                     engine.ledger(),
@@ -134,7 +135,9 @@ impl Journal {
                     at,
                     &mut self.made.borrow_mut(),
                 )?);
+                let captured = begun.elapsed().as_millis();
                 let delta = inventory::Delta::capture(engine)?;
+                squeal_engine::trace::note(format!("  save captured in {captured} ms, with the delta {}", begun.elapsed().as_millis()));
                 let (shared, root) = (inventory.clone(), id.clone());
                 let applied = self.stamp;
                 let revision = engine.ledger().number();
@@ -143,10 +146,19 @@ impl Journal {
                 let unfinished = engine.has_unfinished_work();
                 let first = (self.unlooked && !partial).then(|| self.incarnation.clone());
                 let last = Arc::new(move |tx: &Transaction<'_>, verified, end: Instant| {
+                    let begun = Instant::now();
+                    let marks = std::cell::RefCell::new(String::new());
+                    let mark = |name: &str| {
+                        use std::fmt::Write;
+                        let _ = write!(marks.borrow_mut(), " {name} {}", begun.elapsed().as_millis());
+                    };
                     let (removed, mut dirty) = inventory.replace_tracked(tx)?;
+                    mark("replace");
                     let (growth, taken) = shared::publish(tx, &id, &delta, Some(applied))?;
+                    mark("shared");
                     let (retained, notifications) =
                         results::dormant::adopt(tx, &id, &inherited, revision, at)?;
+                    mark("adopt");
                     // A state only follows its file's key, demand and result. These
                     // keys name all that this worktree knew, also what its own run
                     // just added, so only the rows that moved can have a new state.
@@ -168,8 +180,11 @@ impl Journal {
                         results::reclassify(tx, &id, &removed)?;
                         Effect::Verified
                     };
+                    mark("classified");
                     let cursor = ledger::replace_exact(tx, &exact)?;
+                    mark("exact");
                     ledger::unlooked::made_with(tx, &id, installs.as_ref())?;
+                    mark("installs");
                     if let Some(owner) = &first {
                         ledger::unlooked::looked(tx, &id, owner)?;
                     }
@@ -180,7 +195,10 @@ impl Journal {
                         ledger::refined::applied(tx, &cursor)?
                     };
                     ledger::unanswered::note(tx, &cursor, before, unfinished)?;
+                    mark("unanswered");
                     let sweep = inventory.sweep(tx)?;
+                    mark("sweep");
+                    squeal_engine::trace::note(format!("  save partial {partial} verified {verified} known {} retained {} ms:{}", known, retained.is_empty(), marks.borrow()));
                     Ok((
                         Commit {
                             retained,

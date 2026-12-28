@@ -196,7 +196,7 @@ pub enum Write<'a> {
     Results(&'a ResultBatch),
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(PartialEq, Eq, Clone, Copy, Debug)]
 enum State {
     Dirty,
     Discover,
@@ -208,6 +208,7 @@ enum State {
 }
 
 pub struct WorktreeEngine {
+    said_busy: bool,
     claim_before_send: bool,
     /// No run starts any more (`stop_runs`).
     stopping: bool,
@@ -376,6 +377,7 @@ impl WorktreeEngine {
             .name("test leftovers".into())
             .spawn(move || squeal_wire::leftovers::end_of_dead_daemons(&root))?;
         Ok(Self {
+            said_busy: false,
             claim_before_send: false,
             stopping: false,
             kit: None,
@@ -466,7 +468,9 @@ impl WorktreeEngine {
     pub fn ledger(&self) -> &Ledger {
         &self.ledger
     }
+    #[track_caller]
     pub fn reconcile(&mut self) {
+        crate::trace::note(format!("reconcile asked by {} in {:?}", std::panic::Location::caller(), self.state));
         self.stop_probe();
         // A refresh cannot use discovery begun before this request. A pending
         // publication remains fenced by reconciling or its deferred full pass.
