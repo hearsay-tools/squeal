@@ -109,7 +109,7 @@ impl Root {
                     Err(moved())
                 }
             }
-            _ => verify(&self.before, now),
+            _ => verify(&self.before, now, None),
         }
     }
 }
@@ -165,28 +165,56 @@ fn descend(dir: &OwnedFd, part: &OsStr, nested: bool) -> io::Result<Entry> {
     }
 }
 
+const MOVED: &str = "directory changed during inspection";
+
 pub(super) fn moved() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::WouldBlock,
-        "directory changed during inspection",
-    )
+    io::Error::new(io::ErrorKind::WouldBlock, MOVED)
 }
 
-fn verify(a: &Stat, result: rustix::io::Result<Stat>) -> io::Result<()> {
+/// Only the contents of a known folder changed. A replaced folder or an
+/// uncertain boundary still needs a whole look, as does the root itself.
+#[derive(Debug)]
+struct Disturbed(PathBuf);
+impl std::fmt::Display for Disturbed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(MOVED)
+    }
+}
+impl std::error::Error for Disturbed {}
+
+impl super::Listing {
+    pub(crate) fn retry(batch: &mut squeal_watch::Batch, error: &io::Error) {
+        let folder = error.get_ref().and_then(|e| e.downcast_ref::<Disturbed>());
+        if let Some(Disturbed(path)) = folder {
+            if !batch.reconcile && !batch.paths.contains(path) {
+                batch.paths.push(path.clone());
+            }
+        } else {
+            batch.reconcile = true;
+        }
+    }
+}
+
+fn verify(a: &Stat, result: rustix::io::Result<Stat>, folder: Option<&Path>) -> io::Result<()> {
     let b = match result {
         Ok(stat) => stat,
         Err(Errno::NOENT | Errno::NOTDIR | Errno::LOOP) => return Err(moved()),
         Err(e) => return Err(e.into()),
     };
-    if !FileType::from_raw_mode(b.st_mode).is_dir()
-        || a.st_dev != b.st_dev
-        || a.st_ino != b.st_ino
-        || a.st_mtime != b.st_mtime
+    if !FileType::from_raw_mode(b.st_mode).is_dir() || a.st_dev != b.st_dev || a.st_ino != b.st_ino
+    {
+        return Err(moved());
+    }
+    if a.st_mtime != b.st_mtime
         || a.st_mtime_nsec != b.st_mtime_nsec
         || a.st_ctime != b.st_ctime
         || a.st_ctime_nsec != b.st_ctime_nsec
     {
-        return Err(moved());
+        let folder = folder.ok_or_else(moved)?;
+        return Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            Disturbed(folder.to_owned()),
+        ));
     }
     Ok(())
 }
@@ -296,7 +324,7 @@ impl Walk {
                 match self.closed.entry(path) {
                     hash_map::Entry::Vacant(slot) => _ = slot.insert(stat),
                     hash_map::Entry::Occupied(before) if !root.moving => {
-                        verify(before.get(), Ok(stat))?;
+                        verify(before.get(), Ok(stat), Some(before.key()))?;
                     }
                     hash_map::Entry::Occupied(_) => (),
                 }
@@ -306,8 +334,13 @@ impl Walk {
     }
 
     pub fn inspect(&mut self, root: &Root, path: &Path) -> io::Result<Entry> {
-        self.inspect_at(root, path)
-            .map_err(|e| io::Error::new(e.kind(), format!("inspect {path:?}: {e}")))
+        self.inspect_at(root, path).map_err(|e| {
+            if e.get_ref().is_some_and(|why| why.is::<Disturbed>()) {
+                e
+            } else {
+                io::Error::new(e.kind(), format!("inspect {path:?}: {e}"))
+            }
+        })
     }
 
     fn inspect_at(&mut self, root: &Root, path: &Path) -> io::Result<Entry> {
@@ -357,7 +390,7 @@ impl Walk {
                     if let Some(before) = self.closed.remove(&prefix)
                         && !root.moving
                     {
-                        verify(&before, Ok(stat))?;
+                        verify(&before, Ok(stat), Some(&prefix))?;
                     }
                     self.dirs.insert(prefix.clone(), (fd, stat));
                 }
@@ -397,7 +430,7 @@ impl Walk {
                 let Entry::Directory(fd) = root.resolve(path, nested, descend)? else {
                     return Err(moved());
                 };
-                verify(before, fs::fstat(fd))
+                verify(before, fs::fstat(fd), Some(path))
             })
         });
         parts.into_iter().collect()

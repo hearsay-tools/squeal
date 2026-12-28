@@ -267,18 +267,15 @@ impl WorktreeEngine {
             .ok_or_else(|| io::Error::other("writer tokens exhausted"))?;
         Ok(())
     }
-    pub(super) fn stage(&mut self, batch: Batch, at: i64) -> io::Result<()> {
+    pub(super) fn stage(&mut self, mut batch: Batch, at: i64) -> io::Result<()> {
         // A named hint can affect JS discovery even when git sees no file
         // delta. Only a hint-free periodic pass can leave hosts asleep.
         let hinted = !batch.paths.is_empty();
         let full = batch.reconcile;
         let mut pass = match self.observe_change(&batch, at) {
             Err(e) if self.looks_again(&e) => {
-                // Its hints go into the next look, which is a whole one.
-                self.deferred = Some(Batch {
-                    reconcile: true,
-                    ..batch
-                });
+                Listing::retry(&mut batch, &e);
+                self.deferred = Some(batch);
                 return Ok(());
             }
             pass => pass?,
@@ -327,6 +324,9 @@ impl WorktreeEngine {
             },
             at,
         )
+        // Unlike a watch batch or a confirmation, a completion fence has
+        // no deferred batch to repeat it.
+        .inspect_err(|_| self.watch.request_reconcile())
     }
     /// Also true when the look must be repeated: a run is not saved without it.
     pub(super) fn completion_moved(&mut self, at: i64) -> io::Result<bool> {

@@ -110,9 +110,16 @@ impl WorktreeEngine {
             .saturating_add(early.map_or(delay, |ms| ms.min(delay)));
         self.retry_at
     }
-    /// An edit can repair what failed, so it ends a long pause.
-    fn wait_for_edit(&mut self) -> u64 {
-        if let Some(mut next) = self.watch.drain(self.now) {
+    fn merge_hints(&mut self) {
+        let next = if self.looks.again != 0 && self.deferred.is_some() {
+            self.watch.drain_retry(self.now)
+        } else {
+            self.watch.drain(self.now)
+        };
+        if let Some(mut next) = next {
+            if next.reconcile {
+                self.reconciling = false;
+            }
             if let Some(old) = self.deferred.take() {
                 next.reconcile |= old.reconcile;
                 next.lost = next.lost.or(old.lost);
@@ -122,6 +129,10 @@ impl WorktreeEngine {
             }
             self.deferred = Some(next);
         }
+    }
+    /// An edit can repair what failed, so it ends a long pause.
+    fn wait_for_edit(&mut self) -> u64 {
+        self.merge_hints();
         if self.deferred.as_ref().is_some_and(|b| !b.paths.is_empty()) {
             self.retry_at = self.retry_at.min(self.retry_from);
         }
@@ -169,10 +180,7 @@ impl WorktreeEngine {
         // observe another pass against the same uncommitted ledger. Whoever writes
         // all the time gives a hint for each step, and only a look for each.
         if self.deferred.is_none() && now >= self.looks.calm {
-            self.deferred = self.watch.drain(now);
-            if self.deferred.as_ref().is_some_and(|b| b.reconcile) {
-                self.reconciling = false;
-            }
+            self.merge_hints();
         }
         // A second reply during writer retry belongs to the next turn.
         // Its own verification starts only after the front result's exact ack.
@@ -208,6 +216,11 @@ impl WorktreeEngine {
             // The runs are polled meanwhile. Nothing starts on an old look.
             let idle = self.flights.is_empty();
             return Ok(if idle { self.looks.again } else { soon });
+        }
+        // An event during the failed walk can widen the retry, in particular
+        // a real loss, an ignore change or a request for a full comparison.
+        if self.looks.again != 0 && self.deferred.is_some() {
+            self.merge_hints();
         }
         if self.watch_check_pending()? {
             return Ok(soon);
