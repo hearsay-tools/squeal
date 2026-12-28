@@ -174,7 +174,16 @@ fn live_pytest_peer_withdraws_before_quiet_when_only_its_install_changes() {
 #[ignore = "requires SQUEAL_NODE"]
 fn edits_between_export_and_first_discovery_reach_the_guest() {
     use squeal_remote::pool_router::WalkCut;
-    for first in [false, true] {
+    for (edit, expected) in [
+        ("add", "added,old,seed: old"),
+        ("change", "old,seed: new"),
+        ("delete", "seed: old"),
+        ("rename", "renamed,seed: old"),
+        ("mixed", "added,seed: new"),
+        ("first", "added,seed: new"),
+        ("ignored", "old,seed: new"),
+        ("branch", "added,seed: new"),
+    ] {
         let t = Scratch::new("export");
         let root = t.0.join("repo");
         fs::create_dir(root.join("data")).unwrap();
@@ -182,14 +191,33 @@ fn edits_between_export_and_first_discovery_reach_the_guest() {
         t.write("data/seed", "old");
         t.write(
             "a.test.mjs",
-            r#"import test from 'node:test';import fs from 'node:fs';
+            &r#"import test from 'node:test';import fs from 'node:fs';
 test('export',()=>{
   const names=fs.readdirSync('data').sort().join(',');
   const seed=fs.readFileSync('data/seed','utf8');
-  if(names!=='added,seed'||seed!=='new')throw Error(`${names}: ${seed}`);
-});"#,
+  if(`${names}: ${seed}`!=='EXPECTED')throw Error(`${names}: ${seed}`);
+});"#.replace("EXPECTED", expected),
         );
         scratch::git(&t, &["add", "."]);
+        let mixed = || {
+            t.write("data/added", "added");
+            t.write("data/seed", "new");
+            fs::remove_file(root.join("data/old")).unwrap();
+        };
+        if edit == "ignored" {
+            // The sync carries tracked files even under an ignore rule.
+            t.write(".gitignore", "data/\n");
+        }
+        if edit == "branch" {
+            let commit = || scratch::git(&t, &["-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "-qm", "tree"]);
+            commit();
+            scratch::git(&t, &["switch", "-qc", "other"]);
+            mixed();
+            scratch::git(&t, &["add", "-A"]);
+            commit();
+            scratch::git(&t, &["switch", "-q", "-"]);
+        }
+        let first = edit == "first";
         let seed = if first {
             Seed::default()
         } else {
@@ -214,9 +242,18 @@ test('export',()=>{
             "{}",
             remote.summary()
         );
-        t.write("data/added", "added");
-        t.write("data/seed", "new");
-        fs::remove_file(root.join("data/old")).unwrap();
+        match edit {
+            "add" => t.write("data/added", "added"),
+            "change" => t.write("data/seed", "new"),
+            "delete" => fs::remove_file(root.join("data/old")).unwrap(),
+            "rename" => fs::rename(root.join("data/old"), root.join("data/renamed")).unwrap(),
+            "ignored" => {
+                t.write("data/ignored", "not carried");
+                t.write("data/seed", "new");
+            }
+            "branch" => scratch::git(&t, &["switch", "-q", "other"]),
+            _ => mixed(),
+        }
         e.reconcile();
         let batch = result(&mut e, 0);
         let f = &batch.files[0];
@@ -225,7 +262,7 @@ test('export',()=>{
         assert_eq!(
             f.states[0].outcome,
             Outcome::Pass,
-            "first={first} {batch:?}"
+            "{edit} {batch:?}"
         );
         e.shutdown().unwrap();
     }

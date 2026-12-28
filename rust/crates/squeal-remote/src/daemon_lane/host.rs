@@ -82,6 +82,7 @@ impl Pool {
                         return Err("its lane closed".into());
                     }
                     let mut launch = o.launch(machine.ssh, machine.places, spec.runner)?;
+                    launch.exporting = spec.exporting.clone();
                     launch.before_force = spec.before_force.clone();
                     launch.exit = share.exit_signal();
                     let let_in = launch.let_in.clone();

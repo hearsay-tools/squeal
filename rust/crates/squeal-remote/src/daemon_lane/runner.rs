@@ -1,6 +1,7 @@
 use super::*;
 #[derive(Clone)]
 pub struct LaneSpec {
+    pub(super) exporting: Arc<AtomicBool>,
     pub runner: RemoteRunner,
     pub name: Option<String>,
     pub local: Arc<dyn Adapter>,
@@ -22,6 +23,7 @@ impl LaneSpec {
         policy: Arc<dyn Fn() -> Value + Send + Sync>,
     ) -> Self {
         Self {
+            exporting: Arc::default(),
             runner,
             local,
             options,
@@ -168,19 +170,26 @@ impl Pool {
     }
 }
 /// A live dispatch handle. Do not cache a lane across a pool walk.
-pub struct Runner(Route);
+pub struct Runner(Route, Arc<AtomicBool>);
 enum Route {
     One(Arc<Bound>),
     Stack(Routed<Pool, Bound>),
 }
 impl Runner {
-    pub(super) fn wrap(remote: &DaemonRemote, spec: LaneSpec) -> Self {
+    pub(super) fn wrap(remote: &DaemonRemote, mut spec: LaneSpec) -> Self {
+        // A cloned pass template is a different host.
+        spec.exporting = Arc::default();
+        let exporting = spec.exporting.clone();
         Self(match remote {
             DaemonRemote::Legacy(p) => Route::One(p.bind(&spec)),
             DaemonRemote::Stack(r) => {
                 Route::Stack(r.wrap(Arc::new(Bound::local(&spec)), move |p| p.bind(&spec)))
             }
-        })
+        }, exporting)
+    }
+    /// True from the first tree read, even during a still-unbound pool walk.
+    pub fn export_started(&self) -> bool {
+        self.1.load(Ordering::Acquire)
     }
     fn dispatch(&self, which: AsyncMember) -> Dispatch<Bound> {
         match &self.0 {

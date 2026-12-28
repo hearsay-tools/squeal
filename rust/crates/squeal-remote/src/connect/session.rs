@@ -136,6 +136,7 @@ impl Launch {
             .into(),
             sole: sole_tree(&self.places),
         };
+        self.exporting.store(true, std::sync::atomic::Ordering::Release);
         let entries = tree_entries(&self.env)?;
         let manifest = entries.iter().map(TreeEntry::json).collect::<Vec<_>>();
         let answer = ch.call(Method::Tree, vec![manifest.into(), owner.json()])?;

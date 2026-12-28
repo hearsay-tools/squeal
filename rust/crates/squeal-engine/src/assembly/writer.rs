@@ -506,6 +506,11 @@ impl WorktreeEngine {
         }
         let rev = batch.pass.revision();
         let changed = batch.changed();
+        // The first pass establishes a baseline, not a log of edits since
+        // the guest read its tree. Even a clean baseline can cross an export.
+        if changed || self.ledger.head().is_none() {
+            self.retire_exported()?;
+        }
         if batch.withdraws(&self.ledger) {
             self.regrown = false;
             self.note_withdrawal()?;
