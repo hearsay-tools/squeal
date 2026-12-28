@@ -102,3 +102,160 @@ fn each_hook_counts_a_result_that_another_worktree_made() {
     let silent = own.iter().filter(|(_, text)| text.is_empty()).count();
     assert!(silent <= 2, "{own:?}");
 }
+
+/// Why `z` has no result here. The other worktree made one of each file.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Lacks {
+    /// It fails there, and its run here does not end.
+    Fails,
+    /// It fails there, and moves its own key here with every run.
+    Rests,
+    /// Its runner here cannot start.
+    Runner,
+}
+
+const CONFIG: &str = r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]},{"name":"one","node":"./node_modules/one","include":["z.spec.mjs"]}],"coverage":{"enabled":false},"stop":{"waitMs":0},"baseline":{"onStart":"ON_START"}}"#;
+
+const ONE: &str = r#",{"name":"one","node":"./node_modules/one","include":["z.spec.mjs"]}"#;
+
+/// `x` and `y` were taken over here, and a daemon runs.
+fn beside_one(on_start: &str, lacks: Lacks) -> Two {
+    let two = Two::new();
+    let root = &two.repo.root;
+    let here = match lacks {
+        Lacks::Fails => "await new Promise(r=>setTimeout(r,90000))",
+        Lacks::Rests => {
+            "const s=String(Math.random()); fs.writeFileSync('left',s); if(fs.readFileSync('left','utf8')!==s) throw 1; return"
+        }
+        Lacks::Runner => "return",
+    };
+    // What a test reads on the way is known from Vitest here.
+    let vitest = lacks == Lacks::Rests;
+    let runner = if vitest { "vitest" } else { "node:test" };
+    let there = if lacks == Lacks::Runner {
+        ""
+    } else {
+        "throw new Error('z')"
+    };
+    let z = format!(
+        "import {{test}} from '{runner}'; import fs from 'node:fs'; test('z',async()=>{{ if(process.cwd().endsWith('/repo')) {{ {here}; }} {there} }});"
+    );
+    let mut config = CONFIG.replace("ON_START", on_start);
+    if vitest {
+        config = config.replace(ONE, "");
+    }
+    fs::write(root.join("squeal.config.json"), config).unwrap();
+    fs::write(root.join(".gitignore"), "node_modules/\nleft\n").unwrap();
+    if vitest {
+        let vite = "export default {test:{cache:false,include:['*.spec.mjs']}};";
+        fs::write(root.join("vitest.config.mjs"), vite).unwrap();
+    }
+    fs::write(root.join("z.spec.mjs"), z).unwrap();
+    let who = ["-c", "user.name=T", "-c", "user.email=t@example.org"];
+    two.git(&["checkout", "-qb", "z"]);
+    two.git(&["add", "-A"]);
+    two.git(&[&who[..], &["commit", "-qm", "z"]].concat());
+    two.git(&["-C", "../peer", "checkout", "-q", "--detach", "z"]);
+    let path = std::env::var_os("PATH").unwrap();
+    let mut nodes = std::env::split_paths(&path).map(|dir| dir.join("node"));
+    let node = nodes.find(|node| node.is_file()).expect("node on PATH");
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../node_modules/vitest");
+    for at in [root, &two.peer] {
+        if vitest {
+            let package = package.canonicalize().unwrap();
+            std::os::unix::fs::symlink(package, at.join("node_modules/vitest")).unwrap();
+        }
+        std::os::unix::fs::symlink(&node, at.join("node_modules/one")).unwrap();
+    }
+    let (code, text) = two.cli(&two.peer, &["run", "--all", "--wait", "20000"]);
+    assert_eq!(code, Some(i32::from(!there.is_empty())), "{text}");
+    let until = |what: &str| {
+        let by = Instant::now() + Duration::from_secs(20);
+        loop {
+            let (_, text) = two.cli(root, &["status", "--full"]);
+            if text.contains(what) {
+                return;
+            }
+            assert!(Instant::now() < by, "{what}: {text}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let start = || assert_eq!(two.cli(root, &["start"]).0, Some(0));
+    start();
+    match lacks {
+        Lacks::Fails => until("Inherited from other worktrees: 4"),
+        Lacks::Rests => until("3 runs in a row"),
+        Lacks::Runner => {
+            until("Inherited from other worktrees: 6");
+            assert_eq!(two.cli(root, &["stop"]).0, Some(0));
+            fs::remove_file(root.join("node_modules/one")).unwrap();
+            start();
+            until("could not list its test files");
+        }
+    }
+    two
+}
+
+/// Each hook as the first one of its session, then all of them in one, first
+/// with a daemon and then without.
+fn counts_the_others(on_start: &str, lacks: Lacks) {
+    let two = beside_one(on_start, lacks);
+    let root = &two.repo.root;
+    let calls = [
+        ("session-start", "SessionStart"),
+        ("post-tool-batch", "PostToolBatch"),
+        ("user-prompt-submit", "UserPromptSubmit"),
+        ("stop", "Stop"),
+    ];
+    for live in [true, false] {
+        if !live {
+            assert_eq!(two.cli(root, &["stop"]).0, Some(0));
+        }
+        for first in [true, false] {
+            for (name, event) in calls {
+                // Older than this row, also for results that were made here: the
+                // engine proves nothing beside a failed runner, and a Stop is
+                // refused.
+                if live && name == "stop" && lacks == Lacks::Runner {
+                    continue;
+                }
+                let what = format!("{on_start}, {lacks:?}, {name}, live {live}, first {first}");
+                let session = format!("{live}{}", if first { name } else { "" });
+                let out = (two.repo).hook_output("claude-code", &session, name, event, &[]);
+                let text = String::from_utf8(out.stdout).unwrap();
+                let error = String::from_utf8(out.stderr).unwrap();
+                assert!(out.status.success() && error.is_empty(), "{what}: {error}");
+                let counts = if live && lacks != Lacks::Runner {
+                    "2 of 3 test files are current"
+                } else {
+                    "2 of 3 test files matched recorded inputs"
+                };
+                let tells = name == "session-start" || first && name != "stop";
+                assert_eq!(text.contains(counts), tells, "{what}: {text}");
+                assert!(!text.contains("0 of 3"), "{what}: {text}");
+            }
+        }
+    }
+}
+
+fn both_starts(lacks: Lacks) {
+    std::thread::scope(|s| {
+        for on_start in ["lookup-only", "lookup-then-run-missing"] {
+            s.spawn(move || counts_the_others(on_start, lacks));
+        }
+    });
+}
+
+#[test]
+fn a_file_that_fails_elsewhere_and_has_not_ended_here_costs_only_itself() {
+    both_starts(Lacks::Fails);
+}
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_file_that_rests_here_costs_only_itself() {
+    both_starts(Lacks::Rests);
+}
+#[test]
+fn a_file_whose_runner_cannot_start_costs_only_itself() {
+    both_starts(Lacks::Runner);
+}
