@@ -163,7 +163,12 @@ class Trial:
         self.record("settings", group="controlled" if controlled else "defaults", policy=policy)
         self.helper(0, 0)
         self.middle(0, 0)
-        self.write("src/two.mjs", "import {first} from './one.mjs'; export const second=i=>first(i);\n")
+        walk_depth = getattr(self.opt, "walk_depth", 0)
+        for i in range(walk_depth):
+            previous = "one.mjs" if i == 0 else f"walk{i-1}.mjs"
+            self.write(f"src/walk{i}.mjs", f"export {{first}} from './{previous}';\n")
+        previous = f"walk{walk_depth-1}.mjs" if walk_depth else "one.mjs"
+        self.write("src/two.mjs", f"import {{first}} from './{previous}'; export const second=i=>first(i);\n")
         for i in range(self.n):
             if i >= self.half:
                 self.write(f"src/independent/m{i}.mjs", "export const value=0;\n")
@@ -612,6 +617,7 @@ class Trial:
                        planned=self.opt.rounds, group=self.opt.settings_group,
                        loadDelayMs=self.opt.load_delay_ms, killEdit=self.opt.kill_edit,
                        fixtureFiles=self.n, helperReaders=self.half,
+                       walkDepth=getattr(self.opt, "walk_depth", 0),
                        listingWindowMs=self.listing_ms, attempted=len(self.results),
                        completed=sum("final" in r for r in self.results), results=self.results)
         (self.out / "results.json").write_text(json.dumps(summary, indent=2))
@@ -633,6 +639,7 @@ def main():
     parser.add_argument("--first-delay", type=float)
     parser.add_argument("--files", type=int, default=N)
     parser.add_argument("--helper-readers", type=int, default=HALF)
+    parser.add_argument("--walk-depth", type=int, default=0)
     parser.add_argument("--variant", type=int, choices=range(9))
     opt = parser.parse_args()
     trial = Trial(opt)

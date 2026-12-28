@@ -123,6 +123,7 @@ jobs:
               slow=row['delay']>=100
               row['files']=600 if slow else 420
               row['readers']=400 if slow else 210
+              row['depth']=80 if slow else 0
               if os.environ['STAGE']=='count' and row['shard'] in [39,40,41]:
                   row['files']=400
                   row['readers']=row['shard']+160
@@ -168,7 +169,7 @@ jobs:
               if test '${{ matrix.version }}' = base; then window='${{ inputs.branch_window_base }}'; else window='${{ inputs.branch_window_head }}'; fi
             fi
           fi
-          python3 "$PROBES/probe.py" --source "$PWD" --binary "$PWD/built/squeal" --version '${{ matrix.version }}' --case "$case" --shard '${{ matrix.shard }}' --rounds '${{ matrix.rounds }}' --settings-group '${{ matrix.group }}' --files '${{ matrix.files }}' --helper-readers '${{ matrix.readers }}' --load-delay-ms '${{ matrix.delay }}' --kill-edit '${{ matrix.edit }}' --kill-window-ms "$window" "${variant[@]}" --out "$RUNNER_TEMP/evidence"
+          python3 "$PROBES/probe.py" --source "$PWD" --binary "$PWD/built/squeal" --version '${{ matrix.version }}' --case "$case" --shard '${{ matrix.shard }}' --rounds '${{ matrix.rounds }}' --settings-group '${{ matrix.group }}' --files '${{ matrix.files }}' --helper-readers '${{ matrix.readers }}' --walk-depth '${{ matrix.depth }}' --load-delay-ms '${{ matrix.delay }}' --kill-edit '${{ matrix.edit }}' --kill-window-ms "$window" "${variant[@]}" --out "$RUNNER_TEMP/evidence"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
