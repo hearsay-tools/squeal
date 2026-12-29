@@ -111,4 +111,4 @@ jobs:
       - name: Nested scratch
         if: always()
         working-directory: rust
-        run: timeout 300 cargo test -j 6 --locked -p squeal-engine --test assembly -- --ignored --nocapture --test-threads=2 scratch::nested::
+        run: timeout 300 cargo test -j 6 --locked -p squeal-engine --test assembly -- --ignored --nocapture --test-threads=2 scratch::nested
