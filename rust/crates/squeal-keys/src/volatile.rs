@@ -9,6 +9,8 @@
 //! lookarounds, with JavaScript's leftmost-first backtracking order.
 
 mod units;
+#[cfg(test)]
+mod vt_tests;
 
 use fancy_regex::{Captures, Regex};
 use squeal_json::JsString;
@@ -107,13 +109,17 @@ static VT_NODE_22: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
+const VT_FALLBACK: &str = concat!(
+    r"[\x1B\x{9B}][\[\]()#;?]*",
+    r"(?:[0-9]{1,4}(?:[;:][0-9]{0,4})*)?",
+    r"[0-9A-PR-TZcf-nq-uy=><~]",
+);
+static VT_WITHOUT_OSC: LazyLock<Regex> = LazyLock::new(|| pattern(VT_FALLBACK));
+
 /// Node 24.21 and 26.13's pattern; `[\s\S]` is any character, so `(?s:.)`.
 static VT_NODE_24_21: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(concat!(
-        r"(?s:\x1B\].*?(?:\x07|\x1B\\|\x{9C}))",
-        r"|[\x1B\x{9B}][\[\]()#;?]*",
-        r"(?:[0-9]{1,4}(?:[;:][0-9]{0,4})*)?",
-        r"[0-9A-PR-TZcf-nq-uy=><~]",
+    pattern(&format!(
+        r"(?s:\x1B\].*?(?:\x07|\x1B\\|\x{{9C}}))|{VT_FALLBACK}"
     ))
 });
 
@@ -124,11 +130,42 @@ pub fn strip_vt_control(text: &JsString, vt: VtPattern) -> JsString {
 
 /// Still in pattern units for the subsequent split, trim and whitespace rules.
 pub(crate) fn stripped_view(text: &JsString, vt: VtPattern) -> String {
-    let pattern = match vt {
-        VtPattern::Node22 => &VT_NODE_22,
-        VtPattern::Node24_21 => &VT_NODE_24_21,
+    let view = pattern_text(text);
+    if vt == VtPattern::Node22 {
+        return VT_NODE_22.replace_all(&view, "").into_owned();
+    }
+    // For short messages the extra scans can cost more than the original match.
+    if view.len() <= 128 {
+        return VT_NODE_24_21.replace_all(&view, "").into_owned();
+    }
+    if !view.contains('\x1b') && !view.contains('\u{9b}') {
+        return view.into_owned();
+    }
+    let Some((closed, tail)) = unterminated_osc_tail(&view) else {
+        return VT_NODE_24_21.replace_all(&view, "").into_owned();
     };
-    pattern.replace_all(&pattern_text(text), "").into_owned()
+    if closed.is_empty() {
+        return VT_WITHOUT_OSC.replace_all(tail, "").into_owned();
+    }
+    let mut out = VT_NODE_24_21.replace_all(closed, "").into_owned();
+    out.push_str(&VT_WITHOUT_OSC.replace_all(tail, ""));
+    out
+}
+
+fn unterminated_osc_tail(view: &str) -> Option<(&str, &str)> {
+    if !view.contains("\x1b]") {
+        return None;
+    }
+    // Only the suffix after the last terminator can have an unterminated OSC.
+    // Trying `.*?` at each ESC ] there would rescan the suffix quadratically.
+    // No fallback match can cross BEL, ST or ESC \, so strip the halves separately.
+    let split = view.char_indices().rev().find_map(|(i, c)| match c {
+        '\x07' | '\u{9c}' => Some(i + c.len_utf8()),
+        '\\' if view[..i].ends_with('\x1b') => Some(i + 1),
+        _ => None,
+    });
+    let (closed, tail) = view.split_at(split.unwrap_or(0));
+    tail.contains("\x1b]").then_some((closed, tail))
 }
 
 /// The temp roots a failure's paths are masked below, and the pattern that finds them.
