@@ -263,7 +263,7 @@ fn look(
         });
         Ok(Some((
             stored || status.header.pending || fast,
-            !status.header.holds.is_empty(),
+            status.header.worktree_held(),
         )))
     })
     .map_err(miss)?
