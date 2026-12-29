@@ -267,3 +267,4 @@ fn size_l() {
 fn inventory_replay_is_quiet_and_exact() {
     scale::exercise(16);
 }
+mod replay;

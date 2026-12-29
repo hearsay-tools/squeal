@@ -35,6 +35,22 @@ pub(super) fn set(tx: &Transaction<'_>, key: &str, value: &str) -> rusqlite::Res
     Ok(())
 }
 
+/// The remote lane writes the verified machine and the two status lines.
+/// Its callback supplies a key, so do not assume future uses are as narrow.
+pub(crate) fn remote(id: &str, key: String, value: String) -> Job<()> {
+    let known = key.starts_with("remote-machine:")
+        || key.starts_with("remote-pool:")
+        || key.starts_with("remote-summary:");
+    let write = Job::new(id.to_owned(), Priority::Ledger, move |tx| {
+        set(tx, &key, &value)
+    });
+    if known {
+        write.declared(|| writer::Effect::NoObservations)
+    } else {
+        write
+    }
+}
+
 pub(super) fn list(raw: Option<String>) -> Vec<Value> {
     match raw.and_then(|s| parse(&s).ok()) {
         Some(Value::Array(rows)) => rows,
@@ -68,7 +84,8 @@ pub(crate) fn add(
     let id = id.to_owned();
     Ok(Job::new(id.clone(), Priority::Ledger, move |tx| {
         insert(tx, &id, note.clone(), revision)
-    }))
+    })
+    .declared(|| writer::Effect::NoObservations))
 }
 
 /// `note` has its time and text, and may have a topic.

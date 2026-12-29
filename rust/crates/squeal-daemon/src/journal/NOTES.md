@@ -62,9 +62,20 @@ The check is as of that snapshot, not a lock against later activity.
 
 A local delta advances the applied stamp only if `growth.before` matched.
 Otherwise the transaction saw a peer that the engine may not have seen.
-On a changed stamp load the full union and stamp together, close the read,
-then call `merge_shared` and only on success adopt **that** stamp. Do not
-retain path sets. A peer can also commit between local COMMIT and ack, so a
+On a changed stamp take one pinned snapshot. Use only a complete chain of
+committed additions since the journal's stamp in the same writer history
+(032-1113, `inventory/replay.rs`). Keep 16 steps of at most 256 KiB charged
+each. A gap, oversized step, forgetting mark or recursive promotion without
+its directory needs the full union. So do an import, rollback, unknown job
+or loss of the writer fence, even at the same stamp on forced refresh.
+The Main epoch shares one decoded full report until growth or rest. Only
+`Epoch::successor` advances the chain, after commit. Debug tests check a
+digest around jobs that claim not to change those rows. The release dev
+harness logs per-journal steps, full uses by reason and actual decodes at
+retirement. No change to withdrawal in `shared::publish`.
+
+Close the read, call `merge_shared` in step order and only on success adopt
+**that** stamp. A peer can also commit between local COMMIT and ack, so a
 matching `before` never replaces the post-ack check. Already submitted
 results remain history at their own key. Another worktree's result comes in
 only with an inventory (`results/NOTES.md`).

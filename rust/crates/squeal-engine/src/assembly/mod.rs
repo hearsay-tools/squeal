@@ -331,7 +331,24 @@ pub struct WorktreeEngine {
 }
 
 impl WorktreeEngine {
-    pub fn start(reg: Registration, seed: Seed, now: u64) -> io::Result<Self> {
+    pub fn start(reg: Registration, mut seed: Seed, now: u64) -> io::Result<Self> {
+        let observed = seed.observed.take();
+        let globs = std::mem::take(&mut seed.globs);
+        Self::start_shared(reg, seed, now, observed.as_ref(), &globs)
+    }
+
+    /// Like `start`, borrowing the shared part of the same snapshot instead
+    /// of copying it into each worktree's seed.
+    pub fn start_shared(
+        reg: Registration,
+        seed: Seed,
+        now: u64,
+        observed: Option<&Value>,
+        globs: &[GlobListings],
+    ) -> io::Result<Self> {
+        if seed.observed.is_some() || !seed.globs.is_empty() {
+            return Err(io::Error::other("two sources of seed observations"));
+        }
         let env = &reg.env;
         if env.root().canonicalize()? != env.root()
             || reg.incarnation.is_empty()
@@ -367,10 +384,10 @@ impl WorktreeEngine {
             outcomes.seed(&ledger, &file, known)?;
         }
         let mut keying = Keying::default();
-        if let Some(v) = seed.observed {
-            keying.learn(&mut ledger, &v)?;
+        if let Some(v) = observed {
+            keying.learn(&mut ledger, v)?;
         }
-        keying.seed_globs(&mut ledger, &seed.globs)?;
+        keying.seed_globs(&mut ledger, globs)?;
         let listing = Listing::new(env, reg.git_timeout)?;
         let subscribe = if reg.commit_tree {
             Watch::commit

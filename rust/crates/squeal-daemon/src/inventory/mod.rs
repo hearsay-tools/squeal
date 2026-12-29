@@ -4,6 +4,7 @@ mod lists;
 pub(crate) mod made;
 mod mirror;
 pub(crate) mod parts;
+pub(crate) mod replay;
 mod rows;
 mod sets;
 mod shared;
@@ -248,3 +249,8 @@ impl Inventory {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static LOADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}

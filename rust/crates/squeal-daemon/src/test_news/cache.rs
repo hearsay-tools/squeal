@@ -9,6 +9,7 @@ use std::{sync::OnceLock, time::Instant};
 
 #[derive(Default)]
 pub(crate) struct Epoch {
+    pub(crate) shared: Arc<crate::inventory::replay::History>,
     pub(crate) verified: HashSet<Arc<str>>,
     /// Which commit of `images` this is.
     commit: u64,
@@ -416,6 +417,7 @@ impl Epoch {
     pub(crate) fn rested(&self) -> Self {
         Self {
             verified: self.verified.clone(),
+            shared: Arc::new(self.shared.rested()),
             ..Self::default()
         }
     }
@@ -424,6 +426,7 @@ impl Epoch {
         use crate::writer::Effect;
         let mut next = Self {
             verified: self.verified.clone(),
+            shared: self.shared.clone(),
             commit: self.commit + 1,
             images: self.images.clone(),
             ..Self::default()
@@ -439,10 +442,21 @@ impl Epoch {
             next.disputed.clone_from(&self.disputed);
         }
         let (effect, taken) = match effect {
-            Effect::Shared { own, taken } => (*own, taken),
+            Effect::Shared { own, taken, step } => {
+                if let Some(step) = step {
+                    next.shared = Arc::new(self.shared.next(step));
+                }
+                (*own, taken)
+            }
             effect => (effect, vec![]),
         };
         match effect {
+            Effect::NoObservations => {
+                return Self {
+                    shared: next.shared,
+                    ..Self::default()
+                };
+            }
             // Nothing carries over an arbitrary write.
             Effect::Unknown | Effect::Unchanged | Effect::Shared { .. } => {
                 return Self::default();

@@ -212,7 +212,7 @@ impl<P> Authority<Held, P> {
         let ticket = submission.main(
             match *action {
                 Action::Seen(_) => || crate::writer::Effect::Settlement,
-                _ => || crate::writer::Effect::Unknown,
+                _ => || crate::writer::Effect::NoObservations,
             },
             move |tx| proof.check(tx, &prior, &check),
             move |tx| action.commit(tx, &c, harness),

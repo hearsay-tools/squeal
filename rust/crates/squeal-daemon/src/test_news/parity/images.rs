@@ -225,7 +225,7 @@ impl Bed {
                         results::invalidate_files(tx, other, &files)?;
                         taken.push((other.into(), Some(files)));
                     }
-                    Ok(Effect::Verified.and_taken(taken))
+                    Ok(Effect::Verified.and_taken(taken, None))
                 });
                 self.touched.insert(root, None);
                 if some && all {

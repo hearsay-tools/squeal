@@ -118,7 +118,7 @@ impl Worker<'_> {
                     .is_some_and(|now| Arc::ptr_eq(prior, &now))
         });
         let result = self.store.validate(&tx).and_then(|_| {
-            catch_unwind(AssertUnwindSafe(|| {
+            catch_unwind(AssertUnwindSafe(|| -> rusqlite::Result<_> {
                 if let Some(guard) = &job.guard {
                     let read = QueryOnly::enter(&tx)?;
                     let result = scoped(fence, epoch.clone(), &tx, || guard(&tx));
@@ -133,7 +133,25 @@ impl Worker<'_> {
                 let verified = epoch
                     .as_ref()
                     .is_some_and(|prior| prior.verified.contains(&job.root) && version.is_some());
-                (job.apply)(&tx, verified, &mut effect)
+                #[cfg(all(debug_assertions, any(test, feature = "dev-harness")))]
+                let inputs = epoch
+                    .as_ref()
+                    .map(|_| crate::inventory::replay::digest(&tx))
+                    .transpose()?;
+                let value = (job.apply)(&tx, verified, &mut effect)?;
+                #[cfg(all(debug_assertions, any(test, feature = "dev-harness")))]
+                if let Some(inputs) = inputs
+                    && !matches!(
+                        effect,
+                        Effect::Unknown | Effect::Shared { step: Some(_), .. }
+                    )
+                {
+                    assert!(
+                        inputs == crate::inventory::replay::digest(&tx)?,
+                        "writer job changed shared observations without a growth step"
+                    );
+                }
+                Ok(value)
             }))
             .map_err(|_| {
                 let panic = crate::panics::caught().unwrap_or_else(|| "panicked".into());
@@ -476,6 +494,15 @@ pub fn snapshot<T>(
     kind: StoreKind,
     read: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<T>,
 ) -> io::Result<T> {
+    pinned(scratch, kind, None, read)
+}
+
+pub(crate) fn pinned<T>(
+    scratch: &Scratch,
+    kind: StoreKind,
+    deadline: Option<Instant>,
+    read: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<T>,
+) -> io::Result<T> {
     let fence = if kind == StoreKind::Main {
         MAIN.lock()
             .unwrap()
@@ -489,7 +516,7 @@ pub fn snapshot<T>(
     loop {
         attempts.next();
         let before = fence.as_deref().and_then(Fence::sample);
-        let result = super::database::snapshot(scratch, kind, |tx| {
+        let run = |tx: &Transaction<'_>| {
             // A commit between the sample and the snapshot: neither epoch is
             // proven. Open another, that costs less than a whole read.
             if let (Some(a), Some(f)) = (&before, &fence)
@@ -500,7 +527,11 @@ pub fn snapshot<T>(
             }
             let read = read.take().unwrap();
             scoped(fence.as_deref(), before, tx, || read(tx)).map(Some)
-        });
+        };
+        let result = match deadline {
+            Some(by) => super::database::snapshot_until(scratch, kind, by, run),
+            None => super::database::snapshot(scratch, kind, run),
+        };
         match result {
             Ok(None) => continue,
             Ok(Some(value)) => return Ok(value),

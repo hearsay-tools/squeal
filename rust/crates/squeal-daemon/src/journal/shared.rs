@@ -1,6 +1,9 @@
 //! Durable visibility at the shared-input commit, not the next owner poll.
 use crate::{
-    inventory::{Delta, Grown, Growth},
+    inventory::{
+        Delta, Grown, Growth,
+        replay::{Additions, Step},
+    },
     results,
     writer::Taken,
 };
@@ -94,11 +97,12 @@ pub(super) fn publish(
     id: &str,
     delta: &Delta,
     inventory_at: Option<u64>,
-) -> Result<(Growth, Vec<Taken>)> {
-    let (growth, projects) = delta.merge_projects(tx)?;
+) -> Result<(Growth, Vec<Taken>, Option<Step>)> {
+    let mut added = Additions::default();
+    let (growth, projects) = delta.merge_projects(tx, &mut added)?;
     let mut taken = Vec::new();
     if projects.is_empty() && inventory_at.is_none_or(|stamp| stamp == growth.before) {
-        return Ok((growth, taken));
+        return Ok((growth, taken, None));
     }
     let mut put = tx.prepare("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)")?;
     let mut invalidate = results::Invalidation::new(tx)?;
@@ -163,7 +167,7 @@ pub(super) fn publish(
             }
         }
     }
-    Ok((growth, taken))
+    Ok((growth, taken, added.step(growth)))
 }
 
 #[cfg(test)]

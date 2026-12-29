@@ -302,7 +302,7 @@ impl Bundle {
     /// this one read (032-1018). A new turn also ends evidence.
     pub(super) fn touches(&self) -> fn() -> Effect {
         if self.advance {
-            || Effect::Unknown
+            || Effect::NoObservations
         } else if self.view_only() {
             || Effect::Settlement
         } else {

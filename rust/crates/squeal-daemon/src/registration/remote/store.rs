@@ -75,7 +75,7 @@ impl Store {
     ) -> io::Result<()> {
         let text = text.to_owned();
         if let Some(key) = self.key(topic) {
-            return self.write(move |tx| set(tx, &key, &text));
+            return Request::new(notes::remote(&self.id, key, text)).wait(&self.writer);
         }
         let note = notes::add(&self.id, &text, Some(topic), revision, reason)?;
         Request::new(note).wait(&self.writer)
@@ -103,7 +103,9 @@ impl Store {
         let s = self.clone();
         o.get_meta = Arc::new(move |key| s.lookup(key));
         let s = self.clone();
-        o.set_meta = Arc::new(move |key, value| report(s.write(move |tx| set(tx, &key, &value))));
+        o.set_meta = Arc::new(move |key, value| {
+            report(Request::new(notes::remote(&s.id, key, value)).wait(&s.writer))
+        });
         o.log = Arc::new(|text| eprintln!("remote: {text}"));
         let s = self.clone();
         o.failed = Arc::new(move |text| s.scratch.log(&s.id, text));

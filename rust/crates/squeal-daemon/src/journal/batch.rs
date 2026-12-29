@@ -144,7 +144,7 @@ impl Journal {
                 let first = (self.unlooked && !partial).then(|| self.incarnation.clone());
                 let last = Arc::new(move |tx: &Transaction<'_>, verified, end: Instant| {
                     let (removed, mut dirty) = inventory.replace_tracked(tx)?;
-                    let (growth, taken) = shared::publish(tx, &id, &delta, Some(applied))?;
+                    let (growth, taken, step) = shared::publish(tx, &id, &delta, Some(applied))?;
                     let (retained, notifications) =
                         results::dormant::adopt(tx, &id, &inherited, revision, at)?;
                     // A state only follows its file's key, demand and result. These
@@ -194,7 +194,7 @@ impl Journal {
                             sweep: sweep.map_or(Ok(None), |s| s.until(tx, end))?,
                             ..Default::default()
                         },
-                        effect.and_taken(taken),
+                        effect.and_taken(taken, step),
                     ))
                 });
                 let next: Arc<Parts> = Arc::new(move |from| {
@@ -299,7 +299,7 @@ impl Journal {
                             owed.execute((&id, &f.project, &f.path, key))?;
                         }
                     }
-                    let (growth, taken) = shared::publish(tx, &id, &delta, None)?;
+                    let (growth, taken, step) = shared::publish(tx, &id, &delta, None)?;
                     // Only the saved files moved here, whatever the list held
                     // before: no listing follows a run whose reads its key held
                     // already (032-602).
@@ -314,7 +314,7 @@ impl Journal {
                             growth: Some(growth),
                             ..Default::default()
                         },
-                        effect.and_taken(taken),
+                        effect.and_taken(taken, step),
                     ))
                 })
                 .result_commit(&self.first_result)

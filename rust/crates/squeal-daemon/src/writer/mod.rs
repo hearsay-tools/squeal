@@ -12,8 +12,8 @@ pub(crate) use database::steps;
 pub(crate) use database::{busy, hook_until};
 pub use database::{snapshot_unless, snapshot_until};
 pub use queue::{CAPACITY, Stats};
-pub(crate) use transaction::epoch;
 pub use transaction::snapshot;
+pub(crate) use transaction::{epoch, pinned};
 
 use crate::{
     scratch::{Scratch, Start},
@@ -51,6 +51,8 @@ use squeal_store::repos::TestFileRef;
 pub(crate) enum Effect {
     #[default]
     Unknown,
+    /// No proof about results. Does not write any shared input family or stamp.
+    NoObservations,
     Unchanged,
     Settlement,
     /// Any row of the job's own worktree, and none of another's.
@@ -65,6 +67,7 @@ pub(crate) enum Effect {
     Shared {
         own: Box<Effect>,
         taken: Vec<Taken>,
+        step: Option<crate::inventory::replay::Step>,
     },
 }
 
@@ -102,13 +105,18 @@ impl Effect {
         }
     }
 
-    pub fn and_taken(self, taken: Vec<Taken>) -> Self {
-        if taken.is_empty() {
+    pub fn and_taken(
+        self,
+        taken: Vec<Taken>,
+        step: Option<crate::inventory::replay::Step>,
+    ) -> Self {
+        if taken.is_empty() && step.is_none() {
             return self;
         }
         Self::Shared {
             own: Box::new(self),
             taken,
+            step,
         }
     }
 
@@ -116,8 +124,8 @@ impl Effect {
     pub fn spares(&self, root: &str, wt: &str) -> bool {
         match self {
             Self::Unchanged | Self::Settlement => true,
-            Self::Unknown => false,
-            Self::Shared { own, taken } => {
+            Self::Unknown | Self::NoObservations => false,
+            Self::Shared { own, taken, .. } => {
                 own.spares(root, wt) && taken.iter().all(|(id, _)| **id != *wt)
             }
             Self::Files { dirty, inventory } if root == wt => {

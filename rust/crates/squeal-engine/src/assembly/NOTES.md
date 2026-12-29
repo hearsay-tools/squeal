@@ -268,7 +268,11 @@ registration-local increasing sequence independent of planner replacement.
 
 Call `engine.merge_shared(observed.as_ref(), &globs)? -> bool` on the owner
 thread. Supply the same committed inputs as `Seed.observed` and `Seed.globs`
-from one snapshot. No result or revision import. See [keying](../keying/NOTES.md)
+from one snapshot. `WorktreeEngine::start_shared` can borrow the shared fields
+of that snapshot instead of taking them in the seed. After seed, a complete
+chain of self-contained, strictly additive peer reports can be merged in order
+instead of the full snapshot (032-1113). No result or revision import.
+See [keying](../keying/NOTES.md)
 for the union rules.
 
 * Check the shared growth stamp after seed, at refinement and before giving

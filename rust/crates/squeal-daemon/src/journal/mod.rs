@@ -9,7 +9,11 @@ mod shared;
 pub use queue::fence;
 
 use crate::{
-    inventory::{self, sweep::Sweep},
+    inventory::{
+        self,
+        replay::{History, ReplayStats},
+        sweep::Sweep,
+    },
     ledger, results,
     scratch::{Scratch, Start},
     writer::{self, Job, Priority, Writer},
@@ -41,6 +45,8 @@ pub struct Journal {
     engine: WorktreeEngine,
     cursor: ledger::Cursor,
     stamp: u64,
+    origin: Arc<()>,
+    replay: ReplayStats,
     made: RefCell<inventory::made::Made>,
     checked: Option<u64>,
     reader: writer::reader::Reader,
@@ -71,7 +77,7 @@ fn main_snapshot<T>(
     let deadline = Instant::now() + Duration::from_secs(5);
     #[cfg(test)]
     tests::SNAPSHOTS.set(tests::SNAPSHOTS.get() + 1);
-    writer::snapshot_until(scratch, StoreKind::Main, deadline, read)
+    writer::pinned(scratch, StoreKind::Main, Some(deadline), read)
 }
 
 impl Journal {
@@ -116,25 +122,27 @@ impl Journal {
             let owed = results::owe_legacy(tx, &id)?;
             let unlooked = ledger::unlooked::owe(tx, &id, &owner, owed)?;
             Ok((id, owed, unlooked, installs))
-        });
+        })
+        .declared(|| writer::Effect::NoObservations);
         let (id, owed, unlooked, installs) = Request::new(register).wait(writer)?;
         start.done("recording the worktree");
         if owed {
             results::copy_legacy(writer, &id)?;
             start.done("copying the results of the stable release");
         }
-        let (mut seed, unproved, cursor, stamp, owed, unanswered, looks, alone, linked) =
+        let mut replay = ReplayStats::default();
+        let (mut seed, unproved, cursor, shared, origin, owed, unanswered, looks, alone, linked) =
             main_snapshot(scratch, |tx| {
                 let ledger = ledger::load(tx, &id)?;
-                let shared = inventory::load(tx)?;
+                let history = History::at(tx);
+                let shared = history.full(tx, inventory::stamp(tx)?, "start", &mut replay)?;
                 let (known, unproved) = results::load_with(tx, &id)?;
                 let seed = Seed {
                     revision: ledger.revision,
                     rows: ledger.rows,
                     exact: ledger.exact,
                     known,
-                    observed: shared.observed,
-                    globs: shared.globs,
+                    ..Default::default()
                 };
                 let owed = owed::load(tx, &id)?;
                 let unanswered = ledger::unanswered::load(tx, &id, !owed.is_empty())?;
@@ -144,7 +152,8 @@ impl Journal {
                     seed,
                     unproved,
                     ledger.cursor,
-                    shared.stamp,
+                    shared,
+                    history.origin.clone(),
                     owed,
                     unanswered,
                     results::again::owed(tx, &id)?,
@@ -171,7 +180,10 @@ impl Journal {
         let looks = if reg.commit_tree { vec![] } else { looks };
         let (log, worktree) = (scratch.clone(), id.clone());
         reg.log_host = Arc::new(move |text| log.log(&worktree, text));
-        let mut engine = WorktreeEngine::start(reg, seed, now)?;
+        let mut engine =
+            WorktreeEngine::start_shared(reg, seed, now, shared.observed.as_ref(), &shared.globs)?;
+        let stamp = shared.stamp;
+        drop(shared);
         engine.restore_inherited(inherited)?;
         if alone {
             engine.alone();
@@ -187,6 +199,8 @@ impl Journal {
             engine,
             cursor,
             stamp,
+            origin,
+            replay,
             made: Default::default(),
             checked: None,
             reader: Default::default(),
@@ -342,6 +356,11 @@ impl Journal {
         };
     }
 
+    #[cfg(feature = "dev-harness")]
+    pub fn replay_stats(&self) -> &ReplayStats {
+        &self.replay
+    }
+
     /// How many path names and import graphs the captures of inventories made.
     #[cfg(feature = "dev-harness")]
     pub fn made(&self) -> (usize, usize) {
@@ -398,12 +417,30 @@ impl Journal {
             let lost = results::lost(tx, &runs)?;
             let imports = results::mark(tx)?;
             let imported = self.imports.is_some_and(|seen| seen != imports);
-            if inventory::stamp(tx)? == self.stamp && !imported {
-                Ok((schema, lost, imports, None))
-            } else {
-                let restore = shared::withdrawn_since(tx, self.engine.worktree(), self.stamp)?;
-                Ok((schema, lost, imports, Some((inventory::load(tx)?, restore))))
+            let stamp = inventory::stamp(tx)?;
+            let history = History::at(tx);
+            let follows = !imported && Arc::ptr_eq(&self.origin, &history.origin);
+            if stamp == self.stamp && follows {
+                return Ok((schema, lost, imports, None));
             }
+            let restore = shared::withdrawn_since(tx, self.engine.worktree(), self.stamp)?;
+            let steps = if imported {
+                Err("import")
+            } else if !follows {
+                Err("discontinuity")
+            } else {
+                history.since(self.stamp, stamp)
+            };
+            let (reports, replayed) = match steps {
+                Ok(reports) => (reports, true),
+                Err(why) => (vec![history.full(tx, stamp, why, &mut self.replay)?], false),
+            };
+            Ok((
+                schema,
+                lost,
+                imports,
+                Some((stamp, history.origin.clone(), reports, replayed, restore)),
+            ))
         })?;
         self.reader.validated(&self.scratch, schema);
         self.checked = watermark;
@@ -414,21 +451,28 @@ impl Journal {
             self.engine.lost_runs(&lost)?
         };
         let imported = (self.imports.replace(imports)).is_some_and(|seen| seen != imports);
-        let Some((shared, restore)) = shared else {
+        let Some((stamp, origin, reports, replayed, restore)) = shared else {
             return Ok(lost);
         };
-        if shared.stamp < self.stamp {
+        if stamp < self.stamp {
             return Err(io::Error::other("journal growth stamp regressed"));
         }
-        let changed = self
-            .engine
-            .merge_shared(shared.observed.as_ref(), &shared.globs)?;
+        let mut changed = false;
+        for shared in reports {
+            changed |= self
+                .engine
+                .merge_shared(shared.observed.as_ref(), &shared.globs)?;
+            if replayed {
+                self.replay.applied();
+            }
+        }
         // Both roots can independently learn the same paths. An unchanged
         // in-memory union does not restore withdrawn durable keys.
         if let Some(files) = &restore {
             self.engine.restore_keys(files, changed)?;
         }
-        self.stamp = shared.stamp;
+        self.stamp = stamp;
+        self.origin = origin;
         let look = imported && self.engine.look_again(changed)?;
         Ok(lost || changed || restore.is_some() || look)
     }
@@ -466,6 +510,9 @@ impl Journal {
     /// `done` hears each part at its end.
     pub(crate) fn retire_in_parts(self, mut done: impl FnMut(&str)) -> io::Result<()> {
         let id = self.engine.worktree().to_owned();
+        #[cfg(feature = "dev-harness")]
+        self.scratch
+            .log(&id, &format!("shared replay: {:?}", self.replay));
         drop(self.pending);
         // 032-394: never skip shutdown or the fence when the handover fails.
         let handed = owed::hand_over(

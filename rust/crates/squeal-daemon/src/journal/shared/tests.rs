@@ -57,7 +57,7 @@ fn reads(project: &str, path: &str, read: &str) -> Value {
 fn publish(db: &mut Connection, by: &str, report: Value, inventory_at: Option<u64>) -> Growth {
     let delta = Delta::new(Some(&report), vec![]).unwrap();
     let tx = db.transaction().unwrap();
-    let (growth, _) = super::publish(&tx, by, &delta, inventory_at).unwrap();
+    let (growth, ..) = super::publish(&tx, by, &delta, inventory_at).unwrap();
     tx.commit().unwrap();
     growth
 }
@@ -70,7 +70,7 @@ fn a_growth_tells_each_worktree_and_file_that_it_took() {
     let tx = db.transaction().unwrap();
     let rows = array![reads("app", "a.js", "x"), reads("lib", "a.js", "x")];
     let delta = Delta::new(Some(&object! {"observed" => rows}), vec![]).unwrap();
-    let (_, mut taken) = super::publish(&tx, "w", &delta, None).unwrap();
+    let (_, mut taken, _) = super::publish(&tx, "w", &delta, None).unwrap();
     taken.sort_by_key(|(_, files)| files.as_ref().map(|f| f[0].project.clone()));
     let file = |project| Some(vec![TestFileRef::new(project, "a.js")]);
     assert_eq!(
@@ -78,7 +78,7 @@ fn a_growth_tells_each_worktree_and_file_that_it_took() {
         [("peer".into(), file("app")), ("peer".into(), file("lib"))]
     );
     // The same again adds nothing.
-    let (_, taken) = super::publish(&tx, "w", &delta, None).unwrap();
+    let (_, taken, _) = super::publish(&tx, "w", &delta, None).unwrap();
     assert_eq!(taken, []);
 }
 
@@ -157,7 +157,7 @@ fn a_shared_input_takes_the_whole_project_whatever_came_with_it() {
             let mut db = database();
             let delta = Delta::new(Some(report), globs).unwrap();
             let tx = db.transaction().unwrap();
-            let (_, taken) = super::publish(&tx, "peer", &delta, None).unwrap();
+            let (_, taken, _) = super::publish(&tx, "peer", &delta, None).unwrap();
             assert_eq!(taken, [("w".into(), None)]);
             tx.commit().unwrap();
             assert_eq!(withheld(&db, "w"), ["app:a.js", "app:b.js", "app:c.js"]);
