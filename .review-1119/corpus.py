@@ -17,7 +17,7 @@ def fill(db,seed,rows=None,wtrees=None,history=None,mode=None):
  count=rows or rng.randint(50,350)
  checks=max(3,count//(history or 15))
  db.executemany("INSERT OR IGNORE INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES (?,'test','p','a',?,0,1)",[(i,f'check-{i}') for i in range(1,checks+1)])
- db.executemany("INSERT INTO runs(id,worktree_id,revision,test_files,started_at,ended_at,end_state) VALUES (?,?,1,'[]',?,?,?)",[(f'r{i}',f'w{i%n}',1,rng.choice([None,1,CUTOFF+1]),rng.choice([None,'completed','cancelled'])) for i in range(10)])
+ db.executemany("INSERT INTO runs(id,worktree_id,revision,test_files,log_dir,started_at,ended_at,end_state) VALUES (?,?,1,'[]','',?,?,?)",[(f'r{i}',f'w{i%n}',1,rng.choice([None,1,CUTOFF+1]),rng.choice([None,'completed','cancelled'])) for i in range(10)])
  db.executemany("INSERT INTO failure_texts(id,errors) VALUES (?,'[]')",[(f'f{i}',) for i in range(8)])
  db.executemany("INSERT INTO imports VALUES (?,'','',1)",[(f'i{i}',) for i in range(8)])
  data=[]
@@ -55,7 +55,7 @@ def keep(db):
  return used
 
 def dump(db):
- tables=[r[0] for r in db.execute("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+ tables=[r[0] for r in db.execute("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name")]
  out={}
  for t in tables:
   no_rowid='WITHOUT ROWID' in db.execute('SELECT sql FROM sqlite_schema WHERE name=?',(t,)).fetchone()[0]

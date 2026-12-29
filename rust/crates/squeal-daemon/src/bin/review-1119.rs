@@ -29,10 +29,10 @@ fn main() {
     }
     let row=squeal_json::object!{
         "kind"=>"cost","variant"=>args[2].as_str(),"repeat"=>args[4].as_str(),
-        "keys"=>keys.len(),"due"=>due,"seconds"=>begin.elapsed().as_secs_f64(),
-        "read_calls"=>io()-reads,"cpu_ticks_100hz"=>cpu()-ticks,
-        "vm_steps"=>ask.get_status(StatementStatus::VmStep),
-        "fullscan_steps"=>ask.get_status(StatementStatus::FullscanStep)
+        "keys"=>keys.len() as i64,"due"=>due as i64,"seconds"=>begin.elapsed().as_secs_f64(),
+        "read_calls"=>(io()-reads) as i64,"cpu_ticks_100hz"=>(cpu()-ticks) as i64,
+        "vm_steps"=>ask.get_status(StatementStatus::VmStep) as i64,
+        "fullscan_steps"=>ask.get_status(StatementStatus::FullscanStep) as i64
     };
     println!("{}",squeal_json::to_string(&row));
 }

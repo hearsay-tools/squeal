@@ -34,6 +34,7 @@ jobs:
       - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/cache/restore@v4
+        if: matrix.case != 'same-rows'
         with:
           path: |
             ~/.cargo/registry/index
@@ -94,3 +95,4 @@ jobs:
             .review-1119/*.log
             .review-1119/*.sql
           retention-days: 7
+          include-hidden-files: true

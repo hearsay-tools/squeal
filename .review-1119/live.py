@@ -12,7 +12,8 @@ with tempfile.TemporaryDirectory() as td:
  test.write_text("import test from 'node:test'; test('live',()=>{});\n")
  git('add','.');git('-c','user.email=t@example.org','-c','user.name=T','commit','-qm','seed')
  (root/'node_modules').mkdir()
- env={**os.environ,'HOME':str(home),'TMPDIR':str(td),'GIT_NO_REPLACE_OBJECTS':'1'}
+ runtime=td/'run';runtime.mkdir(mode=0o700)
+ env={**os.environ,'XDG_RUNTIME_DIR':str(runtime),'HOME':str(home),'TMPDIR':str(td),'GIT_NO_REPLACE_OBJECTS':'1'}
  def cli(op,*args,body=None,allow=False):
   cmd=[str(BIN),op,str(root),*map(str,args)]
   r=subprocess.run(cmd,input=body,capture_output=True,env=env,timeout=40)
