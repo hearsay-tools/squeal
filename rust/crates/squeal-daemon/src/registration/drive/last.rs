@@ -25,7 +25,15 @@ impl Driver {
                 j.sync_shared()?;
             }
             let now = owner.pool.now();
-            (j.engine_mut()).step_collect_coverage(now, epoch()?, |_| None, || None)?;
+            let at = epoch()?;
+            let revision = j.engine().ledger().number();
+            j.engine_mut().step_collect(
+                now,
+                at,
+                |_| None,
+                || None,
+                |text, topic| self.notes.push(at, revision, text, topic),
+            )?;
             // What it could not do now, it would only try again later.
             if j.engine().control().problem.is_some() {
                 break;

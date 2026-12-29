@@ -566,3 +566,14 @@ deadline first. Submit all names once: the completed file can now contribute
 zero while another group still needs a run. Counts do not prove completion.
 This comparison does not lease the handoff or freeze disk. The next poll and
 TakeHold still have to prove current evidence and the original turn.
+
+## Runner-host notes (032-1126)
+
+`step_collect` forwards `Event::Note` from the same discovery and run sessions
+as coverage. `drive/runner_notes.rs` records the engine revision of the step,
+not the later writer turn. A pending batch has the same bounds as the stored
+list (20 total, three per topic). One write at a time, polled except at stop.
+A repeated named message does not replace itself after a host restart. The
+latest message on each topic, including a runner's recovery, is what status
+shows. Silence is not a recovery. A message without a topic is a historical
+note, as in `src/core/notes.ts`.

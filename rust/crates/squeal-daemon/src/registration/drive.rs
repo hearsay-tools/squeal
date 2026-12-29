@@ -18,6 +18,7 @@ mod quiet;
 mod refresh;
 mod rest;
 mod retries;
+mod runner_notes;
 mod watch_limit;
 use super::*;
 use crate::journal::Progress;
@@ -37,6 +38,7 @@ struct Driver {
     kept: kept::Requests,
     claims: claims::Claims,
     failed: failed::Record,
+    notes: runner_notes::Pending,
     host: Option<host_wait::Desk>,
     counters: Counters,
     refresh: Option<Refresh>,
@@ -171,6 +173,7 @@ impl Owner {
             }
             driver.failed.tick(self, j.engine())?;
             failed::note(self, j.engine_mut())?;
+            driver.notes.tick(self);
             if let Some(host) = &mut driver.host {
                 host.tick(self, self.pool.now(), epoch()?);
             }
@@ -260,6 +263,7 @@ impl Owner {
             delay = driver.delay(self.pool.now(), wake);
         }
         driver.save_finished(self, j);
+        driver.notes.stop(self);
         if let Some(host) = driver.host.take() {
             host.stop(self);
         }
@@ -322,7 +326,8 @@ impl Driver {
         let mut turn = std::mem::ManuallyDrop::new(admission.turn(now));
         let mut refused = false;
         e.set_asked(self.refresh.is_some() || !self.askers.is_empty());
-        let stepped = e.step_collect_coverage(
+        let revision = e.ledger().number();
+        let stepped = e.step_collect(
             now,
             at,
             // Poll existing work and watches while the durable row is in flight,
@@ -339,6 +344,7 @@ impl Driver {
                 let load = squeal_presence::host::host_load();
                 load.one_minute.map(|one| one / load.cpus.max(1) as f64)
             },
+            |text, topic| self.notes.push(at, revision, text, topic),
         );
         let turn = std::mem::ManuallyDrop::into_inner(turn);
         // A refused ask proves demand the pool never saw, and a kept plan
