@@ -253,6 +253,21 @@ fn replay(case: &Value) {
         i64::from(repo.dir.join("daemon-launch.lock").exists()),
         expected["newWaiters"].as_i64().unwrap()
     );
+    if expected["newWaiters"] == 0 {
+        // A healthy stable handoff needs no native files or recovery notice.
+        for name in [
+            "daemon-lifetime.lock",
+            "code.sqlite",
+            "lint.sqlite",
+            "locks/store-recovery.sqlite",
+        ] {
+            assert!(!repo.dir.join(name).exists(), "unexpected {name}");
+        }
+        assert!(
+            !text.contains("recover") && !text.contains("baseline was lost"),
+            "{text}"
+        );
+    }
     // Prove the real listening endpoint survived. The predecessor did not.
     let mut client = UnixStream::connect(&path).unwrap();
     let (mut stream, _) = successor.accept().unwrap();

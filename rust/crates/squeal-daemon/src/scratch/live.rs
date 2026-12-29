@@ -62,6 +62,19 @@ impl Scratch {
         Self::live(root, false, runtime)
     }
 
+    /// `start` reads the main store before daemon launch. Stable may own it
+    /// without any other native files. Validate only the file we will read.
+    pub(crate) fn existing_main(root: &Path) -> io::Result<PathBuf> {
+        let ns = Namespace::Live;
+        let dir = git::common(root, ns)?.join(ns.directory());
+        git::directory(&dir, ns)?;
+        let path = dir.join(StoreKind::Main.file_name());
+        let stat = fs::symlink_metadata(&path)?;
+        check(regular(&stat) && ns.safe_mode(&stat), &path)?;
+        sidecars(&dir, StoreKind::Main)?;
+        Ok(path)
+    }
+
     /// Create only missing fixed files. Never truncate or chmod an existing TS store.
     pub fn ensure_live(root: &Path) -> io::Result<Self> {
         Self::live(
@@ -187,12 +200,7 @@ fn inspect(common: &Path, ensure: bool) -> io::Result<String> {
     let mut identity = binding(&fs::symlink_metadata(common)?);
     identity.push_str(&binding(&git::directory(&dir, ns)?));
     for kind in StoreKind::ALL {
-        for suffix in SIDECARS {
-            let path = dir.join(format!("{}{suffix}", kind.file_name()));
-            if let Some(stat) = optional(&path)? {
-                validate_sidecar(&path, &stat)?;
-            }
-        }
+        sidecars(&dir, kind)?;
     }
     for name in StoreKind::ALL
         .into_iter()
@@ -212,6 +220,16 @@ fn inspect(common: &Path, ensure: bool) -> io::Result<String> {
         identity.push_str(&binding(&stat));
     }
     Ok(identity)
+}
+
+fn sidecars(dir: &Path, kind: StoreKind) -> io::Result<()> {
+    for suffix in SIDECARS {
+        let path = dir.join(format!("{}{suffix}", kind.file_name()));
+        if let Some(stat) = optional(&path)? {
+            validate_sidecar(&path, &stat)?;
+        }
+    }
+    Ok(())
 }
 
 fn validate_sidecar(path: &Path, stat: &Metadata) -> io::Result<()> {

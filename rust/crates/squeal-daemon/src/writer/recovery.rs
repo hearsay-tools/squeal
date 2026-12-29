@@ -32,10 +32,15 @@ impl Fault {
 /// `start` reads the main store before even trying to start a daemon (the
 /// stop mark). Nothing else in this process may hold a store connection.
 pub fn before_start(root: &Path) -> io::Result<()> {
-    let layout = Scratch::ensure_live(root)?;
-    if !suspect(&layout)? {
+    // Leave missing and unsafe paths to the ordinary start diagnostics. Never
+    // create the native layout during a healthy handoff to a stable daemon.
+    let Ok(path) = Scratch::existing_main(root) else {
+        return Ok(());
+    };
+    if fault(&path, StoreKind::Main).is_none() {
         return Ok(());
     }
+    let layout = Scratch::ensure_live(root)?;
     let guard = ServerGuard::acquire(&layout).map_err(|e| {
         io::Error::other(format!("could not recover damaged store: clone lock: {e}"))
     })?;
@@ -52,6 +57,7 @@ pub(crate) fn on_launch(layout: Scratch, root: &Path, guard: &ServerGuard) -> io
     Ok(layout)
 }
 
+#[cfg(feature = "daemon-allocator")]
 fn suspect(layout: &Scratch) -> io::Result<bool> {
     for kind in StoreKind::ALL {
         let path = layout.database(kind)?;

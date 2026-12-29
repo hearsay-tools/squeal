@@ -209,7 +209,7 @@ mod tests {
     #[test]
     fn interruption_during_the_sqlite_walk_is_not_a_fault_and_leaves_no_reader() {
         let tmp = tempfile::tempdir().unwrap();
-        let file = tmp.path().join("check.sqlite");
+        let file = tmp.path().canonicalize().unwrap().join("check.sqlite");
         let db = Connection::open(&file).unwrap();
         db.execute_batch(
             "PRAGMA journal_mode=WAL; CREATE TABLE t(k PRIMARY KEY);
@@ -219,7 +219,7 @@ mod tests {
         .unwrap();
         let calls = std::sync::atomic::AtomicUsize::new(0);
         let e = check(&file, move || calls.fetch_add(1, Relaxed) > 0).unwrap_err();
-        assert_eq!(e.kind(), io::ErrorKind::Interrupted);
+        assert_eq!(e.kind(), io::ErrorKind::Interrupted, "{e:?}");
         assert_eq!(
             db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r
                 .get::<_, i64>(0))
