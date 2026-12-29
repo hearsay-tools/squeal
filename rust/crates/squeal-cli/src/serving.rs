@@ -31,9 +31,15 @@ struct Ended {
     /// This command registered what ended, so it ended for a reason that is still there: a
     /// later stop, or the settings as they are now.
     ours: bool,
+    /// A startup request was acknowledged. It may have run even if a
+    /// registration we joined was retired before answering the next call.
+    admitted: Option<String>,
 }
 impl fmt::Display for Ended {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(id) = &self.admitted {
+            write!(f, "the daemon stopped before confirming request {id}: ")?;
+        }
         f.write_str(&self.text)
     }
 }
@@ -41,13 +47,28 @@ impl std::error::Error for Ended {}
 
 /// Keeps the kind, which other readers of the error match.
 fn ended(kind: io::ErrorKind, text: String) -> io::Error {
-    io::Error::new(kind, Ended { text, ours: false })
+    io::Error::new(
+        kind,
+        Ended {
+            text,
+            ours: false,
+            admitted: None,
+        },
+    )
 }
 /// Marks an end as that of this command's own registration.
 pub(crate) fn owned(mut e: io::Error, ours: bool) -> io::Error {
     let inner = e.get_mut().and_then(|e| e.downcast_mut::<Ended>());
     if let Some(end) = inner {
         end.ours = ours;
+    }
+    e
+}
+/// Keep the reason and ownership through the final look. Do not retry a
+/// command that already left a request on the retiring registration.
+pub(crate) fn admitted(mut e: io::Error, id: &str) -> io::Error {
+    if let Some(end) = e.get_mut().and_then(|e| e.downcast_mut::<Ended>()) {
+        end.admitted = Some(id.to_owned());
     }
     e
 }
@@ -204,7 +225,7 @@ pub(crate) fn opened<T>(
         let now = Instant::now();
         let since = met.as_ref().map_or(now, |(_, since)| *since);
         let by = until.min(since + START);
-        if end.ours {
+        if end.ours || end.admitted.is_some() {
             let by = by.min(now + SETTLE);
             while Instant::now() < by && Live::connect(root, by, false).is_ok() {
                 thread::sleep(LOOK);

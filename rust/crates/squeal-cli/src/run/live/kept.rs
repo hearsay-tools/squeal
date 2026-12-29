@@ -115,9 +115,7 @@ impl Live {
     ) -> io::Error {
         if let Some(id) = ticket {
             if serving::is_ended(&e) {
-                return io::Error::other(format!(
-                    "the daemon stopped before request {id} was taken: {e}"
-                ));
+                return serving::admitted(e, id);
             }
             return plan.pending(id);
         }
