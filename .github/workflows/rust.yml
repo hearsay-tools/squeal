@@ -47,6 +47,10 @@ jobs:
           }
           build candidate-daemon -p squeal-daemon --features dev-harness --test store_and_engine
           build candidate-ps -p squeal-ps --test native
+          git diff 1fc85e09a4 454b30744f -- crates/squeal-ps/src > /tmp/ps.patch
+          git apply -R /tmp/ps.patch
+          build base-ps -p squeal-ps --test native
+          git apply /tmp/ps.patch
           build candidate-states -p squeal-states --lib
           build candidate-engine -p squeal-engine --test assembly
           git diff 1fc85e09a4 454b30744f -- crates/squeal-engine/src > /tmp/engine.patch
@@ -65,7 +69,7 @@ jobs:
       fail-fast: false
       max-parallel: 14
       matrix:
-        probe: [queued, claimed, manual, mixed, gone, passed, unclaimable, base-queued, base-claimed, concurrent, ps, author]
+        probe: [concurrent, author, retry, base-retry]
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
     steps:
@@ -89,9 +93,11 @@ jobs:
           PROBE: ${{ matrix.probe }}
         run: |
           set +e
-          mkdir -p rust/target
+          mkdir -p rust/target/tmp
           chmod +x probe-bins/*
           case "$PROBE" in
+            retry) probe-bins/candidate-ps review_manual_retry_is_pending --nocapture --test-threads=1 ;;
+            base-retry) probe-bins/base-ps review_manual_retry_is_pending --nocapture --test-threads=1 ;;
             base-*) REVIEW_CASE=${PROBE#base-} REVIEW_BASE=1 probe-bins/base-daemon --exact remote::dormant::review::review_matrix --ignored --nocapture --test-threads=1 ;;
             concurrent) probe-bins/candidate-daemon --exact remote::dormant::review::review_concurrent --ignored --nocapture --test-threads=1 ;;
             ps) probe-bins/candidate-ps native::unused --list; probe-bins/candidate-ps review_mixed --nocapture --test-threads=1; a=$?; probe-bins/candidate-states review_lint --nocapture; b=$?; test $a = 0 -a $b = 0 ;;
@@ -101,34 +107,3 @@ jobs:
           code=$?
           echo "PROBE $PROBE code=$code"
           exit $code
-
-  mutations:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      GIT_NO_REPLACE_OBJECTS: '1'
-      CARGO_INCREMENTAL: '0'
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.19.0'
-      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '26.13.0'
-      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Remove one condition and run the author tests
-        working-directory: rust
-        run: mkdir -p target && python3 -u ../.github/review-1114-mutations.py

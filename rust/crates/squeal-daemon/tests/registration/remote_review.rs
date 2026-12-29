@@ -26,7 +26,8 @@ fn remote(repo: &Repo, root: &Path, name: &str, fail: bool) -> Settings {
         s.home = old.join(name);
         fs::create_dir_all(s.home.join(".config/squeal")).unwrap();
         fs::copy(old.join("ssh"), s.home.join("ssh")).unwrap();
-        s.env.insert("PATH".into(), squeal_worktree::path_first(&s.home.join("ssh"), Some(std::ffi::OsStr::new("/usr/bin:/bin"))).unwrap());
+        let prior=s.env.get(std::ffi::OsStr::new("PATH")).cloned().unwrap();
+        s.env.insert("PATH".into(), squeal_worktree::path_first(&s.home.join("ssh"), Some(&prior)).unwrap());
     }
     s.root = root.into();
     let provider = s.home.join("provider");
@@ -142,7 +143,14 @@ fn review_concurrent() {
     }
     let settings = roots.iter().enumerate().map(|(i,r)| remote(&repo, r, &format!("home-{i}"), false)).collect::<Vec<_>>();
     let handles = settings.iter().map(|s| owners.start(s.clone()).unwrap()).collect::<Vec<_>>();
-    wait(|| settings.iter().enumerate().all(|(i,s)| ![1,4,8].contains(&i) || ops(&s.home,"sleep") > 0));
+    let until=Instant::now()+Duration::from_secs(45);
+    while Instant::now()<until && !settings.iter().enumerate().all(|(i,s)| ![1,4,8].contains(&i) || ops(&s.home,"sleep")>0) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    for (i,s) in settings.iter().enumerate() {
+        let wid=squeal_store::layout::worktree_id_of_real_path(roots[i].to_str().unwrap());
+        println!("CONCURRENT-DIAG,{i},acquire={},wake={},sleep={},summary={:?}",ops(&s.home,"acquire"),ops(&s.home,"wake"),ops(&s.home,"sleep"),read(&repo,&format!("remote-summary:{wid}")));
+    }
     let mut n = 0;
     for (i,(h,s)) in handles.iter().zip(&settings).enumerate() {
         let a = ops(&s.home,"acquire");

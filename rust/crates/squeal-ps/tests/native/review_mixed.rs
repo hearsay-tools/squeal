@@ -75,3 +75,25 @@ fn review_ps_scale() {
     assert_eq!(row["work"]["pending"],25000);assert_eq!(row["work"]["onRequest"],25000);
     assert!(text.contains("25000 pending, 25000 on request"));
 }
+
+#[test]
+fn review_manual_retry_is_pending() {
+    let clone=Clone::new("review-manual-retry");
+    clone.serve("app",1,0);
+    fs::write(clone.base().join("app/squeal.config.json"),r#"{"vitest":[{"name":"p"}],"checks":[{"name":"browser","runner":"vitest","at":"manual"}]}"#).unwrap();
+    let db=Connection::open(clone.store()).unwrap();
+    let root=clone.base().join("app");
+    let id=squeal_store::layout::worktree_id_of_real_path(root.to_str().unwrap());
+    let retry=squeal_json::array![squeal_json::object!{
+        "testFile"=>squeal_json::object!{"project"=>"p","path"=>"queued-0.test.ts"},
+        "key"=>"k","askedIn"=>id.clone(),"askedAt"=>1,"reason"=>"environment","noResult"=>true,
+        "claim"=>squeal_json::object!{"worktreeId"=>id.clone(),"at"=>2}
+    }];
+    db.execute("INSERT INTO meta(key,value) VALUES('retries',?)",[squeal_json::to_string(&retry)]).unwrap();
+    let text=clone.text(&[]);
+    let row=clone.json();
+    let pending:i64=db.query_row("SELECT count(*) FROM test_file_keys WHERE pending='queued'",[],|r|r.get(0)).unwrap();
+    println!("MANUAL-RETRY,sql_queued={pending},work={},text={:?}",row["work"],cells(&text));
+    assert_eq!(row["work"]["pending"],1);
+    assert_eq!(cells(&text),pair("app","1 pending"));
+}
