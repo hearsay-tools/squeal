@@ -1,0 +1,33 @@
+name: Review 1131 per-run comparison
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  performance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: squeal--v0.1.812
+          path: stable
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-bins
+          path: review-bins
+          run-id: 52560431247
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - run: |
+          chmod +x review-bins/*
+          mkdir -p rust/target/debug stable/node_modules/@parcel
+          cp review-bins/squeal rust/target/debug/squeal
+          ln -s "$PWD/node_modules/@parcel/watcher" stable/node_modules/@parcel/watcher
+          timeout 1100 python3 review1131/perf.py
