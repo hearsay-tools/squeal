@@ -81,3 +81,37 @@ jobs:
         with:
           name: r2-${{ matrix.kind }}
           path: source/*.log
+  mutation:
+    if: github.event.inputs.only == 'mutation'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: driver
+      - uses: actions/checkout@v4
+        with:
+          ref: 427d6abb49b338e7a54dec1d10c6f4d55969e9c1
+          path: source
+      - name: Toolchain
+        working-directory: source/rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            source/rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-review1136-r2-mutation
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Guard mutations against repaired candidate
+        working-directory: source
+        run: |
+          cp -r ../driver/review1136 .
+          python3 review1136/mutate.py | tee mutation.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-mutations
+          path: |
+            source/mutation*.log
+            source/mutations.json
