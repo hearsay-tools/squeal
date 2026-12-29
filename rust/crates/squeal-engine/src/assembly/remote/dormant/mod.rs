@@ -128,20 +128,30 @@ impl WorktreeEngine {
             self.scheduler.remote_dormant(false);
         }
     }
+    pub(super) fn can_list_dormant(&self) -> bool {
+        self.remote.lookup.enabled
+            && self.inventory.index.is_none()
+            && self.config.hosts.iter().all(|s| s.at().dormant_listing())
+            && squeal_policy::keying_deferred(&self.config.loaded.policy) == Ok(false)
+    }
+
     pub(in crate::assembly) fn poll_dormant(&mut self) {
         if let Err(e) = self.lookup() {
             eprintln!("dormant listing: {e}");
+            if self.unlisted_debt()
+                && let Some(remote) = self.remote().filter(|r| r.dormant())
+            {
+                start_background(remote);
+            }
             self.leave_dormant();
             self.state = State::Dirty;
         }
     }
     fn lookup(&mut self) -> io::Result<()> {
+        let list = self.can_list_dormant();
         let d = &mut self.remote.lookup;
-        if std::mem::take(&mut d.enabled)
-            && self.inventory.index.is_none()
-            && (self.config.hosts.iter()).all(|s| s.at().dormant_listing())
-            && squeal_policy::keying_deferred(&self.config.loaded.policy) == Ok(false)
-        {
+        d.enabled = false;
+        if list {
             d.revision = self.ledger.number();
             let (nodes, bad) = self.config.project_nodes();
             if let Some((_, e)) = bad.into_iter().next() {
@@ -205,10 +215,10 @@ impl WorktreeEngine {
         };
         let (mut candidates, unconfirmed) = self.peer_results(&index)?;
         let mut inherited = HashMap::new();
-        let mut miss = false;
+        let fill = self.config.facts.baseline_on_start() == "lookup-then-run-missing";
         // A failure of before the restart runs once more (032-904).
         let looks = &self.second;
-        let mut held = (looks.iter()).any(|(f, key)| self.second_look_due(&index, f, key));
+        let mut wake = (looks.iter()).any(|(f, key)| self.second_look_due(&index, f, key));
         for c in &self.scan.closures {
             let f = &c.test_file;
             let key = index
@@ -239,14 +249,14 @@ impl WorktreeEngine {
                         && !k.states.is_empty()
                         && k.states.iter().all(|s| s.outcome != Outcome::Unknown)
                 });
-            held |= runtime_ok && unconfirmed.contains(f);
-            held |= hit.is_some_and(|k| k.states.iter().any(|s| s.outcome == Outcome::Fail));
+            wake |= runtime_ok && unconfirmed.contains(f);
+            wake |= hit.is_some_and(|k| k.states.iter().any(|s| s.outcome == Outcome::Fail));
             if hit.is_some() {
                 if let Some(k) = candidates.remove(f) {
                     inherited.insert(f.clone(), k);
                 }
             } else {
-                miss = true;
+                wake |= (fill || self.owed.contains_key(f)) && !self.manual(f);
                 if !key.excluded.is_empty() {
                     self.scan.incomplete.insert(
                         f.clone(),
@@ -256,7 +266,7 @@ impl WorktreeEngine {
             }
         }
         let r = self.remote.handle.as_ref().unwrap();
-        if held || (miss && self.config.facts.baseline_on_start() == "lookup-then-run-missing") {
+        if wake {
             start_background(r);
             self.leave_dormant();
             return Ok(());

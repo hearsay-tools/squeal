@@ -310,3 +310,27 @@ fn affected_manual_group_still_waits_for_its_moment() {
     assert!(!e.control().running);
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn restart_debt_does_not_repeat_a_failed_acquire_on_each_step() {
+    let t = fixture("on-demand", false);
+    script(
+        &t.0.join("provider"),
+        "echo \"$1\" >> \"$HOME/operations\"; exit 1",
+    );
+    let (mut e, _gate) = start(&t, Seed::default());
+    e.owe([squeal_store::repos::TestFileRef::new("app", "a.test.mjs")]);
+    let ops = t.0.join("operations");
+    until(|| {
+        assert!(pump(&mut e, 0).is_none());
+        ops.exists() && matches!(e.remote().unwrap().cut(), Some(WalkCut::Unbound(_)))
+    });
+    // While the walk's normal retry is not due, owner turns do not start a walk.
+    for _ in 0..50 {
+        assert!(pump(&mut e, 0).is_none());
+        check_dormant(&e);
+    }
+    assert_eq!(fs::read_to_string(ops).unwrap(), "acquire\n");
+    e.shutdown().unwrap();
+}

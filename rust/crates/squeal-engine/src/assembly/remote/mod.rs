@@ -238,18 +238,19 @@ impl WorktreeEngine {
             return Ok(false);
         };
         if remote.dormant() && self.remote.checked != Some(self.ledger.epoch()) {
-            let dirty = if std::mem::take(&mut self.remote.initial) {
+            let wake = if std::mem::take(&mut self.remote.initial) {
                 self.ledger.head().is_some_and(|h| h.dirty)
                     && self
                         .listing
                         .dirty_matches(wake::relevant(&self.config))
                         .unwrap_or(true)
+                    || (!self.can_list_dormant() && self.unlisted_debt())
             } else {
                 std::mem::take(&mut self.remote.wake_hint)
                     || (self.tentative_inventory() && !self.affected.is_empty())
             };
             self.remote.checked = Some(self.ledger.epoch());
-            if dirty {
+            if wake {
                 start_background(remote);
             }
         }

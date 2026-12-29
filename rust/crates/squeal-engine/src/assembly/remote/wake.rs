@@ -92,3 +92,30 @@ pub(super) fn relevant(config: &Config) -> impl Fn(&[u8]) -> bool {
                 .any(|r| r.as_ref().map_or(true, |m| m.matches(path)))
     }
 }
+
+impl WorktreeEngine {
+    // 026 D14.3 / 032-1114. Let the local listing rule out delistings and
+    // hits first. Without one we can still rule out absent and manual files.
+    // Never use an old result without verifying its key against today's inputs.
+    pub(super) fn manual(&self, file: &TestFileRef) -> bool {
+        self.config.facts.checks()
+            && self
+                .config
+                .facts
+                .group_of(&file.project, &file.path.encode_utf16().collect::<Vec<_>>())
+                .at
+                == "manual"
+    }
+
+    pub(super) fn unlisted_debt(&self) -> bool {
+        self.owed.keys().any(|file| {
+            self.ledger
+                .paths()
+                .lookup(file.path.as_bytes())
+                .is_some_and(|id| {
+                    matches!(self.ledger.hash(id), crate::revision::Content::Present(_))
+                        && !self.manual(file)
+                })
+        })
+    }
+}
