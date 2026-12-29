@@ -32,6 +32,7 @@ jobs:
           cp rust/crates/squeal-scheduler/tests/review_1130.rs /tmp/review_scheduler.rs
           cp scripts/review-1130-mutations.py /tmp/review-1130-mutations.py
           cp scripts/review-1130-stable.py /tmp/review-1130-stable.py
+          cp scripts/review-1130-round2.py /tmp/review-1130-round2.py
           git fetch origin "$SOURCE" --depth=1
           git checkout --detach "$SOURCE"
           cp /tmp/review_1130.rs rust/crates/squeal-daemon/tests/registration/hosted/review_1130.rs
@@ -70,6 +71,12 @@ jobs:
           if [[ $SHARD == owed-* ]]; then
             export REVIEW_RUNNER=${SHARD#owed-}
             cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_round2_owed -- --ignored --nocapture --test-threads=1
+          elif [[ $SHARD == r2-* ]]; then
+            export REVIEW_SHARD=${SHARD#r2-} SQUEAL_BIN=$PWD/target/debug/squeal
+            export REVIEW_COUNT=50
+            if [[ $SHARD == r2-pilot ]]; then export REVIEW_SHARD=0 REVIEW_COUNT=3; fi
+            cargo build --locked -j 6 -p squeal-cli
+            python3 /tmp/review-1130-round2.py
           elif [[ $SHARD == extra ]]; then
             cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_pytest_owed_same_key -- --ignored --nocapture --test-threads=1
           elif [[ $SHARD == recovery ]]; then
