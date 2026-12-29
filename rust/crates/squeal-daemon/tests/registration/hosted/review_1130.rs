@@ -121,9 +121,9 @@ fn review_scale() {
     let lines=fs::read_to_string(starts).unwrap().lines().count();
     println!("RAW_SCALE_TOTAL files={count} roots=10 starts={lines} lower_bound={count} elapsed_ms={}",began.elapsed().as_millis());
     // Process CPU includes every native owner, journal and writer thread.
-    fn cpu()->i64 {let mut r=std::mem::MaybeUninit::<libc::rusage>::uninit();unsafe{assert_eq!(libc::getrusage(libc::RUSAGE_SELF,r.as_mut_ptr()),0);let r=r.assume_init();(r.ru_utime.tv_sec+r.ru_stime.tv_sec)*1_000_000+r.ru_utime.tv_usec+r.ru_stime.tv_usec}}
+    fn cpu()->u64 {let text=fs::read_to_string("/proc/self/stat").unwrap();let fields=text.rsplit_once(')').unwrap().1.split_whitespace().collect::<Vec<_>>();fields[11].parse::<u64>().unwrap()+fields[12].parse::<u64>().unwrap()}
     let before=cpu();let at=Instant::now();std::thread::sleep(Duration::from_secs(10));
-    println!("RAW_IDLE files={count} roots=10 wall_ms={} cpu_us={}",at.elapsed().as_millis(),cpu()-before);
+    println!("RAW_IDLE files={count} roots=10 wall_ms={} cpu_ticks={}",at.elapsed().as_millis(),cpu()-before);
     for a in handles{assert!(!retire(&a).failed);}assert_eq!(h.finish(),Health::Ended);
 }
 
