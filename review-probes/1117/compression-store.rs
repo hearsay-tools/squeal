@@ -16,7 +16,7 @@ fn review_compression_stable_store_roundtrip() {
     use std::process::Command;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("store.sqlite");
-    let schema = include_str!("../../../../../test/contracts/store/schema.sql");
+    let schema = include_str!("../../../../../../test/contracts/store/schema.sql");
     let mut db = Connection::open(&path).unwrap();
     db.execute_batch(schema.split("-- database: code.sqlite").next().unwrap()).unwrap();
     forget();

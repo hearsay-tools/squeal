@@ -257,7 +257,7 @@ jobs:
             focused)
               (cd rust && timeout 600 cargo test --locked -j 6 -p squeal-engine --lib -- keying:: listing:: revision:: install::root_tests:: --test-threads=1) > "$RUNNER_TEMP/result.log" 2>&1
               code=$?
-              (cd rust && timeout 600 cargo test --locked -j 6 -p squeal-daemon --lib inventory::tests::walks -- --nocapture --test-threads=1) >> "$RUNNER_TEMP/result.log" 2>&1
+              (cd rust && timeout 600 cargo test --locked -j 6 -p squeal-daemon --features dev-harness --lib inventory::tests::walks -- --nocapture --test-threads=1) >> "$RUNNER_TEMP/result.log" 2>&1
               ((code+=$?))
               ;;
             compression)
@@ -266,7 +266,7 @@ jobs:
               export REVIEW_NODE_SCRIPT="$PWD/review-probes/1117/stable.mjs"
               cat review-probes/1117/compression.rs >> rust/crates/squeal-daemon/src/inventory/walks.rs
               cat review-probes/1117/compression-store.rs >> rust/crates/squeal-daemon/src/inventory/tests/walks.rs
-              (cd rust && timeout 600 cargo test --locked -j 6 -p squeal-daemon --lib review_compression -- --nocapture --test-threads=1) > "$RUNNER_TEMP/result.log" 2>&1
+              (cd rust && timeout 600 cargo test --locked -j 6 -p squeal-daemon --features dev-harness --lib review_compression -- --nocapture --test-threads=1) > "$RUNNER_TEMP/result.log" 2>&1
               code=$?
               ;;
             order)
