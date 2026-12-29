@@ -1,4 +1,5 @@
 //! 032-1152: a second Claude profile and settings another program saved again.
+mod options;
 #[cfg(target_os = "linux")]
 mod restart;
 use super::*;
