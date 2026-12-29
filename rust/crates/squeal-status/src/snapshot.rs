@@ -248,6 +248,9 @@ pub(super) fn snapshot(
         o.insert("vitestExcludedFiles", strings(&excluded.files));
     }
     if let Some(problems) = squeal_policy::status::config_problems(&policy.loaded) {
+        if let Some(fallback) = policy.loaded.fallback() {
+            o.insert("configFallback", fallback);
+        }
         o.insert("configProblems", strings(problems));
     }
     let live = live_daemon_version(row.as_ref(), &view);

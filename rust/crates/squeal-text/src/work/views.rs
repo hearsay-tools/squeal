@@ -25,6 +25,8 @@ pub enum Hold {
     /// say it as a hold; status has its config problem line.
     Settings {
         reason: JsString,
+        /// Only a group is held for manual runs (032-1123).
+        partial: bool,
     },
 }
 
@@ -47,7 +49,8 @@ impl Hold {
         let f = Fields::of(value, what)?;
         if value["cause"] == "settings" {
             let reason = f.req("reason", text)?;
-            return Ok(Hold::Settings { reason });
+            let partial = f.opt("partial", boolean)?.unwrap_or(false);
+            return Ok(Hold::Settings { reason, partial });
         }
         let causes = [("merge", true), ("command", false)];
         if f.req("cause", |v, w| one_of(v, w, &causes))? {

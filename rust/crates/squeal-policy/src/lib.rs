@@ -10,6 +10,7 @@
 //! reads, typed. The status sections are in [`status`]. The golden contract is
 //! `test/contracts/policy/`.
 
+mod background;
 mod checks;
 mod containers;
 mod defaults;
@@ -40,7 +41,9 @@ use squeal_json::{JsString, Object};
 
 pub use deferred::keying_deferred;
 pub use exits::worktree_exits;
-pub use file::{ConfigFile, POLICY_FILE, load_bounded_policy, node_error, read_config};
+pub use file::{
+    ConfigFile, POLICY_FILE, load_bounded_policy, node_error, read_background, read_config,
+};
 pub use glob_match::InputMatcher;
 pub use glob_reach::InputReach;
 pub use groups::{ResolvedGroup, SLOW_GROUP, TESTS_GROUP};
@@ -59,6 +62,11 @@ pub struct LoadedPolicy {
     pub unparsed: bool,
     /// The path of each key the loader does not know, each also among `problems`.
     pub unknown_keys: Vec<JsString>,
+    /// A background engine must keep these sections rather than substituting
+    /// defaults that could change a key or release a manual test.
+    previous: Vec<&'static str>,
+    /// A hold or fallback reported from the exact bytes that failed validation.
+    safety: background::Safety,
 }
 
 impl LoadedPolicy {
@@ -76,6 +84,12 @@ impl LoadedPolicy {
             problems,
             unparsed: loaded.unparsed,
             unknown_keys: loaded.unknown_keys,
+            safety: background::Safety::default(),
+            previous: loaded
+                .rejected
+                .into_iter()
+                .filter(|k| matches!(*k, "inputs" | "runtimeFiles" | "env" | "remote"))
+                .collect(),
         }
     }
 
