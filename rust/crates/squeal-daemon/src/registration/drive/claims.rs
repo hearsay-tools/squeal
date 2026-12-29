@@ -7,11 +7,12 @@ use crate::{
 };
 
 use rusqlite::OptionalExtension;
+use squeal_scheduler::Peer;
 use squeal_store::repos::{HEARTBEAT_GRACE_INTERVALS, TestFileRef};
 
 enum Answer {
-    Send(bool),
-    Again(Vec<(TestFileRef, String, Option<String>)>),
+    Send(bool, Vec<(TestFileRef, String)>),
+    Again(Vec<(TestFileRef, String, Peer)>),
 }
 
 const STORED: &str = "SELECT run_id FROM results WHERE key=? LIMIT 1";
@@ -21,18 +22,41 @@ const RUNNING: &str = "SELECT k.worktree_id, coalesce(w.daemon_socket IS NOT NUL
     WHERE k.key=?1 AND k.pending='running' AND k.worktree_id<>?2";
 
 #[derive(Default)]
-pub(super) struct Claims(Option<(u64, Request<Answer>)>);
+pub(super) struct Claims {
+    pending: Option<(u64, Request<Answer>)>,
+    active: Vec<Active>,
+}
+
+/// On loss of the owner the same guard publishes a release. This is only
+/// a scheduling hint: the next start still has to win the transaction.
+struct Active {
+    seq: u64,
+    root: Arc<str>,
+    writer: crate::writer::Writer,
+    keys: Vec<(TestFileRef, String)>,
+}
+impl Drop for Active {
+    fn drop(&mut self) {
+        self.writer.stored().announce(
+            &self.root,
+            std::mem::take(&mut self.keys),
+            false,
+            Some(false),
+        );
+    }
+}
 
 impl Claims {
     pub fn still(&self) -> bool {
-        self.0.is_none()
+        self.pending.is_none()
     }
     pub fn tick(&mut self, pool: &Pool, e: &mut WorktreeEngine) -> io::Result<()> {
+        self.active.retain(|a| e.owns_claim(a.seq));
         // Never rotate a sibling into a pending journal token.
         if e.pending().is_some() {
             return Ok(());
         }
-        let (seq, write) = if let Some(pair) = self.0.take() {
+        let (seq, write) = if let Some(pair) = self.pending.take() {
             pair
         } else if let Some((seq, keys)) = e.pending_claim() {
             let root = e.worktree().to_owned();
@@ -63,9 +87,9 @@ impl Claims {
                         let key = &keys[file];
                         let run: Option<String> =
                             stored.query_row([key], |r| r.get(0)).optional()?;
-                        if run.is_some() {
-                            if run != *checked {
-                                held.push((file.clone(), key.clone(), run));
+                        if let Some(run) = run {
+                            if Some(&run) != checked.as_ref() {
+                                held.push((file.clone(), key.clone(), Peer::Stored(run)));
                             }
                         } else if *wait {
                             let mut rows =
@@ -74,7 +98,11 @@ impl Claims {
                                 if row.get::<_, bool>(1)?
                                     || live.contains(row.get_ref(0)?.as_str()?)
                                 {
-                                    held.push((file.clone(), key.clone(), None));
+                                    held.push((
+                                        file.clone(),
+                                        key.clone(),
+                                        Peer::Running(row.get(0)?),
+                                    ));
                                     break;
                                 }
                             }
@@ -104,7 +132,10 @@ impl Claims {
                     }
                 }
                 Ok((
-                    Answer::Send(claimed),
+                    Answer::Send(
+                        claimed,
+                        dirty.iter().map(|f| (f.clone(), keys[f].clone())).collect(),
+                    ),
                     Effect::Files {
                         dirty,
                         inventory: None,
@@ -116,8 +147,22 @@ impl Claims {
             return Ok(());
         };
         match write.poll(&pool.writer)? {
-            Step::Pending(next) => self.0 = Some((seq, next)),
-            Step::Committed(Answer::Send(claimed)) => e.send_prepared(seq, claimed)?,
+            Step::Pending(next) => self.pending = Some((seq, next)),
+            Step::Committed(Answer::Send(claimed, keys)) => {
+                e.send_prepared(seq, claimed)?;
+                if !keys.is_empty() && e.owns_claim(seq) {
+                    let root: Arc<str> = e.worktree().into();
+                    pool.writer
+                        .stored()
+                        .announce(&root, keys.clone(), false, Some(true));
+                    self.active.push(Active {
+                        seq,
+                        keys,
+                        root,
+                        writer: pool.writer.clone(),
+                    });
+                }
+            }
             Step::Committed(Answer::Again(held)) => e.repick(seq, held)?,
         }
         Ok(())

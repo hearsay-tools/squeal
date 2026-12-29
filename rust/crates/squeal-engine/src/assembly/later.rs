@@ -137,9 +137,10 @@ impl WorktreeEngine {
         {
             for (file, key) in files {
                 if let Some(id) = self.inventory.id(&self.ledger, file)
+                    && self.share_claim(file, key).is_some()
                     && self.scheduler.wait_on_peer(now, id, key, None)
                 {
-                    self.ask_lookup(now, file, key);
+                    self.later.prompt.get_or_insert(now.saturating_add(750));
                 }
             }
         }

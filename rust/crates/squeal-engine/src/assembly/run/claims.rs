@@ -2,6 +2,7 @@
 //! writer has published the selected keys. No SQL or waits in the engine.
 use super::*;
 use host::facts::StartupReads;
+use squeal_scheduler::Peer;
 
 impl WorktreeEngine {
     /// Only the live journal opts in. Keep polling watches and the other
@@ -57,7 +58,7 @@ impl WorktreeEngine {
     pub fn repick(
         &mut self,
         sequence: u64,
-        held: Vec<(TestFileRef, String, Option<String>)>,
+        held: Vec<(TestFileRef, String, Peer)>,
     ) -> io::Result<()> {
         let Some(n) = self
             .flights
@@ -85,12 +86,47 @@ impl WorktreeEngine {
             let Some(id) = self.inventory.id(&self.ledger, &file) else {
                 continue;
             };
-            let found = run.is_some();
-            if self.scheduler.wait_on_peer(self.now, id, &key, run) && found {
+            let found = matches!(run, Peer::Stored(_));
+            if self.scheduler.wait_on_peer(self.now, id, &key, Some(run)) && found {
                 self.ask_lookup(self.now, &file, &key);
             }
         }
         Ok(())
+    }
+
+    /// Until the writer acknowledges its end, the tier still owns its keys.
+    pub fn owns_claim(&self, sequence: u64) -> bool {
+        self.flights
+            .iter()
+            .any(|f| f.sequence == sequence && !f.bar_all && !f.lost_or_not_started())
+    }
+
+    /// A native owner published a batch. Do not spend one admission per
+    /// collision. A hint can only delay a queued key, never satisfy it.
+    pub fn claims_elsewhere(
+        &mut self,
+        now: u64,
+        owner: &str,
+        keys: &[(TestFileRef, String)],
+        started: bool,
+    ) {
+        for (file, key) in keys {
+            let Some(id) = self.inventory.id(&self.ledger, file) else {
+                continue;
+            };
+            if started {
+                if self.share_claim(file, key).is_some_and(|(wait, _)| wait) {
+                    self.scheduler.wait_on_peer(
+                        now,
+                        id,
+                        key,
+                        Some(Peer::Running(owner.to_owned())),
+                    );
+                }
+            } else if self.scheduler.release_peer(id, key, owner) {
+                self.planner_wake = None;
+            }
+        }
     }
 
     /// Reconcile a replacement inventory only with the original selected keys.

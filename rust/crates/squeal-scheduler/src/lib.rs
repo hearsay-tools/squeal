@@ -4,6 +4,7 @@
 mod asked;
 pub mod capacity;
 mod claims;
+pub use claims::Peer;
 mod groups;
 mod kept;
 pub use groups::{Group, Moment};
