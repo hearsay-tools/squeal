@@ -18,6 +18,7 @@ def quiet(f):
 
 def attempt(f,version,old,i):
     capture=f.home/'captured-main'
+    capture.unlink(missing_ok=True)
     def start():
         if version=='head':return command([os.environ['NATIVE_TRACE'],str(capture)]+COMMANDS['head']+['start'],f.root,f.env,35)
         return f.run('stable','start',timeout=35)
@@ -55,7 +56,11 @@ def attempt(f,version,old,i):
     elif ready and correct:outcome='recovered-next-start' if second else ('recovered' if archives else 'right-results-no-archive')
     elif ready:outcome='wrong-or-unavailable-results'
     else:outcome='stuck'
-    result={'version':version,'first':first,'second':second,'archives':archives,
+    diagnostics={}
+    if not correct:
+        for path in f.store.rglob('*.log'):
+            if path.is_file():diagnostics[str(path.relative_to(f.store))]=path.read_text(errors='replace')[-6000:]
+    result={'diagnostics':diagnostics,'version':version,'first':first,'second':second,'archives':archives,
             'preserved_at_exchange':preservation,'exchange_hash':hash_at_exchange,'archive_hash':hash_in_archive,
             'correct':correct,'old_result_served_after_archive':old_served,'edit_rows':edited,'error':error,'outcome':outcome}
     f.run(version,'stop',timeout=12);quiet(f)
@@ -64,7 +69,8 @@ def attempt(f,version,old,i):
 def compare(shard):
     f=Native();snap,old=f.seed_native();blockers=[]
     try:
-        for i in range(shard,200,4):
+        start={0:32,1:9,2:14,3:200}[shard] if os.environ.get('UNFINISHED_ONLY') else shard
+        for i in range(start,200,4):
             rng=random.Random(11249000+i);mode=['cut','short','zero','random','swap','header'][i%6]
             for attempts in range(100):
                 f.reset(snap);detail=change(f,mode,rng);judge=oracle(f)

@@ -187,7 +187,7 @@ def loops(f,snap):
 
 def archive_sets(f):
     import re
-    return sorted(p.name for p in f.store.iterdir() if re.fullmatch(r'store\.sqlite\.corrupt-\d+-[0-9a-f]+',p.name))
+    return sorted(p.name for p in f.store.iterdir() if re.fullmatch(r'store\.sqlite\.corrupt-\d+(?:-[0-9a-f]+)?',p.name))
 
 if __name__=='__main__':
     if sys.argv[1]=='control':control()

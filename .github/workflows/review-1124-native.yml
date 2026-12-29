@@ -1,5 +1,5 @@
 name: Review 1124 native R2
-# Compare identical corrupt bytes with stable; capture the locked file at exchange; count archive sets.
+# Finish remaining comparisons once; preserve all prior outcomes, then run both loops.
 on:
   push:
     branches: [cez/60735288-rev-1124]
@@ -48,7 +48,7 @@ jobs:
           chmod +x /tmp/review1124-bins/head
           mkdir -p /tmp/review1124-out
           git worktree add --detach "$RUNNER_TEMP/product" 7397a1f12bfc5b40e5679aef505cd0d5cf3f1327
-          NATIVE_TRACE=/tmp/review1124-bins/capture NATIVE_BIN=/tmp/review1124-bins/head NATIVE_BUNDLE="$RUNNER_TEMP/product/plugins/claude-code/dist/cli/squeal.mjs" PROBE_STABLE="$GITHUB_WORKSPACE/plugins/claude-code/dist/cli/squeal.mjs" python3 -u scripts/review1124/native.py control | tee /tmp/review1124-out/rows.jsonl
+          UNFINISHED_ONLY=1 NATIVE_TRACE=/tmp/review1124-bins/capture NATIVE_BIN=/tmp/review1124-bins/head NATIVE_BUNDLE="$RUNNER_TEMP/product/plugins/claude-code/dist/cli/squeal.mjs" PROBE_STABLE="$GITHUB_WORKSPACE/plugins/claude-code/dist/cli/squeal.mjs" python3 -u scripts/review1124/native.py control | tee /tmp/review1124-out/rows.jsonl
         shell: bash --noprofile --norc -eo pipefail {0}
       - uses: actions/upload-artifact@v4
         if: always()
@@ -63,7 +63,7 @@ jobs:
       fail-fast: false
       matrix:
         node: ['22.19.0', '26.13.0']
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -85,7 +85,7 @@ jobs:
           ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/stable/node_modules"
           gcc -Wall -Wextra -O2 scripts/review1124/capture.c -o /tmp/review1124-bins/capture
           node --version
-          NATIVE_TRACE=/tmp/review1124-bins/capture NATIVE_BIN=/tmp/review1124-bins/head NATIVE_BUNDLE="$RUNNER_TEMP/product/plugins/claude-code/dist/cli/squeal.mjs" PROBE_STABLE="$RUNNER_TEMP/stable/plugins/claude-code/dist/cli/squeal.mjs" python3 -u scripts/review1124/compare.py '${{ matrix.shard }}' | tee /tmp/review1124-out/rows.jsonl
+          UNFINISHED_ONLY=1 NATIVE_TRACE=/tmp/review1124-bins/capture NATIVE_BIN=/tmp/review1124-bins/head NATIVE_BUNDLE="$RUNNER_TEMP/product/plugins/claude-code/dist/cli/squeal.mjs" PROBE_STABLE="$RUNNER_TEMP/stable/plugins/claude-code/dist/cli/squeal.mjs" python3 -u scripts/review1124/compare.py '${{ matrix.shard }}' | tee /tmp/review1124-out/rows.jsonl
         shell: bash --noprofile --norc -eo pipefail {0}
       - uses: actions/upload-artifact@v4
         if: always()
