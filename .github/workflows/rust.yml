@@ -6,7 +6,7 @@ on:
         description: Probe scope
         default: all
         type: choice
-        options: [all, ab]
+        options: [all, ab, a]
 permissions:
   contents: read
 env:
@@ -91,6 +91,15 @@ jobs:
           cargo test --locked -p squeal-daemon --features dev-harness --lib independent_all_tables_states_and_sequences -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/independent-a.log"
           grep -E '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/independent-a.log"
           grep 'A RESULT random_states=20000 sequences=20000' "$RUNNER_TEMP/independent-a.log"
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            candidate/rust/target
+          key: review-1110-a-${{ hashFiles('candidate/rust/Cargo.lock') }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -145,6 +154,7 @@ jobs:
             ${{ runner.temp }}/mutations
             ${{ runner.temp }}/mutations-console.log
   daemon-b:
+    if: inputs.scope != 'a'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

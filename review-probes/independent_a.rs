@@ -50,7 +50,7 @@ fn setup(db:&mut Connection,r:&mut R,n:usize) {
             tx.execute("INSERT INTO test_file_keys VALUES(?,?,?,?,?,?)",params![wt,p,f,key,n as i64,pending]).unwrap();
             for kind in ["test","file","lint","setup"] {
                 // Shared check identity, multiple outcomes, no synthesized membership.
-                let c=id+i as i64*4+["test","file","lint","setup"].iter().position(|k|*k==kind).unwrap() as i64;
+                let c=(if i<3 {100} else {id})+i as i64*4+["test","file","lint","setup"].iter().position(|k|*k==kind).unwrap() as i64;
                 tx.execute("INSERT OR IGNORE INTO checks VALUES(?,?,?,?,?,NULL,NULL,NULL,0,1)",params![c,kind,p,f,if kind=="file"{""}else{"case"}]).unwrap();
                 let o=["pass","fail","skip","unknown"][r.n(4)]; let v=["current","stale","unknown","pending"][r.n(4)];
                 tx.execute("INSERT INTO known_states VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", params![wt,c,o,v,pending,100+n as i64,"old","inherited","third","origin",1.25,"x.js",2,3,"summary","fp"]).unwrap();
@@ -80,7 +80,7 @@ fn mutate(db:&mut Connection,r:&mut R,seq:usize,step:usize){
         1=>{ tx.execute("UPDATE test_file_keys SET key='same',pending=NULL WHERE worktree_id='root' AND project=? AND path=?",params![p,f]).unwrap(); },
         2=>{ tx.execute("UPDATE known_states SET summary=?,duration_ms=?,origin_worktree='foreign' WHERE worktree_id='root' AND check_id IN (SELECT id FROM checks WHERE project=? AND test_path=?)",params![format!("damage-{seq}"),r.n(20) as f64,p,f]).unwrap(); },
         3=>{tx.execute("UPDATE test_file_keys SET pending=? WHERE worktree_id='root' AND project=? AND path=?",params![[None,Some("queued"),Some("running"),Some("")][r.n(4)],p,f]).unwrap();},
-        4=>{apply(&tx,&late("root",p,&f,&format!("seq-{seq}-{step}"),[Outcome::Pass,Outcome::Fail,Outcome::Unknown][r.n(3)])).unwrap();},
+        4=>{let j=i%3; let p=["vitest","node","jest"][j]; let f=format!("f{j}.test.js"); apply(&tx,&late("root",p,&f,&format!("seq-{seq}-{step}"),[Outcome::Pass,Outcome::Fail,Outcome::Unknown][r.n(3)])).unwrap();},
         5=>{tx.execute("UPDATE test_file_keys SET key='changed',pending='running' WHERE worktree_id='root' AND project=? AND path=?",params![p,f]).unwrap(); tx.execute("UPDATE known_states SET validity='current' WHERE worktree_id='peer'",[]).unwrap();},
         _=>{tx.execute("DELETE FROM runs WHERE id IN (SELECT id FROM runs LIMIT 1)",[]).unwrap(); tx.execute("UPDATE test_file_keys SET key='same',pending=NULL WHERE worktree_id='root' AND project=? AND path=?",params![p,f]).unwrap();},
     }
