@@ -150,14 +150,14 @@ found, `whole` whether that is all of them.
 ## The run's own scratch (032-526)
 
 A test may create, read and remove its own files in the worktree. They must
-not count as its inputs. Another process's write must. The runner reports
-calls, not success and not their order: `rewritten` is a path the run both
+not count as its inputs. Another process's write must. The original fields
+report calls, not success and not their order: `rewritten` is a path the run both
 read and wrote, `written` a directory it wrote, created or removed,
 `temporary` those of them that `mkdtemp` named.
 `mkdir -p` on an old directory also reports it. So the report alone does not
 prove that a file was new.
 
-A path is scratch only when all three hold:
+Except for a verified rewrite (032-1136), a path needs all three:
 
 1. **Nothing had that name when the run was sent.**
 2. One of the stable's rules. A: git ignores it and it lies below a `written`
@@ -193,7 +193,7 @@ directory, a directory of empty directories, a pipe, a socket and a device.
 The watcher's set has directories only, is rebuilt on a rearm, does not exist
 on macOS, and a loss empties its meaning. So neither is asked.
 
-What is not read proves nothing, so scratch there is refused:
+The launch cannot prove absence in these cases:
 
 - below a link, a submodule, a nested checkout or `node_modules`
 - deeper than the entries of an ignored directory
@@ -223,8 +223,8 @@ Release build, warm cache, median of 21 reads on a shared 16 CPU host at load
 | 20,221 | 140,000 | 126 ms (119 to 179) | 340 ms |
 
 A bound above ends the read of that directory, or of the rest of the tree.
-Names below an unread directory are never scratch. Names in directories that
-were read keep their proof.
+Names below an unread directory get no proof of absence. Names in
+directories that were read keep their proof.
 
 **Not proved**, and accepted:
 
@@ -333,7 +333,38 @@ do not refuse the run that read them:
   than 50 ms before the launch proves nothing, nor does one on a disk that
   counts whole seconds.
 
-**Still refused, on purpose:**
+**A verified rewrite (032-1136).** A local runner may also report
+`verifiedScratch`, a subset of `rewritten`. This is evidence for one run,
+not a stored field. The recorded paths and key format are unchanged. Older
+recorders, loads-only reports, routed runs and guests get no exception.
+
+- The JS recorder saw a successful `mkdirSync` or `mkdtemp` and a successful
+  default `writeFileSync` of a string directly inside it. The only observed
+  read of the name was `readFileSync(path, "utf8")` after the write. It got
+  exactly that string. A lookup before writing, a second read, a user listing
+  of the parent, a module load or a child process bars the proof. A successful
+  `mkdtemp` alone says nothing about who wrote the bytes. A file only read
+  under `mkdir -p` stays an input, unlike on stable.
+- For `mkdtemp` the recorder takes the evidence before `rmSync` (Node can
+  stat and list during cleanup), and reports it only after successful removal.
+  The folder itself may be a rewrite, so it too needs a written parent. A
+  random-looking name alone proves nothing. An incomplete recording or two
+  streams for the same test file loses the proof.
+- The engine requires git to ignore the name. The tracked, shared, nested
+  checkout and link exclusions still apply. A verified regular file with one
+  link can stay. A removed name must still be gone at settlement. A new
+  ancestor the launch proved missing must still be gone too.
+- Cost: the last eligible string per test file in memory, at most 65,536 JS
+  code units, never logged. A realpath check after a candidate write and
+  read. Paths in `v` and later revocations in `x` are deduplicated like
+  other observations. The ignored check uses the existing git batch.
+- Limits: this does not prove that no unobserved native call ran, or that a
+  future write will succeed under different filesystem permissions. No
+  exemption for a generated module, or for a numbered folder the run looked
+  for before creating it. Stable saves both. Repeated refusals on one key
+  get the scheduler's backoff, not a current result.
+
+**Still refused, on purpose, without this proof:**
 
 - **A run that leaves its scratch behind. The stable saves it.** The next run
   would find what this one left, so its result says nothing about the next

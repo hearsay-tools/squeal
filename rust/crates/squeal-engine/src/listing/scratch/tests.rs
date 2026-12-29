@@ -86,7 +86,7 @@ impl Tree {
     fn scratch(&self, launch: &Launch, rows: &[Value]) -> Scratch {
         let scratch = self
             .listing
-            .scratch(&self.ledger, launch, rows, |_| (false, None));
+            .scratch(&self.ledger, launch, rows, true, |_| (false, None));
         scratch.unwrap()
     }
     fn own(&self, launch: &Launch, rows: &[Value]) -> Vec<String> {
@@ -417,7 +417,7 @@ fn a_remote_miss_needs_the_exact_project_root() {
         };
         let scratch = t
             .listing
-            .scratch(&t.ledger, &launch, &[row], |_| (false, Some(root)))
+            .scratch(&t.ledger, &launch, &[row], true, |_| (false, Some(root)))
             .unwrap();
         assert_eq!(scratch.files.contains_key(&file), expected, "{root} {path}");
     }
@@ -513,4 +513,69 @@ fn a_peer_reconcile_only_stages_files_that_need_a_read() -> io::Result<()> {
         t.listing.accept(&mut t.ledger, pass)?;
     }
     Ok(())
+}
+
+#[test]
+fn a_verified_rewrite_needs_a_local_ignored_unclaimed_directory() {
+    let t = Tree::new("verified", "tmp/\n", &["tmp/nested/old", "a", "b"]);
+    let mut launch = t.launch();
+    let dir = "tmp/nested/s-random";
+    let path = "tmp/nested/s-random/out";
+    let verified = |file: &str| {
+        let plain = row(file, &[], &[], &[dir, path]);
+        let mut fields = plain.as_object().unwrap().clone();
+        fields.insert("verifiedScratch", array![dir, path]);
+        Value::Object(fields)
+    };
+    let a = verified("a");
+    let check = |launch: &Launch| t.own(launch, std::slice::from_ref(&a));
+    let mut unproved = row("a", &[], &[], &[dir, path])
+        .as_object()
+        .unwrap()
+        .clone();
+    unproved.insert("temporary", array![dir]);
+    assert!(t.own(&launch, &[Value::Object(unproved)]).is_empty());
+    assert_eq!(check(&launch), [format!("a {dir}"), format!("a {path}")]);
+    assert!(t.own(&launch, &[a.clone(), verified("b")]).is_empty());
+    let guest = t.listing.launch_there(&t.ledger, t.ledger.epoch()).unwrap();
+    assert!(check(&guest).is_empty());
+    let overlap = t.scratch(&launch, &[verified("b")]);
+    launch.share(&overlap);
+    assert!(check(&launch).is_empty());
+}
+
+#[test]
+fn a_verified_output_may_stay_only_as_an_ignored_regular_file() {
+    let t = Tree::new(
+        "fixed",
+        "tmp/\n",
+        &["tmp/nested/out", "tmp/nested/linked", "a"],
+    );
+    let launch = t.launch();
+    fs::hard_link(t.root().join("tmp/nested/linked"), t.root().join("alias")).unwrap();
+    put(&t.root(), "new");
+    let names = array!["tmp/nested/out", "tmp/nested/linked", "new"];
+    let row = object! {
+        "testFile"=>TestFileRef::new("", "a").json(), "paths"=>array![],
+        "directories"=>array![], "rewritten"=>names.clone(), "verifiedScratch"=>names
+    };
+    for (local, loads) in [(true, false), (false, false), (true, true)] {
+        let scratch = t
+            .listing
+            .scratch(
+                &t.ledger,
+                &launch,
+                std::slice::from_ref(&row),
+                local,
+                |_| (loads, None),
+            )
+            .unwrap();
+        let files = &scratch.files[&TestFileRef::new("", "a")];
+        assert!(!files["new"].may_stay);
+        assert!(!files.contains_key("tmp/nested/linked"));
+        assert_eq!(
+            files.get("tmp/nested/out").is_some_and(|p| p.may_stay),
+            local && !loads
+        );
+    }
 }
