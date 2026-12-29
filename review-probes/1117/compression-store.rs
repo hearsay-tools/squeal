@@ -6,7 +6,7 @@ fn review_large_view(worktree: &str, key: &str) -> Inventory {
     let mut imports = vec![std::sync::Arc::new(Imports { path: test, static_paths: deps.clone(), dynamic: vec![test] })];
     imports.extend(deps.iter().map(|&p| std::sync::Arc::new(Imports { path: p, static_paths: vec![p], dynamic: vec![] })));
     let packed = capture::pack(&ledger, &imports).unwrap();
-    inv.projects.get_mut("app").unwrap().imports = Some(std::sync::Arc::new(Packed { hash: packed.hash.clone(), bytes: packed.bytes.clone() }));
+    inv.projects.get_mut("app").unwrap().imports = std::sync::Arc::new(Packed { hash: packed.hash.clone(), bytes: packed.bytes.clone() });
     inv.files.get_mut(&file()).unwrap().walk = Some(std::sync::Arc::new(packed));
     inv
 }
