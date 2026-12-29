@@ -7,7 +7,7 @@ use std::{
 };
 
 type Point = (i64, i64);
-#[derive(Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub(super) struct Span {
     pub start: Point,
     pub end: Point,
@@ -52,14 +52,17 @@ impl<'a> Spans<'a> {
         let ordered = all.is_sorted_by_key(|s| s.start) && all.iter().all(|s| s.start <= s.end);
         Self { all, ordered }
     }
+    /// A superset only. A span inside [lo, hi] must start there, provided
+    /// start <= end. A reversed counted range defeats that implication.
+    /// Never assume that nesting is a tree, or discard equal endpoints.
     pub fn starting_in(&self, lo: Point, hi: Point) -> Range<usize> {
-        if !self.ordered {
+        if !self.ordered || hi < lo {
             return 0..self.all.len();
         }
         self.all.partition_point(|s| s.start < lo)..self.all.partition_point(|s| s.start <= hi)
     }
 }
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(super) struct Hit {
     pub span: Span,
     pub ran: bool,
@@ -76,7 +79,8 @@ impl From<&[i64; 5]> for Hit {
     }
 }
 pub(super) struct Matches {
-    pub joined: Vec<Option<Hit>>,
+    /// Original entry indexes, never offsets into the sorted search index.
+    pub joined: Vec<Option<usize>>,
     pub conflicts: HashSet<Span>,
 }
 
@@ -84,7 +88,7 @@ pub(super) fn matched(spans: &Spans, entries: &[Hit]) -> Matches {
     // Index positions, not hits: tie breaks and enclosing-hit fallback both
     // depend on input order. Equal spans are adjacent, even on one long line.
     let mut by_end: Vec<_> = (0..entries.len()).collect();
-    by_end.sort_unstable_by_key(|&j| (entries[j].span.end, entries[j].span.start, j));
+    by_end.sort_unstable_by_key(|&j| (entries[j].span.end, entries[j].span.start));
     let mut conflicts = HashSet::new();
     for pair in by_end.windows(2) {
         let (a, b) = (entries[pair[0]], entries[pair[1]]);
@@ -92,6 +96,8 @@ pub(super) fn matched(spans: &Spans, entries: &[Hit]) -> Matches {
             conflicts.insert(a.span);
         }
     }
+    // Only propose candidates. Both passes below still enforce the complete
+    // match predicates, independently of the index and its traversal order.
     let ending_in = |lo, hi| {
         let from = by_end.partition_point(|&j| entries[j].span.end < lo);
         by_end[from..]
@@ -106,7 +112,7 @@ pub(super) fn matched(spans: &Spans, entries: &[Hit]) -> Matches {
             let e = entries[j].span;
             let end = e.end.1.abs_diff(s.end.1);
             let line = s.start.0 - e.start.0;
-            if !(0..=1).contains(&line) || s.foreign(spans, e) {
+            if e.end.0 != row || end > 2 || !(0..=1).contains(&line) || s.foreign(spans, e) {
                 continue;
             }
             let after = line == 0 && e.start.1 > s.start.1;
@@ -119,11 +125,11 @@ pub(super) fn matched(spans: &Spans, entries: &[Hit]) -> Matches {
     for (_, i, j) in pairs {
         if out[i].is_none() && !used[j] {
             used[j] = true;
-            out[i] = Some(entries[j]);
+            out[i] = Some(j);
         }
     }
     while out.iter().any(Option::is_none) {
-        let taken: HashSet<_> = out.iter().flatten().map(|h| h.span).collect();
+        let taken: HashSet<_> = out.iter().flatten().map(|&j| entries[j].span).collect();
         let mut options = Vec::new();
         let mut counts = HashMap::new();
         for (i, &s) in spans
@@ -136,7 +142,9 @@ pub(super) fn matched(spans: &Spans, entries: &[Hit]) -> Matches {
             let lo = s.start.max((s.end.0, i64::MIN));
             for j in ending_in(lo, s.end) {
                 let e = entries[j].span;
-                if e.end >= s.end
+                if e.end.0 != s.end.0
+                    || e.end < s.start
+                    || e.end >= s.end
                     || e.start > s.start
                     || s.start.0 - e.start.0 > 1
                     || taken.contains(&e)
@@ -154,8 +162,10 @@ pub(super) fn matched(spans: &Spans, entries: &[Hit]) -> Matches {
                 }) {
                     continue;
                 }
-                // Equal spans are visited in original entry order.
-                candidates.entry(e).or_insert(j);
+                // Match the first original entry for a unique span, as a
+                // linear find would, independent of the order of candidates.
+                let first = candidates.entry(e).or_insert(j);
+                *first = (*first).min(j);
             }
             for &e in candidates.keys() {
                 *counts.entry(e).or_insert(0) += 1;
@@ -167,7 +177,7 @@ pub(super) fn matched(spans: &Spans, entries: &[Hit]) -> Matches {
         let mut more = false;
         for (i, j) in options {
             if counts[&entries[j].span] == 1 {
-                out[i] = Some(entries[j]);
+                out[i] = Some(j);
                 more = true;
             }
         }
@@ -180,3 +190,6 @@ pub(super) fn matched(spans: &Spans, entries: &[Hit]) -> Matches {
         conflicts,
     }
 }
+
+#[cfg(test)]
+mod tests;

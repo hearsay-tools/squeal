@@ -26,7 +26,8 @@ struct Record<'a> {
 }
 impl Record<'_> {
     fn ran(&self, i: usize, s: Span, lines: &[i64]) -> Option<bool> {
-        if let Some(h) = self.matches.joined[i] {
+        if let Some(j) = self.matches.joined[i] {
+            let h = self.hits[j];
             if self.matches.conflicts.contains(&h.span) {
                 return None;
             }
