@@ -382,6 +382,11 @@ impl Listing {
                 rules.links.insert(id, stat.inode);
             }
             if let Entry::File(stat, ..) | Entry::Link(stat) = entry {
+                // `select` already removed duplicates. A reused hash changes
+                // no revision state, even for an exact or excluded input.
+                if ledger.reuses(id, stat) {
+                    continue;
+                }
                 inspected.insert(id, stat);
             }
             // Excluded paths reaching here are exact inputs. Seed first
