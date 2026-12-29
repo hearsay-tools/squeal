@@ -58,6 +58,7 @@ fn a_run_waits_for_the_next_owner_when_this_one_ends() {
                 EXPLICIT,
                 &format!(r#"{{"registration":"{}"}}"#, "c".repeat(32)),
             );
+            o.answers(EXPLICIT, "{}"); // Wake follows Reserve (032-1141).
             o.answers(REMOTE, REACHED);
             o.refuses(REFRESH);
         }),

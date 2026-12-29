@@ -167,6 +167,11 @@ pub(super) fn command_beside(
     part: impl FnOnce(&mut Owner) + Send,
 ) -> Output {
     let mut owner = Owner::new(r);
+    // The setup stop made a store. Only an explicit start can undo
+    // --until-start, so run needs an available worktree (032-1139).
+    if args.first() == Some(&"run") {
+        fs::remove_file(r.mark()).unwrap();
+    }
     thread::scope(|scope| {
         let played = scope.spawn(move || {
             part(&mut owner);
