@@ -1,4 +1,4 @@
-name: Independent 1110 third form full
+name: Independent 1110 third form topology and queued-before supplement
 on:
   workflow_dispatch:
 permissions:
@@ -9,7 +9,6 @@ env:
   CARGO_TERM_COLOR: never
 jobs:
   build:
-    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -50,48 +49,21 @@ jobs:
           pnpm run build
           cd rust
           cargo test --locked -j 4 -p squeal-engine --test assembly --no-run --message-format=json > "$RUNNER_TEMP/assembly.json" || { cat "$RUNNER_TEMP/assembly.json"; exit 1; }
-          cargo test --locked -j 4 -p squeal-engine --lib --no-run --message-format=json > "$RUNNER_TEMP/lib.json" || { cat "$RUNNER_TEMP/lib.json"; exit 1; }
           python3 - <<'CODE'
           import os,json,shutil
-          for part in ['assembly','lib']:
+          for part in ['assembly']:
             entries=[json.loads(l) for l in open(os.environ['RUNNER_TEMP']+'/'+part+'.json')]
             exes=[r['executable'] for r in entries if r.get('reason')=='compiler-artifact' and r.get('executable') and r.get('profile',{}).get('test')]
             assert len(exes)==1,exes
             shutil.copyfile(exes[0],os.environ['RUNNER_TEMP']+'/'+part)
           CODE
-      - name: B no-edit public-call sequences
-        shell: bash
-        env:
-          TRACE: ${{ runner.temp }}/trace.txt
-        run: |
-          set -euo pipefail
-          chmod +x "$RUNNER_TEMP/lib"
-          "$RUNNER_TEMP/lib" assembly::host::facts::tests::review_random::no_edit_random_public_calls --exact --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/random.log"
-          grep -E '^test result: ok\. 1 passed;' "$RUNNER_TEMP/random.log"
-          test "$(wc -l < "$TRACE")" = 5000
       - uses: actions/upload-artifact@v4
         with:
           name: probes-${{ matrix.side }}
           path: |
             ${{ runner.temp }}/assembly
-            ${{ runner.temp }}/trace.txt
-            ${{ runner.temp }}/random.log
-  compare:
-    if: false
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: probes-*
-          path: inputs
-      - name: Compare all 5000 sequence traces
-        shell: bash
-        run: |
-          set -euo pipefail
-          diff -u inputs/probes-base/trace.txt inputs/probes-head/trace.txt
-          cat inputs/probes-base/random.log inputs/probes-head/random.log
-          echo R3_B_EQUAL_SEQUENCES=5000
   A:
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -99,7 +71,7 @@ jobs:
       max-parallel: 12
       matrix:
         side: [base, head]
-        cell: [after, before, again, again_before, forced, all, two, awaited, group, background, background_join, background_join_before, timeout, answered, edited, sessions, second]
+        cell: [before]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -113,8 +85,6 @@ jobs:
         with:
           name: probes-${{ matrix.side }}
           path: runner
-          run-id: 52442299861
-          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Bundles
         run: pnpm run build
       - name: Measure
@@ -136,55 +106,8 @@ jobs:
         with:
           name: A-${{ matrix.side }}-${{ matrix.cell }}
           path: ${{ runner.temp }}/measure.log
-  late:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      max-parallel: 12
-      matrix:
-        side: [base, head]
-        cell: [0, 1, 2, 3, 4, 5, 6]
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          ref: 72b904956e3d18f5bca644909f1d2c56ed2f832c
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "26.13.0"
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
-        with:
-          name: probes-${{ matrix.side }}
-          path: runner
-          run-id: 52442299861
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Bundles
-        run: pnpm run build
-      - name: Measure
-        shell: bash
-        env:
-          SIDE: ${{ matrix.side }}
-          CASE: ${{ matrix.cell }}
-          SHARD: ${{ matrix.cell }}
-        run: |
-          set -euo pipefail
-          export SQUEAL_NODE=$(command -v node)
-          mkdir -p rust/target/tmp
-          chmod +x runner/assembly
-          for ROUND in $(seq 0 19); do
-            export ROUND
-            runner/assembly discovery::review_late_two::identified_late_cut --exact --ignored --nocapture --test-threads=1 2>&1 | tee -a "$RUNNER_TEMP/measure.log"
-          done
-          test "$(grep -c '^test result: ok\. 1 passed;' "$RUNNER_TEMP/measure.log")" = 20
-          test "$(grep -c 'R2_LATE ' "$RUNNER_TEMP/measure.log")" = 20
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: late-${{ matrix.side }}-${{ matrix.cell }}
-          path: ${{ runner.temp }}/measure.log
   multi:
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -206,8 +129,6 @@ jobs:
         with:
           name: probes-${{ matrix.side }}
           path: runner
-          run-id: 52442299861
-          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Bundles
         run: pnpm run build
       - name: Measure

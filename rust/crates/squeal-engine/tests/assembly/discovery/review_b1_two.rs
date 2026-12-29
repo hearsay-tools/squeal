@@ -60,7 +60,7 @@ await import(bundle);
     };
     let mut e = busy_with(&t, reg, config);
     e.hold_until(Some(u64::MAX));
-    e.clone_times(|files| Ok(files.iter().map(|f| (f.clone(), if f.path=="other.test.mjs" {9} else {1})).collect()));
+    e.clone_times(|files| Ok(files.iter().map(|f| (f.clone(), if f.path=="other.test.mjs" {9} else if f.path=="extra.test.mjs" {3} else {1})).collect()));
     t.write("extra.test.mjs", "import {it} from 'vitest';it('extra',()=>{});");
     t.write("leaf.test.mjs", r#"
 import {it,expect} from 'vitest';

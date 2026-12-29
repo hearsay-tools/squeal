@@ -66,7 +66,7 @@ import {{existsSync,writeFileSync}} from 'node:fs';
 const write=process.stdout.write.bind(process.stdout);
 process.stdout.write=(chunk,...rest)=>{{const line=String(chunk);
 if(line.startsWith(prefix)&&JSON.parse(line.slice(prefix.length)).r?.completedFiles&&existsSync('../held-end')){{
-if(JSON.parse(line.slice(prefix.length)).r.completedFiles.some(f=>f.path.startsWith('b0.')))writeFileSync('../frame-held','');const timer=setInterval(()=>{{if(existsSync('../held-end'))return;clearInterval(timer);write(chunk,...rest);}},5);return true;}}
+writeFileSync('../frame-held','');const timer=setInterval(()=>{{if(existsSync('../held-end'))return;clearInterval(timer);write(chunk,...rest);}},5);return true;}}
 return write(chunk,...rest);}};await import(bundle);"#)).unwrap();
     reg.whole_listing = 2;
     reg.long_listing = 0;
