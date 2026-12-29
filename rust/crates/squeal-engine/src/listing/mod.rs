@@ -184,6 +184,23 @@ impl Listing {
         Ok((raw, listed))
     }
 
+    /// A positive Git answer, never inferred from a missing ledger entry.
+    pub(crate) fn ignored_reads(&self, paths: &HashSet<&str>) -> io::Result<HashSet<String>> {
+        let mut input = Vec::new();
+        for path in paths {
+            input.extend_from_slice(b"./");
+            input.extend_from_slice(path.as_bytes());
+            input.push(0);
+        }
+        let raw = self.repo.tree()?.ignored_reads(&input)?;
+        git::records(&raw)?
+            .map(|name| {
+                let rel = name.strip_prefix(b"./").ok_or(io::ErrorKind::InvalidData)?;
+                Ok(str::from_utf8(rel).map_err(io::Error::other)?.to_owned())
+            })
+            .collect()
+    }
+
     pub(crate) fn format(&self) -> squeal_keys::files::ObjectFormat {
         self.repo.format
     }

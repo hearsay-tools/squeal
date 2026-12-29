@@ -126,6 +126,30 @@ impl Two {
 }
 
 #[test]
+fn a_warmup_forces_only_its_worktree_even_after_an_inherited_pass() {
+    let two = Two::new(false).listed();
+    two.first_passes();
+    two.run(&two.b, &["--all"], 0, 0);
+    let (exit, text) = two.cli(&two.b, &["warmup"]);
+    assert_eq!(exit, Some(0), "{text}");
+    assert_eq!(two.ran(&two.b), TESTS as i64);
+    assert_eq!(two.ran(&two.r.root), TESTS as i64);
+    let record = |at: &Path| -> Option<String> {
+        let key = format!("ignored-reads:{}", Two::id(at));
+        two.r
+            .db()
+            .query_row("SELECT (SELECT value FROM meta WHERE key=?)", [key], |r| {
+                r.get(0)
+            })
+            .unwrap()
+    };
+    assert_eq!(record(&two.r.root), None);
+    let warm = record(&two.b).unwrap();
+    two.run(&two.b, &["--all", "--force"], 0, TESTS as i64);
+    assert_eq!(record(&two.b), Some(warm));
+}
+
+#[test]
 fn a_request_takes_what_another_open_worktree_has_passed() {
     let two = Two::new(false).listed();
     two.first_passes();

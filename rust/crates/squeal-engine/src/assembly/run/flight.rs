@@ -1,5 +1,6 @@
 use super::*;
 pub(in crate::assembly) struct Flight {
+    pub warmup: Option<String>,
     pub unsent: Option<(Value, Duration)>,
     pub started_at: Option<i64>,
     pub tier_load: Option<f64>,

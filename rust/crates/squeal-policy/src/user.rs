@@ -20,6 +20,7 @@ use crate::text::{finite, number};
 
 mod apply;
 mod cursor;
+pub(crate) use cursor::setting;
 mod projects;
 mod read;
 mod source;

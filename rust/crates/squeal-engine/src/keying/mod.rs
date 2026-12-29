@@ -240,7 +240,8 @@ impl Keying {
                 return Err(invalid(format!("no observation of {}", path(ledger, id)?)));
             }
         }
-        reads::build(
+        let unmatched = plan.policy.unmatched(read);
+        let mut index = reads::build(
             ledger,
             listing,
             plan,
@@ -248,8 +249,9 @@ impl Keying {
             others,
             &self.names,
             (&mut self.memo, whole),
-        )
-        .map(Some)
+        )?;
+        index.unmatched = unmatched;
+        Ok(Some(index))
     }
 }
 

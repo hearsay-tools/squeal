@@ -76,6 +76,14 @@ pub struct FileStatus {
 }
 
 impl WorktreeEngine {
+    /// The current input hints belong to a whole index, never a partial pass.
+    pub fn unmatched_inputs(&self) -> Option<&[String]> {
+        if !self.control().ready || self.tentative_inventory() {
+            return None;
+        }
+        Some(&self.inventory.index.as_ref()?.unmatched)
+    }
+
     /// What the runners said for the user since the last call.
     pub fn take_remarks(&mut self) -> Vec<String> {
         std::mem::take(&mut self.remarks)

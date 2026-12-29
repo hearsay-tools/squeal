@@ -1,5 +1,6 @@
 mod checkpoint;
 pub(super) mod claims;
+mod config;
 mod failed;
 pub(super) use failed::record_ended;
 mod host_slots;
@@ -38,6 +39,7 @@ struct Driver {
     kept: kept::Requests,
     claims: claims::Claims,
     failed: failed::Record,
+    config: config::Notes,
     host: Option<host_wait::Desk>,
     counters: Counters,
     refresh: Option<Refresh>,
@@ -171,6 +173,7 @@ impl Owner {
                 wake = self.pool.now();
             }
             driver.failed.tick(self, j.engine())?;
+            driver.config.tick(self, j.engine())?;
             failed::note(self, j.engine_mut())?;
             if let Some(host) = &mut driver.host {
                 host.tick(self, self.pool.now(), epoch()?);
@@ -524,6 +527,11 @@ impl Driver {
                 analysis.nudge();
                 Ok(Response::Queued(0))
             }
+            Command::Explicit(Explicit::Warmup(_)) => {
+                self.active(e);
+                self.checkpoint.start(owner, e, call);
+                return;
+            }
             Command::Explicit(Explicit::Checkpoint { .. }) => {
                 self.active(e);
                 self.start_full(owner, e, call);
@@ -558,6 +566,7 @@ impl Driver {
                 .map(|listing| Response::Checkpoint(squeal_json::object! {"listing"=>listing})),
             Command::Explicit(action) => match action {
                 Explicit::Page { .. }
+                | Explicit::Warmup(_)
                 | Explicit::Checkpoint { .. }
                 | Explicit::Keep(_)
                 | Explicit::Holding { .. }

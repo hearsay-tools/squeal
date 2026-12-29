@@ -250,7 +250,7 @@ impl Owner {
         let end = Instant::now() + UNLOADED;
         let broken = || {
             let loaded = squeal_policy::load_bounded_policy(root);
-            loaded.is_ok_and(|p| squeal_policy::status::config_problems(&p).is_some())
+            loaded.is_ok_and(|p| p.needs_previous())
         };
         let over = || self.mail.stopped() || self.mail.asked() || Instant::now() >= end;
         while !over() && broken() {

@@ -1,5 +1,6 @@
 //! Read only the settled policy. An ignored path in the ledger because one
 //! file observed it must not become a declared input of a different file.
+mod unmatched;
 use super::{Observation, invalid, names::Name};
 use crate::{listing::Listing, paths::PathId, revision::Ledger};
 use squeal_json::{JsString, Value};
@@ -10,6 +11,7 @@ use std::{
     io,
     sync::Arc,
 };
+use unmatched::Hit;
 
 /// The rules that select each git name. It depends on the globs and the name
 /// alone, so a pass matches only new names: all 12,000 take 0.9 s (032-548).
@@ -18,7 +20,7 @@ pub(super) struct Selection {
     inputs: Option<Value>,
     /// Where each rule looks for files that git ignores.
     pub(super) reach: Arc<Vec<InputReach>>,
-    rules: HashMap<String, Box<[usize]>>,
+    rules: HashMap<String, Box<[Hit]>>,
     /// Only which rules apply, not their current files or failures. Indexed
     /// by the literal test name from this Keying's append-only name table.
     tests: HashMap<Name, Box<[usize]>>,
@@ -39,6 +41,8 @@ thread_local! {
 
 pub(super) struct Rule {
     tests: Option<InputMatcher>,
+    test_seen: bool,
+    glob_seen: Vec<bool>,
     inputs: InputMatcher,
     reach: InputReach,
 }
@@ -112,6 +116,8 @@ impl<'a> Policy<'a> {
         if let Some(map) = inputs.as_object() {
             for (name, globs) in map.iter() {
                 rules.push(Rule {
+                    test_seen: false,
+                    glob_seen: vec![false; list(globs)?.len()],
                     tests: Some(InputMatcher::new([name]).map_err(|_| bad())?),
                     inputs: matcher(globs)?,
                     reach: reach(globs)?,
@@ -119,6 +125,8 @@ impl<'a> Policy<'a> {
             }
         } else if !list(inputs)?.is_empty() {
             rules.push(Rule {
+                test_seen: false,
+                glob_seen: vec![false; list(inputs)?.len()],
                 tests: None,
                 inputs: matcher(inputs)?,
                 reach: reach(inputs)?,
@@ -173,10 +181,16 @@ impl<'a> Policy<'a> {
                     {
                         known.matched += 1;
                     }
-                    let hits = rules.iter().enumerate().filter(|(_, r)| r.matches(name));
-                    (name.to_owned(), hits.map(|(i, _)| i).collect())
+                    (name.to_owned(), unmatched::hits(&rules, name))
                 });
-                for &rule in &hits {
+                for hit in &hits {
+                    let rule = match *hit {
+                        Hit::Rule(i) => i,
+                        Hit::Glob(i, g) => {
+                            rules[i].glob_seen[g] = true;
+                            continue;
+                        }
+                    };
                     selected[rule].push(name.clone());
                     extra[rule] += usize::from(ignored);
                     if extra[rule] > IGNORED {
@@ -241,7 +255,7 @@ impl<'a> Policy<'a> {
         self.selected.iter().map(rule).collect()
     }
     pub fn applicable<'k>(
-        &self,
+        &mut self,
         test: Name,
         table: &super::names::Names,
         known: &'k mut Selection,
@@ -249,14 +263,19 @@ impl<'a> Policy<'a> {
         if self.rules.is_empty() {
             return &[];
         }
-        known.tests.entry(test).or_insert_with(|| {
+        let applicable = known.tests.entry(test).or_insert_with(|| {
             self.rules
                 .iter()
                 .enumerate()
                 .filter(|(_, rule)| rule.applies(table.text(test)))
                 .map(|(i, _)| i)
                 .collect()
-        })
+        });
+        // Applies to this listing even when a previous listing matched the name.
+        for &i in applicable.iter() {
+            self.rules[i].test_seen = true;
+        }
+        applicable
     }
     /// Why this test has not all of the inputs that it is to have.
     pub fn short(&self, applicable: &[usize]) -> Option<String> {
@@ -280,8 +299,10 @@ fn a_different_test_name_does_not_inherit_the_last_tests_rules() -> io::Result<(
     let mut names = super::names::Names::default();
     let mut known = Selection::default();
     let globs = squeal_json::array!["a*"];
-    let policy = Policy {
+    let mut policy = Policy {
         rules: vec![Rule {
+            test_seen: false,
+            glob_seen: vec![false],
             tests: Some(matcher(&globs)?),
             inputs: matcher(&globs)?,
             reach: reach(&globs)?,

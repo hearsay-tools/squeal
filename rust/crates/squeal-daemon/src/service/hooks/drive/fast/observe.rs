@@ -223,7 +223,7 @@ fn look(
     if let Some(run) = hook_read::BEFORE_STORE.take() {
         run();
     }
-    let ext = owner
+    let mut ext = owner
         .external(
             now()?,
             step.prepare().process.as_ref(),
@@ -231,6 +231,7 @@ fn look(
             ctx.deadline,
         )
         .map_err(unavailable)?;
+    ext.retain_previous(engine.loaded()).map_err(unavailable)?;
     if engine.fresh
         || engine.loaded() != ext.policy()
         || engine.registration != ctx.engine()?.incarnation()
@@ -263,7 +264,7 @@ fn look(
         });
         Ok(Some((
             stored || status.header.pending || fast,
-            !status.header.holds.is_empty(),
+            status.header.worktree_held(),
         )))
     })
     .map_err(miss)?

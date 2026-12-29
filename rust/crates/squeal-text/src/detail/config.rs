@@ -44,6 +44,7 @@ impl IgnoredConfigRule {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConfigView {
     pub config_problems: Option<Vec<JsString>>,
+    pub config_fallback: Option<JsString>,
     pub ignored_config: Option<Vec<IgnoredConfigRule>>,
 }
 
@@ -51,6 +52,7 @@ impl ConfigView {
     pub fn decode(value: &Value, what: &str) -> Decoded<Self> {
         let f = Fields::of(value, what)?;
         Ok(ConfigView {
+            config_fallback: f.opt("configFallback", text)?,
             config_problems: f.opt("configProblems", texts)?,
             ignored_config: f.opt("ignoredConfig", |v, w| {
                 list(v, w, IgnoredConfigRule::decode)
@@ -188,7 +190,11 @@ pub fn config_problems_line(c: &ConfigView, command: &JsString) -> Vec<JsString>
         POLICY_FILE,
         ": ",
         crate::js::join(&problems, "; "),
-        "; the defaults apply in their place (`",
+        "; ",
+        c.config_fallback
+            .clone()
+            .unwrap_or_else(|| "the defaults apply in their place".into()),
+        " (`",
         command,
         " setup --check` names each)"
     ]]

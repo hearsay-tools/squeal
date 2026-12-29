@@ -150,7 +150,7 @@ fn project<'a>(
         recorded: i.pin.read(tx, Slot::StopWait)?.waits(i.harness),
         fast_pending: fast_pending || files.refining || (stored.is_none() && files.fast_pending),
         lane_pending: (stored.is_none() && files.lane_pending) || lane_pending,
-        worktree_held: !status.header.holds.is_empty()
+        worktree_held: status.header.worktree_held()
             || i.engine
                 .is_some_and(|e| e.hold_until.is_some() || e.conflict),
         current_failure: files.current_failure,

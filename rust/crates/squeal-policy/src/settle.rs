@@ -90,7 +90,7 @@ fn name(project: &Value) -> Option<&JsString> {
 }
 
 /// `settleChecks`: the groups kept, in order, and one problem per group left out.
-pub(crate) fn checks(policy: &mut Object, problems: &mut Vec<JsString>) {
+pub(crate) fn checks(policy: &mut Object, problems: &mut Vec<JsString>, omitted: bool) {
     let groups: Vec<Value> = projects(policy, "checks").to_vec();
     let mut why: Vec<Option<JsString>> = groups.iter().map(|g| key_problem(policy, g)).collect();
     let defaults = default_moments(policy);
@@ -125,7 +125,7 @@ pub(crate) fn checks(policy: &mut Object, problems: &mut Vec<JsString>) {
                 group_name(group),
                 "\": ",
                 problem,
-                "; it is left out"
+                if omitted { "; it is left out" } else { "" }
             )),
         }
     }

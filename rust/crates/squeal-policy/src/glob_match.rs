@@ -38,6 +38,19 @@ impl InputMatcher {
         self.matches_units(&units)
     }
 
+    /// Same decision as `matches_units`, also naming the globs that selected
+    /// this path or removed it from the selection so far (018 D35).
+    pub fn trace(&self, path: &[u16], mut hit: impl FnMut(usize)) -> bool {
+        let mut selected = false;
+        for (index, (negative, glob)) in self.globs.iter().enumerate() {
+            if (!negative || selected) && glob.matches(path) {
+                hit(index);
+                selected = !negative;
+            }
+        }
+        selected
+    }
+
     /// [`Self::matches`] over a path's UTF-16 code units, a lone surrogate among them.
     pub fn matches_units(&self, path: &[u16]) -> bool {
         // A list without `!` matches a path any glob matches; with one, the last match decides.

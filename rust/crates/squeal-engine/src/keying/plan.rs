@@ -116,7 +116,7 @@ impl<'a> Plan<'a> {
     ) -> io::Result<Self> {
         let mut rows = modules.rows();
         let mut producers = read.bindings(listing.root())?;
-        let policy = Policy::read(read, listing, selection)?;
+        let mut policy = Policy::read(read, listing, selection)?;
         let mut projects = BTreeMap::new();
         for source in read.environments {
             let name = source.runner.project.as_str();
