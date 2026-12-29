@@ -3,7 +3,7 @@ import hashlib,json,os,pathlib,random,signal,sqlite3,subprocess,tempfile,time
 binary=os.environ['SQUEAL_BIN'];node=os.environ['SQUEAL_PEER_NODE']
 shard=int(os.environ.get('REVIEW_SHARD','0'));count=int(os.environ.get('REVIEW_COUNT','50'))
 rng=random.Random(0x113002+shard)
-totals=dict(series=0,files=0,never_run=0,false_pass=0,orphan_claim=0,harness=0,starts=0,kills=0,stops=0,restarts=0,edits=0)
+totals=dict(series=0,files=0,never_run=0,unsettled=0,false_pass=0,orphan_claim=0,harness=0,starts=0,kills=0,stops=0,restarts=0,edits=0)
 def live(pid):
     try:return pathlib.Path(f'/proc/{pid}/stat').read_text().rsplit(')',1)[1].split()[0] not in ['Z','X']
     except (OSError,IndexError):return False
@@ -33,9 +33,9 @@ for serial in range(shard*count,(shard+1)*count):
             p=subprocess.run(['git','-c','user.name=probe','-c','user.email=probe@example.invalid',*args],cwd=repo,env=env,capture_output=True,text=True)
             assert p.returncode==0,p.stderr
         def body(file,version):
-            return f"""import test from 'node:test';import {{appendFileSync,existsSync}} from 'node:fs';
+            return f"""import test from 'node:test';import {{appendFileSync,existsSync,readFileSync}} from 'node:fs';import {{createHash}} from 'node:crypto';
 import {{setTimeout}} from 'node:timers/promises';
-test('works',async()=>{{const row={{root:import.meta.dirname.split('/').pop(),file:{file},version:{version},pid:process.pid}};
+test('works',async()=>{{const row={{root:import.meta.dirname.split('/').pop(),file:{file},version:{version},pid:process.pid,digest:createHash('sha256').update(readFileSync(new URL(import.meta.url))).digest('hex')}};
 appendFileSync('../starts',JSON.stringify(row)+'\\n');
 while(!existsSync('../release'))await setTimeout(10);
 await setTimeout({rng.randint(5,70)});
@@ -57,7 +57,7 @@ appendFileSync('../ends',JSON.stringify(row)+'\\n');}});
                 if predicate():return True
                 time.sleep(.02)
             return False
-        began=time.monotonic();killed_rows=0;never=false=orphan=0;fault=None
+        began=time.monotonic();killed_rows=0;never=unsettled=false=orphan=0;fault=None
         try:
             git('init','-q')
             (repo/'.gitignore').write_text('node_modules/\n')
@@ -102,21 +102,23 @@ appendFileSync('../ends',JSON.stringify(row)+'\\n');}});
                 return len(data)==n*files and all(pending is None and outcome=='pass' and validity=='current' and producer and run for _,_,_,pending,outcome,validity,producer,run in data)
             complete=wait(settled,30)
             data=query(sql);ends=rows(home/'ends');starts=rows(home/'starts')
-            trusted={(e['file'],e['version'],ids[[p.name for p in roots].index(e['root'])]) for e in ends}
+            trusted={(e['file'],e['version'],e['digest'],ids[[p.name for p in roots].index(e['root'])]) for e in ends}
             for i in range(n):
                 for f in range(files):
                     item=next((x for x in data if x[0]==ids[i] and x[1]==f'{f}.test.mjs'),None)
-                    if item is None or item[3] is not None or item[5]!='current':never+=1;continue
-                    if item[4]=='pass' and (not item[6] or (f,versions[i][f],item[6]) not in trusted):false+=1
+                    digest=hashlib.sha256((roots[i]/f'{f}.test.mjs').read_bytes()).hexdigest()
+                    if not any(t[:3]==(f,versions[i][f],digest) for t in trusted):never+=1
+                    if item is None or item[3] is not None or item[5]!='current':unsettled+=1;continue
+                    if item[4]=='pass' and (not item[6] or (f,versions[i][f],digest,item[6]) not in trusted):false+=1
                 snapshot=json.loads(cli(roots[i],'status','--json').stdout)
                 header=snapshot.get('header',snapshot)
                 if header.get('testFileCounts',{}).get('current')!=files:
                     print('RAW_R2_STATUS '+json.dumps(dict(series=serial,root=i,snapshot=snapshot),sort_keys=True),flush=True)
             orphan=len(pending())
-            if not complete or never or false or orphan:
+            if not complete or never or unsettled or false or orphan:
                 print('RAW_R2_DETAIL '+json.dumps(dict(series=serial,versions=versions,rows=data,starts=starts,ends=ends,waits=query("SELECT key,value FROM meta WHERE key LIKE 'claim-wait:%'"),runs=query("SELECT id,worktree_id,ended_at,end_state FROM runs"))),flush=True)
-            totals['files']+=n*files;totals['never_run']+=never;totals['false_pass']+=false;totals['orphan_claim']+=orphan;totals['starts']+=len(starts);totals['series']+=1
-            print(f'RAW_R2 series={serial} roots={n} files={files} complete={complete} killed_claims={killed_rows} never_run={never} false_pass={false} orphan_claim={orphan} starts={len(starts)} ends={len(ends)} elapsed_ms={int((time.monotonic()-began)*1000)}',flush=True)
+            totals['files']+=n*files;totals['never_run']+=never;totals['unsettled']+=unsettled;totals['false_pass']+=false;totals['orphan_claim']+=orphan;totals['starts']+=len(starts);totals['series']+=1
+            print(f'RAW_R2 series={serial} roots={n} files={files} complete={complete} killed_claims={killed_rows} never_run={never} unsettled={unsettled} false_pass={false} orphan_claim={orphan} starts={len(starts)} ends={len(ends)} elapsed_ms={int((time.monotonic()-began)*1000)}',flush=True)
         except Exception as e:
             totals['harness']+=1;fault=repr(e)
             print(f'RAW_R2_ERROR series={serial} error={fault}',flush=True)
@@ -130,4 +132,4 @@ appendFileSync('../ends',JSON.stringify(row)+'\\n');}});
                 except ProcessLookupError:pass
         if fault:break
 print('RAW_R2_TOTAL '+json.dumps(totals,sort_keys=True),flush=True)
-assert totals['harness']==0 and totals['series']==count and totals['never_run']==0 and totals['false_pass']==0 and totals['orphan_claim']==0,totals
+assert totals['harness']==0 and totals['series']==count and totals['never_run']==0 and totals['unsettled']==0 and totals['false_pass']==0 and totals['orphan_claim']==0,totals
