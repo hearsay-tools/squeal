@@ -1,0 +1,92 @@
+{
+  "counts": {
+    "trials": 1326,
+    "headings": 2589,
+    "expected_headings": 2589,
+    "headings_match": 1326,
+    "first_failure_once": 1326,
+    "survivors": 0,
+    "survivors_after_5s": 0
+  },
+  "restarts": [
+    {
+      "runner": "jest",
+      "side": "base",
+      "outcome": "completed",
+      "n": 1
+    },
+    {
+      "runner": "jest",
+      "side": "base",
+      "outcome": "raced",
+      "n": 9
+    },
+    {
+      "runner": "jest",
+      "side": "counted",
+      "outcome": "raced",
+      "n": 1
+    },
+    {
+      "runner": "jest",
+      "side": "head",
+      "outcome": "completed",
+      "n": 2
+    },
+    {
+      "runner": "jest",
+      "side": "head",
+      "outcome": "raced",
+      "n": 8
+    },
+    {
+      "runner": "node-test",
+      "side": "base",
+      "outcome": "raced",
+      "n": 10
+    },
+    {
+      "runner": "node-test",
+      "side": "counted",
+      "outcome": "raced",
+      "n": 1
+    },
+    {
+      "runner": "node-test",
+      "side": "head",
+      "outcome": "completed",
+      "n": 1
+    },
+    {
+      "runner": "node-test",
+      "side": "head",
+      "outcome": "raced",
+      "n": 9
+    },
+    {
+      "runner": "pytest",
+      "side": "base",
+      "outcome": "completed",
+      "n": 1
+    },
+    {
+      "runner": "pytest",
+      "side": "base",
+      "outcome": "raced",
+      "n": 9
+    },
+    {
+      "runner": "pytest",
+      "side": "counted",
+      "outcome": "raced",
+      "n": 1
+    },
+    {
+      "runner": "pytest",
+      "side": "head",
+      "outcome": "raced",
+      "n": 10
+    }
+  ],
+  "errors": []
+}
