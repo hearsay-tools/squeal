@@ -334,7 +334,11 @@ impl Journal {
             self.stamp = growth.after;
         }
         self.unlooked &= !commit.looked;
-        if let Some(sweep) = commit.sweep {
+        // A later point lookup must not interrupt a project scan. Unchecked
+        // candidates stay in the mirror for the next publication.
+        if let Some(sweep) = commit.sweep
+            && (self.sweep.is_none() || sweep.is_whole())
+        {
             self.sweep = Some(Request::new(sweep.job(self.engine.worktree())));
         }
         self.refresh_shared()?;

@@ -72,9 +72,7 @@ impl Inventory {
         tx: &Transaction<'_>,
     ) -> Result<(Vec<TestFileRef>, Vec<TestFileRef>)> {
         let mut mirror = Mirror::take(tx)?;
-        if self.environments(tx)? {
-            mirror.sweep_whole();
-        }
+        self.environments(tx)?;
         let files = self.sorted();
         let mut dirty = Vec::new();
         let removed = self.membership(tx, &files, &mut dirty, &mut mirror)?;
@@ -97,8 +95,7 @@ impl Inventory {
         Ok((removed, dirty))
     }
 
-    /// Whether this worktree's environment of any project moved.
-    fn environments(&self, tx: &Transaction<'_>) -> Result<bool> {
+    fn environments(&self, tx: &Transaction<'_>) -> Result<()> {
         let mut environment = tx.prepare(
             "INSERT INTO environments(hash,descriptor,recorded_at) VALUES (?,?,?)
              ON CONFLICT(hash) DO UPDATE SET descriptor=excluded.descriptor,
@@ -116,10 +113,9 @@ impl Inventory {
             "INSERT INTO environment_walks(project,environment,files,roots,imports,recorded_at)
              VALUES (?,?,?,?,?,?) ON CONFLICT(project,environment) DO NOTHING",
         )?;
-        let mut moved = 0;
         for (name, p) in &self.projects {
             environment.execute(params![p.hash, p.descriptor, self.at])?;
-            moved += associate.execute(params![self.worktree, name, p.hash, self.at])?;
+            associate.execute(params![self.worktree, name, p.hash, self.at])?;
             if !self.tentative {
                 walk.execute(params![
                     name,
@@ -132,15 +128,15 @@ impl Inventory {
             }
         }
         if self.partial {
-            return Ok(moved != 0);
+            return Ok(());
         }
         let names: Vec<_> = self.projects.keys().collect();
-        moved += tx.execute(
+        tx.execute(
             "DELETE FROM worktree_environment_hashes WHERE worktree_id=?
             AND project NOT IN (SELECT value FROM json_each(?))",
             params![self.worktree, to_string(&Value::from(names))],
         )?;
-        Ok(moved != 0)
+        Ok(())
     }
 
     fn membership(
@@ -172,16 +168,16 @@ impl Inventory {
             else {
                 // `failed.apply` handles the files of a failed runner.
                 if !self.partial && !self.failed.covers(project) {
-                    removed.push(TestFileRef::new(project, path));
+                    let file = TestFileRef::new(project, path);
+                    mirror.moved(&file, row.get_ref(2)?.as_str_or_null()?, None);
+                    removed.push(file);
                 }
                 continue;
             };
-            if row.get_ref(4)?.as_str_or_null()? != entry.pending
-                || row.get_ref(2)?.as_str_or_null()? != entry.key.as_deref()
-            {
-                // A withdrawn key does not say which one it was.
-                if row.get_ref(2)?.as_str_or_null()? != entry.key.as_deref() {
-                    mirror.loose.insert(file.clone());
+            let old = row.get_ref(2)?.as_str_or_null()?;
+            if row.get_ref(4)?.as_str_or_null()? != entry.pending || old != entry.key.as_deref() {
+                if old != entry.key.as_deref() {
+                    mirror.moved(file, old, entry.key.as_deref());
                 }
                 dirty.push(file.clone());
                 changed.push((file, entry));
@@ -196,7 +192,6 @@ impl Inventory {
         }
         let mut delete =
             tx.prepare("DELETE FROM test_file_keys WHERE worktree_id=? AND project=? AND path=?")?;
-        mirror.loosen(&removed);
         for file in &removed {
             delete.execute([&self.worktree, &file.project, &file.path])?;
         }

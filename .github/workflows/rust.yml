@@ -7,12 +7,14 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       CARGO_INCREMENTAL: 0
       CARGO_BUILD_JOBS: 6
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/cache/restore@v4
         with:
           path: |
@@ -22,7 +24,24 @@ jobs:
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
       - run: |
+          set -euo pipefail
           cd rust
           mkdir -p target/tmp
-          uptime
-          timeout 1100 cargo test --locked -j 6 --features dev-harness -p squeal-daemon --lib inventory::tests::mirror::sweeps -- --test-threads=1 --nocapture
+          for sha in f76c0b7563bea14a9287e96caa15ca6b89fd16a2 HEAD; do
+            git restore --source="$sha" --worktree -- crates/squeal-daemon/src/inventory crates/squeal-daemon/src/journal
+            echo 'mod large_probe;' >> crates/squeal-daemon/src/inventory/tests/mirror.rs
+            cp ../sweep-large.rs crates/squeal-daemon/src/inventory/tests/mirror/large_probe.rs
+            uptime
+            timeout 900 cargo test --locked -j 6 --features dev-harness -p squeal-daemon --lib --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/objects.json"
+            bin=$(jq -r 'select(.reason=="compiler-artifact" and .target.name=="squeal_daemon" and .executable!=null)|.executable' "$RUNNER_TEMP/objects.json")
+            cp "$bin" "$RUNNER_TEMP/$sha"
+          done
+          timeout 300 "$RUNNER_TEMP/HEAD" --test-threads=1 --nocapture inventory::tests::
+          for variant in base head head base base head; do
+            echo "VARIANT=$variant"; uptime
+            case $variant in
+              base) bin=f76c0b7563bea14a9287e96caa15ca6b89fd16a2;;
+              head) bin=HEAD;;
+            esac
+            timeout 300 "$RUNNER_TEMP/$bin" --test-threads=1 --nocapture inventory::tests::mirror::large_probe::large_sweep
+          done

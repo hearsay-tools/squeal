@@ -44,6 +44,8 @@ impl<'a> Rows<'a> {
             walk,
             bound: false,
         };
+        // Preserve the candidate before `last` sees a withdrawn membership.
+        mirror.moved(file, None, row.key.as_deref());
         mirror.files.insert(file.clone(), shared);
         Ok(())
     }

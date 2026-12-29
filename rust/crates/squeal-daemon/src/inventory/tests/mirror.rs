@@ -1,7 +1,7 @@
 //! 032-554. What a publication leaves out is what a full one would have left
 //! as it was.
 use super::{
-    super::mirror::{self, Mirror},
+    super::mirror,
     super::{made::TEXTS, sweep::LOOKED},
     *,
 };
@@ -31,6 +31,7 @@ impl Store {
         db.execute_batch(sql.split("-- database: code.sqlite").next().unwrap())
             .unwrap();
         forget();
+        mirror::age();
         Self {
             db,
             other,
@@ -139,7 +140,11 @@ fn a_walk_that_a_late_sweep_dropped_is_stored_again() {
         assert!(sweep.until(&tx, parts::far()).unwrap().is_none());
         tx.commit().unwrap();
         let kept = "SELECT count(*) FROM test_file_imports WHERE key='new'";
-        assert_eq!(store.count(kept), 0);
+        assert_eq!(
+            store.count(kept),
+            i64::from(!whole),
+            "a point sweep only considers the old key"
+        );
         a.at += 1;
         store.publish(&a);
         assert_eq!(store.count(kept), 1);
@@ -183,7 +188,7 @@ fn a_walk_of_a_delisted_file_goes_with_the_next_worktree_that_keys_it() {
 }
 
 #[test]
-fn a_sweep_is_whole_after_a_foreign_commit_a_new_connection_or_ten_minutes() {
+fn a_foreign_commit_or_reopen_loses_the_proof_not_the_sweep_clock() {
     let mut store = Store::new();
     let a = listing("a", 5);
     let orphan = "INSERT INTO test_file_imports SELECT project,path,'lost',environment,imports,1
@@ -191,23 +196,17 @@ fn a_sweep_is_whole_after_a_foreign_commit_a_new_connection_or_ten_minutes() {
     store.publish(&a);
     store.other.execute(orphan, []).unwrap();
     store.publish(&a);
-    assert_eq!(store.count(WALKS), 5, "another connection committed");
-    for lose in [forget, || {
-        // The proof stays, only its age moves.
-        super::super::mirror::age();
-    }] {
-        // A key that ended without a publication, on this connection.
-        store.db.execute(orphan, []).unwrap();
-        store.publish(&a);
-        assert_eq!(store.count(WALKS), 6, "nobody said that a key moved");
-        lose();
-        store.publish(&a);
-        assert_eq!(store.count(WALKS), 5);
-    }
+    assert_eq!(store.count(WALKS), 6, "another connection committed");
+    forget();
+    store.publish(&a);
+    assert_eq!(store.count(WALKS), 6, "a new connection");
+    mirror::age();
+    store.publish(&a);
+    assert_eq!(store.count(WALKS), 5);
 }
 
 #[test]
-fn a_moved_environment_sweeps_its_project_walk() {
+fn a_moved_environment_waits_for_the_next_whole_sweep() {
     let mut store = Store::new();
     let mut a = listing("a", 5);
     store.publish(&a);
@@ -217,6 +216,9 @@ fn a_moved_environment_sweeps_its_project_walk() {
     }
     store.publish(&a);
     let walks = "SELECT count(*) FROM environment_walks";
+    assert_eq!(store.count(walks), 2);
+    mirror::age();
+    store.publish(&a);
     assert_eq!(store.count(walks), 1);
     assert_eq!(store.count(WALKS), 5);
 }
@@ -300,6 +302,6 @@ fn the_mirror_outlives_a_pause_of_the_writer_and_not_a_rollback() {
     crate::poll::until(end, 20, || writer.stats().shrinks > 0);
     assert_eq!(job(false).unwrap(), 0, "after a checkpoint");
     job(true).unwrap_err();
-    assert_eq!(job(false).unwrap(), 5);
+    assert_eq!(job(false).unwrap(), 0, "a rollback keeps the clock");
     writers.close().unwrap();
 }

@@ -7,25 +7,7 @@ enum Change {
     Environment,
     Foreign,
     Reopen,
-    LastWalk,
     Withdrawal,
-}
-
-/// Count page requests and the subset SQLite had to read from the file.
-#[allow(unsafe_code)]
-fn pages(db: &Connection) -> (usize, usize) {
-    use rusqlite::ffi;
-    let read = |metric| {
-        let mut now = 0;
-        let mut peak = 0;
-        // SAFETY: this test is the connection's only user. SQLite borrows
-        // these two outputs for this call and does not keep either pointer.
-        let rc = unsafe { ffi::sqlite3_db_status(db.handle(), metric, &mut now, &mut peak, 1) };
-        assert_eq!(rc, ffi::SQLITE_OK);
-        now as usize
-    };
-    let misses = read(ffi::SQLITE_DBSTATUS_CACHE_MISS);
-    (misses + read(ffi::SQLITE_DBSTATUS_CACHE_HIT), misses)
 }
 
 fn seed(store: &mut Store, a: &Inventory, peers: usize) {
@@ -53,8 +35,7 @@ fn edits(n: usize, peers: usize, change: Change, edits: usize) -> usize {
     let mut store = Store::new();
     let mut a = listing("a", n);
     seed(&mut store, &a, peers);
-    let (mut passes, mut rows, mut files, mut requests, mut misses) = (0, 0, 0, 0, 0);
-    let mut elapsed = std::time::Duration::ZERO;
+    let mut passes = 0;
     for i in 0..edits {
         rekey(&mut a, 7, &format!("edit{i}"));
         if i != 0 {
@@ -71,10 +52,6 @@ fn edits(n: usize, peers: usize, change: Change, edits: usize) -> usize {
                         .unwrap();
                 }
                 Change::Reopen => forget(),
-                Change::LastWalk => {
-                    store.db.execute("INSERT INTO test_file_imports SELECT project,path,'lost','old',imports,1
-                        FROM test_file_imports WHERE path='t7' LIMIT 1", []).unwrap();
-                }
                 Change::Withdrawal => {
                     store
                         .db
@@ -89,30 +66,94 @@ fn edits(n: usize, peers: usize, change: Change, edits: usize) -> usize {
         let tx = store.db.transaction().unwrap();
         a.replace_tracked(&tx).unwrap();
         LOOKED.take();
-        pages(&tx);
-        let start = Instant::now();
         a.sweep_all(&tx).unwrap();
-        elapsed += start.elapsed();
-        let (reads, misses_now) = pages(&tx);
-        requests += reads;
-        misses += misses_now;
-        let (whole, loose) = LOOKED.take();
-        passes += usize::from(whole > 0);
-        rows += whole;
-        files += loose;
+        passes += usize::from(LOOKED.take().0 > 0);
         tx.commit().unwrap();
     }
-    eprintln!(
-        "{change:?}: {edits} edits, {passes} whole passes, {rows} walks read, {files} loose files, {requests} page requests ({misses} misses), {elapsed:?}"
-    );
     passes
 }
 
 #[test]
 fn a_whole_pass_is_not_due_again_within_ten_minutes() {
     use Change::*;
-    let counts = [Edit, Environment, Foreign, Reopen, LastWalk, Withdrawal]
-        .map(|change| edits(50, 9, change, 20));
-    let _ = edits(50,9,Withdrawal,2);
-    assert_eq!(counts, [1; 6]);
+    let counts =
+        [Edit, Environment, Foreign, Reopen, Withdrawal].map(|change| edits(50, 9, change, 20));
+    assert_eq!(counts, [1; 5]);
+}
+
+#[test]
+fn a_withdrawal_does_not_visit_every_stored_walk_on_republication() {
+    let mut store = Store::new();
+    let mut a = listing("a", 50);
+    seed(&mut store, &a, 9);
+    store.publish(&a);
+    LOOKED.take();
+    let tx = store.db.transaction().unwrap();
+    results::invalidate(&tx, "a", None).unwrap();
+    tx.commit().unwrap();
+    assert_eq!(store.count(WALKS), 500);
+    rekey(&mut a, 7, "changed");
+    store.publish(&a);
+    assert_eq!(
+        LOOKED.take(),
+        (0, 1),
+        "49 restored keys need no look at their walks"
+    );
+    assert_eq!(store.count(WALKS), 500);
+}
+
+#[test]
+fn a_stable_peer_can_name_the_old_walk_after_a_sweep_is_queued() {
+    for whole in [true, false] {
+        let mut store = Store::new();
+        let mut a = listing("a", 5);
+        store.publish(&a);
+        rekey(&mut a, 3, "new");
+        if whole {
+            mirror::age();
+        }
+        let tx = store.db.transaction().unwrap();
+        a.replace_tracked(&tx).unwrap();
+        let sweep = a.sweep(&tx).unwrap().unwrap();
+        tx.commit().unwrap();
+        store
+            .other
+            .execute(
+                "INSERT INTO test_file_keys VALUES ('stable','app','t3','k3',1,NULL)",
+                [],
+            )
+            .unwrap();
+        let tx = store.db.transaction().unwrap();
+        assert!(sweep.until(&tx, parts::far()).unwrap().is_none());
+        tx.commit().unwrap();
+        assert_eq!(store.count(WALKS), 6);
+    }
+}
+
+#[test]
+fn two_hundred_edits_leave_only_keys_lost_with_the_mirror() {
+    let mut store = Store::new();
+    let mut a = listing("a", 10);
+    seed(&mut store, &a, 9);
+    let mut passes = 0;
+    for i in 0..200 {
+        if i % 10 == 9 {
+            forget();
+        }
+        let tx = store.db.transaction().unwrap();
+        results::invalidate(&tx, "a", None).unwrap();
+        rekey(&mut a, 7, &format!("edit{i}"));
+        LOOKED.take();
+        a.replace(&tx).unwrap();
+        passes += usize::from(LOOKED.take().0 > 0);
+        tx.commit().unwrap();
+        assert_eq!(store.count(WALKS), 100 + (i + 1) / 10);
+    }
+    assert_eq!(passes, 1);
+    let bytes = store.count("SELECT sum(length(imports)) FROM test_file_imports i WHERE NOT EXISTS
+        (SELECT 1 FROM test_file_keys k WHERE k.key=i.key AND k.project=i.project AND k.path=i.path)");
+    eprintln!("200 edits: {passes} whole pass, 20 unused walks ({bytes} bytes)");
+    mirror::age();
+    store.publish(&a);
+    assert_eq!(store.count(WALKS), 100);
 }
