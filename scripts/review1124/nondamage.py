@@ -51,24 +51,23 @@ def ordinary():
     return failed
 
 def retire_owned(f):
-    # The zero-space case can leave a stopping daemon. Teardown owns only
-    # processes whose cwd is inside this unique fixture, on this CI machine.
+    # Native daemon chdirs away from the worktree. Match the exact unique HOME
+    # passed only to this fixture's child processes, rechecking before signals.
     f.run('head','stop',timeout=6)
-    ours=[]
-    for proc in Path('/proc').iterdir():
-        if not proc.name.isdigit():continue
-        try:
-            cwd=Path(os.readlink(proc/'cwd'))
-            if cwd.is_relative_to(f.home):ours.append(int(proc.name))
-        except (OSError,ValueError):pass
-    for pid in ours:
-        try:os.kill(pid,signal.SIGTERM)
-        except ProcessLookupError:pass
+    wanted=('HOME='+str(f.home)).encode()
+    def own(proc):
+        try:return proc.stat().st_uid==os.getuid() and wanted in (proc/'environ').read_bytes().split(b'\0')
+        except OSError:return False
+    ours=[proc for proc in Path('/proc').iterdir() if proc.name.isdigit() and own(proc)]
+    for proc in ours:
+        if own(proc):
+            try:os.kill(int(proc.name),signal.SIGTERM)
+            except ProcessLookupError:pass
     time.sleep(.2)
-    for pid in ours:
-        try:
-            if Path(os.readlink(Path('/proc')/str(pid)/'cwd')).is_relative_to(f.home):os.kill(pid,signal.SIGKILL)
-        except (OSError,ValueError):pass
+    for proc in ours:
+        if own(proc):
+            try:os.kill(int(proc.name),signal.SIGKILL)
+            except ProcessLookupError:pass
     time.sleep(.2)
     emit(part='private-cleanup',candidate=os.environ['PROBE_CANDIDATE'],owned_processes=len(ours))
 
@@ -103,18 +102,24 @@ def full_disks():
             # Free space before teardown or final writes. A direct daemon ping
             # records whether service survived; never infer that from no mark.
             filler.unlink()
+            after_free_oracle=oracle(f)
             recovery_start=f.run('head','start',timeout=20)
             f.edit('space-restored-'+str(available_kib))
             try:resumed=f.await_rows('space-restored-'+str(available_kib),timeout=10)
             except Exception as e:resumed={'error':str(e)}
             emit(part='healthy-enospc',candidate=os.environ['PROBE_CANDIDATE'],free_kib=available_kib,actual_free_bytes=actual,started=started,status=result,
                  main_mark=main_mark,archives=archives,same_main_inode=same,before_ping=before,after_ping=after,
-                 same_daemon=bool(before and after and before.get('pid')==after.get('pid')),recovery_start=recovery_start,resumed=resumed,logs=logs,ok=ok)
+                 same_daemon=bool(before and after and before.get('pid')==after.get('pid')),after_free_oracle=after_free_oracle,
+                 recovery_start=recovery_start,resumed=resumed,logs=logs,after_recovery_archives=archive_sets(f),
+                 after_recovery_mark=marked_main(f),after_recovery_same_inode=(f.store/'store.sqlite').stat().st_ino==ino,ok=ok)
             if not ok:failed.append('enospc-'+str(available_kib))
         finally:
             if f:
                 retire_owned(f);f.close('head')
-            sp.run(['sudo','umount',str(mount)],check=True);mount.rmdir()
+            unmount=sp.run(['sudo','umount',str(mount)])
+            if unmount.returncode:
+                sp.run(['sudo','umount','--lazy',str(mount)],check=True)
+            mount.rmdir()
     return failed
 
 if __name__=='__main__':

@@ -1,5 +1,5 @@
 name: Review 1124 native R3
-# Full-disk comparison and explicit recovery command. All prior results retained.
+# Remaining full-disk cases; exact HOME ownership cleanup; post-free SQLite oracle.
 on:
   push:
     branches: [cez/60735288-rev-1124]
@@ -55,11 +55,11 @@ jobs:
           node --version
           export PROBE_CANDIDATE='${{ matrix.candidate }}'
           if [ "$PROBE_CANDIDATE" = r2 ]; then
-            export PROBE_FREE_KIB=0
+            export PROBE_FREE_KIB=8,400
             cp "$RUNNER_TEMP/baseline-bins/head" "$RUNNER_TEMP/bins/head"
             product_dir="$RUNNER_TEMP/baseline"
           else
-            export PROBE_FREE_KIB=8,400,0
+            export PROBE_FREE_KIB=400,0
             product_dir="$RUNNER_TEMP/product"
           fi
           chmod +x "$RUNNER_TEMP/bins/head"
