@@ -23,7 +23,8 @@
  * (`coverageFile`, `transformSources`). The entries are taken from the
  * result, so Jest's own coverage reporter maps nothing.
  */
-const crypto = require("node:crypto");
+const { parse, stringify } = JSON;
+const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { fileURLToPath, pathToFileURL } = require("node:url");
@@ -34,7 +35,8 @@ const READS = Symbol.for("squeal.jestReads");
 /** `value` as JSON, or `null` when it cannot be written (a cycle, a BigInt). */
 function safe(value) {
   try {
-    return JSON.parse(JSON.stringify(value));
+    const text = stringify(value);
+    return text === undefined ? null : parse(text);
   } catch {
     return null;
   }
@@ -80,7 +82,7 @@ function taken(key, testFilePath) {
 function readMap(sourceMapPath) {
   if (typeof sourceMapPath !== "string") return null;
   try {
-    return JSON.parse(fs.readFileSync(sourceMapPath, "utf8"));
+    return parse(fs.readFileSync(sourceMapPath, "utf8"));
   } catch {
     return null;
   }
@@ -114,7 +116,7 @@ function coverageOf(entries) {
       map: readMap(transform.sourceMapPath),
       sha1:
         typeof transform.originalCode === "string"
-          ? crypto.createHash("sha1").update(transform.originalCode, "utf8").digest("hex")
+          ? createHash("sha1").update(transform.originalCode, "utf8").digest("hex")
           : null,
     };
   }
@@ -143,8 +145,8 @@ class SquealReporter {
     const coverageFile = path.join(this.coverageDir, `${index}.json`);
     const transformSources = path.join(this.coverageDir, `${index}.sources.json`);
     try {
-      fs.writeFileSync(transformSources, JSON.stringify(sources));
-      fs.writeFileSync(coverageFile, JSON.stringify({ result: scripts }));
+      fs.writeFileSync(transformSources, stringify(sources));
+      fs.writeFileSync(coverageFile, stringify({ result: scripts }));
     } catch {
       return {};
     }
@@ -153,7 +155,7 @@ class SquealReporter {
 
   write(record) {
     if (this.events === null) return;
-    fs.appendFileSync(this.events, `${JSON.stringify(record)}\n`);
+    fs.appendFileSync(this.events, `${stringify(record)}\n`);
   }
 
   onTestFileStart(test) {

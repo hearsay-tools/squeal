@@ -27,6 +27,7 @@
 // narrows the specs in a way the manifest does not know (D20.2). CommonJS
 // with Node built-ins only; it never throws into the run.
 "use strict";
+const { parse } = JSON;
 const fs = require("node:fs");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
@@ -37,7 +38,7 @@ const SELECT_VARIABLE = "SQUEAL_CI_SELECT";
 function readSlice(env = process.env) {
   const file = env[SELECT_VARIABLE];
   if (typeof file !== "string" || file === "") return null;
-  const value = JSON.parse(fs.readFileSync(file, "utf8"));
+  const value = parse(fs.readFileSync(file, "utf8"));
   const shard = value.shard ?? null;
   if (shard !== null && !(shard.index >= 1 && shard.index <= shard.count)) {
     throw new Error(`the --select slice names shard ${shard.index}/${shard.count}`);

@@ -49,6 +49,7 @@
 // wrap is in place before the CLI starts its run. Any error of its own is
 // written to the file as `failed`, never thrown into the run.
 "use strict";
+const { parse, stringify } = JSON;
 const fs = require("node:fs");
 const path = require("node:path");
 const { createRequire } = require("node:module");
@@ -69,7 +70,7 @@ const REGEXP = "squeal:regexp";
 function readSettings() {
   try {
     // As the recording set it: a `SHARE_ENV` thread's env may hide it (row 018-107).
-    const value = JSON.parse(hidden.recordingValue(VARIABLE) ?? "");
+    const value = parse(hidden.recordingValue(VARIABLE) ?? "");
     if (typeof value.raw !== "string") return null;
     const variables = Array.isArray(value.variables)
       ? value.variables.filter((v) => typeof v === "string")
@@ -99,7 +100,7 @@ function vitestPackage(main) {
 function nearestManifest(start) {
   for (let dir = start; dir !== path.dirname(dir); dir = path.dirname(dir)) {
     try {
-      return { dir, manifest: JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")) };
+      return { dir, manifest: parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")) };
     } catch {}
   }
   return null;
@@ -107,7 +108,7 @@ function nearestManifest(start) {
 
 function writeRaw(file, value) {
   const replacer = (_key, item) => (item instanceof RegExp ? { [REGEXP]: String(item) } : item);
-  own.writeFileSync(`${file}.tmp`, JSON.stringify(value, replacer), { mode: 0o600 });
+  own.writeFileSync(`${file}.tmp`, stringify(value, replacer), { mode: 0o600 });
   own.renameSync(`${file}.tmp`, file);
 }
 

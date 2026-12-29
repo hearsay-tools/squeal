@@ -51,9 +51,11 @@
 // the call that makes it, so a process stopped at any point never leaves a
 // write out. A lost read only leaves its test file out.
 "use strict";
+const { stringify } = JSON;
+const { now } = Date;
 const fs = require("node:fs");
 const path = require("node:path");
-const crypto = require("node:crypto");
+const { createHash } = require("node:crypto");
 const workerThreads = require("node:worker_threads");
 const { fileURLToPath } = require("node:url");
 const clock = require("./clock.cjs");
@@ -61,12 +63,12 @@ const { ownMap } = require("./own-map.cjs");
 
 const MISSING = new Set(["ENOENT", "ENOTDIR"]);
 /** `ABSENT_LISTING` in `src/core/keys/observed.ts`. */
-const ABSENT_LISTING = crypto.createHash("sha1").update("\0absent").digest("hex");
+const ABSENT_LISTING = createHash("sha1").update("\0absent").digest("hex");
 
 /** `namesHash` in `src/core/keys/observed.ts`: code-unit order, joined by NUL. */
 function namesHash(names) {
   const sorted = [...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  return crypto.createHash("sha1").update(sorted.join("\0")).digest("hex");
+  return createHash("sha1").update(sorted.join("\0")).digest("hex");
 }
 
 /**
@@ -77,7 +79,7 @@ function namesHash(names) {
  */
 const top = (name, folder) => (folder ? `${name}/` : name);
 const topsOf = (entries) =>
-  `n:${JSON.stringify(entries.map((entry) => top(entry.name, entry.isDirectory())).sort())}`;
+  `n:${stringify(entries.map((entry) => top(entry.name, entry.isDirectory())).sort())}`;
 /** `folder`: what it is; `undefined` when unknown, so it counts as both. */
 const entered = (rel, folder) => {
   if (rel.includes("/")) return [parentListing(rel)];
@@ -128,9 +130,8 @@ const sameAs = (value) =>
  * `SETTLED_MS` of that hash.
  */
 function contents(original, format) {
-  const now = Date.now;
   const blob = (bytes) =>
-    crypto.createHash(format).update(`blob ${bytes.byteLength}\0`).update(bytes).digest("hex");
+    createHash(format).update(`blob ${bytes.byteLength}\0`).update(bytes).digest("hex");
   const hashed = new Map();
   const bytesOf = (fd, size) => {
     const bytes = Buffer.allocUnsafe(size);
@@ -191,7 +192,7 @@ function gitKindOf(original, abs) {
     const stat = original.statSync(abs, { throwIfNoEntry: false });
     if (stat === undefined) return null;
     const kind = stat.isDirectory() ? "directory" : "file";
-    return crypto.createHash("sha1").update(`.git ${kind}`).digest("hex");
+    return createHash("sha1").update(`.git ${kind}`).digest("hex");
   } catch {
     return undefined;
   }
@@ -304,7 +305,7 @@ const parentListing = (rel) => listing(rel.includes("/") ? rel.slice(0, rel.last
 function outputOf(settings, original) {
   const file = path.join(
     settings.out,
-    `${process.pid}-${workerThreads.threadId}-${Date.now().toString(36)}.ndjson`,
+    `${process.pid}-${workerThreads.threadId}-${now().toString(36)}.ndjson`,
   );
   /** This turn's evidence by path; a `Map`, so a path named `__proto__` stays one (review 0.1.582-r2). */
   let pending = new Map();
@@ -325,7 +326,7 @@ function outputOf(settings, original) {
     told = clock.spent();
     try {
       const o = Math.round(told * 1000) / 1000;
-      original.appendFileSync(file, `${JSON.stringify({ ...value, o })}\n`);
+      original.appendFileSync(file, `${stringify({ ...value, o })}\n`);
     } catch {}
   };
   const flushEvidence = () => {

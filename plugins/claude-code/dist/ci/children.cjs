@@ -58,6 +58,7 @@
 // the caller's own; a child's `VITEST_WORKER_ID` cannot tell it, since a
 // command `squeal ci record` runs from a Vitest test inherits one too.
 "use strict";
+const { parse, stringify } = JSON;
 const childProcess = require("node:child_process");
 const path = require("node:path");
 const workerThreads = require("node:worker_threads");
@@ -106,9 +107,9 @@ const markNested = () => {
 /** `settings` with `nested: true`; `settings` itself when it has it or does not parse. */
 function nestedOf(settings) {
   try {
-    const value = JSON.parse(settings);
+    const value = parse(settings);
     if (value === null || typeof value !== "object" || value.nested === true) return settings;
-    return JSON.stringify({ ...value, nested: true });
+    return stringify({ ...value, nested: true });
   } catch {
     return settings;
   }
@@ -117,7 +118,7 @@ function nestedOf(settings) {
 /** The hooks `settings` names, absolute paths, in their order; none when it names none. */
 function hooksOf(settings) {
   try {
-    const hooks = JSON.parse(settings)?.hooks;
+    const hooks = parse(settings)?.hooks;
     return Array.isArray(hooks)
       ? hooks.filter((h) => typeof h === "string" && path.isAbsolute(h))
       : [];

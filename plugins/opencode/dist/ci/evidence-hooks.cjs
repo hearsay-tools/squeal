@@ -13,6 +13,7 @@
 // evidence, then calls the original with the caller's own arguments. A child
 // or Worker started with an env of its own gets the hook (`children.cjs`).
 "use strict";
+const { parse } = JSON;
 const fs = require("node:fs");
 const { statSync } = fs;
 const { fileURLToPath } = require("node:url");
@@ -286,7 +287,7 @@ function installEvidence(settings) {
 /** The evidence's settings in `SQUEAL_CI_RECORD` (`evidence`), or `null`. */
 function evidenceSettings() {
   try {
-    const value = JSON.parse(recordingValue("SQUEAL_CI_RECORD") ?? "")?.evidence;
+    const value = parse(recordingValue("SQUEAL_CI_RECORD") ?? "")?.evidence;
     if (typeof value?.out !== "string" || typeof value.root !== "string") return null;
     const skip = Array.isArray(value.skip) ? value.skip.filter((s) => typeof s === "string") : [];
     return { out: value.out, root: value.root, skip, format: value.format };
