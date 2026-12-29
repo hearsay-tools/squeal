@@ -41,7 +41,7 @@ guards)
   echo "guards head exit=$?"; tail -n 22 "$out/guards-head.log"
   python3 scripts/review-1118/mutations.py "$out" | tee "$out/mutations.txt"
   ;;
-e2e)
+e2e|hint)
   for side in base head; do
     rev=$head; [ "$side" = base ] && rev=$base
     restore "$rev"
@@ -53,7 +53,7 @@ e2e)
   git archive squeal--v0.1.812 plugins/claude-code | tar -x -C "$out/stable"
   ln -s "$PWD/node_modules" "$out/stable/plugins/claude-code/node_modules"
   for side in base head; do
-    timeout 1800 node scripts/review-1118/e2e.mjs "$out/squeal-$side" "$out/stable/plugins/claude-code" "$out" "$side" > "$out/e2e-$side.log" 2>&1
+    timeout 1800 node scripts/review-1118/e2e.mjs "$out/squeal-$side" "$out/stable/plugins/claude-code" "$out" "$side" "$1" > "$out/e2e-$side.log" 2>&1
     echo "e2e $side exit=$?"; tail -n 22 "$out/e2e-$side.log"
   done
   ;;

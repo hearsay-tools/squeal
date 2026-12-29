@@ -4,7 +4,7 @@ import {join,resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
-const [bin,stable,out,side]=process.argv.slice(2), plugin=resolve('plugins/claude-code');
+const [bin,stable,out,side,mode]=process.argv.slice(2), plugin=resolve('plugins/claude-code');
 const temp=mkdtempSync(join(tmpdir(),'review1118-')), root=join(temp,'a');mkdirSync(root);
 const env={...process.env,HOME:join(temp,'home'),XDG_RUNTIME_DIR:join(temp,'run'),XDG_CACHE_HOME:join(temp,'cache'),XDG_DATA_HOME:join(temp,'data'),XDG_CONFIG_HOME:join(temp,'config'),SQUEAL_RUNNER_HOST:join(plugin,'dist/cli/squeal.mjs'),SQUEAL_DISABLE_UPDATE:'1'};
 for(const key of ['HOME','XDG_RUNTIME_DIR','XDG_CACHE_HOME','XDG_DATA_HOME','XDG_CONFIG_HOME'])mkdirSync(env[key],{recursive:true,mode:0o700});
@@ -13,10 +13,10 @@ const id=r=>createHash('sha256').update(r).digest('hex').slice(0,16);
 function cmd(exe,args,cwd=root,input){const r=spawnSync(exe,args,{cwd,env,input,encoding:'utf8',timeout:45000,maxBuffer:8*1024*1024});if(r.error)throw r.error;return r;}
 function git(args,cwd=root){const r=cmd('git',args,cwd);if(r.status)throw Error(r.stderr);return r.stdout;}
 const text=(bad,n)=>`import test from 'node:test';import assert from 'node:assert/strict';test('independent-case',()=>{assert.equal(${bad?0:1},1)});// ${n}\n`;
-writeFileSync(join(root,'x.test.mjs'),text(false,0));writeFileSync(join(root,'package.json'),'{}');
+writeFileSync(join(root,'uncovered.mjs'),'export const uncovered=1;\n');writeFileSync(join(root,'x.test.mjs'),text(false,0));writeFileSync(join(root,'package.json'),'{}');
 writeFileSync(join(root,'.gitignore'),'node_modules/\n');
-writeFileSync(join(root,'squeal.config.json'),JSON.stringify({nodeTest:[{name:'app',node:process.execPath,include:['**/*.test.mjs']}],baseline:{onStart:'lookup-then-run-missing'},coverage:{enabled:false},complexity:{enabled:false},lint:{enabled:false}}));
-git(['init','-q']);git(['config','user.email','probe@example.invalid']);git(['config','user.name','Probe']);git(['add','x.test.mjs','package.json','.gitignore','squeal.config.json']);git(['commit','-qm','fixture']);
+writeFileSync(join(root,'squeal.config.json'),JSON.stringify({nodeTest:[{name:'app',node:process.execPath,include:['**/*.test.mjs']}],baseline:{onStart:'lookup-then-run-missing'},delivery:{uncoveredEdits:true},coverage:{enabled:false},complexity:{enabled:false},lint:{enabled:false}}));
+git(['init','-q']);git(['config','user.email','probe@example.invalid']);git(['config','user.name','Probe']);git(['add','x.test.mjs','uncovered.mjs','package.json','.gitignore','squeal.config.json']);git(['commit','-qm','fixture']);
 for(const r of roots.slice(1))git(['worktree','add','-q','--detach',r]);for(const r of roots)mkdirSync(join(r,'node_modules'));
 const dbpath=join(root,'.git/squeal/store.sqlite');
 function sql(q,args=[]){if(!existsSync(dbpath))return [];const db=new DatabaseSync(dbpath,{readOnly:true});try{return db.prepare(q).all(...args)}catch(e){if(/no such table|locked/.test(e.message))return [];throw e}finally{db.close()}}
@@ -37,4 +37,23 @@ for(let poll=0;poll<20;poll++){for(const r of active){const h=batch(r);if(h.incl
 for(const r of active)if(heard.get(r)!==1)throw Error(`delivery ${want} round=${n} root=${roots.indexOf(r)} count=${heard.get(r)}`);
 for(let poll=0;poll<2;poll++)for(const r of active){const h=batch(r);if(h.includes('PASS -> FAIL')||h.includes('FAIL -> PASS'))throw Error('duplicate delivery');}
 console.log(JSON.stringify({leg,n,want,roots:active.length,heard:[...heard.values()],current:active.map(current)}));rows(`${leg}-${n}-${want}`);}
-try{await start();for(let n=1;n<=50;n++){await phase(true,n*2,n===25);await phase(false,n*2+1);}await stop();leg='stable';delete env.SQUEAL_RUNNER_HOST;await start();await phase(true,1001);await phase(false,1002);await stop();leg='rust';env.SQUEAL_RUNNER_HOST=join(plugin,'dist/cli/squeal.mjs');await start();await phase(true,1003);await phase(false,1004);rows('final');console.log('INTEGRITY',sql('PRAGMA integrity_check'));console.log('E2E COMPLETE',side,'50 rounds each; stable takeover; head return');await stop();}catch(e){console.error(e.stack);console.error('CONFIG',readFileSync(join(root,'squeal.config.json'),'utf8'));rows('ERROR');try{await stop()}catch{}process.exitCode=1;}
+async function hint() {
+  await start();
+  const producer=sql("SELECT updated_by FROM test_files WHERE path='x.test.mjs'")[0].updated_by;
+  const owner=active.find(r=>id(r)===producer), target=active.find(r=>r!==owner);
+  if(!owner||!target)throw Error('missing producer');
+  const before=current(target)[0].revision;
+  const edit={file_path:join(target,'uncovered.mjs'),old_string:'export const uncovered=1;\n',new_string:'export const uncovered=2;\n'};
+  writeFileSync(edit.file_path,edit.new_string);
+  await until(()=>current(target).some(r=>r.revision>before),'uncovered edit publication');
+  // The target has published. On base it is now the list writer; head can retain owner.
+  rows('before-owner-loss');
+  writeFileSync(join(owner,'squeal.config.json'),'{bad config');
+  await until(()=>sql("SELECT count(*) n FROM test_file_keys WHERE worktree_id=? AND key IS NOT NULL",[id(owner)])[0]?.n===0,'owner withdrawal');
+  for(let n=0;n<6;n++) {
+    const h=batch(target,edit);console.log('UNCOVERED',n,'warned',h.includes('No result for uncovered.mjs'),h);
+    rows('owner-lost-hook-'+n);await sleep(1000);
+  }
+  await stop();
+}
+try{if(mode==='hint'){await hint();}else{await start();for(let n=1;n<=50;n++){await phase(true,n*2,n===25);await phase(false,n*2+1);}await stop();leg='stable';delete env.SQUEAL_RUNNER_HOST;await start();await phase(true,1001);await phase(false,1002);await stop();leg='rust';env.SQUEAL_RUNNER_HOST=join(plugin,'dist/cli/squeal.mjs');await start();await phase(true,1003);await phase(false,1004);rows('final');console.log('INTEGRITY',sql('PRAGMA integrity_check'));console.log('E2E COMPLETE',side,'50 rounds each; stable takeover; head return');await stop();}}catch(e){console.error(e.stack);console.error('CONFIG',readFileSync(join(root,'squeal.config.json'),'utf8'));rows('ERROR');try{await stop()}catch{}process.exitCode=1;}
