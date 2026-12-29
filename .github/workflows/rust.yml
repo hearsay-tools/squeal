@@ -27,10 +27,10 @@ jobs:
           cd rust
           mkdir -p target/tmp
           uptime
-          timeout 820 cargo test --locked -j 6 --features dev-harness -p squeal-daemon --lib results::inventory:: service::cleaner::
+          timeout 820 cargo test --locked -j 6 --features dev-harness -p squeal-daemon --lib service::cleaner::aging::
           timeout 820 cargo clippy --locked -j 6 --features dev-harness -p squeal-daemon --all-targets -- -D warnings
           cd ..
           python3 seed.py
-          cat measure.rs >> rust/crates/squeal-daemon/src/results/dormant.rs
+          cat measure.rs >> rust/crates/squeal-daemon/tests/service/cleaner/aging.rs
           cd rust
-          timeout 1100 cargo test --locked -j 6 --features dev-harness -p squeal-daemon --lib probe_touch -- --ignored --nocapture
+          timeout 1100 cargo test --locked -j 6 --features dev-harness -p squeal-daemon --lib probe_aging -- --ignored --nocapture

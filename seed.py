@@ -4,7 +4,8 @@ schema=Path('test/contracts/store/schema.sql').read_text().split('-- database: s
 def seed(path,n,files,size,seed,fuzz=False):
  rng=random.Random(seed)
  db=sqlite3.connect(path)
- db.executescript(schema+'\nPRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-32768;')
+ db.executescript("PRAGMA auto_vacuum=INCREMENTAL;"+schema+'\nPRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-32768;')
+ assert db.execute("PRAGMA auto_vacuum").fetchone()[0]==2
  key=lambda i: hashlib.sha256(f'{seed}-{i}'.encode()).hexdigest()
  trees=[key('t'+str(i))[:24] for i in range(31)]
  for i,t in enumerate(trees):
