@@ -264,3 +264,41 @@ fn a_healthy_check_leaves_a_day_claim_but_no_holder() {
         r.db().query_row("SELECT count(*) FROM meta WHERE key='store.full-check' AND NOT EXISTS(SELECT 1 FROM meta WHERE key='store.full-check.holder')", [], |row| row.get::<_, i64>(0)).unwrap() == 1
     });
 }
+
+#[test]
+fn a_hook_after_recovery_registers_and_runs_the_edit_between_hooks() {
+    let r = Repo::new();
+    fs::create_dir(&r.dir).unwrap();
+    fs::write(r.dir.join("store.sqlite"), [42; 500]).unwrap();
+    let config = r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],"coverage":{"enabled":false},"baseline":{"onStart":"lookup-then-run-missing"}}"#;
+    fs::write(r.root.join("squeal.config.json"), config).unwrap();
+    let file = r.root.join("x.test.mjs");
+    fs::write(&file, "import t from 'node:test'; t('before', () => {});").unwrap();
+    let first = stable_alive::session_start(&r);
+    assert!(
+        first.contains("squeal start") && !first.contains("delete"),
+        "{first}"
+    );
+    fs::write(
+        file,
+        "import t from 'node:test'; t('after', () => { throw Error('between hooks'); });",
+    )
+    .unwrap();
+    let second = stable_alive::session_start(&r);
+    assert!(second.contains("registered at revision"), "{second}");
+    // Do not request the run with status --wait: the new engine must find it.
+    let end = Instant::now() + Duration::from_secs(30);
+    let db = r.db();
+    while !db
+        .prepare("SELECT 1 FROM results WHERE outcome='fail'")
+        .unwrap()
+        .exists([])
+        .unwrap()
+    {
+        assert!(Instant::now() < end, "edited test never failed");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let why = r.run(&["status"], 0);
+    let text = String::from_utf8_lossy(&why.stdout);
+    assert!(text.contains("after"), "{text}");
+}
