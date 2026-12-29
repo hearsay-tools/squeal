@@ -264,3 +264,27 @@ fn array_index(key: &JsString) -> Option<u32> {
     }
     key.parse::<u32>().ok().filter(|index| *index != u32::MAX)
 }
+
+/// Offset of a setting's value, following the last occurrence of each key.
+/// The project file has already been parsed and is a JSON object.
+pub(crate) fn setting(source: &str, section: &str, field: Option<(usize, &str)>) -> usize {
+    let odd = Cell::new(None);
+    let cursor = Cursor::new(source, &odd);
+    let member = |at, key: &str| {
+        cursor
+            .members(at)
+            .into_iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, i)| i)
+    };
+    let root = cursor.space(0);
+    let Some(at) = member(root, section) else {
+        return root;
+    };
+    let Some((index, key)) = field else { return at };
+    let mut item = cursor.first(at);
+    for _ in 0..index {
+        item = item.and_then(|i| cursor.after(i));
+    }
+    item.map_or(at, |i| member(i, key).unwrap_or(i))
+}

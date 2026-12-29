@@ -8,8 +8,8 @@ const BROKEN: [&str; 2] = [
     "squeal.config.json does not load",
 ];
 const LOADS: [&str; 2] = ["SQUEAL · validating again at", "squeal.config.json loads"];
-/// A text that ends too early, and a runner of the wrong type.
-const BAD: [&str; 2] = [r#"{"nodeTest":"#, r#"{"runner":true}"#];
+/// A text that ends too early, and an unreadable key input.
+const BAD: [&str; 2] = [r#"{"nodeTest":"#, r#"{"inputs":true}"#];
 
 fn file(pair: &Pair<'_>) -> PathBuf {
     pair.roots[0].path.join("squeal.config.json")
@@ -98,7 +98,7 @@ fn the_first_codex_hook_after_the_repair_says_that_the_settings_load() {
 
 #[test]
 #[ignore = "needs both explicit Node pins and Linux subreaper"]
-fn the_hook_after_the_edit_names_why_the_settings_do_not_load() {
+fn the_hook_after_a_bad_edit_never_claims_the_running_engine_is_held() {
     fixture::with_clone(|pair| {
         let d = empty_start(pair);
         let good = fs::read_to_string(file(pair)).unwrap();
@@ -107,12 +107,40 @@ fn the_hook_after_the_edit_names_why_the_settings_do_not_load() {
             host.silent(pair);
         }
         for bad in BAD {
-            for (text, line) in [(bad, BROKEN), (&good, LOADS)] {
+            for text in [bad, &good] {
                 fs::write(file(pair), text).unwrap();
                 for host in [X, C] {
-                    host.told(pair, line);
+                    let message = host.says(pair, false);
+                    assert!(
+                        !message.contains(BROKEN[1]) && !message.contains(LOADS[1]),
+                        "{message}"
+                    );
                 }
             }
+        }
+        pair.shutdown(d);
+    });
+}
+
+#[test]
+#[ignore = "needs both explicit Node pins and Linux subreaper"]
+fn broken_json_does_not_hide_a_failure_or_its_recovery() {
+    fixture::with_clone(|pair| {
+        let d = empty_start(pair);
+        C.says(pair, true);
+        fs::write(file(pair), "{\n").unwrap();
+        for (value, failed, notice) in [("broken", 1, "PASS -> FAIL"), ("good", 0, "FAIL -> PASS")] {
+            pair.roots[0].edit(value, "during a bad edit");
+            pair.roots[0].until(&d.server, |v| {
+                let file = &v["files"][0];
+                v["observation"]["ready"].as_bool()==Some(true)
+                    && file["current"].as_bool()==Some(true)
+                    && file["known"]["fail"] == failed
+                    && file["looksAgain"].as_bool().is_none()
+            });
+            let message = C.says(pair,false);
+            assert!(message.contains(notice), "expected {notice}: {message:?}");
+            C.silent(pair);
         }
         pair.shutdown(d);
     });

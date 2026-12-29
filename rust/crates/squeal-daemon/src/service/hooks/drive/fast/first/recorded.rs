@@ -105,7 +105,7 @@ impl FirstResume {
                 let (fast, _) = stop_facts::stored_pending(&status.raw)?;
                 Ok(Some((
                     fast || status.header.pending,
-                    !status.header.holds.is_empty(),
+                    status.header.worktree_held(),
                 )))
             })
             .map_err(unavailable)?
