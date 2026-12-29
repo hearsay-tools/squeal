@@ -18,11 +18,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ["22.19.0", "26.13.0"]
+        node: ["26.13.0"]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 22fc265b72b282b4edb87a7671cfb235960ed7fa
+          ref: 8429d5dd660c337e47c11767ac6c19689d417fad
           persist-credentials: false
       - run: cd rust && rustup toolchain install
       - uses: actions/cache@v4
@@ -43,94 +43,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      - uses: actions/checkout@v4
-        with:
-          path: probe
-          sparse-checkout: bench/hint-green.diff
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-      - run: git apply --unidiff-zero probe/bench/hint-green.diff
-      - name: Hint blob and disk neighbours
-        working-directory: rust
-        run: |
-          trap 'grep -E "^test |^error|^assertion.*failed" unit.log' EXIT
-          cargo test --locked -j 4 -p squeal-engine --lib revision::disk:: >unit.log 2>&1
-          grep -q 'hint_is_bounded.*ok' unit.log
       - name: Edit, cut, save, second run, first part, long inventory
         working-directory: rust
         run: |
           export SQUEAL_NODE=$(command -v node)
-          trap 'grep -E "^test |^error|^assertion.*failed|^ *(left|right):|^false hint cut|^late cut:|^still waiting|^thread .*panicked at [a-z]+/" engine.log' EXIT
-          cargo test --locked -j 4 -p squeal-engine --test assembly -- --include-ignored --test-threads=2 discovery::hint_cut:: discovery::early_cut:: discovery::busy:: discovery::cut_aside:: discovery::cut_wait:: discovery::busy_yield:: discovery::edit:: discovery::second_edit:: beside_hung:: walks_again::long:: > engine.log 2>&1
-          grep -q "^test .*watch_cuts_before_revision_ack_and_a_second_save_wins .*ok" engine.log
-          grep -q '^test .*a_declared_input_cuts_early_only_when_imported .*ok' engine.log
-      - name: fmt and clippy
-        if: always() && matrix.node == '26.13.0'
-        working-directory: rust
-        run: |
-          cargo fmt --all -- --check > fmt.log 2>&1 || { grep -E '^[-+]' fmt.log | head -30; exit 1; }
-          cargo clippy --locked -j 4 -p squeal-scheduler -p squeal-engine --all-targets -- -D warnings > clippy.log 2>&1 || { grep -A6 '^error' clippy.log | sed -E 's@/home/[^/]+/@~/@g'; exit 1; }
-          grep Finished clippy.log
-  shard:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [registration, remote, files, rest]
-        pair: [floor-first, dev-first]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 22fc265b72b282b4edb87a7671cfb235960ed7fa
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          path: probe
-          sparse-checkout: bench/hint-green.diff
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-      - run: git apply --unidiff-zero probe/bench/hint-green.diff && cd rust && rustup toolchain install
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-shards
-          restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.19.0'
-          cache: pnpm
-      - run: command -v node > floor-node
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - run: pnpm install --frozen-lockfile > install.log 2>&1 && pnpm run build > build.log 2>&1
-      - uses: astral-sh/setup-uv@v10.3.0
-        with:
-          version: '0.12.2'
-      - run: uv python install 3.10 3.13 > uv.log 2>&1
-      - name: Registration and engine shards
-        working-directory: rust
-        run: |
-          dev=$(command -v node)
-          floor=$(cat ../floor-node)
-          if [ '${{ matrix.pair }}' = floor-first ]; then
-            export SQUEAL_NODE=$floor SQUEAL_PEER_NODE=$dev
-          else
-            export SQUEAL_NODE=$dev SQUEAL_PEER_NODE=$floor
-          fi
-          cargo build --locked -j 4 -p squeal-cli > build.log 2>&1
-          export SQUEAL_BIN=$PWD/target/debug/squeal
-          part='${{ matrix.part }}'
-          trap 'grep -E "^test result|^error|^test .* FAILED|^test .*the_owed_run_of_vitest_is_paid|^test .*hint_cut::|^thread .*panicked at [a-z]+/|^assertion.*failed|^late cut:" shard.log | sed -E "s@/home/[^ ]+@<path>@g"' EXIT
-          if [ "$part" = registration ]; then
-            node ../scripts/check-rust-shards.mjs clone-daemon --run registration >shard.log 2>&1
-            grep -q '^test .*the_owed_run_of_vitest_is_paid_by_its_failure .*ok' shard.log
-          else
-            node ../scripts/check-rust-shards.mjs engine --run "$part" >shard.log 2>&1
-          fi
+          trap 'grep -E "^test |^error|^assertion.*failed|^ *(left|right):|^false hint cut|^the cut was saved|^late cut:|^still waiting|^thread .*panicked at [a-z]+/" engine.log' EXIT
+          if cargo test --locked -j 4 -p squeal-engine --test assembly -- --include-ignored --test-threads=2 discovery::cut_wait::late:: >engine.log 2>&1; then exit 1; fi
+          grep -q '^the cut was saved before the edit' engine.log
