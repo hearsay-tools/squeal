@@ -10,6 +10,7 @@ use squeal_store::repos::TestFileRef;
 use std::{collections::BTreeMap, path::Path, time::Instant};
 mod sequence;
 mod sweeps;
+mod writers;
 
 /// Two connections to one store file, as this writer and another process.
 pub(super) struct Store {
@@ -80,21 +81,9 @@ const WALKS: &str = "SELECT count(*) FROM test_file_imports";
 
 /// Texts built and rows changed in the tables of lists and walks.
 fn cost(store: &mut Store, inv: &Inventory) -> (usize, i64) {
-    let tables = ["test_files", "test_file_list_walks", "test_file_imports"];
-    for table in tables {
-        for op in ["INSERT", "UPDATE", "DELETE"] {
-            let sql = format!(
-                "CREATE TEMP TRIGGER IF NOT EXISTS count_{table}_{op} AFTER {op} ON main.{table}
-                 BEGIN INSERT INTO changed VALUES (1); END"
-            );
-            let table = "CREATE TEMP TABLE IF NOT EXISTS changed(n);";
-            store.db.execute_batch(&format!("{table}{sql}")).unwrap();
-        }
-    }
-    store.db.execute("DELETE FROM changed", []).unwrap();
     TEXTS.take();
-    store.publish(inv);
-    (TEXTS.take(), store.count("SELECT count(*) FROM changed"))
+    let [lists, bindings, walks, _, _] = writers::changes(store, inv);
+    (TEXTS.take(), lists + bindings + walks)
 }
 
 #[test]
@@ -110,12 +99,12 @@ fn a_publication_writes_only_what_moved() {
     rekey(&mut a, 7, "newer");
     a.files.get_mut(&file(7)).unwrap().paths = r#"["b","t7"]"#.into();
     assert_eq!(cost(&mut store, &a), (1, 4), "another list");
-    // The last worktree to publish wins each list, but writes no text for it.
+    // Only the list at the different key needs a new producer.
     b.files.get_mut(&file(7)).unwrap().paths = r#"["b","t7"]"#.into();
-    assert_eq!(cost(&mut store, &b), (0, 101));
+    assert_eq!(cost(&mut store, &b), (0, 3));
     assert_eq!(cost(&mut store, &b), (0, 0));
     a.at += 1;
-    assert_eq!(cost(&mut store, &a), (0, 100));
+    assert_eq!(cost(&mut store, &a), (0, 2));
     // Nothing is proven after a commit of another process.
     (store.other.execute("INSERT INTO meta VALUES ('x','y')", [])).unwrap();
     a.at += 1;

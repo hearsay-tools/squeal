@@ -131,6 +131,7 @@ pub(crate) fn apply(tx: &Transaction<'_>, configured: bool) -> Result<()> {
         WHERE worktree_id=? AND check_id IN (SELECT id FROM checks
         WHERE project=? AND test_path=? AND kind IN ('test','file'))",
     )?;
+    let mut handover = crate::inventory::Handover::default();
     for key in names {
         let Ok(name) = parse(&key["dev.results.".len()..]) else {
             continue;
@@ -161,6 +162,7 @@ pub(crate) fn apply(tx: &Transaction<'_>, configured: bool) -> Result<()> {
         if record["key"].as_str().is_none() {
             continue;
         }
+        handover.file(tx, wt, project, path)?;
         owe.execute([wt, project, path])?;
         pending.execute([wt, project, path])?;
         // Never re-sign corrupt evidence or stable's changes on a rollback.
@@ -190,5 +192,5 @@ pub(crate) fn apply(tx: &Transaction<'_>, configured: bool) -> Result<()> {
             count,
         )?;
     }
-    Ok(())
+    handover.finish(tx)
 }

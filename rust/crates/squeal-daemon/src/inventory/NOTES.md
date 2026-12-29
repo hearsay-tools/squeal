@@ -59,7 +59,7 @@ shared writers use this protocol. It is not a general SQLite change marker.
   a prior usable result. Do not change D3 bytes. Pending is NULL: inventory
   does not prove a queue or running phase. The live reader test checks both
   initial uncertainty and withdrawal of an earlier key. 64 must not trust it.
-- `test_files` is shared, incomplete, last writer wins. Delisting leaves it
+- `test_files` is shared, incomplete. Its producer is the last actual writer. Delisting leaves it
   intact. For `store/import-edges.ts`, preserve map order, raw DEFLATE of
   JSON triples and the walk hash over uncompressed JSON. Compressor output
   need not match zlib bytes to decode. First keyed walk wins. Bind the new
@@ -105,7 +105,7 @@ shared writers use this protocol. It is not a general SQLite change marker.
   per file and 8 MiB of payload total). A miss or oversized file uses the
   original verifier. Clear on rollback or idle shrink. This is only for
   inventory reclassification, never a shortcut through a reader's budget.
-- Keep changed revision, producer, walk and validity writes even for
+- Keep changed revision, walk and validity writes even for
   identical paths. They are observable. A list and its binding that the
   mirror proves are in place keep the time of their own write (032-554). The existing conditional updates
   skip identical rows. `tests/scale` checks whole-table replay and damage.
@@ -141,10 +141,30 @@ value are, inside the transaction, as after the last job here. Any commit of
 another process, a new connection, a failed or ambiguous write or a restart
 loses it, and the next publication looks at every row.
 
-- A file with everything in place is left as it is.
-- A stored list with another producer or walk is claimed and bound without its
-  text. Readers trust a list by its producer, so two worktrees that publish in
-  turn claim each other's lists each time.
+- A file with everything in place is left as it is. After a foreign commit,
+  `prepare` still compares the full list and stored walk. It can recover the
+  producer only for the matching binding (writer, times, key and walk hash),
+  method and completeness, without a package or own proof. `last` checks
+  the peer key again, even if it lost that key between parts. The closure
+  marker alone says nothing about changes to the walks and bindings.
+- Another publisher leaves a list with its writer and time only for the same
+  list digest, exact stored walk (key, environment and hash) and binding state,
+  while that producer still holds the key in this transaction (032-1118).
+  Otherwise claim and bind it again, without building its text. Even a claim
+  makes SQLite read overflow pages of the list and update two markers.
+- Stopping, resting, ending a session and retiring an engine do not withdraw
+  keys. A removed worktree loses them when the cleaner deletes its rows.
+  For that deletion, delisting, a tentative rekey, a failed runner, an upgrade
+  or ledger and shared-input withdrawals, `handover.rs` remembers only the
+  producer's non-null keys and transfers each list to a peer still at that
+  key after the batch. It moves only an exact binding, keeping all times.
+  A different binding or no survivor means no writes. A final rekey publishes
+  its own list, just as before: a peer still at the old key cannot use it.
+- A foreign writer, including stable, does not call `handover`. If it removes
+  the producer's key, a peer can lose closure attribution and the uncovered
+  edit hint until the next publication for that file. There is no time bound.
+  A hook without an engine can hold a pass for proof. Neither the list nor its
+  producer proves a result or carries a running claim.
 - Only another list writes its text. The engine thread keeps a digest for each
   ordered list of path ids (`made.rs`). A key is no proof of its list: an
   absent path is not in the key.

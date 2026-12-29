@@ -56,11 +56,12 @@ fn rows(db: &Connection, sql: &str) -> Vec<Vec<Sql>> {
 /// Every row that a reader can reach, of each table a publication writes. A
 /// full sweep drops the walks of a withdrawn key and the next publication
 /// writes them again, so the time of a walk's first write can differ. A list
-/// and its binding keep the time of their own write, always the same one.
+/// and binding can now retain an earlier producer too. Compare the binding
+/// to its actual write, and check the producer on each publication below.
 const REACHED: [&str; 9] = [
     "SELECT * FROM test_file_keys ORDER BY 1,2,3",
-    "SELECT project,path,closure_paths,complete,method,updated_by FROM test_files ORDER BY 1,2",
-    "SELECT w.project,w.path,key,walk_hash,list_updated_by,list_updated_by=updated_by,
+    "SELECT project,path,closure_paths,complete,method FROM test_files ORDER BY 1,2",
+    "SELECT w.project,w.path,key,walk_hash,list_updated_by=updated_by,
         list_updated_at=updated_at,recorded_at=updated_at
         FROM test_file_list_walks w LEFT JOIN test_files USING(project,path) ORDER BY 1,2",
     "SELECT * FROM test_file_list_package_views ORDER BY 1,2",
@@ -89,6 +90,26 @@ fn compare(full: &Store, narrow: &Store, step: &str) {
         } else {
             assert_eq!(kept, expected, "{step}: {sql}");
         }
+    }
+}
+
+// Only a previous write reachable at this key may stand for the publisher.
+// A later withdrawal can end that trust until the next publication.
+fn check_producers(store: &Store, inv: &Inventory, step: &str) {
+    if inv.tentative {
+        return;
+    }
+    let mut trusted = store
+        .db
+        .prepare(
+            "SELECT 1 FROM test_files t WHERE project=?1 AND path=?2 AND
+         (updated_by=?3 OR EXISTS (SELECT 1 FROM test_file_keys p WHERE
+          p.worktree_id=t.updated_by AND p.project=?1 AND p.path=?2 AND p.key=?4))",
+        )
+        .unwrap();
+    for (f, row) in &inv.files {
+        let args = params![f.project, f.path, inv.worktree, row.key];
+        assert!(trusted.exists(args).unwrap(), "{step}: {f:?}");
     }
 }
 
@@ -211,6 +232,7 @@ fn run(seed: u64) {
             LOOKED.take();
             TEXTS.take();
             store.publish(&inventory);
+            check_producers(store, &inventory, &label);
             silent += usize::from(!whole && TEXTS.take() == 0);
             if whole {
                 forget();
