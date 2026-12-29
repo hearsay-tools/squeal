@@ -9,6 +9,16 @@ restore() {
   for f in lists rows; do git show "$1:rust/crates/squeal-daemon/src/inventory/$f.rs" > "rust/crates/squeal-daemon/src/inventory/$f.rs"; done
 }
 case "$1" in
+authors)
+  restore "$head"
+  timeout 1200 cargo test --manifest-path rust/Cargo.toml --locked -j 6 -p squeal-daemon --features dev-harness --lib inventory::tests:: -- --skip review_ --nocapture --test-threads=1 > "$out/authors-head.log" 2>&1
+  echo "authors head exit=$?"; tail -n 16 "$out/authors-head.log"
+  timeout 600 pnpm run build > "$out/build-realpath.log" 2>&1
+  echo "build realpath exit=$?"; tail -n 6 "$out/build-realpath.log"
+  git diff --exit-code -- plugins > "$out/bundle-drift.log"
+  echo "bundle drift exit=$?"
+  ;;
+
 checks)
   # The exact candidate, without the disposable probe edits.
   git worktree add --detach "$out/exact" "$head"
