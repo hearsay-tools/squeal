@@ -1,0 +1,45 @@
+name: Review 1124 supplemental probes
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  extra:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [extra0, extra1, extra2, extra3, extra4, cpu]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-1124-bins
+          path: /tmp/review1124-bins
+          run-id: 52572122023
+          github-token: ${{ github.token }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          chmod +x /tmp/review1124-bins/head /tmp/review1124-bins/base
+          git worktree add --detach "$RUNNER_TEMP/stable" squeal--v0.1.812
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/stable/node_modules"
+          echo "PROBE_STABLE=$RUNNER_TEMP/stable/plugins/claude-code/dist/cli/squeal.mjs" >> "$GITHUB_ENV"
+          gcc -Wall -O2 scripts/review1124/trace.c -o /tmp/review1124-bins/trace
+          mkdir -p /tmp/review1124-out
+      - run: python3 -u scripts/review1124/extra.py '${{ matrix.part }}' | tee /tmp/review1124-out/rows.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1124-${{ matrix.part }}
+          path: /tmp/review1124-out
+          retention-days: 7

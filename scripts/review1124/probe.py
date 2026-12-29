@@ -57,13 +57,14 @@ class Fixture:
     def db(self, name='store.sqlite'):
         return sqlite3.connect(self.store/name, timeout=0)
 
-    def seed(self):
+    def seed(self, rng=None):
         for name, sql in SECTIONS.items():
             db = self.db(name)
             db.executescript(sql)
             db.execute('PRAGMA journal_mode=WAL')
-            db.executemany('INSERT INTO meta VALUES (?,?)',
-                           [(f'probe.{i}', f'{i:04d}:'+'x'*2048) for i in range(64)])
+            count=64 if rng is None else rng.randrange(32,160)
+            values=[(f'probe.{i}', f'{i:04d}:'+('x'*2048 if rng is None else rng.randbytes(rng.randrange(1,8192)).hex())) for i in range(count)]
+            db.executemany('INSERT INTO meta VALUES (?,?)',values)
             db.execute("INSERT INTO meta VALUES ('store.full-check',?)", (str(int(time.time()*1000)),))
             db.commit()
             db.close()
