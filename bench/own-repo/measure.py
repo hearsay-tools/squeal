@@ -103,10 +103,6 @@ def edit(name, broken, idx):
     file, a, b, y = change(name, broken, idx)
     test, title, reach = PAIRS[name][3:]
     snap = load(file, a, b, 0 if mode in ('steady','short') else 120)
-    # Twelve natural timing pairs and twelve pairs with late returns. Force the
-    # 2-second race at the end of one cancelled run, not the next edit run.
-    if int(number) > 12 and name == 'one' and not broken:
-        P('/tmp/own-late').touch()
     stamp = ms(); t = now(); P(file).write_text(y)
     row = dict(name=name, broken=broken, index=idx, reach=reach, write=stamp, **snap)
     out('write', **row)
