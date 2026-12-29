@@ -2234,11 +2234,41 @@ async function commit(gate,afterSwitch) {
 
 // Config files belong to the user. Record just the array elements we
 // supplied (and the Pi sources we displaced), not a copy of their settings.
+// JSON.parse merges duplicate keys and rounds numbers. Compare the exact
+// decimal before and after printing; accept changes of notation like 1e2 to 100.
+function decimal(token) {
+  const [mantissa,exponent='0'] = token.replace(/^-/,'').split(/[eE]/);
+  const [whole,fraction=''] = mantissa.split('.');
+  const digits = whole+fraction;
+  let end = digits.length;
+  while (end && digits[end-1]==='0') end--;
+  const power = end ? Number(exponent)+whole.length-end : 0;
+  return (token.startsWith('-')?'-':'')+digits.slice(0,end).replace(/^0+/,'')+'e'+power;
+}
+function lossless(path,raw,doc) {
+  // In valid JSON each colon outside a string means one member. Duplicates
+  // can only lower this count, including keys spelled with different escapes.
+  const token = /"(?:[^"\\]|\\.)*"|:|-?[0-9][0-9.eE+-]*/g;
+  let keys = 0;
+  for (const [part] of raw.matchAll(token)) {
+    if (part===':') keys++;
+    else if (part[0]!=='"') {
+      const n = Number(part);
+      check(Number.isFinite(n) && decimal(part)===decimal(String(n)),
+        path+': cannot preserve a number; use an exact value or quote it as a string, then retry');
+    }
+  }
+  for (const [part] of JSON.stringify(doc).matchAll(token)) if (part===':') keys--;
+  check(keys===0,path+': duplicate JSON keys; remove the duplicates and retry');
+}
 function document(path,node) {
   check(!node?.link, 'refusing to replace config symlink: '+path);
-  let doc;
-  try { doc = node ? JSON.parse(content(node)) : {}; }
-  catch { throw Error('invalid JSON: '+path); }
+  let raw,doc;
+  try {
+    raw = node ? new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(Buffer.from(node.file,'base64')) : '{}';
+    doc = JSON.parse(raw);
+  } catch { throw Error('invalid JSON: '+path); }
+  lossless(path,raw,doc);
   check(doc && typeof doc==='object' && !Array.isArray(doc),'invalid config: '+path);
   return doc;
 }
@@ -2280,16 +2310,26 @@ function unregister(doc,record) {
     const parent = group ? doc[group] : doc;
     if (!parent || !Array.isArray(parent[key])) continue;
     const items = parent[key];
+    // Secondary OpenCode documents have only an edit record. A user
+    // adding tuple options does not change the installed source.
+    const source = x=>Array.isArray(x)?x[0]:x;
+    let tuple;
     for (const item of added) {
-      const at = items.findIndex(x=>same(x,item));
+      const at = items.findIndex(x=>same(x,item) ||
+        (key==='plugin' && typeof source(item)==='string' && source(x)===source(item)));
       if (at>=0) {
-        items.splice(at,1);
+        const [live] = items.splice(at,1);
+        if (key==='plugin' && Array.isArray(live)) tuple = live;
         if (!present.has(key)) present.set(key,[]);
-        present.get(key).push(item);
+        present.get(key).push(live);
       }
     }
     if (!present.has(key)) continue;
-    for (const [index,item] of removed) if (!items.some(x=>same(x,item))) items.splice(index,0,item);
+    for (const [index,item] of removed) {
+      const restored = tuple ? [source(item),...tuple.slice(1)] : item;
+      tuple = undefined;
+      if (!items.some(x=>same(x,restored))) items.splice(index,0,restored);
+    }
     if (created && !items.length) delete parent[key];
     if (group && record.newGroup && !Object.keys(parent).length) delete doc[group];
   }
