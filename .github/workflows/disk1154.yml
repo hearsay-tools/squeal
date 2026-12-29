@@ -1,0 +1,60 @@
+name: Nine registration failures 1124
+on:
+  push:
+    branches: [cez/60735288-full-disk-nine]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '6'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: '26.13.0' }
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: cd rust && cargo build --locked -j 6 -p squeal-cli
+      - run: cp rust/target/debug/squeal native && strip native
+      - uses: actions/upload-artifact@v4
+        with: {name: binary, path: native}
+  test:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.19.0', '26.13.0']
+        shard: [0]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {ref: squeal--v0.1.812, path: stable}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '${{ matrix.node }}'}
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with: {name: binary}
+      - run: |
+          ln -s "$PWD/node_modules" stable/node_modules
+          mv native squeal
+          chmod +x squeal
+          ./squeal --version
+          timeout 2310 python3 -u disk1154.py '${{ matrix.shard }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'trial-${{ matrix.node }}-${{ matrix.shard }}', path: evidence.jsonl}
