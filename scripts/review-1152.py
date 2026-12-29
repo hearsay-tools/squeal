@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import platform
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -47,7 +48,9 @@ def asset(h, version):
     sha = lambda b: hashlib.sha256(b).hexdigest()
     files = {p: (binary if p == 'bin/squeal' else p.encode(), 493 if p == 'bin/squeal' else 420) for p in INVENTORY if p != 'bundle.json'}
     manifest = dict(schemaVersion=1, version=version, platform=stem, target=target, commit='a'*40, files=[dict(path=p,sha256=sha(b),size=len(b),mode=m) for p,(b,m) in files.items()])
-    files['bundle.json'] = (json.dumps(manifest).encode(), 420)
+    # Native verification pins the manifest's JSON.stringify(..., null, 2)
+    # bytes, including the final newline, as well as its parsed values.
+    files['bundle.json'] = ((json.dumps(manifest, indent=2)+'\n').encode(), 420)
     tar = io.BytesIO()
     with tarfile.open(fileobj=tar, mode='w', format=tarfile.USTAR_FORMAT) as t:
         for p,(b,m) in sorted(files.items()):
@@ -201,7 +204,7 @@ def crashes():
             row(group='crash',direction=direction,point=point,killed=killed,recovery_code=c,user_kept=kept,pending=pending.exists(),output=o[-1500:])
             shutil.rmtree(h)
 
-def restarts(shell):
+def restarts(shell, deterministic=False, script=None):
     h=machine()
     repo=h/'repo'
     repo.mkdir()
@@ -218,6 +221,28 @@ def restarts(shell):
         row(group='C',shell=shell,setup_code=first.returncode,output=(first.stdout+first.stderr).decode(errors='replace')[-2500:]); return
     subprocess.run([str(h/'bin/squeal'),'start'],cwd=repo,env=environment(h),capture_output=True,timeout=40)
     before=subprocess.run([str(BIN),'update','--check','--version',version],cwd=repo,env=environment(h),capture_output=True,timeout=40)
+    extra={}
+    if deterministic:
+        match=re.search(r'native clone daemon PID (\d+):',before.stdout.decode())
+        if not match:
+            row(group='C-forced',shell=shell,setup='no daemon');return
+        hookfile=put(h,'restart.cjs',r'''
+const cp=require('node:child_process'),fs=require('node:fs');
+const exec=cp.execFileSync,{HOME,OLD_PID}=process.env;
+function alive(){try{process.kill(Number(OLD_PID),0);if(process.platform==='linux' && /\) [ZXx] /.test(fs.readFileSync('/proc/'+OLD_PID+'/stat','utf8')))return false;return true;}catch{return false;}}
+cp.execFileSync=(cmd,args,...rest)=>{
+ if(cmd==='ps' && !fs.existsSync(HOME+'/restarted') && !alive()){
+  const opts={cwd:HOME+'/repo',timeout:20000,encoding:'utf8',env:{...process.env,NODE_OPTIONS:''}};
+  const run=(...argv)=>exec(HOME+'/bin/squeal',argv,opts);
+  run('start');run('status','--wait','15000','a.test.mjs');
+  const report=run('update','--check');
+  if(!report.includes('native clone daemon PID') || report.includes('PID '+OLD_PID+':'))throw Error(report);
+  fs.writeFileSync(HOME+'/restarted',report);
+ }
+ return exec(cmd,args,...rest);
+};
+''')
+        extra={'NODE_OPTIONS':'--require '+str(hookfile),'OLD_PID':match[1]}
     done=threading.Event()
     counts=[]
     def hook():
@@ -231,11 +256,11 @@ def restarts(shell):
     thread.start()
     time.sleep(.8)
     started=time.monotonic()
-    code,out=run(h,shell)
+    code,out=run(h,shell,extra=extra,script=script)
     done.set(); thread.join(35)
     after=subprocess.run([str(BIN),'update','--check','--version','0.2.0-beta.104'],cwd=repo,env=environment(h),capture_output=True,timeout=40)
     report=(after.stdout+after.stderr).decode(errors='replace')
-    row(group='C',shell=shell,code=code,seconds=time.monotonic()-started,hooks=counts,had_daemon='native clone daemon PID' in before.stdout.decode(),old_daemon_left='native clone daemon PID' in report,output=out[-2500:],after=report[-2500:])
+    row(group='C-forced' if deterministic else 'C',shell=shell,mutant=bool(script),code=code,seconds=time.monotonic()-started,hooks=counts,restarted=(h/'restarted').exists(),had_daemon='native clone daemon PID' in before.stdout.decode(),old_daemon_left='native clone daemon PID' in report,output=out[-2500:],after=report[-2500:])
     subprocess.run([str(BIN),'stop','--until-start'],cwd=repo,env=environment(h),capture_output=True,timeout=40)
     shutil.rmtree(h)
 
@@ -310,13 +335,66 @@ def mutations():
         row(group='mutation',guard=name,result='killed' if caught else 'survived',code=code,output=out[-1500:])
         shutil.rmtree(h)
 
-for shell in [False,True]:
-    aliases(shell)
-    for case in ['newline','secondary-options','duplicate','large-number','bom','invalid']:
-        targeted(shell,case)
-    restarts(shell)
-if LABEL=='head':
-    mutations()
-    crashes()
-    shell_crashes()
-    for shell in [False,True]: random_series(shell)
+def native_mutations(mutant):
+    global BIN
+    original_bin=BIN
+    for guard in ['containment','fingerprint','settings-link','removed','secondary','dedup','mode','newline','cas']:
+        h=machine()
+        setup=0
+        if guard=='containment':
+            put(h,'outside/bin/squeal',TS)
+            put(h,'claude/plugins/installed_plugins.json',json.dumps({'plugins':{'squeal@hearsay':[{'installPath':str(h/'outside')}]}}))
+        elif guard=='secondary':
+            (h/PATHS[3]).unlink();put(h,'.config/opencode/config.json','{"plugin":["other"]}')
+            setup,_=run(h,True)
+        elif guard in ['fingerprint','settings-link','removed','cas']:
+            setup,_=run(h,False)
+            if guard=='fingerprint':put(h,'bin/squeal','user-owned-edited-launcher')
+            elif guard=='settings-link':
+                put(h,'user-config.json',(h/PATHS[2]).read_text())
+                (h/PATHS[2]).unlink();(h/PATHS[2]).symlink_to(h/'user-config.json')
+            elif guard=='removed':put(h,PATHS[2],'{"user":{"seed":1}}')
+        elif guard=='dedup':
+            doc=json.loads((h/PATHS[2]).read_text())
+            doc['packages'].append('../../data/squeal/pi/another')
+            put(h,PATHS[2],json.dumps(doc))
+        elif guard in ['mode','newline']:
+            p=h/PATHS[2];p.write_text(p.read_text().rstrip('\n'));p.chmod(0o640)
+        if setup:
+            row(group='native-mutation',guard=guard,result='setup-failed',code=setup);shutil.rmtree(h);continue
+        BIN=mutant
+        extra={'REVIEW_GUARD_MUTANT':guard}
+        if guard=='cas':extra['REVIEW_EDIT_BEFORE_COMMIT']=str(h/PATHS[2])
+        code,out=run(h,False,'rollback' if guard in ['fingerprint','settings-link','cas'] else 'install','0.2.0-beta.105',extra=extra)
+        BIN=original_bin
+        p=h/PATHS[2]
+        if guard=='containment':caught=code==0 and (h/'outside/bin/squeal').read_text()!=TS
+        elif guard=='fingerprint':caught=code==0 and (h/'bin/squeal').read_text()!='user-owned-edited-launcher'
+        elif guard=='settings-link':caught=code==0
+        elif guard=='removed':caught=code==0 and bool(json.loads(p.read_text()).get('packages'))
+        elif guard=='secondary':caught=code==0 and (h/PATHS[3]).exists()
+        elif guard=='dedup':caught=code==0 and sum(isinstance(v,str) and 'data/squeal/pi/current' in v for v in json.loads(p.read_text())['packages'])>1
+        elif guard=='mode':caught=code==0 and (p.stat().st_mode & 0o777)!=0o640
+        elif guard=='newline':caught=code==0 and p.read_text().endswith('\n')
+        else:caught=code==0 and not json.loads(p.read_text()).get('user_new_edit')
+        row(group='native-mutation',guard=guard,result='killed' if caught else 'survived',code=code,output=out[-1500:])
+        shutil.rmtree(h)
+
+if len(sys.argv)>4 and sys.argv[4]=='mutations':
+    native_mutations(Path(sys.argv[5]).resolve())
+else:
+    # Run 3 fills only invalid/missing native paths. The confirmed rare
+    # large-number and duplicate-key faults are deliberately not repeated.
+    aliases(False)
+    for case in ['newline','bom','invalid']:
+        targeted(False,case)
+    restarts(False)
+    restarts(True, deterministic=True)
+    if LABEL=='head':
+        original=(ROOT/'install.sh').read_text()
+        mutant=Path(tempfile.mkdtemp(prefix='rev1152-stop-',dir=Path('/tmp').resolve()))/'mutant.sh'
+        mutant.write_text(original.replace('let next = await scan();','let next = await scan(); return;',1))
+        restarts(True, deterministic=True, script=mutant)
+        shutil.rmtree(mutant.parent)
+        crashes()
+        random_series(False)
