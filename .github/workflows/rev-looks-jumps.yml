@@ -1,0 +1,56 @@
+name: Review 032-1110 clock jumps and content
+on:
+  push:
+    branches: [cez/60735288-rev-looks-jumps]
+    paths: [.github/workflows/rev-looks-jumps.yml, 'review-probes/**']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '4'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  probe:
+    name: ${{ matrix.what }} (${{ matrix.fs }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [content-base, jumps-head, jumps-broken]
+        fs: [ext4, tmpfs]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-26.13.0-unused
+          restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
+      - name: Probe
+        shell: bash
+        env:
+          WHAT: ${{ matrix.what }}
+          PROBE_FS: ${{ matrix.fs }}
+        run: |
+          sudo systemctl stop chrony systemd-timesyncd 2>/dev/null || true
+          cp -r review-probes "$RUNNER_TEMP/probes"
+          SHA=262cbcae773bc0c2a5a4bf92eb2710cce2394199; F=jumps; T=review_random_clock_jumps
+          if [ "$WHAT" = content-base ]; then SHA=1a69a352a854d66f8b000a59c2f5f444b361c2e6; F=content; T=review_content_rollback; fi
+          git checkout -q --detach $SHA; cp -r "$RUNNER_TEMP/probes/." review-probes
+          if [ $F = jumps ]; then echo > review-probes/model.rs; python3 review-probes/inject.py; fi
+          cat review-probes/$F.rs >> rust/crates/squeal-engine/src/listing/scratch/tests.rs
+          V=rust/crates/squeal-engine/src/listing/views.rs
+          if [ "$WHAT" = jumps-broken ]; then sed -i 's/&& id == Stamp::new(stat)/\&\& { let _ = stat; true }/' $V; grep -q 'let _ = stat' $V; fi
+          if [ "$PROBE_FS" = tmpfs ]; then export TMPDIR=/dev/shm; else export TMPDIR="$RUNNER_TEMP"; fi
+          uname -r; stat -f -c %T "$TMPDIR"; git rev-parse HEAD
+          cd rust
+          timeout 600 cargo test --locked -j 4 -p squeal-engine --lib $T -- --ignored --nocapture --test-threads=1 2>&1 | grep -vE 'Compiling|Download'
