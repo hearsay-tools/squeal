@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [control, mutations]
+        mode: [control, m0, m1, m2, m3, m4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4

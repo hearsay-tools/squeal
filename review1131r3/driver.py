@@ -36,6 +36,7 @@ M=[(n,p,a,b,None) for n,p,a,b,_ in MUTATIONS]+[
  ('output-error-ends-journal',J,'eprintln!("squeal: saving output in {}: {e}", path.display());','return Err(io::Error::other(format!("{}: {e}", path.display())));','journal'),
 ]
 bodies={p:(R/p).read_text() for _,p,_,_,_ in M}
+shard=int(sys.argv[1][1:]);print('MUTATIONS',len(M),'shard',shard,flush=True);M=M[shard::5]
 for name,path,old,new,kind in M:
  for f,b in bodies.items():(R/f).write_text(b)
  if bodies[path].count(old)!=1:print('MUT '+json.dumps(dict(mutation=name,outcome='NOT APPLIED',count=bodies[path].count(old))),flush=True);continue
