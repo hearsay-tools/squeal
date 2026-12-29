@@ -40,6 +40,7 @@ pub(super) fn absent(from: &str, name: &JsString) -> JsString {
 }
 
 pub(super) trait Graph {
+    fn fresh(&self) -> Box<dyn Graph + '_>;
     fn identities(&mut self, imports: &[PackageImport]) -> Ids;
     fn opaque(&mut self, identity: &JsString) -> bool;
 
@@ -76,6 +77,20 @@ pub struct DependencyKeys<'a> {
 }
 
 impl<'a> InstalledDependencies<'a> {
+    /// For another project at the same root in this observation. Clone the
+    /// pristine graph, never a project's mutable scans or visited identities.
+    pub fn project_keys(&self, environment: &RunnerPackages) -> DependencyKeys<'_> {
+        let graph = self.graph.as_ref().filter(|_| !environment.opaque());
+        let project = InstalledDependencies {
+            fingerprint: self.fingerprint.clone(),
+            patches: self.patches.clone(),
+            note: self.note.clone(),
+            places: self.places.clone(),
+            graph: graph.map(|g| g.fresh()),
+        };
+        project.dependency_keys(Some(environment))
+    }
+
     /// Scope only when the environment's non-runner packages are transparent.
     pub fn dependency_keys(self, environment: Option<&RunnerPackages>) -> DependencyKeys<'a> {
         let mut keys = DependencyKeys {

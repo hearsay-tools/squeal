@@ -15,17 +15,19 @@ use lock::{Edges, Lock};
 use squeal_json::{JsString, Value, parse};
 use std::collections::{HashMap, HashSet};
 use std::io;
+use std::rc::Rc;
 
 const STORE: &str = "node_modules/.pnpm";
 
+#[derive(Clone)]
 struct Pnpm<'a> {
     install: Install<'a>,
-    lock: Lock,
-    folders: HashMap<String, String>,
-    snapshot_of: HashMap<String, String>,
-    skipped: HashSet<String>,
-    public: Edges,
-    private: Edges,
+    lock: Rc<Lock>,
+    folders: Rc<HashMap<String, String>>,
+    snapshot_of: Rc<HashMap<String, String>>,
+    skipped: Rc<HashSet<String>>,
+    public: Rc<Edges>,
+    private: Rc<Edges>,
     scans: Scans,
     closures: HashMap<String, Ids>,
     copied: Copied,
@@ -193,12 +195,12 @@ impl<'a> Pnpm<'a> {
         }
         Self {
             install: install.clone(),
-            lock,
-            folders,
-            snapshot_of,
-            skipped,
-            public,
-            private,
+            lock: Rc::new(lock),
+            folders: Rc::new(folders),
+            snapshot_of: Rc::new(snapshot_of),
+            skipped: Rc::new(skipped),
+            public: Rc::new(public),
+            private: Rc::new(private),
             scans: Scans::default(),
             closures: HashMap::new(),
             copied: Copied::default(),
@@ -228,7 +230,7 @@ impl<'a> Pnpm<'a> {
         let mut stale = Stale::default();
         let lock_time = self.install.mtime(PNPM)?;
         let modified = |path: &str| self.install.source.modified(&self.install.path(path));
-        for (id, folder) in &self.folders {
+        for (id, folder) in self.folders.iter() {
             if self.skipped.contains(id) {
                 continue;
             }
@@ -249,7 +251,7 @@ impl<'a> Pnpm<'a> {
                 );
             }
         }
-        for (name, id) in &self.private {
+        for (name, id) in self.private.iter() {
             let path = format!("{STORE}/node_modules/{name}");
             self.expect(&mut stale, &path, id, modified(&path)?.is_some());
         }
@@ -272,7 +274,7 @@ impl<'a> Pnpm<'a> {
             .map(|(name, r)| (name.clone(), child(name, r)))
             .collect();
         if importer == "." {
-            for (alias, id) in &self.public {
+            for (alias, id) in self.public.iter() {
                 if links
                     .get(alias)
                     .is_none_or(|own| self.skipped.contains(own))

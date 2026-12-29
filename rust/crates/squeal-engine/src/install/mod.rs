@@ -3,6 +3,8 @@ mod boundary;
 #[cfg(test)]
 mod faults;
 mod folder;
+mod layout;
+pub(crate) use layout::Layout;
 mod outside;
 mod root;
 #[cfg(test)]
@@ -75,6 +77,7 @@ pub struct DiskInstall {
     failure: OnceCell<io::Error>,
     patches: RefCell<PatchPaths>,
     first_read: OnceCell<String>,
+    links: RefCell<layout::Links>,
     patch_root: OnceCell<PathBuf>,
     /// The worktree, for a source that reads from the file system's root.
     worktree: Option<PathBuf>,
@@ -98,6 +101,7 @@ impl DiskInstall {
             failure: OnceCell::new(),
             patches: RefCell::default(),
             first_read: OnceCell::new(),
+            links: RefCell::default(),
             patch_root: OnceCell::new(),
             worktree: None,
             real: OnceCell::new(),
@@ -361,10 +365,9 @@ impl InstallSource for DiskInstall {
 
     fn linked(&self, path: &str, read: &mut ReadLinked<'_>) -> io::Result<()> {
         // Only a name: the reads below find a change that comes after it.
-        let real = match optional(real_path(&self.root.join(path))) {
-            Ok(None) => return Ok(()),
-            real => self.observe("link", path, real)?.unwrap_or_default(),
-        };
+        let real = self.observe("link", path, optional(real_path(&self.root.join(path))))?;
+        self.links.borrow_mut().insert(path.into(), real.clone());
+        let Some(real) = real else { return Ok(()) };
         let worktree = match self.worktree.as_ref().or(self.real.get()) {
             Some(known) => known,
             None => {

@@ -214,6 +214,10 @@ impl Pnpm<'_> {
 }
 
 impl Graph for Pnpm<'_> {
+    fn fresh(&self) -> Box<dyn Graph + '_> {
+        Box::new(self.clone())
+    }
+
     fn identities(&mut self, imports: &[PackageImport]) -> Ids {
         let mut found = Ids::new();
         for entry in imports {

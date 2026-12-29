@@ -5,7 +5,7 @@ mod queue;
 pub(crate) mod reader;
 pub mod recovery;
 mod stored;
-mod transaction;
+mod transaction; pub(crate) use transaction::perf;
 
 pub(crate) use ahead::Ahead;
 #[cfg(test)]

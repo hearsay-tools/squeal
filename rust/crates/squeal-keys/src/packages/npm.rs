@@ -7,6 +7,7 @@ use super::{Install, NPM, Reading, ancestors, under};
 use squeal_json::{JsString, Object, Value, parse, quote_js, to_string};
 use std::collections::{HashMap, HashSet};
 use std::io;
+use std::rc::Rc;
 
 fn inside(path: &str) -> bool {
     !matches!(path, "" | "..") && !path.starts_with('/') && !path.starts_with("../")
@@ -78,11 +79,13 @@ pub(super) fn read<'a>(install: &Install<'a>, text: &str) -> io::Result<(Reading
     let graph = packages.map(|entries| {
         Box::new(Npm {
             install: install.clone(),
-            entries: entries
-                .iter()
-                .filter(|(_, v)| v.as_object().is_some())
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect(),
+            entries: Rc::new(
+                entries
+                    .iter()
+                    .filter(|(_, v)| v.as_object().is_some())
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect(),
+            ),
             scans: Scans::default(),
             closures: HashMap::new(),
             copied: copied.clone(),
@@ -154,9 +157,10 @@ fn without_own_versions(lock: &Object) -> String {
     format!("{{{}}}", fields.join(","))
 }
 
+#[derive(Clone)]
 struct Npm<'a> {
     install: Install<'a>,
-    entries: HashMap<JsString, Value>,
+    entries: Rc<HashMap<JsString, Value>>,
     scans: Scans,
     closures: HashMap<JsString, Ids>,
     copied: Copied,
@@ -250,6 +254,10 @@ impl Npm<'_> {
 }
 
 impl Graph for Npm<'_> {
+    fn fresh(&self) -> Box<dyn Graph + '_> {
+        Box::new(self.clone())
+    }
+
     fn identities(&mut self, imports: &[PackageImport]) -> Ids {
         let mut found = Ids::new();
         for entry in imports {
