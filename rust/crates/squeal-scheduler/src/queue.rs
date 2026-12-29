@@ -314,6 +314,7 @@ impl Entry {
             phase,
             cap: usize::MAX,
             refused: 0,
+            retry: Retry::Ordinary,
             spared: 0,
             counted: None,
             by_names: false,

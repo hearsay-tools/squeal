@@ -17,6 +17,8 @@ mod remote;
 pub use remote::{RemoteUnbound, heals_on_recovery};
 mod rest;
 pub use rest::Resting;
+mod repeated;
+pub use repeated::{RestCause, Retry};
 mod runs;
 pub use runs::{Cancel, End, Report};
 mod width;
@@ -302,6 +304,8 @@ struct Entry {
     cap: usize,
     /// Runs refused in a row, whatever key each selected.
     refused: u32,
+    /// Cause of the last timed rest at this key, if known.
+    retry: Retry,
     /// Refused ones among them that an edit had cut. Those do not count.
     spared: u8,
     /// The run that `refused` counted last. An edit can still cut it.

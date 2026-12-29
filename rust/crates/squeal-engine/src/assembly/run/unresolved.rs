@@ -1,6 +1,7 @@
 //! Which files the pending run leaves without a result, and why (032-737).
 //! Nothing else keeps the reason of a file that never had a result.
 use super::*;
+use crate::outcomes::FileOutcome;
 use squeal_json::JsString;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,11 +34,13 @@ impl WorktreeEngine {
     }
 
     /// What the scheduler hears of a file. `None` is no word of it.
-    pub(in crate::assembly) fn heard(&self, id: FileId, decision: Decision) -> Option<Report> {
-        match decision {
+    pub(in crate::assembly) fn heard(&self, id: FileId, file: &FileOutcome) -> Option<Report> {
+        match file.decision {
             _ if self.saves(id).and_then(Saving::refusal).is_some() => Some(Report::Unknown),
             Decision::Accepted => Some(Report::Accepted),
-            Decision::Unstable | Decision::Stale => Some(Report::Unstable),
+            Decision::Unstable | Decision::Stale => {
+                Some(file.cause.map_or(Report::Unstable, Report::Refused))
+            }
             Decision::Cancelled | Decision::TimedOut => None,
             _ => Some(Report::Unknown),
         }
@@ -81,15 +84,15 @@ impl WorktreeEngine {
             return vec![];
         };
         let end = f.end(batch.end);
-        let unknown = |id, decision| {
+        let unknown = |id, file| {
             self.scheduler
-                .leaves_unknown(f.tier.id, end, self.heard(id, decision))
+                .leaves_unknown(f.tier.id, end, self.heard(id, file))
         };
         batch
             .files
             .iter()
             .zip(&f.tier.files)
-            .filter(|(file, id)| unknown(**id, file.decision))
+            .filter(|(file, id)| unknown(**id, file))
             .map(|(file, &id)| {
                 let timed_out = end == Finish::TimedOut && self.config.timeout.is_some();
                 let refusal = self.saves(id).and_then(Saving::refusal);

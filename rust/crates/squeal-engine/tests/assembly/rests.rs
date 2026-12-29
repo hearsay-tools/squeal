@@ -231,3 +231,78 @@ const name='./n.cjs';test('works',async()=>{{createRequire(import.meta.url)(name
     t.write("helper.py", "n = 100\n");
     edited_during_every_run(&t, "helper.py", |n| format!("n = {n}\n"));
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_edit_or_request_ends_even_a_long_rest_after_unchanged_refusals() {
+    let t = Scratch::new("unchanged");
+    let body =
+        "read('.tmp/old','old');fs.writeFileSync('.tmp/old','old');throw Error('refused failure');";
+    let mut e = start(&t, ".tmp/\n", &[], &[".tmp/old"], body);
+    let now = rests(&mut e, 0) + 30_000;
+    assert!(refused(&mut e, now));
+    let why = reason(&e);
+    assert!(why.contains("4 runs in a row (.tmp/old)"), "{why}");
+    assert!(why.contains("next try in 1 hour"), "{why}");
+    quiet(&mut e, now + 3_599_999);
+    let now = now + 3_600_000;
+    assert!(refused(&mut e, now));
+    let why = reason(&e);
+    assert!(why.contains("5 runs in a row (.tmp/old)"), "{why}");
+    assert!(why.contains("squeal retry"), "{why}");
+    assert!(why.contains("next try in 2 hours"), "{why}");
+    t.write("other.txt", "x");
+    e.reconcile();
+    let now = now + 3_600_000;
+    quiet(&mut e, now);
+    assert_eq!(reason(&e), why);
+    let file = e.status().files[0].file.clone();
+    e.request(&[file], now + 60_000).unwrap();
+    let now = rests(&mut e, now) + 30_000;
+    assert!(refused(&mut e, now));
+    let config = fs::read_to_string(t.0.join("repo/squeal.config.json")).unwrap();
+    let more = config.replacen('{', "{\"runner\":{\"tierSize\":1},", 1);
+    t.write("squeal.config.json", &more);
+    e.reconcile();
+    let now = rests(&mut e, now + HOLD) + 30_000;
+    assert!(refused(&mut e, now));
+    super::scratch::spec(&t, "a.test.mjs", "throw Error('real failure');");
+    e.reconcile();
+    let out = result(&mut e, now + HOLD).files.remove(0);
+    assert_eq!(out.decision, Decision::Accepted);
+    assert!(out.states.iter().any(|s| s.outcome == Outcome::Fail));
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_outside_writer_stops_after_five_runs() {
+    let t = Scratch::new("writer");
+    let mut e = start(
+        &t,
+        ".tmp/\n",
+        &[],
+        &[".tmp/old"],
+        "read('.tmp/old','old');await pause();",
+    );
+    let fifth = 2 * HOLD + 30_000 + 3_600_000;
+    for now in [0, HOLD, 2 * HOLD, 2 * HOLD + 30_000, fifth] {
+        fs::write(t.0.join("gate"), "").unwrap();
+        until(|| {
+            assert!(pump(&mut e, now).is_none());
+            t.0.join("entered").exists()
+        });
+        // An outside build replaces an ignored file with equal bytes.
+        t.write(".tmp/new", "old");
+        fs::rename(t.0.join("repo/.tmp/new"), t.0.join("repo/.tmp/old")).unwrap();
+        fs::remove_file(t.0.join("entered")).unwrap();
+        fs::remove_file(t.0.join("gate")).unwrap();
+        assert_eq!(refused(&mut e, now), now >= 2 * HOLD);
+    }
+    quiet(&mut e, fifth + 7_199_999);
+    assert_eq!(
+        result(&mut e, fifth + 7_200_000).files[0].decision,
+        Decision::Accepted
+    );
+    e.shutdown().unwrap();
+}

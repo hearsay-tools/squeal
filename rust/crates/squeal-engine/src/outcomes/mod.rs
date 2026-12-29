@@ -443,7 +443,9 @@ impl Outcomes {
                 }
                 let refused = matches!(out.decision, Decision::Stale | Decision::Unstable);
                 if refused && let Some(rest) = flight.rests.get(&s.file) {
-                    let reason = reply.refusal(&s, ledger, &moved, flight.epoch, rest, &words);
+                    let (reason, cause) =
+                        reply.refusal(&s, ledger, &moved, flight.epoch, rest, &words);
+                    out.cause = cause;
                     out.rest(previous, reason, &self.roots);
                 }
             }
