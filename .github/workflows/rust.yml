@@ -22,26 +22,13 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-peer-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
       - run: |
           mkdir out
-          python3 instrument.py
           cd rust
           set -o pipefail
-          timeout 940 cargo build --release --features squeal-daemon/dev-harness --locked -j 4 -p squeal-cli 2>&1 | tee ../out/build
-          test -f target/release/squeal
-      - uses: actions/cache/save@v4
-        if: always()
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-peer-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - run: timeout 730 python3 drive.py
-      - if: always()
-        run: cp /tmp/trace1153 out/trace || true
+          export SQUEAL_NODE=$(which node)
+          cargo test --locked -p squeal-engine --test assembly -- early_inputs:: --ignored --test-threads=2 2>&1 | tee ../out/test
       - if: always()
         uses: actions/upload-artifact@v4
         with:

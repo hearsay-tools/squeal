@@ -643,3 +643,5 @@ mod package_readings;
 mod shared_walks;
 #[path = "assembly/walks_again.rs"]
 mod walks_again;
+#[path = "assembly/early_inputs.rs"]
+mod early_inputs;
