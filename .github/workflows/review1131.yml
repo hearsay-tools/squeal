@@ -40,8 +40,8 @@ jobs:
           cat review1131/cleaner_tests.rs >> rust/crates/squeal-daemon/tests/service/cleaner/aging.rs
           cd rust
           cargo build --locked -j 6 -p squeal-cli
-          cargo test --locked -j 6 -p squeal-engine -p squeal-daemon --features squeal-daemon/dev-harness --lib --no-run --message-format json > /tmp/units.json
-          cargo test --locked -j 6 -p squeal-cli --test cli --no-run --message-format json > /tmp/cli.json
+          cargo test --locked -j 6 -p squeal-engine -p squeal-daemon --features squeal-daemon/dev-harness --lib --no-run --message-format json | tee /tmp/units.json
+          cargo test --locked -j 6 -p squeal-cli --test cli --no-run --message-format json | tee /tmp/cli.json
           cd ..
           mkdir -p review-bins
           cp rust/target/debug/squeal review-bins/squeal
@@ -103,13 +103,13 @@ jobs:
           set -o pipefail
           case "$PART" in
             guards)
-              review-bins/squeal_engine review1131_ --nocapture --test-threads=1
-              review-bins/squeal_daemon review1131_ --nocapture --test-threads=1
-              review-bins/squeal_daemon registration::runner_notes --include-ignored --nocapture --test-threads=1
-              review-bins/cli status_wait::lint:: --include-ignored --nocapture --test-threads=1
+              timeout 180 review-bins/squeal_engine review1131_ --nocapture --test-threads=1
+              timeout 180 review-bins/squeal_daemon review1131_ --nocapture --test-threads=1
+              timeout 180 review-bins/squeal_daemon registration::runner_notes --include-ignored --nocapture --test-threads=1
+              timeout 180 review-bins/cli status_wait::lint:: --include-ignored --nocapture --test-threads=1
               ;;
             output)
-              review-bins/cli daemon::run_logs:: --include-ignored --nocapture --test-threads=1
+              timeout 180 review-bins/cli daemon::run_logs:: --include-ignored --nocapture --test-threads=1
               ;;
             *) /tmp/review-python/bin/python review1131/probe.py "$PART" ;;
           esac

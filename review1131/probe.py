@@ -29,7 +29,7 @@ def run_series():
   daemon=None; log=open(home/'daemon.log','wb'); stats={'series':0,'kills':0,'missing':0,'why_missing':0,'wrong_exit':0,'outside_changed':0,'time_forwards':0,'stable':0}
   def start(extra={}):
    nonlocal daemon
-   daemon=subprocess.Popen([str(BIN),'daemon','.'],cwd=root,env=dict(env,**extra),stdout=log,stderr=log); time.sleep(.5)
+   daemon=subprocess.Popen([str(BIN),'daemon','.'],cwd=root,env=dict(env,**extra),stdout=log,stderr=log); time.sleep(.5); call(['start'],root,env)
   def end(kill=False):
    nonlocal daemon
    if daemon and daemon.poll() is None:

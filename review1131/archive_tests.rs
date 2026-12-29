@@ -20,19 +20,19 @@ fn review1131_archive_static_guards() {
  use std::{fs,os::unix::fs::symlink};
  let root=RunLogs::create(&std::env::temp_dir()).unwrap();
  for id in ["", ".", "..", "../sibling", "two/parts"] { assert!(private(&root.dir,id,true).is_err(),"{id}"); }
- let outside=tempfile::tempdir().unwrap();
- fs::write(outside.path().join("sentinel"),"keep").unwrap();
- symlink(outside.path(),root.path.join("linked")).unwrap();
+ let outside=RunLogs::create(&std::env::temp_dir()).unwrap();
+ fs::write(outside.path.join("sentinel"),"keep").unwrap();
+ symlink(outside.path,root.path.join("linked")).unwrap();
  assert!(private(&root.dir,"linked",false).is_err());
  let project=root.path.join("node-test/p");fs::create_dir_all(&project).unwrap();
  fs::write(project.join("stdout-0.log"),"real").unwrap();
- symlink(outside.path().join("sentinel"),project.join("stderr-0.log")).unwrap();
- fs::hard_link(outside.path().join("sentinel"),project.join("stdout-1.log")).unwrap();
+ symlink(outside.path.join("sentinel"),project.join("stderr-0.log")).unwrap();
+ fs::hard_link(outside.path.join("sentinel"),project.join("stdout-1.log")).unwrap();
  fs::write(project.join("graph-0.json"),"not output").unwrap();
  let dst=private(&root.dir,"archive",true).unwrap();save(&root.dir,&dst,Level::Root,&mut 8192).unwrap();
  let archived=root.path.join("archive/node-test/p");
  assert_eq!(fs::read_to_string(archived.join("stdout-0.log")).unwrap(),"real");
  assert_eq!(fs::read_dir(archived).unwrap().count(),1);
- assert_eq!(fs::read_to_string(outside.path().join("sentinel")).unwrap(),"keep");
- println!("RAW static_archive cases=10 pass=10");root.cleanup().unwrap();
+ assert_eq!(fs::read_to_string(outside.path.join("sentinel")).unwrap(),"keep");
+ println!("RAW static_archive cases=10 pass=10");root.cleanup().unwrap();outside.cleanup().unwrap();
 }
