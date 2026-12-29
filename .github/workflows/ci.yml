@@ -93,6 +93,7 @@ env:
     --exclude test/runners/node-test/ci-record-reporter-faults.test.ts
     --exclude test/runners/node-test/ci-record-stdout.test.ts
     --exclude test/runners/node-test/ci-record.test.ts
+    --exclude test/runners/observe/json-spies.test.ts
     --exclude test/runners/observe/promises.test.ts
     --exclude test/runners/vitest/ci-evidence-arguments.test.ts
     --exclude test/runners/vitest/ci-evidence-children.test.ts
@@ -172,6 +173,7 @@ env:
     test/runners/node-test/ci-record-reporter-faults.test.ts
     test/runners/node-test/ci-record-stdout.test.ts
     test/runners/node-test/ci-record.test.ts
+    test/runners/observe/json-spies.test.ts
     test/runners/observe/promises.test.ts
     test/runners/vitest/ci-evidence-arguments.test.ts
     test/runners/vitest/ci-evidence-children.test.ts
