@@ -1,0 +1,59 @@
+name: Review 1127 round two final controls
+on:
+  push:
+    branches: [cez/60735288-rev-1127]
+    paths: [.github/workflows/review-1127-r2-final.yml]
+permissions: {contents: read}
+jobs:
+  clean-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: 39523df7664552e11bde0207a6390e53bed22e06}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: pnpm install --frozen-lockfile
+      - name: Checks on clean candidate without the stable fixture
+        run: |
+          mkdir logs
+          set +e
+          pnpm run lint > logs/lint 2>&1
+          echo "lint=$?" > logs/exits
+          pnpm run typecheck > logs/typecheck 2>&1
+          echo "typecheck=$?" >> logs/exits
+          pnpm run build > logs/build 2>&1
+          echo "build=$?" >> logs/exits
+          git diff --exit-code > logs/drift 2>&1
+          echo "drift=$?" >> logs/exits
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: clean-checks, path: logs, retention-days: 7}
+  handoff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [base, old, head, stable]
+        case: [stop, kill]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: |
+          pnpm install --frozen-lockfile
+          git fetch --depth 1 origin tag squeal--v0.1.812
+          mkdir stable logs
+          git archive squeal--v0.1.812 | tar -x -C stable
+          ln -s "$PWD/node_modules" stable/node_modules
+      - uses: actions/download-artifact@v4
+        with: {name: r2-binaries, path: bins, run-id: 52567854765, github-token: '${{ secrets.GITHUB_TOKEN }}'}
+      - run: |
+          chmod +x bins/*
+          timeout 1400 python3 review-probe/round2.py --variant ${{ matrix.variant }} --case ${{ matrix.case }} --series 20
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'handoff-${{ matrix.variant }}-${{ matrix.case }}', path: logs, retention-days: 7}

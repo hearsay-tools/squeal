@@ -94,6 +94,15 @@ def run(variant,case,seed):
         else:
             row['completed']=s.until(lambda:not s.active,seconds=20)
         row['after']=snapshot(s,peer)
+        if case in ['stop','kill']:
+            before=len(s.starts(peer))
+            s.cmds[peer]=s.stable
+            row['stable_recover_start']=s.cli(peer,'start')
+            row['stable_recover_settle']=s.cli(peer,'status','--wait','30000','x.test.mjs','--json')
+            s.until(lambda:False,seconds=.2)
+            row['stable_recovery_starts']=len(s.starts(peer))-before
+            row['stable_recovery_snapshot']=snapshot(s,peer)
+            row['native_observer']=s.cli(peer,'ps','--repo','--json',stable=False)
         row['events']=s.events;row['overlaps']=s.overlaps
         row['longest_wait_ms']=max((e['at']-s.requested[e['root']] for e in s.starts()),default=0)
         if case not in ['stop','kill']:
