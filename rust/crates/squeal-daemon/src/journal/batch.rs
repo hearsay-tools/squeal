@@ -6,7 +6,7 @@ use crate::{
 };
 use rusqlite::Transaction;
 use squeal_engine::{
-    assembly::Write,
+    assembly::{RunArchive, Write},
     outcomes::{Decision, Known},
 };
 use squeal_scheduler::Kind;
@@ -17,6 +17,7 @@ pub(super) struct Pending {
     pub incarnation: Arc<str>,
     pub token: u64,
     pub request: Request<Commit>,
+    pub archive: Option<RunArchive>,
     /// How to go on after a part of an inventory.
     pub parts: Option<Arc<Parts>>,
 }
@@ -48,6 +49,7 @@ impl Journal {
     ) -> io::Result<Pending> {
         let engine = &self.engine;
         let id = engine.worktree().to_owned();
+        let mut archive = None;
         let mut parts = None;
         let job = match write {
             Write::Revision(stage) => {
@@ -258,6 +260,20 @@ impl Journal {
                 let more = engine.runs_more();
                 let mut results = results::capture(engine)?;
                 results.checkpoint_id = checkpoint(engine);
+                if self.scratch.is_live() {
+                    let store = self.scratch.database(squeal_store::StoreKind::Main)?;
+                    // Name the directory in this transaction. Transfer the
+                    // output only once it cannot crowd out the result.
+                    match engine.reserve_archive(store.parent().unwrap()) {
+                        Ok(dest) => {
+                            results.log_dir = dest.path().to_string_lossy().into_owned();
+                            archive = Some(dest);
+                        }
+                        Err(e) => {
+                            eprintln!("squeal: saving output for run {}: {e}", batch.run.run_id)
+                        }
+                    }
+                }
                 let delta = inventory::Delta::capture(engine)?;
                 let priority = if engine
                     .active_tiers()
@@ -330,6 +346,7 @@ impl Journal {
             incarnation: self.incarnation.clone(),
             token,
             request: Request::new(job),
+            archive,
             parts,
         })
     }

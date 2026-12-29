@@ -24,6 +24,7 @@ use std::{
 };
 
 mod rules;
+mod size;
 pub(super) use self::rules::PAGE;
 
 /// Keys of a read that gave way again and again.
@@ -37,44 +38,26 @@ fn most(now: usize, took: Duration) -> usize {
     next.clamp(ROWS / 4, ROWS)
 }
 
-/// The longest time of all registered worktrees whose settings can be read.
-fn retention(cleaner: &Cleaner<'_>) -> io::Result<Option<f64>> {
-    let mut longest = None::<f64>;
-    for worktree in removal::registered(&cleaner.service.scratch)? {
-        cleaner.going()?;
-        let Ok(loaded) = load_bounded_policy(Path::new(&worktree.root)) else {
-            continue;
-        };
-        let days = loaded
-            .policy
-            .get("store")
-            .and_then(|s| match s["retentionDays"] {
-                Value::Int(n) => Some(n as f64),
-                Value::Real(n) => Some(n),
-                _ => None,
-            });
-        longest = longest.into_iter().chain(days).reduce(f64::max);
-    }
-    Ok(longest)
-}
-
 impl Cleaner<'_> {
     pub(super) fn age(&mut self) -> io::Result<()> {
         let scratch = &self.service.scratch;
         let now = hooks::now().map_err(|_| io::Error::other("clock"))?;
-        let Some(days) = retention(self)? else {
+        let Some((days, cap)) = size::limits(self)? else {
             return Ok(());
         };
         let cutoff = now.saturating_sub((days * DAY as f64) as i64);
         let all = |_: &mut Self, _: &mut Vec<Key>| Ok(());
         self.walk(&RESULTS, cutoff, all)?;
-        let named = self.named(cutoff)?;
-        for rule in [&TEXTS, &RUNS] {
-            self.walk(rule, cutoff, |_, due| {
-                due.retain(|key| !matches!(&key[0], Cell::Text(id) if named.contains(id)));
-                Ok(())
-            })?;
+        let named = Arc::new(self.named(cutoff)?);
+        let spare = |_: &mut Self, due: &mut Vec<Key>| {
+            due.retain(|key| !matches!(&key[0], Cell::Text(id) if named.contains(id)));
+            Ok(())
+        };
+        self.walk(&TEXTS, cutoff, spare)?;
+        if let Some(cap) = cap {
+            self.evict(cap, &named)?;
         }
+        self.walk(&RUNS, cutoff, spare)?;
         for rule in [&CHECKPOINTS, &CHECKS, &IMPORTS, &COUNTS] {
             self.walk(rule, cutoff, all)?;
         }
@@ -97,6 +80,9 @@ impl Cleaner<'_> {
         })?;
         for rule in [&CODE_CHECKS, &LINT_RESULTS, &LINT_CHECKS] {
             self.walk(rule, cutoff, all)?;
+        }
+        for kind in StoreKind::ALL {
+            self.vacuum(kind)?;
         }
         let store = scratch.database(Main)?;
         self.logs(&store.with_file_name("runs"), cutoff.min(now - DAY))
@@ -122,9 +108,18 @@ impl Cleaner<'_> {
                 let (start, keys) = (Instant::now(), due.clone());
                 let take = move |tx: &Transaction<'_>| rule.take(tx, &keys[from..], cutoff, rows);
                 let job = Job::new("cleaner", Priority::Prune, take);
-                from += self.write(rule.kind, job.declared(Effect::no_result))?;
+                let (done, logs) = self.write(rule.kind, job.declared(Effect::no_result))?;
+                from += done;
                 rows = most(rows, start.elapsed());
                 self.pause(start)?;
+                if !logs.is_empty() {
+                    // A removed run does not have the orphan log's one-day grace.
+                    let store = self.service.scratch.database(Main)?;
+                    for id in logs {
+                        self.going()?;
+                        remove_log(&store.with_file_name("runs"), &id)?;
+                    }
+                }
             }
             last = keys.pop();
             if last.is_none() {
@@ -221,6 +216,9 @@ impl Cleaner<'_> {
     /// Folders of `runs/` that no run has any more, those of `squeal code`
     /// gates with them.
     fn logs(&mut self, runs: &Path, before: i64) -> io::Result<()> {
+        if !runs.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            return Ok(());
+        }
         let mut old = vec![];
         for entry in fs::read_dir(runs).into_iter().flatten() {
             self.going()?;
@@ -239,13 +237,27 @@ impl Cleaner<'_> {
         let run = "SELECT 1 FROM runs WHERE id=?";
         for entry in old {
             let name = entry.file_name();
-            let name = name.to_string_lossy();
+            let Some(name) = name.to_str() else { continue };
             if !self.read(Main, |tx, _| tx.prepare(run)?.exists([&name]))? {
-                fs::remove_dir_all(entry.path())?;
+                remove_log(runs, name)?;
             }
         }
         Ok(())
     }
+}
+
+// Never take a path from runs.log_dir, or follow a replaced runs directory.
+fn remove_log(runs: &Path, id: &str) -> io::Result<()> {
+    if matches!(id, "" | "." | "..") || id.contains('/') {
+        return Ok(());
+    }
+    let path = runs.join(id);
+    if runs.symlink_metadata().is_ok_and(|m| m.is_dir())
+        && path.symlink_metadata().is_ok_and(|m| m.is_dir())
+    {
+        fs::remove_dir_all(path)?;
+    }
+    Ok(())
 }
 
 fn lists(tx: &Transaction<'_>, cutoff: i64) -> Result<HashSet<String>> {

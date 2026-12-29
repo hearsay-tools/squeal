@@ -69,6 +69,10 @@ inventory transaction. An own set at the present key, or one that cannot be
 read, stays. An older one is replaced, and its failed checks that pass now
 write `fail-to-pass` in that transaction, at this worktree's revision. The
 adopted set then has the present key, so no later listing writes them again.
+Only an adoption touches `last_used_at`, in the same inventory transaction,
+by key and run, once the previous use is more than an hour old (032-1133).
+It moves the result in the size queue, not its `recorded_at` age. The read,
+a rejected adoption and reclassification of a retained key are not hits.
 Another worktree's failure is run here before it counts, by the human's
 ruling of 2026-10-09 (001-170). At a first
 listing the engine owes that run, as it owes a predecessor's `queued` row, so

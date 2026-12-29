@@ -23,6 +23,7 @@ impl Driver {
         let quiet = e.control().quiet;
         let still = self.refresh.is_none()
             && self.remote.still()
+            && self.notes.still()
             && !self.checkpoint.busy()
             && self.claims.still()
             && self.host.as_ref().is_none_or(host_wait::Desk::still)

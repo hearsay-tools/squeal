@@ -91,6 +91,7 @@ pub(super) struct Run<'a> {
     bytecode: PathBuf,
     runtime: PathBuf,
     logs: PathBuf,
+    output: Option<PathBuf>,
     job: Arc<Job>,
     start: Instant,
     /// Its commands that did not end by themselves.
@@ -119,9 +120,12 @@ impl<'a> Run<'a> {
         let digest = (selection.pytest.as_ref())
             .map(|proof| proof.hash.clone())
             .ok_or_else(|| io::Error::other("missing selected Python proof"))?;
+        let project = python::project(v)?;
+        let output = python::logs::directory(&job, &project.name);
         Ok(Self {
             tree,
-            project: python::project(v)?,
+            project,
+            output,
             size: batch_size(v),
             digest,
             bytecode: kept_bytecode(dir, &beside.ready.id, idle)?,
@@ -212,7 +216,7 @@ impl<'a> Run<'a> {
         let mut run =
             RunReport::container(&self.project.name, ended, &left, end, self.job.timeout)?;
         run.duration_ms = self.start.elapsed().as_millis() as u64;
-        Ok(report::Report::pytest(run).finish())
+        Ok(python::logs::finish(self.output.as_deref(), run))
     }
 
     /// Waits for a place among the runs of this project.
@@ -230,10 +234,11 @@ impl<'a> Run<'a> {
         let (tree, p, job) = (self.tree, &self.project, &*self.job);
         let logs = &self.logs.join(n.to_string());
         fs::create_dir(logs)?;
+        let output = self.output.as_ref().unwrap_or(&job.logs);
         let mut batch = Batch::new(
             command(tree, p)?,
-            job.logs.join(format!("out-{n}")),
-            job.logs.join(format!("err-{n}")),
+            output.join(format!("stdout-{n}.log")),
+            output.join(format!("stderr-{n}.log")),
             self.left_ms(),
         );
         batch.args = vec![

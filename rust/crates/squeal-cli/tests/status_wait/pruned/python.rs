@@ -107,3 +107,25 @@ fn hooks_tell_pytest_after_the_clean_up_took_the_runs() {
 fn hooks_tell_pytest_in_a_container_after_the_clean_up_took_the_runs() {
     told(true);
 }
+
+#[test]
+fn pytest_keeps_only_the_report_and_console_here_and_in_the_container() {
+    for container in [false, true] {
+        let (r, _peer) = bed(container, "assert False", "");
+        let mut child = r.start();
+        r.run(&["run", "--all", "--wait=15000"], 1);
+        r.stop();
+        assert!(child.wait().unwrap().success());
+        let sql = "SELECT log_dir FROM runs WHERE test_files LIKE '%test_z.py%'
+            ORDER BY rowid DESC LIMIT 1";
+        let dir: String = r.store().query_row(sql, [], |row| row.get(0)).unwrap();
+        let logs = Path::new(&dir).join("pytest/z");
+        for name in ["run.json", "stdout-0.log", "stderr-0.log"] {
+            assert!(
+                logs.join(name).is_file(),
+                "container={container} {logs:?}/{name}"
+            );
+        }
+        assert_eq!(fs::read_dir(logs).unwrap().count(), 3);
+    }
+}

@@ -6,6 +6,7 @@ mod edit;
 mod guard;
 mod imported;
 mod left_out;
+mod lint;
 mod looks;
 mod merge;
 mod move_up;

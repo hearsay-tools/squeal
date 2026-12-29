@@ -226,8 +226,13 @@ test('works',()=>{{if(red)throw Error('red')}});"
     assert_eq!(looks(&repo), []);
     let notes = meta(&repo, &format!("notes.{}", wt(&repo.root)));
     let notes = notes.as_array().unwrap();
-    assert_eq!(notes.len(), 1, "{notes:?}");
-    let text = notes[0]["text"].as_str().unwrap();
+    // The host can also warn about the bare x and settle tests (032-1126).
+    let mut breaks = notes
+        .iter()
+        .map(|n| n["text"].as_str().unwrap())
+        .filter(|s| s.contains("a mass break"));
+    let text = breaks.next().expect("the mass break note");
+    assert_eq!(breaks.next(), None, "{notes:?}");
     let named = text
         .strip_prefix(
             "9 test files failed anew in one tier, more than the 8 Squeal re-runs: \

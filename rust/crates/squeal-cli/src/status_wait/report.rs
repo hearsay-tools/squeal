@@ -92,19 +92,26 @@ fn left(status: &Value, rev: i64) -> String {
     }
 }
 
-pub(super) fn print(
-    a: Answer,
+pub(super) fn decide<'a>(
+    a: &'a Answer,
     opts: &Options,
-    io: &mut Io<'_>,
     now: impl FnOnce() -> Instant,
-) -> u8 {
-    let (decision, elapsed) = match opts.wait {
+) -> (Option<Decision<'a>>, Duration) {
+    match opts.wait {
         Some(limit) if !opts.paths.is_empty() => {
-            let (decision, elapsed) = Decision::wait(&a, limit, now);
+            let (decision, elapsed) = Decision::wait(a, limit, now);
             (Some(decision), elapsed)
         }
         _ => (None, now().duration_since(a.start)),
-    };
+    }
+}
+pub(super) fn print(
+    a: &Answer,
+    opts: &Options,
+    io: &mut Io<'_>,
+    (decision, elapsed): (Option<Decision<'_>>, Duration),
+    lint: Option<lint::Report>,
+) -> u8 {
     let ms = elapsed.as_millis() as i64;
     let command = squeal_status::harness::status_command(
         io.env,
@@ -155,14 +162,14 @@ pub(super) fn print(
             vec![line],
         )
     } else {
-        let decision = decision.unwrap_or_else(|| Decision::classify(&a));
+        let decision = decision.unwrap_or_else(|| Decision::classify(a));
         let (payload, lines) = super::named::named(
-            &a,
+            a,
             decision,
             ms,
             opts,
             &command.to_string_lossy(),
-            rev,
+            lint,
             &after,
         );
         let code = n(&payload["code"]) as u8;

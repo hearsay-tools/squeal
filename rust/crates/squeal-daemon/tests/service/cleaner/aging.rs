@@ -149,7 +149,7 @@ fn a_set_that_somebody_uses_again_stays_and_one_goes_as_a_whole() {
     open(&f, Main).execute(used, []).unwrap();
     let tx = db.transaction().unwrap();
     let more = RESULTS.take(&tx, &due[1..], cutoff, ROWS).unwrap();
-    assert_eq!(more, 3);
+    assert_eq!(more, (3, vec![]));
     let [_, left] = RESULTS.page(&tx, None, cutoff, PAGE).unwrap();
     assert_eq!(keys(&left), all[..1]);
     let sql = "SELECT count(*) FROM results WHERE key IN ('due: unused','large')";
@@ -173,7 +173,7 @@ fn after_each_write_a_set_is_whole_or_gone_and_its_run_goes_later() {
     let (mut from, mut left) = (0, Vec::<[i64; 3]>::new());
     while from < due.len() {
         let tx = db.transaction().unwrap();
-        from += RESULTS.take(&tx, &due[from..], cutoff, ROWS).unwrap();
+        from += RESULTS.take(&tx, &due[from..], cutoff, ROWS).unwrap().0;
         // Though nothing asks for a run before all results are done.
         RUNS.take(&tx, &[vec!["whole".to_owned().into()]], cutoff, ROWS)
             .unwrap();
@@ -200,7 +200,7 @@ fn a_step_ends_after_256_rows() {
     let [keys, due] = TEXTS.page(&tx, None, now, PAGE).unwrap();
     assert_eq!([keys.len(), due.len()], [404, 402]);
     // Unless its 50 ms end it before.
-    assert!(TEXTS.take(&tx, &due, now, ROWS).unwrap() <= ROWS);
+    assert!(TEXTS.take(&tx, &due, now, ROWS).unwrap().0 <= ROWS);
     // A slow write halves the next one, down to a quarter.
     let after = |now, ms| most(now, Duration::from_millis(ms));
     let all = [after(256, 60), after(64, 60), after(128, 9), after(256, 9)];
@@ -257,3 +257,41 @@ fn finding_a_newer_main_result_skips_other_worktrees_history() {
     let steps = ask.get_status(rusqlite::StatementStatus::VmStep);
     assert!(steps < 1024, "{steps} steps for one key");
 }
+
+#[test]
+fn a_link_in_place_of_runs_never_takes_another_folders_files() {
+    let (f, now) = filled();
+    let store = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let log = outside.path().join("not a run");
+    fs::create_dir(&log).unwrap();
+    let runs = store.path().join("runs");
+    std::os::unix::fs::symlink(outside.path(), &runs).unwrap();
+    Cleaner::new(&f.service).logs(&runs, now + DAY).unwrap();
+    assert!(log.is_dir());
+}
+
+#[test]
+fn a_run_keeps_its_log_until_the_write_that_actually_takes_it() {
+    let (f, now) = filled();
+    let runs = tempfile::tempdir().unwrap();
+    let mut db = open(&f, Main);
+    let tx = db.transaction().unwrap();
+    let names = ["due", "due: replaced"];
+    let keys = names.map(|id| {
+        fs::create_dir(runs.path().join(id)).unwrap();
+        vec![Cell::Text(id.into())]
+    });
+    let (_, logs) = RUNS.take(&tx, &keys, now, ROWS).unwrap();
+    tx.commit().unwrap();
+    // The first has a result, the other is gone despite its young directory.
+    assert_eq!(logs, [names[1]]);
+    for id in logs {
+        remove_log(runs.path(), &id).unwrap();
+    }
+    assert!(runs.path().join(names[0]).is_dir());
+    assert!(!runs.path().join(names[1]).exists());
+}
+
+#[path = "aging/cap.rs"]
+mod cap;

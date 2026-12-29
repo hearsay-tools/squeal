@@ -76,6 +76,15 @@ There is no store connection, socket, shared capacity manager or runtime here.
   Shutdown without a pending result also cleans up. An abandoned registration,
   unacknowledged shutdown or failed cleanup can leave scratch in the caller's
   temp. Retire that temp only after its owner and writer are both finished.
+  The live journal reserves a `RunArchive` before writing the result (032-1131).
+  Only after the main store commits, before ack, does `finish` move the files
+  by rename, copying only between mounts or without rename support. Failure
+  drops the partial directory, not the result. A reader between commit and
+  `finish` can still see no log. Only output, events and reports go to the store's
+  `runs/<id>` (0700 directories, 0600 files); the graphs stay in scratch.
+  A container stages its JS output before releasing the mount. A remote
+  contributes only the files and bytes its wire returned. A missing log
+  does not change the test verdict.
 * `shutdown(self)` stops an active call, closes hosts and drops the feed.
   Resolve pending writes first. For a final report use `cancel` and keep
   stepping to its ack before shutdown. Shutdown itself discards uncommitted

@@ -64,7 +64,8 @@ fn output(a: Answer, opts: &Options, after_marker: Duration) -> (u8, String, Str
         origin: start,
         now: 0.,
     };
-    let code = report::print(a, opts, &mut io, || clock.get());
+    let decision = report::decide(&a, opts, || clock.get());
+    let code = report::print(&a, opts, &mut io, decision, None);
     assert_eq!(clock.get(), printed);
     (
         code,

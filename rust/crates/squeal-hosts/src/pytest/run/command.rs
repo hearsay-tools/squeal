@@ -108,11 +108,12 @@ impl Command<'_> {
         let env = self.env;
         let p = env.project;
         let i = batch.index;
+        let output = self.opts.output.unwrap_or(self.dir);
         let mut g = GroupProcessOptions::new(
             env.tree,
             &env.discovery.python,
-            self.dir.join(format!("stdout-{i}.log")),
-            self.dir.join(format!("stderr-{i}.log")),
+            output.join(format!("stdout-{i}.log")),
+            output.join(format!("stderr-{i}.log")),
         );
         g.cwd = env.cwd.clone();
         g.idle_io = self.opts.idle_io;

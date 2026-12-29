@@ -36,6 +36,8 @@ use std::{
 };
 
 pub struct RunOptions<'a> {
+    /// A caller-owned private directory for stdout/stderr. All other files are scratch.
+    pub output: Option<&'a Path>,
     pub batch_size: usize,
     pub alone: HashSet<String>,
     pub pool: ProcessPoolOptions<'a, Batch>,
@@ -47,6 +49,7 @@ pub struct RunOptions<'a> {
 impl Default for RunOptions<'_> {
     fn default() -> Self {
         Self {
+            output: None,
             batch_size: 5,
             alone: Default::default(),
             pool: Default::default(),
@@ -206,7 +209,7 @@ pub fn run_pytest(
             continue;
         };
         let parsed = reports.remove(&i).expect("started batch ended")?;
-        let stderr = dir.join(format!("stderr-{i}.log"));
+        let stderr = opts.output.unwrap_or(dir).join(format!("stderr-{i}.log"));
         if let Some(reason) = report.merge(
             parsed,
             unit,

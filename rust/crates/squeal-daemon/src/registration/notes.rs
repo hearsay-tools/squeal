@@ -9,7 +9,7 @@ use crate::{
     writer::{self, Job, Priority, Writer},
 };
 use rusqlite::{OptionalExtension, Transaction};
-use squeal_json::{Object, Value, parse, to_string};
+use squeal_json::{JsString, Object, Value, parse, to_string};
 use squeal_store::StoreKind;
 use std::io;
 
@@ -66,18 +66,7 @@ pub(crate) fn add(
     revision: Option<i64>,
     reason: Option<Value>,
 ) -> io::Result<Job<()>> {
-    let mut note = Object::new();
-    note.insert("at", epoch()?);
-    if let Some(topic) = topic {
-        note.insert("topic", topic);
-    }
-    note.insert(
-        "text",
-        squeal_keys::volatile::strip_vt_control(
-            &text.into(),
-            squeal_keys::volatile::VtPattern::Node24_21,
-        ),
-    );
+    let mut note = plain(epoch()?, text.into(), topic.map(Into::into));
     if let Some(reason) = reason {
         note.insert("notRun", reason);
     }
@@ -86,6 +75,19 @@ pub(crate) fn add(
         insert(tx, &id, note.clone(), revision)
     })
     .declared(|| writer::Effect::NoObservations))
+}
+
+pub(super) fn plain(at: i64, text: JsString, topic: Option<JsString>) -> Object {
+    let mut note = Object::new();
+    note.insert("at", at);
+    if let Some(topic) = topic {
+        note.insert("topic", topic);
+    }
+    note.insert(
+        "text",
+        squeal_keys::volatile::strip_vt_control(&text, squeal_keys::volatile::VtPattern::Node24_21),
+    );
+    note
 }
 
 /// `note` has its time and text, and may have a topic.
@@ -108,8 +110,12 @@ pub(crate) fn insert(
         )?,
     };
     note.insert("revision", revision);
+    append(&mut rows, Value::Object(note));
+    set(tx, &key, &to_string(&Value::Array(rows)))
+}
+
+pub(super) fn append(rows: &mut Vec<Value>, note: Value) {
     let named = note.get("topic").is_some();
-    let note = Value::Object(note);
     let same = |v: &Value| named && v["topic"] == note["topic"];
     let mut drop = (rows.iter().filter(|v| same(v)).count()).saturating_sub(2);
     rows.retain(|v| {
@@ -119,7 +125,6 @@ pub(crate) fn insert(
     });
     rows.push(note);
     rows.drain(..rows.len().saturating_sub(20));
-    set(tx, &key, &to_string(&Value::Array(rows)))
 }
 
 /// The text of the last note of `topic`.

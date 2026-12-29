@@ -239,3 +239,31 @@ fn each_clean_up_at_one_state_is_answered() {
         assert!(child.wait().unwrap().success());
     }
 }
+
+#[test]
+fn node_in_a_container_keeps_the_test_output_on_the_host() {
+    let r = Repo::new();
+    python::docker(&r.home, &[&r.root]);
+    fs::write(
+        r.home.join("js"),
+        format!("{}\n", std::env::var("PATH").unwrap()),
+    )
+    .unwrap();
+    fs::write(
+        r.root.join("squeal.config.json"),
+        r#"{
+        "nodeTest":[{"name":"app","include":["*.test.mjs"],"container":"backend"}],
+        "containers":{"backend":{"image":"demo","keyMode":"image-id"}},
+        "coverage":{"enabled":false}}"#,
+    )
+    .unwrap();
+    let mut child = r.start();
+    r.run(&["run", "--all", "--wait=15000"], 0);
+    r.stop();
+    assert!(child.wait().unwrap().success());
+    let sql = "SELECT log_dir FROM runs ORDER BY rowid DESC LIMIT 1";
+    let dir: String = r.store().query_row(sql, [], |row| row.get(0)).unwrap();
+    let logs = Path::new(&dir).join("node-test/app");
+    assert!(logs.join("events-0.ndjson").is_file(), "{logs:?}");
+    assert!(logs.join("run.json").is_file());
+}

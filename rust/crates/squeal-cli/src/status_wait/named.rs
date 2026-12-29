@@ -14,9 +14,10 @@ pub(super) fn named(
     ms: i64,
     opts: &Options,
     cmd: &str,
-    rev: i64,
+    lint: Option<lint::Report>,
     after: &str,
 ) -> (Value, Vec<String>) {
+    let rev = n(&a.status["revision"]);
     let sel = &a.selected;
     let Decision {
         outcome,
@@ -302,6 +303,12 @@ pub(super) fn named(
             ". For the verdict, wait {when}: `{cmd} status --wait {} {paths}`",
             opts.wait.map_or(60000, |d| d.as_millis())
         );
+    }
+    if let Some(lint) = lint {
+        if !opts.json {
+            lint.lines(cmd, &mut lines);
+        }
+        insert(&mut payload, "lint", lint.value);
     }
     lines.push(line);
     (payload, lines)

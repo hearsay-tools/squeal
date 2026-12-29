@@ -107,15 +107,28 @@ impl WorktreeEngine {
         grant: impl FnMut(squeal_scheduler::Ask) -> Option<squeal_scheduler::Grant>,
         sample: impl FnOnce() -> Option<f64>,
     ) -> io::Result<u64> {
+        self.step_collect(now, at, grant, sample, |_, _| {})
+    }
+
+    /// As `step_collect_coverage`, forwarding notes from discovery and run
+    /// sessions (including an owned pass) to the worktree owner.
+    pub fn step_collect(
+        &mut self,
+        now: u64,
+        at: i64,
+        grant: impl FnMut(squeal_scheduler::Ask) -> Option<squeal_scheduler::Grant>,
+        sample: impl FnOnce() -> Option<f64>,
+        mut note: impl FnMut(squeal_json::JsString, Option<squeal_json::JsString>),
+    ) -> io::Result<u64> {
         let mut coverage = vec![];
         let wake = self.step_with_load(
             now,
             at,
             grant,
-            |ev| {
-                if let Event::Coverage(wire) = ev {
-                    coverage.push(wire);
-                }
+            |ev| match ev {
+                Event::Coverage(wire) => coverage.push(wire),
+                Event::Note { text, topic } => note(text, topic),
+                _ => (),
             },
             sample,
         )?;

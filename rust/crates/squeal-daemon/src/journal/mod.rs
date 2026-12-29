@@ -311,6 +311,12 @@ impl Journal {
             self.pending = Some(Pending { request, ..pending });
             return Ok(Progress::Pending);
         }
+        if let Some(archive) = pending.archive {
+            let path = archive.path().to_owned();
+            if let Err(e) = archive.finish() {
+                eprintln!("squeal: saving output in {}: {e}", path.display());
+            }
+        }
         self.mapper.enqueue(&mut self.engine);
         if let Some(job) = self.coverage_job()
             && let Some(writer) = self.writer.code()

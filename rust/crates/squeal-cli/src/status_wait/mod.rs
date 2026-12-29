@@ -31,6 +31,7 @@ mod decision;
 mod details;
 mod edit;
 mod focus;
+mod lint;
 pub(crate) mod live;
 pub(crate) mod look;
 mod move_up;
@@ -460,7 +461,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         };
         if let Some(rest) = rest {
             std::thread::sleep(rest);
-            asks.unheard(io);
+
             // The read above was for the wait: it says current of what no look confirmed.
             if !refreshed && !look::confirmed(&root, no_daemon) {
                 if opts.paths.is_empty() {
@@ -471,20 +472,40 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     selected = read;
                 }
             }
-            return report::print(
-                Answer {
-                    status,
-                    selected,
-                    outcome: outcome.unwrap_or("timeout"),
-                    start,
-                    edit,
-                    synced,
-                    asked: asks.committed,
-                },
-                opts,
-                io,
-                Instant::now,
-            );
+            let answer = Answer {
+                status,
+                selected,
+                outcome: outcome.unwrap_or("timeout"),
+                start,
+                edit,
+                synced,
+                asked: std::mem::take(&mut asks.committed),
+            };
+            // Decide tests first: even a busy lint store cannot invalidate a
+            // timely verdict. If we wait for lint, re-prove the whole cut.
+            let decided = report::decide(&answer, opts, Instant::now);
+            let lint = if named_wait {
+                lint::read(&store, &io.cwd, n(&answer.status["revision"]), end)
+            } else {
+                None
+            };
+            if opts.checks.is_empty()
+                && matches!(outcome, Some("settled" | "unmatched"))
+                && answer.status["daemon"]["state"] == "alive"
+                && lint.as_ref().is_some_and(lint::Report::waits)
+                && let pace::Next::Pass(pause) =
+                    pace.next(end.saturating_duration_since(Instant::now()), base, spent)
+                && end.saturating_duration_since(Instant::now())
+                    >= pause + pace::TAIL + spent.pass.saturating_sub(spent.call)
+            {
+                std::thread::sleep(pause);
+                if pace::may_start(end.saturating_duration_since(Instant::now())) {
+                    asks.committed = answer.asked;
+                    continue;
+                }
+            }
+            asks.unheard(io);
+            return report::print(&answer, opts, io, decided, lint);
         }
     }
 }

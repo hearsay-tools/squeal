@@ -512,7 +512,17 @@ clone, so a Preflight that another worktree reads at that moment ends in
   the longest of all registered worktrees. `cleaner/aging/rules.rs` has one rule
   for each table: how a key is found, when it is due, what is deleted. A rule
   has the terms of the stable's (`src/core/store/prune-rules.ts` and its
-  neighbours). `store.maxSizeMb` and giving pages back are not done.
+  neighbours).
+- After ageing results and orphaned texts, `store.maxSizeMb` (032-1133) caps
+  used main database pages. The largest explicit limit among registered trees
+  wins. There is no cap by default. `results_by_last_use` supplies candidates,
+  by `last_used_at` then rowid, in two tiers: first unprotected sets, then
+  newest main results. Live keys never go. A hit advances the use timestamp
+  at adoption, at most once an hour per result. A write rechecks the
+  key, its use and its protection, and stops after 32 rows or 50 ms, finishing
+  the last set. Its newly orphaned failure texts go by id, not a table scan.
+- Incremental vacuum releases free pages in all three stores in steps of eight
+  pages, yielding after a step reaches 50 ms. It stops on no progress.
 - A walk reads 512 keys of a table, asks for each whether it is due, and takes
   those in writes of 256 rows or 50 ms. A write that took longer with its commit
   halves the rows of the next, down to 64. The write asks again under the lock. It
@@ -529,8 +539,10 @@ clone, so a Preflight that another worktree reads at that moment ends in
 - Two sides of a rule can lie in two stores (coverage and its results). The
   other side is read before the write. A result that comes back at an old key
   writes a new record.
-- `runs/` keeps the folder of each run in the store. Any other folder there goes
-  when it is older than the cutoff and a day: the log of a run that is gone, and
+- `runs/` keeps the folder of each run in the store. The cleaner removes a
+  dropped run's folder after the write commits (032-1131), even for a retention
+  of less than one day. The size cap in the stable counts database pages, not
+  log bytes. Other folders go after the cutoff and a day: orphaned logs and
   the logs of `squeal code` gates, which have no row.
 - The writes say that they touch no worktree's own results and keys, as the
   write of a peer does. What a failure says about other results of its test is
