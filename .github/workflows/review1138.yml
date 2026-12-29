@@ -6,6 +6,10 @@ on:
         description: Reuse the initial run's built binaries for additional cases
         required: false
         default: ''
+      mode:
+        description: extras or followup
+        required: false
+        default: extras
 permissions:
   contents: read
   actions: read
@@ -196,7 +200,7 @@ jobs:
           echo "MUTATION guard=$GUARD exit=$result"
           if [ "$result" = 0 ]; then echo "SURVIVED $GUARD"; elif grep -q 'test result: FAILED' "$RUNNER_TEMP/mutation.txt"; then echo "KILLED $GUARD"; else echo "UNVERIFIED $GUARD"; fi
   extras:
-    if: inputs.source_run != ''
+    if: inputs.source_run != '' && inputs.mode != 'followup'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -244,3 +248,51 @@ jobs:
         with:
           name: extras-${{ matrix.os }}-${{ matrix.version }}
           path: extra.jsonl
+  followup:
+    if: inputs.source_run != '' && inputs.mode == 'followup'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [head, base, stable]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - name: Stable control
+        if: matrix.version == 'stable'
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/stable" squeal--v0.1.812
+          cd "$RUNNER_TEMP/stable"
+          pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        if: matrix.version != 'stable'
+        with:
+          name: bin-ubuntu-24.04-${{ matrix.version }}
+          path: probe-bin
+          run-id: ${{ inputs.source_run }}
+          github-token: ${{ github.token }}
+      - name: Startup controls and valid run/retry requests
+        env:
+          VERSION: ${{ matrix.version }}
+        shell: bash
+        run: |
+          set -o pipefail
+          if [ "$VERSION" = stable ]; then
+            cli="[\"$(command -v node)\",\"$RUNNER_TEMP/stable/plugins/claude-code/dist/cli/squeal.mjs\"]"
+          else
+            chmod +x probe-bin/squeal
+            cli="[\"$(realpath probe-bin/squeal)\"]"
+          fi
+          python3 .github/review1138/followup.py --version "$VERSION" --bin "$cli" | tee followup.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: followup-${{ matrix.version }}
+          path: followup.jsonl
