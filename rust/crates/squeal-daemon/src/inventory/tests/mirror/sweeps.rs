@@ -157,3 +157,25 @@ fn two_hundred_edits_leave_only_keys_lost_with_the_mirror() {
     store.publish(&a);
     assert_eq!(store.count(WALKS), 100);
 }
+
+#[test]
+fn a_whole_pass_abandoned_at_a_busy_store_is_due_next_time() {
+    let mut store = Store::new();
+    let mut a = listing("a", 5);
+    store.publish(&a);
+    mirror::age();
+    rekey(&mut a, 3, "new");
+    let tx = store.db.transaction().unwrap();
+    a.replace_tracked(&tx).unwrap();
+    let sweep = a.sweep(&tx).unwrap().unwrap();
+    assert!(sweep.is_whole());
+    tx.commit().unwrap();
+    // As after the journal gives up on BEGIN IMMEDIATE and drops its job.
+    drop(sweep);
+    forget();
+    store.publish(&a);
+    assert_eq!(store.count(WALKS), 6);
+    mirror::age();
+    store.publish(&a);
+    assert_eq!(store.count(WALKS), 5);
+}

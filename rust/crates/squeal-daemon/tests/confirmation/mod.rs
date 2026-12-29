@@ -166,6 +166,9 @@ exec /usr/bin/git "$@"
     let starts = |name| fs::metadata(s.home.join(name)).unwrap().len();
     let h = pool.start(s.clone()).unwrap();
     let proof = h.evidence(end()).unwrap();
+    // 032-1150: evidence can precede the first inventory's queued sweep.
+    // Count only work requested after that writer has drained.
+    wait(|| repo.writer.stats().idle);
     let submissions = repo.writer.stats().submitted;
     let nodes = starts("node.starts");
     let git = starts("git.starts");

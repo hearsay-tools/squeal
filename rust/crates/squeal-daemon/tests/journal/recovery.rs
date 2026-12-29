@@ -159,6 +159,17 @@ fn stopped_ignored_add_survives_two_noops_but_not_incompatible_unnumbered_writes
     let mut a = repo.start("cold");
     ready(&mut a);
     let id = a.engine().worktree().to_owned();
+    // The first complete inventory queues a whole walk sweep (032-1150).
+    // Drain it before taking a foreign write lock to measure the no-op alone.
+    // One poll can collect a slice and the next submit its continuation.
+    until(|| {
+        journal::fence(&repo.writer, &id).unwrap();
+        let before = repo.writer.stats().submitted;
+        for _ in 0..2 {
+            assert!(matches!(a.poll(1000).unwrap(), Progress::Idle));
+        }
+        repo.writer.stats().submitted == before
+    });
     let evidence = || repo.read(|tx| ledger::load(tx, &id));
     let exact = evidence().exact.unwrap();
     assert!(exact.names.iter().any(|name| name == LOCK.as_bytes()));

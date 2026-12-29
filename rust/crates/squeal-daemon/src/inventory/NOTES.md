@@ -165,6 +165,8 @@ priority, even at startup. Other jobs can run between slices. A failed or
 interrupted pass, or an unknown candidate, can leave an unused walk until
 a later pass. A tentative publication may name such a walk again. Only a
 full publication schedules a sweep, and it leaves delisted files alone.
+A foreign write lock can cost a sweep 63 ms of writer backoff per attempt
+and hold off rest for 30 s without progress before the journal gives up.
 
 ## Which text a merge may copy (`splice.rs`, 032-546)
 
