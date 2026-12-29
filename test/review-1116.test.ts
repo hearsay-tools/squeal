@@ -160,7 +160,8 @@ for(const mode of modes)it(`independent mixed recording ${mode}`,{timeout:480000
  const ciRecords=parts.flatMap(p=>p.coverage?.records??[]).length;
  console.log('CI-SUMMARY',mode,'parts',parts.length,'files',parts.flatMap(p=>p.testFiles).length,'exported',exported.testFiles.length,'coverage',ciRecords);
  expect(ciRecords).toBeGreaterThanOrEqual(4);
- const ci={files:parts.flatMap(p=>p.testFiles),evidence:parts.map(p=>p.evidence),exportedFiles:exported.testFiles,coverage:parts.map(p=>p.coverage)};
+ const coverageOf=(p:any,r:any)=>({...r,sources:r.sources.map((i:number)=>p.coverage.sources[i])});
+ const ci={files:parts.flatMap(p=>p.testFiles.map((f:any)=>({...f,...(f.record===undefined?{}:{record:coverageOf(p,p.coverage.records[f.record])})}))),evidence:parts.map(p=>p.evidence),exportedFiles:exported.testFiles,coverage:parts.map(p=>p.coverage===undefined?undefined:{...p.coverage,records:p.coverage.records.map((r:any)=>coverageOf(p,r))})};
  mkdirSync(DEST,{recursive:true});writeFileSync(join(DEST,mode+'.json'),JSON.stringify(normalize({daemon,ci},root),null,2));
 });
 

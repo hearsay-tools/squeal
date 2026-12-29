@@ -58,51 +58,6 @@ jobs:
             print('DIFF',p,str(a)[:300],str(b)[:300]);return 1
           n=diff(a,b); print('EQUALITY_DIFFERENCES',n); assert n==0
           PY
-      - name: Spies throwing replacements fake Date
-        continue-on-error: true
-        working-directory: /tmp/head
-        run: REVIEW_MODE=hostile REVIEW_SNAPSHOT=/tmp/review-results/hostile pnpm exec vitest run test/review-1116.test.ts --maxWorkers=1 > /tmp/review-results/hostile.log 2>&1
-      - name: Committed tests clean candidate
-        continue-on-error: true
-        working-directory: /tmp/head
-        run: pnpm exec vitest run test/runners/observe/json-spies.test.ts test/runners/vitest/own-provider-mocks.test.ts --maxWorkers=1 > /tmp/review-results/committed.log 2>&1
-      - name: Three single-site mutations
-        continue-on-error: true
-        working-directory: /tmp/head
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import subprocess
-          mutations=[
-            ('spawn','src/runners/observe/spawn.cjs','parse(','JSON.parse(','test/runners/observe/json-spies.test.ts'),
-            ('recorder','src/runners/observe/recorder.cjs','stringify(line)','JSON.stringify(line)','test/runners/observe/json-spies.test.ts'),
-            ('provider','src/core/code/coverage/provider.mjs','stringify({ result: scripts })','JSON.stringify({ result: scripts })','test/runners/vitest/own-provider-mocks.test.ts')]
-          for name,file,old,new,test in mutations:
-            p=Path(file); original=p.read_text(); assert old in original
-            p.write_text(original.replace(old,new,1))
-            try:
-              with open('/tmp/review-results/mutation-'+name+'.log','w') as log:
-                c=subprocess.run(['pnpm','exec','vitest','run',test,'--maxWorkers=1'],stdout=log,stderr=subprocess.STDOUT).returncode
-              print('MUTATION',name,'exit',c)
-            finally:p.write_text(original)
-          PY
-      - name: Lint
-        continue-on-error: true
-        working-directory: /tmp/head
-        run: |
-          mv test/review-1116.test.ts /tmp/probe-held.ts
-          pnpm run lint > /tmp/review-results/lint.log 2>&1
-      - name: Typecheck
-        continue-on-error: true
-        working-directory: /tmp/head
-        run: pnpm run typecheck > /tmp/review-results/typecheck.log 2>&1
-      - name: Build and drift
-        continue-on-error: true
-        working-directory: /tmp/head
-        run: |
-          pnpm run build > /tmp/review-results/build.log 2>&1
-          git status --short > /tmp/review-results/build-drift.log
-          git diff --stat >> /tmp/review-results/build-drift.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
