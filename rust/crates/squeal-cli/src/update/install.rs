@@ -2,6 +2,7 @@
 //! path can only restore the exact wrapper we installed, never a later edit.
 mod history;
 mod pending;
+mod settings;
 use super::{
     Paths, Result,
     bundle::{Bundle, digest},
@@ -115,6 +116,10 @@ pub(super) enum Target {
     /// Without the guard: Codex trusts its plugin by the bytes of its files.
     CodexLauncher,
     Write(Node),
+    Settings {
+        before: Node,
+        after: Node,
+    },
     /// `known` is stable's own file or ours. Any other is the user's.
     CodexRuntime {
         native: Node,
@@ -169,7 +174,9 @@ fn commit(changes: &[Change], at: usize, gate: impl FnOnce() -> Result<()>) -> R
         if let Err(e) = step {
             let mut errors = e.to_string();
             for undo in changes[..i].iter().rev() {
-                if let Err(e) = undo.before.replace(&undo.path) {
+                if Node::read(&undo.path).is_ok_and(|now| now == undo.after)
+                    && let Err(e) = undo.before.replace(&undo.path)
+                {
                     errors.push_str(&format!("; restoring {}: {e}", undo.path.display()));
                 }
             }
@@ -193,6 +200,46 @@ pub(super) fn launcher_status(path: &Path) -> Result<&'static str> {
     }
 }
 impl Paths {
+    pub fn check_install(&self, io: &super::Io<'_>, rollback: bool) -> Result<()> {
+        let current = self.native.join("current");
+        let active = Node::read(&current)?;
+        if !matches!(active, Link(_) | Missing) {
+            return Err("expected a current symlink".into());
+        }
+        let originals = history::originals(
+            self,
+            &Node::read(&self.native.join("previous.json"))?,
+            &Node::read(&self.owned)?,
+            &current,
+            active != Missing,
+        )?;
+        if rollback {
+            if matches!(originals.get(&self.launcher), None | Some((Missing, _))) {
+                return Err("no TypeScript launcher backup to restore".into());
+            }
+        } else {
+            let mut plan = Plan::new();
+            for (dir, harness) in self.plugin_dirs(io)? {
+                self.wrappers(&mut plan, &dir, harness)?;
+            }
+            settings::plan(self, &mut plan, &originals)?;
+            plan.insert(self.launcher.clone(), Target::Launcher);
+            for (path, target) in plan {
+                if matches!(target, Target::Launcher | Target::CodexLauncher)
+                    && !originals.contains_key(&path)
+                    && launcher_status(&path)? == "unrecognized"
+                {
+                    return Err(format!(
+                        "refusing to overwrite unrecognized launcher at {}",
+                        path.display()
+                    )
+                    .into());
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn missing_native(&self) -> String {
         let dir = self.native.to_string_lossy().replace(['\r', '\n'], " ");
         format!(
@@ -237,7 +284,9 @@ esac
 
     pub(super) fn after(&self, target: Target) -> Node {
         let body = match target {
-            Target::Write(node) | Target::CodexRuntime { native: node, .. } => return node,
+            Target::Settings { after: node, .. }
+            | Target::Write(node)
+            | Target::CodexRuntime { native: node, .. } => return node,
             Target::Restore => return Missing,
             Target::Launcher => self.native_exec(),
             Target::CodexLauncher => {
@@ -272,11 +321,12 @@ esac
         let state = self.native.join("previous.json");
         let before = Node::read(&state)?;
         let owned = Node::read(&self.owned)?;
-        let mut originals = history::originals(&before, &owned, &current, active != Missing)?;
+        let mut originals = history::originals(self, &before, &owned, &current, active != Missing)?;
         let mut changes = vec![];
         let mut restored = BTreeSet::new();
         let mut publish = None;
         let (after, target) = if let Some(bundle) = bundle {
+            settings::plan(self, &mut plan, &originals)?;
             let versions = self.native.join("versions");
             fs::create_dir_all(&versions)?;
             if !versions.symlink_metadata()?.is_dir() {
@@ -296,10 +346,10 @@ esac
             plan.insert(self.launcher.clone(), Target::Launcher);
             for (path, target) in plan {
                 if matches!(target, Target::Restore) {
-                    if let Some(after) = originals.remove(&path) {
+                    if let Some((after, before)) = originals.remove(&path) {
                         restored.insert(path.clone());
                         changes.push(Change {
-                            before: Node::read(&path)?,
+                            before,
                             path,
                             after,
                         });
@@ -307,6 +357,13 @@ esac
                     continue;
                 }
                 let before = Node::read(&path)?;
+                if originals
+                    .get(&path)
+                    .is_some_and(|(_, live)| live != &before)
+                    || matches!(&target, Target::Settings{before:live,..} if live!=&before)
+                {
+                    return Err(format!("{} changed during update", path.display()).into());
+                }
                 if let Target::CodexRuntime {
                     known, selected, ..
                 } = target
@@ -331,7 +388,7 @@ esac
                     // A native-only PATH launcher is not a TS backup. Newly
                     // discovered harness launchers still need their originals.
                     if path == self.launcher && active != Missing {
-                        originals.insert(path.clone(), Missing);
+                        originals.insert(path.clone(), (Missing, before.clone()));
                     }
                 }
                 let runtime = matches!(target, Target::CodexRuntime { .. });
@@ -340,11 +397,12 @@ esac
                 // Without the file its adapter goes back to the plugin's
                 // seed, and renews itself from there.
                 originals.entry(path.clone()).or_insert_with(|| {
-                    if runtime && before == after {
+                    let original = if runtime && before == after {
                         Missing
                     } else {
                         before.clone()
-                    }
+                    };
+                    (original, before.clone())
                 });
                 if before != after {
                     changes.push(Change {
@@ -359,12 +417,12 @@ esac
                 Link(Path::new("versions").join(&bundle.version)),
             )
         } else {
-            if matches!(originals.get(&self.launcher), None | Some(Missing)) {
+            if matches!(originals.get(&self.launcher), None | Some((Missing, _))) {
                 return Err("no TypeScript launcher backup to restore".into());
             }
-            for (path, after) in originals {
+            for (path, (after, before)) in originals {
                 changes.push(Change {
-                    before: Node::read(&path)?,
+                    before,
                     path,
                     after,
                 });
