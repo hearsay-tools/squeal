@@ -15,7 +15,7 @@ fn different(on_start: &str) -> (Repo, PathBuf) {
                 "\"observedStartup\":{}",
                 to_string(&bundle["observedStartup"])
             ),
-            r#""observedStartup":[{"project":"app","paths":["new.txt"]}]"#,
+            r#""observedStartup":[{"project":"app","paths":["new.mjs"]}]"#,
         )
         .replace("\"platform\":\"", "\"platform\":\"other-")
         .replace(
@@ -23,13 +23,13 @@ fn different(on_start: &str) -> (Repo, PathBuf) {
                 "\"observed\":{}",
                 to_string(&bundle["testFiles"][0]["observed"])
             ),
-            r#""observed":{"observed":["new.txt"]}"#,
+            r#""observed":{"observed":["new.mjs"]}"#,
         );
     fs::write(&file, gzip(text.as_bytes())).unwrap();
 
     let r = clone(&from.root);
-    fs::write(r.root.join("new.txt"), "not the CI input").unwrap();
-    r.git(&["add", "new.txt"]);
+    fs::write(r.root.join("new.mjs"), "export default 1;").unwrap();
+    r.git(&["add", "new.mjs"]);
     r.git(&["commit", "-qm", "different"]);
     let copy = r.home.join("other.gz");
     fs::copy(file, &copy).unwrap();
@@ -59,7 +59,7 @@ fn importing_new_observations_in_another_environment_is_not_an_edit() {
     }
     r.has_none("after import");
     // A real edit still queues the file, including edits to the new input.
-    fs::write(r.root.join("new.txt"), "an edit").unwrap();
+    fs::write(r.root.join("new.mjs"), "an edit").unwrap();
     assert_eq!(r.state().0, "current");
     assert_eq!(r.count(RUNS), 1);
     r.stop();
@@ -138,4 +138,49 @@ fn import_leaves_a_baseline_miss_to_the_baseline() {
     assert_eq!(r.count(RUNS), 1);
     r.stop();
     assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn a_runtime_read_is_still_an_input_after_import() {
+    let (r, file) = different("lookup-only");
+    let test = format!("{TEST}\ntest('reads',()=>import(['.','new.mjs'].join('/')));");
+    fs::write(r.root.join("x.test.mjs"), test).unwrap();
+    r.git(&["commit", "-qam", "runtime read"]);
+    let mut child = r.start();
+    r.has_none("before");
+    r.run(&["run", "--all", "--force", "--wait"], 0);
+    let read = "SELECT count(*) FROM meta WHERE key='observed.app' AND value LIKE '%new.mjs%'";
+    assert_eq!(r.count(read), 1);
+    let runs = r.count(RUNS);
+    r.run(&["import", file.to_str().unwrap()], 0);
+    r.status(&["x.test.mjs"], 0);
+    assert_eq!(r.count(RUNS), runs);
+    fs::write(r.root.join("new.mjs"), "export default 2;").unwrap();
+    let end = Instant::now() + Duration::from_secs(8);
+    while r.count(RUNS) == runs {
+        assert!(Instant::now() < end, "did not run after edit");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(r.state().0, "current");
+    assert_eq!(r.count(RUNS), runs + 1);
+    r.stop();
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn a_later_import_can_fill_a_gap_when_the_run_is_no_longer_current() {
+    let (r, file) = different("lookup-only");
+    let mut child = r.start();
+    r.run(&["run", "--all", "--force", "--wait"], 0);
+    r.stop();
+    assert!(child.wait().unwrap().success());
+    let read =
+        "SELECT count(*) FROM meta WHERE key='observedStartup.app' AND value LIKE '%new.mjs%'";
+    r.run(&["import", file.to_str().unwrap()], 0);
+    assert_eq!(r.count(read), 0);
+    r.store()
+        .execute("UPDATE known_states SET validity='stale'", [])
+        .unwrap();
+    r.run(&["import", file.to_str().unwrap()], 0);
+    assert_eq!(r.count(read), 1);
 }
