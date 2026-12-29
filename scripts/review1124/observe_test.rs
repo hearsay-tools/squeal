@@ -19,7 +19,7 @@ mod review_r3_non_damage {
         let mut layout=Scratch::ensure_live(temp.path()).unwrap();
         let flag=Arc::new(AtomicBool::new(false));layout.damaged=Some(flag.clone());
         let store=super::super::database::Database::new(&layout,StoreKind::Main).unwrap();
-        let db=store.writer(true).unwrap();
+        let mut db=store.writer(true).unwrap();
         let path=layout.database(StoreKind::Main).unwrap();
         let other=Connection::open(&path).unwrap();other.busy_timeout(Duration::ZERO).unwrap();
         db.execute_batch("BEGIN IMMEDIATE").unwrap();
