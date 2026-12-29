@@ -5,7 +5,10 @@ use squeal_engine::revision::{Batch, Candidate, Disk, HeadState, Ledger, Trigger
 use squeal_keys::files::ObjectFormat;
 
 fn database() -> Result<Connection> {
-    let db = Connection::open_in_memory()?;
+    with_schema(Connection::open_in_memory()?)
+}
+
+fn with_schema(db: Connection) -> Result<Connection> {
     let schema = include_str!("../../../../../test/contracts/store/schema.sql");
     let main = schema.split_once("-- database: store.sqlite").unwrap().1;
     db.execute_batch(main.split_once("-- database: code.sqlite").unwrap().0)?;
@@ -79,6 +82,8 @@ fn partial_rows_cannot_prove_absence_even_at_the_same_revision() -> Result<()> {
 
 mod fixture;
 use fixture::{File, Root};
+#[path = "../common/isolation.rs"]
+mod isolation;
 mod restart;
 
 #[test]

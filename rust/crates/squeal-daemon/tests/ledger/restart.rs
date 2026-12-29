@@ -167,3 +167,69 @@ fn already_partial_table_cannot_be_blessed_by_inventory_commit() -> Result<()> {
     assert!(snap.rows.is_empty() && snap.exact.is_none());
     Ok(())
 }
+
+#[test]
+fn one_edit_invalidates_the_proof_without_rewriting_all_exact_names() -> Result<()> {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut db = with_schema(Connection::open(tmp.path().join("ledger.db"))?)?;
+    db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0")?;
+    let mut root = seeded(&mut db, "/repo")?;
+    let names: Vec<_> = (0..4096)
+        .map(|n| format!("nested/project/{n}/an-ignored-input.lock"))
+        .collect();
+    let names: Vec<_> = names.iter().map(|name| name.as_bytes()).collect();
+    let absent = names
+        .iter()
+        .map(|name| Candidate::absent(root.ledger.intern(name).unwrap()).ignored(true))
+        .collect();
+    let stage = root.ledger.stage(&mut File("", 0.), batch(absent)).unwrap();
+    root.pass(&mut db, stage)?;
+    root.publish(&mut db, &names)?;
+    db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")?;
+
+    let path = root.ledger.intern(b"src").unwrap();
+    let edit = root
+        .ledger
+        .stage(&mut File("edited", 3.), batch(vec![Candidate::file(path)]))
+        .unwrap();
+    root.pass(&mut db, edit)?;
+    assert!(root.snapshot(&mut db)?.exact.is_none());
+    root.publish(&mut db, &names)?;
+    assert_eq!(root.snapshot(&mut db)?.exact, Some(root.exact(&names)));
+    // The hex names alone span over 70 pages. The new proof, revision,
+    // file and stamp fit on a handful, including their indexes.
+    let frames: i64 = db.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |r| r.get(1))?;
+    assert!((1..24).contains(&frames), "{frames} WAL frames");
+    Ok(())
+}
+
+#[test]
+fn a_crash_after_the_edit_cannot_resurrect_the_previous_exact_proof() -> Result<()> {
+    const PATH: &str = "SQUEAL_TEST_LEDGER_CUT";
+    let mut tmp = None;
+    if !isolation::run_exact(std::time::Duration::from_secs(30), |cmd| {
+        let dir = tempfile::tempdir().unwrap();
+        cmd.env(PATH, dir.path().join("ledger.db"));
+        tmp = Some(dir);
+    }) {
+        let mut db = with_schema(Connection::open(std::env::var_os(PATH).unwrap())?)?;
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0")?;
+        let mut root = seeded(&mut db, "/repo")?;
+        assert!(root.snapshot(&mut db)?.exact.is_some());
+        let src = root.ledger.intern(b"src").unwrap();
+        let edit = root
+            .ledger
+            .stage(&mut File("edited", 3.), batch(vec![Candidate::file(src)]))
+            .unwrap();
+        root.pass(&mut db, edit)?;
+        // No inventory and no connection destructor to checkpoint the edit.
+        std::process::exit(0);
+    }
+    let tmp = tmp.unwrap();
+    let mut db = Connection::open(tmp.path().join("ledger.db"))?;
+    let id: String = db.query_row("SELECT id FROM worktrees", [], |r| r.get(0))?;
+    let snapshot = load(&db.transaction()?, &id)?;
+    assert_eq!(snapshot.revision, 1);
+    assert!(snapshot.exact.is_none());
+    Ok(())
+}

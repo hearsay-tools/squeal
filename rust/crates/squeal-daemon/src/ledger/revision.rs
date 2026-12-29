@@ -142,7 +142,6 @@ pub fn apply(tx: &Transaction<'_>, pass: &Revision) -> Result<Cursor> {
         // Quiet reconciliation may never publish another inventory.
         return Ok(base.clone());
     }
-    tx.execute("DELETE FROM meta WHERE key=?", [key(&base.id, "exact")])?;
     if let Some(merge) = &pass.merge {
         merge.write(tx, &base.id, base.revision)?;
     }
@@ -152,5 +151,8 @@ pub fn apply(tx: &Transaction<'_>, pass: &Revision) -> Result<Cursor> {
         append.write(tx, &base.id)?;
         revision = append.number;
     }
+    // Rotating the stamp invalidates the previous exact proof in this
+    // transaction. Keep its pages so inventory can update unchanged names
+    // in place rather than freeing and rewriting them on every edit.
     base.advance(tx, revision, &pass.head)
 }
