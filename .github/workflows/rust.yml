@@ -157,3 +157,38 @@ jobs:
           path: |
             mutation*.log
             mutations.json
+  stable_control:
+    if: github.event.inputs.only == 'stable'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: driver
+      - uses: actions/checkout@v4
+        with:
+          ref: squeal--v0.1.812
+          path: source
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: source/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: source/.node-version
+      - run: pnpm install --frozen-lockfile
+        working-directory: source
+      - name: Thirty real stable daemon controls, raw rows
+        working-directory: source
+        run: |
+          git rev-parse HEAD
+          python3 ../driver/review1136/real.py stable '${{ matrix.shard }}' | tee real.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-stable-${{ matrix.shard }}
+          path: |
+            source/real*.json
+            source/real.log
