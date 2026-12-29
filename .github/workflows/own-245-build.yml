@@ -15,7 +15,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - { side: clocks, version: 0.2.0-beta.247, ref: 262cbcae773bc0c2a5a4bf92eb2710cce2394199 }
+          - { side: line247, version: 0.2.0-beta.247, ref: acb98be80cde3c0bfd7cff693e629c79e04c4b87 }
+          - { side: new, version: 0.2.0-beta.247, ref: 2303738a5a96550b51ca3543e689a24feff3685c }
     env:
       TARGET: x86_64-unknown-linux-musl
       CARGO_INCREMENTAL: "0"

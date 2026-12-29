@@ -18,11 +18,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ["26.13.0"]
+        node: ["22.19.0", "26.13.0"]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2a50fc41ef63909b9f906966cda4eb06e84e1862
+          ref: 2303738a5a96550b51ca3543e689a24feff3685c
           persist-credentials: false
       - run: cd rust && rustup toolchain install
       - uses: actions/cache@v4
@@ -48,5 +48,13 @@ jobs:
         run: |
           export SQUEAL_NODE=$(command -v node)
           trap 'grep -E "^test |^error|^assertion.*failed|^ *(left|right):|^false hint cut|^the cut was saved|^late cut:|^still waiting|^thread .*panicked at [a-z]+/" engine.log' EXIT
-          if cargo test --locked -j 4 -p squeal-engine --test assembly -- --include-ignored --test-threads=2 discovery::cut_wait::late:: >engine.log 2>&1; then exit 1; fi
-          grep -q '^the cut was saved before the edit' engine.log
+          cargo test --locked -j 4 -p squeal-engine --test assembly -- --include-ignored --test-threads=2 discovery::hint_cut:: discovery::early_cut:: discovery::busy:: discovery::cut_aside:: discovery::cut_wait:: discovery::busy_yield:: discovery::edit:: discovery::second_edit:: beside_hung:: walks_again::long:: > engine.log 2>&1
+          grep -q "^test .*watch_cuts_before_revision_ack_and_a_second_save_wins .*ok" engine.log
+          grep -q '^test .*a_declared_input_cuts_early_only_when_imported .*ok' engine.log
+      - name: fmt and clippy
+        if: always() && matrix.node == '26.13.0'
+        working-directory: rust
+        run: |
+          cargo fmt --all -- --check > fmt.log 2>&1 || { grep -E '^[-+]' fmt.log | head -30; exit 1; }
+          cargo clippy --locked -j 4 -p squeal-scheduler -p squeal-engine --all-targets -- -D warnings > clippy.log 2>&1 || { grep -A6 '^error' clippy.log | sed -E 's@/home/[^/]+/@~/@g'; exit 1; }
+          grep Finished clippy.log
