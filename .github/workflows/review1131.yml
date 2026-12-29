@@ -1,0 +1,115 @@
+name: Review 1131 probes
+on:
+  push:
+    branches: [cez/60735288-rev-1131]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '6'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - name: Required TS gates
+        run: |
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git diff --stat
+      - name: Compile once, original code plus review tests only
+        run: |
+          cat review1131/archive_tests.rs >> rust/crates/squeal-engine/src/assembly/logs/archive.rs
+          cat review1131/cleaner_tests.rs >> rust/crates/squeal-daemon/tests/service/cleaner/aging.rs
+          cd rust
+          cargo build --locked -j 6 -p squeal-cli
+          cargo test --locked -j 6 -p squeal-engine -p squeal-daemon --features squeal-daemon/dev-harness --lib --no-run --message-format json > /tmp/units.json
+          cargo test --locked -j 6 -p squeal-cli --test cli --no-run --message-format json > /tmp/cli.json
+          cd ..
+          mkdir -p review-bins
+          cp rust/target/debug/squeal review-bins/squeal
+          python3 - <<'PY'
+          import json,shutil
+          for file in ['/tmp/units.json','/tmp/cli.json']:
+            for line in open(file):
+              r=json.loads(line)
+              if r.get('executable') and r.get('profile',{}).get('test'):
+                shutil.copy(r['executable'],'review-bins/'+r['target']['name'])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: review-bins
+          path: review-bins
+  probe:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [node, vitest, jest, pytest, guards, output]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: squeal--v0.1.812
+          path: stable
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-bins
+          path: review-bins
+      - name: Prepare runners
+        run: |
+          chmod +x review-bins/*
+          mkdir -p rust/target/debug
+          cp review-bins/squeal rust/target/debug/squeal
+          mkdir -p stable/node_modules/@parcel
+          ln -s "$PWD/node_modules/@parcel/watcher" stable/node_modules/@parcel/watcher
+          mkdir -p /tmp/review-jest
+          echo '{"name":"review-jest","private":true}' > /tmp/review-jest/package.json
+          (cd /tmp/review-jest && pnpm add jest@30.2.0)
+          ln -s /tmp/review-jest/node_modules/jest node_modules/jest
+          python3 -m venv /tmp/review-python
+          /tmp/review-python/bin/pip install -q pytest==9.2.0
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libfaketime
+      - name: Run and print every raw row
+        env:
+          PART: ${{ matrix.part }}
+          SQUEAL_NODE: node
+        run: |
+          set -o pipefail
+          case "$PART" in
+            guards)
+              review-bins/squeal_engine review1131_ --nocapture --test-threads=1
+              review-bins/squeal_daemon review1131_ --nocapture --test-threads=1
+              review-bins/squeal_daemon registration::runner_notes --include-ignored --nocapture --test-threads=1
+              review-bins/cli status_wait::lint:: --include-ignored --nocapture --test-threads=1
+              ;;
+            output)
+              review-bins/cli daemon::run_logs:: --include-ignored --nocapture --test-threads=1
+              ;;
+            *) /tmp/review-python/bin/python review1131/probe.py "$PART" ;;
+          esac
