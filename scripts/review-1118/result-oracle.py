@@ -35,10 +35,10 @@ for line in open(sys.argv[1]):
    elif not source['valid']:category=source['invalid_reason']
    elif source['outcome']=='fail':category='later-failure-at-same-key'
    else:category='matching-completed-pass'
-   counts[category]+=1;first.setdefault(category,dict(seed=e['seed'],step=e['step'],target=r['wt'],path=r['path'],key=k,base_lost_reason=reason,candidate=r,source=source))
+   counts[category]+=1;first.setdefault(category,json.loads(json.dumps(dict(seed=e['seed'],step=e['step'],target=r['wt'],path=r['path'],key=k,base_lost_reason=reason,candidate=r,source=source))))
    if actual!=expected:
     counts['UNEXPLAINED']+=1
-    print('MISMATCH',json.dumps(first[category],sort_keys=True),flush=True)
+    print('MISMATCH',json.dumps(dict(seed=e['seed'],step=e['step'],target=r['wt'],path=r['path'],key=k,base_lost_reason=reason,candidate=r,source=source,expected=expected),sort_keys=True),flush=True)
    if actual:
     assert source and source['id']==r['run'] and source['key']==k and source['inputs']==inputs[slot] and source['valid'] and source['outcome']=='pass'
 print('SERIES',seeds,'STEPS',steps,'COUNTS',json.dumps(counts,sort_keys=True))

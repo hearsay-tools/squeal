@@ -7,7 +7,9 @@ pub(crate) fn review_record(tx:&Transaction<'_>,wt:&str,file:&TestFileRef,key:&s
   let text=std::sync::Arc::new(squeal_keys::failure::failure_text(Some(&summary),&[]).unwrap());
   [Check::File,Check::Test("oracle-case".into())].into_iter().map(|check|(check,Failure{text:text.clone(),location:None})).collect()
  }else{HashMap::new()};
- let batch=Captured{run:Provenance{worktree:wt.into(),run_id:id.into(),revision:42,commit:None,dirty:true},checkpoint_id:None,revision:42,at,started_at:at-1,tier_load:None,log_dir:"/tmp/review-results".into(),end:End::Completed,selection:to_string(&Value::Array(vec![file.json()])),asked:vec![],changes:vec![Change{file:file.clone(),key:Some(key.into()),other:None,remote:None,states:vec![state(Check::File),state(Check::Test("oracle-case".into()))],failures,transitions:vec![]}],not_run:None,unresolved:vec![],keys:(0,vec![])};
+ let states=vec![state(Check::File),state(Check::Test("oracle-case".into()))];
+ let selection=to_string(&Value::Array(vec![stored::recorded(file,std::iter::once((key,states.as_slice())))]));
+ let batch=Captured{run:Provenance{worktree:wt.into(),run_id:id.into(),revision:42,commit:None,dirty:true},checkpoint_id:None,revision:42,at,started_at:at-1,tier_load:None,log_dir:"/tmp/review-results".into(),end:End::Completed,selection,asked:vec![],changes:vec![Change{file:file.clone(),key:Some(key.into()),other:None,remote:None,states,failures,transitions:vec![]}],not_run:None,unresolved:vec![],keys:(0,vec![])};
  apply(tx,&batch)?;Ok(())
 }
 #[cfg(test)]
