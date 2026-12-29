@@ -51,6 +51,12 @@ pub(crate) fn remote(id: &str, key: String, value: String) -> Job<()> {
     }
 }
 
+/// Only `notes.<id>`: status text, never an input to a key, observation,
+/// journal decision or cached test result. Not a general rule for `meta`.
+pub(super) fn note_only() -> writer::Effect {
+    writer::Effect::no_result()
+}
+
 pub(super) fn list(raw: Option<String>) -> Vec<Value> {
     match raw.and_then(|s| parse(&s).ok()) {
         Some(Value::Array(rows)) => rows,
@@ -74,7 +80,7 @@ pub(crate) fn add(
     Ok(Job::new(id.clone(), Priority::Ledger, move |tx| {
         insert(tx, &id, note.clone(), revision)
     })
-    .declared(|| writer::Effect::NoObservations))
+    .declared(note_only))
 }
 
 pub(super) fn plain(at: i64, text: JsString, topic: Option<JsString>) -> Object {

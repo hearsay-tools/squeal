@@ -69,7 +69,7 @@ impl Notes {
             };
             notes::set(tx, &key, &raw)
         })
-        .declared(|| writer::Effect::NoObservations);
+        .declared(notes::note_only);
         Request::new(replace).wait(&owner.pool.writer)?;
         self.0 = Some(current.to_vec());
         Ok(())

@@ -4,6 +4,9 @@ pub(super) mod claims;
 mod config;
 mod failed;
 pub(super) use failed::record_ended;
+#[cfg(test)]
+#[path = "../../tests/registration/first_edit.rs"]
+mod first_edit;
 mod host_slots;
 mod host_wait;
 #[cfg(test)]
