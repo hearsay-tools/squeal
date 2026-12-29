@@ -103,11 +103,24 @@ pub(super) fn closures(
 /// observations can never be overwritten by a map built before its commit.
 pub struct Maps(Vec<(String, Option<String>, String)>);
 impl Maps {
-    pub fn apply(&self, db: &Connection) -> Result<()> {
-        for (key, old, new) in &self.0 {
+    pub(super) fn fresh(
+        &self,
+        db: &Connection,
+        before: &Protected,
+        now: &Protected,
+    ) -> Result<bool> {
+        if !self.0.is_empty() && before != now {
+            return Ok(false);
+        }
+        for (key, old, _) in &self.0 {
             if &raw(db, key)? != old {
-                return Err("observations changed during import".into());
+                return Ok(false);
             }
+        }
+        Ok(true)
+    }
+    pub(super) fn apply(&self, db: &Connection) -> Result<()> {
+        for (key, _, new) in &self.0 {
             db.execute(
                 "INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",
                 [key, new],

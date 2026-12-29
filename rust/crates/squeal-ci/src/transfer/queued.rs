@@ -55,19 +55,26 @@ impl Upload {
     pub fn prepare(&self, db: &Connection, protected: &lists::Protected) -> Result<lists::Maps> {
         lists::prepare(db, &self.bundle, protected)
     }
+    /// False means the reader must prepare a new plan. Check before the
+    /// first write: a run can finish without changing a single map entry.
     pub fn begin(
         &self,
         tx: &Transaction<'_>,
         protected: &lists::Protected,
         maps: &lists::Maps,
-    ) -> Result<()> {
+    ) -> Result<bool> {
+        let current = current_files(tx)?;
+        if !maps.fresh(tx, protected, &current)? {
+            return Ok(false);
+        }
         repository::ensure_tables(tx)?;
         tx.execute(
             "INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)",
             params![self.marker(), self.at.to_string()],
         )?;
         maps.apply(tx)?;
-        lists::add_startup(tx, &self.bundle, protected, &mut ImportCounts::default())
+        lists::add_startup(tx, &self.bundle, &current, &mut ImportCounts::default())?;
+        Ok(true)
     }
     pub fn finish(&self, tx: &Transaction<'_>) -> Result<()> {
         complete(tx, &self.bundle, self.options(), &self.marker())

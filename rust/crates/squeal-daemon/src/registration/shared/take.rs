@@ -148,6 +148,31 @@ impl Work<'_> {
         }
         Ok(())
     }
+    fn begin(&self, upload: &Arc<Upload>) -> io::Result<()> {
+        for _ in 0..3 {
+            let (protected, maps) = self.read(|tx| {
+                let protected = transfer::current_files(tx)?;
+                let maps = upload.prepare(tx, &protected).map_err(sql)?;
+                Ok((protected, maps))
+            })?;
+            let begin = upload.clone();
+            let job = Job::conditional("shared", Priority::Reconcile, move |tx| {
+                let fresh = begin.begin(tx, &protected, &maps).map_err(sql)?;
+                Ok(fresh.then_some(()))
+            })
+            .signal_commit(&self.ctx.writer.stored().imports);
+            // Interrupted means a proven rollback of our superseded plan
+            // (or a stopped reader). Never replay an ambiguous write.
+            match self.write(job) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted && !self.input.stopped() => (),
+                result => return result,
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "observations changed during import; will try again",
+        ))
+    }
     pub(super) fn take(
         &self,
         commit: &str,
@@ -194,18 +219,10 @@ impl Work<'_> {
         let blobs = self
             .git(&["ls-tree", "-r", "-z", "--full-tree", commit], 30)
             .and_then(|b| blobs_of(&b).ok());
-        let protected = self.read(|tx| transfer::current_files(tx))?;
         let upload = Arc::new(Upload::new(bundle, hash, id.clone(), epoch()?).map_err(bad)?);
-        let begin = upload.clone();
-        let maps = self.read(|tx| upload.prepare(tx, &protected).map_err(sql))?;
+        self.begin(&upload)?;
         let mut proofs = transfer::Proofs::default();
         let signal = &self.ctx.writer.stored().imports;
-        self.write(
-            Job::new("shared", Priority::Reconcile, move |tx| {
-                begin.begin(tx, &protected, &maps).map_err(sql)
-            })
-            .signal_commit(signal),
-        )?;
         for batch in upload.batches() {
             let mut here = Rekeying::new(root, self.input.env.root(), blobs.as_ref());
             let paths = batch["testFiles"]

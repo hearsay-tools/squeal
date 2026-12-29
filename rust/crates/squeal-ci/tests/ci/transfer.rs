@@ -1,4 +1,5 @@
 //! D11: proof uses CI's inputs, placement uses the importing worktree's.
+mod admission;
 mod parity;
 
 use super::select::kit::{Repo, header};

@@ -10,6 +10,8 @@ pub(super) struct Search {
 struct Look {
     next: Option<Instant>,
     until: Instant,
+    // Kept on disk, but not yet in `imports` if a local run won admission.
+    pending: Option<(String, String)>,
 }
 impl Search {
     pub fn look(&mut self, work: &Work<'_>) -> Option<Instant> {
@@ -24,10 +26,19 @@ impl Search {
         let look = self.looks.entry(key.clone()).or_insert(Look {
             next: None,
             until: Instant::now() + input.window,
+            pending: None,
         });
+        if look.pending.is_some() && look.next.is_some_and(|at| Instant::now() < at) {
+            return look.next;
+        }
         if let Err(e) = work.search(&remote, &branch, &base, first, look)
             && !input.stopped()
         {
+            if e.kind() == io::ErrorKind::WouldBlock {
+                look.next = Some(Instant::now() + input.every);
+            } else {
+                look.next = None;
+            }
             work.note(&format!(
                 "could not take results: {e}; tests run here as before"
             ));
@@ -56,7 +67,10 @@ impl Work<'_> {
             return Ok(());
         };
         let candidates: Vec<_> = line.lines().filter(|s| lower_oid(s)).collect();
-        let held = self.held()?;
+        let mut held = self.held()?;
+        if let Some((commit, hash)) = &look.pending {
+            held.entry(commit.clone()).or_insert_with(|| hash.clone());
+        }
         let mut last = candidates
             .iter()
             .position(|&s| held.contains_key(s))
@@ -69,6 +83,7 @@ impl Work<'_> {
             last += 1;
             lost = true;
         }
+        look.pending = None;
         if last == 0 {
             look.next = None;
             return Ok(());
@@ -130,6 +145,11 @@ impl Work<'_> {
             match self.fetch(remote, &reference, oid) {
                 Some(bytes) => {
                     if let Err(e) = self.take(commit, &bytes, true, None) {
+                        if e.kind() == io::ErrorKind::WouldBlock {
+                            look.pending =
+                                Some((commit.into(), squeal_keys::digest::sha256_hex(&[&bytes])));
+                            return Err(e);
+                        }
                         self.note(&format!("refused {reference}: {e}"));
                     }
                 }
