@@ -75,7 +75,7 @@ jobs:
           import subprocess
           mutations=[
             ('spawn','src/runners/observe/spawn.cjs','parse(','JSON.parse(','test/runners/observe/json-spies.test.ts'),
-            ('children','src/runners/ci-runtime/children.cjs','parse(','JSON.parse(','test/runners/observe/json-spies.test.ts'),
+            ('children','src/runners/ci-runtime/children.cjs','const hooks = parse(settings)?.hooks','const hooks = JSON.parse(settings)?.hooks','test/runners/observe/json-spies.test.ts'),
             ('provider','src/core/code/coverage/provider.mjs','stringify({ result: scripts })','JSON.stringify({ result: scripts })','test/runners/vitest/own-provider-mocks.test.ts')]
           for name,file,old,new,test in mutations:
             p=Path(file); original=p.read_text(); assert old in original
