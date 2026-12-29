@@ -8,7 +8,13 @@ fn active(r: &Repo) {
         ("session-start", "SessionStart"),
         ("user-prompt-submit", "UserPromptSubmit"),
     ] {
-        let payload = squeal_json::object! {"cwd"=>r.root.to_str().unwrap(), "session_id"=>"active", "hook_event_name"=>event, "source"=>"startup", "prompt"=>"continue"};
+        let payload = squeal_json::object! {
+            "cwd"=>r.root.to_str().unwrap(),
+            "session_id"=>"active",
+            "hook_event_name"=>event,
+            "source"=>"startup",
+            "prompt"=>"continue"
+        };
         let mut child = r
             .cmd(env!("CARGO_BIN_EXE_squeal"))
             .args(["hook", "claude-code", name])
