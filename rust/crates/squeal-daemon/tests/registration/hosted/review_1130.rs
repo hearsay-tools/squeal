@@ -276,7 +276,8 @@ fn review_idle_thousand() {
 fn review_round2_owed() {
     let runner=std::env::var("REVIEW_RUNNER").unwrap();
     let mut missing=0;let mut not_started=0;let mut failed=0;
-    for repeat in 0..20 {
+    let repeats=std::env::var("REVIEW_REPEATS").ok().and_then(|s|s.parse::<usize>().ok()).unwrap_or(20);
+    for repeat in 0..repeats {
         let (h,paths,starts)=fixture(1,1,0,false,0);
         if runner=="pytest" {
             fs::remove_file(paths[0].join("0.test.mjs")).unwrap();
@@ -306,5 +307,6 @@ fn review_round2_owed() {
         println!("RAW_OWED2 runner={runner} repeat={repeat} current={current} new_run={ran} cleared={cleared} pass={pass} elapsed_ms={} node_starts={}",at.elapsed().as_millis(),fs::read_to_string(&starts).unwrap_or_default().lines().count());
         assert!(!retire(&second).failed);drop(second);assert_eq!(h.finish(),Health::Ended);
     }
-    println!("RAW_OWED2_TOTAL runner={runner} repeats=20 never_starts={not_started} missing={missing} failed={failed}");
+    println!("RAW_OWED2_TOTAL runner={runner} repeats={repeats} never_starts={not_started} missing={missing} failed={failed}");
+    if repeats==1 {assert_eq!(missing+failed,0);if runner=="pytest" {assert_eq!(not_started,0);}}
 }
