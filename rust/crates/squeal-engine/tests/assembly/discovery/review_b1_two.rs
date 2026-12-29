@@ -51,7 +51,7 @@ await import(bundle);
 "#)).unwrap();
     reg.whole_listing = 2;
     reg.long_listing = 0;
-    let config = if mode == "before" {
+    let config = if matches!(mode,"before"|"answered") {
         r#"{"runner":{"backlogTierSize":2},"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#
     } else if mode == "group" {
         r#"{"runner":{"backlogTierSize":4},"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"checks":[{"name":"suite","runner":"vitest","tests":["**/other.test.mjs"],"at":"manual"}]}"#
@@ -60,7 +60,8 @@ await import(bundle);
     };
     let mut e = busy_with(&t, reg, config);
     e.hold_until(Some(u64::MAX));
-    e.clone_times(|files| Ok(files.iter().map(|f| (f.clone(), if f.path=="other.test.mjs" {9} else if f.path=="extra.test.mjs" {3} else {1})).collect()));
+    let answered = mode=="answered";
+    e.clone_times(move |files| Ok(files.iter().map(|f| (f.clone(), if answered && matches!(f.path.as_str(),"other.test.mjs"|"extra.test.mjs") {0} else if f.path=="other.test.mjs" {9} else if f.path=="extra.test.mjs" {3} else {1})).collect()));
     t.write("extra.test.mjs", "import {it} from 'vitest';it('extra',()=>{});");
     t.write("leaf.test.mjs", r#"
 import {it,expect} from 'vitest';
@@ -77,7 +78,7 @@ it('leaf',{timeout:20000},async()=>{
     let b = files.iter().find(|f| f.path == "other.test.mjs").unwrap().clone();
     let c = files.iter().find(|f| f.path == "extra.test.mjs").unwrap().clone();
     if mode == "answered" {
-        e.request(std::slice::from_ref(&b), now() + 30000).unwrap();
+        e.request_again(std::slice::from_ref(&b), false).unwrap();
         
     }
     e.hold_until(None);
