@@ -3,176 +3,20 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: line254-independent-${{ github.ref }}
-  cancel-in-progress: false
+  actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
   CARGO_INCREMENTAL: '0'
   CARGO_TERM_COLOR: never
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: probe
-      - uses: actions/checkout@v4
-        with:
-          ref: e3073d45ef193b32e155e87f90d40dd494e4b24b
-          path: candidate
-      - uses: actions/checkout@v4
-        with:
-          ref: squeal--v0.1.812
-          path: stable
-      - uses: pnpm/action-setup@v6.1.0
-        with:
-          package_json_file: candidate/package.json
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '26.15.1'
-      - name: Private runner temp and output
-        run: |
-          mkdir -p "$RUNNER_TEMP/rv" "$GITHUB_WORKSPACE/out"
-          echo "TMPDIR=$RUNNER_TEMP/rv" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            candidate/rust/target
-          key: line254-review-build-v1
-          restore-keys: Linux-X64-cargo-
-      - name: Verify source and build runner bundles
-        working-directory: candidate
-        run: |
-          test "$(git rev-parse HEAD)" = e3073d45ef193b32e155e87f90d40dd494e4b24b
-          pnpm install --frozen-lockfile
-          set +e
-          pnpm run lint > ../out/lint.log 2>&1
-          echo "lint=$?" >> ../out/verification.txt
-          pnpm run typecheck > ../out/typecheck.log 2>&1
-          echo "typecheck=$?" >> ../out/verification.txt
-          pnpm run build > ../out/build.log 2>&1
-          echo "build=$?" >> ../out/verification.txt
-          git diff --exit-code > ../out/build-drift.log 2>&1
-          echo "build-drift=$?" >> ../out/verification.txt
-      - name: Build exact-head shipping binary and focused test harnesses
-        working-directory: candidate/rust
-        run: |
-          rustup toolchain install
-          cargo build --locked --release -p squeal-cli
-          cargo test --locked -p squeal-ci --lib --test ci --no-run
-          cargo test --locked -p squeal-daemon --features dev-harness --lib --test registration_hosted --no-run
-          cargo test --locked -p squeal-cli --test cli --no-run
-      - name: Package exact head beside its own runner bundle
-        working-directory: candidate
-        run: |
-          pnpm exec tsx scripts/package-rust-bundle.ts --target x86_64-unknown-linux-musl --binary rust/target/release/squeal --out "$RUNNER_TEMP/packages"
-          pnpm exec tsx scripts/package-rust-bundle.ts --extract "$GITHUB_WORKSPACE/bundles/head" --archive "$RUNNER_TEMP/packages/squeal-linux-x64.tar.gz" --descriptor "$RUNNER_TEMP/packages/squeal-linux-x64.sha256.json"
-          cp "$RUNNER_TEMP/packages/squeal-linux-x64.sha256.json" ../out/head-bundle.json
-      - name: Preserve stable tag bundle and install its dependencies
-        working-directory: stable
-        run: |
-          pnpm install --frozen-lockfile --prod --ignore-scripts
-          mkdir -p ../bundles/stable/plugins/claude-code
-          cp -a plugins/claude-code/dist ../bundles/stable/plugins/claude-code/
-          cp -a node_modules ../bundles/stable/
-          cp package.json ../bundles/stable/
-          git rev-parse HEAD > ../out/stable-sha.txt
-      - name: Transfer tools, keeping binary and bundle together
-        run: tar -czf "$RUNNER_TEMP/bundles.tgz" -C "$GITHUB_WORKSPACE" bundles
-      - uses: actions/upload-artifact@v4
-        with:
-          name: line254-bundles
-          path: ${{ runner.temp }}/bundles.tgz
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: line254-verification
-          path: out
-      - uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            candidate/rust/target
-          key: line254-review-build-v1
-  random:
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        version: [head, stable]
-        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.19.0'
-      - uses: actions/download-artifact@v4
-        with:
-          name: line254-bundles
-      - name: Randomized series
-        run: |
-          mkdir -p "$RUNNER_TEMP/rv" out
-          tar -xzf bundles.tgz
-          chmod +x bundles/head/bin/squeal
-          TMPDIR="$RUNNER_TEMP/rv" python3 review254/randomized.py --bundles bundles --version '${{ matrix.version }}' --shard '${{ matrix.shard }}' --out out
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: A-${{ matrix.version }}-${{ matrix.shard }}
-          path: out
-  damage:
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.19.0'
-      - uses: actions/download-artifact@v4
-        with:
-          name: line254-bundles
-      - name: Live damage cases
-        run: |
-          mkdir -p "$RUNNER_TEMP/rv" out
-          tar -xzf bundles.tgz
-          chmod +x bundles/head/bin/squeal
-          TMPDIR="$RUNNER_TEMP/rv" python3 review254/damage.py --bundles bundles --shard '${{ matrix.shard }}' --shards 30 --out out
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: B-${{ matrix.shard }}
-          path: out
-  mutation:
-    needs: build
+  base:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        case: [0,1,2,3,4,5,6,7,8,9,10,11]
     steps:
       - uses: actions/checkout@v4
         with:
-          path: probe
-      - uses: actions/checkout@v4
-        with:
-          ref: e3073d45ef193b32e155e87f90d40dd494e4b24b
+          ref: b144239dbabde455cccf648231870fe4e91054be
           path: candidate
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.19.0'
       - uses: actions/cache/restore@v4
         with:
           path: |
@@ -183,15 +27,58 @@ jobs:
           fail-on-cache-miss: true
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: 52601500901
           name: line254-bundles
-      - name: One red-proof mutation
+      - name: Build base once and keep its unchanged runner bundle beside it
+        run: |
+          mkdir -p "$RUNNER_TEMP/rv"
+          export TMPDIR="$RUNNER_TEMP/rv"
+          tar -xzf bundles.tgz
+          cd candidate/rust
+          test "$(git rev-parse HEAD)" = b144239dbabde455cccf648231870fe4e91054be
+          rustup toolchain install
+          cargo build --locked --release -p squeal-cli
+          cd ../..
+          cp -a bundles/head bundles/base
+          cp candidate/rust/target/release/squeal bundles/base/bin/squeal
+          chmod +x bundles/base/bin/squeal bundles/head/bin/squeal
+          tar -czf "$RUNNER_TEMP/attribution-bundles.tgz" bundles
+      - uses: actions/upload-artifact@v4
+        with:
+          name: attribution-bundles
+          path: ${{ runner.temp }}/attribution-bundles.tgz
+  attribution:
+    needs: base
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {version: head, series: 2, manual: ''}
+          - {version: stable, series: 2, manual: ''}
+          - {version: base, series: 2, manual: ''}
+          - {version: base, series: 2, manual: '--manual'}
+          - {version: head, series: 71, manual: ''}
+          - {version: head, series: 83, manual: ''}
+          - {version: head, series: 131, manual: ''}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: attribution-bundles
+      - name: Attribute the original disparity, then observe without new demand
         run: |
           mkdir -p "$RUNNER_TEMP/rv" out
-          tar -xzf bundles.tgz
-          chmod +x bundles/head/bin/squeal
-          TMPDIR="$RUNNER_TEMP/rv" python3 probe/review254/mutations.py --case '${{ matrix.case }}' --root candidate --bundles bundles --out out
+          tar -xzf attribution-bundles.tgz
+          chmod +x bundles/base/bin/squeal bundles/head/bin/squeal
+          TMPDIR="$RUNNER_TEMP/rv" python3 review254/attribution.py --bundles bundles --version '${{ matrix.version }}' --series '${{ matrix.series }}' ${{ matrix.manual }} --out out
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: C-${{ matrix.case }}
+          name: attribution-${{ matrix.version }}-${{ matrix.series }}-${{ matrix.manual == '' && 'auto' || 'manual' }}
           path: out
