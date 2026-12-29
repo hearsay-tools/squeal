@@ -31,6 +31,6 @@ jobs:
           for side in same cross-fail cross-ok; do
             sudo mount -t tmpfs -o size=64m,mode=0700,uid=$(id -u),gid=$(id -g) tmpfs /tmp/review1131-disk
             timeout 90 python3 full_disk.py "$side" || result=1
-            sudo umount /tmp/review1131-disk
+            sudo umount -l /tmp/review1131-disk
           done
           exit $result

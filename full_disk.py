@@ -22,11 +22,13 @@ try:
  last=repo/'.git/squeal/runs'/runs[-1][0]
  if side=='cross-fail':
   assert not last.exists() and free_after>=free_before-1048576
+  assert "No space left on device" in pathlib.Path("/tmp/review1131-disk-daemon.log").read_text()
  else:
   assert (last/'node-test/app/events-0.ndjson').stat().st_size>=32*1024*1024
  (repo/'x.test.mjs').write_text("import {test} from 'node:test';test('disk after',()=>{});")
  assert call(['status','x.test.mjs','--wait=15000','--json']).returncode==0
  print('result, follow-up, and log checks passed', flush=True)
+ call(["stop"],timeout=20)
 finally:
  try:os.killpg(p.pid,signal.SIGKILL)
  except ProcessLookupError:pass

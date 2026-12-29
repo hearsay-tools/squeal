@@ -236,7 +236,6 @@ fn a_split_log_keeps_streams_not_graphs_or_links_and_never_adopts_an_old_run() {
     root.cleanup().unwrap();
 }
 
-
 #[test]
 fn a_failed_transfer_removes_only_its_new_run_directory() {
     use std::fs;
