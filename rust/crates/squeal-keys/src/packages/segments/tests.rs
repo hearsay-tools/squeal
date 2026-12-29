@@ -2,12 +2,16 @@ use super::*;
 use std::{cell::Cell, rc::Rc};
 
 /// Every package is opaque once a closure visited it, as in a real install.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Fake {
     visited: Ids,
     closures: Rc<Cell<usize>>,
 }
 impl Graph for Fake {
+    fn fresh(&self) -> Box<dyn Graph + '_> {
+        Box::new(self.clone())
+    }
+
     fn identities(&mut self, imports: &[PackageImport]) -> Ids {
         let mut found = Ids::new();
         for entry in imports {
@@ -98,4 +102,21 @@ fn a_kept_segment_is_the_one_that_a_look_up_would_give() {
     }
     // The read of a manifest alone changed its answer in between.
     assert_ne!(answers[2], answers[4]);
+}
+
+#[test]
+fn a_runtime_lookup_cannot_make_another_projects_manifest_opaque() {
+    let deps = InstalledDependencies {
+        fingerprint: "all".into(),
+        patches: "none".into(),
+        note: None,
+        places: BTreeMap::new(),
+        graph: Some(Box::<Fake>::default()),
+    };
+    let manifest = loads("a", &["odd"], true);
+    let before = deps.project_keys(&manifest).environment;
+    assert_ne!(before, "all");
+    let runtime = loads("a", &["odd"], false);
+    assert_eq!(deps.project_keys(&runtime).environment, "all");
+    assert_eq!(deps.project_keys(&manifest).environment, before);
 }

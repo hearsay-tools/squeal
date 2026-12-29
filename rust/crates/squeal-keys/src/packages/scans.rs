@@ -4,7 +4,7 @@ use crate::js::is_js_whitespace;
 use squeal_json::JsString;
 use std::collections::HashMap;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Scans {
     types_only: HashMap<String, bool>,
     // Only identities a runtime closure has visited are scanned for opacity.
