@@ -2,7 +2,7 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,appendFileSy
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 const [bin,stable,out,side,mode]=process.argv.slice(2), plugin=resolve('plugins/claude-code');
 const temp=mkdtempSync(join(tmpdir(),'review1118-')), root=join(temp,'a');mkdirSync(root);
@@ -24,15 +24,15 @@ function hook(r,name,event,extra={}){const data={cwd:r,session_id:'review-'+id(r
 appendFileSync(join(out,`hooks-${side}.jsonl`),JSON.stringify({leg,root:roots.indexOf(r),event,status:result.status,stdout:result.stdout,stderr:result.stderr})+'\n');if(result.status)throw Error(`hook ${event} ${result.status}: ${result.stderr}`);return result.stdout;}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function current(r){return sql(`SELECT k.key,k.revision,k.pending,s.outcome,s.validity,r.run_id,r.recorded_at FROM test_file_keys k JOIN checks c ON c.project=k.project AND c.test_path=k.path AND c.kind='file' JOIN known_states s ON s.worktree_id=k.worktree_id AND s.check_id=c.id JOIN results r ON r.check_id=c.id AND r.key=k.key AND r.outcome=s.outcome WHERE k.worktree_id=? AND k.path='x.test.mjs' AND s.validity='current' AND k.pending IS NULL`,[id(r)]);}
-async function until(f,label,ms=90000){const end=Date.now()+ms;while(Date.now()<end){const v=f();if(v)return v;await sleep(100)}throw Error('TIMEOUT '+label+' '+JSON.stringify(sql('SELECT * FROM test_file_keys')));}
-function batch(r,edit){return hook(r,'post-tool-batch','PostToolBatch',{tool_calls:[{tool_name:edit?'Edit':'Read',tool_use_id:'review',tool_input:edit??{file_path:join(r,'x.test.mjs')}}]});}
-async function start(){for(const r of active)hook(r,'session-start','SessionStart',{source:'startup'});for(const r of active)await until(()=>current(r).some(x=>x.outcome==='pass'),'initial current');for(const r of active)batch(r);}
+async function until(f,label,ms=90000){const end=Date.now()+ms;while(Date.now()<end){const v=await f();if(v)return v;await sleep(100)}throw Error('TIMEOUT '+label+' '+JSON.stringify(sql('SELECT * FROM test_file_keys')));}
+function batch(r,edit){return hook(r,'post-tool-batch','PostToolBatch',{tool_calls:[{tool_name:edit?'Edit':'Read',tool_use_id:randomUUID(),tool_input:edit??{file_path:join(r,'x.test.mjs')}}]});}
+async function start(){for(const r of active)hook(r,'session-start','SessionStart',{source:'startup'});for(const r of active)await until(()=>current(r).some(x=>x.outcome==='pass'),'initial current');await sleep(1000);for(const r of active)batch(r);}
 async function stop(){for(const r of active){const q=leg==='rust'?cmd(bin,['stop'],r):cmd(process.execPath,['--disable-warning=ExperimentalWarning',join(stable,'dist/cli/squeal.mjs'),'stop'],r);if(q.status)throw Error('stop '+q.stderr);}await sleep(1000);}
 function rows(label){const tables={};for(const t of ['test_files','test_file_keys','test_file_list_walks','transitions'])tables[t]=sql('SELECT * FROM '+t);appendFileSync(join(out,`rows-${side}.jsonl`),JSON.stringify({label,leg,...tables})+'\n');}
 async function phase(bad,n,remove=false){const want=bad?'fail':'pass', marker=bad?'PASS -> FAIL':'FAIL -> PASS';const before=new Map(active.map(r=>[r,current(r)[0]?.key]));const heard=new Map(active.map(r=>[r,0]));
-for(const r of active){const edit={file_path:join(r,'x.test.mjs'),old_string:readFileSync(join(r,'x.test.mjs'),'utf8'),new_string:text(bad,n)};hook(r,'pre-tool-use','PreToolUse',{tool_name:'Edit',tool_input:edit});writeFileSync(edit.file_path,edit.new_string);const h=batch(r,edit);if(h.includes(marker))heard.set(r,heard.get(r)+1);}
+rows('before-phase-'+n);for(const r of active){const edit={file_path:join(r,'x.test.mjs'),old_string:readFileSync(join(r,'x.test.mjs'),'utf8'),new_string:text(bad,n)};hook(r,'pre-tool-use','PreToolUse',{tool_name:'Edit',tool_input:edit});writeFileSync(edit.file_path,edit.new_string);const h=batch(r,edit);if(h.includes(marker))heard.set(r,heard.get(r)+1);}
 if(remove){const gone=active.pop();const s=cmd(bin,['stop'],gone);if(s.status)throw Error(s.stderr);git(['worktree','remove','--force',gone]);console.log('REMOVED while edits open',roots.indexOf(gone));}
-for(const r of active){await until(()=>{const q=current(r)[0];return q&&q.key!==before.get(r)&&q.outcome===want},'edit '+n+' '+roots.indexOf(r));const plain=cmd(process.execPath,['--test','x.test.mjs'],r);if((plain.status===0)!==!bad)throw Error('plain mismatch');}
+for(const r of active){await until(()=>{const h=batch(r);if(h.includes(marker))heard.set(r,heard.get(r)+1);const q=current(r)[0];return q&&q.key!==before.get(r)&&q.outcome===want},'edit '+n+' '+roots.indexOf(r));const plain=cmd(process.execPath,['--test','x.test.mjs'],r);if((plain.status===0)!==!bad)throw Error('plain mismatch');}
 for(let poll=0;poll<20;poll++){for(const r of active){const h=batch(r);if(h.includes(marker))heard.set(r,heard.get(r)+1);}if(active.every(r=>heard.get(r)>=1)&&poll>=2)break;await sleep(200);}
 for(const r of active)if(heard.get(r)!==1)throw Error(`delivery ${want} round=${n} root=${roots.indexOf(r)} count=${heard.get(r)}`);
 for(let poll=0;poll<2;poll++)for(const r of active){const h=batch(r);if(h.includes('PASS -> FAIL')||h.includes('FAIL -> PASS'))throw Error('duplicate delivery');}
