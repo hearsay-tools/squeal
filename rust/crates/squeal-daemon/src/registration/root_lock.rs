@@ -148,7 +148,6 @@ pub(crate) fn recovery_locks(common: &Path) -> io::Result<impl Drop> {
     Ok(held)
 }
 
-#[cfg(feature = "daemon-allocator")]
 pub(crate) fn mark_lock(common: &Path) -> io::Result<impl Drop> {
     acquire(common, "store-recovery", Duration::ZERO, || false)
 }

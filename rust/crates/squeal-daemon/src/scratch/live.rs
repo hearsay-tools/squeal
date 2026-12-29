@@ -134,6 +134,7 @@ impl Scratch {
             asked,
             runtime,
             identity,
+            damaged: None,
         };
         layout.socket_path()?;
         Ok(layout)

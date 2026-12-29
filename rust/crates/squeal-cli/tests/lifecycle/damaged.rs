@@ -351,3 +351,73 @@ fn a_failed_rebuild_does_not_make_an_archive() {
     }
     r.run(&["start"], 0);
 }
+
+#[test]
+fn a_broken_registration_index_is_marked_even_when_the_daily_check_is_not_due() {
+    use std::os::unix::fs::FileExt;
+    let r = made();
+    let config = r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],"coverage":{"enabled":false},"baseline":{"onStart":"lookup-then-run-missing"}}"#;
+    fs::write(r.root.join("squeal.config.json"), config).unwrap();
+    fs::write(
+        r.root.join("x.test.mjs"),
+        "import t from 'node:test';t('real',()=>{});",
+    )
+    .unwrap();
+    r.run(&["start"], 0);
+    r.run(&["status", "x.test.mjs", "--wait=15000"], 0);
+    r.run(&["stop"], 0);
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis()
+        .to_string();
+    r.db()
+        .execute(
+            "INSERT OR REPLACE INTO meta VALUES ('store.full-check',?)",
+            [at],
+        )
+        .unwrap();
+    let page: u32 = r
+        .db()
+        .query_row(
+            "SELECT rootpage FROM sqlite_master WHERE name='sqlite_autoindex_test_file_keys_1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let path = r.dir.join("store.sqlite");
+    let bytes = std::array::from_fn::<_, 4096, _>(|i| (i * 37 + 19) as u8);
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .write_all_at(&bytes, 4096 * u64::from(page - 1))
+        .unwrap();
+    let first = r.cli().arg("start").output().unwrap();
+    let mark = r.dir.join("store.sqlite.check-failed");
+    assert!(mark.exists(), "page {page}, {first:?}");
+    assert!(fs::read_to_string(&mark).unwrap().contains("daemon"));
+    let lock = fs::File::open(r.layout().unwrap().lifetime_lock().unwrap()).unwrap();
+    await_check(|| lock.try_lock().is_ok());
+    drop(lock);
+    r.run(&["start"], 0);
+    r.run(&["status", "x.test.mjs", "--wait=15000"], 0);
+    assert!(!mark.exists());
+    let saved: Vec<_> = fs::read_dir(&r.dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("store.sqlite.corrupt-")
+                && e.metadata().unwrap().len() >= 4096 * u64::from(page)
+        })
+        .collect();
+    assert_eq!(saved.len(), 1);
+    let mut found = [0; 4096];
+    fs::File::open(saved[0].path())
+        .unwrap()
+        .read_exact_at(&mut found, 4096 * u64::from(page - 1))
+        .unwrap();
+    assert_eq!(found, bytes);
+}

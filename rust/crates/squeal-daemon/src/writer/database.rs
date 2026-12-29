@@ -220,6 +220,11 @@ impl Database {
     }
 
     pub fn writer(&self, initialize: bool) -> io::Result<Connection> {
+        self.open_writer(initialize)
+            .inspect_err(|e| self.observe(e))
+    }
+
+    fn open_writer(&self, initialize: bool) -> io::Result<Connection> {
         // A private owner may meet the last reader closing or recovering the
         // WAL. Retry through the first read only, never creation or a commit.
         let (mut db, empty) = opening(self.kind, None, |admit| {
@@ -407,7 +412,9 @@ fn snapshot_with<T>(
             Ok(value)
         });
         Ok(result.map_err(io::Error::other))
-    })?
+    })
+    .and_then(|result| result)
+    .inspect_err(|e| store.observe(e))
 }
 
 type Setup<T> = Result<T, (&'static str, io::Error)>;

@@ -155,6 +155,13 @@ needs it for a launch by a hook. It checks for a page too short to be SQLite,
 exact device and inode. No full check on the start path. A busy, newer,
 unreadable or unsupported store is not evidence of damage.
 
+A deeper page can fail first during registration, before a daily check.
+Only the serving daemon arms its store handles. A CORRUPT or NOTADB at
+writer open, transaction or snapshot records the exact file in the same
+mark format (`found: daemon`) and asks the service to stop. The failed
+request can return `Unavailable`. The next owner checks the mark and locks
+again before replacement. Read-only CLI snapshots never write a mark.
+
 The native lifetime guard excludes the other native owner. The stable
 recovery and existing worktree locks exclude stable owners. Recheck under
 those locks. Take a nonblocking POSIX write lock on **every** damaged file

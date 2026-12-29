@@ -13,7 +13,6 @@ pub(crate) mod notes;
 pub mod projection;
 mod remote;
 mod root_lock;
-#[cfg(feature = "daemon-allocator")]
 pub(crate) use root_lock::mark_lock;
 pub(crate) use root_lock::recovery_locks;
 mod temp;
