@@ -1,5 +1,6 @@
 //! 032-1120: one real publisher and a fresh lookup-only clone.
 use super::*;
+mod acceptance;
 
 pub(super) fn publish() -> (Repo, PathBuf) {
     let (from, remote, file) = ready("");
@@ -149,4 +150,34 @@ fn a_stalled_list_neither_blocks_the_engine_nor_outlives_it() {
             .status
             .success()
     );
+}
+
+#[test]
+fn fallback_to_the_nearest_parent_even_without_a_local_remote_head() {
+    let (from, remote) = publish();
+    from.git(&["commit", "--allow-empty", "-qm", "late CI"]);
+    from.git(&["push", "-q", "origin", "HEAD"]);
+    let r = clone(&remote);
+    r.git(&["remote", "set-head", "origin", "--delete"]);
+    trace(&r, "");
+    let mut child = r.start();
+    current(&r);
+    assert_eq!(calls(&r), "ls-remote\nls-remote\nfetch\n");
+    assert!(!r.root.join(".git/FETCH_HEAD").exists());
+    assert!(!r.root.join(".git/refs/remotes/origin/HEAD").exists());
+    r.stop();
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn no_network_without_a_shared_ref() {
+    let (from, _) = donor("");
+    let r = clone(&from.root);
+    trace(&r, "");
+    let mut child = r.start();
+    r.has_none("disabled");
+    r.run(&["run", "--all", "--wait"], 0);
+    r.stop();
+    assert!(child.wait().unwrap().success());
+    assert_eq!(calls(&r), "");
 }
