@@ -124,6 +124,27 @@ impl WorktreeEngine {
         }
     }
 
+    /// An existing witness cannot prove a local installation. A retained hit
+    /// can only pay an ordinary queued miss, never a request or a live run.
+    pub fn can_pay_with_retained(&self, file: &TestFileRef, answer: &Known) -> bool {
+        let Some(Debt::Queued(key)) = self.owed.get(file) else {
+            return false;
+        };
+        let next = self.publishing.as_ref().unwrap_or(&self.inventory);
+        let Some(id) = next.id(&self.ledger, file) else {
+            return false;
+        };
+        !self.tentative_inventory()
+            && next.selection(&file.project).is_none()
+            && self
+                .scheduler
+                .background_queue(id, key, self.ledger.number() as u64)
+            && next.key(&self.ledger, file) == key
+            && next.trusted(id, answer, key)
+            && self.whole(key, answer)
+            && self.counts_here(answer)
+    }
+
     /// For an inventory capture: keep this row `queued` at the key it is
     /// written with (None included, never a fabricated one). A live claim
     /// still wins with `running`. Inherited debt a pending peer candidate
@@ -138,6 +159,10 @@ impl WorktreeEngine {
             Some(Debt::Queued(k)) => {
                 key == Some(k.as_str())
                     && matches!(self.unrun(file, k), Some(Phase::Queued | Phase::Running(_)))
+                    // A pass taken while running could not settle the flight.
+                    // After cancellation, publish will cache it without another
+                    // lookup. Capture must make the same decision before ack.
+                    && !self.outcomes.known(&self.ledger, file).is_some_and(|answer| self.can_pay_with_retained(file, answer))
             }
         }
     }

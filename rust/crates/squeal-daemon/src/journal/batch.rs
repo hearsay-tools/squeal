@@ -131,6 +131,11 @@ impl Journal {
                 )
                 .map_err(io::Error::other)?;
                 let inherited = engine.pending_inherited().clone();
+                let payable = inherited
+                    .iter()
+                    .filter(|(file, k)| engine.can_pay_with_retained(file, k))
+                    .map(|(file, _)| file.clone())
+                    .collect();
                 let tentative = engine.tentative_inventory();
                 let inventory = Arc::new(inventory::Inventory::capture_after(
                     engine,
@@ -149,7 +154,7 @@ impl Journal {
                     let (removed, mut dirty) = inventory.replace_tracked(tx)?;
                     let (growth, taken, step) = shared::publish(tx, &id, &delta, Some(applied))?;
                     let (retained, notifications) = results::dormant::adopt_inventory(
-                        tx, &id, &inherited, revision, at, tentative,
+                        tx, &id, &inherited, revision, at, tentative, &payable,
                     )?;
                     // A state only follows its file's key, demand and result. These
                     // keys name all that this worktree knew, also what its own run

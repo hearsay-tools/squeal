@@ -1,0 +1,85 @@
+name: Import 1130
+on:
+  push:
+    branches: [cez/60735288-update-refusal-probe]
+permissions:
+  contents: read
+  actions: read
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  seeds:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: 1152-${{ hashFiles('rust/Cargo.lock') }}
+      - working-directory: rust
+        run: |
+          mkdir -p target/tmp "$RUNNER_TEMP/rv"
+          echo "TMPDIR=$RUNNER_TEMP/rv" >> "$GITHUB_ENV"
+          export SQUEAL_NODE=$(command -v node)
+          timeout 800 cargo build --locked -j 6 -p squeal-cli
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52606292393
+          name: attribution-bundles
+      - run: |
+          mkdir -p out
+          tar -xzf attribution-bundles.tgz
+          cp rust/target/debug/squeal bundles/head/bin/squeal
+          chmod +x bundles/head/bin/squeal
+          export PATH="${SQUEAL_PEER_NODE%/*}:$PATH"
+          for seed in 71 83; do
+            timeout 200 python3 review254/attribution.py --bundles bundles --version head --series "$seed" --out "out/$seed"
+          done
+          python3 - <<'PY'
+          import json,pathlib
+          ok=True
+          for p in pathlib.Path('out').glob('*/row.json'):
+            row=json.loads(p.read_bytes());end=json.loads((p.parent/'follow.json').read_bytes())[-1]
+            pending=[r for r in end['db'][1]['rows'] if r['pending']]
+            print('LAST',p,row['status'],pending)
+            ok &= (not pending and row['status']=='pass')
+          assert ok
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seeds
+          path: |
+            out
+            ${{ runner.temp }}/trace
+      - name: Checks and focused tests
+        if: always()
+        working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node) SQUEAL_BIN=$PWD/target/debug/squeal
+          failed=0
+          cargo fmt --check || failed=1
+          timeout 800 cargo check --locked -j 6 --all-targets --features squeal-daemon/dev-harness || failed=1
+          timeout 800 cargo clippy --locked -j 6 --all-targets --features squeal-daemon/dev-harness -- -D warnings || failed=1
+          timeout 300 cargo test --locked -j 6 -p squeal-engine --lib relisting_a_queued_hit || failed=1
+          timeout 300 cargo test --locked -j 6 -p squeal-daemon --features dev-harness --lib inventory::tests::adopt:: || failed=1
+          timeout 300 cargo test --locked -j 6 -p squeal-daemon --features dev-harness --test registration_hosted hosted::share -- --ignored --test-threads=1 || failed=1
+          timeout 300 cargo test --locked -j 6 -p squeal-cli --test cli status_wait::imported::shared:: -- --test-threads=1 || failed=1
+          exit $failed
