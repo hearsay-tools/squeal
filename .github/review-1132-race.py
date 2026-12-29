@@ -20,7 +20,7 @@ try:
  old=r.status('--wait=200','x0.test.mjs');mark('first-pending',code=old[0],revision=old[1].get('revision'))
  env=r.env.copy();env['CLAUDE_CODE_SESSION_ID']='a'
  if True:
-  real=next((r.home/'squeal').glob('*.sock'))
+  real=next((r.home if p.MODE=='stable' else r.home/'squeal').glob('*.sock'))
   if p.MODE=='stable':
    actual=real.with_name(real.name+'.up');real.rename(actual);proxy=real
   else:

@@ -112,7 +112,7 @@ jobs:
       - name: Resolution followed by another edit before the first window read
         env:
           PROBE_MODE: ${{ matrix.mode }}
-        run: python3 -u .github/review-1132-race.py | tee race.jsonl
+        run: set -o pipefail; python3 -u .github/review-1132-race.py | tee race.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:
