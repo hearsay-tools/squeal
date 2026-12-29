@@ -12,39 +12,51 @@ defaults:
   run:
     shell: bash
 jobs:
-  build:
+  edits:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [docker-node-test, docker-jest, docker-pytest]
+        pause: [0, 1500]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.BASE }}
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
         with:
-          node-version-file: .node-version
-      - name: Package exact base
-        env:
-          RUSTFLAGS: -C target-feature=+crt-static
-          CC_x86_64_unknown_linux_musl: musl-gcc
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$BASE"
-          pnpm install --frozen-lockfile
-          sudo apt-get update -qq
-          sudo apt-get install -yqq musl-tools
-          (cd rust && rustup toolchain install && rustup target add "$TARGET" && cargo build --locked --release --target "$TARGET" -p squeal-cli)
-          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" \
-            --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$BASE"
-          mv bundles/squeal-linux-x64.tar.gz beta.tar.gz
-          sha256sum beta.tar.gz | tee beta.sha256
-          tar xzOf beta.tar.gz --wildcards '*bundle.json' | grep "$BASE"
-      - uses: actions/upload-artifact@v4
+          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          path: stable-checkout
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
         with:
           name: container-base
-          path: |
-            beta.tar.gz
-            beta.sha256
+          run-id: '52442191441'
+          github-token: ${{ github.token }}
+      - name: Set up the 52138658251 fixture
+        run: |
+          set -euo pipefail
+          sha256sum -c beta.sha256
+          tar xzOf beta.tar.gz --wildcards '*bundle.json' | grep "$BASE"
+          sudo mkdir -p /home/user
+          sudo chown "$USER" /home/user
+          mkdir -p /home/user/in /home/user/shim
+          cp bench/runners/*.mjs bench/runners/*.sh /home/user/in/
+          gcc -D_GNU_SOURCE -O2 -o /home/user/shim/docker bench/runners/docker-shim.c
+          ln /home/user/shim/docker /home/user/shim/git
+          test "$(command -v docker)" = /usr/bin/docker
+          git -C stable-checkout archive --format=tar.gz HEAD plugins/claude-code > /home/user/in/stable.tgz
+          cp beta.tar.gz /home/user/in/
+          HOME=/home/user MEASURE=0 bash /home/user/in/sandbox.sh 100 ${{ matrix.leg }}
+      - name: Alternate controls and instrumented measurements
+        run: |
+          set -euo pipefail
+          HOME=/home/user bash /home/user/in/edits.sh ${{ matrix.leg }} ${{ matrix.pause }} | tee /home/user/results/edits.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edits-${{ matrix.leg }}-${{ matrix.pause }}
+          path: /home/user/results
           if-no-files-found: error

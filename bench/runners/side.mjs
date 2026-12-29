@@ -111,6 +111,7 @@ export class Side {
       ...payload,
     });
     const { phase } = this;
+    const at = Date.now();
     const began = performance.now();
     const reply =
       this.name === "beta"
@@ -126,7 +127,7 @@ export class Side {
             { cwd, input, ms: 30_000 },
           );
     const ms = Math.round((performance.now() - began) * 10) / 10;
-    this.hooks.push({ name, phase, ms, code: reply.code });
+    this.hooks.push({ name, phase, at, ms, code: reply.code });
     try {
       return JSON.parse(reply.out).hookSpecificOutput?.additionalContext ?? "";
     } catch {
