@@ -89,53 +89,90 @@ def wait(fn,seconds=20):
         time.sleep(.04)
     raise AssertionError('condition timed out: '+repr(fn))
 def donor(files=1,names=1,baseline='lookup-only'):
-    r=Repo(files=files,names=names,baseline=baseline)
+    return publish_from(Repo(files=files,names=names,baseline=baseline),[0])
+def publish_from(r,ok=(0,1)):
     # Export publisher has no remote until after its explicit run.
-    r.start(); r.cli('run','--all','--wait',ok=[0],timeout=300); r.stop()
+    r.start(); r.cli('run','--all','--wait',ok=ok,timeout=300); r.stop()
     out=r.home/'export.gz';r.cli('export','--out',out,ok=[0],timeout=60)
     remote=r.home/'remote.git'
     cmd(['git','clone','-q','--bare',r.root,remote],r.home,r.env,[0])
     r.git('remote','add','origin',str(remote));r.git('fetch','-q','origin');r.git('remote','set-head','origin','--auto')
     r.cli('ci','publish',out,ok=[0],timeout=60)
     return r,remote,out
-def assert_truth(r,expected,label):
-    s=r.status(); c=s.get('testFileCounts',{})
-    fail=s.get('knownFailureCounts',{}).get('current',0)
-    assert c.get('current',0)==1, (label,'current result hidden',s)
-    assert bool(fail)==bool(expected), (label,s,expected)
-    return s
+FILES5=['x0','x1','x2','x3','x4']
+def write5(root,n,d,flag):
+    (root/'lib.mjs').write_text(f'export const n={n};\n')
+    (root/'data.json').write_text(json.dumps(d)+'\n')
+    f=root/'flag.txt'
+    if flag:f.write_text('on\n')
+    elif f.exists():f.unlink()
+def tests5(root):
+    head="import {test} from 'node:test';import {readFileSync,existsSync} from 'node:fs';import {n} from './lib.mjs';\n"
+    body={
+     'x0':"test('lib',()=>{if(n>1)throw Error('n='+n)});",
+     'x1':"test('data',()=>{if(n===3)throw Error('early');const d=JSON.parse(readFileSync(['.','data.json'].join('/')));if(d>1)throw Error('d='+d)});",
+     'x2':"test('node',()=>{if(+process.versions.node.split('.')[0]<26)throw Error('old node')});",
+     'x3':"test('flag',()=>{if(existsSync(['.','flag.txt'].join('/')))throw Error('flag')});",
+     'x4':"test('both',()=>{const d=JSON.parse(readFileSync(['.','data.json'].join('/')));if(n===d)throw Error('same')});"}
+    for k,v in body.items():(root/f'{k}.test.mjs').write_text(head+v+'\n')
+def oracle(repo,stem):
+    return cmd(['node','--test',f'{stem}.test.mjs'],repo.root,repo.env,timeout=30).returncode==0
+def file_states(repo):
+    wid=repo.status()['worktreeId']
+    with repo.db() as db:
+        q="""SELECT c.test_path,s.outcome,s.validity,(SELECT r.run_id FROM results r JOIN test_file_keys k ON k.key=r.key
+             WHERE r.check_id=c.id AND k.worktree_id=s.worktree_id LIMIT 1)
+             FROM known_states s JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=? AND c.kind='test'"""
+        return {t.split('.')[0]:(o,v,r) for t,o,v,r in db.execute(q,(wid,))}
+def compare(repo,label,tally,trace):
+    states=file_states(repo); rows={}
+    for stem in FILES5:
+        truth=oracle(repo,stem); st=states.get(stem)
+        tally['oracle_fail' if not truth else 'oracle_pass']+=1
+        current=st is not None and st[1]=='current'
+        imported=current and str(st[2]).startswith('import:')
+        if current:tally['current']+=1
+        else:tally['not_current']+=1
+        if imported:tally['imported_current']+=1
+        rows[stem]=[truth,list(st) if st else None]
+        if current and (st[0]=='pass')!=truth:
+            row(probe='A',case='WRONG',label=label,file=stem,trace=trace,rows=rows)
+            raise AssertionError(('wrong state',label,stem,rows,trace))
+    return rows
 def probe_a(shard):
-    rng=random.Random(112000+shard)
-    for baseline in ['lookup-only','lookup-then-run-missing']:
-        d,remote,export=donor(baseline=baseline)
-        r=Repo(clone=remote); peers=[r,r.peer(1)]
-        # A cold independent clone runs node:test directly; it never consults a Squeal result.
-        cold=Repo(clone=remote)
-        r.start();peers[1].cli('start',ok=[0]);r.settled();peers[1].settled()
-        for i in range(50):
-            d.cli('export','--out',export,ok=[0])
-            series=[]
-            for stage in ['local-change','import','edit']:
-                if stage!='import':
-                    for peer in peers:
-                        n=rng.randrange(3)
-                        text=f'export const n={n}; // {shard}:{i}:{stage}\n'
-                        (peer.root/'lib.mjs').write_text(text)
-                        (cold.root/'lib.mjs').write_text(text)
-                        oracle=cmd(['node','--test','x0.test.mjs'],cold.root,cold.env,timeout=10).returncode
-                        peer.settled();assert_truth(peer,oracle,stage)
-                        series.append({'stage':stage,'worktree':peers.index(peer),'n':n,'oracle':oracle})
-                else:
-                    before=r.scalar('SELECT count(*) FROM runs')
-                    peers[rng.randrange(2)].cli('import',export,ok=[0])
-                    time.sleep(.12)
-                    after=r.scalar('SELECT count(*) FROM runs')
-                    assert after==before,('import queued runs',before,after)
-                    for peer in peers:
-                        n=int(re.search(r'n=(\d+)',(peer.root/'lib.mjs').read_text())[1])
-                        assert_truth(peer,n,'import')
-            row(probe='A',shard=shard,baseline=baseline,series=i,trace=series,verdict='pass')
-        r.stop()
+    import collections
+    rng=random.Random(112000+shard);tally=collections.Counter()
+    old=os.environ['NODE22']
+    for i in range(100):
+        baseline=['lookup-only','lookup-then-run-missing'][i%2]
+        d=Repo(baseline=baseline,files=0);tests5(d.root)
+        n,v,fl=rng.choice([0,0,1,2,3]),rng.choice([0,1,1,2]),rng.random()<.2
+        write5(d.root,n,v,fl);d.git('add','.');d.git('commit','-qm','five')
+        remote=publish_from(d)[1]
+        r=Repo(clone=remote);r.trace();ownnode=rng.random()>=.25
+        if not ownnode:
+            b=r.home/'bin'/'node';b.symlink_to(old)
+        peers=[r,r.peer(1)];trace={'ci':[n,v,fl],'node26':ownnode,'baseline':baseline,'steps':[]}
+        def edit(p,label):
+            k=rng.random()
+            c=(n,v,fl) if k<.35 else (rng.randrange(4),rng.randrange(3),rng.random()<.25)
+            write5(p.root,*c);trace['steps'].append([label,peers.index(p),*c])
+        for p in peers:
+            if rng.random()<.5:edit(p,'before')
+        r.start();peers[1].cli('start',ok=[0])
+        if rng.random()<.4:edit(rng.choice(peers),'during')
+        wait(lambda:r.scalar('SELECT count(DISTINCT worktree_id) FROM import_rekeys')==2,30)
+        def sync(p):p.cli('status','--wait','60000','lib.mjs','data.json','flag.txt',timeout=70)
+        for p in peers:sync(p);trace['imported'+str(peers.index(p))]=compare(p,'after-import',tally,trace['steps'])
+        if not ownnode:
+            assert not any(str(x[1][2]).startswith('import:') for p in [0,1] for x in trace['imported'+str(p)].values() if x[1]),('other Node served',trace)
+            tally['other_node_series']+=1
+        for step in range(2):
+            for p in peers:edit(p,'after');sync(p);compare(p,'after-edit',tally,trace['steps'])
+        r.stop();shutil.rmtree(r.home,ignore_errors=True);shutil.rmtree(d.home,ignore_errors=True)
+        row(probe='A',shard=shard,series=i,trace=trace,verdict='no-wrong-state')
+    assert tally['imported_current']>100 and tally['oracle_fail']>100 and tally['other_node_series']>5,tally
+    row(probe='A',shard=shard,summary=dict(tally))
 def lock_max(path):
     held={}; durations=[]
     for line in path.read_text().splitlines():
@@ -160,7 +197,13 @@ def probe_b():
     for p in peers:p.settled(files=470)
     assert r.scalar('SELECT count(*) FROM runs')==0
     assert r.calls().count('fetch')==1,r.calls()
+    quiet=[]
+    for _ in range(max(100,len(times))):
+        t=time.monotonic();r.cli('hook','claude-code','post-tool-use',input=json.dumps({'cwd':str(r.root),'session_id':'review','hook_event_name':'PostToolUse','tool_name':'Read','tool_input':{},'tool_response':{}}).encode())
+        quiet.append(1000*(time.monotonic()-t));time.sleep(.02)
+    row(probe='B',case='hook-after-import',p95_ms=sorted(quiet)[int(.95*(len(quiet)-1))],max_ms=max(quiet),max_beside_import_ms=max(times))
     r.stop();mx,count=lock_max(OUT/'locks.log')
+    assert count>50,('lock trace empty',count)
     row(probe='B',results=47000,worktrees=10,fetches=r.calls().count('fetch'),imports=r.scalar('SELECT count(*) FROM imports'),runs=r.scalar('SELECT count(*) FROM runs'),longest_write_ms=mx,traced_writes=count,hook_p95_ms=sorted(times)[int(.95*(len(times)-1))],samples=len(times))
     # Restart with no remote, proving kept bytes prevent another fetch.
     remote.rename(remote.with_suffix('.offline'))
@@ -205,43 +248,137 @@ def different_environment(d,b,field,value):
         old=f['key'];f['key']=hashlib.sha256((json.dumps(head,separators=(',',':'))+'\0'+segments).encode()).hexdigest()
         for result in b['results']:
             if result['key']==old:result['key']=f['key']
+def refusals(r):
+    with r.db() as db:
+        notes=[str(x[0]) for x in db.execute("SELECT value FROM meta WHERE key LIKE 'notes.%' OR key LIKE 'shared-refused:%'")]
+        try:why=[x[0] for x in db.execute('SELECT refused FROM import_rekeys')]
+        except sqlite3.OperationalError:why=[]
+    return ' '.join(n for n in notes if 'refused' in n or 'could not' in n or 'keyFormat' in n)[-900:],why
+def hwm(r):
+    try:return int(re.search(r'VmHWM:\s+(\d+)',P(f'/proc/{r.child.pid}/status').read_text())[1])//1024
+    except Exception:return None
 def probe_c():
     import copy
-    d,remote,export=donor();original=json.loads(gzip.decompress(export.read_bytes()))
+    d,remote,export=donor();original=json.loads(gzip.decompress(export.read_bytes()));good=export.read_bytes()
+    deep=gzip.compress(b'['*3000000)
+    bomb=gzip.compress(b' '*(3<<30),1)
+    def hostile(b):
+        b['testFiles'][0]['observed']={'observed':['/dev/zero','../../../../etc/passwd','a\0b','x'*200000,'./','']}
+        b['testFiles'][0]['closure']['paths']+=['../../etc/passwd']
+    # name: (bundle change, raw bytes, does it have to be served?, expected evidence)
     faults={
-      'key-format':lambda b:b['header'].__setitem__('keyFormat',20),
-      'commit':lambda b:b['header'].__setitem__('commit','0'*40),
-      'carry':lambda b:b['header'].__setitem__('carry',True),
-      'key-proof':lambda b:b['testFiles'][0].__setitem__('key','unproven'),
-      'node':lambda b:different_environment(d,b,'nodeVersion','v1.0.0'),
-      'platform':lambda b:different_environment(d,b,'platform','other'),
-      'lockfile':lambda b:different_environment(d,b,'installedDependencies','other'),
-      'result-fail':lambda b:b['results'][0].__setitem__('outcome','fail'),
-      'damaged-gzip':lambda b:None,
-      'missing-list':lambda b:b['testFiles'][0]['closure']['paths'].append('missing.mjs'),
+      'control-unchanged':(None,None,True,None),
+      'control-recomputed-key':(lambda b:different_environment(d,b,'nodeVersion',b['environments'][0]['descriptor'].get('nodeVersion')),None,True,None),
+      'key-format':(lambda b:b['header'].__setitem__('keyFormat',20),None,False,'keyFormat'),
+      'commit':(lambda b:b['header'].__setitem__('commit','0'*40),None,False,'differs'),
+      'carry':(lambda b:b['header'].__setitem__('carry',True),None,False,'carry'),
+      'key-proof':(lambda b:b['testFiles'][0].__setitem__('key','unproven'),None,False,'unproven'),
+      'node':(lambda b:different_environment(d,b,'nodeVersion','v1.0.0'),None,False,'environment'),
+      'platform':(lambda b:different_environment(d,b,'platform','other'),None,False,'environment'),
+      'lockfile':(lambda b:different_environment(d,b,'installedDependencies','other'),None,False,'environment'),
+      'result-fail':(lambda b:b['results'][0].__setitem__('outcome','fail'),None,False,'refused'),
+      'not-gzip':(None,b'bad gzip',False,'refused'),
+      'half':(None,good[:len(good)//2],False,'refused'),
+      'last-byte-lost':(None,good[:-1],False,'refused'),
+      'bit-flip':(None,good[:len(good)//2]+bytes([good[len(good)//2]^1])+good[len(good)//2+1:],False,'refused'),
+      'empty':(None,b'',False,'refused'),
+      'hostile-paths':(hostile,None,None,None),
+      'deep-json':(None,deep,False,'refused'),
+      'bomb-3GiB':(None,bomb,False,'refused'),
     }
-    for name,change in faults.items():
-        b=copy.deepcopy(original);change(b)
-        install_blob(d,remote,b,b'bad gzip' if name=='damaged-gzip' else None)
-        r=Repo(clone=remote);r.trace();r.start();wait(lambda:'fetch' in r.calls());time.sleep(.7)
-        s=r.status();assert s.get('testFileCounts',{}).get('current',0)==0,(name,s)
-        assert r.scalar('SELECT count(*) FROM runs')==0
-        r.stop();row(probe='C',fault=name,verdict='refused',runs=0)
-    # Offline/ref vanished must leave a live responsive daemon and zero fabricated result.
-    r=Repo(clone=remote);r.trace('if test "$1" = fetch; then exit 1; fi');r.start();wait(lambda:'fetch' in r.calls());time.sleep(.2)
-    assert r.status().get('testFileCounts',{}).get('current',0)==0;r.stop()
-    row(probe='C',fault='ref-vanished-at-fetch',verdict='refused')
+    failed=[]
+    for name,(change,raw,serve,why) in faults.items():
+        b=copy.deepcopy(original);key=b['testFiles'][0]['key']
+        if change:change(b)
+        if name=='control-recomputed-key':assert b['testFiles'][0]['key']==key,'the probe cannot rebuild a key; environment faults would be vacuous'
+        install_blob(d,remote,b,raw)
+        r=Repo(clone=remote);r.trace();r.start();out={}
+        try:
+            def seen():
+                notes,rek=refusals(r);out.update(notes=notes,rekeys=rek)
+                return r.status().get('testFileCounts',{}).get('current',0)==1 if serve else bool(notes or rek)
+            wait(seen,60);time.sleep(.5);s=r.status();cur=s.get('testFileCounts',{}).get('current',0)
+            assert s['daemon']['state']=='alive' and r.child.poll() is None,'daemon died'
+            if serve is not None:assert cur==(1 if serve else 0),('current',cur)
+            if why:assert why in out['notes'] or why in out['rekeys'],('refused for another reason',out)
+            assert r.scalar('SELECT count(*) FROM runs')==0
+            # The daemon must still validate an edit.
+            (r.root/'lib.mjs').write_text('export const n=1;\n');r.cli('status','--wait','30000','lib.mjs',timeout=40)
+            assert r.status()['knownFailureCounts']['current']>=1,'an edit is no longer checked'
+            row(probe='C',fault=name,verdict='ok',hwm_mb=hwm(r),**out)
+        except Exception as e:
+            failed.append(name);row(probe='C',fault=name,verdict='FAULT',error=repr(e)[:900],alive=r.child.poll(),hwm_mb=hwm(r),log=(r.home/'daemon.log').read_text(errors='replace')[-600:],**out)
+        try:r.stop()
+        except Exception as e:
+            failed.append(name+'-stop');row(probe='C',fault=name,case='stop',error=repr(e)[:300]);r.child.kill();r.child.wait()
+        shutil.rmtree(r.home,ignore_errors=True)
     install_blob(d,remote,original)
-    r=Repo(clone=remote);r.trace('echo fake-credential-sentinel >&2');r.start();r.settled();r.stop()
-    assert 'fake-credential-sentinel' not in (r.home/'daemon.log').read_text()
-    assert r.scalar("SELECT count(*) FROM meta WHERE value LIKE '%fake-credential-sentinel%'")==0
-    row(probe='C',fault='credential-stderr-and-noninteractive',verdict='contained')
-    # Source guards and the staged protection image are tested in the Rust integration probe.
+    def case(name,fn):
+        try:row(probe='C',fault=name,verdict='ok',**(fn() or {}))
+        except Exception as e:failed.append(name);row(probe='C',fault=name,verdict='FAULT',error=repr(e)[:900])
+    def vanished():
+        r=Repo(clone=remote);r.trace('if test "$1" = fetch; then exit 1; fi');r.start();wait(lambda:'could not fetch' in refusals(r)[0])
+        assert r.status().get('testFileCounts',{}).get('current',0)==0;r.stop()
+    def hang():
+        r=Repo(clone=remote);r.trace('if test "$1" = fetch; then exec sleep 300; fi');r.start();wait(lambda:'fetch' in r.calls());t0=time.monotonic()
+        (r.root/'lib.mjs').write_text('export const n=1;\n');r.cli('status','--wait','30000','lib.mjs',timeout=40);edit=time.monotonic()-t0
+        assert r.status()['knownFailureCounts']['current']>=1 and edit<8,edit
+        assert 'could not fetch' not in refusals(r)[0],'not beside the hang'
+        wait(lambda:'could not fetch' in refusals(r)[0],20);total=time.monotonic()-t0;r.stop();return dict(edit_s=edit,given_up_s=total)
+    def credential():
+        r=Repo(clone=remote);r.trace('echo fake-credential-sentinel >&2');r.start();wait(lambda:r.status()['testFileCounts']['current']==1);r.stop()
+        assert r.calls() and 'fake-credential-sentinel' not in (r.home/'daemon.log').read_text(errors='replace')
+        assert r.scalar("SELECT count(*) FROM meta WHERE value LIKE '%fake-credential-sentinel%'")==0
+    def configured(shared,expect):
+        def run():
+            r=Repo(clone=remote);r.trace();c=json.loads((r.root/'squeal.config.json').read_text())
+            if shared is None:del c['shared']
+            else:c['shared']=shared
+            (r.root/'squeal.config.json').write_text(json.dumps(c));r.start();time.sleep(6)
+            r.git('commit','--allow-empty','-qm','move');time.sleep(3);r.stop();calls=r.calls().split()
+            assert calls==expect,calls
+            return dict(calls=calls)
+        return run
+    def removed():
+        r=Repo(clone=remote);r.trace('if test "$1" = ls-remote; then exit 1; fi');r.start();wait(lambda:r.calls().count('ls-remote')>=2)
+        c=json.loads((r.root/'squeal.config.json').read_text());del c['shared'];(r.root/'squeal.config.json').write_text(json.dumps(c))
+        r.cli('status','--wait','20000','squeal.config.json',timeout=30);time.sleep(1);n=len(r.calls().split());time.sleep(4);m=len(r.calls().split());r.stop()
+        assert n==m,(n,m);return dict(calls=n)
+    case('ref-vanished-at-fetch',vanished);case('fetch-hangs',hang);case('credential-stderr',credential)
+    case('no-shared-ref-no-network',configured(None,[]));case('shared-ref-control',configured({'ref':'refs/squeal'},['ls-remote','fetch']))
+    case('shared-ref-removed-while-looking',removed)
+    assert not failed,failed
+def probe_d(shard):
+    """A local run that ends while the import is being placed. The CI pass read data.json; the local run fails before it does."""
+    rng=random.Random(900+shard);d=Repo(files=0);tests5(d.root);write5(d.root,0,1,False)
+    for i in range(400):(d.root/f'y{i}.test.mjs').write_text("import {test} from 'node:test';import {readFileSync} from 'node:fs';\n"+''.join(f"test('t{j}',()=>readFileSync(['.','data.json'].join('/')));\n" for j in range(20)))
+    d.git('add','.');d.git('commit','-qm','many');remote=publish_from(d)[1]
+    hidden=lost=overlap=0
+    for i in range(60):
+        r=Repo(clone=remote);r.trace('if test "$1" = fetch; then while test ! -e "$HOME/gate"; do sleep .01; done; fi');r.start();wait(lambda:'fetch' in r.calls())
+        (r.root/'lib.mjs').write_text('export const n=3;\n');t0=time.monotonic();delay=rng.random()*.6;time.sleep(delay);(r.home/'gate').touch()
+        r.cli('status','--wait','30000','lib.mjs',timeout=40);ran=time.monotonic()-t0
+        end=time.monotonic()+25;note=''
+        while time.monotonic()<end:
+            note=refusals(r)[0]
+            if r.scalar('SELECT count(*) FROM imports')==1 or 'observations changed' in note:break
+            time.sleep(.05)
+        done=time.monotonic()-t0
+        for _ in range(3):r.cli('status','--wait','20000','lib.mjs',timeout=30);time.sleep(.3)
+        st=file_states(r);imports=r.scalar('SELECT count(*) FROM imports')
+        h=st.get('x1',(None,)*3)[:2]!=('fail','current');l=imports==0
+        if l:time.sleep(5);l=r.scalar('SELECT count(*) FROM imports')==0
+        hidden+=h;lost+=l;overlap+=done>ran
+        row(probe='D',shard=shard,trial=i,gate_s=round(delay,3),run_done_s=round(ran,3),import_done_s=round(done,3),x1=st.get('x1'),imports=imports,hidden=h,import_lost=l,note=note[-200:])
+        r.stop();shutil.rmtree(r.home,ignore_errors=True)
+    row(probe='D',shard=shard,summary=dict(trials=60,hidden=hidden,import_lost=lost,import_ended_after_run=overlap))
 if __name__=='__main__':
     kind=sys.argv[1]
     try:
         if kind.startswith('A'):probe_a(int(kind[1:]))
         elif kind=='B':probe_b()
         elif kind=='C':probe_c()
+        elif kind.startswith('D'):probe_d(int(kind[1:]))
+        else:raise AssertionError('unknown probe '+kind)
     except Exception as e:
         row(probe=kind,error=repr(e));raise
