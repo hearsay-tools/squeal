@@ -10,10 +10,13 @@ jobs:
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_INCREMENTAL: '0'
-      TMPDIR: ${{ runner.temp }}/review-data
       PROBE_RESULTS: ${{ github.workspace }}/review-results/build
     steps:
       - uses: actions/checkout@v4
+      - name: Set private temporary root
+        run: |
+          mkdir -p "$RUNNER_TEMP/review-data"
+          echo "TMPDIR=$RUNNER_TEMP/review-data" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
@@ -73,12 +76,15 @@ jobs:
           - { manager: pnpm, mode: kill, shard: 0 }
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
-      TMPDIR: ${{ runner.temp }}/review-data
       PROBE_RESULTS: ${{ github.workspace }}/review-results/raw
       PROBE_DRIVER: ${{ github.workspace }}/review-results/build/driver
       PROBE_BUNDLE: ${{ github.workspace }}/plugins/claude-code/dist/cli/squeal.mjs
     steps:
       - uses: actions/checkout@v4
+      - name: Set private temporary root
+        run: |
+          mkdir -p "$RUNNER_TEMP/review-data"
+          echo "TMPDIR=$RUNNER_TEMP/review-data" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
