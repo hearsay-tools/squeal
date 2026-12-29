@@ -45,6 +45,7 @@ class Relay:
      if ispage and not self.after_page:self.pause('before-page')
      if tag==14 and self.after_page and self.paged:self.pause('proof-after-page')
      upstream.sendall(data);reply=frame(upstream)
+     if self.mode=='base' and tag==4:self.pause('refresh-reply')
      if ispage:self.paged=True
      c.sendall(reply)
   except (EOFError,BrokenPipeError,ConnectionResetError):pass

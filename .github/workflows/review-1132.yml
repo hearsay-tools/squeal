@@ -1,4 +1,4 @@
-name: Review 1132 round 2 guard mutations
+name: Review 1132 round 2 timing controls
 on:
   push:
     branches: [cez/60735288-rev-1132]
@@ -13,35 +13,34 @@ defaults:
   run:
     shell: bash
 jobs:
-  mutations:
+  timing:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        shard: ['0','1','2']
+        mode: [base, new, stable]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '26.13.0'
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Mutate repaired lines and round-one survivors independently
+      - name: Fetch once-built binaries and stable tag
         env:
-          MUTATION_SHARD: ${{ matrix.shard }}
-        run: python3 -u .github/review-1132-r2-mutations.py | tee mutations.jsonl
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 52564101209 -n r2-bin-base -D review-bin/base
+          gh run download 52564101209 -n r2-bin-new -D review-bin/new
+          chmod +x review-bin/base/squeal review-bin/new/squeal
+          git fetch --depth=1 origin tag squeal--v0.1.812
+          mkdir -p "$RUNNER_TEMP/stable"
+          git archive squeal--v0.1.812 plugins/claude-code/dist | tar -x -C "$RUNNER_TEMP/stable"
+      - name: Completed spans without relay and timestamped held relay
+        env:
+          PROBE_MODE: ${{ matrix.mode }}
+        run: python3 -u .github/review-1132-r2-timing.py | tee timing.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r2-mutations-${{ matrix.shard }}
-          path: |
-            mutations.jsonl
-            mutation-r2-*.log
+          name: r2-timing-${{ matrix.mode }}
+          path: timing.jsonl
