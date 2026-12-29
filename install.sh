@@ -2257,7 +2257,11 @@ function settingsRecord(path,original,value,old) {
   const target = (pi?'':'file:')+join(base,'current');
   const source = item => typeof item==='string'?item:pi?item?.source:item?.[0];
   const items = document(path,value)[key];
-  const item = Array.isArray(items) && items.find(x=>source(x)===target);
+  // A shell installation names the versioned Pi tree. Keep the options
+  // the user added to that registration, just as for Rust's current link.
+  const added = old?.edits?.find(e=>e.key===key)?.added ?? [];
+  const item = Array.isArray(items) && (items.find(x=>source(x)===target) ||
+    items.find(x=>source(x) && added.some(a=>source(x)===source(a))));
   if (!item) return old?.edits ? old : {edits:[],created:!original};
   const prior = document(path,original)[key];
   const removed = Array.from((prior??[]).entries()).filter(([,v])=>{
@@ -2317,6 +2321,10 @@ function config(path,group,fill) {
     const items = created ? [] : parent[key];
     check(Array.isArray(items),'expected array '+key+' in '+path);
     const removed = Array.from(items.entries()).filter(([,item])=>remove(item));
+    if (key==='packages') {
+      const prior = present?.get(key)?.[0] ?? removed[0]?.[1];
+      if (prior?.source) values = values.map(source=>({...prior,source}));
+    }
     const added = values.filter(item=>!items.some(x=>match(x,item)));
     if (!added.length && !removed.length) return;
     parent[key] = [...items.filter(x=>!remove(x)),...added];

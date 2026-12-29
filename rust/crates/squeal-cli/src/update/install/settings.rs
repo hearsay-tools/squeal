@@ -177,9 +177,20 @@ fn subtract(doc: &mut Object, edit: &Value) -> Result<()> {
         return Ok(());
     };
     let mut next = items.to_vec();
+    // The shell pins a versioned Pi path instead of `current`. Its options
+    // can change while the path still identifies the installed package.
+    let mut package = None;
     for v in edit["added"].as_array().ok_or("invalid settings record")? {
-        if let Some(i) = next.iter().position(|x| x == v) {
-            next.remove(i);
+        if let Some(i) = next.iter().position(|x| {
+            x == v
+                || (key == "packages"
+                    && source(v, true).is_some()
+                    && source(v, true) == source(x, true))
+        }) {
+            let item = next.remove(i);
+            if key == "packages" && item != *v {
+                package = Some(item);
+            }
         }
     }
     if next.len() == items.len() {
@@ -190,8 +201,13 @@ fn subtract(doc: &mut Object, edit: &Value) -> Result<()> {
         .ok_or("invalid settings record")?
     {
         let i = pair[0].as_i64().ok_or("invalid settings record")? as usize;
-        if !next.contains(&pair[1]) {
-            next.insert(i.min(next.len()), pair[1].clone());
+        let mut restored = pair[1].clone();
+        if let (Some(mut item), Some(path)) = (package.take(), source(&restored, true)) {
+            point(&mut item, path);
+            restored = item;
+        }
+        if !next.contains(&restored) {
+            next.insert(i.min(next.len()), restored);
         }
     }
     let remove = next.is_empty() && edit["created"] == Value::Bool(true);
