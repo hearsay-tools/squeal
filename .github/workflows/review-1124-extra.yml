@@ -1,5 +1,8 @@
 name: Review 1124 supplemental probes
 on:
+  push:
+    branches: [cez/60735288-rev-1124]
+    paths: [.github/workflows/review-1124-extra.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [extra0, extra1, extra2, extra3, extra4, cpu]
+        part: [extra0, extra1, extra2, extra3, extra4, cpu, edges]
     steps:
       - uses: actions/checkout@v4
         with:

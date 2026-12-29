@@ -140,3 +140,6 @@ if __name__=='__main__':
     part=sys.argv[1]
     if part.startswith('extra'):extra_a(int(part[5:]))
     elif part=='cpu':cpu()
+    elif part=='edges':
+        from edges import edges
+        edges()
