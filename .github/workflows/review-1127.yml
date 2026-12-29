@@ -1,0 +1,116 @@
+name: Review 1127 probes
+on:
+  push:
+    branches: [cez/60735288-rev-1127]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_BUILD_JOBS: '6'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - run: cd rust && rustup toolchain install
+      - name: Pinned candidate and base builds, once each
+        run: |
+          mkdir -p bins stable logs
+          git archive squeal--v0.1.812 | tar -x -C stable
+          pnpm install --frozen-lockfile
+          ln -s "$PWD/node_modules" stable/node_modules
+          git diff --binary faf18dc85631dd564f48307eed5e327fcfb63220 e4522992aa8deb11aec6e5ab8b09e84f8f8906e9 -- rust > /tmp/1127.diff
+          (cd rust && timeout 600 cargo build --locked -j 6 -p squeal-cli)
+          cp rust/target/debug/squeal bins/head
+          git apply -R /tmp/1127.diff
+          (cd rust && timeout 600 cargo build --locked -j 6 -p squeal-cli)
+          cp rust/target/debug/squeal bins/base
+          git apply /tmp/1127.diff
+          sha256sum bins/* | tee logs/binary-digests
+      - name: First independent probes
+        run: |
+          python3 review-probe/probe.py --variant head --series 1 --out logs/smoke-head.jsonl
+          python3 review-probe/probe.py --variant base --series 1 --out logs/smoke-base.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: binaries, path: bins, retention-days: 7}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: smoke, path: logs, retention-days: 7}
+  random:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with: {name: binaries, path: bins}
+      - run: |
+          chmod +x bins/*
+          mkdir -p stable logs
+          git archive squeal--v0.1.812 | tar -x -C stable
+          ln -s "$PWD/node_modules" stable/node_modules
+          python3 review-probe/probe.py --variant head --series 25 --seed ${{ matrix.shard }} --out logs/head.jsonl
+          python3 review-probe/probe.py --variant base --series 25 --seed ${{ matrix.shard }} --out logs/base.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: random-${{ matrix.shard }}
+          path: logs
+          retention-days: 7
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        fault: [crash, cancel, timeout, remove, stop, daemon-kill, update, full, permission]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with: {name: binaries, path: bins}
+      - run: |
+          chmod +x bins/*
+          mkdir -p stable logs
+          git archive squeal--v0.1.812 | tar -x -C stable
+          ln -s "$PWD/node_modules" stable/node_modules
+          python3 review-probe/probe.py --variant head --fault ${{ matrix.fault }} --series 20 --out logs/head.jsonl
+          python3 review-probe/probe.py --variant base --fault ${{ matrix.fault }} --series 20 --out logs/base.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-${{ matrix.fault }}
+          path: logs
+          retention-days: 7
