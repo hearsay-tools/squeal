@@ -4,34 +4,23 @@ on:
 permissions:
   contents: read
 jobs:
-  controls:
+  siblings:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        side: [base, candidate, stable]
-        manager: [npm, pnpm]
+    timeout-minutes: 30
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_INCREMENTAL: '0'
-      PROBE_SIDE: ${{ matrix.side }}
-      PROBE_RESULTS: ${{ github.workspace }}/review-results/${{ matrix.side }}-${{ matrix.manager }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          fetch-depth: 0
-      - name: Private temporary root
-        run: |
-          mkdir -p "$RUNNER_TEMP/review-data"
-          echo "TMPDIR=$RUNNER_TEMP/review-data" >> "$GITHUB_ENV"
-      - uses: pnpm/action-setup@v6.1.0
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
       - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - uses: actions/cache/restore@v4
-        if: matrix.side != 'stable'
         with:
           path: |
             ~/.cargo/registry/index
@@ -40,61 +29,17 @@ jobs:
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Pin controls and run
+      - name: Explicit sibling batch, both orders
+        working-directory: rust
         shell: bash
         run: |
           set +e
-          mkdir -p "$PROBE_RESULTS"
-          export PROBE_BUNDLE="$PWD/plugins/claude-code/dist/cli/squeal.mjs"
-          export PROBE_DRIVER=unused
-          if [ "$PROBE_SIDE" = stable ]; then
-            mkdir -p "$TMPDIR/stable"
-            git archive squeal--v0.1.812 plugins/claude-code/dist | tar -x -C "$TMPDIR/stable"
-            pnpm install --frozen-lockfile > "$PROBE_RESULTS/install.log" 2>&1
-            ln -s "$PWD/node_modules" "$TMPDIR/stable/node_modules"
-            export STABLE_CLI="$TMPDIR/stable/plugins/claude-code/dist/cli/squeal.mjs"
-            git rev-parse squeal--v0.1.812 > "$PROBE_RESULTS/source-sha"
-            python3 scripts/review-1151/live.py ${{ matrix.manager }} stable 0 > "$PROBE_RESULTS/console.log" 2>&1
-            export PROBE_LIVE_KILL=1
-            python3 scripts/review-1151/live.py ${{ matrix.manager }} stable 1 > "$PROBE_RESULTS/kill-console.log" 2>&1
-          else
-            if [ "$PROBE_SIDE" = base ]; then
-              mkdir -p "$TMPDIR/base"
-              git archive 073e2d03f219606da75522d0571f18ec0eb26648 rust package.json plugins/claude-code/dist src/runners/pytest/runtime | tar -x -C "$TMPDIR/base"
-              cp rust/crates/squeal-daemon/tests/review_1151.rs "$TMPDIR/base/rust/crates/squeal-daemon/tests/"
-              export PROBE_BUNDLE="$TMPDIR/base/plugins/claude-code/dist/cli/squeal.mjs"
-              source_tree="$TMPDIR/base"
-              echo 073e2d03f219606da75522d0571f18ec0eb26648 > "$PROBE_RESULTS/source-sha"
-            else
-              source_tree="$PWD"
-              echo d44dd9ec57956eaa658be87d3d977d047ca33cfd > "$PROBE_RESULTS/source-sha"
-            fi
-            export CARGO_TARGET_DIR="$PWD/rust/target"
-            (cd "$source_tree/rust" && cargo test --locked -p squeal-daemon --test review_1151 --no-run --message-format=json) > "$PROBE_RESULTS/build.jsonl" 2> "$PROBE_RESULTS/build.log"
-            python3 - "$PROBE_RESULTS/build.jsonl" "$PROBE_RESULTS/driver" <<'PYCODE'
-          import json,shutil,sys
-          for line in open(sys.argv[1]):
-              row=json.loads(line)
-              if row.get('reason')=='compiler-artifact' and row['target']['name']=='review_1151' and row.get('executable'):
-                  shutil.copy2(row['executable'],sys.argv[2])
-          PYCODE
-            export PROBE_DRIVER="$PROBE_RESULTS/driver"
-            export PROBE_REPETITIONS=5
-            python3 scripts/review-1151/probe.py ${{ matrix.manager }} install 0 > "$PROBE_RESULTS/console.log" 2>&1
-            python3 scripts/review-1151/probe.py ${{ matrix.manager }} kill 1 > "$PROBE_RESULTS/kill-console.log" 2>&1
-            if [ "$PROBE_SIDE" != stable ]; then
-              (cd "$source_tree/rust" && cargo build --locked -p squeal-cli) > "$PROBE_RESULTS/cli-build.log" 2>&1
-              export PROBE_CLI="$PWD/rust/target/debug/squeal"
-              export PROBE_LIVE_KILL=1
-              python3 scripts/review-1151/live.py ${{ matrix.manager }} live 1 > "$PROBE_RESULTS/live-console.log" 2>&1
-            fi
-          fi
-          echo "$?" > "$PROBE_RESULTS/control.exit"
-          python3 scripts/review-1151/summary.py "$PROBE_RESULTS" > "$PROBE_RESULTS/summary.json"
+          mkdir -p "$RUNNER_TEMP/sibling-results" "$RUNNER_TEMP/review-data"
+          export TMPDIR="$RUNNER_TEMP/review-data"
+          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine registration::faults::later::carry:: -- --ignored --nocapture --test-threads=1 > "$RUNNER_TEMP/sibling-results/siblings.log" 2>&1
+          echo "$?" > "$RUNNER_TEMP/sibling-results/exit"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: controls-${{ matrix.side }}-${{ matrix.manager }}
-          path: |
-            review-results/${{ matrix.side }}-${{ matrix.manager }}
-            !review-results/**/driver
+          name: sibling-results
+          path: ${{ runner.temp }}/sibling-results
