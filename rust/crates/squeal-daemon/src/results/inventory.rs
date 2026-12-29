@@ -1,4 +1,6 @@
+mod partial;
 use super::*;
+pub(crate) use partial::reclassify_partial;
 use rusqlite::{Error, OptionalExtension, Statement};
 use squeal_json::{object, parse};
 use std::fmt::Write;
@@ -97,7 +99,7 @@ pub(crate) fn invalidate_files(
 /// After replacing test_file_keys, before committing that same transaction.
 /// No result lookup: shared rows can have the same timestamp and owner-independent key.
 pub fn reclassify(tx: &Transaction<'_>, worktree: &str, delisted: &[TestFileRef]) -> Result<()> {
-    reconcile(tx, worktree, delisted, None)
+    reconcile(tx, worktree, delisted, Files::All)
 }
 
 pub(crate) fn reclassify_files(
@@ -106,14 +108,20 @@ pub(crate) fn reclassify_files(
     delisted: &[TestFileRef],
     changed: &[TestFileRef],
 ) -> Result<()> {
-    reconcile(tx, worktree, delisted, Some(changed))
+    reconcile(tx, worktree, delisted, Files::Changed(changed))
+}
+
+enum Files<'a> {
+    All,
+    Changed(&'a [TestFileRef]),
+    Keyed,
 }
 
 fn reconcile(
     tx: &Transaction<'_>,
     worktree: &str,
     delisted: &[TestFileRef],
-    changed: Option<&[TestFileRef]>,
+    files: Files<'_>,
 ) -> Result<()> {
     let mut forget = tx.prepare("DELETE FROM meta WHERE key=?")?;
     let mut remove = tx.prepare(&format!("DELETE FROM known_states WHERE {SCOPE}"))?;
@@ -125,7 +133,7 @@ fn reconcile(
         .prepare("SELECT 1 FROM known_states WHERE worktree_id=?")?
         .exists([worktree])?
     {
-        classify_files(tx, worktree, changed)?;
+        classify_files(tx, worktree, files)?;
     }
     runners(tx, worktree)
 }
@@ -140,11 +148,7 @@ pub fn classified(worktree: &str) -> usize {
     (CLASSIFIED.lock().unwrap().get(worktree)).map_or(0, |n| *n)
 }
 
-fn classify_files(
-    tx: &Transaction<'_>,
-    worktree: &str,
-    changed: Option<&[TestFileRef]>,
-) -> Result<()> {
+fn classify_files(tx: &Transaction<'_>, worktree: &str, files: Files<'_>) -> Result<()> {
     let mut evidence = history::Evidence::new(tx)?;
     let mut cache = crate::inventory::witness::Batch::new();
     // Encode SQLite integers directly. JS number formatting rounds IDs above 2^53.
@@ -213,13 +217,19 @@ fn classify_files(
         ])?;
         Ok(())
     };
-    if let Some(changed) = changed {
+    if let Files::Changed(changed) = files {
         let mut stmt = tx.prepare("SELECT project,path,key,pending FROM test_file_keys WHERE worktree_id=? AND project=? AND path=?")?;
         for f in changed {
             stmt.query_row([worktree, &f.project, &f.path], &mut visit)?;
         }
     } else {
-        let mut stmt = tx.prepare(history::FILES)?;
+        let sql = if matches!(files, Files::Keyed) {
+            "SELECT project,path,key,pending FROM test_file_keys
+             WHERE worktree_id=? AND key IS NOT NULL ORDER BY project,path"
+        } else {
+            history::FILES
+        };
+        let mut stmt = tx.prepare(sql)?;
         let mut files = stmt.query([worktree])?;
         while let Some(row) = files.next()? {
             visit(row)?;

@@ -164,6 +164,9 @@ impl Journal {
                                 inventory: Some(revision),
                             }
                         }
+                    } else if partial && known && retained.is_empty() && removed.is_empty() {
+                        results::reclassify_partial(tx, &id)?;
+                        Effect::Verified
                     } else {
                         results::reclassify(tx, &id, &removed)?;
                         Effect::Verified
