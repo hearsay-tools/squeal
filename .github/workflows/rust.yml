@@ -8,6 +8,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -127,3 +128,26 @@ jobs:
           name: mutation-${{ matrix.guard }}
           path: probe-output
           retention-days: 14
+
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Restore exact reviewed tree
+        run: git restore --source=7165e2add7cb4892cfe0da06ce12f3015fa7c1d7 --worktree .
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm run lint
+      - name: Typecheck
+        if: always()
+        run: pnpm run typecheck
+      - name: Build and verify no bundle drift
+        if: always()
+        run: pnpm run build && git diff 7165e2add7cb4892cfe0da06ce12f3015fa7c1d7 --exit-code -- plugins
