@@ -58,7 +58,8 @@ jobs:
       - name: Author focused tests
         if: matrix.version == 'head'
         working-directory: rust
-        run: cargo test --locked -j 2 -p squeal-cli --test cli status_wait::merge:: -- --nocapture --test-threads=1
+        run: |
+          cargo test --locked -j 2 -p squeal-cli --test cli status_wait::merge:: -- --nocapture --test-threads=1
   series:
     needs: build
     if: always()
