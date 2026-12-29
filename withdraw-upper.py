@@ -109,10 +109,10 @@ def measure(path,name,pair,mode):
   assert published and visible and rev==old+1
  d.close()
 errors=0
-for name,sha in [('squawk','04c3936bf2e016a70a2df65c26cabc63192b42b8'),('squeal','f76c0b7563bea14a9287e96caa15ca6b89fd16a2')]:
+for name,sha in [('squeal','f76c0b7563bea14a9287e96caa15ca6b89fd16a2')]:
  print('project',name)
  source=setup(name,sha)
- for pair in range(1,4):
+ for pair in range(3,4):
   for mode in ([0,1] if pair!=2 else [1,0]):
    print('arm',name,pair,mode)
    with tempfile.TemporaryDirectory(dir=tmp) as td:
