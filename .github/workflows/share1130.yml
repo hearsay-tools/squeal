@@ -1,0 +1,69 @@
+name: Share 1130
+on:
+  push:
+    branches: [cez/60735288-share]
+permissions:
+  contents: read
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        trees: [10]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: v0.1.812
+          path: stable
+      - &pnpm
+        uses: pnpm/action-setup@v6.1.0
+      - &node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - &build
+        run: pnpm install --frozen-lockfile && pnpm run build
+      - &toolchain
+        working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('rust/crates/squeal-daemon/src/results/mod.rs')
+          s=p.read_text(); loc='    let run = &batch.run;'
+          p.write_text(s.replace(loc,loc+"""
+              if end_probe(batch.end) {
+                  use std::io::Write;
+                  writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/share1130-telemetry").unwrap(),"END {:?} {} {} {} {}",batch.end,run.run_id,batch.selection,batch.changes.len(),batch.unresolved.len()).unwrap();
+              }""".replace('end_probe(batch.end)','!matches!(batch.end, End::Completed)')))
+          p=Path('rust/crates/squeal-engine/src/assembly/run/claims.rs')
+          s=p.read_text(); loc='            f.not_started = true;'
+          p.write_text(s.replace(loc,"""
+                      use std::io::Write;
+                      writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/share1130-telemetry").unwrap(),"NOT_SENT {} claimed={} barred={} files={} withdrawn={} deadline={}",f.run,claimed,f.bar_all,f.barred.len(),f.withdrawals != self.withdrawals,f.tier.deadline.is_some_and(|at|at<=self.now)).unwrap();
+          """+loc))
+          p=Path('rust/crates/squeal-daemon/src/registration/drive/claims.rs')
+          s=p.read_text(); loc='                let mut stmt = tx.prepare('
+          p.write_text(s.replace(loc,"""
+                          use std::io::Write;
+                          for (file,key) in &keys {
+                              let seen=tx.prepare(STORED)?.exists([key])?;
+                              let probe=probes.iter().find(|p| &p.0==file);
+                              if seen || probe.is_none() {
+                                  writeln!(std::fs::OpenOptions::new().create(true).append(true).open("/tmp/share1130-telemetry").unwrap(),"DUP {} {} seen={} wait={:?} checked={}",root,file.path,seen,probe.map(|p|p.1),probe.is_some_and(|p|p.2.is_some())).unwrap();
+                              }
+                          }
+          """+loc))
+          PY
+      - working-directory: rust
+        run: cargo build --locked --release -j 6 -p squeal-cli
+      - run: |
+          nproc; node --version
+          timeout -k2 1650 python3 -u scripts/share1130.py ${{ matrix.trees }}
+          cat /tmp/share1130-telemetry
