@@ -1,0 +1,108 @@
+name: Review 1124 probes
+on:
+  push:
+    branches: [cez/60735288-rev-1124]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_BUILD_JOBS: '6'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: review-1124-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: Linux-X64-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - name: Required TypeScript checks on exact product sources
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git diff --exit-code -- plugins
+      - name: Build base and candidate once
+        run: |
+          mkdir -p "$RUNNER_TEMP/bins" rust/target/tmp
+          cd rust
+          rustup toolchain install
+          cargo fmt --check
+          cargo build --locked -j 6 -p squeal-cli
+          cp target/debug/squeal "$RUNNER_TEMP/bins/head"
+          strip "$RUNNER_TEMP/bins/head"
+          failed=0
+          cargo clippy --locked -j 6 -p squeal-cli -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings || failed=1
+          timeout 900 cargo test --locked -j 6 -p squeal-cli -p squeal-daemon --features squeal-daemon/dev-harness --no-fail-fast || failed=1
+          timeout 900 cargo test --locked -j 6 -p squeal-cli --test cli -- lifecycle:: --ignored --test-threads=1 || failed=1
+          cd ..
+          git worktree add --detach "$RUNNER_TEMP/base" faf18dc85631dd564f48307eed5e327fcfb63220
+          cd "$RUNNER_TEMP/base/rust"
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/rust/target" cargo build --locked -j 6 -p squeal-cli
+          cp "$GITHUB_WORKSPACE/rust/target/debug/squeal" "$RUNNER_TEMP/bins/base"
+          strip "$RUNNER_TEMP/bins/base"
+          timeout 900 env CARGO_TARGET_DIR="$GITHUB_WORKSPACE/rust/target" cargo test --locked -j 6 -p squeal-cli -p squeal-daemon --features squeal-daemon/dev-harness --no-fail-fast || failed=1
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1124-bins
+          path: ${{ runner.temp }}/bins
+          retention-days: 7
+  probes:
+    needs: build
+    if: always() && needs.build.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [a0, a1, a2, a3, a4, b, c]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-1124-bins
+          path: /tmp/review1124-bins
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - name: Stable tag and syscall tracer
+        run: |
+          chmod +x /tmp/review1124-bins/head /tmp/review1124-bins/base
+          git worktree add --detach "$RUNNER_TEMP/stable" squeal--v0.1.812
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/stable/node_modules"
+          echo "PROBE_STABLE=$RUNNER_TEMP/stable/plugins/claude-code/dist/cli/squeal.mjs" >> "$GITHUB_ENV"
+          gcc -Wall -O2 scripts/review1124/trace.c -o /tmp/review1124-bins/trace
+          mkdir -p /tmp/review1124-out
+      - name: Raw case rows
+        run: python3 -u scripts/review1124/probe.py '${{ matrix.part }}' | tee /tmp/review1124-out/rows.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1124-${{ matrix.part }}
+          path: /tmp/review1124-out
+          retention-days: 7
