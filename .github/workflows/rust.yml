@@ -189,3 +189,82 @@ jobs:
                 --test store_and_engine -- kit:: --ignored --test-threads=1 || failed=1
               exit $failed ;;
           esac
+
+  review-1117:
+    name: Independent 1117 (${{ matrix.case }})
+    if: github.ref == 'refs/heads/cez/60735288-rev-1117'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [equality, memory-head, memory-base, e2e-head, e2e-base, mutation-0, mutation-1, mutation-2, mutation-3, mutation-4, mutation-5]
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: '0'
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.1'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: review-1117-${{ matrix.case }}-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: Linux-X64-cargo-
+      - name: Run independent probe on pinned candidate sources
+        shell: bash
+        run: |
+          set +e
+          mkdir -p "$RUNNER_TEMP/probes-1117" rust/target/tmp
+          cp review-probes/1117/* "$RUNNER_TEMP/probes-1117/"
+          case '${{ matrix.case }}' in
+            *-base) git checkout faf18dc85631dd564f48307eed5e327fcfb63220 -- rust/crates/squeal-engine/src/keying ;;
+          esac
+          export SQUEAL_NODE="$(command -v node)"
+          export SQUEAL_PEER_NODE="$SQUEAL_NODE"
+          case '${{ matrix.case }}' in
+            equality|memory-*)
+              python3 review-probes/1117/inject.py equality
+              if [[ '${{ matrix.case }}' == 'memory-base' ]]; then
+                python3 - <<'PY'
+          from pathlib import Path
+          p=Path('rust/crates/squeal-engine/src/keying/reads.rs')
+          t=p.read_text()
+          if 'static VIEWS:' not in t:
+              t=t.replace('walk_view(env, &project.installed, &paths, |_| {','#[cfg(test)] VIEWS.set(VIEWS.get()+1);\n            walk_view(env, &project.installed, &paths, |_| {')
+              t+='\n#[cfg(test)] thread_local! { static VIEWS: Cell<usize> = const { Cell::new(0) }; }\n'
+          p.write_text(t)
+          PY
+              fi
+              if [[ '${{ matrix.case }}' == equality ]]; then filter=review_random_equality; else filter=review_memory_and_work; fi
+              (cd rust && timeout 3600 cargo test --locked -j 6 -p squeal-engine --lib "$filter" -- --nocapture --test-threads=1) > "$RUNNER_TEMP/result.log" 2>&1
+              code=$?
+              ;;
+            e2e-*)
+              python3 review-probes/1117/inject.py e2e
+              (cd rust && timeout 3600 cargo test --locked -j 6 -p squeal-daemon --features dev-harness --test store_and_engine review_wrong_pass_200 -- --ignored --nocapture --test-threads=1) > "$RUNNER_TEMP/result.log" 2>&1
+              code=$?
+              ;;
+            mutation-*)
+              python3 review-probes/1117/mutations.py '${{ matrix.case }}' | tee "$RUNNER_TEMP/result.log"
+              code=${PIPESTATUS[0]}
+              ;;
+          esac
+          cat "$RUNNER_TEMP/result.log"
+          echo "ROW case=${{ matrix.case }} exit=$code"
+          exit "$code"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1117-${{ matrix.case }}
+          path: |
+            ${{ runner.temp }}/result.log
+            /tmp/mutant-*.log
