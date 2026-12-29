@@ -3,10 +3,7 @@
 use super::*;
 use std::path::Path;
 
-#[allow(dead_code)]
-#[path = "../../../../../tests/common/random.rs"]
-mod random;
-use random::Random;
+use crate::random::Random;
 
 fn open(path: &Path) -> Connection {
     let db = Connection::open(path).unwrap();
