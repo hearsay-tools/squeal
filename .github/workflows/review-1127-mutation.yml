@@ -1,0 +1,77 @@
+name: Review 1127 guard mutations
+on:
+  push:
+    branches: [cez/60735288-rev-1127]
+    paths: [review-probe/mutate.py, .github/workflows/review-1127-mutation.yml]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_BUILD_JOBS: '6'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  guards:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        guard: [take-hook, flight-lifetime, terminal-release, local-reservation, user-scope, error-closed, retry-clock, zero-refusal, partial-width, synthetic-quiet, fair-turn, cancel-lifetime, lost-lifetime]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - run: |
+          mkdir -p logs bins stable rust/target/tmp
+          git fetch --depth 1 origin tag squeal--v0.1.812
+          git archive squeal--v0.1.812 | tar -x -C stable
+          pnpm install --frozen-lockfile
+          ln -s "$PWD/node_modules" stable/node_modules
+          cd rust && rustup toolchain install
+      - name: Apply exactly one mutation
+        run: python3 review-probe/mutate.py ${{ matrix.guard }} | tee logs/mutation.json
+      - name: Compile once
+        run: |
+          (cd rust && timeout 600 cargo build --locked -j 6 -p squeal-cli)
+          cp rust/target/debug/squeal bins/mutant
+      - name: Guard tests and independent live probes
+        run: |
+          set +e
+          (cd rust && timeout 300 cargo test --locked -j 6 -p squeal-scheduler --test requested_group -- --nocapture) > logs/scheduler 2>&1
+          echo "scheduler_exit=$?" | tee logs/exits
+          (cd rust && timeout 300 cargo test --locked -j 6 -p squeal-daemon --features dev-harness --test store_and_engine -- registration::hosted::groups:: --ignored --test-threads=1 --nocapture) > logs/groups 2>&1
+          echo "groups_exit=$?" | tee -a logs/exits
+          timeout 160 python3 review-probe/probe.py --variant mutant --series 1 --out logs/probe.jsonl
+          echo "probe_exit=$?" | tee -a logs/exits
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-${{ matrix.guard }}
+          path: logs
+          retention-days: 7
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: e4522992aa8deb11aec6e5ab8b09e84f8f8906e9}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm run typecheck
+      - run: pnpm run build && git diff --exit-code
