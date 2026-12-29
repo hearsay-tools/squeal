@@ -30,7 +30,7 @@ fn pack(key: &FileKey, ledger: &Ledger) -> io::Result<Vec<u8>> {
     // Same uncompressed graph encoding as inventory/capture.rs; do not rely on Pack::eq.
     let mut positions = std::collections::HashMap::new();
     let mut rows = vec![];
-    for entry in key.imports.iter().flatten() {
+    for entry in key.imports.as_deref().unwrap_or_default() {
         let path = |id| crate::keying::path(ledger, id).map(str::to_owned);
         let names = |ids: &[crate::paths::PathId]| ids.iter().map(|&id| path(id)).collect::<io::Result<Vec<_>>>();
         let at = *positions.entry(entry.path).or_insert(rows.len());
@@ -144,27 +144,27 @@ fn review_memory_and_work() -> io::Result<()> {
         for n in 0..2600 { let name = format!("test{n}"); fs::write(root.join(&name), "test")?; closures.push(closure("app", &name, "t", root)); }
         let mut policy = initial.policy.clone();
         policy.insert("inputs", object! {"test*" => array!["t"]});
-        let read = |policy, closures| Observation { policy, closures, ..initial };
+        fn read<'a>(initial: &Observation<'a>, policy: &'a squeal_json::Object, closures: &'a [Closure]) -> Observation<'a> { Observation { policy, closures, ..*initial } }
         eprintln!("ROW memory phase=before {}", rss());
-        let index = refresh(&mut keys, listing, ledger, watch, &read(&policy, &closures), true)?;
+        let index = refresh(&mut keys, listing, ledger, watch, &read(&initial, &policy, &closures), true)?;
         for (_, k) in index.rows() { pack(k, ledger)?; }
         drop(index);
         eprintln!("ROW memory phase=2600 {} memo={:?} rules={:?}", rss(), keys.memo.review_stats(), keys.selection.review_stats());
         for n in 0..50 {
             policy.insert("inputs", object! {"test*" => array!["t"], format!("unused{n}*") => array!["t"]});
-            drop(refresh(&mut keys, listing, ledger, watch, &read(&policy, &closures), true)?);
+            drop(refresh(&mut keys, listing, ledger, watch, &read(&initial, &policy, &closures), true)?);
             if n % 10 == 9 { eprintln!("ROW memory policy_changes={} {} memo={:?} rules={:?}", n+1, rss(), keys.memo.review_stats(), keys.selection.review_stats()); }
         }
         for size in [1, 60] {
             super::super::VIEWS.set(0);
             let before = super::super::REVIEW_HITS.load(Ordering::Relaxed);
-            drop(refresh(&mut keys, listing, ledger, watch, &read(&policy, &closures[..size]), false)?);
+            drop(refresh(&mut keys, listing, ledger, watch, &read(&initial, &policy, &closures[..size]), false)?);
             eprintln!("ROW work size={size} edit=false views={} hits={}", super::super::VIEWS.get(), super::super::REVIEW_HITS.load(Ordering::Relaxed)-before);
             fs::write(root.join("t"), format!("edit{size}"))?;
             super::super::VIEWS.set(0);
-            drop(refresh(&mut keys, listing, ledger, watch, &read(&policy, &closures[..size]), false)?);
+            drop(refresh(&mut keys, listing, ledger, watch, &read(&initial, &policy, &closures[..size]), false)?);
             eprintln!("ROW work size={size} edit=true views={}", super::super::VIEWS.get());
-            drop(refresh(&mut keys, listing, ledger, watch, &read(&policy, &closures), true)?);
+            drop(refresh(&mut keys, listing, ledger, watch, &read(&initial, &policy, &closures), true)?);
         }
         Ok(())
     })

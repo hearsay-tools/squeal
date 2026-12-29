@@ -17,6 +17,7 @@ if kind == 'equality':
  }
 }
 ''')
+    has_tests = 'tests: HashMap' in (root/'policy.rs').read_text()
     with (root/'policy.rs').open('a') as f: f.write('''
 #[cfg(test)] impl Selection {
  pub(super) fn review_stats(&self) -> (usize,usize,usize) {
@@ -24,6 +25,15 @@ if kind == 'equality':
  }
 }
 ''')
+    if not has_tests:
+        p = root/'policy.rs'
+        text = p.read_text()
+        start = text.index('#[cfg(test)] impl Selection {')
+        text = text[:start] + '#[cfg(test)] impl Selection { pub(super) fn review_stats(&self)->(usize,usize,usize) {(0,self.rules.len(),0)} }\n'
+        p.write_text(text)
+    if (root.parent/'revision/mod.rs').read_text().find('fn reuses(') >= 0:
+        with (root.parent/'revision/mod.rs').open('a') as f: f.write(Path('review-probes/1117/racy-edge.rs').read_text())
+    with (root.parent/'install/root_tests.rs').open('a') as f: f.write(Path('review-probes/1117/root-edge.rs').read_text())
 elif kind == 'e2e':
     p = Path('rust/crates/squeal-daemon/tests/journal/growth')
     (p/'review.rs').write_text(Path('review-probes/1117/e2e.rs').read_text())

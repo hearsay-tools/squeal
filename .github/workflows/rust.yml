@@ -10,6 +10,16 @@ on:
   pull_request:
     paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
   workflow_dispatch:
+    inputs:
+      cases:
+        type: string
+        default: '["equality","edges","memory-head","memory-base","e2e-head","e2e-base","mutation-0","mutation-1","mutation-2","mutation-3","mutation-4","mutation-5"]'
+      series:
+        type: string
+        default: '2000'
+      rounds:
+        type: string
+        default: '200'
 
 permissions:
   contents: read
@@ -200,11 +210,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [equality, edges, memory-head, memory-base, e2e-head, e2e-base, mutation-0, mutation-1, mutation-2, mutation-3, mutation-4, mutation-5]
+        case: ${{ fromJSON(inputs.cases) }}
     env:
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: '0'
       GIT_NO_REPLACE_OBJECTS: '1'
+      REVIEW_SERIES: ${{ inputs.series }}
+      REVIEW_ROUNDS: ${{ inputs.rounds }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -219,8 +231,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             rust/target
-          key: review-1117-${{ matrix.case }}-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: Linux-X64-cargo-
+          key: review-1117-small-${{ matrix.case }}-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
       - name: Run independent probe on pinned candidate sources
         shell: bash
         run: |
@@ -250,6 +261,12 @@ jobs:
               if [[ '${{ matrix.case }}' == equality ]]; then filter=review_random_equality; elif [[ '${{ matrix.case }}' == edges ]]; then filter=review_listing_edges; else filter=review_memory_and_work; fi
               (cd rust && timeout 3600 cargo test --locked -j 6 -p squeal-engine --lib "$filter" -- --nocapture --test-threads=1) > "$RUNNER_TEMP/result.log" 2>&1
               code=$?
+              if [[ '${{ matrix.case }}' == edges ]]; then
+                (cd rust && timeout 300 cargo test --locked -j 6 -p squeal-engine --lib review_exact_same_stat -- --nocapture) >> "$RUNNER_TEMP/result.log" 2>&1
+                ((code+=$?))
+                (cd rust && timeout 300 cargo test --locked -j 6 -p squeal-engine --lib review_pnpm_parent -- --nocapture) >> "$RUNNER_TEMP/result.log" 2>&1
+                ((code+=$?))
+              fi
               ;;
             e2e-*)
               python3 review-probes/1117/inject.py e2e
