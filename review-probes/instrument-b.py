@@ -7,9 +7,13 @@ for old,new in [('whole_listing: 200,','whole_listing: 2,'),('long_listing: LONG
 p.write_text(s);assert 'whole_listing: 2,' in p.read_text()
 if side=='head':
  p=root/'rust/crates/squeal-daemon/src/journal/batch.rs'
- s=p.read_text();old='                        results::reclassify_partial(tx, &id)?;'
+ s=p.read_text()
+ anchor='                let first = (self.unlooked && !partial).then(|| self.incarnation.clone());'
+ captured=anchor+'\n                let review_trace = engine.analysis_environment().0.vars().get(std::ffi::OsStr::new("SQUEAL_REVIEW_PARTIAL_TRACE")).cloned();'
+ assert s.count(anchor)==1;s=s.replace(anchor,captured,1)
+ old='                        results::reclassify_partial(tx, &id)?;' 
  new=old+'''
-                        if let Some(path) = std::env::var_os("SQUEAL_REVIEW_PARTIAL_TRACE") {
+                        if let Some(path) = &review_trace {
                             let (nulls, keyed): (i64, i64) = tx.query_row(
                                 "SELECT count(*) FILTER(WHERE key IS NULL),count(*) FILTER(WHERE key IS NOT NULL) FROM test_file_keys WHERE worktree_id=?", [&id], |r| Ok((r.get(0)?,r.get(1)?)))?;
                             let line = format!("{revision} {nulls} {keyed}\\n");
