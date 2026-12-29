@@ -14,7 +14,7 @@ use squeal_keys::{
     js::sorted_unique,
 };
 use squeal_store::repos::TestFileRef;
-use std::fs;
+use std::{collections::HashSet, fs};
 
 fn sql(e: impl ToString) -> rusqlite::Error {
     rusqlite::Error::ToSqlConversionFailure(io::Error::other(e.to_string()).into())
@@ -67,7 +67,10 @@ impl Work<'_> {
     fn served(&self, id: String) {
         *self.input.served.lock().unwrap() = Some((id, self.input.lists.clone()));
     }
-    fn needs_import(&self, id: &str, hash: &str) -> io::Result<bool> {
+    // A worktree with no proof takes the whole export. An existing one only
+    // compares files whose lists have since moved (018-79). A content edit
+    // alone does not affect a proof at the publication's commit.
+    fn relisted(&self, id: &str, hash: &str) -> io::Result<Option<HashSet<TestFileRef>>> {
         self.read(|tx| {
             let mut stmt = tx.prepare(
                 "SELECT project,path,list,refused FROM import_rekeys
@@ -76,6 +79,7 @@ impl Work<'_> {
             for own in [id, &hash[..16]] {
                 let mut rows = stmt.query([self.input.id.as_str(), own])?;
                 let mut mine = false;
+                let mut due = HashSet::new();
                 while let Some(row) = rows.next()? {
                     mine = true;
                     if row
@@ -88,15 +92,17 @@ impl Work<'_> {
                     if let Some(paths) = self.input.lists.paths(&f) {
                         let list = sha256_text(&to_string(&sorted_unique(&paths).into()));
                         if row.get::<_, String>(2)? != list[..32] {
-                            return Ok(true);
+                            due.insert(f);
                         }
                     }
                 }
                 if mine {
-                    return Ok(false);
+                    // Never start a new environment-specific id with a partial
+                    // export when only the file-only CLI id had a comparison.
+                    return Ok((own == id || due.is_empty()).then_some(due));
                 }
             }
-            Ok(true)
+            Ok(None)
         })
     }
     pub(super) fn reuse(&self, commit: &str, hash: &str) -> io::Result<bool> {
@@ -124,10 +130,11 @@ impl Work<'_> {
         if sha256_hex(&[&bytes]) != hash {
             return Ok(false);
         }
-        if self.needs_import(&id, hash)? {
-            self.take(commit, &bytes, false)?;
-        } else {
+        let due = self.relisted(&id, hash)?;
+        if due.as_ref().is_some_and(HashSet::is_empty) {
             self.served(id);
+        } else {
+            self.take(commit, &bytes, false, due.as_ref())?;
         }
         Ok(true)
     }
@@ -141,7 +148,13 @@ impl Work<'_> {
         }
         Ok(())
     }
-    pub(super) fn take(&self, commit: &str, bytes: &[u8], keep: bool) -> io::Result<()> {
+    pub(super) fn take(
+        &self,
+        commit: &str,
+        bytes: &[u8],
+        keep: bool,
+        due: Option<&HashSet<TestFileRef>>,
+    ) -> io::Result<()> {
         let bundle = read_bundle(bytes).map_err(bad)?;
         let h = &bundle["header"];
         if h["commit"] != commit {
@@ -162,6 +175,10 @@ impl Work<'_> {
             ))?;
         }
         transfer::validate_import(&bundle).map_err(bad)?;
+        let bundle = match due {
+            Some(files) => transfer::relisted(&bundle, files),
+            None => bundle,
+        };
         let mut table = squeal_engine::paths::PathTable::default();
         for startup in bundle["observedStartup"].as_array().unwrap() {
             for p in startup["paths"].as_array().unwrap() {
@@ -203,17 +220,19 @@ impl Work<'_> {
             here.closures = Some(&paths);
             let outcomes =
                 self.read(|tx| Upload::prove(&mut proofs, tx, &batch, &here).map_err(sql))?;
-            let part = upload.clone();
-            let input = self.input;
-            let id = input.id.clone();
-            let env = input.env.clone();
-            self.write(
-                Job::new("shared", Priority::Reconcile, move |tx| {
-                    let here = Rekeying::new(&id, env.root(), None);
-                    part.write(tx, &batch, &here, outcomes.clone()).map_err(sql)
-                })
-                .declared(|| writer::Effect::NoObservations),
-            )?;
+            for (batch, outcomes) in Upload::writes(&batch, outcomes) {
+                let part = upload.clone();
+                let input = self.input;
+                let id = input.id.clone();
+                let env = input.env.clone();
+                self.write(
+                    Job::new("shared", Priority::Reconcile, move |tx| {
+                        let here = Rekeying::new(&id, env.root(), None);
+                        part.write(tx, &batch, &here, outcomes.clone()).map_err(sql)
+                    })
+                    .declared(|| writer::Effect::NoObservations),
+                )?;
+            }
         }
         let refusal = format!("shared-refused:{root}");
         self.write(

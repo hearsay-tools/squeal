@@ -129,7 +129,7 @@ impl Work<'_> {
             }
             match self.fetch(remote, &reference, oid) {
                 Some(bytes) => {
-                    if let Err(e) = self.take(commit, &bytes, true) {
+                    if let Err(e) = self.take(commit, &bytes, true, None) {
                         self.note(&format!("refused {reference}: {e}"));
                     }
                 }

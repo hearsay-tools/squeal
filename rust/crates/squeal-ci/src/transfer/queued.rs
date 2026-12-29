@@ -4,6 +4,24 @@
 use super::*;
 use rusqlite::Transaction;
 
+/// Only for re-proving part of an already imported export in the same
+/// worktree and environments. A relisting cannot add startup observations.
+pub fn relisted(bundle: &Value, due: &HashSet<TestFileRef>) -> Value {
+    let files = items(&bundle["testFiles"])
+        .iter()
+        .filter(|f| due.contains(&id(f)));
+    let rows = items(&bundle["results"])
+        .iter()
+        .filter(|r| due.contains(&TestFileRef::new(text(&r["project"]), text(&r["testPath"]))));
+    object! {
+        "header" => bundle["header"].clone(),
+        "environments" => bundle["environments"].clone(),
+        "testFiles" => Value::Array(files.cloned().collect()),
+        "results" => Value::Array(rows.cloned().collect()),
+        "observedStartup" => Value::Array(vec![]),
+    }
+}
+
 #[derive(Default)]
 pub struct Proofs(lists::Shared);
 
@@ -55,28 +73,22 @@ impl Upload {
         complete(tx, &self.bundle, self.options(), &self.marker())
     }
     pub fn batches(&self) -> impl Iterator<Item = Value> + '_ {
-        let mut results = HashMap::<TestFileRef, Vec<&Value>>::new();
-        for r in items(&self.bundle["results"]) {
-            results
-                .entry(TestFileRef::new(text(&r["project"]), text(&r["testPath"])))
-                .or_default()
-                .push(r);
-        }
-        items(&self.bundle["testFiles"])
-            .chunks(64)
-            .map(move |files| {
-                let rows = files
-                    .iter()
-                    .flat_map(|f| results.remove(&id(f)).unwrap_or_default())
-                    .cloned()
-                    .collect();
-                object! {
-                    "header" => self.bundle["header"].clone(),
-                    "environments" => self.bundle["environments"].clone(),
-                    "testFiles" => files.to_vec(),
-                    "results" => Value::Array(rows),
-                }
-            })
+        batches(&self.bundle, 64)
+    }
+    // Building the input tree once per four files wastes time. But keeping
+    // the writer through 64 files with large closures held it for over 1 s
+    // on a four-CPU host. Yield between writes, never within one file's set.
+    pub fn writes(
+        batch: &Value,
+        mut proofs: HashMap<TestFileRef, RekeyOutcome>,
+    ) -> impl Iterator<Item = (Value, HashMap<TestFileRef, RekeyOutcome>)> + '_ {
+        batches(batch, 4).map(move |part| {
+            let outcomes = items(&part["testFiles"])
+                .iter()
+                .filter_map(|f| proofs.remove_entry(&id(f)))
+                .collect();
+            (part, outcomes)
+        })
     }
     pub fn prove(
         cache: &mut Proofs,
@@ -117,4 +129,27 @@ impl Upload {
             &crate::parts::now,
         )
     }
+}
+
+fn batches(bundle: &Value, size: usize) -> impl Iterator<Item = Value> + '_ {
+    let mut results = HashMap::<TestFileRef, Vec<&Value>>::new();
+    for r in items(&bundle["results"]) {
+        results
+            .entry(TestFileRef::new(text(&r["project"]), text(&r["testPath"])))
+            .or_default()
+            .push(r);
+    }
+    items(&bundle["testFiles"]).chunks(size).map(move |files| {
+        let rows = files
+            .iter()
+            .flat_map(|f| results.remove(&id(f)).unwrap_or_default())
+            .cloned()
+            .collect();
+        object! {
+            "header" => bundle["header"].clone(),
+            "environments" => bundle["environments"].clone(),
+            "testFiles" => files.to_vec(),
+            "results" => Value::Array(rows),
+        }
+    })
 }

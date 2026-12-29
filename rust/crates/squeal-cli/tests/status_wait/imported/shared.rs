@@ -9,6 +9,9 @@ pub(super) fn publish() -> (Repo, PathBuf) {
 }
 fn ready(again: &str) -> (Repo, PathBuf, PathBuf) {
     let (from, file) = donor(&format!(r#","shared":{{"ref":"refs/squeal"{again}}}"#));
+    remote(from, file)
+}
+fn remote(from: Repo, file: PathBuf) -> (Repo, PathBuf, PathBuf) {
     let remote = from.home.join("remote.git");
     let out = from
         .cmd("git")
@@ -180,4 +183,54 @@ fn no_network_without_a_shared_ref() {
     r.stop();
     assert!(child.wait().unwrap().success());
     assert_eq!(calls(&r), "");
+}
+
+#[test]
+fn relisting_only_reproves_changed_lists() {
+    let (from, _) = donor(r#","shared":{"ref":"refs/squeal"}"#);
+    fs::write(from.root.join("y.test.mjs"), TEST).unwrap();
+    fs::write(from.root.join("another.mjs"), "export default 1;").unwrap();
+    from.git(&["add", "y.test.mjs", "another.mjs"]);
+    from.git(&["commit", "-qm", "both"]);
+    let mut child = from.start();
+    from.run(&["run", "--all", "--wait"], 0);
+    from.stop();
+    assert!(child.wait().unwrap().success());
+    let file = from.home.join("both.gz");
+    from.run(&["export", "--out", file.to_str().unwrap()], 0);
+    let (from, remote, file) = remote(from, file);
+    from.run(&["ci", "publish", file.to_str().unwrap()], 0);
+    let r = clone(&remote);
+    let mut child = r.start();
+    until(|| r.status(&[], 0)["testFileCounts"]["current"] == 2);
+    let list = || -> String {
+        r.store()
+            .query_row(
+                "SELECT list FROM import_rekeys WHERE path='x.test.mjs'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let old = list();
+    // Mark the previous comparison. Replacing it, even with an equal proof,
+    // means paying to re-prove the other 2,591 files for a one-file edit.
+    r.store()
+        .execute(
+            "UPDATE import_rekeys SET observed='previous' WHERE path='y.test.mjs'",
+            [],
+        )
+        .unwrap();
+    fs::write(
+        r.root.join("x.test.mjs"),
+        format!("import './another.mjs';\n{TEST}"),
+    )
+    .unwrap();
+    until(|| list() != old);
+    assert_eq!(
+        r.count("SELECT count(*) FROM import_rekeys WHERE observed='previous'"),
+        1
+    );
+    r.stop();
+    assert!(child.wait().unwrap().success());
 }
