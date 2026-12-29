@@ -42,9 +42,9 @@ exports.run=async function(tag,dynamic){
     await new Promise((ok,bad)=>cp.exec('"'+process.execPath+'" "'+args('exec')[0]+'" '+args('exec')[1],env,(e)=>e?bad(e):ok()));
     await new Promise((ok,bad)=>{const a=args('fork'); const c=cp.fork(a[0],[a[1]],{...env,silent:true});c.on('error',bad);c.on('exit',c=>c===0?ok():bad(new Error('fork '+c)));});
     cp.execFileSync(process.execPath,args('execFileSync'),env);
-    await new Promise((ok,bad)=>{const w=new Worker(path.join(dir,'worker.cjs'),{...env,workerData:tag+'-worker-'+suffix});w.on('error',bad);w.on('exit',c=>c===0?ok():bad(new Error('worker '+c)));});
+    await new Promise((ok,bad)=>{const w=new Worker(path.join(dir,'worker.cjs'),{...env,execArgv:[],workerData:tag+'-worker-'+suffix});w.on('error',bad);w.on('exit',c=>c===0?ok():bad(new Error('worker '+c)));});
   }
-  await new Promise((ok,bad)=>{const w=new Worker(path.join(dir,'worker.cjs'),{env:SHARE_ENV,workerData:tag+'-worker-shared'});w.on('error',bad);w.on('exit',c=>c===0?ok():bad(new Error('worker shared '+c)));});
+  await new Promise((ok,bad)=>{const w=new Worker(path.join(dir,'worker.cjs'),{env:SHARE_ENV,execArgv:[],workerData:tag+'-worker-shared'});w.on('error',bad);w.on('exit',c=>c===0?ok():bad(new Error('worker shared '+c)));});
 };
 `;
 function testSource(runner:string,tag:string,mode:string){
@@ -148,10 +148,13 @@ for(const mode of modes)it(`independent mixed recording ${mode}`,{timeout:480000
  for(const command of commands){const code=await ciCommand(['record','--out',out,'--',...command],io);expect(code,command.join(' ')).toBe(0);}
  const parts=readdirSync(out).map(f=>readPart(join(out,f))) as any[];
  const ciObserved=parts.flatMap(p=>p.testFiles.map((f:any)=>({testFile:{project:f.project,path:f.path},...f.observed})));
- evidenceChecks(ciObserved,testFiles.filter(f=>!f.startsWith('jt/')&&!f.includes('vmThreads')),'ci');
+ evidenceChecks(ciObserved,testFiles.filter(f=>!f.startsWith('jt/')&&!f.startsWith('nt/')&&!f.includes('vmThreads')),'ci');
+ const allEvidence=JSON.stringify(parts.map(p=>p.evidence));
+ for(const path of testFiles.filter(f=>f.startsWith('nt/'))){const tag=path.split('/').at(-1)!.split('.')[0];for(const name of actionNames)expect(allEvidence,`ci evidence ${tag} ${name}`).toContain(`data/${tag}-${name}.txt`);}
  const file=join(temp(),'export.json.gz');
  expect(await ciCommand(['export','--parts',out,'--out',file],io,{tempDir:temp()})).toBe(0);
  const exported=JSON.parse(gunzipSync(readFileSync(file)).toString());
+ expect(exported.testFiles.length).toBeGreaterThan(0);
  console.log('CI-SUMMARY',mode,'parts',parts.length,'files',parts.flatMap(p=>p.testFiles).length,'exported',exported.testFiles.length);
  const ci={files:parts.flatMap(p=>p.testFiles),evidence:parts.map(p=>p.evidence),exportedFiles:exported.testFiles,coverage:parts.map(p=>p.coverage)};
  mkdirSync(DEST,{recursive:true});writeFileSync(join(DEST,mode+'.json'),JSON.stringify(normalize({daemon,ci},root),null,2));
@@ -163,7 +166,7 @@ if(MODE==='plain'&&ROOT==='/tmp/head')it('new isolation-none validity case prese
  const cases=CASES.filter(c=>c.name.includes('(032-1116)'));
  expect(cases).toHaveLength(1);
  const compared=await compareTrees({baseline:'/tmp/base',candidate:'/tmp/head',cases,work:temp()});
- console.log('VALIDITY-1116',JSON.stringify(compared.cases));
+ console.log('VALIDITY-1116',JSON.stringify(compared.cases.map(c=>({name:c.name,keysEqual:c.keysEqual,outputsEqual:c.outputsEqual,baseline:c.baseline.outputs,candidate:c.candidate.outputs,wording:c.candidate.wording}))));
  expect(compared.cases).toHaveLength(1);
  expect(compared.cases[0].keysEqual).toBe(true);expect(compared.cases[0].outputsEqual).toBe(true);
 });
