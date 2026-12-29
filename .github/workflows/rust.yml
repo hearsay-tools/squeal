@@ -26,7 +26,7 @@ jobs:
       max-parallel: 18
       matrix:
         runner: [pytest, node-test, jest]
-        case: [A/fix, A/second-break, A/undo, A/other, A/rename, A/delete, A/quick, A/named, B/term, B/late, B/fork, B/slow, C/stopped, C/restarted, C/replaced, C/retagged, C/upgraded, C/consent]
+        case: ${{ fromJSON(inputs.phase == 'smoke' && '["A/fix","A/undo","B/fork","C/restarted"]' || '["A/fix","A/second-break","A/undo","A/other","A/rename","A/delete","A/quick","A/named","B/term","B/late","B/fork","B/slow","C/stopped","C/restarted","C/replaced","C/retagged","C/upgraded","C/consent"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -59,7 +59,7 @@ jobs:
           PHASE: ${{ inputs.phase }}
         run: |
           set -euo pipefail
-          if [[ $PHASE == smoke ]]; then export ROUNDS=1; fi
+          if [[ $PHASE == smoke ]]; then export ROUNDS=2; fi
           export COUNTED=$(printf '/%s/%s/%s/%s' home user results hits.txt)
           mkdir -p evidence
           node scripts/review-1065/probe.mjs "${CELL%/*}" "$RUNNER" "${CELL#*/}" 2>&1 | tee evidence/measure.log

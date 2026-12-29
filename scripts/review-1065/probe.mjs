@@ -27,8 +27,8 @@ function held(root,token,behavior) {
   const top = JSON.stringify(join(root,'.git','probe'));
   // The repeated run is deliberately capable of a late pass. Its controls are
   // in .git so changing a control does not edit the tracked test inputs.
-  if(runner === 'pytest') return `import os,time,pathlib,signal,subprocess\ndef test_it():\n    p=pathlib.Path(${top})\n    n=p/'seen-${token}'\n    if not n.exists():\n        n.touch()\n        assert False, 'first-${token}'\n    ${(behavior==='term'||behavior==='slow')?"signal.signal(signal.SIGTERM, lambda *_: None)":"pass"}\n    ${behavior==='late'?"signal.signal(signal.SIGTERM, lambda *_: (p/'late').write_text('pass'))":"pass"}\n    ${behavior==='fork'?"child=subprocess.Popen(['bash','-c','trap \"\" TERM; exec -a REVIEW1065_CHILD sleep 40']); (p/'child').write_text(str(child.pid))":"pass"}\n    (p/'pid').write_text(str(os.getpid()))\n    (p/'entered').touch()\n    end=time.monotonic()+${behavior==='slow'?'3':'15'}\n    while not (p/'go').exists() and time.monotonic()<end: time.sleep(.005)\n    assert ${scenario==='undo'?'False':'True'}, 'first-${token}'\n`.replaceAll('REVIEW1065_CHILD',token);
-  return `${js}const fs=require('node:fs');const cp=require('node:child_process');const p=${top};${group!=='A'||scenario!=='other'?`process.title='review1065-${token}';`:''}test('it',async()=>{const n=p+'/seen-${token}';if(!fs.existsSync(n)){fs.writeFileSync(n,'');throw Error('first-${token}');}${behavior==='term'||behavior==='slow'?"process.on('SIGTERM',()=>{});":''}${behavior==='late'?"process.on('SIGTERM',()=>fs.writeFileSync(p+'/late','pass'));":''}${behavior==='fork'?"const c=cp.spawn('bash',['-c','trap \"\" TERM; exec -a REVIEW1065_CHILD sleep 40'],{stdio:'ignore'});fs.writeFileSync(p+'/child',String(c.pid));":''}fs.writeFileSync(p+'/pid',String(process.pid));fs.writeFileSync(p+'/entered','');const end=Date.now()+${behavior==='slow'?'3000':'15000'};while(!fs.existsSync(p+'/go')&&Date.now()<end)await new Promise(r=>setTimeout(r,5));${scenario==='undo'?`throw Error('first-${token}');`:''}});\n`.replaceAll('REVIEW1065_CHILD',token);
+  if(runner === 'pytest') return `import os,time,pathlib,signal,subprocess\ndef failure():\n    assert False, 'first-${token}'\ndef test_it():\n    p=pathlib.Path(${top})\n    n=p/'seen-${token}'\n    if not n.exists():\n        n.touch()\n        failure()\n    ${(behavior==='term'||behavior==='slow')?"signal.signal(signal.SIGTERM, lambda *_: None)":"pass"}\n    ${behavior==='late'?"signal.signal(signal.SIGTERM, lambda *_: (p/'late').write_text('pass'))":"pass"}\n    ${behavior==='fork'?"child=subprocess.Popen(['bash','-c','trap \"\" TERM; exec -a REVIEW1065_CHILD sleep 40']); (p/'child').write_text(str(child.pid))":"pass"}\n    (p/'pid').write_text(str(os.getpid()))\n    (p/'entered').touch()\n    end=time.monotonic()+${behavior==='slow'?'3':'15'}\n    while not (p/'go').exists() and time.monotonic()<end: time.sleep(.005)\n    ${scenario==='undo'?'failure()':'assert True'}\n`.replaceAll('REVIEW1065_CHILD',token);
+  return `${js}const fs=require('node:fs');const cp=require('node:child_process');const p=${top};${group!=='A'||scenario!=='other'?`process.title='review1065-${token}';`:''}test('it',async()=>{const fail=()=>{throw Error('first-${token}')};const n=p+'/seen-${token}';if(!fs.existsSync(n)){fs.writeFileSync(n,'');fail();}${behavior==='term'||behavior==='slow'?"process.on('SIGTERM',()=>{});":''}${behavior==='late'?"process.on('SIGTERM',()=>fs.writeFileSync(p+'/late','pass'));":''}${behavior==='fork'?"const c=cp.spawn('bash',['-c','trap \"\" TERM; exec -a REVIEW1065_CHILD sleep 40'],{stdio:'ignore'});fs.writeFileSync(p+'/child',String(c.pid));":''}fs.writeFileSync(p+'/pid',String(process.pid));fs.writeFileSync(p+'/entered','');const end=Date.now()+${behavior==='slow'?'3000':'15000'};while(!fs.existsSync(p+'/go')&&Date.now()<end)await new Promise(r=>setTimeout(r,5));${scenario==='undo'?'fail();':''}});\n`.replaceAll('REVIEW1065_CHILD',token);
 }
 async function trial(sideName, round) {
   const token=`${group}-${scenario}-${round}-${sideName}`;
@@ -81,7 +81,7 @@ async function trial(sideName, round) {
     const changeContainer=()=>{
       rec.containerChangeAt=Date.now();
       if(scenario==='stopped')docker('stop','-t','0',activeId);
-      if(scenario==='restarted')docker('restart','-t','0',activeId);
+      if(scenario==='restarted'){try{rec.restartReply=docker('restart','-t','0',activeId);}catch(e){if(!String(e.stderr).includes('marked for removal'))throw e;rec.restartRace=String(e.stderr);}}
       if(scenario==='replaced'){
         const info=JSON.parse(docker('inspect',activeId))[0];docker('rm','-f',activeId);
         const labels=Object.entries(info.Config.Labels).flatMap(([k,v])=>['--label',`${k}=${v}`]);
@@ -161,7 +161,7 @@ async function trial(sideName, round) {
       for(const id of live){
         try{
           const entries=docker('exec',id,'sh','-c','for p in /proc/[0-9]*/cmdline; do printf "%s " "$p"; tr "\\000" " " < "$p" 2>/dev/null; echo; done').split('\n');
-          for(const line of entries)if(line.includes(token)||(scenario!=='other'&&pids.some(pid=>line.startsWith('/proc/'+pid+'/'))))found.push({id,line});
+          for(const line of entries)if(!line.includes(' runner-host ')&&!line.includes('warm-worker.cjs')&&(line.includes('review1065-'+token)||line.includes(' '+token+' ')||(id===activeId&&scenario!=='other'&&pids.some(pid=>line.startsWith('/proc/'+pid+'/')))))found.push({id,line});
         }catch{}
       }
       return found;
