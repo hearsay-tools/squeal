@@ -6,6 +6,7 @@
 // only for a file run whole); and `settle`, each file's record or why it
 // has none. CommonJS with Node built-ins only.
 "use strict";
+const { parse } = JSON;
 const fs = require("node:fs");
 const path = require("node:path");
 const { fileURLToPath } = require("node:url");
@@ -69,7 +70,7 @@ function inspectorIds(environment, known, root) {
 /** The files a payload's scripts name; none when it does not read. */
 function payloadFiles(payload) {
   try {
-    const { result } = JSON.parse(fs.readFileSync(payload, "utf8"));
+    const { result } = parse(fs.readFileSync(payload, "utf8"));
     return result.flatMap(({ url }) => (url.startsWith("file://") ? [fileURLToPath(url)] : []));
   } catch {
     return [];

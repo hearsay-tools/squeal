@@ -17,6 +17,8 @@
 // its own Squeal, is left to that recorder; one that does not observe passes
 // `UNOBSERVED`, so its processes run with no recorder (task 001-431).
 "use strict";
+// A test may spy on JSON while starting a child. Keep the preload's own methods.
+const { parse, stringify } = JSON;
 const childProcess = require("node:child_process");
 const path = require("node:path");
 const workerThreads = require("node:worker_threads");
@@ -87,8 +89,9 @@ function optionsAt(name, args) {
  */
 /** Whether `value`, a child's settings, names a recorder output other than `out`: `UNOBSERVED`'s empty one too. */
 function foreign(value, out) {
+  if (value === undefined) return false;
   try {
-    const parsed = JSON.parse(value);
+    const parsed = parse(value);
     return typeof parsed?.out === "string" && parsed.out !== out;
   } catch {
     return false;
@@ -143,7 +146,7 @@ function wrapChildren(api) {
       out.NODE_OPTIONS = rest.trim() === "" ? option : `${option} ${rest}`;
     }
     const file = api.current();
-    out[variable] = JSON.stringify({
+    out[variable] = stringify({
       ...settings,
       ...(typeof file === "string" ? { file } : {}),
       ...(spawned ? { started: true } : {}),

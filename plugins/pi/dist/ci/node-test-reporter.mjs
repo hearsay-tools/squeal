@@ -18,6 +18,7 @@
 import { closeSync, existsSync, openSync, writeFileSync, writeSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
+const { parse, stringify } = JSON;
 /** The daemon's reporter: beside in a bundle (`dist/ci/` to `dist/node-test/`), or in the sources. */
 const DAEMON_REPORTER = ["../node-test/reporter.mjs", "../runtime/reporter.mjs"]
   .map((candidate) => new URL(candidate, import.meta.url))
@@ -41,7 +42,7 @@ const strings = (value) => (Array.isArray(value) ? value.filter((v) => typeof v 
 
 function settings() {
   try {
-    const record = JSON.parse(recordingValue("SQUEAL_CI_RECORD") ?? "");
+    const record = parse(recordingValue("SQUEAL_CI_RECORD") ?? "");
     const nodeTest = record?.nodeTest;
     if (typeof nodeTest?.events !== "string" || !isAbsolute(nodeTest.events)) return null;
     // Row 018-54: a `node --test` that a test started, below a Vitest run (`nested`) or a node:test
@@ -134,7 +135,7 @@ export default async function* squealCiReporter(events) {
   try {
     const { default: encode } = await import(DAEMON_REPORTER.href);
     fd = openSync(join(found.events, `${process.pid}.ndjson`), "a");
-    writeAll(fd, `${JSON.stringify(header(found))}\n`);
+    writeAll(fd, `${stringify(header(found))}\n`);
     for await (const line of encode(view(source))) writeAll(fd, line);
   } catch (error) {
     failure = error;

@@ -51,13 +51,14 @@
 // it made is its own scratch. No file write is recorded: a module the run wrote and then loaded
 // keys the file as before.
 "use strict";
+const { stringify } = JSON;
 const fs = require("node:fs");
 const module_ = require("node:module");
 const { isAbsolute, resolve } = require("node:path");
 const { fileURLToPath, pathToFileURL } = require("node:url");
 const { isInternalThread, isMainThread } = require("node:worker_threads");
 
-const { appendFileSync } = fs;
+const { appendFileSync, existsSync } = fs;
 
 const coverage = process.env.NODE_TEST_CONTEXT && process.env.SQUEAL_NODE_TEST_COVERAGE;
 const children = coverage && process.env.SQUEAL_NODE_TEST_CHILDREN === "1";
@@ -96,7 +97,7 @@ if (graphed) {
     seen.add(key);
     const edge = { parent, url, specifier, ...(preload && { preload }) };
     // written at once, so a process killed at the deadline keeps what it loaded
-    appendFileSync(file, `${JSON.stringify(edge)}\n`);
+    appendFileSync(file, `${stringify(edge)}\n`);
   };
   module_.registerHooks({
     resolve(specifier, context, nextResolve) {
@@ -136,7 +137,7 @@ function absent(specifier, { parentURL, conditions }) {
     const url = isAbsolute(specifier) ? pathToFileURL(specifier) : new URL(specifier, from);
     const path = url.href.replace(/[?#].*$/, "").replace(/\/$/, "");
     // A folder in its place is no file that a test could have read.
-    const named = fs.existsSync(fileURLToPath(path)) ? [] : [path];
+    const named = existsSync(fileURLToPath(path)) ? [] : [path];
     if (!conditions?.includes("require")) return named;
     const ends = Object.keys(module_._extensions);
     return [...named, ...["", "/index"].flatMap((base) => ends.map((end) => path + base + end))];
@@ -149,7 +150,7 @@ function absent(specifier, { parentURL, conditions }) {
 function mainPaths(script) {
   // A script Node completes with an extension is no file as given: only that path matches. No
   // `catch`, as every changed line runs in a validity case (015-86 notes, decision 7).
-  const real = fs.existsSync(script) ? fs.realpathSync(script) : script;
+  const real = existsSync(script) ? fs.realpathSync(script) : script;
   return new Set([resolve(script), real]);
 }
 
@@ -163,7 +164,7 @@ function recordDirectories(file) {
       const path = typeof p === "string" ? resolve(p) : p instanceof URL ? fileURLToPath(p) : null;
       if (path === null || written.has(path)) return;
       written.add(path);
-      appendFileSync(file, `${JSON.stringify({ written: path })}\n`);
+      appendFileSync(file, `${stringify({ written: path })}\n`);
     } catch {
       // never the test's failure
     }

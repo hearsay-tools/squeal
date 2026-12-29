@@ -34,6 +34,7 @@
 // file is unknown (`undefined`). Without `/proc` (any platform but Linux)
 // there is no record and no walk: the file is unknown.
 "use strict";
+const { parse, stringify } = JSON;
 const path = require("node:path");
 const workerThreads = require("node:worker_threads");
 const own = require("./own-fs.cjs");
@@ -73,7 +74,7 @@ function createAttribution(out) {
   const at = (name) => path.join(out, `${PREFIX}${name}.json`);
   const put = (name, value) => {
     try {
-      own.writeFileSync(at(name), JSON.stringify(value));
+      own.writeFileSync(at(name), stringify(value));
     } catch {}
   };
   const remove = (name) => {
@@ -84,7 +85,7 @@ function createAttribution(out) {
   /** Record `name` when it names `start`: `{ file }`, `file` a test file or `null`; `undefined` none. */
   const read = (name, start) => {
     try {
-      const value = JSON.parse(own.readFileSync(at(name)));
+      const value = parse(own.readFileSync(at(name)));
       if (value?.start !== start) return undefined;
       return typeof value.file === "string" || value.file === null
         ? { file: value.file }
@@ -110,7 +111,7 @@ function createAttribution(out) {
         .map((n) => n.slice(PREFIX.length, -5));
     const pending = mine("pending").filter((n) => {
       try {
-        return JSON.parse(own.readFileSync(at(n)))?.start === start;
+        return parse(own.readFileSync(at(n)))?.start === start;
       } catch {
         return false;
       }

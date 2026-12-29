@@ -32,6 +32,7 @@
 // none of Jest's packages. Without it, the one the running Jest reaches. CommonJS, Node
 // built-ins only. A failure of its own is never the test's failure.
 "use strict";
+const { stringify } = JSON;
 const fs = require("node:fs");
 const path = require("node:path");
 const { AsyncLocalStorage } = require("node:async_hooks");
@@ -443,7 +444,7 @@ function flush(testPath) {
   if (typeof out !== "string" || out === "") return;
   try {
     const paths = loadedMap().get(testPath) ?? new Set();
-    fs.appendFileSync(out, `${JSON.stringify({ testPath, loaded: [...paths].sort() })}\n`);
+    fs.appendFileSync(out, `${stringify({ testPath, loaded: [...paths].sort() })}\n`);
   } catch {
     // never the test's failure
   }

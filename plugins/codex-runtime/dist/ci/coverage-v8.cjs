@@ -12,6 +12,7 @@
 // directory. Istanbul, custom and browser-mode providers, and any other
 // Vitest version, yield. CommonJS with Node built-ins only.
 "use strict";
+const { parse, stringify } = JSON;
 const fs = require("node:fs");
 const path = require("node:path");
 const clock = require("./shared.cjs").shared("clock.cjs");
@@ -32,7 +33,7 @@ const testedText = `Vitest ${TESTED.slice(0, -1).join(", ")} and ${TESTED.at(-1)
 function yieldReason(vitest) {
   const provider = vitest.config.coverage.provider ?? "v8";
   if (provider !== "v8") {
-    return `the run has coverage of its own with provider ${JSON.stringify(provider)}, from which Squeal records nothing (it reads only the V8 provider's), and a Vitest run takes one coverage provider`;
+    return `the run has coverage of its own with provider ${stringify(provider)}, from which Squeal records nothing (it reads only the V8 provider's), and a Vitest run takes one coverage provider`;
   }
   if (vitest.projects.some((p) => p.config?.browser?.enabled === true)) {
     return "the run has V8 coverage of its own in browser mode, which Squeal does not read";
@@ -63,12 +64,12 @@ function v8Batches(vitest, dir, failed) {
         // Vitest 4.1: the provider writes the object itself, later; Squeal writes its own copy.
         own.mkdirSync(dir, { recursive: true });
         const file = path.join(dir, `v8-${made++}.json`);
-        own.writeFileSync(file, JSON.stringify(payload));
+        own.writeFileSync(file, stringify(payload));
         result = payload.result;
         payload = file;
       }
       if (typeof payload !== "string") throw new Error(`a V8 payload of type ${typeof payload}`);
-      if (children) result ??= JSON.parse(fs.readFileSync(payload, "utf8")).result;
+      if (children) result ??= parse(fs.readFileSync(payload, "utf8")).result;
       const extended = children && result.some((script) => script.isExtendedContext === true);
       batches.push({ ...meta, coverage: payload, ...(extended ? { children: true } : {}) });
     } catch (error) {

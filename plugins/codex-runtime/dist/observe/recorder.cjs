@@ -53,6 +53,8 @@
 // Not in Node's internal threads: a synchronous resolve hook in an async
 // loader's hooks thread kills the process on Node 22 (003-30).
 "use strict";
+const { parse, stringify } = JSON;
+const { now } = Date;
 const fs = require("node:fs");
 const path = require("node:path");
 const module_ = require("node:module");
@@ -101,7 +103,7 @@ function readSettings() {
   try {
     const main = workerThreads.isMainThread;
     const text = process.env[VARIABLE] ?? (main ? "" : workerThreads.getEnvironmentData(SHARED));
-    const value = JSON.parse(typeof text === "string" ? text : "");
+    const value = parse(typeof text === "string" ? text : "");
     if (typeof value.out !== "string" || typeof value.root !== "string") return null;
     return {
       out: value.out,
@@ -147,7 +149,7 @@ function install(settings) {
   const outputIn = (out) =>
     path.join(
       out,
-      `${process.pid}-${workerThreads.threadId}-${Date.now().toString(36)}-${outputs++}.ndjson`,
+      `${process.pid}-${workerThreads.threadId}-${now().toString(36)}-${outputs++}.ndjson`,
     );
   let output = outputIn(settings.out);
 
@@ -186,7 +188,7 @@ function install(settings) {
     for (const [t, sets] of pending) {
       const line = { t };
       for (const kind of KINDS) if (sets[kind].length > 0) line[kind] = sets[kind];
-      text += `${JSON.stringify(line)}\n`;
+      text += `${stringify(line)}\n`;
     }
     pending.clear();
     try {
@@ -288,7 +290,7 @@ function install(settings) {
     skip = [nextOut, ...settings.skip].map(withSep);
     output = outputIn(nextOut);
     // What a child inherits names the same folder: `spawn.cjs` leaves another folder's settings alone.
-    process.env[VARIABLE] = JSON.stringify(settings);
+    process.env[VARIABLE] = stringify(settings);
   };
 
   /** Records `p`, and the kept target of any symlink on its way; `real` when it is one already. */
