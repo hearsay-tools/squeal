@@ -1944,7 +1944,7 @@ function replace(path,before,next) {
     check(same(snapshot(path),before), 'changed during install: '+path);
     undo.push(prune(path));
     write(path,next);
-    undo.push(()=>write(path,before));
+    undo.push(()=>{ if (same(snapshot(path),next)) write(path,before); });
   });
 }
 function validOriginal(node) {
@@ -1960,7 +1960,7 @@ function validOriginal(node) {
 // Mirrors update/install/history.rs.
 const reinstalled = (path,original,value) =>
   inPlugin(path) && !!original?.file && original.file===value?.file;
-function loadHistory(before,uninstall) {
+function loadHistory(before) {
   const active = snapshot(current);
   if (!before) {
     // Rust rollback restores the files and removes both shared markers.
@@ -1982,12 +1982,15 @@ function loadHistory(before,uninstall) {
       !seen.has(path) && !old?.files && validOriginal(original),'invalid rollback record: '+path);
     seen.add(path);
     const value = snapshot(path);
-    // Uninstall can subtract just our own settings even after a user edit.
-    // Never use a whole-file backup to overwrite such edits.
-    if (uninstall && old?.edits && fingerprint(value)!==installed) continue;
     if (removed(path)) { records.delete(path); continue; }
-    check(fingerprint(value)===installed || reinstalled(path,original,value),'modified since installation: '+path);
-    records.set(path,{...old,path,original,value});
+    const shared = settingsRecord(path,original,value,old);
+    if (shared) {
+      const restored = fingerprint(value)===installed ? original : subtract(path,value,shared);
+      records.set(path,{...shared,path,original:restored,value});
+    } else {
+      check(fingerprint(value)===installed || reinstalled(path,original,value),'modified since installation: '+path);
+      records.set(path,{...old,path,original,value});
+    }
   }
   check(seen.has(launcher),'missing launcher in rollback state');
   for (const [path,r] of records) {
@@ -2199,32 +2202,85 @@ async function commit(gate) {
 
 // Config files belong to the user. Record just the array elements we
 // supplied (and the Pi sources we displaced), not a copy of their settings.
+function document(path,node) {
+  check(!node?.link, 'refusing to replace config symlink: '+path);
+  let doc;
+  try { doc = node ? JSON.parse(content(node)) : {}; }
+  catch { throw Error('invalid JSON: '+path); }
+  check(doc && typeof doc==='object' && !Array.isArray(doc),'invalid config: '+path);
+  return doc;
+}
+function settingsFile(doc,before) {
+  const raw = before ? content(before) : '{\n}\n';
+  const indent = raw.trimEnd().includes('\n') ? 2 : undefined;
+  return regular(JSON.stringify(doc,null,indent)+(raw.endsWith('\n')?'\n':''),before?.mode ?? 0o600);
+}
+// Older Rust installers only recorded the original document. Their entries
+// point at current, including after a Rust upgrade of a shell installation.
+function settingsRecord(path,original,value,old) {
+  const pi = path===join((env.PI_CODING_AGENT_DIR || join(HOME,'.pi/agent')).replace(/^~(?=\/|$)/,()=>HOME),'settings.json');
+  if (!pi && path!==join(env.XDG_CONFIG_HOME || join(HOME,'.config'),'opencode/opencode.json')) return old?.edits && old;
+  const key = pi?'packages':'plugin';
+  const base = pi?PI_HOME:OPENCODE_HOME;
+  const target = (pi?'':'file:')+join(base,'current');
+  const source = item => typeof item==='string'?item:pi?item?.source:item?.[0];
+  const items = document(path,value)[key];
+  const item = Array.isArray(items) && items.find(x=>source(x)===target);
+  if (!item) return old?.edits ? old : {edits:[],created:!original};
+  const prior = document(path,original)[key];
+  const removed = Array.from((prior??[]).entries()).filter(([,v])=>{
+    const src = source(v);
+    return typeof src==='string' && (pi ? dirname(resolve(dirname(path),src))===base : src.startsWith('file:') && dirname(src.slice(5))===base);
+  });
+  if (removed.length) {
+    const src = source(removed[0][1]);
+    removed[0][1] = typeof item==='string'?src:pi?{...item,source:src}:[src,...item.slice(1)];
+  }
+  return {edits:[{group:null,key,created:!prior,added:[item],removed}],created:!original};
+}
 function unregister(doc,record) {
+  const present = new Map();
   for (const {group,key,added,removed,created} of record.edits) {
     const parent = group ? doc[group] : doc;
     if (!parent || !Array.isArray(parent[key])) continue;
     const items = parent[key];
     for (const item of added) {
       const at = items.findIndex(x=>same(x,item));
-      if (at>=0) items.splice(at,1);
+      if (at>=0) {
+        items.splice(at,1);
+        if (!present.has(key)) present.set(key,[]);
+        present.get(key).push(item);
+      }
     }
+    if (!present.has(key)) continue;
     for (const [index,item] of removed) if (!items.some(x=>same(x,item))) items.splice(index,0,item);
     if (created && !items.length) delete parent[key];
     if (group && record.newGroup && !Object.keys(parent).length) delete doc[group];
   }
+  return present;
+}
+function subtract(path,before,record) {
+  const doc = document(path,before);
+  if (!unregister(doc,record).size) return before;
+  return record.created && !Object.keys(doc).length ? null : settingsFile(doc,before);
 }
 function config(path,group,fill) {
   const before = snapshot(path);
-  check(!before?.link, 'refusing to replace config symlink: '+path);
-  const doc = before ? JSON.parse(content(before)) : {};
+  const doc = document(path,before);
   const old = records.get(path);
-  if (old?.edits) unregister(doc,old);
+  if (old && Object.hasOwn(old,'value')) check(same(old.value,before),'changed during install: '+path);
+  const present = old?.edits && unregister(doc,old);
+  if (present && !present.size) return;
   const edits = [];
   const newGroup = group && !Object.hasOwn(doc,group);
   if (newGroup) doc[group] = {};
   const parent = group ? doc[group] : doc;
   check(parent && typeof parent==='object' && !Array.isArray(parent),'invalid config: '+path);
   fill((key,values,remove=()=>false,match=same)=>{
+    if (present && !present.has(key)) return;
+    // Several commands can share one hook event. Do not revive a single
+    // deleted command just because another is still present.
+    if (present && group) values = values.filter(item=>present.get(key).some(x=>match(x,item)));
     const created = !Object.hasOwn(parent,key);
     const items = created ? [] : parent[key];
     check(Array.isArray(items),'expected array '+key+' in '+path);
@@ -2235,7 +2291,7 @@ function config(path,group,fill) {
     edits.push({group,key,created,removed,added});
   });
   if (!edits.length) return;
-  const value = regular(json(doc),before?.mode ?? 0o600);
+  const value = settingsFile(doc,before);
   const original = old && Object.hasOwn(old,'original') ? old.original : before;
   records.set(path,{path,edits,newGroup,created:old?.created ?? !before,original,value});
   replace(path,before,value);
@@ -2660,7 +2716,7 @@ async function run() {
     'choose just one of install, rollback or uninstall');
   if (v.recover || v.rollback && recovered && !stat(current)) return;
   const before = snapshot(history);
-  loadHistory(before,v.uninstall);
+  loadHistory(before);
   const previous = records.get(launcher);
   const active = records.has(current);
   if (v.rollback || v.uninstall) {
@@ -2669,11 +2725,7 @@ async function run() {
       if (r.files) continue;
       const actual = snapshot(path);
       if (r.edits && !Object.hasOwn(r,'value')) {
-        if (actual) {
-          const doc = JSON.parse(content(actual));
-          unregister(doc,r);
-          replace(path,actual,r.created && !Object.keys(doc).length ? null : regular(json(doc),actual.mode));
-        }
+        if (actual) replace(path,actual,subtract(path,actual,r));
         records.delete(path);
         continue;
       }
