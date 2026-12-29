@@ -26,7 +26,7 @@ fn random_store() -> Store {
     let Ok(path)=std::env::var("REVIEW_SHARED_DB") else {return Store::new();};
     let dir=tempfile::tempdir().unwrap();
     let open=|| {let db=Connection::open(&path).unwrap();db.busy_timeout(std::time::Duration::from_secs(10)).unwrap();db};
-    let db=open();db.execute_batch("CREATE TABLE IF NOT EXISTS review_counts(name TEXT);DELETE FROM review_counts;").unwrap();
+    let mut db=open();{let tx=db.transaction().unwrap();crate::writer::review_complete(&tx).unwrap();tx.commit().unwrap();}db.execute_batch("CREATE TABLE IF NOT EXISTS review_counts(name TEXT);DELETE FROM review_counts;").unwrap();
     let tables=db.prepare("SELECT name FROM sqlite_master WHERE type='table'").unwrap().query_map([],|r|r.get::<_,String>(0)).unwrap().collect::<Result<Vec<_>>>().unwrap();
     for table in tables {
         let has=db.prepare(&format!("PRAGMA table_info({table})")).unwrap().query_map([],|r|r.get::<_,String>(1)).unwrap().any(|r|r.unwrap()=="project");

@@ -12,6 +12,12 @@ restore() {
   cat >> rust/crates/squeal-daemon/src/service/cleaner/removal.rs <<'RUST'
 #[cfg(test)] pub(crate) fn review_remove_keys(tx: &Transaction<'_>, id: &str) -> Result<bool> { rows(tx, Main, "test_file_keys", id) }
 RUST
+  cat >> rust/crates/squeal-daemon/src/writer/database.rs <<'RUST'
+#[cfg(test)] pub(super) fn review_complete(tx: &Transaction<'_>) -> rusqlite::Result<()> { complete_lazy(tx, StoreKind::Main) }
+RUST
+  cat >> rust/crates/squeal-daemon/src/writer/mod.rs <<'RUST'
+#[cfg(test)] pub(crate) fn review_complete(tx: &rusqlite::Transaction<'_>) -> rusqlite::Result<()> { database::review_complete(tx) }
+RUST
 }
 case "$1" in
 repair)
