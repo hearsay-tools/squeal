@@ -17,12 +17,13 @@ jobs:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
-      TMPDIR: ${{ runner.temp }}/review-1152-r2
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - run: mkdir -p "$TMPDIR"
+      - run: |
+          mkdir -p "$RUNNER_TEMP/review-1152-r2"
+          echo "TMPDIR=$RUNNER_TEMP/review-1152-r2" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
