@@ -109,6 +109,12 @@ jobs:
           mkdir -p rust/target/debug/examples rust/target/tmp
           cp review-bin/squeal review-bin/squeal-dev rust/target/debug/
           cp review-bin/review1123 rust/target/debug/examples/
+      - name: Obtain exact stable comparison without a build
+        run: |
+          git fetch --depth 1 origin tag squeal--v0.1.812
+          mkdir stable-tag
+          git archive squeal--v0.1.812 src plugins/claude-code/dist | tar -x -C stable-tag
+          ln -s "$GITHUB_WORKSPACE/node_modules" stable-tag/node_modules
       - name: Probe and raw rows
         env:
           CASE: ${{ matrix.case }}

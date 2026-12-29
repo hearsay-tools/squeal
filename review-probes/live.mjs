@@ -2,7 +2,7 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,rmSync,chmod
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
-const binary=resolve('rust/target/debug/squeal'),bundle=resolve('plugins/claude-code/dist'), caseName=process.env.CASE ?? 'selector';
+const binary=resolve('rust/target/debug/squeal'),bundle=resolve('stable-tag/plugins/claude-code/dist'), caseName=process.env.CASE ?? 'selector';
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const base=mkdtempSync(join(tmpdir(),'review1123-live-'));
 const cases={empty:'',json:'{\n',folder:null,unreadable:'{}',large:'{'+ ' '.repeat(1048576),deep:'{"x":'+ '['.repeat(1100)+'0'+']'.repeat(1100)+'}',duplicate:'{"runner":{"tierSize":1},"runner":{"tierSize":2}}',bom:'\ufeff{}',comments:'{/*comment*/}',selector:'selector',rapid:'rapid',simultaneous:'simultaneous',restart:'restart',worktrees:'worktrees',prepare:'prepare'};
