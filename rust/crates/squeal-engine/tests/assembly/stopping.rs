@@ -80,3 +80,30 @@ fn an_edit_starts_no_run_while_a_stop_saves_the_last_results() {
     w.once();
     w.e.shutdown().unwrap();
 }
+
+/// The confirmation of an earlier failure cannot speak for a new warm-up,
+/// even when it has the same file and key and has not left the scheduler.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn warmup_cannot_claim_a_second_look() {
+    let t = Scratch::new("warmup-second");
+    t.write("n.mjs", "export default 2;");
+    let mut w = Watched::new(WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap());
+    w.settled();
+    assert_eq!(w.said("a.test.mjs"), [FAIL]);
+    w.e.require_claims();
+    let first = &w.batches[0].files[0];
+    w.e.owe_second_looks(vec![(first.file.clone(), first.key.clone())]);
+    until(|| {
+        step(&mut w);
+        saved(&mut w);
+        w.e.pending_claim().is_some()
+    });
+    assert!(!w.e.runs_first_looks());
+    w.e.observe_warmup("new", |_| true);
+    assert!(!w.e.pending_warmup("new"));
+    serve(&mut w);
+    w.until("second result", |w| w.batches.len() == 2);
+    assert_eq!(w.said("a.test.mjs"), [FAIL, FAIL]);
+    w.e.shutdown().unwrap();
+}
