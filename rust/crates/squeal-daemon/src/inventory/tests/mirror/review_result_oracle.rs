@@ -22,13 +22,13 @@ fn run(s:&mut Store,t:&Tree,i:usize,id:&str,fail:bool,log:&mut impl Write) {
 fn review_result_oracle_1000() {
  let mut log=std::io::BufWriter::new(std::fs::File::create(std::env::var("REVIEW_ORACLE_EVENTS").unwrap()).unwrap());
  let mut dice=1u64;let mut roll=|n:usize|{dice^=dice<<13;dice^=dice>>7;dice^=dice<<17;(dice%n as u64)as usize};let ids=["a","b","c","d","e","f"];
- for seed in 0..1000 {
+ for seed in 0usize..1000 {
   let n=2+roll(5);let mut s=Store::new();let mut trees:Vec<_>=ids[..n].iter().map(|id|Tree{inv:listing(id,4),env:"env".into(),bodies:(0..4).map(|i|format!("initial-{i}")).collect(),live:true}).collect();let mut last=[0usize;4];
-  emit(&mut log,object!{"kind"=>"begin","seed"=>seed,"n"=>n});
+  emit(&mut log,object!{"kind"=>"begin","seed"=>seed as i64,"n"=>n as i64});
   for w in 0..n {publish(&mut s,&mut trees[w],&mut log);last.fill(w);}
   for i in 0..4 {run(&mut s,&trees[0],i,&format!("oracle-{seed}-initial-{i}"),false,&mut log);}
   // The trace, not SQL or product code, records which result runs exist and why one ends.
-  for step in 0..60 {
+  for step in 0usize..60 {
    let who=roll(n);let i=roll(4);let op=if step<12{step}else{roll(12)};let mut reason="publication";
    match op {
     0=>{publish(&mut s,&mut trees[who],&mut log);last.fill(who);for f in 0..4 {run(&mut s,&trees[who],f,&format!("oracle-{seed}-{step}-{who}-{f}"),false,&mut log);}},
@@ -54,14 +54,14 @@ fn review_result_oracle_1000() {
     11=>{trees[who].env=format!("environment-{seed}-{step}");for f in 0..4 {trees[who].inv.files.get_mut(&file(f)).unwrap().key=Some(key(&trees[who],f));}publish(&mut s,&mut trees[who],&mut log);last.fill(who);},
     _=>unreachable!()
    }
-   emit(&mut log,object!{"kind"=>"step","seed"=>seed,"step"=>step,"op"=>op,"reason"=>reason});
+   emit(&mut log,object!{"kind"=>"step","seed"=>seed as i64,"step"=>step as i64,"op"=>op as i64,"reason"=>reason});
    let tx=s.db.transaction().unwrap();let mut records=vec![];
    for w in 0..n {for f in 0..4 {
     let (held,trusted):(Option<String>,bool)=tx.query_row("SELECT k.key,coalesce(k.key IS NOT NULL AND (t.updated_by=k.worktree_id OR p.key=k.key),0) FROM test_file_keys k JOIN test_files t USING(project,path) LEFT JOIN test_file_keys p ON p.worktree_id=t.updated_by AND p.project=k.project AND p.path=k.path WHERE k.worktree_id=? AND k.project='app' AND k.path=?",params![trees[w].inv.worktree,format!("t{f}")],|r|Ok((r.get(0)?,r.get(1)?))).optional().unwrap().unwrap_or((None,false));
     let old=last[f];let base=held.is_some() && (old==w || (trees[old].live && trees[old].inv.files[&file(f)].key==held));
     let candidate=if trusted&&!base {crate::results::review_candidate(&tx,&file(f),held.as_deref().unwrap()).unwrap()}else{None};
     records.push(object!{"wt"=>&trees[w].inv.worktree,"path"=>format!("t{f}"),"key"=>held.as_ref(),"trust"=>trusted,"measured"=>trusted&&!base,"run"=>candidate.as_ref().map(|x|&x.0),"pass"=>candidate.as_ref().map(|x|x.1)});
-   }}tx.commit().unwrap();emit(&mut log,object!{"kind"=>"inspect","seed"=>seed,"step"=>step,"records"=>Value::Array(records)});
+   }}tx.commit().unwrap();emit(&mut log,object!{"kind"=>"inspect","seed"=>seed as i64,"step"=>step as i64,"records"=>Value::Array(records)});
   }
  }
 }
