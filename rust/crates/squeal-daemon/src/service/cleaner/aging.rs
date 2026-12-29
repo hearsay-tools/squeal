@@ -49,17 +49,15 @@ impl Cleaner<'_> {
         let all = |_: &mut Self, _: &mut Vec<Key>| Ok(());
         self.walk(&RESULTS, cutoff, all)?;
         let named = Arc::new(self.named(cutoff)?);
-        self.walk(&TEXTS, cutoff, |_, due| {
+        let spare = |_: &mut Self, due: &mut Vec<Key>| {
             due.retain(|key| !matches!(&key[0], Cell::Text(id) if named.contains(id)));
             Ok(())
-        })?;
+        };
+        self.walk(&TEXTS, cutoff, spare)?;
         if let Some(cap) = cap {
             self.evict(cap, &named)?;
         }
-        self.walk(&RUNS, cutoff, |_, due| {
-            due.retain(|key| !matches!(&key[0], Cell::Text(id) if named.contains(id)));
-            Ok(())
-        })?;
+        self.walk(&RUNS, cutoff, spare)?;
         for rule in [&CHECKPOINTS, &CHECKS, &IMPORTS, &COUNTS] {
             self.walk(rule, cutoff, all)?;
         }

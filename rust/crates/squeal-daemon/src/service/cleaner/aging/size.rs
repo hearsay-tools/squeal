@@ -48,7 +48,8 @@ fn due<'a>(tx: &'a Transaction<'_>, tier: &str) -> Result<rusqlite::Statement<'a
     tx.prepare(&format!(
         "SELECT {tier}
         AND EXISTS (SELECT 1 FROM results WHERE rowid=?2 AND key=?3 AND last_used_at=?1)
-        AND NOT EXISTS (SELECT 1 FROM results WHERE key=?3 AND last_used_at>?1)"
+        AND NOT EXISTS (SELECT 1 FROM results INDEXED BY results_by_key
+            WHERE key=?3 AND last_used_at>?1)"
     ))
 }
 
@@ -61,11 +62,11 @@ pub(super) fn page(
     let row = |r: &rusqlite::Row<'_>| Ok(((r.get(0)?, r.get(1)?), r.get(2)?));
     let mut keys: Vec<Candidate> = tx
         .prepare(TIED)?
-        .query_map((after.0, after.1, most), row)?
+        .query_map((after.0, after.1, most as i64), row)?
         .collect::<Result<_>>()?;
     if keys.len() < most {
         let mut next = tx.prepare(NEXT)?;
-        for key in next.query_map((after.0, most - keys.len()), row)? {
+        for key in next.query_map((after.0, (most - keys.len()) as i64), row)? {
             keys.push(key?);
         }
     }
@@ -125,6 +126,9 @@ pub(super) fn take(
 impl Cleaner<'_> {
     pub(super) fn evict(&mut self, cap: i64, named: &Arc<HashSet<String>>) -> io::Result<()> {
         for tier in [UNPROTECTED, UNUSED] {
+            if !self.claim()? {
+                return Err(Stopped.into());
+            }
             let mut cursor = (i64::MIN, i64::MIN);
             loop {
                 let (last, due) = self.read(Main, |tx, most| {
@@ -158,24 +162,13 @@ impl Cleaner<'_> {
     /// stop if a step made no progress, including on a non-incremental DB.
     pub(super) fn vacuum(&mut self, kind: StoreKind) -> io::Result<()> {
         let mut free = self.read(kind, |tx, _| tx.query_row(FREE, [], |r| r.get::<_, i64>(0)))?;
+        if free > 0 && !self.claim()? {
+            return Err(Stopped.into());
+        }
         while free > 0 {
             self.moment()?;
             let start = Instant::now();
-            let job = Job::new("cleaner", Priority::Prune, |tx| {
-                let end = Instant::now() + HOLD;
-                let mut count = tx.prepare(FREE)?;
-                let mut step = tx.prepare("PRAGMA incremental_vacuum(8)")?;
-                let mut before = count.query_row([], |r| r.get::<_, i64>(0))?;
-                loop {
-                    let mut rows = step.query([])?;
-                    while rows.next()?.is_some() {}
-                    let left = count.query_row([], |r| r.get::<_, i64>(0))?;
-                    if left == 0 || left >= before || Instant::now() >= end {
-                        return Ok(left);
-                    }
-                    before = left;
-                }
-            });
+            let job = Job::new("cleaner", Priority::Prune, vacuum_step);
             let left = self.write(kind, job.declared(Effect::no_result))?;
             self.pause(start)?;
             if left >= free {
@@ -184,5 +177,21 @@ impl Cleaner<'_> {
             free = left;
         }
         Ok(())
+    }
+}
+
+pub(super) fn vacuum_step(tx: &Transaction<'_>) -> Result<i64> {
+    let end = Instant::now() + HOLD;
+    let mut count = tx.prepare(FREE)?;
+    let mut step = tx.prepare("PRAGMA incremental_vacuum(8)")?;
+    let mut before = count.query_row([], |r| r.get::<_, i64>(0))?;
+    loop {
+        let mut rows = step.query([])?;
+        while rows.next()?.is_some() {}
+        let left = count.query_row([], |r| r.get::<_, i64>(0))?;
+        if left == 0 || left >= before || Instant::now() >= end {
+            return Ok(left);
+        }
+        before = left;
     }
 }
