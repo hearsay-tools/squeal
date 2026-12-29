@@ -112,3 +112,81 @@ fn a_first_part_leaves_the_other_walks_for_the_next_whole_listing() -> io::Resul
         Ok(())
     })
 }
+
+#[test]
+fn a_first_part_reads_the_whole_memo_before_the_edit_runs() -> io::Result<()> {
+    use crate::keying::reads::sums::tests::{AHEAD, READ};
+    fixture("warm", |root, listing, ledger, watch, read| {
+        AHEAD.set(10_000.0);
+        let mut keys = Keying::default();
+        let mut closures = Vec::new();
+        for n in 0..61 {
+            let path = format!("test{n}");
+            fs::write(root.join(&path), "test")?;
+            closures.push(Closure {
+                test_file: TestFileRef::new("app", &path),
+                paths: vec!["t".into()],
+                imports: Some(vec![Arc::new(FileImports {
+                    path: path.into(),
+                    sha1: squeal_keys::digest::sha1_hex(&[b"test"]),
+                    static_paths: vec!["t".into()],
+                    dynamic: vec![],
+                })]),
+                globs: None,
+                own_walk: true,
+                packages: None,
+            });
+        }
+        let mut counts = vec![];
+        for size in [1, 60] {
+            for (whole, edit) in [(true, false), (false, false), (false, true)] {
+                if edit {
+                    fs::write(root.join("t"), format!("edit {size}"))?;
+                }
+                let selected = if whole {
+                    &closures[..]
+                } else {
+                    &closures[..size]
+                };
+                let observation = Observation {
+                    closures: selected,
+                    ..read
+                };
+                VIEWS.set(0);
+                READ.set(0);
+                let mut packs = 0;
+                let mut keyed = false;
+                for _ in 0..4 {
+                    let batch = Batch {
+                        paths: vec![],
+                        lost: None,
+                        reconcile: true,
+                    };
+                    let pass = listing.stage(ledger, watch, &batch, 100, 1000)?;
+                    listing.accept(ledger, pass)?;
+                    if let Some(index) =
+                        keys.refresh_for(ledger, listing, &observation, &mut [], whole)?
+                    {
+                        for (_, key) in index.rows() {
+                            key.pack.get(|| {
+                                packs += 1;
+                                Ok(Packed {
+                                    hash: String::new(),
+                                    bytes: vec![],
+                                })
+                            })?;
+                        }
+                        keyed = true;
+                        break;
+                    }
+                }
+                assert!(keyed);
+                if !whole {
+                    counts.push((VIEWS.get(), packs, READ.get()));
+                }
+            }
+        }
+        assert_eq!(counts, [(0, 0, 0), (1, 0, 0), (0, 0, 0), (60, 0, 0)]);
+        Ok(())
+    })
+}

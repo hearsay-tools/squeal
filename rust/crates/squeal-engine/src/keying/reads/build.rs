@@ -7,12 +7,14 @@ pub(in crate::keying) fn build(
     live: std::sync::Weak<()>,
     others: &mut [&mut crate::keying::Others],
     names: &Names,
-    memo: &mut Memo,
+    (memo, whole): (&mut Memo, bool),
 ) -> io::Result<Index> {
     // Local completion supplies an empty map. A real remote selection
     // always rebuilds its inputs and both machine-specific keys.
     let local = others.iter().all(|map| map.is_empty());
     let mut next = Memo::default();
+    // A first part reads the last whole memo, but its new project inputs
+    // must never be paired with the files it omits (032-1117).
     let (mut known, mut graphs) = (std::mem::take(&mut memo.graphs), Graphs::default());
     let sums = std::mem::take(&mut memo.sums);
     let mut index = Index::new(live, ledger.epoch(), plan.policy.rules);
@@ -179,7 +181,7 @@ pub(in crate::keying) fn build(
             .map(|p| inputs.id(p))
             .chain(project.optional.iter().map(|&id| Ok(id)))
             .collect::<io::Result<Vec<_>>>()?;
-        let mut attempt = next.project(memo, &project, &shared, &inputs)?;
+        let mut attempt = next.project(memo, &project, &shared, &inputs, whole)?;
         for mut file in files {
             let mut trees = std::mem::take(&mut file.trees);
             trees.retain(|&dir| listing.whole(dir));
@@ -203,7 +205,7 @@ pub(in crate::keying) fn build(
                 &mut hashes,
                 local.then_some(&mut attempt),
             )?;
-            graphs.keep(&mut known, test, &mut entry);
+            graphs.keep(&mut known, test, &mut entry, whole);
             entry.trees = trees;
             for other in others.iter_mut().filter_map(|m| m.get_mut(test)) {
                 if super::super::Identity::container(
@@ -267,10 +269,14 @@ pub(in crate::keying) fn build(
         index.projects.insert(name, project);
     }
     index.beyond = beyond;
-    next.graphs = graphs;
     sums.retain(|id| matches!(ledger.hash(id), Content::Present(_)));
-    next.sums = sums;
-    *memo = next;
+    if whole {
+        next.graphs = graphs;
+        *memo = next;
+    } else {
+        memo.graphs = known;
+    }
+    memo.sums = sums;
     Ok(index)
 }
 
