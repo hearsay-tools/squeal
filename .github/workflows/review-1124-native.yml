@@ -1,5 +1,8 @@
 name: Review 1124 native R2
 on:
+  push:
+    branches: [cez/60735288-rev-1124]
+    paths: [.github/workflows/review-1124-native.yml]
   workflow_dispatch:
 permissions:
   contents: read
