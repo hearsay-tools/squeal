@@ -199,19 +199,29 @@ fn a_bad_group_field_does_not_move_manual_files_to_edit() {
     use squeal_policy::{facts::PolicyFacts, load_bounded_policy};
     let root = std::env::temp_dir().join(format!("squeal-groups-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
-    for (fields, wanted) in [
+    for (fields, wanted, other) in [
         (
             r#""tests":["a.js"],"at":"manual","limits":{"maxParallel":0}"#,
             "manual",
+            "edit",
         ),
-        (r#""tests":["a.js"],"at":"manual","extra":1"#, "manual"),
+        (
+            r#""tests":["a.js"],"at":"manual","extra":1"#,
+            "manual",
+            "edit",
+        ),
         (
             r#""tests":["a.js"],"at":"manual","after":["missing"]"#,
             "manual",
+            "edit",
         ),
-        (r#""tests":["a.js"],"at":"stop","quietMs":-1"#, "stop"),
-        (r#""tests":["a.js"],"at":"soon""#, "manual"),
-        (r#""tests":["a.js",false],"at":"edit""#, "manual"),
+        (
+            r#""tests":["a.js"],"at":"stop","quietMs":-1"#,
+            "stop",
+            "edit",
+        ),
+        (r#""tests":["a.js"],"at":"soon""#, "manual", "edit"),
+        (r#""tests":["a.js",false],"at":"edit""#, "manual", "manual"),
     ] {
         let source = format!(r#"{{"checks":[{{"name":"suite","runner":"vitest",{fields}}}]}}"#);
         fs::write(root.join(POLICY_FILE), source).unwrap();
@@ -229,7 +239,7 @@ fn a_bad_group_field_does_not_move_manual_files_to_edit() {
                 .at
         };
         assert_eq!(at("a.js"), wanted, "{fields}");
-        assert_eq!(at("b.js"), "edit", "{fields}");
+        assert_eq!(at("b.js"), other, "{fields}");
     }
     fs::remove_dir_all(&root).unwrap();
 }
