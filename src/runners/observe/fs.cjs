@@ -83,23 +83,27 @@ function wrapFs(api) {
     if (p !== null && typeof p === "object" && handles.has(p)) return handles.get(p);
     return api.scoped(p);
   };
-  const record = (kind, p) => {
+  const record = (kind, p, proof) => {
     try {
       const abs = pathOf(p);
-      if (abs !== null) api.record(kind, abs);
+      if (abs === null) return;
+      if (proof && api.proof) return api.proof(proof, abs);
+      api.record(kind, abs);
     } catch {
       // never the test's failure
     }
   };
 
-  const wrap = (target, name, kind, index = 0) =>
+  const wrap = (target, name, kind, index = 0, proof) =>
     replace(
       target,
       name,
       (original) =>
         function (...args) {
-          record(kind, args[index]);
-          return original.apply(this, args);
+          const done = record(kind, args[index], proof);
+          const result = original.apply(this, args);
+          if (done) done(args, result);
+          return result;
         },
     );
   /** A listing, and a recursive one when its options say so (task 001-139). */
@@ -213,7 +217,7 @@ function wrapFs(api) {
     );
 
   const made = (dir) => {
-    record("w", dir);
+    record("w", dir, "created");
     record("n", dir);
   };
   /**
@@ -249,7 +253,8 @@ function wrapFs(api) {
 
   for (const target of [fs, promises]) {
     for (const name of ["mkdtemp", "mkdtempSync"]) wrapCreate(target, name);
-    for (const name of ["readFile", "readFileSync", "createReadStream"]) wrap(target, name, "f");
+    for (const name of ["readFile", "readFileSync", "createReadStream"])
+      wrap(target, name, "f", 0, name === "readFileSync" && "read");
     for (const name of ["stat", "statSync", "lstat", "lstatSync", "exists", "existsSync"]) {
       wrap(target, name, "s");
     }
@@ -257,11 +262,11 @@ function wrapFs(api) {
     for (const name of ["realpath", "realpathSync"]) wrap(target, name, "f");
     for (const name of ["readdir", "readdirSync", "opendir", "opendirSync"]) list(target, name);
     for (const name of ["writeFile", "writeFileSync", "appendFile", "appendFileSync"]) {
-      wrap(target, name, "w");
+      wrap(target, name, "w", 0, name === "writeFileSync" && "write");
     }
-    for (const name of ["createWriteStream", "mkdir", "mkdirSync", "rm", "rmSync"]) {
-      wrap(target, name, "w");
-    }
+    for (const name of ["createWriteStream", "mkdir", "rm"]) wrap(target, name, "w");
+    wrap(target, "mkdirSync", "w", 0, "folder");
+    wrap(target, "rmSync", "w", 0, "remove");
     for (const name of ["unlink", "unlinkSync", "rmdir", "rmdirSync", "truncate", "truncateSync"]) {
       wrap(target, name, "w");
     }

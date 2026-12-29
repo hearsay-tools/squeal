@@ -566,6 +566,9 @@ export interface ObservedInputs {
    * Absent: none, or the runner records no writes.
    */
   readonly rewritten?: readonly RelativePath[];
+  /** Rewritten files in a directory this run wrote whose only read matched
+   * this process's preceding write (032-1136). Not a proof of cleanup or scope. */
+  readonly verifiedScratch?: readonly RelativePath[];
   /**
    * Of `rewritten`, the directories that the run did not list: `mkdir -p` and a
    * look at one that stood says nothing of what is in it (032-784). Absent:
