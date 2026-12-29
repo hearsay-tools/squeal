@@ -90,12 +90,16 @@ jobs:
             cargo test --locked -j 6 -p squeal-cli --test cli --no-run --message-format=json > /tmp/review-test-build.jsonl
             mkdir -p /tmp/review-head /tmp/review-base
             cp target/debug/squeal /tmp/review-head/squeal
+            mkdir -p /tmp/review-head/plugins/claude-code
+            cp -a ../plugins/claude-code/dist /tmp/review-head/plugins/claude-code/dist
             python3 -c 'import json,pathlib,shutil; a=[json.loads(s) for s in pathlib.Path("/tmp/review-test-build.jsonl").read_text().splitlines() if s.startswith("{")]; p=next(x["executable"] for x in a if x.get("executable") and x.get("target",{}).get("name")=="cli"); shutil.copy2(p,"/tmp/review-head/cli-tests")'
             git fetch origin f76c0b7563bea14a9287e96caa15ca6b89fd16a2 --depth=1
             git checkout --force --detach f76c0b7563bea14a9287e96caa15ca6b89fd16a2
             cargo build --locked -j 6 -p squeal-cli
             cargo test --locked -j 6 -p squeal-cli --test cli --no-run --message-format=json > /tmp/review-test-build.jsonl
             cp target/debug/squeal /tmp/review-base/squeal
+            mkdir -p /tmp/review-base/plugins/claude-code
+            cp -a ../plugins/claude-code/dist /tmp/review-base/plugins/claude-code/dist
             python3 -c 'import json,pathlib,shutil; a=[json.loads(s) for s in pathlib.Path("/tmp/review-test-build.jsonl").read_text().splitlines() if s.startswith("{")]; p=next(x["executable"] for x in a if x.get("executable") and x.get("target",{}).get("name")=="cli"); shutil.copy2(p,"/tmp/review-base/cli-tests")'
             python3 /tmp/review-1130-interleave.py 2>&1 | tee /tmp/review-round2-raw.log
           elif [[ $SHARD == hooks-* ]]; then
