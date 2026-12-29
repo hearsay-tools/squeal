@@ -1,7 +1,7 @@
 //! Independent 1150 probes, injected only on the review branch.
 use super::*;
 use super::mirror::{Store, file, listing};
-use crate::inventory::mirror as cache;
+use crate::inventory::{mirror as cache, parts};
 use sha2::{Digest, Sha256};
 use std::{process::Command, time::Instant};
 
@@ -118,7 +118,8 @@ fn review_a_random_oracle() {
             let rows = q.query_map([],|r| (0..cols).map(|i|r.get::<_,String>(i)).collect::<Result<Vec<_>>>()).unwrap();
             for row in rows { h.update(format!("{:?}",row.unwrap())); }
         }
-        eprintln!("FINAL A seed={seed} sha={:x}", h.finalize());
+        let digest:String = h.finalize().iter().map(|b|format!("{b:02x}")).collect();
+        eprintln!("FINAL A seed={seed} sha={digest}");
     }
 }
 

@@ -21,7 +21,7 @@ for name,path,old,new in guards:
     try:
         log=out/f"D-{name}.log"
         with log.open("w") as f:
-            r=subprocess.run(["cargo","test","--locked","-j","6","-p","squeal-daemon","--lib","inventory::tests::","--","--test-threads=1","--nocapture","--skip","review_c_"],cwd=root/"rust",stdout=f,stderr=subprocess.STDOUT,env={**os.environ,"REVIEW_SERIES":"16"})
+            r=subprocess.run(["cargo","test","--locked","-j","6","--features","squeal-daemon/dev-harness","-p","squeal-daemon","--lib","inventory::tests::","--","--test-threads=1","--nocapture","--skip","review_c_"],cwd=root/"rust",stdout=f,stderr=subprocess.STDOUT,env={**os.environ,"REVIEW_SERIES":"16"})
         text=log.read_text()
         result="killed" if r.returncode and "test result: FAILED" in text else "survived" if r.returncode==0 else "unverified-build-or-runtime"
         print(json.dumps({"guard":name,"result":result,"exit":r.returncode}),flush=True)

@@ -49,52 +49,62 @@ jobs:
           pnpm run build 2>&1 | tee results/build.log
           git diff --exit-code
       - name: base Pin Rust sources and inject independent probes
+        if: ${{ !cancelled() }}
         run: |
           mkdir -p results/base
           python3 bench/review-1150/prepare.py base
       - name: base Install exact toolchain
+        if: ${{ !cancelled() }}
         working-directory: rust
         run: |
           rustup toolchain install
           rustc --version
           echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
       - name: base Build once
+        id: basebuild
+        if: ${{ !cancelled() }}
         working-directory: rust
-        run: cargo test --locked -j 6 -p squeal-daemon --lib -p squeal-cli --test cli --no-run 2>&1 | tee ../results/base/rust-build.log
+        run: cargo test --locked -j 6 --features squeal-daemon/dev-harness -p squeal-daemon --lib -p squeal-cli --test cli --no-run 2>&1 | tee ../results/base/rust-build.log
       - name: base A 1024 randomized series with independent SQL oracle
-        run: cargo test --manifest-path rust/Cargo.toml --locked -j 6 -p squeal-daemon --lib review_a_random_oracle -- --test-threads=1 --nocapture 2>&1 | tee results/base/A.log
+        if: ${{ !cancelled() && steps.basebuild.outcome == 'success' }}
+        run: cargo test --manifest-path rust/Cargo.toml --locked -j 6 --features squeal-daemon/dev-harness -p squeal-daemon --lib review_a_random_oracle -- --test-threads=1 --nocapture 2>&1 | tee results/base/A.log
       - name: base B 50 real daemon displaced imports and stable before after
-        if: always()
-        run: cargo test --manifest-path rust/Cargo.toml --locked -j 6 -p squeal-cli --test cli review_b_displaced_import_returns_50_rounds -- --test-threads=1 --nocapture 2>&1 | tee results/base/B.log
+        if: ${{ !cancelled() && steps.basebuild.outcome == 'success' }}
+        run: cargo test --manifest-path rust/Cargo.toml --locked -j 6 --features squeal-daemon/dev-harness -p squeal-cli --test cli review_b_displaced_import_returns_50_rounds -- --test-threads=1 --nocapture 2>&1 | tee results/base/B.log
       - name: base C three paired 200 edits 10 worktrees 2048 files and day restarts
-        if: always()
-        run: cargo test --manifest-path rust/Cargo.toml --locked -j 6 -p squeal-daemon --lib review_c_ -- --test-threads=1 --nocapture 2>&1 | tee results/base/C.log
+        if: ${{ !cancelled() && steps.basebuild.outcome == 'success' }}
+        run: cargo test --manifest-path rust/Cargo.toml --locked -j 6 --features squeal-daemon/dev-harness -p squeal-daemon --lib review_c_ -- --test-threads=1 --nocapture 2>&1 | tee results/base/C.log
       - name: head Pin Rust sources and inject independent probes
+        if: ${{ !cancelled() }}
         run: |
           mkdir -p results/head
           python3 bench/review-1150/prepare.py head
       - name: head Install exact toolchain
+        if: ${{ !cancelled() }}
         working-directory: rust
         run: |
           rustup toolchain install
           rustc --version
           echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
       - name: head Build once
+        id: headbuild
+        if: ${{ !cancelled() }}
         working-directory: rust
-        run: cargo test --locked -j 6 -p squeal-daemon --lib -p squeal-cli --test cli --no-run 2>&1 | tee ../results/head/rust-build.log
+        run: cargo test --locked -j 6 --features squeal-daemon/dev-harness -p squeal-daemon --lib -p squeal-cli --test cli --no-run 2>&1 | tee ../results/head/rust-build.log
       - name: head A 1024 randomized series with independent SQL oracle
-        run: cargo test --manifest-path rust/Cargo.toml --locked -j 6 -p squeal-daemon --lib review_a_random_oracle -- --test-threads=1 --nocapture 2>&1 | tee results/head/A.log
+        if: ${{ !cancelled() && steps.headbuild.outcome == 'success' }}
+        run: cargo test --manifest-path rust/Cargo.toml --locked -j 6 --features squeal-daemon/dev-harness -p squeal-daemon --lib review_a_random_oracle -- --test-threads=1 --nocapture 2>&1 | tee results/head/A.log
       - name: head B 50 real daemon displaced imports and stable before after
-        if: always()
-        run: cargo test --manifest-path rust/Cargo.toml --locked -j 6 -p squeal-cli --test cli review_b_displaced_import_returns_50_rounds -- --test-threads=1 --nocapture 2>&1 | tee results/head/B.log
+        if: ${{ !cancelled() && steps.headbuild.outcome == 'success' }}
+        run: cargo test --manifest-path rust/Cargo.toml --locked -j 6 --features squeal-daemon/dev-harness -p squeal-cli --test cli review_b_displaced_import_returns_50_rounds -- --test-threads=1 --nocapture 2>&1 | tee results/head/B.log
       - name: head C three paired 200 edits 10 worktrees 2048 files and day restarts
-        if: always()
-        run: cargo test --manifest-path rust/Cargo.toml --locked -j 6 -p squeal-daemon --lib review_c_ -- --test-threads=1 --nocapture 2>&1 | tee results/head/C.log
+        if: ${{ !cancelled() && steps.headbuild.outcome == 'success' }}
+        run: cargo test --manifest-path rust/Cargo.toml --locked -j 6 --features squeal-daemon/dev-harness -p squeal-daemon --lib review_c_ -- --test-threads=1 --nocapture 2>&1 | tee results/head/C.log
       - name: D one mutation per guard
-        if: always() && matrix.node == '22.19.0'
+        if: ${{ !cancelled() && steps.headbuild.outcome == 'success' && matrix.node == '22.19.0' }}
         run: python3 bench/review-1150/mutate.py | tee results/D.jsonl
       - name: Compare exact final rows and paired cost
-        if: always()
+        if: ${{ !cancelled() }}
         run: python3 bench/review-1150/compare.py | tee results/compare.json
       - uses: actions/upload-artifact@v4
         if: always()

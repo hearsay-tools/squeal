@@ -35,8 +35,8 @@ fn review_b_displaced_import_returns_50_rounds() {
     rounds(&r,"rust",false);
     let scratch=r.layout().unwrap(); let end=Instant::now()+Duration::from_secs(10);
     let owner=socket::ping(&scratch,end).unwrap();
-    let stats=socket::call(&scratch,&owner,&Request::Stats,end).unwrap();
-    eprintln!("RAW B native_stats={stats:?}");
+    let stats=socket::call(&scratch,&owner,&Request::Stats,end).unwrap().unwrap();
+    eprintln!("RAW B native_stats={}",squeal_json::to_string(&stats));
     r.stop(); assert!(child.wait().unwrap().success());
     stable(&r,&["start"],0); stable(&r,&["run","--all","--force","--wait"],0);
     rounds(&r,"stable-after",true);
@@ -67,7 +67,7 @@ fn rounds(r: &Repo, phase: &str, old: bool) {
             assert!(Instant::now()<end,"undo did not restore key"); std::thread::sleep(Duration::from_millis(20));
         }
         let before:i64=r.store().query_row("SELECT count(*) FROM runs",[],|row|row.get(0)).unwrap();
-        fs::write(r.root.join("leaf.mjs"),format!("export const value=0; // failure {round}\n")).unwrap();
+        fs::write(r.root.join("leaf.mjs"),format!("export const value=0; // {phase} failure {round}\n")).unwrap();
         settled(r,true,old);
         let after:i64=r.store().query_row("SELECT count(*) FROM runs",[],|row|row.get(0)).unwrap();
         assert!(after>before,"dependency edit did not run test");
