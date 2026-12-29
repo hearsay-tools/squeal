@@ -20,7 +20,12 @@ fn held(t: &Scratch, prepare: impl FnOnce(&Scratch)) -> WorktreeEngine {
         t.0.join("entered").exists()
     });
     listed_beside(t, &mut e);
-    edit(t, &mut e, "leaf.mjs", "export default 2;");
+    let source = if t.0.join("repo/near.js").exists() {
+        "export {default} from './near.js';"
+    } else {
+        "export default 2;"
+    };
+    edit(t, &mut e, "leaf.mjs", source);
     assert_eq!(lists(&mut e, |e| e.control().ready), 1);
     assert!(!e.partial_inventory() && e.control().executing);
     e
@@ -75,7 +80,7 @@ fn another_edit_goes_first_and_the_earlier_one_still_runs() {
     first(&mut e, OTHER, Outcome::Pass);
     until_in(35, || {
         pump(&mut e, now());
-        file(&e, LEAF).current
+        !e.partial_inventory() && file(&e, LEAF).current
     });
     let leaf = file(&e, LEAF).known.unwrap();
     assert_eq!(leaf.states[0].outcome, Outcome::Fail);
