@@ -24,8 +24,6 @@ export interface RecordedFile {
    * if another read asked for it too, and nobody knows what that one found.
    */
   readonly missed: Set<AbsolutePath>;
-  /** A matching read and write below mkdtemp in a single recording stream. */
-  verified?: Set<AbsolutePath>;
   /** Modules from outside the worktree, by their real paths (032-880). */
   readonly outside: Set<AbsolutePath>;
 }
@@ -37,10 +35,6 @@ export interface RecordedFile {
  */
 export function takeRecorded(dir: AbsolutePath): Map<AbsolutePath, RecordedFile> {
   const recorded = new Map<AbsolutePath, RecordedFile>();
-  // Never order observations from different processes or worker threads.
-  const sources = new Map<string, string>();
-  const repeated = new Map<string, Set<string>>();
-  let complete = true;
   let names: string[];
   try {
     names = readdirSync(dir).filter((name) => name.endsWith(".ndjson"));
@@ -54,19 +48,9 @@ export function takeRecorded(dir: AbsolutePath): Map<AbsolutePath, RecordedFile>
       text = readFileSync(file, "utf8");
       rmSync(file, { force: true });
     } catch {
-      complete = false;
       continue;
     }
-    for (const line of text.split("\n")) {
-      if (line.trim() === "") continue;
-      const test = addLine(recorded, line, repeated);
-      if (test === undefined) complete = false;
-      else sources.set(test, !sources.has(test) || sources.get(test) === name ? name : "");
-    }
-  }
-  for (const [test, entry] of recorded) {
-    if (!complete || !sources.get(test)) delete entry.verified;
-    else for (const path of repeated.get(test) ?? []) entry.verified?.delete(path);
+    for (const line of text.split("\n")) addLine(recorded, line);
   }
   return recorded;
 }
@@ -95,11 +79,8 @@ export function recordedFile(
   return entry;
 }
 
-function addLine(
-  recorded: Map<AbsolutePath, RecordedFile>,
-  line: string,
-  repeated: Map<string, Set<string>>,
-): string | undefined {
+function addLine(recorded: Map<AbsolutePath, RecordedFile>, line: string): void {
+  if (line.trim() === "") return;
   let value: {
     t?: unknown;
     f?: unknown;
@@ -112,8 +93,6 @@ function addLine(
     n?: unknown;
     a?: unknown;
     o?: unknown;
-    v?: unknown;
-    x?: unknown;
   };
   try {
     value = JSON.parse(line);
@@ -122,15 +101,6 @@ function addLine(
   }
   if (typeof value.t !== "string") return;
   const entry = recordedFile(recorded, value.t);
-  if (value.v) {
-    entry.verified ??= new Set();
-    addAll(entry.verified, value.v);
-  }
-  if (value.x) {
-    const paths = repeated.get(value.t) ?? new Set<string>();
-    addAll(paths, value.x);
-    repeated.set(value.t, paths);
-  }
   addAll(entry.paths, value.f);
   addAll(entry.listed, value.l);
   addAll(entry.recursive, value.r);
@@ -141,7 +111,6 @@ function addLine(
   addAll(entry.temporary, value.n);
   addAll(entry.missed, value.a);
   addAll(entry.outside, value.o);
-  return value.t;
 }
 
 function addAll(into: Set<string>, values: unknown): void {

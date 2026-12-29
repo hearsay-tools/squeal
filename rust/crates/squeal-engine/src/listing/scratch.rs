@@ -1,6 +1,6 @@
 //! 032-526. Which paths a run reported are its own scratch. A name that stood
-//! in the worktree at launch, or may have, never is, except for a verified
-//! read of the run’s own write under mkdtemp in an unread ignored folder. See "The run's own scratch" in NOTES.md
+//! in the worktree at launch, or may have, never is: only the disk, read as the
+//! run starts, proves the opposite. See "The run's own scratch" in NOTES.md
 //! for what this does not prove.
 use super::{Listing, git, inspect::Entry, inspect::Root, path};
 use crate::{
@@ -49,10 +49,7 @@ pub(crate) struct Own {
 enum Kind {
     /// (B) It is in `rewritten`. A folder there whose names the run did not ask
     /// for is `unlisted`.
-    Rewritten {
-        unlisted: bool,
-        verified: Option<PathBuf>,
-    },
+    Rewritten { unlisted: bool },
     /// (A) It lies below a folder in `written`, or no later run asks for it.
     /// `again`: the part of it that a later run can ask for, for all that the
     /// report says.
@@ -132,7 +129,6 @@ impl Listing {
         ledger: &Ledger,
         launch: &Launch,
         rows: &[Value],
-        local: bool,
         project: impl Fn(&TestFileRef) -> (bool, Option<&'a str>),
     ) -> io::Result<Scratch> {
         let mut claims = vec![];
@@ -146,24 +142,11 @@ impl Listing {
             asked.extend(new.iter().map(|&p| (file.clone(), p)));
             let mut seen = HashSet::new();
             // The report names no listing of a folder that the run also wrote.
-            let (loads, root) = project(&file);
-            let mut verified = HashMap::new();
-            if local && !loads && launch.there.is_none() {
-                // The folder itself is a rewrite too: rmSync stats it.
-                for name in strings(row, "verifiedScratch") {
-                    let Some(dir) = Path::new(name).parent().and_then(Path::to_str) else {
-                        continue;
-                    };
-                    verified.insert(name, dir);
-                    verified.insert(dir, dir);
-                }
-            }
             let unlisted: HashSet<_> = strings(row, "unlisted").collect();
             for p in strings(row, "rewritten") {
                 if seen.insert(p) {
                     let kind = Kind::Rewritten {
                         unlisted: unlisted.contains(p),
-                        verified: verified.get(p).map(PathBuf::from),
                     };
                     claims.push((file.clone(), p, kind));
                 }
@@ -181,6 +164,7 @@ impl Listing {
                 }
                 other.insert(file.clone(), names);
             }
+            let (loads, root) = project(&file);
             let outside: Vec<_> = strings(row, "outside").collect();
             for p in new.into_iter().filter(|p| absent.contains(p)) {
                 // Of a run elsewhere nothing here tells who made a name there.
@@ -230,7 +214,7 @@ impl Listing {
             if validate(p.as_bytes()).is_err() {
                 continue;
             }
-            if let Kind::Rewritten { unlisted, .. } = kind
+            if let Kind::Rewritten { unlisted } = kind
                 && stood.folder(rel)
             {
                 if *unlisted {
@@ -247,26 +231,15 @@ impl Listing {
                 Some(at) => stood.missing_there(&root, rel, at),
                 None => stood.missing(rel),
             };
-            let mut check_ignore = matches!(kind, Kind::Below { .. });
-            let top = if let Some(top) = top {
-                top
-            } else if let Kind::Rewritten {
-                verified: Some(dir),
-                ..
-            } = kind
-                && stood.nested(&root, dir)
-            {
-                check_ignore = true;
-                dir.clone()
-            } else {
+            let Some(top) = top else {
                 continue;
             };
-            if check_ignore {
+            if matches!(kind, Kind::Below { .. }) {
                 input.extend_from_slice(b"./");
                 input.extend_from_slice(p.as_bytes());
                 input.push(0);
             }
-            own.push((claim, top, check_ignore));
+            own.push((claim, top));
         }
         let mut absent = vec![];
         for (file, p) in asked {
@@ -287,13 +260,14 @@ impl Listing {
             .filter_map(|name| name.strip_prefix(b"./"))
             .collect();
         let mut files = HashMap::<_, HashMap<_, _>>::new();
-        for ((file, p, kind), top, check_ignore) in own {
+        for ((file, p, kind), top) in own {
             let missed = matches!(kind, Kind::Missed { .. });
-            let again = match kind {
-                Kind::Rewritten { .. } => None,
-                Kind::Below { again } | Kind::Missed { again } => again,
+            let (ask, again) = match kind {
+                Kind::Rewritten { .. } => (false, None),
+                Kind::Below { again } => (true, again),
+                Kind::Missed { again } => (false, again),
             };
-            if !check_ignore || ignored.contains(p.as_bytes()) {
+            if !ask || ignored.contains(p.as_bytes()) {
                 let input = again.filter(|part| part.starts_with(&top));
                 let input = input.map(|part| match part.parent() {
                     // Nothing below it can be there without it (032-957).

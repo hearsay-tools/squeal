@@ -113,9 +113,9 @@ cannot be told apart is run after that rest at the latest.
 
 - At an unchanged key (032-1136), a completed run can name the cause of a
   timed rest: changed inputs, new reads or files left behind. If the run after
-  that rest names the same cause, try once more an hour later. A build may
-  have finished meanwhile, even on a path the watcher misses. Only the same
-  cause again stops the timer. The names can be different
+  that rest names the same cause, wait an hour, then twice as long each time,
+  at most 24 hours. Never stop: a build writing to a path the watcher misses
+  can finish after any of these runs. The names can be different
   each time, as with `mkdtemp`. Status keeps the unknown result and says what
   starts it again. A new key, changed settings or a request starts a new row.
   A loss, memory pressure or a linked folder settling is not such a cause.

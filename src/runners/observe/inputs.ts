@@ -82,21 +82,6 @@ export function observedInputs(
           ...[...read, ...listed].filter((path) => entry.temporary.has(paths.toAbsolute(path))),
         ]),
       ].sort(compare);
-      const verifiedScratch = rewritten.filter((path) => {
-        const abs = paths.toAbsolute(path);
-        const dir = dirname(abs);
-        return (
-          entry.verified?.has(abs) &&
-          entry.verified.has(dir) &&
-          !entry.paths.has(dirname(dir)) &&
-          !entry.missed.has(abs) &&
-          !entry.modules.has(abs) &&
-          !entry.missed.has(dir) &&
-          !entry.modules.has(dir) &&
-          !entry.listed.has(dirname(dir)) &&
-          entry.recursive.size === 0
-        );
-      });
       const direct = read.filter((path) => entry.direct.has(paths.toAbsolute(path)));
       const modules = read.filter((path) => entry.modules.has(paths.toAbsolute(path)));
       // A listing of a directory the run wrote is in no other field.
@@ -114,7 +99,6 @@ export function observedInputs(
         ...(temporary.length > 0 ? { temporary } : {}),
         ...(absent.length > 0 ? { absent } : {}),
         ...(rewritten.length > 0 ? { rewritten } : {}),
-        ...(verifiedScratch.length > 0 ? { verifiedScratch } : {}),
         ...(unlisted.length > 0 ? { unlisted } : {}),
         ...(direct.length > 0 ? { direct } : {}),
         ...(modules.length > 0 ? { modules } : {}),

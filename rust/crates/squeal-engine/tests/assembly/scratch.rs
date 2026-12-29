@@ -545,15 +545,5 @@ fn a_name_two_files_of_one_run_write_is_neither_ones_own() {
     e.shutdown().unwrap();
 }
 
-#[test]
-#[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn reads_its_own_bytes_in_a_new_child_of_an_ignored_subfolder() {
-    let t = Scratch::new("nested");
-    let body = "fs.mkdirSync('.tmp/nested',{recursive:true});\
-                const d=fs.mkdtempSync('.tmp/nested/s-');\
-                fs.writeFileSync(d+'/f','1');read(d+'/f','1');\
-                fs.rmSync(d,{recursive:true});";
-    let mut e = start(&t, ".tmp/\n", &[], &[".tmp/nested/old"], body);
-    saves(&mut e);
-    e.shutdown().unwrap();
-}
+#[path = "scratch/nested.rs"]
+mod nested;

@@ -1,5 +1,5 @@
-//! 032-1136. A second timed rest for the same reason at one key gets a single
-//! late retry. The refused path may be ignored and a build may still be writing.
+//! 032-1136. A second timed rest for the same reason at one key starts a
+//! longer backoff. The refused path may be ignored and a build may still be writing.
 
 /// Why a completed run at unchanged inputs could not be saved. Temporary
 /// names can differ on every run: compare causes, not diagnostic strings.
@@ -16,16 +16,17 @@ pub enum Retry {
     #[default]
     Ordinary,
     First(RestCause),
-    InAnHour(RestCause),
-    OnRequest,
+    Hours(RestCause, u8),
 }
 
 impl Retry {
     pub fn after(self, cause: Option<RestCause>) -> Self {
         match (self, cause) {
             (_, None) => Self::Ordinary,
-            (Self::First(before), Some(now)) if before == now => Self::InAnHour(now),
-            (Self::InAnHour(before), Some(now)) if before == now => Self::OnRequest,
+            (Self::First(before), Some(now)) if before == now => Self::Hours(now, 1),
+            (Self::Hours(before, hours), Some(now)) if before == now => {
+                Self::Hours(now, hours.saturating_mul(2).min(24))
+            }
             (_, Some(now)) => Self::First(now),
         }
     }

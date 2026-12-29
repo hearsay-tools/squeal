@@ -79,12 +79,7 @@ impl Entry {
         if self.refused >= AT_ONCE {
             self.phase = Phase::Unknown;
             self.retry = previous.after(cause);
-            let stop = self.retry == Retry::OnRequest;
-            self.rest = Some(if asked || stop {
-                Rest::Asked
-            } else {
-                Rest::Due
-            });
+            self.rest = Some(if asked { Rest::Asked } else { Rest::Due });
             self.batch = None;
         } else {
             self.phase = Phase::Queued;
@@ -296,10 +291,10 @@ impl Scheduler {
                 continue; // `finish` is an event of its own
             }
             let until = match rest {
-                Rest::Due if matches!(entry.retry, Retry::InAnHour(_)) => {
-                    now.saturating_add(3_600_000)
-                }
-                Rest::Due => now.saturating_add(wait_ms(entry.refused)),
+                Rest::Due => now.saturating_add(match entry.retry {
+                    Retry::Hours(_, hours) => u64::from(hours) * 3_600_000,
+                    _ => wait_ms(entry.refused),
+                }),
                 Rest::Until(at) => at,
                 Rest::Asked => continue,
             };
