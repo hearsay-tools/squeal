@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import time
 import traceback
+import sys
 from probe import Scene, SOURCE, NODE
 
 
@@ -31,7 +32,7 @@ def run(variant, mode, runner='nodeTest'):
                     (root / 'x.test.mjs').write_text(text)
                     (root / 'package.json').write_text('{"type":"module","devDependencies":{"vitest":"5.0.3"}}')
                 elif runner == 'jest':
-                    config['jest'] = [{'name': 'app', 'root': '.', 'node': NODE, 'config': 'jest.config.cjs'}]
+                    config['jest'] = [{'name': 'app', 'cwd': '.', 'config': 'jest.config.cjs'}]
                     (root / 'jest.config.cjs').write_text("module.exports={testMatch:['**/x.test.cjs'],maxWorkers:1};")
                     config['checks'][0]['tests'] = ['**/x.test.cjs']
                     shutil.rmtree(root / 'node_modules')
@@ -44,7 +45,7 @@ def run(variant, mode, runner='nodeTest'):
                     (root / 'x.test.mjs').unlink()
                     (root / 'package.json').write_text('{"devDependencies":{"jest":"30.5.2"}}')
                 else:
-                    config['pytest'] = [{'name': 'app', 'root': '.', 'python': str(SOURCE / '.probe-python/bin/python'), 'include': ['test_x.py']}]
+                    config['pytest'] = [{'name': 'app', 'cwd': '.', 'python': str(SOURCE / '.probe-python/bin/python'), 'include': ['test_x.py']}]
                     config['checks'][0]['tests'] = ['test_x.py']
                     (root / 'x.test.mjs').unlink()
                     text = f'''import json, os, time
@@ -114,7 +115,7 @@ def test_one_slot():
 out = Path('logs/more.jsonl')
 out.parent.mkdir(exist_ok=True)
 for variant in ['head', 'base', 'stable']:
-    for mode in ['status', 'all', 'manual', 'repository', 'fair']:
+    for mode in ([] if '--runners-only' in sys.argv else ['status', 'all', 'manual', 'repository', 'fair']):
         row = run(variant, mode)
         text = json.dumps(row)
         with out.open('a') as f:
