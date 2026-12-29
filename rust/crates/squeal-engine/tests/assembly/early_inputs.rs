@@ -152,7 +152,12 @@ fn write_before_or_during_registration_replacement_and_deletion_bar_the_result()
             e.ack(token).unwrap();
         }
         let old = result(&mut e, 0);
-        assert_eq!(old.files[0].decision, Decision::Stale, "{edit}: {old:?}");
+        let expected = if edit == "delete" {
+            Decision::Unstable
+        } else {
+            Decision::Stale
+        };
+        assert_eq!(old.files[0].decision, expected, "{edit}: {old:?}");
         assert!(old.files[0].states.is_empty());
         e.shutdown().unwrap();
     }

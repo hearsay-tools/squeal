@@ -366,6 +366,31 @@ fn grow<T: Ord>(set: &mut BTreeSet<T>, additions: BTreeSet<T>) -> bool {
 }
 
 impl Keying {
+    /// Let the full look before rediscovery also register the new reads. This
+    /// is not a prediction of the key: the plan still decides the exact set.
+    pub(crate) fn register_reads(
+        &mut self,
+        ledger: &Ledger,
+        listing: &mut Listing,
+        growth: &Growth,
+    ) {
+        if self.early || self.waiting.is_some() || growth.shared || growth.files.is_empty() {
+            return;
+        }
+        let mut added = vec![];
+        for file in &growth.files {
+            let reads = &self.observed.files[file];
+            if !reads.unnamed.is_empty()
+                || !reads.outside.is_empty()
+                || !reads.directories.named.is_empty()
+            {
+                return;
+            }
+            added.extend(reads.paths.difference(&self.extras).copied());
+        }
+        self.early = listing.register_reads(ledger, &self.extras, added);
+    }
+
     /// The caller retires the live selection if the growth reaches it. `led`
     /// says if modules from outside the worktree cost their test its result
     /// (`Leads::why`). Else they are in no key, and are only kept: a run can

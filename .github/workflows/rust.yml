@@ -28,7 +28,13 @@ jobs:
           cd rust
           set -o pipefail
           export SQUEAL_NODE=$(which node)
+          cargo fmt --check 2>&1 | tee ../out/fmt
           cargo test --locked -p squeal-engine --test assembly -- early_inputs:: --ignored --test-threads=2 2>&1 | tee ../out/test
+      - if: always()
+        run: |
+          cd rust
+          set -o pipefail
+          cargo clippy --locked -p squeal-engine --all-targets -- -D warnings 2>&1 | tee ../out/clippy
       - if: always()
         uses: actions/upload-artifact@v4
         with:
