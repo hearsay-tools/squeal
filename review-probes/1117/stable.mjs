@@ -30,7 +30,7 @@ if(phase==='read-and-write') {
   conn.run("UPDATE test_file_keys SET key='stable' WHERE worktree_id='a'");
  });
  const stored=conn.get("SELECT imports FROM test_file_imports WHERE key='stable'").imports;
- assert.deepEqual(stored,encodeImports(imports));
+ assert.deepEqual(Buffer.from(stored),Buffer.from(encodeImports(imports)));
 }
 console.log(`ROW stable-reader version=0.1.812 phase=${phase} graph_rows=${graph.imports.size} environment_rows=${graph.environment.imports.size}`);
 store.close();
