@@ -37,7 +37,10 @@ jobs:
             cp "$bin" "$RUNNER_TEMP/$sha"
           done
           timeout 300 "$RUNNER_TEMP/HEAD" --test-threads=1 --nocapture inventory::tests::
+          n=0
           for variant in base head head base base head; do
+            n=$((n+1))
+            if [[ "$n" == 6 ]]; then export RUN_200=1; fi
             echo "VARIANT=$variant"; uptime
             case $variant in
               base) bin=f76c0b7563bea14a9287e96caa15ca6b89fd16a2;;

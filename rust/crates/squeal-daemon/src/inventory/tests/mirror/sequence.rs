@@ -78,7 +78,17 @@ const ORPHANS: &str = "SELECT project,path,key FROM test_file_imports i WHERE NO
 
 fn compare(full: &Store, narrow: &Store, step: &str) {
     for sql in REACHED {
-        assert_eq!(rows(&narrow.db, sql), rows(&full.db, sql), "{step}: {sql}");
+        let kept = rows(&narrow.db, sql);
+        let expected = rows(&full.db, sql);
+        // A tentative publication supplies keys but no walks. It can name
+        // an old walk again that only the full pass had already removed.
+        if sql.contains("_walks e") || sql.contains("test_file_imports i") {
+            for row in expected {
+                assert!(kept.contains(&row), "{step}: missing {row:?}");
+            }
+        } else {
+            assert_eq!(kept, expected, "{step}: {sql}");
+        }
     }
 }
 
@@ -223,6 +233,12 @@ fn run(seed: u64) {
         forget();
     }
     compare(&full, &narrow, &format!("seed {seed} at the end"));
+    for sql in [
+        "SELECT project,path,key,environment,imports FROM test_file_imports ORDER BY 1,2,3",
+        "SELECT project,environment,files,roots,imports FROM environment_walks ORDER BY 1,2",
+    ] {
+        assert_eq!(rows(&full.db, sql), rows(&narrow.db, sql), "seed {seed}");
+    }
     assert!(rows(&full.db, ORPHANS).is_empty());
     assert_eq!(
         rows(&narrow.db, ORPHANS),

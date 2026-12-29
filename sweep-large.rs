@@ -10,6 +10,9 @@ fn meter() -> (u64, f64) {
 fn large_sweep() {
     let mut store = Store::new();
     let mut a = listing("a",2600);
+    let bytes = vec![0;860];
+    let hash = squeal_keys::digest::sha256_hex(&[&bytes]);
+    a.files.get_mut(&file(7)).unwrap().walk = Some(Arc::new(Packed{bytes,hash}));
     store.publish(&a);
     let tx = store.db.transaction().unwrap();
     // Pseudorandom keys keep the secondary B-tree reads scattered.
@@ -50,4 +53,23 @@ fn large_sweep() {
         }
     }
     println!("MEAN sweep_bytes={} sweep_CPU_s={:.5} total_bytes={} total_CPU_s={:.5}",total.0/10,total.1/10.,total.2/10,total.3/10.);
+
+    if std::env::var_os("RUN_200").is_some() {
+        let mut passes=0;
+        for step in 0..200 {
+            if step%10==9 { forget(); }
+            let tx = store.db.transaction().unwrap();
+            tx.execute("UPDATE test_file_keys SET key=NULL WHERE worktree_id='a' AND cast(substr(path,2) as integer)<2330",[]).unwrap();
+            rekey(&mut a,7,&format!("edit-{step}"));
+            LOOKED.take();
+            a.replace(&tx).unwrap();
+            passes+=usize::from(LOOKED.take().0>0);
+            tx.commit().unwrap();
+        }
+        let size=store.count("SELECT coalesce(sum(length(imports)),0) FROM test_file_imports i WHERE NOT EXISTS (SELECT 1 FROM test_file_keys k WHERE k.key=i.key AND k.project=i.project AND k.path=i.path)");
+        println!("RETAINED passes={passes} extra={} bytes={size}",store.count(WALKS)-234000);
+        mirror::age();
+        store.publish(&a);
+        println!("CLEANED extra={}",store.count(WALKS)-234000);
+    }
 }

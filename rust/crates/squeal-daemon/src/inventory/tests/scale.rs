@@ -259,6 +259,15 @@ pub(super) fn exercise(pairs: usize) -> Duration {
         publish(&mut db, &inv, Some(&exact), true);
         assert!(snapshot(&db) == before);
         longest = longest.max(publish(&mut db, &inv, Some(&exact), false));
+        // The rollback loses the old walk of the withdrawn key. It is the
+        // only orphan, and a whole sweep must leave exactly the new rows.
+        if rev == 2 {
+            assert_eq!(snapshot(&db)["test_file_imports"].len(), pairs + 1);
+            super::super::mirror::age();
+            let tx = db.transaction().unwrap();
+            inv.sweep_all(&tx).unwrap();
+            tx.commit().unwrap();
+        }
         verify::committed(&mut db, &inv, &before, &names);
     }
     let before = snapshot(&db);
