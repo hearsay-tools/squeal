@@ -44,6 +44,21 @@ fn pack(key: &FileKey, ledger: &Ledger) -> io::Result<Vec<u8>> {
     assert_eq!(held.bytes, bytes, "stale pack payload");
     Ok(held.bytes.clone())
 }
+fn canonical(key: &FileKey, ledger: &Ledger) -> io::Result<String> {
+    let path = |id| crate::keying::path(ledger, id).map(str::to_owned);
+    let names = |ids: &[crate::paths::PathId]| -> io::Result<Vec<String>> {
+        let mut v = ids.iter().map(|&id| path(id)).collect::<io::Result<Vec<_>>>()?; v.sort(); Ok(v)
+    };
+    let dir = |id: Option<crate::paths::PathId>| id.map(path).transpose();
+    let mut listings = key.listings.iter().map(|(id,h)| Ok((dir(*id)?,h.clone()))).collect::<io::Result<Vec<_>>>()?; listings.sort();
+    let mut trees = key.trees.iter().map(|&id| dir(id)).collect::<io::Result<Vec<_>>>()?; trees.sort();
+    Ok(format!("{:?}", (
+        (&key.key,&key.dependencies,&key.runtime,&key.view,&key.outside,&key.loose,&key.top,&key.bare,key.globs,key.git),
+        key.closure_paths(ledger)?,
+        (names(&key.inputs)?,names(&key.unmade)?,names(&key.declared)?,names(&key.created)?,names(&key.excluded)?),
+        (listings,trees), pack(key,ledger)?
+    )))
+}
 #[test]
 fn review_random_equality() -> io::Result<()> {
     fixture("review-random", |root, listing, ledger, watch, initial| {
@@ -122,14 +137,17 @@ fn review_random_equality() -> io::Result<()> {
                 let warm = refresh(&mut keys, listing, ledger, watch, &read, whole).map_err(|e| io::Error::other(format!("series {series} step {step} action {action}: {e}")))?;
                 reused += super::super::REVIEW_HITS.load(Ordering::Relaxed) - before;
                 let mut cold = Keying::default();
-                for report in &reports { cold.learn(ledger, report)?; }
-                let fresh = refresh(&mut cold, listing, ledger, watch, &read, whole)?;
+                let mut cold_ledger = Ledger::default();
+                let mut cold_listing = Listing::new(&initial.producers[0].1.env, Duration::from_secs(5))?;
+                let mut cold_watch = Watch::start(root, cold_listing.watch_spec(&cold_ledger)?, 0)?;
+                for report in &reports { cold.learn(&mut cold_ledger, report)?; }
+                let fresh = refresh(&mut cold, &mut cold_listing, &mut cold_ledger, &mut cold_watch, &read, whole)?;
                 assert_eq!(warm.rows().len(), fresh.rows().len());
                 for c in read.closures {
                     let a = warm.get(ledger, &c.test_file).unwrap();
-                    let b = fresh.get(ledger, &c.test_file).unwrap();
-                    assert_eq!(a, b, "series={series} step={step} action={action} whole={whole}");
-                    assert_eq!(pack(a, ledger)?, pack(b, ledger)?);
+                    let b = fresh.get(&cold_ledger, &c.test_file).unwrap();
+                    assert_eq!(canonical(a, ledger)?, canonical(b, &cold_ledger)?, "series={series} step={step} action={action} whole={whole}");
+                    assert_eq!(pack(a, ledger)?, pack(b, &cold_ledger)?);
                 }
                 steps += 1;
             }
