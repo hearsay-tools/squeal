@@ -152,10 +152,19 @@ loses it, and the next publication looks at every row.
   while that producer still holds the key in this transaction (032-1118).
   Otherwise claim and bind it again, without building its text. Even a claim
   makes SQLite read overflow pages of the list and update two markers.
-- Stopping or resting does not withdraw keys. After a withdrawal or removal,
-  peers can lose closure attribution and coverage hints until the next publication
-  repairs the affected lists. A hook without an engine can hold a pass for proof.
-  Neither the list nor its producer proves a result or carries a running claim.
+- Stopping, resting, ending a session and retiring an engine do not withdraw
+  keys. A removed worktree loses them when the cleaner deletes its rows.
+  For that deletion, delisting, a tentative rekey, a failed runner, an upgrade
+  or ledger and shared-input withdrawals, `handover.rs` remembers only the
+  producer's non-null keys and transfers each list to a peer still at that
+  key after the batch. It moves only an exact binding, keeping all times.
+  A different binding or no survivor means no writes. A final rekey publishes
+  its own list, just as before: a peer still at the old key cannot use it.
+- A foreign writer, including stable, does not call `handover`. If it removes
+  the producer's key, a peer can lose closure attribution and the uncovered
+  edit hint until the next publication for that file. There is no time bound.
+  A hook without an engine can hold a pass for proof. Neither the list nor its
+  producer proves a result or carries a running claim.
 - Only another list writes its text. The engine thread keeps a digest for each
   ordered list of path ids (`made.rs`). A key is no proof of its list: an
   absent path is not in the key.

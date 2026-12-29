@@ -195,6 +195,10 @@ pub(super) fn changes(f: &Fixture) -> u64 {
 #[test]
 fn a_removed_worktree_leaves_the_stores_in_small_writes_and_only_its_results_stay() {
     let bed = Bed::new();
+    let db = open(&bed.f, Main);
+    db.execute("UPDATE test_file_keys SET project=?1||'-'||revision,path=?1||'-'||revision,key=?1||'-'||revision WHERE worktree_id=?2", [&bed.old,&bed.peer]).unwrap();
+    db.execute("INSERT INTO test_files SELECT project,path,'[]',0,'static imports plus declared inputs',777,worktree_id FROM test_file_keys WHERE worktree_id=?",[&bed.old]).unwrap();
+    db.execute("INSERT INTO test_file_list_walks SELECT project,path,key,'hash',777,worktree_id,777 FROM test_file_keys WHERE worktree_id=?",[&bed.old]).unwrap();
     let peer = left(&bed.f, &bed.peer);
     assert_eq!(left(&bed.f, &bed.old), peer);
     let others = bed.others();
@@ -217,6 +221,11 @@ fn a_removed_worktree_leaves_the_stores_in_small_writes_and_only_its_results_sta
             now - before
         );
         before = now;
+        // The next hook can read after any chunk, before the next publication.
+        let trusted:i64=db.query_row("SELECT count(*) FROM test_files t JOIN test_file_list_walks w USING(project,path)
+            JOIN test_file_keys k USING(project,path) WHERE k.worktree_id=t.updated_by AND k.key=w.key
+            AND w.list_updated_by=t.updated_by AND t.updated_at=777 AND w.list_updated_at=777 AND w.recorded_at=777",[],|r|r.get(0)).unwrap();
+        assert_eq!(trusted, EACH);
         let now = left(&bed.f, &bed.old);
         let listed = now.contains_key("store.sqlite worktrees");
         assert!(listed || now == kept(), "its own row goes last");

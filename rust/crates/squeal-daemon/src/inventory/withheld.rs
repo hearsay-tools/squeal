@@ -21,6 +21,13 @@ impl Failed {
             held: engine.withheld(),
         }
     }
+    #[cfg(test)]
+    pub(super) fn all() -> Self {
+        Self {
+            runners: vec![FailedRunner::every("unavailable".into())],
+            held: Withheld::all(),
+        }
+    }
     /// No runner can be configured: no file has one. Any other error says
     /// nothing about the files, which keep their keys.
     pub fn ended(e: &std::io::Error) -> Self {
@@ -56,6 +63,19 @@ impl Failed {
         worktree: &str,
         revision: i64,
     ) -> Result<Vec<TestFileRef>> {
+        let mut mirror = super::Mirror::take(tx)?;
+        let withdrawn = self.apply_into(tx, worktree, revision, &mut mirror)?;
+        mirror.keep(tx)?;
+        Ok(withdrawn)
+    }
+
+    pub(super) fn apply_into(
+        &self,
+        tx: &Transaction<'_>,
+        worktree: &str,
+        revision: i64,
+        mirror: &mut super::Mirror,
+    ) -> Result<Vec<TestFileRef>> {
         let meta = key(worktree);
         if self.is_empty() {
             tx.execute("DELETE FROM meta WHERE key=?", [meta])?;
@@ -85,9 +105,12 @@ impl Failed {
              WHERE worktree_id=?1 AND project=?2
              AND (key IS NOT NULL OR pending IS NOT NULL OR revision<>?3)",
         )?;
+        let mut handover = super::Handover::default();
         for project in &projects {
+            handover.project(tx, worktree, project)?;
             withdraw.execute(params![worktree, project, revision])?;
         }
+        handover.finish_into(tx, mirror)?;
         let row = FailedRunners {
             runners: self.runners.clone(),
             projects: projects.into_iter().collect(),
