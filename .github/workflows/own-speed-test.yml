@@ -22,113 +22,53 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 6401f0493b086abf314aa05bd320f0412bc0db0a
+          persist-credentials: false
+      - run: cd rust && rustup toolchain install
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-${{ matrix.node }}-${{ github.sha }}
+          restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile > install.log 2>&1 && pnpm run build > build.log 2>&1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Compare to unchanged beta.248 sources
+        uses: actions/checkout@v4
+        with:
           ref: a58efe197f109949032062a27017e76e77d1c553
-          persist-credentials: false
-      - run: cd rust && rustup toolchain install
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-${{ matrix.node }}-${{ github.sha }}
-          restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile > install.log 2>&1 && pnpm run build > build.log 2>&1
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node }}
-      - name: First inventory, shared growth, withdrawal, import
-        working-directory: rust
-        run: |
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$(command -v node)
-          trap 'grep -EA5 "^error|^thread .*panicked at [a-z]+/" proof.log | cut -c1-350 || true; grep -E "^test " proof.log' EXIT
-          cargo test --locked -j 4 -p squeal-daemon --features dev-harness --lib -- results::inventory:: >proof.log 2>&1
-          cargo test --locked -j 4 -p squeal-daemon --features dev-harness --test store_and_engine -- --include-ignored --test-threads=2 journal::growth:: journal::revision::narrow_revision journal::visibility:: >>proof.log 2>&1
-          grep -q '^test .*the_first_inventory_after_a_full_withdrawal.*ok' proof.log
-      - name: fmt and clippy
-        if: always() && matrix.node == '26.13.0'
-        working-directory: rust
-        run: |
-          cargo fmt --all -- --check > fmt.log 2>&1 || { grep -E '^[-+]' fmt.log | head -30; exit 1; }
-          cargo clippy --locked -j 4 -p squeal-daemon --features dev-harness --all-targets -- -D warnings > clippy.log 2>&1 || { grep -A8 '^error' clippy.log | sed -E 's@/home/[^/]+/@~/@g'; exit 1; }
-          grep Finished clippy.log
-      - name: Compare all rows in twenty thousand sequences
-        if: always() && matrix.node == '22.19.0'
-        working-directory: rust
-        run: |
-          trap 'grep -EA5 "^error|^thread .*panicked at [a-z]+/" model.log | cut -c1-350 || true; grep -E "^test " model.log' EXIT
-          cargo test --locked -j 4 -p squeal-daemon --features dev-harness --lib -- --ignored every_first_inventory_agrees_with_a_whole_look >model.log 2>&1
-          grep -q '1 passed' model.log
-      - name: Three invalid proofs each fail their named assertion
-        if: always() && matrix.node == '26.13.0'
-        working-directory: rust
-        run: |
-          file=crates/squeal-daemon/src/results/inventory
-          for mutant in skip-set skip-one current; do
-            case $mutant in
-              skip-set) sed -i 's/AND k.key IS NULL/AND 0 AND k.key IS NULL/' "$file/partial.rs"; test=a_withdrawn_key_keeps_debt;;
-              skip-one) sed -i "s/AND key IS NOT NULL ORDER BY project,path/AND key IS NOT NULL AND path<>'idle.js' ORDER BY project,path/" "$file.rs"; test=every_surviving_key_needs;;
-              current) sed -i "s/ELSE 'stale'/ELSE 'current'/" "$file/partial.rs"; test=a_withdrawn_key_keeps_debt;;
-            esac
-            if cargo test --locked -j 4 -p squeal-daemon --features dev-harness --lib -- "$test" >mut.log 2>&1; then exit 1; fi
-            grep -E '^test |first inventory diverged in known_states' mut.log
-            grep -q 'first inventory diverged in known_states' mut.log
-            git restore "$file.rs" "$file/partial.rs"
-          done
-  small:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        node: ["26.13.0"]
-        side: ["base", "head"]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ matrix.side == 'base' && 'acb98be80cde3c0bfd7cff693e629c79e04c4b87' || 'a58efe197f109949032062a27017e76e77d1c553' }}
-          persist-credentials: false
-      - run: cd rust && rustup toolchain install
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: own-speed-${{ hashFiles('rust/Cargo.lock') }}-${{ matrix.node }}-${{ github.sha }}
-          restore-keys: own-speed-${{ hashFiles('rust/Cargo.lock') }}-
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile > install.log 2>&1 && pnpm run build > build.log 2>&1
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node }}
-      - uses: actions/checkout@v4
-        with:
-          path: probe-clock
-          sparse-checkout: bench/own-speed-clocks.py
+          path: base
+          sparse-checkout: rust/crates/squeal-engine/src/assembly/
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - run: python3 probe-clock/bench/own-speed-clocks.py
-      - name: Small edit
+      - name: Named wait before part 3
+        run: |
+          file=rust/crates/squeal-engine/src/assembly/first.rs
+          cp "base/$file" "$file"
+          cp "base/${file%/*}/groups.rs" "${file%/*}/groups.rs"
+          cd rust
+          export SQUEAL_NODE=$(command -v node)
+          trap 'grep -E "^test |^error|^assertion.*failed|^ *(left|right):|^a named wait|^late cut:|^still waiting|^thread .*panicked at [a-z]+/" base.log' EXIT
+          cargo test --locked -j 4 -p squeal-engine --test assembly -- --include-ignored --test-threads=2 discovery::cut_wait::late::waiter::again_before >base.log 2>&1
+          grep -q '^test result: ok. 1 passed' base.log
+          cd .. && git restore -- "$file" "${file%/*}/groups.rs" && cd rust
+      - name: Named wait on the branch
+        if: always()
         working-directory: rust
         run: |
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$(command -v node)
-          touch /tmp/own-clocks
-          trap 'grep -A6 -E "^error|^test |^thread .*panicked at [a-z]+/" small.log | sed -E "s@/home/[^/]+/@~/@g"' EXIT
-          cargo test --locked -j 4 -p squeal-daemon --features dev-harness --test store_and_engine -- --include-ignored journal::growth::a_run_with_new_reads_has_only_its_own_file_classified >small.log 2>&1
-          grep -q '^test result: ok. 1 passed' small.log
-      - uses: actions/upload-artifact@v4
-        with:
-          name: small-${{ matrix.side }}
-          path: /tmp/own-clocks
+          git restore -- crates/squeal-engine/src/assembly/
+          export SQUEAL_NODE=$(command -v node)
+          trap 'grep -E "^test |^error|^assertion.*failed|^ *(left|right):|^a named wait|^late cut:|^still waiting|^thread .*panicked at [a-z]+/" branch.log' EXIT
+          if cargo test --locked -j 4 -p squeal-engine --test assembly -- --include-ignored --test-threads=2 discovery::cut_wait::late::waiter::again_before >branch.log 2>&1; then exit 1; fi
+          grep -q '^a named wait was set aside' branch.log
+          grep -q '^test .*again_before_the_edit_joins_the_running_file .*FAILED' branch.log
