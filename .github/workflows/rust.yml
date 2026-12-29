@@ -1,41 +1,97 @@
-name: Container Python one import (032-1065, no product change)
+name: Container repeat guard proofs
 on: workflow_dispatch
 permissions:
   contents: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  TESTS: 8df885fa96e15136b7e4f8d443e33bc4b405bf94
+  PRODUCT: 109402171c2912ac02af4cdb435df2ff30d4a064
 defaults:
   run:
     shell: bash
+    working-directory: rust
 jobs:
-  imports:
+  guards:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.10', '3.13', '3.14', '3.15']
+        node: ['22.19.0', '26.13.0']
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.TESTS }}
+          fetch-depth: 10
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-node@v4
         with:
-          python-version: ${{ matrix.python }}
-      - name: One optional import, interleaved before and after
+          node-version: ${{ matrix.node }}
+      - name: Check test-only patch and toolchain
         run: |
           set -euo pipefail
-          node --input-type=module -e 'import {project} from "./bench/runners/project.mjs"; project("pytest",30,true).write("fixture");'
-          python -m venv "$RUNNER_TEMP/env"
-          "$RUNNER_TEMP/env/bin/python" -m pip install -q pytest==9.2.0
-          "$RUNNER_TEMP/env/bin/python" -I bench/runners/import-cost.py | tee imports.txt
+          mkdir ../guards
+          git diff --stat "$PRODUCT" "$TESTS"
+          git diff --exit-code "$PRODUCT" "$TESTS" -- .. ':!crates/squeal-engine/src/assembly/host/facts/tests.rs' ':!crates/squeal-engine/src/assembly/host/facts/tests/repeats.rs'
+          rustup toolchain install
+          node --version | tee ../guards/node
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          cargo fmt
+          git diff | tee ../guards/format.patch
+          git restore --source="$TESTS" -- .
+      - name: Control
+        run: |
+          set -euo pipefail
+          cargo test --locked -p squeal-engine --lib facts::tests::repeats:: -- --nocapture 2>&1 | tee ../guards/control.log
+          grep '^test result: ok. 6 passed; 0 failed' ../guards/control.log
+      - name: Remove one guard at a time
+        run: |
+          set -euo pipefail
+          export SRC=crates/squeal-engine/src/assembly
+          mutant() {
+            local guard=$1 test=$2 reason=$3 log=../guards/$1.log rc=0
+            git restore --source="$PRODUCT" -- "$SRC"/{second,drive}.rs
+            python3 - "$guard" <<'PY'
+          import os, sys, pathlib
+          name=sys.argv[1]
+          p=pathlib.Path(os.environ['SRC']) / ('drive.rs' if name=='deadline' else 'second.rs')
+          src=p.read_text()
+          old,new={
+            'overtaken':('&& f.overtaken',''),
+            'barred':('f.barred.contains(id) && ',''),
+            'sole':('let [f] = self.flights.as_slice()', 'let Some(f) = self.flights.first()'),
+            'hosts':('&& self.config.hosts.len() == 1',''),
+            'first':('&& !self.runs_first_looks()',''),
+            'deadline':('f.active() && f.cut_ends_soon(now)', 'f.active()'),
+          }[name]
+          assert src.count(old)==1, old
+          p.write_text(src.replace(old,new))
+          PY
+            git diff | tee ../guards/"$guard".patch
+            cargo test --locked -p squeal-engine --lib "facts::tests::repeats::$test" -- --nocapture 2>&1 | tee "$log" || rc=$?
+            [[ $rc == 101 ]]
+            grep -F "::$test ... FAILED" "$log"
+            grep -F "$reason" "$log"
+            grep '^test result: FAILED. 0 passed; 1 failed' "$log"
+          }
+          mutant barred an_unbarred_id_keeps_its_result_after_proof 'retired before proof'
+          mutant first a_barred_first_look_still_needs_proof 'retired before proof'
+          mutant deadline cleanup_holds_the_listing_for_at_most_two_seconds 'listing still blocked'
+          mutant overtaken a_cut_not_overtaken_by_an_edit_still_needs_proof 'retired before proof'
+          mutant hosts a_second_configured_host_needs_the_listing_even_when_idle 'retired before proof'
+          mutant sole a_repeat_waiting_aside_still_shares_the_listing 'retired before proof'
+          git restore --source="$PRODUCT" -- "$SRC"/{second,drive}.rs
+          git diff --exit-code
+      - name: Lint
+        if: always() && matrix.node == '26.13.0'
+        run: |
+          set -euo pipefail
+          git restore --source="$TESTS" -- .
+          cargo clippy --locked -p squeal-engine --lib --tests -- -D warnings
+          cargo fmt --check
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: imports-${{ matrix.python }}
-          path: |
-            imports.txt
-            samples.json
-            profile0.txt
-            profile1.txt
+          name: guards-${{ matrix.node }}
+          path: guards
