@@ -2,7 +2,7 @@
 //! reporter, late child or remote machine gets a path into the store.
 use super::*;
 use crate::assembly::WorktreeEngine;
-use rustix::fs::mkdirat;
+use rustix::fs::{RenameFlags, fchmod, mkdirat, renameat_with};
 use std::os::unix::fs::MetadataExt;
 
 fn private(dir: &OwnedFd, name: &str, new: bool) -> io::Result<OwnedFd> {
@@ -27,9 +27,9 @@ fn output(dir: &OwnedFd, name: &str) -> io::Result<File> {
     .into())
 }
 
-// Pin a single regular file. Do not follow links, change a runner's inode,
-// wait on pipes or chase a child still appending after the run ended.
-fn copy(src: &OwnedFd, dst: &OwnedFd, name: &str) -> io::Result<()> {
+// Pin a single regular file. Take it over without needing space for a
+// second copy. Never publish a link if the source moved under us.
+fn transfer(src: &OwnedFd, dst: &OwnedFd, name: &str) -> io::Result<()> {
     let st = statat(src, name, AtFlags::SYMLINK_NOFOLLOW)?;
     if FileType::from_raw_mode(st.st_mode) != FileType::RegularFile || st.st_nlink != 1 {
         return Ok(());
@@ -43,7 +43,28 @@ fn copy(src: &OwnedFd, dst: &OwnedFd, name: &str) -> io::Result<()> {
     {
         return Ok(());
     }
-    io::copy(&mut file.take(meta.len()), &mut output(dst, name)?)?;
+    const PART: &str = ".saving";
+    match renameat_with(src, name, dst, PART, RenameFlags::NOREPLACE) {
+        Ok(()) => {
+            let moved = statat(dst, PART, AtFlags::SYMLINK_NOFOLLOW)?;
+            if (moved.st_dev, moved.st_ino) != (st.st_dev, st.st_ino) || moved.st_nlink != 1 {
+                return Err(io::Error::other("run output replaced"));
+            }
+            fchmod(&file, Mode::from_raw_mode(0o600))?;
+            renameat_with(dst, PART, dst, name, RenameFlags::NOREPLACE)?;
+        }
+        Err(rustix::io::Errno::XDEV | rustix::io::Errno::NOTSUP | rustix::io::Errno::NOSYS) => {
+            // Scratch and store on different mounts. Bound the fallback at
+            // the observed length, even if a late child keeps writing.
+            let mut out = output(dst, name)?;
+            if let Err(e) = io::copy(&mut file.take(meta.len()), &mut out) {
+                // Also for a mounted host staging into dispatch scratch.
+                unlinkat(dst, name, AtFlags::empty())?;
+                return Err(e);
+            }
+        }
+        Err(e) => return Err(e.into()),
+    }
     Ok(())
 }
 
@@ -89,11 +110,11 @@ fn save(src: &OwnedFd, dst: &OwnedFd, level: Level, left: &mut usize) -> io::Res
             (Root | Leg, "node-test" | "jest" | "pytest") => Runner,
             (Runner, _) => Project,
             (Root | Leg, "vitest.log" | "report.json" | "out" | "err") => {
-                copy(src, dst, name)?;
+                transfer(src, dst, name)?;
                 continue;
             }
             (Project, _) if name == "run.json" || stream(name) => {
-                copy(src, dst, name)?;
+                transfer(src, dst, name)?;
                 continue;
             }
             _ => continue,
@@ -116,20 +137,72 @@ impl RunLogs {
     }
 }
 
+/// A new private run directory, held across retries of the result write.
+/// Dropping an unfinished archive removes its partial output immediately.
+pub struct RunArchive {
+    path: PathBuf,
+    runs: OwnedFd,
+    dir: OwnedFd,
+    source: OwnedFd,
+    saved: bool,
+}
+
+impl RunArchive {
+    fn reserve(store: &Path, id: &str, source: &OwnedFd) -> io::Result<Self> {
+        let parent = open(store, DIR, Mode::empty())?;
+        let runs = private(&parent, "runs", false)?;
+        let source = source.try_clone()?;
+        let dir = private(&runs, id, true)?;
+        Ok(Self {
+            path: store.join("runs").join(id),
+            runs,
+            dir,
+            source,
+            saved: false,
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Only after the result is durable, before its acknowledgement.
+    pub fn finish(mut self) -> io::Result<()> {
+        save(&self.source, &self.dir, Level::Root, &mut 8192)?;
+        self.saved = true;
+        Ok(())
+    }
+
+    fn discard(&self) -> io::Result<()> {
+        clear(&self.dir, 16, &mut 8192)?;
+        let name = self.path.file_name().unwrap();
+        let own = fstat(&self.dir)?;
+        let current = statat(&self.runs, name, AtFlags::SYMLINK_NOFOLLOW)?;
+        if (own.st_dev, own.st_ino) != (current.st_dev, current.st_ino) {
+            return Err(io::Error::other("run archive replaced"));
+        }
+        Ok(unlinkat(&self.runs, name, AtFlags::REMOVEDIR)?)
+    }
+}
+
+impl Drop for RunArchive {
+    fn drop(&mut self) {
+        if !self.saved
+            && let Err(e) = self.discard()
+        {
+            eprintln!("squeal: discarding {}: {e}", self.path.display());
+        }
+    }
+}
+
 impl WorktreeEngine {
-    /// Once, before journaling the pending result. The store is live and
-    /// validated by the caller. A retry of the transaction reuses the path.
-    pub fn archive_run(&self, store: &Path) -> io::Result<PathBuf> {
+    /// Reserve the path only. Filling the disk with a log before committing
+    /// the result can lose the result itself (032-1131).
+    pub fn reserve_archive(&self, store: &Path) -> io::Result<RunArchive> {
         let run = self
             .pending_run()
             .ok_or_else(|| io::Error::other("no pending run"))?;
-        let id = &run.batch.run.run_id;
-        let parent = open(store, DIR, Mode::empty())?;
-        let runs = private(&parent, "runs", false)?;
-        let dst = private(&runs, id, true)?;
-        let logs = &self.flights[0].logs;
-        save(&logs.dir, &dst, Level::Root, &mut 8192)?;
-        Ok(store.join("runs").join(id))
+        RunArchive::reserve(store, &run.batch.run.run_id, &self.flights[0].logs.dir)
     }
 }
 
@@ -144,6 +217,7 @@ fn a_split_log_keeps_streams_not_graphs_or_links_and_never_adopts_an_old_run() {
     fs::hard_link(leg.join("graph-0.json"), leg.join("stderr-0.log")).unwrap();
     symlink("graph-0.json", leg.join("run.json")).unwrap();
     symlink("here", root.path.join("repository")).unwrap();
+    let original = leg.join("stdout-0.log").metadata().unwrap();
     let dst = private(&root.dir, "archived", true).unwrap();
     save(&root.dir, &dst, Level::Root, &mut 8192).unwrap();
     let kept = root.path.join("archived/here/node-test/app");
@@ -151,10 +225,37 @@ fn a_split_log_keeps_streams_not_graphs_or_links_and_never_adopts_an_old_run() {
         fs::read_to_string(kept.join("stdout-0.log")).unwrap(),
         "out"
     );
+    let saved = kept.join("stdout-0.log").metadata().unwrap();
+    assert_eq!(saved.ino(), original.ino(), "do not duplicate the log");
+    assert_eq!(saved.mode() & 0o777, 0o600);
     assert_eq!(fs::read_dir(kept).unwrap().count(), 1);
     assert!(!root.path.join("archived/repository").exists());
     assert!(private(&root.dir, "archived", true).is_err());
     assert!(private(&root.dir, "repository", false).is_err());
     assert!(private(&root.dir, "../escape", true).is_err());
+    root.cleanup().unwrap();
+}
+
+
+#[test]
+fn a_failed_transfer_removes_only_its_new_run_directory() {
+    use std::fs;
+    let root = RunLogs::create(&std::env::temp_dir()).unwrap();
+    let reserve = || RunArchive::reserve(&root.path, "run-id", &root.dir).unwrap();
+    let prior = reserve();
+    let path = prior.path().to_owned();
+    drop(prior); // The result transaction was abandoned.
+    assert!(!path.exists());
+
+    let archive = reserve();
+    fs::write(root.path.join("vitest.log"), "out").unwrap();
+    // Publication fails after the log has moved to .saving.
+    fs::create_dir(path.join("vitest.log")).unwrap();
+    let other = root.path.join("runs/other");
+    fs::create_dir(&other).unwrap();
+    assert!(archive.finish().is_err());
+    assert!(!root.path.join("vitest.log").exists());
+    assert!(!path.exists());
+    assert!(other.exists());
     root.cleanup().unwrap();
 }

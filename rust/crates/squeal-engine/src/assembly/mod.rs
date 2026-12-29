@@ -24,6 +24,7 @@ pub mod kit;
 mod later;
 mod learn;
 mod logs;
+pub use logs::RunArchive;
 mod look;
 mod owed;
 pub use owed::{Claimed, Handover};
