@@ -127,7 +127,7 @@ for(const mode of modes)it(`independent mixed recording ${mode}`,{timeout:480000
  expect(failures).toEqual([]);
  const observed=reports.flatMap(r=>r.observed??[]);
  evidenceChecks(observed,testFiles,'daemon');
- const bundle=exportResults(h.store,worktreeIdFor(root),await headerOf(root));
+ const {bundle}=exportResults(h.store,worktreeIdFor(root),await headerOf(root));
  expect(bundle.testFiles).toHaveLength(10);
  const records=collected.flatMap(run=>run.files.map((file:any)=>({testFile:file.testFile,sources:buildRecord(file,JSON.parse(readFileSync(file.payload,'utf8')).result,'sha1',new Map()).sources})));
  expect(records.length).toBeGreaterThanOrEqual(10);
