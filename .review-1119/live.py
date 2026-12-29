@@ -95,9 +95,9 @@ with tempfile.TemporaryDirectory() as td:
  th=threading.Thread(target=other);th.start()
  try:
   for i in range(12):
-   at=int(time.time()*1000);start=time.monotonic()
+   at=int(time.time()*1000);edit_began=time.monotonic()
    test.write_text("import test from 'node:test'; test('live',()=>{});\n// revision "+str(i)+'\n')
-   row=wait_result(at);ms=(time.monotonic()-start)*1000;latencies.append(ms)
+   row=wait_result(at);ms=(time.monotonic()-edit_began)*1000;latencies.append(ms)
    out({'kind':'live-edit','variant':LABEL,'edit':i,'ms':ms,'raw_result':row})
    if i==3:
     th.join(timeout=10)
