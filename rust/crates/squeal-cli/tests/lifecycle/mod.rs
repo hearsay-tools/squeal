@@ -16,6 +16,7 @@ mod busy_register;
 mod busy_store;
 #[cfg(target_os = "linux")]
 mod cut_off;
+mod damaged;
 mod gone;
 mod handoff;
 mod leaving;
