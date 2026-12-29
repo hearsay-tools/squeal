@@ -149,14 +149,22 @@ loses it, and the next publication looks at every row.
   ordered list of path ids (`made.rs`). A key is no proof of its list: an
   absent path is not in the key.
 
-## Which walks a sweep looks at (`sweep.rs`, 032-554)
+## Which walks a sweep looks at (`sweep.rs`, 032-554, 032-1150)
 
-A walk loses its last key when a publication re-keys, withdraws or removes its
-file. The same memory keeps those files, so a sweep looks up only them, on the
-primary key. Without it, after an environment moved, and at the first publication after
-10 minutes, a sweep is whole: it reads every walk of the project. So a walk
-that lost its key without a publication, as in a worktree that ended, goes with
-the first publication after at most 10 minutes. No sweep runs without one.
+A re-key or removal leaves the old `(project, path, key)` as a candidate.
+A withdrawal leaves NULL in membership. Try the mirror's last shared walk
+instead, before `prepare` can replace it. A restored key needs no lookup.
+If neither knows the old key, do not read the file's history to find it.
+Only the transaction doing the deletion can prove that no worktree still
+names that exact key, including a peer that published since scheduling.
+
+The writer thread reserves at most one whole pass per project in ten
+minutes. That clock proves nothing about rows. It survives lost mirrors,
+connection changes and rollbacks. The journal queues whole passes at prune
+priority, even at startup. Other jobs can run between slices. A failed or
+interrupted pass, or an unknown candidate, can leave an unused walk until
+a later pass. A tentative publication may name such a walk again. Only a
+full publication schedules a sweep, and it leaves delisted files alone.
 
 ## Which text a merge may copy (`splice.rs`, 032-546)
 
