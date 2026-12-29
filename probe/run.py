@@ -5,7 +5,8 @@ shard,n=map(int,sys.argv[1:]); root=Path.cwd();tmp=Path(os.environ['RUNNER_TEMP'
 tools=tmp/'tools';tools.mkdir()
 for cmd in ['git','node']:(tools/cmd).symlink_to(shutil.which(cmd))
 rows=[s.split(' ',1) for s in Path('probe/list').read_text().splitlines() if s and not s.startswith('#')]
-rows=([s for s in rows if s[0]=="cli/status-wait"]+rows[-5:])[shard::n]
+if os.environ.get("DIAG"): rows=[["cli/probe-kept"],["cli/probe-retry"],["e2e/probe-stop"]]
+rows=rows[shard::n]
 def run(spec,target):
  path='test/'+spec[0]+'.test.ts';assert Path(path).exists(),path
  home=Path(tempfile.mkdtemp(dir=tmp));script=home/'squeal';trace=home/'trace'; log=home/'log'; out=home/'out.json'; start=time.monotonic()
