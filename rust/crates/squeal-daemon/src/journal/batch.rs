@@ -131,6 +131,7 @@ impl Journal {
                 )
                 .map_err(io::Error::other)?;
                 let inherited = engine.pending_inherited().clone();
+                let tentative = engine.tentative_inventory();
                 let inventory = Arc::new(inventory::Inventory::capture_after(
                     engine,
                     at,
@@ -147,8 +148,9 @@ impl Journal {
                 let last = Arc::new(move |tx: &Transaction<'_>, verified, end: Instant| {
                     let (removed, mut dirty) = inventory.replace_tracked(tx)?;
                     let (growth, taken, step) = shared::publish(tx, &id, &delta, Some(applied))?;
-                    let (retained, notifications) =
-                        results::dormant::adopt(tx, &id, &inherited, revision, at)?;
+                    let (retained, notifications) = results::dormant::adopt_inventory(
+                        tx, &id, &inherited, revision, at, tentative,
+                    )?;
                     // A state only follows its file's key, demand and result. These
                     // keys name all that this worktree knew, also what its own run
                     // just added, so only the rows that moved can have a new state.

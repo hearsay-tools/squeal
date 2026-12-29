@@ -74,6 +74,7 @@ impl WorktreeEngine {
         for (file, key) in files {
             if let Some(id) = self.inventory.id(&self.ledger, file) {
                 self.scheduler.await_result(id, key);
+                self.planner_wake = None;
             }
         }
         let files: Vec<_> = files.iter().map(|(file, _)| file.clone()).collect();

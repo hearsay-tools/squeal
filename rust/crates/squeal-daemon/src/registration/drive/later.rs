@@ -44,7 +44,11 @@ impl Later {
                 Some(posts) => {
                     for post in &posts {
                         if *post.root != *e.worktree() {
-                            e.stored_elsewhere(now, Some(&post.files), post.more);
+                            if let Some(started) = post.started {
+                                e.claims_elsewhere(now, &post.root, &post.files, started);
+                            } else {
+                                e.stored_elsewhere(now, Some(&post.files), post.more);
+                            }
                         }
                     }
                 }

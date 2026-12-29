@@ -32,7 +32,7 @@ pub struct ServedWorktree {
     /// Manual test files apart from pending, with their configured names.
     pub on_request: Option<f64>,
     pub request_groups: BTreeSet<String>,
-    /// Only a published remote or slot wait. Not inferred from the number of runners.
+    /// Only a published wait. Not inferred from the number of runners.
     pub wait: Option<&'static str>,
 }
 
@@ -289,6 +289,26 @@ fn read_one(db: &Connection, id: &str) -> Result<Reading, String> {
             }
         }
         queued.retain(|(file, _)| !asked.contains(file));
+    }
+    // A native queue lives in the owner. Its count can include durable
+    // queued rows. Never add the two counts or revive an ended claim.
+    if let Some(row) = get(
+        db,
+        "SELECT value FROM meta WHERE key=?",
+        [format!("claim-wait:{id}")],
+    )? && let Some((count, owner)) = row.text("value")?.split_once(':')
+        && let Ok(n) = count.parse::<u32>()
+        && n > 0
+        && owner != id
+        && get(
+            db,
+            "SELECT 1 FROM test_file_keys WHERE worktree_id=? AND pending='running' LIMIT 1",
+            [owner],
+        )?
+        .is_some()
+    {
+        work.pending = work.pending.map(|count| count.max(n.into()));
+        work.wait = Some("waiting for a run in another worktree");
     }
     Ok(Reading { work, queued })
 }

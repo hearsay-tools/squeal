@@ -123,6 +123,8 @@ impl Journal {
             // A predecessor may have died while held. Only our own first
             // comparison may publish a hold, even at the same revision.
             tx.execute("DELETE FROM meta WHERE key=?", [format!("merge-hold:{id}")])?;
+            // A killed owner cannot withdraw its last ps display.
+            tx.execute("DELETE FROM meta WHERE key=?", [format!("claim-wait:{id}")])?;
             let owed = results::owe_legacy(tx, &id)?;
             let unlooked = ledger::unlooked::owe(tx, &id, &owner, owed)?;
             Ok((id, owed, unlooked, installs))

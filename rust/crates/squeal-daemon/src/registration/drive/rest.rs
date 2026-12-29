@@ -26,6 +26,7 @@ impl Driver {
             && self.notes.still()
             && !self.checkpoint.busy()
             && self.claims.still()
+            && self.claim_wait.still()
             && self.host.as_ref().is_none_or(host_wait::Desk::still)
             && j.still()
             && analysis;

@@ -240,10 +240,24 @@ impl WorktreeEngine {
     /// The key and phase of each file queued or running, a group's that waits
     /// for its moment too. Not a visit of the inventory.
     pub fn unfinished(&self) -> impl Iterator<Item = (&str, Phase)> {
+        self.queue_status().map(|(key, phase, _)| (key, phase))
+    }
+    /// The peer each queued file waits for, only for a status request.
+    pub fn queue_status(&self) -> impl Iterator<Item = (&str, Phase, Option<&str>)> {
         self.scheduler
             .unfinished()
             .filter(|(w, _)| !self.scheduler.looks_again(w.id))
-            .map(|(w, phase)| (w.key.as_str(), phase))
+            .map(|(w, phase)| {
+                (
+                    w.key.as_str(),
+                    phase,
+                    self.scheduler.waiting_for(w.id, self.now),
+                )
+            })
+    }
+    /// Count of held files and one claimant, for ps.
+    pub fn peer_wait(&mut self, now: u64) -> Option<(usize, String)> {
+        self.scheduler.peer_wait(now)
     }
     /// Sample readiness once. Inspect counts before asking for ordered row views.
     pub fn status_view(&self) -> StatusView<'_> {

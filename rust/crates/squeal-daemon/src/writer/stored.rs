@@ -19,6 +19,8 @@ pub(crate) struct Post {
     pub files: Vec<(TestFileRef, String)>,
     /// That worktree has more to run.
     pub more: bool,
+    /// Some: these are claims starting or ending, not results.
+    pub started: Option<bool>,
 }
 
 #[derive(Default)]
@@ -26,20 +28,41 @@ pub(crate) struct Board {
     /// How many posts there were.
     count: AtomicU64,
     pub imports: Arc<AtomicU64>,
-    posts: Mutex<VecDeque<Arc<Post>>>,
+    posts: Mutex<History>,
+}
+
+#[derive(Default)]
+struct History {
+    queue: VecDeque<Arc<Post>>,
+    kept: usize,
 }
 
 impl Board {
     pub fn post(&self, root: &Arc<str>, files: Vec<(TestFileRef, String)>, more: bool) {
+        self.announce(root, files, more, None)
+    }
+
+    pub fn announce(
+        &self,
+        root: &Arc<str>,
+        files: Vec<(TestFileRef, String)>,
+        more: bool,
+        started: Option<bool>,
+    ) {
         if files.is_empty() {
             return;
         }
         let root = root.clone();
         let mut posts = self.posts.lock().unwrap();
-        posts.push_back(Arc::new(Post { root, files, more }));
-        let mut kept: usize = posts.iter().map(|p| p.files.len()).sum();
-        while kept > KEPT && posts.len() > 1 {
-            kept -= posts.pop_front().unwrap().files.len();
+        posts.kept += files.len();
+        posts.queue.push_back(Arc::new(Post {
+            root,
+            files,
+            more,
+            started,
+        }));
+        while posts.kept > KEPT && posts.queue.len() > 1 {
+            posts.kept -= posts.queue.pop_front().unwrap().files.len();
         }
         self.count.fetch_add(1, Ordering::Release);
     }
@@ -54,8 +77,11 @@ impl Board {
         let posts = self.posts.lock().unwrap();
         let count = self.count();
         let new = count.saturating_sub(seen) as usize;
-        let first = posts.len().checked_sub(new);
-        (first.map(|n| posts.range(n..).cloned().collect()), count)
+        let first = posts.queue.len().checked_sub(new);
+        (
+            first.map(|n| posts.queue.range(n..).cloned().collect()),
+            count,
+        )
     }
 }
 

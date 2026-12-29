@@ -288,3 +288,71 @@ fn a_remote_group_is_sized_by_its_live_grant_without_a_local_offer() {
     assert_eq!(t.allocation, Allocation::Remote(Some(1)));
     assert_eq!(t.files.len(), 1);
 }
+
+#[test]
+fn crossed_claims_fill_the_tier_then_end_at_the_waiters_deadline() {
+    for (timeout, bound) in [(Some(50), 6050), (None, 600_000)] {
+        let mut s = Scheduler::new(Policy::new(2, 10, timeout));
+        for i in 0..4 {
+            s.enqueue(1, file(i), Origin::Backlog);
+        }
+        let id = file(0).id;
+        assert!(s.wait_on_peer(2, id, "k0", Some(Peer::Running("peer".into()))));
+        let t = start(&mut s, 2);
+        assert!(!t.files.contains(&id));
+        assert!(t.files.len() >= 2);
+        assert!(s.wait_on_peer(bound, id, "k0", Some(Peer::Running("peer".into()))));
+        assert!(!s.wait_on_peer(bound + 2, id, "k0", Some(Peer::Running("peer".into()))));
+        assert_eq!(s.share(id, "k0", bound + 2), Some((false, None)));
+    }
+}
+
+#[test]
+fn explicit_edited_forced_and_second_work_does_not_wait_for_a_peer() {
+    for mode in ["named", "await", "force", "edit", "second", "rekey"] {
+        let mut s = Scheduler::new(Policy::new(2, 10, None));
+        let id = file(0).id;
+        s.enqueue(1, file(0), Origin::Backlog);
+        assert!(s.wait_on_peer(2, id, "k0", Some(Peer::Running("peer".into()))));
+        match mode {
+            "named" => s.promote(3, &[id], 100),
+            "await" => s.await_result(id, "k0"),
+            "force" => s.enqueue(
+                3,
+                Work {
+                    forced: true,
+                    ..file(0)
+                },
+                Origin::Backlog,
+            ),
+            "edit" => s.enqueue(3, file(0), Origin::Edit),
+            "second" => s.enqueue(
+                3,
+                Work {
+                    forced: true,
+                    second: true,
+                    ..file(0)
+                },
+                Origin::Backlog,
+            ),
+            _ => s.enqueue(
+                3,
+                Work {
+                    key: "new".into(),
+                    ..file(0)
+                },
+                Origin::Backlog,
+            ),
+        }
+        assert!(
+            !s.wait_on_peer(3, id, "k0", Some(Peer::Running("peer".into()))),
+            "{mode}"
+        );
+        assert_eq!(start(&mut s, 3).files, [id]);
+        // The writer probes after selection. A forced checkpoint or retry
+        // must not even ask about a stored result, let alone wait for it.
+        if matches!(mode, "force" | "second" | "edit") {
+            assert_eq!(s.share(id, "k0", 3), None, "{mode}");
+        }
+    }
+}

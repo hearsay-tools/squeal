@@ -88,12 +88,24 @@ pub(crate) fn lookup(
 /// The files that kept what they had, with that, and the news of the others.
 pub(crate) type Adopted = (Vec<(TestFileRef, Option<Known>)>, Vec<Notification>);
 
+#[cfg(test)]
 pub(crate) fn adopt(
     tx: &Transaction<'_>,
     wt: &str,
     files: &HashMap<TestFileRef, Known>,
     revision: i64,
     at: i64,
+) -> Result<Adopted> {
+    adopt_inventory(tx, wt, files, revision, at, false)
+}
+
+pub(crate) fn adopt_inventory(
+    tx: &Transaction<'_>,
+    wt: &str,
+    files: &HashMap<TestFileRef, Known>,
+    revision: i64,
+    at: i64,
+    tentative: bool,
 ) -> Result<Adopted> {
     let (mut retained, mut notes) = (Vec::new(), Vec::new());
     if files.is_empty() {
@@ -104,7 +116,12 @@ pub(crate) fn adopt(
     let mut occupied = tx.prepare(OCCUPIED)?;
     // Shared input growth can withdraw a just-published key in this job.
     let mut keyed = tx.prepare(
-        "SELECT 1 FROM test_file_keys WHERE worktree_id=? AND project=? AND path=? AND key=?",
+        "SELECT pending IS 'queued' FROM test_file_keys
+         WHERE worktree_id=? AND project=? AND path=? AND key=?",
+    )?;
+    let mut settle = tx.prepare(
+        "UPDATE test_file_keys SET pending=NULL WHERE worktree_id=? AND project=? AND path=?
+         AND key=? AND revision=? AND pending='queued'",
     )?;
     let mut touch = tx.prepare(TOUCH)?;
     let before = at.saturating_sub(3_600_000).max(0);
@@ -144,13 +161,27 @@ pub(crate) fn adopt(
             Some("inherited")
         };
         // A clean-up can drop the run after the look-up: a result needs it.
-        if !keyed.exists(params![wt, f.project, f.path, key])?
-            || evidence.run_sum(&p.run_id)?.is_none()
-        {
+        let queued = keyed
+            .query_row(params![wt, f.project, f.path, key], |r| r.get::<_, bool>(0))
+            .optional()?;
+        if queued.is_none() || evidence.run_sum(&p.run_id)?.is_none() {
             retained.push((f.clone(), None));
             continue;
         }
         touch.execute(params![at, key, p.run_id, before])?;
+        // 032-1130: capture kept this miss queued before the writer knew
+        // whether it could take the engine's hit. No further inventory is
+        // due after publish settles it. A tentative list proves no debt.
+        if queued == Some(true)
+            && !tentative
+            && !key.is_empty()
+            && k.states.iter().any(|s| s.check == Check::File)
+            && k.states
+                .iter()
+                .all(|s| s.outcome != Outcome::Unknown && (ours || s.outcome != Outcome::Fail))
+        {
+            settle.execute(params![wt, f.project, f.path, key, revision])?;
+        }
         failures.applied(f, &k.states, key, &p.run_id, k.recorded_at);
         answered.insert(f);
         let (mut order, mut ids) = (vec![], vec![]);

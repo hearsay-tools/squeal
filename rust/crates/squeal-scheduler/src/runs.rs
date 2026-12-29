@@ -304,6 +304,9 @@ impl Scheduler {
             if !runs {
                 continue;
             }
+            if end != End::NotStarted {
+                entry.claim = Default::default();
+            }
             entry.phase = match results.get(&id) {
                 _ if end == End::NotStarted => Phase::Queued,
                 Some(Report::Accepted) => Phase::Settled,

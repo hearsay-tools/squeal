@@ -2,6 +2,7 @@
 //! writer has published the selected keys. No SQL or waits in the engine.
 use super::*;
 use host::facts::StartupReads;
+use squeal_scheduler::Peer;
 
 impl WorktreeEngine {
     /// Only the live journal opts in. Keep polling watches and the other
@@ -29,6 +30,105 @@ impl WorktreeEngine {
             // The result it has stands while a second look runs (032-904).
             (!work.second).then_some((file, work.key.as_str()))
         })
+    }
+
+    /// A cheap store probe is worthwhile only where a full lookup could
+    /// stand for a run. Reuse itself still belongs solely to `peer_results`.
+    pub fn share_claim(&self, file: &TestFileRef, key: &str) -> Option<(bool, Option<String>)> {
+        let id = self.inventory.id(&self.ledger, file)?;
+        let (wait, checked) = self.scheduler.share(id, key, self.now)?;
+        let index = self.inventory.index.as_ref()?;
+        let row = index.get(&self.ledger, file)?;
+        let part = self.inventory.part(id);
+        (self.remote.lookup.results.is_some()
+            && !key.is_empty()
+            && row.key == key
+            && self.may_lookup(file, key)
+            && !self.tentative_inventory()
+            && self.inventory.saving(id, row, false).keeps_key()
+            && self.inventory.gap(id).is_none()
+            && self.hosts.get(part).is_some()
+            && self.stands_at(index, part, &file.project, row)
+            && (!self.config.hosts[part].at().missing_imports_block_reuse()
+                || row.imports.is_some()))
+        .then(|| (wait, checked.map(str::to_owned)))
+    }
+
+    /// Nothing was published: put the whole tier back before the next plan.
+    /// Only the refused keys wait. Re-picking fills their places without
+    /// mutating a host selection, its estimate or its remote entitlement.
+    pub fn repick(
+        &mut self,
+        sequence: u64,
+        held: Vec<(TestFileRef, String, Peer)>,
+    ) -> io::Result<()> {
+        let Some(n) = self
+            .flights
+            .iter()
+            .position(|f| f.sequence == sequence && f.unsent.is_some())
+        else {
+            return Ok(());
+        };
+        let mut f = self.flights.remove(n);
+        self.outcomes.unstart(&self.ledger, sequence);
+        self.scheduler.finish(f.tier.id, Finish::NotStarted, []);
+        self.planner_wake = None;
+        if f.routed {
+            if let Some(Host::Routed(host)) = f.owned.as_ref().or_else(|| self.hosts.get(f.part)) {
+                host.retire(&f.run);
+            }
+            self.remote.inputs.lock().unwrap().release(&f.run);
+        }
+        if let Some(host) = f.owned.take() {
+            self.retire_pass(host, Some(&f.logs))?;
+        }
+        self.close_folders(&mut f);
+        self.release_logs(f.logs)?;
+        for (file, key, run) in held {
+            let Some(id) = self.inventory.id(&self.ledger, &file) else {
+                continue;
+            };
+            let found = matches!(run, Peer::Stored(_));
+            if self.scheduler.wait_on_peer(self.now, id, &key, Some(run)) && found {
+                self.ask_lookup(self.now, &file, &key);
+            }
+        }
+        Ok(())
+    }
+
+    /// Until the writer acknowledges its end, the tier still owns its keys.
+    pub fn owns_claim(&self, sequence: u64) -> bool {
+        self.flights
+            .iter()
+            .any(|f| f.sequence == sequence && !f.bar_all && !f.lost_or_not_started())
+    }
+
+    /// A native owner published a batch. Do not spend one admission per
+    /// collision. A hint can only delay a queued key, never satisfy it.
+    pub fn claims_elsewhere(
+        &mut self,
+        now: u64,
+        owner: &str,
+        keys: &[(TestFileRef, String)],
+        started: bool,
+    ) {
+        for (file, key) in keys {
+            let Some(id) = self.inventory.id(&self.ledger, file) else {
+                continue;
+            };
+            if started {
+                if self.share_claim(file, key).is_some_and(|(wait, _)| wait) {
+                    self.scheduler.wait_on_peer(
+                        now,
+                        id,
+                        key,
+                        Some(Peer::Running(owner.to_owned())),
+                    );
+                }
+            } else if self.scheduler.release_peer(id, key, owner) {
+                self.planner_wake = None;
+            }
+        }
     }
 
     /// Reconcile a replacement inventory only with the original selected keys.

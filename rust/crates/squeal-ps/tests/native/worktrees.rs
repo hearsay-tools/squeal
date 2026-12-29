@@ -637,3 +637,20 @@ fn a_slot_queue_counts_only_current_keys_not_already_marked() {
     .unwrap();
     assert_eq!(cells(&clone.text(&[])), pair("app", "1 running, 1 pending"));
 }
+
+#[test]
+fn a_shared_run_is_visible_without_rewriting_the_native_queue() {
+    let clone = Clone::new("claim-wait");
+    clone.serve("app", 0, 0);
+    clone.serve("peer", 0, 1);
+    let db = Connection::open(clone.store()).unwrap();
+    db.execute("INSERT INTO meta(key,value) SELECT 'claim-wait:'||a.id,'1:'||b.id FROM worktrees a, worktrees b WHERE a.root LIKE '%/app' AND b.root LIKE '%/peer'", []).unwrap();
+    let text = clone.text(&["--full"]);
+    assert!(
+        lines(&text)[1].ends_with("1 pending (waiting for a run in another worktree)"),
+        "{text}"
+    );
+    db.execute("UPDATE test_file_keys SET pending=NULL", [])
+        .unwrap();
+    assert!(!clone.text(&["--full"]).contains("waiting for a run"));
+}

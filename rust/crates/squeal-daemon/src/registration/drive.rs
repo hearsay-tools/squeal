@@ -1,4 +1,5 @@
 mod checkpoint;
+mod claim_wait;
 pub(super) mod claims;
 mod config;
 mod failed;
@@ -39,6 +40,7 @@ struct Driver {
     checkpoint: checkpoint::Tracker,
     kept: kept::Requests,
     claims: claims::Claims,
+    claim_wait: claim_wait::Display,
     failed: failed::Record,
     config: config::Notes,
     notes: runner_notes::Pending,
@@ -163,6 +165,9 @@ impl Owner {
             driver.take_kept(self, j.engine_mut(), &analysis);
             driver.checkpoint.tick(self, j.engine_mut())?;
             driver.claims.tick(&self.pool, j.engine_mut())?;
+            if self.pool.scratch.is_live() {
+                driver.claim_wait.tick(&self.pool, j.engine_mut());
+            }
             // A store-only hook sent no command. Give it the same time for
             // comparison, without restarting the delay on every Stop poll.
             if self.mail.after_rest() && !later.waits() && j.engine().control().missed {

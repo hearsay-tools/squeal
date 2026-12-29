@@ -3,6 +3,8 @@
 
 mod asked;
 pub mod capacity;
+mod claims;
+pub use claims::Peer;
 mod groups;
 mod kept;
 pub use groups::{Group, Moment};
@@ -331,6 +333,7 @@ struct Entry {
     lost_starts: u8,
     commit_asked: bool,
     ready_at: u64,
+    claim: claims::Claim,
 }
 
 struct Flight {
@@ -365,6 +368,7 @@ pub struct Scheduler {
     policy: Policy,
     seq: u64,
     files: BTreeMap<FileId, Entry>,
+    peer_waits: BTreeSet<FileId>,
     flights: BTreeMap<RunId, Flight>,
     /// Those that have ended and wait for another listing (`aside.rs`).
     waiting: BTreeMap<RunId, Flight>,
@@ -393,6 +397,7 @@ impl Scheduler {
             policy,
             seq: 0,
             files: BTreeMap::new(),
+            peer_waits: BTreeSet::new(),
             names: Default::default(),
             flights: BTreeMap::new(),
             waiting: BTreeMap::new(),

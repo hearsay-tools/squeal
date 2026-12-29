@@ -44,6 +44,15 @@ impl WorktreeEngine {
     fn no_whole_inventory(&self) -> bool {
         self.inventory.index.is_none() || self.inventory.partial && self.first.is_cold()
     }
+    /// Claims must not wait for a lookup the listing will skip. In particular,
+    /// if a run is owed despite an own result at this key, it must run here.
+    pub(super) fn may_lookup(&self, file: &TestFileRef, key: &str) -> bool {
+        !self.forced(file)
+            && self
+                .outcomes
+                .known(&self.ledger, file)
+                .is_none_or(|k| !self.tentative_inventory() && k.key.as_deref() != Some(key))
+    }
     /// What the store has for the keys that this listing moved: our own earlier
     /// result (032-655), or another worktree's. A result of our own stays at
     /// its key and gives way at any other (032-649). The human ruled on
@@ -53,10 +62,14 @@ impl WorktreeEngine {
     /// is not answered from the store. Any other request looks there first
     /// (`stored.rs`).
     /// Dormant listings have their own runtime-input proof.
-    pub(super) fn peer_results(&self, index: &Index) -> io::Result<(Peers, HashSet<TestFileRef>)> {
+    pub(super) fn peer_results(
+        &mut self,
+        index: &Index,
+    ) -> io::Result<(Peers, HashSet<TestFileRef>)> {
         let Some(read) = &self.remote.lookup.results else {
             return Ok(Default::default());
         };
+        self.later.rejected.clear();
         let mut files = Vec::new();
         let mut at_first = HashSet::new();
         let cold = self.no_whole_inventory();
@@ -73,15 +86,13 @@ impl WorktreeEngine {
             let here = self.phase(f);
             let runs = matches!(here, Some(Phase::Running(_)));
             let first = returning || !runs && self.later.wants(f);
-            let own = self.outcomes.known(&self.ledger, f);
-            if own.is_some_and(|k| self.tentative_inventory() || k.key.as_ref() == Some(&key.key))
+            if !self.may_lookup(f, &key.key)
                 || !first
                     && !self.look.contains(f)
                     && before
                         .and_then(|i| i.get(&self.ledger, f))
                         .is_some_and(|b| b.key == key.key)
                 || self.scan.incomplete.contains_key(f)
-                || self.forced(f)
             {
                 continue;
             }
@@ -109,18 +120,26 @@ impl WorktreeEngine {
         let mut hits = match read(&files) {
             Ok(hits) => hits,
             // The tests run here then.
-            Err(_) if !cold => return Ok(Default::default()),
+            Err(_) if !cold => Default::default(),
             Err(e) => return Err(e),
         };
         let (mut inherited, mut held) = (HashMap::new(), HashSet::new());
         for (f, key) in files {
+            if let Some(id) = self.inventory.id(&self.ledger, &f) {
+                self.scheduler.looked_up(id, &key);
+            }
             let Some(k) = hits.remove(&f).filter(|k| self.whole(&key, k)) else {
                 continue;
             };
             if self.counts_here(&k) {
                 inherited.insert(f, k);
-            } else if at_first.contains(&f) {
-                held.insert(f);
+            } else {
+                if self.claim_before_send && !self.tentative_inventory() {
+                    self.later.rejected.insert(f.clone(), (key, k.run.run_id));
+                }
+                if at_first.contains(&f) {
+                    held.insert(f);
+                }
             }
         }
         Ok((inherited, held))
