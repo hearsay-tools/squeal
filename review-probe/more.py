@@ -87,7 +87,7 @@ def test_one_slot():
             row['ps'] = s.cli(peer, 'ps', '--repo', '--full')
             row['ps_json'] = s.cli(peer, 'ps', '--repo', '--json')
             import sqlite3
-            dbpath=peer/'.git/squeal/code.sqlite'
+            dbpath=peer/'.git/squeal/store.sqlite'
             with sqlite3.connect(dbpath) as db:
                 row['db_keys'] = db.execute('select worktree_id,project,path,key,pending from test_file_keys').fetchall()
                 row['db_slots'] = db.execute("select key,value from meta where key like '%tier:%'").fetchall()
@@ -124,14 +124,14 @@ def test_one_slot():
 
 out = Path('logs/more.jsonl')
 out.parent.mkdir(exist_ok=True)
-for variant in ['head', 'base', 'stable']:
-    for mode in (['status'] if '--runners-only' in sys.argv else ['status', 'all', 'manual', 'repository', 'fair']):
+for variant in (['head'] if '--ps-only' in sys.argv else ['head', 'base', 'stable']):
+    for mode in (['status'] if ('--runners-only' in sys.argv or '--ps-only' in sys.argv) else ['status', 'all', 'manual', 'repository', 'fair']):
         row = run(variant, mode)
         text = json.dumps(row)
         with out.open('a') as f:
             f.write(text + '\n')
         print(text, flush=True)
-    for runner in ['vitest', 'jest', 'pytest']:
+    for runner in ([] if '--ps-only' in sys.argv else ['vitest', 'jest', 'pytest']):
         row = run(variant, 'runner', runner)
         text = json.dumps(row)
         with out.open('a') as f:
