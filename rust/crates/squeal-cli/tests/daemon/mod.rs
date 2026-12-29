@@ -23,6 +23,7 @@ mod remote_walk;
 mod restart;
 #[cfg(target_os = "linux")]
 mod routes;
+mod run_logs;
 #[cfg(target_os = "linux")]
 mod saturation;
 mod sessions;

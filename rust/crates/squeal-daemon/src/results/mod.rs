@@ -50,7 +50,7 @@ pub struct Captured {
     at: i64,
     started_at: i64,
     tier_load: Option<f64>,
-    log_dir: String,
+    pub(crate) log_dir: String,
     end: End,
     selection: String,
     changes: Vec<Change>,

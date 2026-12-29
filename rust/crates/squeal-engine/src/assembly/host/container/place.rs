@@ -89,6 +89,14 @@ impl<'a> Placed<'a> {
                 match self.poll(threads, &mut run) {
                     Ok(None) => open.push(run),
                     ended => {
+                        if self.target.kind != HostRunner::Pytest
+                            && let Err(e) = run.logs.stage(&run.job.logs)
+                        {
+                            eprintln!(
+                                "squeal: saving the container log for {}: {e}",
+                                run.job.run_id
+                            );
+                        }
                         let cleaned = run.logs.cleanup_with_bytecode();
                         let ended = cleaned.and(ended).map(Option::unwrap);
                         run.tx.send(ended.and_then(|v| self.target.here(v)));

@@ -253,6 +253,17 @@ impl Journal {
                 let more = engine.runs_more();
                 let mut results = results::capture(engine)?;
                 results.checkpoint_id = checkpoint(engine);
+                if self.scratch.is_live() {
+                    let store = self.scratch.database(squeal_store::StoreKind::Main)?;
+                    // The run's scratch goes at ack. Save only its output before
+                    // opening the transaction. A log failure cannot undo a test.
+                    match engine.archive_run(store.parent().unwrap()) {
+                        Ok(path) => results.log_dir = path.to_string_lossy().into_owned(),
+                        Err(e) => {
+                            eprintln!("squeal: saving output for run {}: {e}", batch.run.run_id)
+                        }
+                    }
+                }
                 let delta = inventory::Delta::capture(engine)?;
                 let priority = if engine
                     .active_tiers()

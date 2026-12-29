@@ -529,7 +529,10 @@ clone, so a Preflight that another worktree reads at that moment ends in
 - Two sides of a rule can lie in two stores (coverage and its results). The
   other side is read before the write. A result that comes back at an old key
   writes a new record.
-- `runs/` keeps the folder of each run in the store. Any other folder there goes
+- `runs/` keeps the folder of each run in the store. The cleaner removes a
+  dropped run's folder after the write commits (032-1131), even for a retention
+  of less than one day. The size cap in the stable counts database pages, not
+  log bytes. Any other folder there goes
   when it is older than the cutoff and a day: the log of a run that is gone, and
   the logs of `squeal code` gates, which have no row.
 - The writes say that they touch no worktree's own results and keys, as the

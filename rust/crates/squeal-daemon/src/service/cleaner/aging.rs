@@ -122,9 +122,18 @@ impl Cleaner<'_> {
                 let (start, keys) = (Instant::now(), due.clone());
                 let take = move |tx: &Transaction<'_>| rule.take(tx, &keys[from..], cutoff, rows);
                 let job = Job::new("cleaner", Priority::Prune, take);
-                from += self.write(rule.kind, job.declared(Effect::no_result))?;
+                let (done, logs) = self.write(rule.kind, job.declared(Effect::no_result))?;
+                from += done;
                 rows = most(rows, start.elapsed());
                 self.pause(start)?;
+                if !logs.is_empty() {
+                    // A removed run does not have the orphan log's one-day grace.
+                    let store = self.service.scratch.database(Main)?;
+                    for id in logs {
+                        self.going()?;
+                        remove_log(&store.with_file_name("runs"), &id)?;
+                    }
+                }
             }
             last = keys.pop();
             if last.is_none() {
@@ -221,6 +230,9 @@ impl Cleaner<'_> {
     /// Folders of `runs/` that no run has any more, those of `squeal code`
     /// gates with them.
     fn logs(&mut self, runs: &Path, before: i64) -> io::Result<()> {
+        if !runs.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            return Ok(());
+        }
         let mut old = vec![];
         for entry in fs::read_dir(runs).into_iter().flatten() {
             self.going()?;
@@ -239,13 +251,27 @@ impl Cleaner<'_> {
         let run = "SELECT 1 FROM runs WHERE id=?";
         for entry in old {
             let name = entry.file_name();
-            let name = name.to_string_lossy();
+            let Some(name) = name.to_str() else { continue };
             if !self.read(Main, |tx, _| tx.prepare(run)?.exists([&name]))? {
-                fs::remove_dir_all(entry.path())?;
+                remove_log(runs, name)?;
             }
         }
         Ok(())
     }
+}
+
+// Never take a path from runs.log_dir, or follow a replaced runs directory.
+fn remove_log(runs: &Path, id: &str) -> io::Result<()> {
+    if matches!(id, "" | "." | "..") || id.contains('/') {
+        return Ok(());
+    }
+    let path = runs.join(id);
+    if runs.symlink_metadata().is_ok_and(|m| m.is_dir())
+        && path.symlink_metadata().is_ok_and(|m| m.is_dir())
+    {
+        fs::remove_dir_all(path)?;
+    }
+    Ok(())
 }
 
 fn lists(tx: &Transaction<'_>, cutoff: i64) -> Result<HashSet<String>> {

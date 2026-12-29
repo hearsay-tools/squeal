@@ -227,14 +227,15 @@ impl Rule {
         Ok([keys, due])
     }
 
-    /// How many of the keys are done. It ends with the key that reaches `most` rows.
+    /// Keys done (through `most` rows) and runs whose logs can go after commit.
     pub fn take(
         &self,
         tx: &Transaction<'_>,
         keys: &[Key],
         cutoff: i64,
         most: usize,
-    ) -> Result<usize> {
+    ) -> Result<(usize, Vec<String>)> {
+        let mut logs = Vec::new();
         let binds = self.binds(tx, cutoff)?;
         let mut ask = tx.prepare(&format!("SELECT ({})", self.due))?;
         let mut delete = (self.delete.iter())
@@ -243,7 +244,7 @@ impl Rule {
         let (end, mut rows) = (Instant::now() + HOLD, 0);
         for (i, key) in keys.iter().enumerate() {
             if i > 0 && (rows >= most || Instant::now() >= end) {
-                return Ok(i);
+                return Ok((i, logs));
             }
             let binds: Vec<_> = binds.iter().chain(key).collect();
             if !ask.query_row(params_from_iter(&binds), |r| r.get(0))? {
@@ -253,12 +254,18 @@ impl Rule {
                 let all = binds.iter().take(delete.parameter_count());
                 let n = delete.execute(params_from_iter(all))?;
                 rows += n;
+                if n != 0
+                    && self.table == RUNS.table
+                    && let Cell::Text(id) = &key[0]
+                {
+                    logs.push(id.clone());
+                }
                 if n > 0 && sql.contains("LIMIT") {
-                    return Ok(i);
+                    return Ok((i, logs));
                 }
             }
         }
-        Ok(keys.len())
+        Ok((keys.len(), logs))
     }
 }
 

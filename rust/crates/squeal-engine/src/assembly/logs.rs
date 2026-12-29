@@ -1,4 +1,5 @@
 //! Runner graph and reporter filenames are tier-local, not worktree-local.
+mod archive;
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, fstat, open, openat, statat, unlinkat};
 use std::{
     fs::{DirBuilder, File},

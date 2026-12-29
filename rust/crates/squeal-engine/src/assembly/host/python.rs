@@ -1,4 +1,5 @@
 use super::*;
+pub(super) mod logs;
 use squeal_hosts::pytest::{
     Project,
     environment::{self, read_environment_cancellable},
@@ -162,7 +163,9 @@ pub(super) fn serve(
                             pool.concurrency = Some(job.workers.min(max));
                         }
                         let mark = Mark::of_run(tree.root(), "pytest", &job.run_id);
+                        let output = logs::directory(&job, &p.name);
                         let options = RunOptions {
+                            output: output.as_deref(),
                             child_env: [(VARIABLE.into(), mark.value().into())].into(),
                             pool,
                             nice,
@@ -179,7 +182,7 @@ pub(super) fn serve(
                                         .unwrap_or_else(|| "pytest environment moved".into()),
                                 )
                             } else {
-                                report::Report::pytest(r).finish()
+                                logs::finish(output.as_deref(), r)
                             }
                         });
                         let _ = tx.send(result);
