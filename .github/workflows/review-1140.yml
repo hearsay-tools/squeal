@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: [stable, base, head, hold, ask, counts, phases, baseline, awaits, current]
+        version: [stable, base, head, hold, ask, counts, phases, baseline, awaits, current, failures, snapshot]
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       VERSION: ${{ matrix.version }}
@@ -57,7 +57,8 @@ jobs:
       - name: Focused native tests
         if: matrix.version == 'base' || matrix.version == 'head'
         working-directory: source/rust
-        run: timeout 300 cargo test --locked -j 6 -p squeal-cli --test cli status_wait:: -- --test-threads=2
+        run: |
+          timeout 300 cargo test --locked -j 6 -p squeal-cli --test cli status_wait:: -- --test-threads=2
       - name: Raw state and random rows
         if: always()
         run: timeout 3600 python3 -u probe/.review-1140/probe.py | tee rows.jsonl

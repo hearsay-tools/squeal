@@ -101,7 +101,7 @@ def matrix():
 
 def random_series():
     if VERSION not in ['base','head']: return
-    r=Repo('edit','pass',True)
+    r=Repo('commit','pass',True)
     other=r.home/'sibling'
     r.git('worktree','add','-qb','sibling',str(other))
     (other/'node_modules').mkdir(exist_ok=True)
@@ -115,7 +115,7 @@ def random_series():
             for step in range(6):
                 root=rng.choice(roots); op=rng.choice(['edit','edit','run','pause','resume','commit','wait'])
                 log.append([root.name,op])
-                if op=='edit': r.write('fast',False,seed*10+step,root=root)
+                if op=='edit': r.write(rng.choice(['fast','left']),False,seed*10+step,root=root)
                 elif op=='commit': r.commit(str(seed)+'-'+str(step),root=root)
                 elif op=='pause': jobs.append(POOL.submit(r.hook,'stop','Stop',root=root))
                 elif op=='resume': jobs.append(POOL.submit(r.hook,'user-prompt-submit','UserPromptSubmit',root=root))
@@ -123,8 +123,11 @@ def random_series():
                 else: jobs.append(POOL.submit(r.call,'status','--wait=10000','fast.test.mjs','--json',root=root))
             for j in jobs: j.result()
             # The final edits are owed work in both worktrees, with no explicit run.
-            for root in roots: r.write('fast',False,10000+seed,root=root)
-            finals=list(POOL.map(lambda root:r.call('status','--wait=15000','fast.test.mjs','--json',root=root),roots))
+            for root in roots:
+                r.write('fast',False,10000+seed,root=root)
+                r.write('left',False,10000+seed,root=root)
+                r.commit('owed-'+str(seed),root=root)
+            finals=list(POOL.map(lambda root:r.call('status','--wait=15000','fast.test.mjs','left.test.mjs','--json',root=root),roots))
             emit('random',seed=seed,ops=log,codes=[v['code'] for v in finals],json=[clean(v['json']) for v in finals],starts=r.counts())
     finally:
         r.call('stop','--until-start',root=other); r.close()
