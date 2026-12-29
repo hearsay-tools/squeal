@@ -7,13 +7,13 @@ permissions:
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
 jobs:
-  damage:
+  attribution:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        case: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59]
+        case: [4, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,14 +24,23 @@ jobs:
           github-token: ${{ github.token }}
           run-id: 52601500901
           name: line254-bundles
-      - name: Controlled active-phase damage and crash-reopen recovery
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52594497153
+          name: r3-bins
+          path: r3-bins
+      - name: Attribute deep-page owner survival on identical input and inspect live threads
         run: |
           mkdir -p "$RUNNER_TEMP/rv" out
           tar -xzf bundles.tgz
-          chmod +x bundles/head/bin/squeal
-          TMPDIR="$RUNNER_TEMP/rv" python3 review254/damage2.py --bundles bundles --out out --shard '${{ matrix.case }}' --shards 60
+          cp -a bundles/head bundles/standalone
+          cp r3-bins/head bundles/standalone/bin/squeal
+          chmod +x bundles/head/bin/squeal bundles/standalone/bin/squeal
+          sha256sum bundles/head/bin/squeal bundles/standalone/bin/squeal > out/binary-digests.txt
+          TMPDIR="$RUNNER_TEMP/rv" python3 review254/damage_attribution.py --bundles bundles --out out --case '${{ matrix.case }}'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: B3-${{ matrix.case }}
+          name: B4-${{ matrix.case }}
           path: out
