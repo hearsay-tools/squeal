@@ -192,9 +192,11 @@ impl WorktreeEngine {
             && !self.can_verify_tier()
             && !self.refills_first()
         {
-            let empty_crash = self.can_record_empty_crash();
+            // The container replied after cleanup. Keep the edit's fresh
+            // listing due, but no result of a barred repeat needs its proof.
+            let retire = self.can_record_empty_crash() || self.barred_repeat();
             self.relist_ended();
-            if empty_crash {
+            if retire {
                 self.learn()?;
                 self.finish(at)?;
                 return Ok(now);
@@ -303,7 +305,14 @@ impl WorktreeEngine {
         for part in replaced {
             self.replace_listing(part);
         }
-        if busy {
+        // The same container thread lists and cleans up. A listing ahead
+        // of cleanup would only be thrown away. Keep polling the cut, with
+        // the usual bound on waiting for it before starting discovery.
+        let cutting = self
+            .flights
+            .first()
+            .is_some_and(|f| f.active() && f.cut_ends_soon(now));
+        if busy || cutting && self.barred_repeat() {
             return Ok(wake);
         }
         if self.held() {

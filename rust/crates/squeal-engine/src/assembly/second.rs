@@ -55,6 +55,34 @@ impl WorktreeEngine {
         })
     }
 
+    /// The edit already withdrew this selection. Only a sole container run
+    /// cut by that edit can retire before the new listing (032-1065). Check
+    /// the IDs that finish_after will use, not just the cancellation reason.
+    pub(super) fn barred_repeat(&self) -> bool {
+        let [f] = self.flights.as_slice() else {
+            return false;
+        };
+        self.state == State::Dirty
+            && f.overtaken
+            && f.cutting()
+            && !f.bar_all
+            && !f.aside
+            && f.owned.is_none()
+            && f.env.is_empty()
+            && self.pending().is_none()
+            && !self.restart
+            && !self.inventory.partial
+            && !self.tentative_inventory()
+            && self.config.hosts.len() == 1
+            && matches!(self.hosts.get(f.part), Some(Host::Container(_)))
+            && !self.runs_first_looks()
+            && !f.files.is_empty()
+            && f.files.len() == f.tier.files.len()
+            && f.files.iter().zip(&f.tier.files).all(|(file, id)| {
+                f.barred.contains(id) && self.inventory.id(&self.ledger, file) == Some(*id)
+            })
+    }
+
     /// Another scheduler takes over, or no runner lists these files now: the
     /// scheduler forgets their runs.
     pub(super) fn keep_second_looks(&mut self, gone: impl Fn(FileId) -> bool) {

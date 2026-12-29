@@ -372,3 +372,28 @@ fn an_edit_cuts_only_its_own_run() {
     assert_eq!(count(&t, "rm"), 0, "{:?}", calls(&t));
     w.e.shutdown().unwrap();
 }
+
+/// The two files are one tier. Only the unfinished one is reached by the
+/// second edit. Its sibling's complete failure must still be verified.
+#[test]
+fn a_partly_barred_batch_keeps_the_other_file() {
+    let t = Scratch::new("partly-barred");
+    let mut w = pytest(&t, "");
+    w.settled();
+    fs::remove_file(t.0.join("ran")).unwrap();
+    hold(&t, &["a"]);
+    t.write("m.py", "V = 0\n");
+    both(&t, &mut w, 0);
+    assert_eq!(w.e.active_tiers().count(), 1);
+    let before = w.e.control().revision;
+    t.write(FILES[0], "def test_fixed(): pass\n");
+    w.until("bar a", |w| w.e.control().revision > before);
+    release(&t, "a");
+    w.settled();
+    assert_eq!(w.said(FILES[1]), [PASS, FAIL]);
+    let both = w.batches.iter().find(|b| b.files.len() == 2).unwrap();
+    let a = both.files.iter().find(|f| f.file.path == FILES[0]).unwrap();
+    assert_ne!(a.decision, Decision::Accepted);
+    assert_eq!(w.said(FILES[0]).last(), Some(&PASS));
+    w.e.shutdown().unwrap();
+}

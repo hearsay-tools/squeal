@@ -73,7 +73,7 @@ exec)
         { echo "sh() { IN_SHELL=1 /bin/sh '$0' exec \"\$(/usr/bin/cut -f1 \"\$HOME/live\")\" sh \"\$@\"; }"
           echo 'node() { :; }; stat() { if [ -f "$HOME/node-file" ];then /bin/cat "$HOME/node-file";else echo first;fi; }'
           while IFS= read -r line;do
-            case $line in *'not the graph'*) ;; *squeal-graph*) echo listed >> "$HOME/calls";; esac
+            case $line in *'not the graph'*) echo checked >> "$HOME/calls";; *squeal-graph*) echo listed >> "$HOME/calls";; esac
             printf '%s\n' "$line"
           done; } | /bin/sh
         exit
@@ -362,5 +362,8 @@ mod digest;
 mod kept;
 #[path = "container/lifetime.rs"]
 mod lifetime;
+#[cfg(target_os = "linux")]
+#[path = "container/second.rs"]
+mod second;
 #[path = "container/warm.rs"]
 mod warm;
