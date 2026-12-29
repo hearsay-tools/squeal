@@ -135,6 +135,14 @@ pub(crate) fn adopt(
             Own::Older(k) => Some(k),
         };
         let ours = p.worktree == wt;
+        // 018 D4: no kind and the import mark, not a peer worktree.
+        let origin = if ours {
+            Some("own")
+        } else if imported::id(&p.run_id).is_some() {
+            None
+        } else {
+            Some("inherited")
+        };
         // A clean-up can drop the run after the look-up: a result needs it.
         if !keyed.exists(params![wt, f.project, f.path, key])?
             || evidence.run_sum(&p.run_id)?.is_none()
@@ -162,7 +170,7 @@ pub(crate) fn adopt(
                 column,
                 text(&state.summary),
                 text(&state.fingerprint),
-                if ours { "own" } else { "inherited" }
+                origin
             ])?;
             order.push(history::entry(id, state));
             ids.push(id);

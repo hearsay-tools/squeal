@@ -1430,6 +1430,7 @@ dependencies = [
  "rusqlite",
  "rustix",
  "sha2",
+ "squeal-ci",
  "squeal-code-pass",
  "squeal-engine",
  "squeal-hooks",

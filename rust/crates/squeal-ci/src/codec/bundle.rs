@@ -4,6 +4,16 @@ pub fn read_bundle(bytes: &[u8]) -> Result<Value, String> {
     decoded_bundle(super::gunzip(bytes))
 }
 
+/// Bound automatic downloads without changing the explicit import command.
+pub fn read_bundle_limited(bytes: &[u8], limit: usize) -> Result<Value, String> {
+    match super::gunzip_limited(bytes, limit) {
+        Err(why) if why == super::TOO_LARGE => Err(format!(
+            "unpacked CI export exceeds the limit of {limit} bytes"
+        )),
+        data => decoded_bundle(data),
+    }
+}
+
 pub(crate) fn read_proof_bundle(bytes: &[u8]) -> Result<Value, String> {
     decoded_bundle(super::decode_members(bytes, true))
 }
@@ -108,4 +118,15 @@ pub fn parse_bundle(v: Value) -> Result<Value, String> {
         return Err("its projectDiscovery is malformed".into());
     }
     Ok(v)
+}
+
+#[test]
+fn a_shared_bundle_explains_a_limit_across_gzip_members_before_parsing() {
+    let mut bytes = super::gzip(b"{}");
+    bytes.extend(super::gzip(b"  "));
+    assert_eq!(read_bundle_limited(&bytes, 4), read_bundle(&bytes));
+    assert_eq!(
+        read_bundle_limited(&bytes, 3).unwrap_err(),
+        "unpacked CI export exceeds the limit of 3 bytes"
+    );
 }

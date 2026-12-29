@@ -103,6 +103,7 @@ impl Owner {
         commit: bool,
     ) -> io::Result<()> {
         let mut driver = Driver::default();
+        let mut sharing = shared::Subscription::default();
         if self.pool.host.is_some() {
             driver.host = Some(host_wait::Desk::new(self, j.engine(), epoch()?));
             admission.on_answer(self.mail.alarm());
@@ -210,6 +211,9 @@ impl Owner {
                         self.mail.trace.inventory_ack();
                     }
                     analysis.committed();
+                    if !commit && self.pool.scratch.is_live() && !j.engine().partial_inventory() {
+                        sharing.update(self, j.engine(), analysis.lists(), inventory);
+                    }
                     acknowledged(admission, self.pool.now(), j.engine());
                     for n in news {
                         driver.counters.notifications =

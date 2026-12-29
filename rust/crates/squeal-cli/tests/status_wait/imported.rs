@@ -4,7 +4,9 @@ use super::pruned::crates;
 use super::*;
 use std::path::Path;
 
+mod observations;
 mod python;
+mod shared;
 
 /// Two names come from outside the repository, as does the failure.
 const TEST: &str = "import {test} from 'node:test'; import fs from 'node:fs';
@@ -159,20 +161,11 @@ fn an_import_of_vitest_beside_a_daemon_counts_without_a_run() {
 /// The export of a CI run, as a stable daemon takes it from the remote.
 #[test]
 fn a_fetched_result_counts_without_a_run() {
-    let (from, file) = donor(r#","shared":{"ref":"refs/squeal"}"#);
-    let remote = from.home.join("remote.git");
-    let out = from
-        .cmd("git")
-        .args(["clone", "-q", "--bare"])
-        .args([&from.root, &remote])
-        .status();
-    assert!(out.unwrap().success());
-    from.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
-    from.git(&["fetch", "-q", "origin"]);
-    from.git(&["remote", "set-head", "origin", "--auto"]);
-    from.run(&["ci", "publish", file.to_str().unwrap()], 0);
-
-    let r = clone(&remote);
+    let (_from, remote) = shared::publish();
+    stable_fetch(&remote);
+}
+fn stable_fetch(remote: &Path) {
+    let r = clone(remote);
     r.stable(&["start"]);
     let end = Instant::now() + Duration::from_secs(30);
     let ended = "SELECT count(*) FROM sqlite_schema WHERE name='imports'";

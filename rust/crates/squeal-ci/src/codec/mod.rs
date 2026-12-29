@@ -1,7 +1,7 @@
 //! RFC 1952 gzip encode/decode over `miniz_oxide` for `.json.gz` bundles.
 mod bundle;
 pub(crate) use bundle::read_proof_bundle;
-pub use bundle::{parse_bundle, read_bundle};
+pub use bundle::{parse_bundle, read_bundle, read_bundle_limited};
 use miniz_oxide::{
     deflate::compress_to_vec,
     inflate::{
@@ -70,6 +70,8 @@ pub fn gunzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
     decode_members(bytes, false)
 }
 
+const TOO_LARGE: &str = "gzip output exceeds limit";
+
 /// As `gunzip`, but stop inflating once the combined members exceed `limit`.
 /// A member's trailing ISIZE is neither trusted nor an upper bound.
 pub fn gunzip_limited(bytes: &[u8], limit: usize) -> Result<Vec<u8>, String> {
@@ -130,7 +132,7 @@ fn inflate_member<'a>(
         stream = &stream[used..];
         pos += written;
         if base + pos > limit {
-            return Err("gzip output exceeds limit".into());
+            return Err(TOO_LARGE.into());
         }
         match status {
             TINFLStatus::Done => {

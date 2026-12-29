@@ -17,6 +17,7 @@ dev-harness = ["daemon-allocator"]
 [dependencies]
 # One engine and explicit worktree environment per registration.
 squeal-engine = { path = "../squeal-engine" }
+squeal-ci = { path = "../squeal-ci" }
 # Registration-local analysis over the existing scratch writer queues.
 squeal-code-pass = { path = "../squeal-code-pass" }
 squeal-lint = { path = "../squeal-lint" }

@@ -54,6 +54,7 @@ pub struct Journal {
     runs: Option<String>,
     /// The imports that the engine's results take into account.
     imports: Option<results::Mark>,
+    taken: u64,
     pending: Option<Pending>,
     code: Option<coverage::Saving>,
     pub(crate) mapper: Mapper,
@@ -209,6 +210,7 @@ impl Journal {
             reader: Default::default(),
             runs: None,
             imports: None,
+            taken: 0,
             pending: None,
             code: None,
             bundle,
@@ -406,6 +408,14 @@ impl Journal {
     }
 
     fn check_shared(&mut self, force: bool) -> io::Result<bool> {
+        // The reader can re-key an existing import without changing its id or time.
+        let taken = self
+            .writer
+            .stored()
+            .imports
+            .load(std::sync::atomic::Ordering::Acquire);
+        let new = taken != self.taken;
+        let force = force || new;
         // Only cache an idle *pre-read* watermark. A job that commits during the
         // read has a higher submission count, even before its commit is counted.
         let stats = self.writer.stats();
@@ -429,7 +439,7 @@ impl Journal {
             let schema = writer::reader::schema(tx)?;
             let lost = results::lost(tx, &runs)?;
             let imports = results::mark(tx)?;
-            let imported = self.imports.is_some_and(|seen| seen != imports);
+            let imported = new || self.imports.is_some_and(|seen| seen != imports);
             let stamp = inventory::stamp(tx)?;
             let history = History::at(tx);
             let follows = !imported && Arc::ptr_eq(&self.origin, &history.origin);
@@ -463,7 +473,8 @@ impl Journal {
         } else {
             self.engine.lost_runs(&lost)?
         };
-        let imported = (self.imports.replace(imports)).is_some_and(|seen| seen != imports);
+        self.taken = taken;
+        let imported = (self.imports.replace(imports)).is_some_and(|seen| seen != imports) || new;
         let Some((stamp, origin, reports, replayed, restore)) = shared else {
             return Ok(lost);
         };

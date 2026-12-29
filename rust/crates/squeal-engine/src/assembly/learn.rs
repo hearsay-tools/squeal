@@ -225,6 +225,9 @@ impl WorktreeEngine {
     /// without a result at their key are listed once more, with a look at the
     /// store. `merged` as in `restore_keys`. True if there are any.
     pub fn look_again(&mut self, merged: bool) -> io::Result<bool> {
+        if merged {
+            self.import_at = Some(self.ledger.number());
+        }
         let without = |(id, name, key): (FileId, &_, &crate::keying::FileKey)| {
             let known = self.outcomes.known_by_id(name);
             let has = known.is_some_and(|k| k.key.as_ref() == Some(&key.key));
