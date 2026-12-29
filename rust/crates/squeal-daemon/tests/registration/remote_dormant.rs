@@ -41,6 +41,7 @@ fn stored_hit_stays_dormant() {
     wait(|| count(&repo) > 0);
     assert!(!h.retire(end()).unwrap().failed);
     let n = count(&repo);
+    restart::mark(&repo, "queued");
     let s = listing(&repo, true, false);
     let home = s.home.clone();
     let h = owners.start(s).unwrap();
@@ -274,3 +275,6 @@ fn stack_lookup(mixed: bool) {
         assert!(!h.retire(end()).unwrap().failed);
     }
 }
+
+#[path = "remote_restart.rs"]
+mod restart;
