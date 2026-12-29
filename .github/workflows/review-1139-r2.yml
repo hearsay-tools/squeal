@@ -1,0 +1,162 @@
+name: Independent review 1139 round 2
+on:
+  push:
+    branches: [cez/60735288-rev-1139]
+    paths: [review-probe/r2.py, review-probe/r2_uniform.py]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_BUILD_JOBS: '6'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 76e9153c8c34c7931f1ddb2587613f449fbf5251
+          path: source
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: source/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: source/.node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            source/rust/target
+          key: review-1139-r2-${{ github.sha }}
+          restore-keys: Linux-X64-cargo-
+      - name: Exact head, normal verification and build
+        working-directory: source
+        run: |
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          git diff --exit-code
+      - name: Focused code and leaving-owner tests
+        working-directory: source/rust
+        run: |
+          rustup toolchain install
+          cargo build --locked -j 6 -p squeal-cli
+          cargo test --locked -j 6 -p squeal-cli --test cli lifecycle::leaving_run:: -- --test-threads=1
+          cargo test --locked -j 6 -p squeal-cli --test cli run::until_start:: -- --test-threads=1
+          cargo test --locked -j 6 -p squeal-cli --test cli run::kept:: -- --ignored --test-threads=1
+          cargo fmt --check
+      - name: Pack exact new head
+        run: |
+          mkdir artifact
+          cp -a source/plugins/claude-code/dist artifact/dist
+          cp source/rust/target/debug/squeal artifact/squeal
+          git -C source rev-parse HEAD > artifact/commit
+          tar -C artifact -czf review-new.tgz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-new
+          path: review-new.tgz
+          retention-days: 7
+  owner:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [base, head, new]
+        part: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: source/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: source/.node-version
+      - uses: actions/download-artifact@v4
+        if: matrix.version != 'new'
+        with:
+          name: build-${{ matrix.version }}
+          run-id: 52568996302
+          github-token: ${{ github.token }}
+          path: downloaded
+      - uses: actions/download-artifact@v4
+        if: matrix.version == 'new'
+        with:
+          name: build-new
+          path: downloaded
+      - name: Restore exact binary without rebuild
+        run: |
+          pnpm --dir source install --frozen-lockfile
+          mkdir artifact
+          tar -C artifact -xzf downloaded/review-${{ matrix.version }}.tgz
+          ln -s "$PWD/source/node_modules" artifact/node_modules
+          chmod +x artifact/squeal
+      - name: Independent early late never and admitted-owner endings
+        run: |
+          set -o pipefail
+          python3 source/review-probe/r2.py '${{ matrix.version }}' '${{ matrix.part }}' | tee r2-owner.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-owner-${{ matrix.version }}-${{ matrix.part }}
+          path: r2-owner.jsonl
+          retention-days: 7
+  uniform:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [head, new]
+        part: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: source/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: source/.node-version
+      - uses: actions/download-artifact@v4
+        if: matrix.version != 'new'
+        with:
+          name: build-head
+          run-id: 52568996302
+          github-token: ${{ github.token }}
+          path: downloaded
+      - uses: actions/download-artifact@v4
+        if: matrix.version == 'new'
+        with:
+          name: build-new
+          path: downloaded
+      - name: Restore exact binary without rebuild
+        run: |
+          pnpm --dir source install --frozen-lockfile
+          mkdir artifact
+          tar -C artifact -xzf downloaded/review-${{ matrix.version }}.tgz
+          ln -s "$PWD/source/node_modules" artifact/node_modules
+          chmod +x artifact/squeal
+          cc -shared -fPIC -o interpose.so source/review-probe/interpose.c -ldl
+      - name: Paired 150 uniform real terminal and kill series
+        run: |
+          set -o pipefail
+          python3 source/review-probe/r2_uniform.py '${{ matrix.version }}' '${{ matrix.part }}' | tee r2-uniform.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-uniform-${{ matrix.version }}-${{ matrix.part }}
+          path: r2-uniform.jsonl
+          retention-days: 7
