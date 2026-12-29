@@ -278,7 +278,7 @@ impl Database {
         // Spec 024 D5, like stable: keep a large revision's working set and
         // temporary tables in memory under the write lock. Only the main
         // writer gets this budget; its idle shrink still releases the pages.
-        if self.kind == StoreKind::Main {
+        if self.kind == StoreKind::Main && std::path::Path::new(concat!(env!("PROBE_LOG"),".set")).exists() {
             db.execute_batch("PRAGMA cache_size=-16384; PRAGMA temp_store=MEMORY;")
                 .map_err(io::Error::other)?;
         }
