@@ -24,6 +24,7 @@ mod flight;
 mod launch;
 mod poll;
 mod unresolved;
+mod warmup;
 pub(super) use flight::Flight;
 pub use unresolved::Unresolved;
 impl WorktreeEngine {

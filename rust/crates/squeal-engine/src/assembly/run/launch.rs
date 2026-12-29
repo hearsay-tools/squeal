@@ -214,6 +214,7 @@ impl WorktreeEngine {
             detached: false,
             covered: false,
             proven: None,
+            warmup: None,
             unsent: Some((options, budget)),
             coverage: vec![],
             draining: false,

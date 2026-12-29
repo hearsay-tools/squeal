@@ -76,6 +76,13 @@ impl Slot {
         if batch.run.revision < active.since {
             return None;
         }
+        if let Some(reads) = &mut active.warmup {
+            // Never credit another request, not even a run at this exact key.
+            if !e.pending_warmup(&active.id) {
+                return None;
+            }
+            reads.capture(e, &active.selected);
+        }
         let mut matched = false;
         for file in &batch.files {
             let Some(input) = active.selected.get_mut(&file.file) else {

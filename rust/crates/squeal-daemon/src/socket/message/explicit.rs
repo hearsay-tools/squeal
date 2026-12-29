@@ -66,6 +66,7 @@ pub(super) fn encode(action: &Explicit) -> io::Result<Value> {
         Explicit::Keep(Kept::All { fast, force }) => array!["keep", *fast, *force],
         Explicit::Keep(Kept::Group(name)) => array!["keep-group", name],
         Explicit::Page { revision, offset } => array!["page", *revision, i64::from(*offset)],
+        Explicit::Warmup(revision) => array!["warmup", *revision],
         Explicit::Checkpoint {
             revision,
             withdrawals,
@@ -123,6 +124,9 @@ pub(super) fn decode(value: &Value) -> io::Result<Explicit> {
                 .and_then(|n| n.try_into().ok())
                 .ok_or_else(invalid)?,
         }),
+        [op, rev] if *op == "warmup" => Ok(Explicit::Warmup(
+            rev.as_i64().filter(|n| *n >= 0).ok_or_else(invalid)?,
+        )),
         [op, rev, withdrawals, fast, force] if *op == "checkpoint" => Ok(Explicit::Checkpoint {
             revision: rev.as_i64().filter(|n| *n >= 0).ok_or_else(invalid)?,
             withdrawals: withdrawals

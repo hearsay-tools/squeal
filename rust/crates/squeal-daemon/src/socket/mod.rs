@@ -132,6 +132,8 @@ pub enum Explicit {
         revision: i64,
         offset: u32,
     },
+    /// An independent all-files checkpoint with ignored-read observation.
+    Warmup(i64),
     /// Durable run-all request. `fast` is an explicit lane, never inferred from its size.
     Checkpoint {
         revision: i64,

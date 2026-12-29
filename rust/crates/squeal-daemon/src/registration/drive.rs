@@ -526,6 +526,11 @@ impl Driver {
                 analysis.nudge();
                 Ok(Response::Queued(0))
             }
+            Command::Explicit(Explicit::Warmup(_)) => {
+                self.active(e);
+                self.checkpoint.start(owner, e, call);
+                return;
+            }
             Command::Explicit(Explicit::Checkpoint { .. }) => {
                 self.active(e);
                 self.start_full(owner, e, call);
@@ -560,6 +565,7 @@ impl Driver {
                 .map(|listing| Response::Checkpoint(squeal_json::object! {"listing"=>listing})),
             Command::Explicit(action) => match action {
                 Explicit::Page { .. }
+                | Explicit::Warmup(_)
                 | Explicit::Checkpoint { .. }
                 | Explicit::Keep(_)
                 | Explicit::Holding { .. }
