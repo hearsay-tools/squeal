@@ -34,7 +34,7 @@ fn review_random_1000() {
         // Every series begins with identical lists shared by all worktrees.
         for t in &trees {puball(&mut s,t);}
         for step in 0..60 {
-            let who=roll(n);let f=roll(4);let op=if step<11 {step} else {roll(11)};
+            let who=roll(n);let f=roll(4);let op=if step<12 {step} else {roll(12)};
             let t=&mut trees[who];t.at=10000+step as i64;t.revision+=1;
             let tx=s.db.transaction().unwrap();
             match op {
@@ -51,6 +51,7 @@ fn review_random_1000() {
                 8=>{tx.execute("INSERT OR REPLACE INTO meta VALUES('foreign',?)",[step.to_string()]).unwrap();},
                 9=>{mirror::age();}, // full cleanup sweep eligibility
                 10=>{let r=t.files.get_mut(&file(f)).unwrap();r.key=None;r.walk=None;},
+                11=>{t.projects.get_mut("app").unwrap().hash=format!("env{step}");for (f,r) in &mut t.files {r.key=Some(format!("env{step}{}",f.path));}},
                 _=>unreachable!()
             }
             tx.commit().unwrap();
@@ -74,7 +75,7 @@ fn review_guards() {
         "UPDATE test_files SET closure_paths='[]'",
         "UPDATE test_file_imports SET imports=x'0102'",
         "UPDATE test_file_imports SET environment='changed'",
-        "UPDATE test_file_list_walks SET key='changed'",
+        "UPDATE test_file_list_walks SET key='changed';UPDATE test_file_keys SET key='changed' WHERE worktree_id='a'",
         "UPDATE test_file_list_walks SET walk_hash='changed'",
         "UPDATE test_file_keys SET key='changed' WHERE worktree_id='a'",
         "UPDATE test_file_keys SET key=NULL WHERE worktree_id='a'",
@@ -86,7 +87,7 @@ fn review_guards() {
         "UPDATE test_file_list_walks SET list_updated_by='wrong'",
     ] {
         let mut s=Store::new();let a=listing("a",1);let mut b=listing("b",1);b.at=999;
-        puball(&mut s,&a);s.other.execute(damage,[]).unwrap();forget();puball(&mut s,&b);
+        puball(&mut s,&a);s.other.execute_batch(damage).unwrap();forget();puball(&mut s,&b);
         let raw=out(&s.db,"SELECT t.updated_by,t.updated_at,w.list_updated_by,w.list_updated_at,w.recorded_at,w.key FROM test_files t LEFT JOIN test_file_list_walks w USING(project,path)");
         eprintln!("GUARD {damage}: {raw}");
         let writer:String=s.db.query_row("SELECT updated_by FROM test_files",[],|r|r.get(0)).unwrap();

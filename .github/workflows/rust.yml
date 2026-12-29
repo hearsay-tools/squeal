@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [checks]
+        case: [random, guards, e2e]
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_INCREMENTAL: '0'
@@ -39,4 +39,8 @@ jobs:
         if: always()
         with:
           name: review-1118-${{ matrix.case }}
-          path: ${{ runner.temp }}/review
+          path: |
+            ${{ runner.temp }}/review/*.log
+            ${{ runner.temp }}/review/*.txt
+            ${{ runner.temp }}/review/*.tsv
+            ${{ runner.temp }}/review/*.jsonl
