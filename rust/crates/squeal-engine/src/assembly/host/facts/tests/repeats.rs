@@ -62,6 +62,7 @@ fn cut(e: &mut WorktreeEngine) -> mpsc::Sender<io::Result<Value>> {
 #[track_caller]
 fn waits_for_proof(bed: &mut Bed, tx: mpsc::Sender<io::Result<Value>>) {
     let pass = object! {
+        "remote"=>"container box",
         "end"=>"completed", "durationMs"=>1, "failure"=>Value::Null,
         "completedFiles"=>array![TestFileRef::new("p", "a.test.js").json()], "fileErrors"=>array![],
         "results"=>array![object! {
