@@ -163,16 +163,26 @@ impl Analysis {
             e.reconcile();
             return Ok(());
         }
-        if self.dirty || self.held || !c.ready || c.quiet || self.token.is_some() {
+        if self.held || !c.ready || c.quiet || self.token.is_some() {
+            return Ok(());
+        }
+        // The explicit comparison can confirm a watch publication before
+        // analysis has its input. Record the confirmed HEAD now; the reader
+        // still needs that input and the acknowledged walks below.
+        if explicit {
+            let (env, _) = e.analysis_environment();
+            self.reports.stage(
+                env.root(),
+                e.ledger().head().and_then(|h| h.head.as_deref()),
+            );
+            self.reports.acknowledge();
+        }
+        if self.dirty {
             return Ok(());
         }
         let Some(input) = self.last.clone() else {
             return Ok(());
         };
-        if explicit {
-            self.reports.stage(input.env.root(), input.head.as_deref());
-            self.reports.acknowledge();
-        }
         if self.reports.saving.is_some() {
             return Ok(());
         }
@@ -255,6 +265,16 @@ impl Analysis {
             job,
         });
         Ok(())
+    }
+
+    /// The first comparison of this HEAD can still request a commit-group
+    /// file. A saved decision (including no matches or a Git failure) ends
+    /// this interval. Follow-up reads of an existing report never request.
+    pub(in crate::registration) fn selecting(&self, e: &WorktreeEngine) -> bool {
+        self.reports
+            .observations
+            .back()
+            .is_some_and(|head| e.ledger().head().and_then(|h| h.head.as_ref()) == Some(head))
     }
 
     pub(in crate::registration) fn preparing(&self) -> bool {

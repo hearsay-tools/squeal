@@ -11,14 +11,14 @@ const NOT_LISTED: &str = "not a test file any runner here lists";
 pub(super) fn named(
     a: &Answer,
     decision: Decision<'_>,
-    ms: i64,
+    (ms, after): (i64, &str),
     opts: &Options,
     cmd: &str,
     lint: Option<lint::Report>,
-    after: &str,
+    cwd: &Path,
 ) -> (Value, Vec<String>) {
-    let rev = n(&a.status["revision"]);
     let sel = &a.selected;
+    let rev = n(&a.status["revision"]);
     let Decision {
         outcome,
         verdict,
@@ -35,6 +35,7 @@ pub(super) fn named(
         let unseen = unseen::entry(&sel.unseen, i, f, rev);
         files.push(unseen.unwrap_or_else(|| details::entry(f, &a.status, cmd)));
     }
+    let left = moments::describe(a, cwd, cmd, &mut files);
     let total = files.len();
     if total > 0 {
         let mut shown = sel
@@ -131,7 +132,8 @@ pub(super) fn named(
     insert(&mut payload, "unmatched", sel.unmatched.clone());
     insert(&mut payload, "paths", sel.paths.clone());
     insert(&mut payload, "complete", complete);
-    insert(&mut payload, "leftForPause", Value::Array(vec![]));
+    insert(&mut payload, "leftForPause", left.files);
+    let judged = counts.iter().sum::<i64>();
     let c = count_checks(&failed);
     let mut failures = object! {"tests"=>c.tests as i64,"testFiles"=>c.test_files as i64};
     if let Some(setups) = c.setups {
@@ -140,7 +142,7 @@ pub(super) fn named(
     insert(
         &mut payload,
         "verdict",
-        object! {"revision"=>rev,"testFiles"=>total as i64,"byClass"=>squeal_states::model::validity_counts(&counts),"unlisted"=>unlisted,"failures"=>failures},
+        object! {"revision"=>rev,"testFiles"=>judged,"byClass"=>squeal_states::model::validity_counts(&counts),"unlisted"=>unlisted,"failures"=>failures},
     );
     if !setups.is_empty() {
         insert(&mut payload, "setups", setups);
@@ -166,7 +168,7 @@ pub(super) fn named(
     };
     let counted = format!(
         "{result}; {}, each with a current result{}",
-        plural(total as f64, "test file"),
+        plural(judged as f64, "test file"),
         if snapshot {
             String::new()
         } else {
@@ -192,6 +194,10 @@ pub(super) fn named(
             "Focused: selected checks only; no file verdict requested".into()
         }
         None => format!("Named test files at revision {rev}: {counted}"),
+        Some("paused") => format!(
+            "Named test files have no verdict: {}: {}",
+            left.why, left.text
+        ),
         Some("deadline") => {
             let what = if sel.focus.is_some() {
                 "Focused checks"
@@ -261,6 +267,9 @@ pub(super) fn named(
     };
     if !paths.is_empty() && !matches!(reason, Some("unmatched" | "not-run" | "runner-failed")) {
         line += &format!("; {paths}");
+    }
+    if reason != Some("paused") && !left.text.is_empty() {
+        line += &format!("; {}", left.text);
     }
     line += &if unlisted || yes(&a.status["testFilesListed"]) {
         worktree(&a.status)

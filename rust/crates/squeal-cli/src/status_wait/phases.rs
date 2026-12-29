@@ -13,10 +13,13 @@ use std::{collections::HashMap, io};
 pub(super) enum Phase {
     Queued,
     Running,
-    /// Queued for a group's moment no request opened (manual, commit, pause
+    /// Waiting for a group's moment no request opened (manual, commit, pause
     /// or stop): only that moment or its group's run starts it. It never
     /// holds a wait, as TS `pauseOnlyIds` leaves it (019 D6).
     Awaits,
+    /// Commit selection is in flight or a queued pause has arrived.
+    /// Hold for the group, but do not promote or retry the file.
+    Due,
 }
 
 pub(super) struct EditMove {
@@ -84,7 +87,8 @@ pub(super) fn collect(
         }
         for row in rows {
             let phase = match s(&row["phase"]) {
-                "queued" if row["awaitsMoment"].as_bool() == Some(true) => Some(Phase::Awaits),
+                _ if row["momentPending"].as_bool() == Some(true) => Some(Phase::Due),
+                _ if row["awaitsMoment"].as_bool() == Some(true) => Some(Phase::Awaits),
                 "queued" => Some(Phase::Queued),
                 "running" => Some(Phase::Running),
                 _ => None,

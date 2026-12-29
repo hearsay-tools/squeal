@@ -136,8 +136,14 @@ fn waits(group: &[&Value], running: i64, lines: &mut Vec<String>) {
     let held = group
         .iter()
         .find(|f| s(&f["reason"]).starts_with("queued, on hold"));
-    let reasons = ["running", "queued", "pending"].into_iter();
-    for reason in reasons.chain(held.map(|f| s(&f["reason"]))) {
+    let mut reasons = vec!["running", "queued", "pending"];
+    for f in group {
+        let reason = s(&f["reason"]);
+        if !reasons.contains(&reason) {
+            reasons.push(reason);
+        }
+    }
+    for reason in reasons {
         let alike = group.iter().filter(|f| f["reason"] == reason);
         let paths: Vec<_> = alike.map(|f| label(f)).collect();
         let count = paths.len();
@@ -159,7 +165,7 @@ fn waits(group: &[&Value], running: i64, lines: &mut Vec<String>) {
     }
 }
 
-fn label(f: &Value) -> String {
+pub(super) fn label(f: &Value) -> String {
     let path = s(&f["path"]);
     match s(&f["project"]) {
         "" => path.into(),

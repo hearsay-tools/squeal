@@ -51,6 +51,9 @@ impl Wait {
         Ok(())
     }
     pub fn holds(&self, f: &selection::File) -> bool {
+        if f.left() {
+            return false;
+        }
         f.state == Validity::Pending
             || (f.state != Validity::Current
                 && (self.focused.contains(&f.row.test_file)
@@ -151,15 +154,16 @@ impl Wait {
 }
 
 fn named(selected: &Selection) -> impl Iterator<Item = &selection::File> {
-    let named = selected.files.iter().filter(|f| f.named);
+    let named = selected
+        .files
+        .iter()
+        .filter(|f| f.named && !f.left() && f.live != Some(phases::Phase::Due));
     named.filter(|f| f.state != Validity::Current && f.row.key.is_some())
 }
 
 /// The clone keeps its queue in memory: a stored row shows no queued phase.
-/// An own file awaiting its group's moment is asked as before (`Run`).
 fn queued(f: &selection::File) -> bool {
-    f.row.pending == Some(PendingPhase::Queued)
-        || matches!(f.live, Some(phases::Phase::Queued | phases::Phase::Awaits))
+    f.row.pending == Some(PendingPhase::Queued) || f.live == Some(phases::Phase::Queued)
 }
 
 /// The named files a request moves up in the queue, or runs for `--check`.

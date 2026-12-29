@@ -116,18 +116,26 @@ over all files, within 30 s.
   The request for the queued own files (`Run`) repeats on busy too, for the
   files of the first decision that still wait. It names no revision and the
   daemon keeps a taken file's place through an edit, so taken is for the
-  whole wait. While it is refused as busy the wait holds those files: a
-  manual group's file has nothing else that would.
+  whole wait. While it is refused as busy the wait holds those files.
   The two questions are apart. One look asks each that is open, own files
   first, and what one answer says changes nothing for the other. Any refusal
   but busy is told at once and ends that question only. One still busy at the
   last look is told at the end, a line each. Stored requests are made once.
-  A page row marks a file queued for a manual, commit, pause or stop
-  group's moment that no request opened (`awaitsMoment`, phase `Awaits`):
-  such a file is never held, never current, and so never a pass (TS
-  `pauseOnlyIds`, 019 D6). The TS wait names it with its group's run; this
-  one only reports it not current. A folder promotes nothing. Plain
-  snapshots (no `--wait`) do not page.
+  A phase page marks a file waiting for a manual, commit, pause or stop
+  group's moment that no request opened (`awaitsMoment`, phase `Awaits`),
+  including a first miss off the queue (032-1140). A named wait never
+  requests, retries or holds it, even with `--check`. It stays pending in
+  `testFiles` and appears in `leftForPause`, outside the verdict counts
+  (019 D6, `pauseOnlyIds`). With only such files the wait exits 3 (`slow`,
+  `paused`). The group's run names up to ten files, then the whole group.
+  The confirming `Refresh` gives a lower bound for the phase page's
+  `withdrawals`: even a HEAD change without a new revision advances it.
+  While the commit reader is selecting work for that HEAD, and for queued
+  pause or stop work after the turn ends, the page adds `momentPending`
+  (phase `Due`). The wait holds these files without requesting them. A
+  commit decision with no matching work or a Git error closes the moment
+  again. Only the scheduler and the commit reader start group work.
+  A folder promotes nothing. Plain snapshots do not leave files out.
 - Between two full looks (032-642, `still.rs`): a full look reads every test
   file's row and results and builds the whole report, so its price grows
   with the repository, and most came while nothing could end the wait. When

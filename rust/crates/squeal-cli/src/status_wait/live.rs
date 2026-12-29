@@ -260,7 +260,12 @@ impl Live {
     }
     /// Live phases at the observed revision, through bounded detail pages.
     /// A full `files` projection cannot carry a large inventory.
-    pub(super) fn phases(&self, obs: &Value, end: Instant) -> io::Result<super::phases::Phases> {
+    pub(super) fn phases(
+        &self,
+        obs: &Value,
+        confirmed: Option<i64>,
+        end: Instant,
+    ) -> io::Result<super::phases::Phases> {
         let revision = obs["revision"].as_i64().ok_or(io::ErrorKind::InvalidData)?;
         let total = obs["fileCount"]
             .as_i64()
@@ -277,6 +282,11 @@ impl Live {
             })?;
             if page["registration"] != self.registration.as_str() {
                 return Err(io::ErrorKind::NotConnected.into());
+            }
+            // HEAD can change without a revision. A page from before the
+            // confirmed look cannot say that the commit selected nothing.
+            if page["withdrawals"].as_i64() < confirmed.max(obs["withdrawals"].as_i64()) {
+                return Err(io::ErrorKind::WouldBlock.into());
             }
             Ok(page)
         })

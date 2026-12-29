@@ -166,11 +166,11 @@ pub(super) fn print(
         let (payload, lines) = super::named::named(
             a,
             decision,
-            ms,
+            (ms, &after),
             opts,
             &command.to_string_lossy(),
             lint,
-            &after,
+            &io.cwd,
         );
         let code = n(&payload["code"]) as u8;
         insert(

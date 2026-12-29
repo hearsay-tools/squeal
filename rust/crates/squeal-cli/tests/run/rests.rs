@@ -187,13 +187,15 @@ fn a_file_of_a_manual_group_runs_again_only_when_asked() {
     let text = ask(&r);
     assert!(text.contains(why), "{text}");
     assert_eq!(runs(&r) - before, 3, "{text}");
-    // A wait that names it asks for a run too, and ends with the answer.
-    // It has none when it saw the revision of `ask` above.
-    until(|| {
-        let text = r.cli(&["status", "--wait", "20000", "a.test.mjs"], 3);
-        assert!(!text.contains("deadline"), "{text}");
-        text.contains(why)
-    });
+    // 019 D6: naming a resting manual file is not a request to run it (032-1140).
+    let before = runs(&r);
+    let text = r.cli(&["status", "--wait", "20000", "a.test.mjs"], 3);
+    assert!(
+        text.contains("`squeal run suite a.test.mjs --wait 60000`"),
+        "{text}"
+    );
+    assert!(!text.contains("deadline"), "{text}");
+    assert_eq!(runs(&r), before, "{text}");
     r.stop();
 }
 

@@ -34,6 +34,7 @@ mod focus;
 mod lint;
 pub(crate) mod live;
 pub(crate) mod look;
+mod moments;
 mod move_up;
 mod named;
 mod pace;
@@ -145,6 +146,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     }
     let mut asks = ask::Wait::default();
     let mut refreshed = false;
+    let mut confirmed = None;
     let named_wait = opts.wait.is_some() && !opts.paths.is_empty();
     let mut wake_pending = named_wait;
     let mut short_probe = false;
@@ -200,6 +202,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             by = end;
         }
         let obs = observation.as_ref().unwrap_or(&Value::Null);
+        if refreshing && refreshed {
+            confirmed = obs["withdrawals"].as_i64();
+        }
         if let Some(window) = &mut window {
             window.capture(obs);
         }
@@ -212,7 +217,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         // a result without advancing the workspace revision.
         let mut selection = store.read(&readers, live.is_none(), &mut asks);
         // Live phase pages carry the edit window. A named wait needs them
-        // only for files neither current nor stored as pending. A refused
+        // only for possible queue entries, including a stored queue. A refused
         // cut is no proof either way, and no reason to hold a call that does not wait (032-688).
         let mut pages = 0;
         let mut phase_gap = false;
@@ -224,13 +229,13 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             && let (Ok(sel), Some(l)) = (&mut selection, &live)
             && (window.is_some() || sel.needs_phases())
         {
-            match l.phases(obs, by) {
+            match l.phases(obs, confirmed, by) {
                 Ok(p) => {
                     pages = ((n(&obs["fileCount"]).max(1) + 1023) / 1024) as u32;
                     if window.is_some() {
                         edits = Some(p);
                     } else {
-                        sel.overlay(&p);
+                        sel.overlay(&p, named_wait);
                     }
                 }
                 Err(_) => phase_gap = named_wait || window.is_some(),
