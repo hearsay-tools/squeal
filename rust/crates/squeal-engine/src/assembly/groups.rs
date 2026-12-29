@@ -151,7 +151,11 @@ impl WorktreeEngine {
             })
             .cloned()
             .collect();
-        self.request_local(&requested, None, forced, again)
+        self.request_local(&requested, None, forced, again)?;
+        if requested.len() != files.len() {
+            self.first.joined();
+        }
+        Ok(())
     }
 
     fn request_local(
@@ -176,6 +180,9 @@ impl WorktreeEngine {
             ids.push(id);
         }
         for (&id, file) in ids.iter().zip(files) {
+            if matches!(self.scheduler.state(id), Some((_, Phase::Running(_)))) {
+                self.first.joined();
+            }
             if forced
                 || self
                     .scheduler
@@ -237,6 +244,7 @@ impl WorktreeEngine {
             match self.scheduler.state(id).map(|(_, phase)| phase) {
                 Some(Phase::Settled) => continue,
                 Some(Phase::Running(_)) => {
+                    self.first.joined();
                     queued += 1;
                     continue;
                 }

@@ -66,3 +66,27 @@ fn named_and_queued_before_the_edit() {
     assert!(e.control().executing && !e.partial_inventory());
     answer(&t, e);
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn forced_run_joins_the_cut_without_queueing() {
+    let t = Scratch::new("late-joined");
+    let mut e = held(&t, gate);
+    let other = file(&e, OTHER);
+    assert!(matches!(
+        other.phase,
+        Some(squeal_scheduler::Phase::Running(_))
+    ));
+    e.request_live_forced(&[other.file]).unwrap();
+    answer(&t, e);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn waiting_for_the_cut_result_without_a_promotion() {
+    let t = Scratch::new("late-holding");
+    let mut e = held(&t, gate);
+    let other = file(&e, OTHER);
+    e.await_files(&[(other.file, other.key)]);
+    answer(&t, e);
+}
