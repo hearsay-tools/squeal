@@ -308,6 +308,7 @@ impl Scheduler {
             };
             if entry.phase != Phase::Queued {
                 entry.batch = None;
+                entry.explicit = false;
             } else {
                 entry.lost_starts = entry.lost_starts.saturating_add(1);
                 // What hung would hang in the run of the edit that cut it too.

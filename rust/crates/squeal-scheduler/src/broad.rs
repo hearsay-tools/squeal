@@ -25,6 +25,7 @@ impl Entry {
     /// Its place is that of the first wait that names it, but a wait for few
     /// files does not stay behind one for many.
     pub(super) fn join(&mut self, rank: u64, broad: bool) {
+        self.explicit = true;
         let broad = broad && self.work.slot.is_some();
         if self.batch.is_none() || (self.broad && !broad) {
             (self.batch, self.broad) = (Some(rank), broad);

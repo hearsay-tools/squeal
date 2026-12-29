@@ -138,24 +138,7 @@ impl WorktreeEngine {
         if forced {
             self.answer_anew(files);
         }
-        let requested: Vec<_> = files
-            .iter()
-            .filter(|file| {
-                !self.inventory.id(&self.ledger, file).is_some_and(|id| {
-                    // A second look began before this ask, so it is no answer.
-                    // So did a run that waited aside.
-                    let looks = self.scheduler.looks_again(id) || self.waited_aside(id);
-                    !(forced && looks)
-                        && matches!(self.scheduler.state(id), Some((_, Phase::Running(_))))
-                })
-            })
-            .cloned()
-            .collect();
-        self.request_local(&requested, None, forced, again)?;
-        if requested.len() != files.len() {
-            self.first.joined();
-        }
-        Ok(())
+        self.request_local(files, None, forced, again)
     }
 
     fn request_local(
@@ -181,7 +164,14 @@ impl WorktreeEngine {
         }
         for (&id, file) in ids.iter().zip(files) {
             if matches!(self.scheduler.state(id), Some((_, Phase::Running(_)))) {
-                self.first.joined();
+                // A forced ask needs its own run after a second look or a run
+                // that waited aside. All other asks join this very flight.
+                let looks = self.scheduler.looks_again(id) || self.waited_aside(id);
+                if !(forced && looks) {
+                    self.scheduler
+                        .await_result(id, self.inventory.key(&self.ledger, file));
+                    continue;
+                }
             }
             if forced
                 || self
@@ -244,7 +234,7 @@ impl WorktreeEngine {
             match self.scheduler.state(id).map(|(_, phase)| phase) {
                 Some(Phase::Settled) => continue,
                 Some(Phase::Running(_)) => {
-                    self.first.joined();
+                    self.scheduler.await_result(id, &key.key);
                     queued += 1;
                     continue;
                 }

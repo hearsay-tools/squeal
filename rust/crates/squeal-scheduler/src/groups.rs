@@ -155,6 +155,7 @@ impl Scheduler {
         {
             entry.end_rest();
             entry.commit_asked = true;
+            entry.explicit = true;
         }
     }
 

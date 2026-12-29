@@ -319,6 +319,9 @@ struct Entry {
     left: bool,
     /// An edit has queued it, and not only a key that moved by itself.
     by_edit: bool,
+    /// Somebody waits for this key, even when they joined a running file.
+    /// Unlike `requested`, this changes no admission or cancellation rule.
+    explicit: bool,
     requested: bool,
     /// Starts since it was asked for that left it queued, without a result.
     lost_starts: u8,

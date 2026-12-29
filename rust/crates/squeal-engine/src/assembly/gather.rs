@@ -70,6 +70,12 @@ impl WorktreeEngine {
     }
     /// A wait has asked for the end of these files.
     pub fn await_files(&mut self, files: &[(TestFileRef, String)]) {
+        // The short gathering deadline is not the lifetime of the answer.
+        for (file, key) in files {
+            if let Some(id) = self.inventory.id(&self.ledger, file) {
+                self.scheduler.await_result(id, key);
+            }
+        }
         let files: Vec<_> = files.iter().map(|(file, _)| file.clone()).collect();
         let (now, until) = (self.now, self.now.saturating_add(AWAITED_MS));
         let awaited = &mut self.gather.awaited;

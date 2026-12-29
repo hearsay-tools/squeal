@@ -235,3 +235,24 @@ fn a_file_refused_again_and_again_rests_and_then_waits_behind() {
     }
     assert_eq!(numbers(&start(&mut s, 60_000)), [3, 4, 5]);
 }
+
+#[test]
+fn a_join_survives_requeue_but_not_withdrawal_or_replacement() {
+    let mut s = scheduler(1);
+    let id = work(0, 1).id;
+    let run = start(&mut s, 0);
+    s.await_result(id, "k0-1");
+    assert!(s.edit_comes(1, run.id, LANE));
+    assert!(s.finish(run.id, End::Cancelled, []));
+    assert!(s.has_request());
+    s.enqueue(2, work(0, 2), Origin::Edit);
+    assert!(!s.has_request());
+    s.await_result(id, "k0-2");
+    assert!(s.has_request());
+    s.forget(id);
+    s.enqueue(3, work(0, 2), Origin::Backlog);
+    assert!(!s.has_request());
+    s.await_result(id, "k0-2");
+    assert!(s.cached(work(0, 2)));
+    assert!(!s.has_request());
+}

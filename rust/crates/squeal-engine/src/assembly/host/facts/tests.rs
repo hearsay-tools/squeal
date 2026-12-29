@@ -6,6 +6,7 @@ mod adapters;
 pub(in crate::assembly::host) mod bed;
 mod cases;
 mod configured;
+mod demand;
 mod home;
 mod listed;
 mod remote;

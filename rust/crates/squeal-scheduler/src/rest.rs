@@ -103,6 +103,7 @@ impl Entry {
     fn rested(&mut self) {
         self.phase = Phase::Queued;
         self.rest = None;
+        self.explicit = false;
         self.requested = false;
         self.commit_asked = false;
         self.lost_starts = 0;

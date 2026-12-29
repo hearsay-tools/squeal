@@ -5,21 +5,38 @@ use super::*;
 const LEAF: &str = "leaf.test.mjs";
 const OTHER: &str = "other.test.mjs";
 
-fn held(t: &Scratch, prepare: impl FnOnce(&Scratch)) -> WorktreeEngine {
+/// A real background run. `request_backlog` would be a broad checkpoint,
+/// not the automatic baseline an edit can put aside.
+fn background(t: &Scratch, count: usize, prepare: impl FnOnce(&Scratch)) -> WorktreeEngine {
     let mut reg = wrapped(t);
     reg.long_listing = 0;
-    let mut e = busy(t, reg);
+    let config = format!(
+        r#"{{"runner":{{"backlogTierSize":{count}}},
+        "baseline":{{"onStart":"lookup-then-run-missing"}},"coverage":{{"enabled":false}}}}"#
+    );
+    let mut e = busy::busy_with(t, reg, &config);
     prepare(t);
+    // Two files: OTHER stays queued. Three: the flight includes it too.
+    e.clone_times(|files| {
+        let time = |f: &squeal_store::repos::TestFileRef| match f.path.as_str() {
+            LEAF | "slow.test.mjs" => 1,
+            OTHER => 2,
+            _ => 3,
+        };
+        Ok(files.iter().map(|f| (f.clone(), time(f))).collect())
+    });
     busy::ready(&mut e);
-    let files = e.status().files.into_iter().map(|f| f.file);
-    let own = |f: &squeal_store::repos::TestFileRef| !f.path.starts_with("reader");
-    e.request_backlog(&files.filter(own).collect::<Vec<_>>())
-        .unwrap();
     until(|| {
         pump(&mut e, now());
         t.0.join("entered").exists()
     });
+    assert_eq!(e.active_tier().unwrap().files.len(), count);
     listed_beside(t, &mut e);
+    e
+}
+
+fn held(t: &Scratch, prepare: impl FnOnce(&Scratch)) -> WorktreeEngine {
+    let mut e = background(t, 3, prepare);
     edit(t, &mut e, "leaf.mjs", "export default 2;");
     assert_eq!(lists(&mut e, |e| e.control().ready), 1);
     assert!(!e.partial_inventory() && e.control().executing);

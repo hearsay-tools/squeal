@@ -46,19 +46,7 @@ fn named_while_the_cut_is_ending() {
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn named_and_queued_before_the_edit() {
     let t = Scratch::new("late-queued");
-    let mut reg = wrapped(&t);
-    reg.long_listing = 0;
-    let mut e = busy(&t, reg);
-    gate(&t);
-    busy::ready(&mut e);
-    let files = e.status().files.into_iter().map(|f| f.file);
-    let own: Vec<_> = files.filter(|f| f.path != OTHER).collect();
-    e.request_backlog(&own).unwrap();
-    until(|| {
-        pump(&mut e, now());
-        t.0.join("entered").exists()
-    });
-    listed_beside(&t, &mut e);
+    let mut e = background(&t, 2, gate);
     ask(&mut e);
     assert_eq!(file(&e, OTHER).phase, Some(squeal_scheduler::Phase::Queued));
     edit(&t, &mut e, "leaf.mjs", "export default 2;");
@@ -95,12 +83,7 @@ fn waiting_for_the_cut_result_without_a_promotion() {
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn again_before_the_edit_joins_the_running_file() {
     let t = Scratch::new("late-again-before");
-    let mut reg = wrapped(&t);
-    reg.long_listing = 0;
-    let mut e = busy(&t, reg);
-    gate(&t);
-    busy::backlog(&t, &mut e);
-    listed_beside(&t, &mut e);
+    let mut e = background(&t, 3, gate);
     let other = file(&e, OTHER);
     assert!(matches!(
         other.phase,

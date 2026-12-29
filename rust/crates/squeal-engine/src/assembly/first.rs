@@ -116,11 +116,6 @@ impl First {
             self.told.remove(&path);
         }
     }
-    /// A request joined an open run without leaving a queued request. Its
-    /// result needs the whole listing, not a replay of the saved pick.
-    pub fn joined(&mut self) {
-        self.after_cut = None;
-    }
     /// The runners start anew before the first part has ended. The edit has not
     /// got its place yet (032-952).
     pub fn again(&mut self) {
@@ -219,7 +214,6 @@ impl WorktreeEngine {
                 // Unlike a new edit this replay must not take the place of
                 // a wait, including one queued before the edit (032-1110 B1).
                 || self.scheduler.has_request()
-                || self.awaited().next().is_some()
                 || !self.remote.owed.is_empty()
                 || !self.scheduler.edit_is_due(self.now)
             {

@@ -18,6 +18,8 @@ impl Entry {
     /// This entry takes the place of `old`, which has no result yet. Its origin
     /// is the caller's part. `news`: an edit has moved the key.
     pub(super) fn keep(&mut self, old: &Entry, news: bool) {
+        // Joins are keyed. A named promotion, unlike a join, follows a rekey.
+        self.explicit |= old.explicit && self.work.key == old.work.key;
         self.work.priority = self.work.priority.min(old.work.priority);
         self.work.older |= !news && old.work.older;
         // One that went first for the edit before still does.

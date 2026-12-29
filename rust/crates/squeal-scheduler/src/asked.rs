@@ -69,23 +69,29 @@ impl Entry {
 
     /// The same ask, for a key that moved since: its refused runs still count.
     pub(super) fn ask_again(&mut self) {
+        self.explicit = true;
         self.requested = true;
         self.lost_starts = 0;
     }
 }
 
 impl Scheduler {
-    /// Work a first part would put aside. A named wait can join a run
-    /// whose result is still to be saved. A backlog run itself, unlike a
-    /// request still in the queue, does not hold up an edit's first part.
+    /// Join a queued or running result without changing how it runs. A file
+    /// that has ended still belongs to the run until its answer is saved.
+    pub fn await_result(&mut self, id: FileId, key: &str) {
+        if let Some(e) = self.files.get_mut(&id)
+            && e.work.key == key
+            && e.phase.goes_on(&[])
+        {
+            e.explicit = true;
+        }
+    }
+
+    /// Would replaying an edit's first part put an explicit wait aside?
     pub fn has_request(&self) -> bool {
-        self.files.values().any(|e| {
-            e.phase.goes_on(&[])
-                && (e.batch.is_some()
-                    || e.commit_asked
-                    || (e.work.forced && !e.work.second)
-                    || (e.phase == Phase::Queued && e.requested))
-        })
+        self.files
+            .values()
+            .any(|e| e.explicit && e.phase.goes_on(&[]))
     }
 
     pub(super) fn asked(&self, now: u64) -> Asked {

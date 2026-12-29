@@ -256,6 +256,7 @@ impl Scheduler {
                 if !entry.work.forced && (same || !old.work.second) {
                     entry.work.forced = old.work.forced;
                     entry.work.second = old.work.second;
+                    entry.explicit |= old.explicit && old.work.forced;
                 }
                 if same {
                     entry.cap = old.cap;
@@ -275,6 +276,7 @@ impl Scheduler {
                 return;
             }
             (entry.batch, entry.broad) = (old.batch, old.broad);
+            entry.explicit |= old.batch.is_some();
         } else if let Some(left) = self.unlisted.remove(&entry.work.id) {
             origin = origin.min(left);
         }
@@ -287,6 +289,7 @@ impl Scheduler {
             && now < end
         {
             entry.batch.get_or_insert(rank);
+            entry.explicit = true;
         }
         self.files.insert(entry.work.id, entry);
     }
@@ -321,6 +324,7 @@ impl Entry {
             cut: false,
             left: false,
             by_edit: false,
+            explicit: false,
             requested: false,
             lost_starts: 0,
             commit_asked: false,
