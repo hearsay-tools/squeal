@@ -75,6 +75,19 @@ impl Entry {
 }
 
 impl Scheduler {
+    /// Work a first part would put aside. A named wait can join a run
+    /// whose result is still to be saved. A backlog run itself, unlike a
+    /// request still in the queue, does not hold up an edit's first part.
+    pub fn has_request(&self) -> bool {
+        self.files.values().any(|e| {
+            e.phase.goes_on(&[])
+                && (e.batch.is_some()
+                    || e.commit_asked
+                    || (e.work.forced && !e.work.second)
+                    || (e.phase == Phase::Queued && e.requested))
+        })
+    }
+
     pub(super) fn asked(&self, now: u64) -> Asked {
         let groups: BTreeSet<_> = (self.pending().filter(|e| e.requested && !e.lost()))
             .filter_map(|e| e.work.group)
