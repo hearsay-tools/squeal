@@ -54,7 +54,10 @@ def asset(h, version):
             info = tarfile.TarInfo(p)
             info.size, info.mode = len(b), m
             t.addfile(info, io.BytesIO(b))
-    archive = gzip.compress(tar.getvalue())
+    # Squeal's closed tar format permits exactly two end blocks, without
+    # Python tarfile's extra padding to a 10 KiB record boundary.
+    end = sum(512 + ((len(b)+511)//512)*512 for b,m in files.values()) + 1024
+    archive = gzip.compress(tar.getvalue()[:end])
     desc = dict(schemaVersion=1,version=version,tag='squeal--v'+version,platform=stem,target=target,commit='a'*40,asset='squeal-'+stem+'.tar.gz',size=len(archive),sha256=sha(archive),binarySize=len(binary),binarySha256=sha(binary))
     put(h, 'assets/'+desc['asset'], '') .write_bytes(archive)
     put(h, 'assets/squeal-'+stem+'.sha256.json', json.dumps(desc))
@@ -78,8 +81,8 @@ def environment(h, extra=None):
     env.update(extra or {})
     return env
 
-def run(h, shell, action='install', version='0.2.0-beta.104', extra=None):
-    args = ['sh', str(ROOT/'install.sh')] if shell else [str(BIN),'update']
+def run(h, shell, action='install', version='0.2.0-beta.104', extra=None, script=None):
+    args = ['sh', str(script or ROOT/'install.sh')] if shell else [str(BIN),'update']
     if action=='install':
         asset(h,version)
         args += ['--yes','--version',version]
@@ -122,12 +125,14 @@ def random_series(shell):
                     if r.choice([True,False]): text=text.replace('\n','\r\n')
                     if r.choice([True,False]): text+='\n'
                     put(h,p,text).chmod(r.choice([0o600,0o640,0o644]))
+            modes={p:(h/p).stat().st_mode & 0o777 for p in PATHS}
             code,output=run(h,True if action=='uninstall' else shell,action,version or '0.2.0-beta.104')
             losses=[]
             for p in PATHS:
                 try:
                     got=user(json.loads((h/p).read_text()),p,h)
                     if got!=model[p]: losses.append(dict(path=p,expected=model[p],actual=got))
+                    if (h/p).stat().st_mode & 0o777 != modes[p]: losses.append(dict(path=p,mode='changed'))
                 except Exception as e: losses.append(dict(path=p,error=str(e)))
             if code or losses:
                 errors.append(dict(step=step,action=action,code=code,losses=losses,output=output[-2500:]))
@@ -234,11 +239,84 @@ def restarts(shell):
     subprocess.run([str(BIN),'stop','--until-start'],cwd=repo,env=environment(h),capture_output=True,timeout=40)
     shutil.rmtree(h)
 
+def shell_crashes():
+    for direction in ['install','rollback']:
+        for point in range(120):
+            h=machine()
+            if direction=='rollback':
+                code,out=run(h,True)
+                if code:
+                    row(group='shell-crash',direction=direction,point=point,setup_code=code,output=out[-1500:]); return
+            hook=put(h,'crash.cjs',r'''
+const fs=require('node:fs');let step=-1;
+for(const name of ['renameSync','unlinkSync','rmSync','rmdirSync']) {
+ const real=fs[name];fs[name]=(...args)=>{
+  if(step>=0 && step++===Number(process.env.REVIEW_CRASH)) process.kill(process.pid,'SIGKILL');
+  if(step<0 && name==='renameSync' && /\/(pending\.json|versions\/[^/]+)$/.test(args[1])) step=0;
+  return real(...args);
+ };
+}
+''')
+            code,out=run(h,True,direction,extra={'NODE_OPTIONS':'--require '+str(hook),'REVIEW_CRASH':str(point)})
+            if code==0:
+                row(group='shell-crash-end',direction=direction,first_nonkill=point)
+                shutil.rmtree(h);break
+            pending=h/'native/pending.json'
+            killed=code in [-9,137] and pending.exists()
+            p=h/PATHS[2]
+            doc=json.loads(p.read_text());doc['crash_user']=point;p.write_text(json.dumps(doc))
+            recovery='install' if point%2==0 else 'rollback'
+            c,o=run(h,True,recovery)
+            kept=json.loads(p.read_text()).get('crash_user')==point
+            row(group='shell-crash',direction=direction,point=point,killed=killed,recovery=recovery,recovery_code=c,user_kept=kept,pending=pending.exists(),output=o[-1500:])
+            shutil.rmtree(h)
+
+def mutations():
+    original=(ROOT/'install.sh').read_text()
+    cases=[
+      ('external-containment',"if (real.startsWith(plugins+'/'))",'if (true)','outside'),
+      ('whole-owned-fingerprint',"check(fingerprint(value)===installed || reinstalled(path,original,value),'modified since installation: '+path);","check(true,'modified since installation: '+path);",'owned'),
+      ('user-entry-removal','if (present && !present.size) return;','if (false) return;','removed'),
+      ('document-contents','JSON.parse(content(node)) : {};','{} : {};','contents'),
+      ('mode-preservation','before?.mode ?? 0o600','0o600','mode'),
+      ('newline-preservation',"+(raw.endsWith('\\n')?'\\n':'')","+'\\n'",'newline'),
+    ]
+    for name,before,after,scenario in cases:
+        h=machine()
+        if before not in original:
+            row(group='mutation',guard=name,result='not-applied');shutil.rmtree(h);continue
+        mutant=put(h,'mutant.sh',original.replace(before,after,1))
+        if scenario=='outside':
+            put(h,'outside/bin/squeal',TS)
+            put(h,'claude/plugins/installed_plugins.json',json.dumps({'plugins':{'squeal@hearsay':[{'installPath':str(h/'outside')}]}}))
+            code,out=run(h,True,script=mutant)
+            caught=code==0 and (h/'outside/bin/squeal').read_text()!=TS
+        elif scenario=='owned':
+            code,out=run(h,True)
+            put(h,'bin/squeal','user-owned-edited-launcher')
+            code,out=run(h,True,'rollback',script=mutant)
+            caught=code==0 and (h/'bin/squeal').read_text()!='user-owned-edited-launcher'
+        elif scenario=='removed':
+            code,out=run(h,True)
+            put(h,PATHS[2],'{"user":{"seed":1}}')
+            code,out=run(h,True,'install','0.2.0-beta.105',script=mutant)
+            caught=code==0 and bool(json.loads((h/PATHS[2]).read_text()).get('packages'))
+        else:
+            p=h/PATHS[2]
+            text=p.read_text().rstrip('\n')
+            p.write_text(text);p.chmod(0o640)
+            code,out=run(h,True,script=mutant)
+            caught=code==0 and (not json.loads(p.read_text()).get('user') if scenario=='contents' else (p.stat().st_mode & 0o777)!=0o640 if scenario=='mode' else p.read_text().endswith('\n'))
+        row(group='mutation',guard=name,result='killed' if caught else 'survived',code=code,output=out[-1500:])
+        shutil.rmtree(h)
+
 for shell in [False,True]:
     aliases(shell)
     for case in ['newline','secondary-options','duplicate','large-number','bom','invalid']:
         targeted(shell,case)
     restarts(shell)
 if LABEL=='head':
+    mutations()
     crashes()
+    shell_crashes()
     for shell in [False,True]: random_series(shell)
