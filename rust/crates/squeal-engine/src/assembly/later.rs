@@ -30,11 +30,25 @@ const PAUSE_MS: u64 = 10_000;
 struct Files {
     /// With the key that each was told at.
     named: HashMap<TestFileRef, String>,
+    /// 032-1159: siblings can post the same file at different keys while
+    /// this worktree is still listing. Keep all distinct keys until then,
+    /// with no second allocation for the usual single key.
+    others: HashSet<(TestFileRef, String)>,
     /// Any file: this worktree was at rest, or was not told all.
     all: bool,
 }
 
 impl Files {
+    fn note(&mut self, file: &TestFileRef, key: &str) {
+        if let Some(first) = self.named.get(file) {
+            if first != key {
+                self.others.insert((file.clone(), key.to_owned()));
+            }
+        } else {
+            self.named.insert(file.clone(), key.to_owned());
+        }
+    }
+
     fn none(&self) -> bool {
         !self.all && self.named.is_empty()
     }
@@ -119,7 +133,7 @@ impl Later {
 
 impl WorktreeEngine {
     pub(super) fn ask_lookup(&mut self, now: u64, file: &TestFileRef, key: &str) {
-        self.later.told.named.insert(file.clone(), key.to_owned());
+        self.later.told.note(file, key);
         // This was picked for a run. Unlike a broadcast, ask at the next
         // safe boundary even if the remaining queue is not drained yet.
         self.later.prompt = Some(now);
@@ -154,7 +168,11 @@ impl WorktreeEngine {
             }
         }
         match told {
-            Some(files) => self.later.told.named.extend(files.iter().cloned()),
+            Some(files) => {
+                for (file, key) in files {
+                    self.later.told.note(file, key);
+                }
+            }
             None => self.later.told.all = true,
         }
         self.later.tell(now, more);
@@ -188,7 +206,10 @@ impl WorktreeEngine {
     pub(super) fn rest_later(&mut self) {
         let (told, asked) = (&self.later.told, &self.later.asked);
         let mut named = told.named.iter().chain(&asked.named);
-        self.later.missed = told.all || asked.all || named.any(|(f, k)| self.lacks(f, k));
+        self.later.missed = told.all
+            || asked.all
+            || named.any(|(f, k)| self.lacks(f, k))
+            || self.lacks_any(&told.others);
         self.later.asked.all = true;
     }
 
@@ -219,6 +240,9 @@ impl WorktreeEngine {
         self.later.came = None;
         let mut told = std::mem::take(&mut self.later.told);
         told.named.retain(|f, k| self.lacks(f, k));
+        // At most one key per file now matches our published inventory.
+        told.named
+            .extend(told.others.drain().filter(|(f, k)| self.lacks(f, k)));
         told.all = told.all
             && (self.inventory.rows())
                 .any(|(id, _, key)| self.lacks(&self.inventory.file(&self.ledger, id), &key.key));

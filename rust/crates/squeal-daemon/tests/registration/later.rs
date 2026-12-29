@@ -7,6 +7,9 @@ use std::{
     sync::atomic::AtomicBool,
 };
 
+#[path = "later/carry.rs"]
+mod carry;
+
 const A: &str = "a.test.mjs";
 const X: &str = "x.test.mjs";
 const PASS: &str = "import test from 'node:test';test('works',()=>{});";
@@ -22,7 +25,7 @@ fn id(root: &Path) -> String {
 struct Two {
     here: Handle,
     there: Handle,
-    _pool: Owners,
+    pool: Owners,
     peer: PathBuf,
     repo: Repo,
 }
@@ -33,6 +36,29 @@ impl Two {
         pool: impl Fn(&Repo) -> Owners,
         probe: impl Fn(&Path, Cut, &mut Journal) + Send + Sync + 'static,
     ) -> Self {
+        let (two, release) = Self::paused(test, pool, probe);
+        if !meanwhile {
+            release.send(()).unwrap();
+            ready(&two.here);
+        }
+        two.run(A);
+        if meanwhile {
+            release.send(()).unwrap();
+        }
+        wait(|| {
+            let files = two.here.status(true, end()).unwrap().detail.unwrap().files;
+            files.iter().any(|f| f.file.path == A && f.current)
+        });
+        assert_eq!(from(&file(&two.here, A)), id(&two.repo.root));
+        assert!(file(&two.here, X).known.is_none());
+        two
+    }
+
+    fn paused(
+        test: &str,
+        pool: impl Fn(&Repo) -> Owners,
+        probe: impl Fn(&Path, Cut, &mut Journal) + Send + Sync + 'static,
+    ) -> (Self, mpsc::Sender<()>) {
         let repo = Repo::live(test, false);
         fs::write(repo.root.join(A), PASS).unwrap();
         let git = |args: &[&str]| crate::common::git(&repo.root, args);
@@ -75,26 +101,12 @@ impl Two {
         let two = Self {
             here: pool.start(settings(&peer)).unwrap(),
             there,
-            _pool: pool,
+            pool,
             peer,
             repo,
         };
         reached.recv_timeout(Duration::from_secs(12)).unwrap();
-        if !meanwhile {
-            release.send(()).unwrap();
-            ready(&two.here);
-        }
-        two.run(A);
-        if meanwhile {
-            release.send(()).unwrap();
-        }
-        wait(|| {
-            let files = two.here.status(true, end()).unwrap().detail.unwrap().files;
-            files.iter().any(|f| f.file.path == A && f.current)
-        });
-        assert_eq!(from(&file(&two.here, A)), id(&two.repo.root));
-        assert!(file(&two.here, X).known.is_none());
-        two
+        (two, release)
     }
     /// The other worktree runs this file.
     fn run(&self, name: &str) {

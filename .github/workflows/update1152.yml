@@ -1,0 +1,132 @@
+name: Carry 1159
+on:
+  push:
+    branches: [cez/60735288-update-refusal-probe]
+permissions:
+  contents: read
+  actions: read
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: 1152-${{ hashFiles('rust/Cargo.lock') }}
+      - working-directory: rust
+        run: |
+          mkdir -p target/tmp "$RUNNER_TEMP/rv"
+          echo "TMPDIR=$RUNNER_TEMP/rv" >> "$GITHUB_ENV"
+          export SQUEAL_NODE=$(command -v node)
+          timeout 800 cargo build --locked -j 6 -p squeal-cli
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52613808884
+          name: A2-bundles
+      - run: |
+          tar -xzf a2-bundles.tgz
+          cp rust/target/debug/squeal bundles/head/bin/squeal
+          chmod +x bundles/head/bin/squeal
+          tar -czf "$RUNNER_TEMP/carry.tgz" bundles/head
+      - uses: actions/upload-artifact@v4
+        with:
+          name: carry
+          path: ${{ runner.temp }}/carry.tgz
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: 1152-${{ hashFiles('rust/Cargo.lock') }}
+      - working-directory: rust
+        run: |
+          mkdir -p target/tmp "$RUNNER_TEMP/rv"
+          echo "TMPDIR=$RUNNER_TEMP/rv" >> "$GITHUB_ENV"
+          export SQUEAL_NODE=$(command -v node)
+          export TMPDIR="$RUNNER_TEMP/rv"
+          cargo fmt --check
+          timeout 800 cargo check --locked -j 6 --features squeal-daemon/dev-harness --all-targets
+          timeout 800 cargo clippy --locked -j 6 --features squeal-daemon/dev-harness --all-targets -- -D warnings
+          timeout 300 cargo test --locked -j 6 -p squeal-engine --lib assembly::later::
+          timeout 300 cargo test --locked -j 6 -p squeal-daemon --features dev-harness --lib writer::stored::
+          timeout 400 cargo test --locked -j 6 -p squeal-daemon --features dev-harness --lib registration::faults::later:: -- --ignored --test-threads=1
+          timeout 300 cargo test --locked -j 6 -p squeal-daemon --features dev-harness --test registration_hosted hosted::share -- --ignored --test-threads=1
+  series:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [10,14,50,94,98,106,118]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: carry
+      - run: |
+          mkdir -p "$RUNNER_TEMP/rv" out
+          tar -xzf carry.tgz
+          export TMPDIR="$RUNNER_TEMP/rv"
+          for trial in 1 2 3; do
+            timeout 170 python3 review254/carry_attribution.py --bundles bundles --version head --series '${{ matrix.seed }}' --trial "$trial" --out "out/$trial"
+          done
+          python3 - <<'PY'
+          import json,pathlib
+          ok=True
+          for p in pathlib.Path('out').glob('*/row.json'):
+            row=json.loads(p.read_bytes())
+            for name in ['follow','normal']:
+              end=json.loads((p.parent/(name+'.json')).read_bytes())[-1]
+              by={(r['root'],f['path']):f for r in end['statuses'] for f in json.loads(r['out'])['selection']['testFiles']}
+              missing=[(r['root'],r['path']) for r in row['files'] if by.get((r['root'],r['path']),{}).get('state')!='current']
+              wrong=[(r['root'],r['path']) for r in row['files'] if by.get((r['root'],r['path']),{}).get('verdict')!=r['expected']]
+              print('ENDPOINT',row['series'],row['trial'],name,len(by),missing,wrong)
+              ok &= (not missing and not wrong and len(by)==len(row['files']) and row['wrong_passes']==0 and row['verdict_mismatches']==0)
+          assert ok
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out-${{ matrix.seed }}
+          path: out
