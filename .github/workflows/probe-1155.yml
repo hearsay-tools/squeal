@@ -21,7 +21,7 @@ jobs:
         run: |
           git fetch --depth=1 origin tag squeal--v0.1.812
           mkdir stable
-          git archive squeal--v0.1.812 plugins/claude-code plugins/codex-runtime test/harness/recorded test/fixtures/codex-hooks/app-server | tar -xf - -C stable
+          git archive squeal--v0.1.812 plugins/claude-code plugins/codex plugins/codex-runtime test/harness/recorded test/fixtures/codex-hooks/app-server | tar -xf - -C stable
           git rev-parse 'squeal--v0.1.812^{commit}' HEAD HEAD:rust
           test "$(git rev-parse HEAD:rust)" = '6ae8626a7a20b147eedd81201004f00758077877'
       - uses: actions/setup-node@v4

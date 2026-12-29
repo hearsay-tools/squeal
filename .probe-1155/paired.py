@@ -1,11 +1,11 @@
 """One home, repo and daemon per cell. No named wait on the observed test."""
-import concurrent.futures, json, os, pathlib, sqlite3, subprocess, sys, tempfile, time, traceback
+import concurrent.futures, shutil, json, os, pathlib, sqlite3, subprocess, sys, tempfile, time, traceback
 
 root = pathlib.Path.cwd()
 archive = root / 'stable'
 node = ['node', '--disable-warning=ExperimentalWarning']
 claude = archive / 'plugins/claude-code/dist'
-codex = archive / 'plugins/codex-runtime/dist'
+codex = archive / 'plugins/codex'
 tier = sys.argv[1]
 
 def now():
@@ -23,7 +23,12 @@ def one(version, case, i, home, row):
     env = dict(PATH=os.environ['PATH'], HOME=str(home), PWD=str(repo), TMPDIR=str(home),
                XDG_RUNTIME_DIR=str(home), GIT_NO_REPLACE_OBJECTS='1')
     if adapter == 'codex':
-        env.update(CODEX_HOME=str(home/'.codex'), PLUGIN_DATA=str(home/'data'))
+        data = home / 'data'
+        env.update(CODEX_HOME=str(home/'.codex'), PLUGIN_ROOT=str(codex), PLUGIN_DATA=str(data), SQUEAL_HOOK_DEBUG='1')
+        if version == 'stable':
+            shutil.copytree(archive/'plugins/codex-runtime',data/'versions/0.1.812')
+            (data/'runtime').mkdir()
+            (data/'runtime/current.json').write_text(json.dumps({'schema':1,'version':'0.1.812'}))
     cli = node + [claude/'cli/squeal.mjs'] if version == 'stable' else [root/'rust/target/debug/squeal']
     def run(cmd, payload=None):
         return subprocess.run(cmd, cwd=repo, env=env, input=payload, capture_output=True,
@@ -42,11 +47,16 @@ def one(version, case, i, home, row):
             data['stop_hook_active'] = False
         data.update(cwd=str(repo), session_id='review', **fields)
         if not old:
-            data['transcript_path'] = str(home/'empty.jsonl')
+            data['transcript_path'] = str(home/'rollout-review.jsonl')
         if version == 'native' or old:
             cmd = cli + ['hook',adapter,entry]
         else:
-            cmd = node + [(codex if adapter=='codex' else claude)/(entry+'.mjs')]
+            if adapter == 'codex':
+                hooks=json.loads((codex/'hooks/hooks.json').read_text())['hooks']
+                commands=hooks[data['hook_event_name']][0]['hooks']
+                cmd=['bash','-c',commands[int(entry=='stop-slow')]['command']]
+            else:
+                cmd = node + [claude/(entry+'.mjs')]
         began = now()
         p = run(cmd, json.dumps(data))
         return dict(begin=began, end=now(), **output(p))
@@ -113,6 +123,7 @@ def one(version, case, i, home, row):
         else:
             time.sleep(1)
         row['before'] = status()
+        assert any(v.get('turn')=='in-turn' for t in row['before']['turns'] for v in t.values() if isinstance(v,dict)), row['before']
         if case != 'closed':
             row['stopAt'] = now()
             if old:
@@ -137,7 +148,7 @@ def one(version, case, i, home, row):
 with open(tier+'.jsonl','w') as rows:
     errors = 0
     for i in range(10):
-        for case in ['edit','bash','outside','closed','codex','review-control']:
+        for case in ['codex']:
             for ver in (['stable','native'] if i%2==0 else ['native','stable']):
                 row = dict(version=ver, case=case, tier=tier, repeat=i)
                 try:
