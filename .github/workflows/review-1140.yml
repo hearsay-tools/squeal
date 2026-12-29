@@ -1,0 +1,68 @@
+name: Review 1140
+on:
+  push:
+    branches: [cez/60735288-rev-1140]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [stable, base, head, hold, ask, counts, phases, baseline, awaits, current]
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      VERSION: ${{ matrix.version }}
+      CARGO_BUILD_JOBS: '6'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: probe
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.version == 'stable' && 'squeal--v0.1.812' || matrix.version == 'base' && '6796f59aad1fc9f308dda0ad05ae9aca11b1967b' || '05ef2a2189edd0603e2dcd7cfe7750667b24ea10' }}
+          path: source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.1'
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: source/package.json
+      - name: Record input and install
+        working-directory: source
+        run: |
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          echo "SOURCE=$PWD" >> "$GITHUB_ENV"
+      - name: Mutation
+        run: python3 probe/.review-1140/mutate.py
+      - name: Toolchain
+        if: matrix.version != 'stable'
+        working-directory: source/rust
+        run: rustup toolchain install
+      - uses: actions/cache@v4
+        if: matrix.version != 'stable'
+        with:
+          path: |
+            ~/.cargo/registry
+            source/rust/target
+          key: review-1140-${{ matrix.version }}-${{ hashFiles('source/rust/Cargo.lock') }}
+          restore-keys: Linux-X64-cargo-
+      - name: Build once
+        if: matrix.version != 'stable'
+        working-directory: source/rust
+        run: cargo build --locked -j 6 -p squeal-cli
+      - name: Focused native tests
+        if: matrix.version == 'base' || matrix.version == 'head'
+        working-directory: source/rust
+        run: timeout 300 cargo test --locked -j 6 -p squeal-cli --test cli status_wait:: -- --test-threads=2
+      - name: Raw state and random rows
+        if: always()
+        run: timeout 3600 python3 -u probe/.review-1140/probe.py | tee rows.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1140-${{ matrix.version }}
+          path: rows.jsonl
