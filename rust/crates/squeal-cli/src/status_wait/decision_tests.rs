@@ -371,3 +371,5 @@ fn an_empty_list_counts_only_where_the_setting_leaves_the_file_out() {
     a.selected.not_run.clear();
     assert_eq!(reason(a), "unlisted", "a path that no setting explains");
 }
+
+mod matching;
