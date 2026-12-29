@@ -55,3 +55,139 @@ jobs:
           grep -E '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/author-sequence.log"
           cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine journal::growth:: -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/growth.log"
           grep -E '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/growth.log"
+  differential-a:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: probes
+      - uses: actions/checkout@v4
+        with:
+          ref: a58efe197f109949032062a27017e76e77d1c553
+          path: candidate
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            candidate/rust/target
+          key: review-1110-a-${{ hashFiles('candidate/rust/Cargo.lock') }}
+          restore-keys: Linux-X64-cargo-
+      - name: Independent copied-database generator
+        run: |
+          set -euo pipefail
+          python3 probes/review-probes/install-a.py candidate
+          export REVIEW_SCHEMA=$PWD/candidate/test/contracts/store/schema.sql
+          cd candidate/rust
+          cargo test --locked -p squeal-daemon --lib independent_all_tables_states_and_sequences -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/independent-a.log"
+          grep -E '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/independent-a.log"
+          grep 'A RESULT random_states=20000 sequences=20000' "$RUNNER_TEMP/independent-a.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: independent-a
+          path: ${{ runner.temp }}/independent-a.log
+  mutation-c:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: probes
+      - uses: actions/checkout@v4
+        with:
+          ref: a58efe197f109949032062a27017e76e77d1c553
+          path: candidate
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: candidate/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            candidate/rust/target
+          key: review-1110-c-${{ hashFiles('candidate/rust/Cargo.lock') }}
+          restore-keys: Linux-X64-cargo-
+      - name: Build exact-head bundles
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git diff --exit-code
+      - name: Seven asserted mutations with named failures
+        run: |
+          set -euo pipefail
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$(command -v node)
+          python3 probes/review-probes/mutations.py --checkout candidate --output "$RUNNER_TEMP/mutations" 2>&1 | tee "$RUNNER_TEMP/mutations-console.log"
+          grep 'MUTATION_COUNTS' "$RUNNER_TEMP/mutations-console.log"
+          grep -E '^test result:' "$RUNNER_TEMP/mutations-console.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-c
+          path: |
+            ${{ runner.temp }}/mutations
+            ${{ runner.temp }}/mutations-console.log
+  daemon-b:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: probes
+      - uses: actions/checkout@v4
+        with:
+          ref: a58efe197f109949032062a27017e76e77d1c553
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: acb98be80cde3c0bfd7cff693e629c79e04c4b87
+          path: base
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: candidate/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            candidate/rust/target
+          key: review-1110-b-${{ hashFiles('candidate/rust/Cargo.lock') }}
+          restore-keys: Linux-X64-cargo-
+      - name: Build exact-head and exact-base native binaries
+        run: |
+          set -euo pipefail
+          cd candidate
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git diff --exit-code
+          cd rust
+          cargo build --locked -p squeal-cli
+          cp target/debug/squeal "$RUNNER_TEMP/head-squeal"
+          cd ../../base/rust
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/candidate/rust/target" cargo build --locked -p squeal-cli
+          cp "$GITHUB_WORKSPACE/candidate/rust/target/debug/squeal" "$RUNNER_TEMP/base-squeal"
+      - name: Real daemon and plain-run oracle 40 rounds per side
+        run: |
+          set -euo pipefail
+          python3 probes/review-probes/daemon-b.py --base-bin "$RUNNER_TEMP/base-squeal" --head-bin "$RUNNER_TEMP/head-squeal" --bundle "$PWD/candidate/plugins/claude-code/dist/cli/squeal.mjs" --modules "$PWD/candidate/node_modules" --output "$RUNNER_TEMP/daemon-b/results.json" 2>&1 | tee "$RUNNER_TEMP/daemon-b-console.log"
+          grep -E '^test result:' "$RUNNER_TEMP/daemon-b-console.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: daemon-b
+          path: |
+            ${{ runner.temp }}/daemon-b
+            ${{ runner.temp }}/daemon-b-console.log
