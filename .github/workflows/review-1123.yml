@@ -57,12 +57,10 @@ jobs:
           mkdir -p target/tmp
           cargo build --locked -j 6 -p squeal-policy --example review1123
           cargo build --locked -j 6 -p squeal-cli
-          cargo test --locked -j 6 -p squeal-daemon --features dev-harness --test hook_process --no-run
-          cargo test --locked -j 6 -p squeal-policy --test contract --no-run
           mkdir -p ../review-bin
           cp target/debug/squeal target/debug/squeal-dev target/debug/examples/review1123 ../review-bin/
-          find target/debug/deps -maxdepth 1 -type f -executable -name 'hook_process-*' -exec cp '{}' ../review-bin/hook-process ';'
-          find target/debug/deps -maxdepth 1 -type f -executable -name 'contract-*' -exec cp '{}' ../review-bin/policy-contract ';'
+          cd ..
+          python3 review-probes/build-tests.py
       - uses: actions/upload-artifact@v4
         with:
           name: review1123-binaries
