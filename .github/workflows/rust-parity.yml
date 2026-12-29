@@ -37,6 +37,8 @@ jobs:
           cp scripts/review-1130-rejected.rs /tmp/review-1130-rejected.rs
           cp scripts/review-1130-rejected-scheduler.rs /tmp/review-1130-rejected-scheduler.rs
           cp scripts/review-1130-hooks.py /tmp/review-1130-hooks.py
+          cp scripts/review-1130-cli-observer.py /tmp/review-1130-cli-observer.py
+          cp scripts/review-1130-interleave.py /tmp/review-1130-interleave.py
           cp scripts/review-1130-round3-mutations.py /tmp/review-1130-round3-mutations.py
           git fetch origin "$SOURCE" --depth=1
           git checkout --detach "$SOURCE"
@@ -52,9 +54,9 @@ jobs:
           node-version: '22.19.0'
       - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v6.1.0
-        if: matrix.shard == 'stable' || startsWith(matrix.shard, 'owed-') || startsWith(matrix.shard, 'hooks-')
+        if: matrix.shard == 'stable' || startsWith(matrix.shard, 'owed-') || startsWith(matrix.shard, 'hooks-') || startsWith(matrix.shard, 'interleave-')
       - name: Dependencies for Vitest owed-run controls
-        if: startsWith(matrix.shard, 'owed-') || startsWith(matrix.shard, 'hooks-')
+        if: startsWith(matrix.shard, 'owed-') || startsWith(matrix.shard, 'hooks-') || startsWith(matrix.shard, 'interleave-')
         run: pnpm install --frozen-lockfile
       - uses: actions/cache@v4
         with:
@@ -81,6 +83,21 @@ jobs:
             cp /tmp/review-1130-rejected-scheduler.rs crates/squeal-scheduler/tests/review_rejected.rs
             cargo test --locked -j 6 -p squeal-scheduler --test review_rejected -- --nocapture 2>&1 | tee /tmp/review-round2-raw.log
             cargo test --locked -j 6 -p squeal-engine --test assembly review_rejected_ -- --ignored --nocapture --test-threads=1 2>&1 | tee -a /tmp/review-round2-raw.log
+          elif [[ $SHARD == interleave-* ]]; then
+            export REVIEW_NODE_SIDE=$(echo "$SHARD" | cut -d- -f2)
+            export REVIEW_PAIR_SHARD=$(echo "$SHARD" | cut -d- -f3)
+            cargo build --locked -j 6 -p squeal-cli
+            cargo test --locked -j 6 -p squeal-cli --test cli --no-run --message-format=json > /tmp/review-test-build.jsonl
+            mkdir -p /tmp/review-head /tmp/review-base
+            cp target/debug/squeal /tmp/review-head/squeal
+            python3 -c 'import json,pathlib,shutil; a=[json.loads(s) for s in pathlib.Path("/tmp/review-test-build.jsonl").read_text().splitlines() if s.startswith("{")]; p=next(x["executable"] for x in a if x.get("executable") and x.get("target",{}).get("name")=="cli"); shutil.copy2(p,"/tmp/review-head/cli-tests")'
+            git fetch origin f76c0b7563bea14a9287e96caa15ca6b89fd16a2 --depth=1
+            git checkout --force --detach f76c0b7563bea14a9287e96caa15ca6b89fd16a2
+            cargo build --locked -j 6 -p squeal-cli
+            cargo test --locked -j 6 -p squeal-cli --test cli --no-run --message-format=json > /tmp/review-test-build.jsonl
+            cp target/debug/squeal /tmp/review-base/squeal
+            python3 -c 'import json,pathlib,shutil; a=[json.loads(s) for s in pathlib.Path("/tmp/review-test-build.jsonl").read_text().splitlines() if s.startswith("{")]; p=next(x["executable"] for x in a if x.get("executable") and x.get("target",{}).get("name")=="cli"); shutil.copy2(p,"/tmp/review-base/cli-tests")'
+            python3 /tmp/review-1130-interleave.py 2>&1 | tee /tmp/review-round2-raw.log
           elif [[ $SHARD == hooks-* ]]; then
             export REVIEW_SIDE=${SHARD#hooks-} SQUEAL_BIN=$PWD/target/debug/squeal
             cargo build --locked -j 6 -p squeal-cli
@@ -160,5 +177,7 @@ jobs:
         if: always()
         with:
           name: raw-${{ matrix.shard }}
-          path: /tmp/review-round2-raw.log
+          path: |
+            /tmp/review-round2-raw.log
+            /tmp/review-round2-observer.jsonl
           if-no-files-found: ignore
