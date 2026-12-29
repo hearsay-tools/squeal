@@ -137,6 +137,9 @@ try:
                 hook(w,'post-tool-batch','PostToolUse')
             if rng.randrange(6)==0:
                 cli(w,'stop'); cli(w,'start'); hook(w,'session-start','SessionStart'); actions.append('restart')
+            # End a real turn; cover stop-group scheduling before explicit demand.
+            hook(w,'stop','Stop')
+            cli(w,'run','--slow','--wait','5000')
             # Named demand covers edit and slow; explicit group requests cover held groups.
             status(w,'--wait=5000','fast.test.mjs','slow.test.mjs')
             for group in ['manual','commit','stop']: cli(w,'run',group,'--wait','5000')
@@ -168,7 +171,7 @@ try:
             row('store',series=series,before=before_store,after=after_store,lost=lost)
             counters['reopens']+=1
             for w in active:cli(w,'start')
-    row('summary',**counters)
+    row('summary',totalStarts=starts(),**counters)
     assert counters['wrongPasses']==0 and counters['mismatches']==0,dict(counters)
 finally:
     close()

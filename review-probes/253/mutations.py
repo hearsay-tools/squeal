@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import json, os, pathlib, shlex, subprocess, sys, time
 root=pathlib.Path.cwd(); out=root/'review-rows';out.mkdir(exist_ok=True)
-m=json.loads((root/'review-probes/253/mutations.json').read_text())[int(sys.argv[1])]
+m=json.loads((root/'review-probes/253/mutations.data').read_text())[int(sys.argv[1])]
 env={**os.environ,'SQUEAL_NODE':os.environ['REVIEW_NODE'],'SQUEAL_PEER_NODE':os.environ['REVIEW_NODE']}
 args=['cargo','test','--locked','-j','6','--features','squeal-daemon/dev-harness',*shlex.split(m['tests']),'--','--nocapture','--test-threads=1']
 # Avoid inherited environmental variables affecting the focused CLI fixtures.
