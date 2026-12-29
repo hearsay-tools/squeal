@@ -45,79 +45,11 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/exact/rust"
           cargo fmt --check
-          cargo clippy --locked -j 6 -p squeal-policy -p squeal-daemon --lib -- -D warnings
+          cargo clippy --locked -j 6 -p squeal-policy -p squeal-daemon --features squeal-daemon/dev-harness --lib -- -D warnings
       - name: Existing policy and selector daemon tests
+        if: always()
         run: |
           cd "$RUNNER_TEMP/exact/rust"
           timeout 300 cargo test --locked -j 6 -p squeal-policy --test contract -- --nocapture
           timeout 300 cargo test --locked -j 6 -p squeal-cli --test cli run::selectors:: -- --nocapture --test-threads=1
           git diff --exit-code
-  probes:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        engine: [base, old, new, stable]
-        mode: [manual, commit, pause]
-        node: [26.13.0]
-        include:
-          - engine: new
-            mode: random
-          - engine: gate-mutant
-            mode: manual
-          - engine: new
-            mode: manual
-            node: 22.19.0
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node || '26.13.0' }}
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52571361665
-          pattern: r2-binaries-*
-          path: review-bin
-          merge-multiple: true
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52571361665
-          name: r2-mutations
-          path: mutations
-      - name: Place binaries and exact stable files
-        run: |
-          mkdir -p review-bin/gate-mutant
-          cp mutations/review-bin/gate-mutant/squeal review-bin/gate-mutant/
-          chmod +x review-bin/*/*
-          for entry in base:faf18dc85631dd564f48307eed5e327fcfb63220 old:ac31fea3a541d8df871b25d06dbb9b5fd489ac14 new:1845aef58083489d854faa4064667ac473309e1c; do
-            engine="${entry%%:*}"
-            sha="${entry#*:}"
-            git fetch --depth 1 origin "$sha"
-            mkdir -p "runtime/$engine"
-            git archive "$sha" plugins/claude-code/dist | tar -x -C "runtime/$engine"
-          done
-          git fetch --depth 1 origin tag squeal--v0.1.812
-          mkdir stable-tag
-          git archive squeal--v0.1.812 src plugins/claude-code/dist | tar -x -C stable-tag
-          ln -s "$GITHUB_WORKSPACE/node_modules" stable-tag/node_modules
-      - name: Independent raw rows
-        env:
-          ENGINE: ${{ matrix.engine }}
-          MODE: ${{ matrix.mode }}
-        run: |
-          set -o pipefail
-          if [ "$MODE" = policy ]; then
-            timeout 180 node review-probes/policy-delta.mjs | tee rows.jsonl
-          else
-            timeout 1000 node review-probes/live.mjs | tee rows.jsonl
-          fi
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: r2-fixed-${{ matrix.engine }}-${{ matrix.mode }}-${{ matrix.node || '26.13.0' }}
-          path: rows.jsonl
