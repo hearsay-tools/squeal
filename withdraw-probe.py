@@ -70,7 +70,7 @@ def probe(name,sha):
   if log.exists():
    for line in log.read_text()[off:].splitlines():
     kind,vals=line.split(' ',1)
-    if kind in ['engine','writer']:
+    if kind in ['cost','split']:
      fields=json.loads(vals)
      if all(isinstance(v,int) for v in fields.values()) and all(k.replace('_','').isalpha() for k in fields):print(kind,json.dumps(fields,sort_keys=True))
 for name,sha in [('squawk','04c3936bf2e016a70a2df65c26cabc63192b42b8'),('squeal','f76c0b7563bea14a9287e96caa15ca6b89fd16a2')]:

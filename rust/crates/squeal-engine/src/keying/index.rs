@@ -10,7 +10,7 @@ use squeal_keys::{environment::EnvironmentRecord, js::compare_utf16};
 use squeal_store::repos::TestFileRef;
 use squeal_wire::runner::{Change, InvalidatedPath};
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap,BTreeSet, HashMap, HashSet},
     io,
     sync::{Arc, OnceLock, Weak},
 };
@@ -46,6 +46,7 @@ impl std::fmt::Debug for Pack {
 }
 
 pub struct ProjectKey {
+    pub(super) counts: BTreeMap<&'static str,usize>,
     pub(super) replay: Option<super::reads::InstallReplay>,
     pub environment: EnvironmentRecord,
     /// `Environment::filters_from`, never a hash input.

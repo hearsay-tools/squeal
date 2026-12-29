@@ -146,7 +146,18 @@ pub(in crate::keying) fn build(
             .iter()
             .map(|p| inputs.walk_path(p))
             .collect::<io::Result<Box<_>>>()?;
+        let mut meta = BTreeMap::new();
+        meta.insert("files",files.len());
+        meta.insert("native",producer.identity.native_install.is_some() as usize);
+        meta.insert("host_omitted",host.packages.is_none() as usize);
+        meta.insert("no_packages",files.iter().filter(|f| f.closure.packages.is_none()).count());
+        meta.insert("manifest",files.iter().filter_map(|f| f.closure.packages.as_ref()).filter(|p| p.imports.iter().chain(&p.runner).any(|i| i.manifest)).count());
+        meta.insert("module",files.iter().filter_map(|f| f.closure.packages.as_ref()).filter(|p| p.builtins.iter().any(|b| b=="module")).count());
+        meta.insert("vitest",(runner.runner_name=="vitest") as usize);
+        meta.insert("node_test",(runner.runner_name=="node:test" || runner.runner_name=="nodeTest") as usize);
+        meta.insert("note",note.is_some() as usize);
         let mut project = ProjectKey {
+            counts: meta,
             // Record the actual observations even on a file memo hit. Equal
             // segments today need not result from the same package lookups.
             replay: InstallReplay::capture(host, &files, index.rows().len()),

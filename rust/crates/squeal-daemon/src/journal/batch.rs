@@ -80,18 +80,6 @@ impl Journal {
                 let first = looked.then(|| self.incarnation.clone());
                 let job = Job::journal(id.clone(), Priority::Ledger, move |tx, verified| {
                     let cursor = ledger::apply(tx, &pass)?;
-                    if revoke {
-                        use std::io::Write as _;
-                        let bad = inventory::stamp(tx)? != stamp;
-                        let mut v = std::collections::BTreeMap::new();
-                        v.insert("unverified",(!verified) as usize);
-                        v.insert("stamp",bad as usize);
-                        v.insert("no_narrow",narrow.is_none() as usize);
-                        v.insert("broad",(!verified || bad || narrow.is_none()) as usize);
-                        v.insert("narrow_files",narrow.as_ref().map_or(0,Vec::len));
-                        let mut f=std::fs::OpenOptions::new().create(true).append(true).open(env!("PROBE_LOG")).unwrap();
-                        let _=f.write_all(format!("writer {:?}\n",v).as_bytes());
-                    }
                     if let Some(owner) = &first {
                         ledger::unlooked::looked(tx, &id, owner)?;
                     }

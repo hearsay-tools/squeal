@@ -421,6 +421,15 @@ impl InstallReplay {
 
 // The graph borrows its source during discovery. Start counting required
 // reads only afterwards: optional lock files and scopes may be absent.
+type Counts=BTreeMap<&'static str,usize>;
+thread_local! { static REPORT: std::cell::RefCell<Option<Vec<Counts>>> = const { std::cell::RefCell::new(None) }; }
+fn cpu()->usize {
+    let t=rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime);
+    t.tv_sec as usize * 1_000_000 + t.tv_nsec as usize/1000
+}
+fn report(f: impl FnOnce(&mut Counts)) {
+    REPORT.with_borrow_mut(|v| if let Some(c)=v.as_mut().and_then(|v|v.last_mut()) {f(c)});
+}
 struct ReplaySource {
     disk: DiskInstall,
     scans_complete: Cell<bool>,
@@ -429,6 +438,13 @@ struct ReplaySource {
 impl InstallSource for ReplaySource {
     fn read(&self, path: &str) -> io::Result<Option<Vec<u8>>> {
         let result = self.disk.read(path);
+        report(|m| {
+            *m.entry("reads").or_default()+=1;
+            if !matches!(result, Ok(Some(_))) {
+                let class=if !m.contains_key("lazy") {"pre_missing"} else if result.is_err() {"read_error"} else if path.ends_with("package.json") {"missing_manifest"} else if path.contains("node_modules/.pnpm/") {"missing_pnpm"} else if path.contains("node_modules/") {"missing_module"} else {"missing_other"};
+                *m.entry(class).or_default()+=1;
+            }
+        });
         // DiskInstall also reports a vanished file as Ok(None).
         if !matches!(result, Ok(Some(_))) {
             self.scans_complete.set(false);
@@ -437,33 +453,58 @@ impl InstallSource for ReplaySource {
     }
 
     fn entries(&self, dir: &str) -> io::Result<Vec<(String, EntryKind)>> {
-        self.disk
-            .entries(dir)
-            .inspect_err(|_| self.scans_complete.set(false))
+        report(|m| *m.entry("entries").or_default()+=1);
+        self.disk.entries(dir).inspect_err(|e| {
+          report(|m| {
+            let class=if !m.contains_key("lazy"){"pre_dir_error"}else if dir.contains("node_modules/.pnpm/"){"pnpm_dir_error"} else if dir.contains("node_modules/"){"module_dir_error"} else {"other_dir_error"};
+            *m.entry(class).or_default()+=1;
+            if m.contains_key("lazy") && e.kind()==io::ErrorKind::NotFound {*m.entry("dir_enoent").or_default()+=1;}
+          });
+          self.scans_complete.set(false)
+        })
     }
 
     fn patch_directory_id(&self, path: &str) -> io::Result<Option<String>> {
+        report(|m| *m.entry("patch_directory_id").or_default()+=1);
         self.disk.patch_directory_id(path)
     }
 
     fn modified(&self, path: &str) -> io::Result<Option<f64>> {
+        report(|m| *m.entry("modified").or_default()+=1);
         self.disk.modified(path)
     }
 
     fn read_link(&self, path: &str) -> io::Result<String> {
+        report(|m| *m.entry("read_link").or_default()+=1);
         self.disk.read_link(path)
     }
 
     fn linked(&self, path: &str, read: &mut ReadLinked<'_>) -> io::Result<()> {
+        report(|m| *m.entry("linked").or_default()+=1);
         self.disk.linked(path, read)
     }
 
     fn folder(&self, dir: &str) -> io::Result<String> {
+        report(|m| *m.entry("folder").or_default()+=1);
         self.disk.folder(dir)
     }
 }
 
 impl Index {
+    pub(crate) fn measured(&self, root:&std::path::Path)->io::Result<bool> {
+        use std::io::Write as _;
+        REPORT.set(Some(vec![]));
+        let t=std::time::Instant::now(); let start=cpu();
+        let answer=self.installs_match(root);
+        let cost=cpu()-start; let wall=t.elapsed().as_micros() as usize;
+        let mut f=std::fs::OpenOptions::new().create(true).append(true).open(env!("PROBE_LOG")).unwrap();
+        for (i,mut m) in REPORT.take().unwrap().into_iter().enumerate(){
+            m.insert("number",i);let _=f.write_all(format!("split {:?}\n",m).as_bytes());
+        }
+        let m=BTreeMap::from([("cpu_us",cost),("wall_us",wall),("error",answer.is_err() as usize),("equal",matches!(&answer,Ok(true)) as usize)]);
+        let _=f.write_all(format!("cost {:?}\n",m).as_bytes());
+        answer
+    }
     /// A matching lock alone proves neither pnpm graph selection nor npm
     /// package transparency. Replay just the installed inputs of `build`.
     pub(crate) fn installs_match(&self, root: &std::path::Path) -> io::Result<bool> {
@@ -481,6 +522,8 @@ impl Index {
     ) -> io::Result<(BTreeSet<usize>, bool)> {
         let (mut users, mut same) = (BTreeSet::from_iter(0..self.rows().len()), true);
         for (name, project) in &self.projects {
+            REPORT.with_borrow_mut(|v| if let Some(v)=v{v.push(project.counts.clone());});
+            report(|m|{m.insert("no_replay",project.replay.is_none() as usize);});
             let Some(replay) = &project.replay else {
                 same = false;
                 continue;
@@ -491,13 +534,19 @@ impl Index {
             };
             let deps = installed_dependencies(&source, &replay.root)?;
             source.scans_complete.set(true);
+            report(|m| {m.insert("lazy",1);m.insert("replay_note",deps.note.is_some() as usize);});
             let proven = deps.note.is_none() && project.note.is_none();
             let mut keys = deps.dependency_keys(Some(&replay.environment));
             same &= keys.installed == project.installed;
+            report(|m|{
+              m.insert("install_diff",(keys.installed != project.installed) as usize);
+              m.insert("environment_diff",(keys.environment != project.environment.descriptor.installed_dependencies) as usize);
+            });
             let mut kept = vec![];
             if proven && keys.environment == project.environment.descriptor.installed_dependencies {
                 for (range, packages) in &replay.runs {
                     let segment = keys.of(Some(packages));
+                    report(|m|*m.entry("segments").or_default()+=range.len());
                     kept.extend(range.clone().filter(|&at| {
                         (self.rows().get(at)).is_some_and(|((owner, _), file)| {
                             owner == name && file.dependencies == segment
@@ -509,6 +558,10 @@ impl Index {
             // successful scan. Consume the source only after the last `of`.
             drop(keys);
             source.disk.finish()?;
+            report(|m|{
+                m.insert("incomplete",(!source.scans_complete.get()) as usize);
+                m.insert("segment_equal",kept.len());
+            });
             if source.scans_complete.get() {
                 kept.iter().for_each(|at| _ = users.remove(at));
             }

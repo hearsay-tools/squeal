@@ -102,69 +102,6 @@ impl WorktreeEngine {
     /// A subset is valid only for this exact revision, and only if the
     /// writer still sees the same shared-input stamp and verified lineage.
     pub fn pending_withdrawal(&self) -> Option<Vec<TestFileRef>> {
-        self.probe_withdrawal();
-        self.actual_withdrawal()
-    }
-    fn probe_withdrawal(&self) {
-        use std::io::Write as _;
-        let Some(batch) = self.pass.as_ref() else { return };
-        let stage = batch.pass.revision();
-        if !self.pending_pass_changed() && stage.changes().is_empty() { return; }
-        let index = self.inventory.index.as_ref();
-        let impact = batch.impact.as_ref();
-        let mut v = std::collections::BTreeMap::new();
-        macro_rules! count { ($k:ident, $x:expr) => {v.insert(stringify!($k), ($x) as usize)}; }
-        count!(changes, stage.changes().len());
-        count!(no_number, stage.number().is_none());
-        count!(no_index, index.is_none());
-        count!(no_impact, impact.is_none());
-        count!(environment, !batch.environment_confirmed);
-        count!(refresh, !self.can_confirm_refresh());
-        count!(host_count, self.hosts.len() != self.config.hosts.len());
-        count!(cache, self.cache.len() != self.hosts.iter().filter(|h| !matches!(h, Host::Failed)).count());
-        count!(not_js, self.hosts.iter().filter(|h| !matches!(h,Host::Js(_) | Host::Failed)).count());
-        count!(no_omitted, self.hosts.iter().filter(|h| matches!(h,Host::Js(_)) && h.omitted().is_none()).count());
-        count!(unhealthy, self.hosts.iter().filter(|h| !h.healthy()).count());
-        count!(stale, index.is_some_and(|i| !i.fresh(&self.ledger)));
-        count!(tentative,self.tentative_inventory());
-        count!(partial,self.inventory.partial);
-        count!(restart,self.restart);
-        count!(held,self.held());
-        count!(lost,batch.lost);
-        count!(force,batch.force_withdrawal);
-        count!(withdraw_next,self.withdraw_next);
-        count!(head,self.ledger.head().is_none_or(|h| h.head != stage.head().head));
-        count!(unmerged,!stage.head().unmerged.as_ref().is_some_and(Vec::is_empty));
-        count!(moved,batch.pass.moved().len());
-        count!(touched,stage.touched().len());
-        count!(no_changes,stage.changes().is_empty());
-        count!(missing_hash,stage.changes().iter().filter(|c| c.old_hash.is_none() || c.new_hash.is_none()).count());
-        count!(patches,impact.is_some_and(|i| i.patches));
-        count!(listing_readers,impact.map_or(0, |i| i.listing_readers.len()));
-        count!(not_incremental,impact.map_or(0,|i| i.invalidations.iter().filter(|p| !scan::incremental(p)).count()));
-        count!(inventory,self.inventory.len());
-        count!(limit,self.inventory.len()/4);
-        if let Some(index) = index {
-            let mut lazy=Lazy::default();
-            let mut files: HashSet<_> = impact.into_iter().flat_map(|i| i.affected.iter().cloned()).collect();
-            count!(affected,files.len());
-            let mut counts=[0usize;8];
-            for (id, _, key) in self.inventory.rows() {
-                let a=key.globs;
-                let b=!key.unmade.is_empty();
-                let c=self.inventory.gap(id).is_some();
-                let d=!lazy.all_inputs(key);
-                for (n,item) in [a,b,c,d,key.imports.is_none(),d && key.imports.is_some(),a||b||c||d,b||c||d].into_iter().enumerate(){counts[n]+=item as usize;}
-                if a||b||c||d {files.insert(self.inventory.file(&self.ledger,id));}
-            }
-            count!(globs,counts[0]); count!(unmade,counts[1]); count!(gap,counts[2]); count!(lazy,counts[3]); count!(no_imports,counts[4]); count!(dynamic,counts[5]); count!(uncertain,counts[6]); count!(except_globs,counts[7]);
-            count!(union,files.len());count!(over_limit,files.len()>self.inventory.len()/4);
-            count!(installs,!matches!(index.installs_match(self.reg.env.root()), Ok(true)));
-        }
-        let mut f=std::fs::OpenOptions::new().create(true).append(true).open(env!("PROBE_LOG")).unwrap();
-        let _=f.write_all(format!("engine {:?}\n",v).as_bytes());
-    }
-    fn actual_withdrawal(&self) -> Option<Vec<TestFileRef>> {
         let batch = self.pass.as_ref()?;
         let stage = batch.pass.revision();
         let index = self.inventory.index.as_ref()?;
@@ -212,7 +149,7 @@ impl WorktreeEngine {
         }
         // This is the last comparison before journal capture, outside SQL.
         // On any uncertainty the Revision still commits, withdrawing all.
-        if !matches!(index.installs_match(self.reg.env.root()), Ok(true)) {
+        if !matches!(index.measured(self.reg.env.root()), Ok(true)) {
             return None;
         }
         let mut files: Vec<_> = files.into_iter().collect();
