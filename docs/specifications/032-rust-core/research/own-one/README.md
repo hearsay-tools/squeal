@@ -87,3 +87,9 @@ At `rust/crates/squeal-daemon/src/journal/batch.rs:154–169`, this means a full
 ## Repeat with the first request guard (not a release candidate)
 
 [Repeat rows](repeat.csv), `8183f31944`, build 52426626220, run 52427170530. This was an **unpaired** repeat of the 12 delayed fixes only. All 12 returned through the first part before saving the old group; 2,900 ms injected on each. Median hook 7.822 s (6.001–11.878); all 48 edits, including the preceding natural edits, agreed with plain Vitest. This timing did not establish safety: the second review found a request joining a running file before an edit could still be held behind the edit (52428024935). The replay and first request guard are excluded from the isolated inventory comparison.
+
+## Repeat with the request kept on its key
+
+[Repeat rows](joined.csv), `72b904956e` on `a58efe197f` (beta.248 sources), build 52439004759, run 52439780149. One **unpaired** repeat: all 12 delayed fixes (2,900–2,901 ms injected) started the edit's one-file run before saving the cut group. Median hook **7.967 s** (5.954–11.342); median host-free to request 1.619 s. All 48 edits, including the preceding natural edits, agreed with plain Vitest. The earlier 18.239 s baseline is from the beta.247 pair, not a simultaneous comparison.
+
+The before-edit join passed on the beta.248 sources and failed on the port of the first guard (52438327660). Run 52439004593 checks all seven requests before and during a cut, queued and running, on Node 22.19 and 26.13. A group run cannot be cut, so its request joins beside the cut; the commit case changes the group's moment after dispatch to test a join without a previous ask. The real Vitest controls use automatic baseline work, not an explicit broad checkpoint.
