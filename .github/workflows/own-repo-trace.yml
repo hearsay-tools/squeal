@@ -25,15 +25,37 @@ jobs:
           - { store: warm, group: right, round: 6 }
           - { store: warm, group: right, round: 7 }
           - { store: warm, group: right, round: 8 }
+          - { store: warm, group: right, round: 9 }
+          - { store: warm, group: right, round: 10 }
+          - { store: warm, group: right, round: 11 }
+          - { store: warm, group: right, round: 12 }
+          - { store: warm, group: right, round: 13 }
+          - { store: warm, group: right, round: 14 }
+          - { store: warm, group: right, round: 15 }
+          - { store: warm, group: right, round: 16 }
+          - { store: warm, group: right, round: 17 }
+          - { store: warm, group: right, round: 18 }
+          - { store: warm, group: right, round: 19 }
+          - { store: warm, group: right, round: 20 }
+          - { store: warm, group: right, round: 21 }
+          - { store: warm, group: right, round: 22 }
+          - { store: warm, group: right, round: 23 }
+          - { store: warm, group: right, round: 24 }
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: bundle-clocks
+          name: bundle-new
           path: bundles/bundle-new
-          run-id: 52412754043
+          run-id: 52417117367
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle-line247
+          path: bundles/bundle-line247
+          run-id: 52417117367
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         if: matrix.store == 'warm'
