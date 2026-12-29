@@ -63,11 +63,13 @@ shared writers use this protocol. It is not a general SQLite change marker.
   intact. For `store/import-edges.ts`, preserve map order, raw DEFLATE of
   JSON triples and the walk hash over uncompressed JSON. Compressor output
   need not match zlib bytes to decode. First keyed walk wins. Bind the new
-  list only with a view, imports and matching environment and compressed
-  SHA-256 on reuse. A different encoding or collision costs proof rather
-  than borrowing it. Prune superseded walks only when unheld. No pre-walk
-  view, package proof or Vitest cache-only static paths are available. Clear
-  obsolete bindings, never infer those proofs from a keyed list.
+  list only with a view, imports and matching environment and graph on
+  reuse. New walks use level 3 (032-1117). If compressed bytes differ, the
+  one complete stream must inflate to exactly the same bytes, bounded by
+  the new graph. Do not rewrite an old encoding or trust a hash alone.
+  Prune superseded walks only when unheld. No pre-walk view, package proof
+  or Vitest cache-only static paths are available. Clear obsolete bindings,
+  never infer those proofs from a keyed list.
 - Environment roots and imports default to empty arrays as in TS. Capture
   `ProjectKey::walk_files(ledger)` before ack for `environment_walks.files`.
   The order is independent of the D3 descriptor (always sorted unique).
@@ -150,10 +152,19 @@ loses it, and the next publication looks at every row.
   while that producer still holds the key in this transaction (032-1118).
   Otherwise claim and bind it again, without building its text. Even a claim
   makes SQLite read overflow pages of the list and update two markers.
-- Stopping or resting does not withdraw keys. After a withdrawal or removal,
-  peers can lose closure attribution and coverage hints until the next publication
-  repairs the affected lists. A hook without an engine can hold a pass for proof.
-  Neither the list nor its producer proves a result or carries a running claim.
+- Stopping, resting, ending a session and retiring an engine do not withdraw
+  keys. A removed worktree loses them when the cleaner deletes its rows.
+  For that deletion, delisting, a tentative rekey, a failed runner, an upgrade
+  or ledger and shared-input withdrawals, `handover.rs` remembers only the
+  producer's non-null keys and transfers each list to a peer still at that
+  key after the batch. It moves only an exact binding, keeping all times.
+  A different binding or no survivor means no writes. A final rekey publishes
+  its own list, just as before: a peer still at the old key cannot use it.
+- A foreign writer, including stable, does not call `handover`. If it removes
+  the producer's key, a peer can lose closure attribution and the uncovered
+  edit hint until the next publication for that file. There is no time bound.
+  A hook without an engine can hold a pass for proof. Neither the list nor its
+  producer proves a result or carries a running claim.
 - Only another list writes its text. The engine thread keeps a digest for each
   ordered list of path ids (`made.rs`). A key is no proof of its list: an
   absent path is not in the key.

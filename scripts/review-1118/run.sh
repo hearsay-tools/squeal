@@ -3,12 +3,24 @@ set +e
 set -u
 mkdir -p "$RUNNER_TEMP/review" rust/target/tmp
 out="$RUNNER_TEMP/review"
-base=faf18dc85631dd564f48307eed5e327fcfb63220
-head=0076b3915f6919f6caada9d79777a48f4a9298ba
+base=74a51c0c0450392fbb136c9b4233013f9968fa13
+head=f8bd6a75bdc388e1b9ad0f5cd6c4805be0e56eea
 restore() {
-  for f in lists rows; do git show "$1:rust/crates/squeal-daemon/src/inventory/$f.rs" > "rust/crates/squeal-daemon/src/inventory/$f.rs"; done
+  git archive "$1" rust | tar -x
+  printf '\nmod review_1118;\n' >> rust/crates/squeal-daemon/src/inventory/tests/mirror.rs
+  if [ "$1" = "$head" ]; then printf 'mod review_handover;\n' >> rust/crates/squeal-daemon/src/inventory/tests/mirror.rs; fi
+  cat >> rust/crates/squeal-daemon/src/service/cleaner/removal.rs <<'RUST'
+#[cfg(test)] pub(crate) fn review_remove_keys(tx: &Transaction<'_>, id: &str) -> Result<bool> { rows(tx, Main, "test_file_keys", id) }
+RUST
 }
 case "$1" in
+repair)
+ restore "$head"
+ timeout 1200 cargo test --manifest-path rust/Cargo.toml --locked -j 6 -p squeal-daemon --features dev-harness --lib review_handover_ -- --nocapture --test-threads=1 > "$out/repair-head.log" 2>&1
+ echo "repair head exit=$?"; tail -n 35 "$out/repair-head.log"
+ python3 scripts/review-1118/repair-mutations.py "$out" | tee "$out/repair-mutations.txt"
+ ;;
+
 authors)
   restore "$head"
   timeout 1200 cargo test --manifest-path rust/Cargo.toml --locked -j 6 -p squeal-daemon --features dev-harness --lib inventory::tests:: -- --skip review_ --nocapture --test-threads=1 > "$out/authors-head.log" 2>&1
@@ -36,10 +48,13 @@ checks)
   ;;
 
 random)
+ mkdir -p "$out/stable"
+ git archive squeal--v0.1.812 plugins/claude-code | tar -x -C "$out/stable"
+ ln -s "$PWD/node_modules" "$out/stable/plugins/claude-code/node_modules"
   for side in base head; do
     rev=$head; [ "$side" = base ] && rev=$base
     restore "$rev"
-    REVIEW_TRACE="$out/$side.tsv" timeout 1200 cargo test --manifest-path rust/Cargo.toml --locked -j 6 -p squeal-daemon --features dev-harness --lib review_random_1000 -- --nocapture --test-threads=1 > "$out/random-$side.log" 2>&1
+    timeout 1800 node scripts/review-1118/e2e.mjs "$out/squeal-$side" "$out/stable/plugins/claude-code" "$out" "$side" mixed-random > "$out/random-$side.log" 2>&1
     echo "random $side exit=$?"
     tail -n 10 "$out/random-$side.log"
   done

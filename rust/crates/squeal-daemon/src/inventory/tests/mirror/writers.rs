@@ -155,3 +155,125 @@ fn a_key_lost_between_parts_ends_the_cold_proof() {
     store.publish(&b);
     assert_eq!(trusted(&store, "b"), 1);
 }
+
+#[test]
+fn a_published_edit_keeps_its_hint_when_the_retained_writer_withdraws() {
+    for loss in ["root", "project", "file", "delist", "failed", "tentative"] {
+        let mut store = Store::new();
+        let (mut a, mut b, c) = (listing("a", 5), listing("b", 5), listing("c", 5));
+        for inv in [&a, &b, &c] {
+            store.publish(inv);
+        }
+        b.revision += 1;
+        b.at += 1;
+        store.publish(&b);
+        assert_eq!(
+            store.count("SELECT count(*) FROM test_files WHERE updated_by='a'"),
+            5
+        );
+        if loss == "tentative" {
+            a.tentative = true;
+            rekey(&mut a, 2, "new");
+            store.publish(&a);
+        } else if loss == "delist" {
+            a.files.remove(&file(2));
+            store.publish(&a);
+        } else {
+            let tx = store.db.transaction().unwrap();
+            if loss == "failed" {
+                withheld::Failed::all()
+                    .apply(&tx, "a", a.revision + 1)
+                    .unwrap();
+            } else if loss == "file" {
+                results::invalidate_files(&tx, "a", &[file(2)]).unwrap();
+            } else {
+                results::invalidate(&tx, "a", (loss == "project").then_some("app")).unwrap();
+            }
+            tx.commit().unwrap();
+        }
+        for id in ["b", "c"] {
+            assert_eq!(trusted(&store, id), 5, "{loss}");
+        }
+        assert_eq!(store.count("SELECT count(*) FROM test_files JOIN test_file_list_walks USING(project,path)
+            WHERE updated_by=list_updated_by AND updated_at=777 AND list_updated_at=777 AND recorded_at=777"),5);
+        assert_eq!(changes(&mut store, &b), [0; 5]);
+    }
+}
+
+#[test]
+#[ignore = "032-1118: report cost of one large withdrawal with --nocapture"]
+fn withdrawal_cost() {
+    for n in [1, 9, 10] {
+        let mut store = Store::new();
+        store.publish(&listing("0", 2600));
+        for i in 1..10 {
+            store.db.execute("INSERT INTO test_file_keys SELECT ?,project,path,key,revision,pending FROM test_file_keys WHERE worktree_id='0'",[i.to_string()]).unwrap();
+        }
+        let started = Instant::now();
+        let before = store.db.total_changes();
+        let tx = store.db.transaction().unwrap();
+        let mut batch = results::Invalidation::new(&tx).unwrap();
+        for i in 0..n {
+            assert!(batch.project(&i.to_string(), "app").unwrap());
+        }
+        batch.finish().unwrap();
+        tx.commit().unwrap();
+        eprintln!(
+            "{n} x 2600: {:?}, {} changes",
+            started.elapsed(),
+            store.db.total_changes() - before
+        );
+    }
+}
+
+#[test]
+fn a_withdrawal_cannot_repair_an_older_binding_or_transfer_to_a_different_key() {
+    for damage in [
+        "UPDATE test_file_list_walks SET list_updated_by='b'",
+        "UPDATE test_file_list_walks SET list_updated_at=0",
+        "UPDATE test_file_list_walks SET recorded_at=0",
+        "UPDATE test_file_list_walks SET key='other'",
+        "UPDATE test_file_keys SET key='other' WHERE worktree_id='b'",
+        "UPDATE test_file_keys SET key=NULL WHERE worktree_id='b'",
+        "UPDATE test_file_keys SET path='other' WHERE worktree_id='b'",
+        "UPDATE test_file_keys SET project='other' WHERE worktree_id='b'",
+    ] {
+        let mut store = Store::new();
+        for id in ["a", "b"] {
+            store.publish(&listing(id, 1));
+        }
+        store.other.execute(damage, []).unwrap();
+        let tx = store.db.transaction().unwrap();
+        results::invalidate(&tx, "a", None).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(
+            store.count("SELECT count(*) FROM test_files WHERE updated_by='a'"),
+            1,
+            "{damage}"
+        );
+    }
+}
+
+#[test]
+fn one_growth_chooses_only_a_surviving_owner() {
+    for survivors in [0, 1] {
+        let mut store = Store::new();
+        for id in ["a", "b", "c"] {
+            store.publish(&listing(id, 2));
+        }
+        let tx = store.db.transaction().unwrap();
+        let before = tx.total_changes();
+        let mut batch = results::Invalidation::new(&tx).unwrap();
+        for id in ["a", "b", "c"].into_iter().take(3 - survivors) {
+            assert!(batch.project(id, "app").unwrap());
+        }
+        batch.finish().unwrap();
+        let changed = tx.total_changes() - before;
+        tx.commit().unwrap();
+        assert_eq!(changed, if survivors == 0 { 18 } else { 20 });
+        assert_eq!(
+            store.count("SELECT count(*) FROM test_files WHERE updated_by='c'"),
+            2 * survivors as i64
+        );
+    }
+}

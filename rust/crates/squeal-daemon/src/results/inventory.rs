@@ -1,5 +1,6 @@
 mod partial;
 use super::*;
+use crate::inventory::Handover;
 pub(crate) use partial::reclassify_partial;
 use rusqlite::{Error, OptionalExtension, Statement};
 use squeal_json::{object, parse};
@@ -32,6 +33,7 @@ fn withdraw(states: &mut Statement<'_>, worktree: &str, project: Option<&str>) -
 
 pub(crate) struct Invalidation<'a> {
     tx: &'a Transaction<'a>,
+    handover: Handover<'a>,
     keys: Statement<'a>,
     states: Statement<'a>,
 }
@@ -40,12 +42,14 @@ impl<'a> Invalidation<'a> {
     pub(crate) fn new(tx: &'a Transaction<'_>) -> Result<Self> {
         Ok(Self {
             tx,
+            handover: Handover::default(),
             keys: tx.prepare(&format!("{KEYS} AND project=?2"))?,
             states: tx.prepare(WITHDRAW)?,
         })
     }
 
     pub(crate) fn project(&mut self, worktree: &str, project: &str) -> Result<bool> {
+        self.handover.project(self.tx, worktree, project)?;
         if self.keys.execute([worktree, project])? == 0 {
             return Ok(false);
         }
@@ -53,14 +57,23 @@ impl<'a> Invalidation<'a> {
         Ok(true)
     }
 
+    pub(crate) fn finish(self) -> Result<()> {
+        self.handover.finish(self.tx)
+    }
+
     pub(crate) fn files(
-        &self,
+        &mut self,
         worktree: &str,
         project: &str,
         paths: &BTreeSet<&str>,
     ) -> Result<bool> {
         let files = paths.iter().map(|path| TestFileRef::new(project, *path));
-        invalidate_files(self.tx, worktree, &files.collect::<Vec<_>>())
+        drop_files(
+            self.tx,
+            worktree,
+            &files.collect::<Vec<_>>(),
+            &mut self.handover,
+        )
     }
 }
 
@@ -72,9 +85,15 @@ pub(crate) fn invalidate(
     project: Option<&str>,
 ) -> Result<bool> {
     if let Some(project) = project {
-        return Invalidation::new(tx)?.project(worktree, project);
+        let mut batch = Invalidation::new(tx)?;
+        let changed = batch.project(worktree, project)?;
+        batch.finish()?;
+        return Ok(changed);
     }
+    let mut handover = Handover::default();
+    handover.all(tx, worktree)?;
     let changed = tx.execute(KEYS, [worktree])?;
+    handover.finish(tx)?;
     withdraw(&mut tx.prepare(WITHDRAW)?, worktree, None)?;
     Ok(changed > 0)
 }
@@ -84,12 +103,25 @@ pub(crate) fn invalidate_files(
     wt: &str,
     files: &[TestFileRef],
 ) -> Result<bool> {
+    let mut handover = Handover::default();
+    let changed = drop_files(tx, wt, files, &mut handover)?;
+    handover.finish(tx)?;
+    Ok(changed)
+}
+
+fn drop_files<'a>(
+    tx: &'a Transaction<'_>,
+    wt: &str,
+    files: &[TestFileRef],
+    handover: &mut Handover<'a>,
+) -> Result<bool> {
     let mut keys = tx.prepare(&format!("{KEYS} AND project=?2 AND path=?3"))?;
     let mut states = tx.prepare(&format!("UPDATE known_states SET validity=CASE WHEN outcome='unknown' THEN ?5 ELSE ?4 END, pending_phase=NULL WHERE {SCOPE} AND (validity IN ('current','pending') OR pending_phase IS NOT NULL)"))?;
     let (stale, _) = classify(Outcome::Pass, None, None, None);
     let (unknown, _) = classify(Outcome::Unknown, None, None, None);
     let mut changed = false;
     for f in files {
+        handover.file(tx, wt, &f.project, &f.path)?;
         changed |= keys.execute([wt, &f.project, &f.path])? > 0;
         states.execute(params![wt, f.project, f.path, stale, unknown])?;
     }

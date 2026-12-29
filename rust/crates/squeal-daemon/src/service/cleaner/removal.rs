@@ -230,7 +230,13 @@ fn rows(tx: &Transaction<'_>, kind: StoreKind, table: &str, id: &str) -> Result<
     let (mut find, mut delete) = (tx.prepare(&find)?, tx.prepare(&delete)?);
     let width = find.column_count();
     let end = Instant::now() + HOLD;
-    let mut parts = ROWS / PART;
+    // A key deletion may now move the list and its exact binding. Bound
+    // the whole write as before, including the store's marker triggers.
+    let mut parts = if table == "test_file_keys" {
+        ROWS / PART / 3
+    } else {
+        ROWS / PART
+    };
     // A pass over code stages its new rows beside the old ones.
     let staged = (kind == Code).then(|| format!("{id} recount"));
     for id in std::iter::once(id).chain(staged.as_deref()) {
@@ -242,9 +248,17 @@ fn rows(tx: &Transaction<'_>, kind: StoreKind, table: &str, id: &str) -> Result<
             let found = find
                 .query_map([id], |r| (0..width).map(|i| r.get(i)).collect())?
                 .collect::<Result<Vec<Vec<Cell>>>>()?;
+            let mut handover = crate::inventory::Handover::default();
             for key in &found {
+                if table == "test_file_keys" {
+                    let [_, Cell::Text(project), Cell::Text(path)] = key.as_slice() else {
+                        return Err(rusqlite::Error::InvalidQuery);
+                    };
+                    handover.file(tx, id, project, path)?;
+                }
                 delete.execute(params_from_iter(key))?;
             }
+            handover.finish(tx)?;
             if found.len() < PART {
                 break;
             }
@@ -292,3 +306,6 @@ fn named(tx: &Transaction<'_>, w: &Worktree) -> Result<Vec<String>> {
     }
     Ok(keys)
 }
+
+#[cfg(test)]
+pub(crate) fn review_remove_keys(tx: &Transaction<'_>, id: &str) -> Result<bool> { rows(tx, Main, "test_file_keys", id) }
