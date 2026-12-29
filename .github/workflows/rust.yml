@@ -9,13 +9,19 @@ env:
   CARGO_INCREMENTAL: '0'
   CARGO_TERM_COLOR: never
 jobs:
-  base:
+  repair:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {version: repair1120, commit: c0a76098b62d5068e18a8cc93c5ccade1f539895}
+          - {version: repair1130, commit: d21b9d7d8c3583b7e9f6ab3dab5c46a910619930}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b144239dbabde455cccf648231870fe4e91054be
+          ref: ${{ matrix.commit }}
           path: candidate
       - uses: actions/cache/restore@v4
         with:
@@ -28,41 +34,43 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 52601500901
-          name: line254-bundles
-      - name: Build base once and keep its unchanged runner bundle beside it
-        run: |
+          run-id: 52606292393
+          name: attribution-bundles
+      - run: |
           mkdir -p "$RUNNER_TEMP/rv"
           export TMPDIR="$RUNNER_TEMP/rv"
-          tar -xzf bundles.tgz
+          tar -xzf attribution-bundles.tgz
           cd candidate/rust
-          test "$(git rev-parse HEAD)" = b144239dbabde455cccf648231870fe4e91054be
+          test "$(git rev-parse HEAD)" = '${{ matrix.commit }}'
           rustup toolchain install
           cargo build --locked --release -p squeal-cli
           cd ../..
-          cp -a bundles/head bundles/base
-          cp candidate/rust/target/release/squeal bundles/base/bin/squeal
-          chmod +x bundles/base/bin/squeal bundles/head/bin/squeal
-          tar -czf "$RUNNER_TEMP/attribution-bundles.tgz" bundles
+          cp -a bundles/head bundles/${{ matrix.version }}
+          cp candidate/rust/target/release/squeal bundles/${{ matrix.version }}/bin/squeal
+          chmod +x bundles/${{ matrix.version }}/bin/squeal
+          tar -czf "$RUNNER_TEMP/repair-bundles.tgz" bundles/${{ matrix.version }}
       - uses: actions/upload-artifact@v4
         with:
-          name: attribution-bundles
-          path: ${{ runner.temp }}/attribution-bundles.tgz
+          name: bundles-${{ matrix.version }}
+          path: ${{ runner.temp }}/repair-bundles.tgz
   attribution:
-    needs: base
+    needs: repair
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {version: head, series: 2, manual: ''}
-          - {version: stable, series: 2, manual: ''}
-          - {version: base, series: 2, manual: ''}
-          - {version: base, series: 2, manual: '--manual'}
           - {version: head, series: 71, manual: ''}
           - {version: head, series: 83, manual: ''}
-          - {version: head, series: 131, manual: ''}
+          - {version: base, series: 71, manual: '--manual'}
+          - {version: base, series: 83, manual: '--manual'}
+          - {version: stable, series: 71, manual: ''}
+          - {version: stable, series: 83, manual: ''}
+          - {version: repair1120, series: 71, manual: ''}
+          - {version: repair1120, series: 83, manual: ''}
+          - {version: repair1130, series: 71, manual: '--manual'}
+          - {version: repair1130, series: 83, manual: '--manual'}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -70,15 +78,22 @@ jobs:
           node-version: '22.19.0'
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: 52606292393
           name: attribution-bundles
-      - name: Attribute the original disparity, then observe without new demand
-        run: |
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bundles-repair*
+          path: repairs
+      - run: |
           mkdir -p "$RUNNER_TEMP/rv" out
           tar -xzf attribution-bundles.tgz
-          chmod +x bundles/base/bin/squeal bundles/head/bin/squeal
+          tar -xzf repairs/bundles-repair1120/repair-bundles.tgz
+          tar -xzf repairs/bundles-repair1130/repair-bundles.tgz
+          chmod +x bundles/*/bin/squeal
           TMPDIR="$RUNNER_TEMP/rv" python3 review254/attribution.py --bundles bundles --version '${{ matrix.version }}' --series '${{ matrix.series }}' ${{ matrix.manual }} --out out
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: attribution-${{ matrix.version }}-${{ matrix.series }}-${{ matrix.manual == '' && 'auto' || 'manual' }}
+          name: debt-${{ matrix.version }}-${{ matrix.series }}
           path: out

@@ -10,13 +10,17 @@ def snapshot(path):
 class Diagnostic(Fixture):
  def __init__(self,bundles,version,out,manual):
   super().__init__(bundles,'head' if version=='base' else version)
-  if version=='base':self.cli=[bundles/'base/bin/squeal']
-  self.version=version;self.out=out;self.manual=manual;self.samples=[];self.follow=[];self.active=False
+  if version!='stable':self.cli=[bundles/version/'bin/squeal']
+  self.version=version;self.out=out;self.manual=manual;self.current_roots=[];self.samples=[];self.follow=[];self.active=False
  def clone(self,n,baseline,older=False):
   value=super().clone(n,baseline,older)
-  if self.manual:
-   answer=self.call(['import',str(self.export)],value[2][0]);self.samples.append({'manual_import':answer})
+  self.current_roots=value[2]
+  if self.manual and n=='sharing':pass
   return value
+ def publish(self,remote,kind):
+  super().publish(remote,kind)
+  if self.manual and kind!='unreadable':
+   answer=self.call(['import',str(self.export)],self.current_roots[0]);self.samples.append({'manual_import':answer,'timing':'publication'})
  def call(self,args,root,**kwargs):
   r=super().call(args,root,**kwargs)
   if args[0]=='status' and hasattr(self,'db') and self.db.exists():
