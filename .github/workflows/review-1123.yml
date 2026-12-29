@@ -34,6 +34,7 @@ jobs:
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
       - name: Exact candidate lint typecheck and bundle drift
         run: |
+          git fetch --depth 1 origin ac31fea3a541d8df871b25d06dbb9b5fd489ac14
           git worktree add "$RUNNER_TEMP/exact" ac31fea3a541d8df871b25d06dbb9b5fd489ac14
           ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/exact/node_modules"
           cd "$RUNNER_TEMP/exact"

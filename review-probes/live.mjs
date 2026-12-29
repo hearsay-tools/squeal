@@ -14,7 +14,7 @@ for(const kind of ['stable','rust']) {
  const cli=args=>cp(kind==='rust'?[binary,...args]:[process.execPath,join(bundle,'cli/squeal.mjs'),...args],root,env);
  const hook=(event='post-tool-batch',session='review')=>cp(kind==='rust'?[binary,'hook','claude-code',event]:[process.execPath,join(bundle,event+'.mjs')],root,env,JSON.stringify({session_id:session,cwd:root,hook_event_name:event==='session-start'?'SessionStart':'PostToolBatch',source:'startup',tool_calls:[{tool_name:'Edit'}]}));
  const config=join(root,'squeal.config.json'),personal=join(home,'.config/squeal/config.json');
- const put=(p,v)=>{if(existsSync(p)){chmodSync(p,0o700);rmSync(p,{recursive:true});} if(v===null)mkdirSync(p);else {writeFileSync(p,v);if(caseName.endsWith('unreadable'))chmodSync(p,0o000);}};
+ const put=(p,v)=>{if(existsSync(p)){chmodSync(p,0o700);rmSync(p,{recursive:true});} if(v===null)mkdirSync(p);else {writeFileSync(p,v);}};
  const log=(phase,v)=>console.log(JSON.stringify({kind:'live',case:caseName,engine:kind,phase,...v}));
  const mark=()=>{try{return readFileSync(join(root,'.review-runs'),'utf8').trim().split('\n').filter(Boolean)}catch{return[]}};
  const snap=()=>{let r=cli(['status','--json']);let s;try{s=JSON.parse(r.out)}catch{}return{...r,status:s,runs:mark()}};
@@ -26,7 +26,7 @@ for(const kind of ['stable','rust']) {
   put(config,JSON.stringify(cfg));cp(['git','add','.'],root,env);cp(['git','commit','-qm','fixture'],root,env);
   const personalCase=caseName.startsWith('personal-'),name=caseName.replace('personal-','');
   const cold=!(name==='selector'||name==='rapid'||name==='simultaneous'||name==='restart'||name==='worktrees'||name==='prepare');
-  if(cold) {put(personalCase?personal:config,cases[name]);log('cold-start',hook('session-start'));await pause(2000);await sampleHooks('cold');put(personalCase?personal:config,personalCase?'{}':JSON.stringify(cfg));await sampleHooks('repair');}
+  if(cold) {put(personalCase?personal:config,cases[name]);if(name==='unreadable')chmodSync(personalCase?personal:config,0o000);log('cold-start',hook('session-start'));await pause(2000);await sampleHooks('cold');put(personalCase?personal:config,personalCase?'{}':JSON.stringify(cfg));await sampleHooks('repair');}
   else {
    log('good-start',hook('session-start'));await pause(2000);log('good-status',snap());
    if(name==='selector')put(config,JSON.stringify({...cfg,checks:[{...cfg.checks[0],tests:['a.test.mjs',7]}]}));
