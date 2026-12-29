@@ -578,7 +578,7 @@ impl WorktreeEngine {
         self.listed.begin(!self.regrown);
         // A parked session has not seen the next listing's invalidations.
         self.close_beside()?;
-        let next = Config::read(&self.reg).map_err(|e| self.no_runner(e))?;
+        let next = self.config.reload(&self.reg).map_err(|e| self.no_runner(e))?;
         let (nodes, bad) = next.project_nodes();
         let reload = !self.config.same_settings(&next);
         if reload && self.flights.iter().any(Flight::active) {

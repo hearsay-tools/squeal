@@ -204,7 +204,7 @@ impl WorktreeEngine {
             || d.stop.load(Ordering::Acquire)
             || self.restart
             || d.install.as_ref() != Some(&install(&self.config.effective)?)
-            || !self.config.same_settings(&Config::read(&self.reg)?)
+            || !self.config.same_settings(&self.config.reload(&self.reg)?)
             || !self.check_project_nodes()
         {
             return Err(io::Error::other("listing expired"));

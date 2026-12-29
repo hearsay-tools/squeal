@@ -5,7 +5,8 @@ type Peers = HashMap<TestFileRef, Known>;
 
 impl WorktreeEngine {
     pub(super) fn refresh(&mut self) -> io::Result<Option<Index>> {
-        if self.hosts.is_empty() && !self.tentative_inventory() {
+        // A worktree of only prepared projects deliberately has no hosts.
+        if self.hosts.is_empty() && !self.config.hosts.is_empty() && !self.tentative_inventory() {
             return Err(io::Error::other("no runner host"));
         }
         if self.hosts.iter().any(|h| h.omitted().is_none()) {
@@ -445,7 +446,7 @@ impl WorktreeEngine {
         if self.completion_moved(at)? {
             return Ok(());
         }
-        let config = Config::read(&self.reg)?;
+        let config = self.config.reload(&self.reg)?;
         if !self.config.same_settings(&config) {
             self.invalidate_hosts();
             return Ok(());
