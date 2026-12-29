@@ -57,3 +57,16 @@ patch('test/harness/bundle-helpers.ts','  return runTimed(process.execPath, args
   return runTimed(process.execPath, args, stdin, env, cwd);''')
 patch('test/e2e/plugins.ts','codexCommand(copy, CODEX_EVENT[hook]), JSON.stringify(input)', '''process.env.PROBE_TARGET==='R' ? `${process.env.SQUEAL_BIN} hook codex ${hook==='post-tool-batch'?'post-tool-use':hook}` : codexCommand(copy, CODEX_EVENT[hook]), JSON.stringify(input)''')
 patch('test/e2e/antigravity-plugin.ts','antigravityCommand(copy, event, index), JSON.stringify(payload)', '''process.env.PROBE_TARGET==='R' ? `${process.env.SQUEAL_BIN} hook antigravity ${event==='PreInvocation'?'pre-invocation':hook}` : antigravityCommand(copy, event, index), JSON.stringify(payload)''')
+# Preserve public output for diagnostics, without changing assertions.
+needle='  return { child, exited, stdout: () => out, stderr: () => err };'
+patch('test/daemon/helpers.ts',needle,'''  void exited.then(x => process.getBuiltinModule('fs').appendFileSync(process.env.PROBE_LOG, JSON.stringify([args,x.code,out.slice(0,3500),err.slice(0,1500)])+'\\n'));
+'''+needle)
+needle='    const json = run.stdout === "" ? null : (JSON.parse(run.stdout) as HookJson);'
+patch('test/e2e/harness.ts',needle,'''    process.getBuiltinModule('fs').appendFileSync(process.env.PROBE_LOG, JSON.stringify([[this.kind.name,name],run.code,run.stdout.slice(0,2000),run.stderr.slice(0,500)])+'\\n');
+'''+needle)
+needle='    if (!status.available) throw new Error(`status unavailable: ${status.message}`);'
+patch('test/e2e/harness.ts',needle,needle+'''
+    const record = JSON.stringify([this.kind.name, status.revision, status.daemon?.state,status.holds,status.counts,status.knownFailures?.length,status.outstanding]);
+    if(this.lastRecord!==record){
+      process.getBuiltinModule('fs').appendFileSync(process.env.PROBE_LOG,JSON.stringify([['status','--json'],run.code,record,run.stderr.slice(0,500)])+'\\n'); this.lastRecord=record;
+    }''')
