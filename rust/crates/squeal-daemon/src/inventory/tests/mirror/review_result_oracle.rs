@@ -15,7 +15,10 @@ fn publish(s:&mut Store,t:&mut Tree,log:&mut impl Write) {
  emit(log,object!{"kind"=>"publish","wt"=>&t.inv.worktree,"files"=>Value::Array(rows)});
 }
 fn run(s:&mut Store,t:&Tree,i:usize,id:&str,fail:bool,log:&mut impl Write) {
- let Some(k)=&t.inv.files[&file(i)].key else{return;};let tx=s.db.transaction().unwrap();crate::results::review_record(&tx,&t.inv.worktree,&file(i),k,id,t.inv.at,fail).unwrap();tx.commit().unwrap();
+ let Some(k)=&t.inv.files[&file(i)].key else{return;};
+ let held:Option<String>=s.db.query_row("SELECT key FROM test_file_keys WHERE worktree_id=? AND project='app' AND path=?",params![t.inv.worktree,format!("t{i}")],|r|r.get(0)).optional().unwrap().flatten();
+ if held.as_ref()!=Some(k){return;}
+ let tx=s.db.transaction().unwrap();crate::results::review_record(&tx,&t.inv.worktree,&file(i),k,id,t.inv.at,fail).unwrap();tx.commit().unwrap();
  emit(log,object!{"kind"=>"run","id"=>id,"wt"=>&t.inv.worktree,"path"=>format!("t{i}"),"key"=>k,"inputs"=>inputs(t,i),"outcome"=>if fail{"fail"}else{"pass"}});
 }
 #[test]
