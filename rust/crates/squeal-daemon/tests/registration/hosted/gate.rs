@@ -113,9 +113,9 @@ pub fn resolver(gate: Gate, cpus: usize) -> Resolve {
         if let Err(e) = &resolved {
             gate.record(r.root, e);
         }
-        let mut config = resolved?.config;
+        let mut config = resolved?;
         if rename {
-            config.id = "another-worktree".into();
+            config.config.id = "another-worktree".into();
         }
         Ok(config)
     })

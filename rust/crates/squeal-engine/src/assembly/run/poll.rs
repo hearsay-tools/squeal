@@ -104,6 +104,11 @@ impl WorktreeEngine {
             {
                 part.forget(&f.extended());
             }
+            // Loss is not a terminal reply. Hold through retirement of
+            // the broken host (the Flight drops its host before its slots).
+            if !f.lost_or_not_started() {
+                f.group_slots.clear();
+            }
             // Its processes are gone: another file can have its place (032-602).
             if f.clean() && self.scheduler.answered(f.tier.id) {
                 f.left_place = true;

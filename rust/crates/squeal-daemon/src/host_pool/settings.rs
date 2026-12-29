@@ -41,6 +41,7 @@ pub struct Inputs<'a> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct HostSettings {
     pub config: Config,
+    pub user_group_slots: bool,
     /// The user config read: the note names it, and its newest stored note is keyed by it.
     pub path: PathBuf,
     /// `capacity.projects`' key for this worktree: its repository's main worktree root, or
@@ -93,6 +94,7 @@ pub fn resolve(inputs: &Inputs<'_>) -> io::Result<HostSettings> {
     };
     Ok(HostSettings {
         config,
+        user_group_slots: user.user_group_slots,
         note: user.note(),
         path,
         repository,

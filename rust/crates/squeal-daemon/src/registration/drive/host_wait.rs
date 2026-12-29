@@ -32,6 +32,7 @@ struct Lane {
 }
 
 pub(super) struct Desk {
+    slots: host_slots::Slots,
     lanes: BTreeMap<String, Lane>,
     trouble: Option<Arc<str>>,
     /// What the system refuses to watch, and what the store shows (032-916).
@@ -66,6 +67,7 @@ impl Desk {
 
     fn empty(at: i64) -> Self {
         Self {
+            slots: Default::default(),
             lanes: BTreeMap::new(),
             trouble: None,
             limit: (None, None),
@@ -99,6 +101,7 @@ impl Desk {
             })
             .collect::<Vec<_>>();
         self.turn(asked, &running, planned && !decision.started, clock);
+        self.slots.observe(e);
         self.trouble = decision.trouble;
         self.limit.0 = e.watch_limit();
     }
@@ -137,6 +140,7 @@ impl Desk {
     /// Nothing waits, and the store says so.
     pub fn still(&self) -> bool {
         self.job.is_none()
+            && self.slots.still()
             && self.lanes.is_empty()
             && self.row.0.is_empty()
             && self.trouble == self.note.0
@@ -150,7 +154,10 @@ impl Desk {
             match job.poll(writer) {
                 Ok(Step::Pending(job)) => return self.job = Some(job),
                 Ok(Step::Committed(())) => (),
-                Err(e) => eprintln!("capacity status: {e}"),
+                Err(e) => {
+                    self.slots.retry();
+                    eprintln!("capacity status: {e}");
+                }
             }
         }
         if let Some(job) = self.due(&owner.id, now, at) {
@@ -159,6 +166,9 @@ impl Desk {
     }
 
     fn due(&mut self, id: &str, now: u64, at: i64) -> Option<Job<()>> {
+        if let Some(job) = self.slots.due(id) {
+            return Some(job);
+        }
         let shown = |l: &Lane| now.saturating_sub(l.began) >= SHOWN_MS;
         let names: Vec<String> = (self.lanes.iter().filter(|(_, l)| shown(l)))
             .map(|(name, _)| name.clone())
@@ -194,9 +204,12 @@ impl Desk {
     }
 
     /// The owner ends, and its lanes with it.
-    pub fn stop(self, owner: &Owner) {
+    pub fn stop(mut self, owner: &Owner) {
         if self.job.is_some() || !self.row.0.is_empty() {
             wait(put(&owner.id, String::new()), owner);
+        }
+        if let Some(job) = self.slots.stop(&owner.id) {
+            wait(job, owner);
         }
         if let Some(Some(_)) = self.limit.1
             && let Some(job) = say(&owner.id, watch_limit::TOPIC, None)
@@ -243,7 +256,7 @@ fn say(id: &str, topic: &'static str, text: Option<String>) -> Option<Job<()>> {
     job.inspect_err(|e| eprintln!("capacity status: {e}")).ok()
 }
 
-fn write(
+pub(super) fn write(
     id: &str,
     f: impl Fn(&Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
 ) -> Job<()> {

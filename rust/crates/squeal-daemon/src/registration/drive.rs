@@ -2,6 +2,7 @@ mod checkpoint;
 pub(super) mod claims;
 mod failed;
 pub(super) use failed::record_ended;
+mod host_slots;
 mod host_wait;
 #[cfg(test)]
 #[path = "../../tests/registration/idle.rs"]

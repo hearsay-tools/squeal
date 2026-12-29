@@ -48,6 +48,8 @@ pub struct UserConfig {
     pub path: PathBuf,
     /// `capacity.hostSlots`: the CPUs less one, at least 1, by default; cut to the CPUs.
     pub host_slots: usize,
+    /// `capacity.groupSlotScope: "user"`. Otherwise each clone has its own slots.
+    pub user_group_slots: bool,
     /// `capacity.backgroundShare`, from 0 to 1.
     pub background_share: f64,
     /// `capacity.projects`: each root, normalized, with its cap, the tighter of two spellings.
@@ -138,6 +140,9 @@ fn config(path: &Path, cpus: usize, applied: apply::Applied) -> UserConfig {
     UserConfig {
         path: path.to_owned(),
         host_slots,
+        user_group_slots: applied
+            .kept("capacity.groupSlotScope")
+            .is_some_and(|v| *v == "user"),
         background_share,
         projects: applied.projects.0,
         problems: applied.problems,

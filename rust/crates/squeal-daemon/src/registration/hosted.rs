@@ -5,13 +5,17 @@
 //! return can plan. See `NOTES.md`, "Hosted registration".
 use super::{Owner, Owners};
 use crate::{
-    host_pool::{runtime::Runtime, settings::host_env, thread::Submitted},
+    host_pool::{
+        runtime::Runtime,
+        settings::{HostSettings, host_env},
+        thread::Submitted,
+    },
     scratch::Scratch,
     socket::Settings,
     writer::Writer,
 };
 use squeal_presence::host::HostEnv;
-use squeal_scheduler::capacity::{Admission, host::Config};
+use squeal_scheduler::capacity::Admission;
 use std::{
     io,
     path::{Path, PathBuf},
@@ -30,10 +34,10 @@ pub struct Root<'a> {
     pub env: &'a HostEnv,
 }
 
-/// Resolves one root's host `Config`. Runs once per registration on that
+/// Resolves one root's host `HostSettings`. Runs once per registration on that
 /// root's owner thread, never under the pool's root lock or on the agent.
 /// `Err` refuses the registration (032-403 decides which inputs refuse).
-pub type Resolve = Box<dyn Fn(&Root<'_>) -> io::Result<Config> + Send + Sync>;
+pub type Resolve = Box<dyn Fn(&Root<'_>) -> io::Result<HostSettings> + Send + Sync>;
 
 impl Owners {
     /// Owners on the host's `Capacity` and clock origin (the service since
@@ -74,7 +78,7 @@ pub struct Host {
 /// The outcome of the hosted step, before anything else starts.
 pub(super) enum Admit {
     /// Limits are set and the worktree is queued for the agent.
-    Queued,
+    Queued(Box<super::slots::Slots>),
     /// The handle was stopped while resolving: nothing was submitted.
     Stopped,
 }
@@ -116,12 +120,13 @@ impl Host {
         admission: &Admission,
     ) -> io::Result<Admit> {
         let env = self.env(settings);
-        let config = (self.resolve)(&Root {
+        let resolved = (self.resolve)(&Root {
             worktree_id: &owner.id,
             root: &settings.root,
             common_dir: owner.pool.scratch.common_dir(),
             env: &env,
         })?;
+        let config = resolved.config;
         if config.id != owner.id {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -131,11 +136,12 @@ impl Host {
         if owner.mail.stopped() {
             return Ok(Admit::Stopped);
         }
+        let slots = super::slots::Slots::new(owner, &env, resolved.user_group_slots);
         match self
             .runtime
             .register(admission, Runtime::worktree(env, config))
         {
-            Submitted::Queued => Ok(Admit::Queued),
+            Submitted::Queued => Ok(Admit::Queued(Box::new(slots))),
             refused => Err(io::Error::new(
                 io::ErrorKind::BrokenPipe,
                 format!("the execution host refused {}: {refused:?}", owner.id),

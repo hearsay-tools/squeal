@@ -13,6 +13,7 @@ pub(crate) mod notes;
 pub mod projection;
 mod remote;
 mod root_lock;
+mod slots;
 mod temp;
 mod threads;
 mod trace;
@@ -52,6 +53,7 @@ pub(crate) use temp::{LIMIT, clean_abandoned};
 #[derive(Clone)]
 pub struct Owners(Arc<Pool>);
 struct Pool {
+    slots: slots::Local,
     prune: remote::Prune,
     scratch: Scratch,
     writer: Writer,
@@ -99,6 +101,7 @@ impl Owners {
     ) -> io::Result<Self> {
         temp::validate(&temp_parent)?;
         Ok(Self(Arc::new(Pool {
+            slots: Default::default(),
             prune: Default::default(),
             coverage_generation: Arc::default(),
             scratch,
@@ -275,10 +278,14 @@ impl Owner {
         let mut lock = None;
         let live = self.pool.scratch.is_live();
         let result = catch_unwind(AssertUnwindSafe(|| -> io::Result<bool> {
+            let mut slots = None;
             if let Some(host) = &self.pool.host {
                 // Before the journal, engine, lint or remote return plans.
                 match host.admit(&self, &settings, seat.admission.as_ref().unwrap())? {
-                    hosted::Admit::Queued => started = true,
+                    hosted::Admit::Queued(group_slots) => {
+                        started = true;
+                        slots = Some(group_slots);
+                    }
                     hosted::Admit::Stopped => {
                         journal::fence(&self.pool.writer, &self.id)?;
                         return Ok(false);
@@ -305,6 +312,10 @@ impl Owner {
                 && checkout::verified(self.pool.scratch.common_dir(), &settings.root);
             start.done("looking at the checkout");
             let mut j = self.start(settings, commit)?;
+            if let Some(mut slots) = slots {
+                j.engine_mut()
+                    .group_slots(move |name, cap, files| slots.take(name, cap, files));
+            }
             j.first_result = self.mail.trace.result.clone();
             j.mapper.pid = self.mail.trace.mapper.clone();
             j.coverage_generation = self.pool.coverage_generation.clone();

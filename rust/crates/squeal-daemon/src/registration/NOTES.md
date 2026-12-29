@@ -51,7 +51,7 @@ runtime, the resolver, and for a development scratch a runtime directory of
 its own, for registrations that name none. `Owners::new` is clone-only and
 only tests use it.
 
-`hosted::Resolve` is `Fn(&hosted::Root) -> io::Result<Config>`. `Root`
+`hosted::Resolve` is `Fn(&hosted::Root) -> io::Result<HostSettings>`. `Root`
 carries the registration's own worktree id, root, the clone's common dir
 and `settings::host_env(&settings.env, &settings.home)`. It runs **once per
 registration on that root's owner thread**, as the first step of startup:
@@ -566,3 +566,30 @@ deadline first. Submit all names once: the completed file can now contribute
 zero while another group still needs a run. Counts do not prove completion.
 This comparison does not lease the handoff or freeze disk. The next poll and
 TakeHold still have to prove current evidence and the original turn.
+
+## Group slots (032-1127)
+
+The hosted resolver keeps `capacity.groupSlotScope` alongside the CPU
+settings. Only a group with `limits.maxParallel` tries a shared slot, once
+its trigger, dependencies and CPU offer allow it to start. `step_with_slots`
+tries the permits in index order with zero busy timeout, never holding the
+clone mutex during I/O. A partial set narrows the run and its charge.
+`Turn::finish` returns unused CPU offers. An empty set starts nothing and
+rechecks once per group after a second, not once per file. A waiting group
+does not cut background work on every retry. A synthetic quiet plan takes
+nothing. A real flight holds its SQLite connections through cancellation,
+not just until the request to cancel. A dead daemon loses its locks.
+
+`slots.rs` uses stable's `slow.lock`, `slow.<i>.lock` and
+`group.<name>.<i>.lock`, `holder` and `holding` in the user's runtime directory
+or its `repo.<hash>` child (default). The id is stable's `repository-id` in
+the common store directory. Development scratch never creates this file in
+the live clone. `drive/host_slots.rs` publishes changes to `slow-tier:<id>`
+and `group-tier:<id>` for status and ps. A slot error leaves the group
+waiting with a note, cleared on recovery. Local reservations avoid opening
+another connection for a busy permit held here.
+
+A first queued run has no inherited `test_file_keys.pending` debt. The same
+transaction publishes and clears `slot-queue:<id>` with the waiting groups'
+queued file names and keys. `ps` counts only matching keys with no existing
+queue mark or running claim. This does not create debt on a restart.

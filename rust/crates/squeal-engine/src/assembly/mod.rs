@@ -40,6 +40,8 @@ mod second;
 mod shared_walks;
 pub use second::Asked;
 pub use shared_walks::{WalkPrint, WalkScope, WalkStore};
+mod slots;
+pub use slots::GroupSlot;
 mod standing;
 mod status;
 mod stored;
@@ -213,6 +215,7 @@ enum State {
 }
 
 pub struct WorktreeEngine {
+    slots: slots::Slots,
     claim_before_send: bool,
     /// No run starts any more (`stop_runs`).
     stopping: bool,
@@ -402,6 +405,7 @@ impl WorktreeEngine {
             .name("test leftovers".into())
             .spawn(move || squeal_wire::leftovers::end_of_dead_daemons(&root))?;
         Ok(Self {
+            slots: slots::Slots::default(),
             claim_before_send: false,
             stopping: false,
             kit: None,

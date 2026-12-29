@@ -7,6 +7,7 @@ impl WorktreeEngine {
         at: i64,
         sample: impl FnOnce() -> Option<f64>,
     ) -> io::Result<()> {
+        let group_slots = std::mem::take(&mut self.slots.held);
         if let Some(remains) = self.remains.take() {
             let _ = remains.join();
         }
@@ -210,6 +211,7 @@ impl WorktreeEngine {
         }
         let place = self.flights.iter().position(|f| f.aside);
         let flight = Flight {
+            group_slots,
             owned,
             detached: false,
             covered: false,

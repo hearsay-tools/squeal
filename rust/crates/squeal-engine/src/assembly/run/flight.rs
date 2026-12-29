@@ -74,6 +74,8 @@ pub(in crate::assembly) struct Flight {
     pub waits: bool,
     /// How many bytes it keeps from its end to its save.
     pub keeps: usize,
+    /// Shared capacity for the whole run, through cancellation and host loss.
+    pub(super) group_slots: Vec<Box<dyn Send>>,
 }
 /// Most cut runs end within 1.7 s, also on a slow machine (032-1076).
 const CUT_ENDS_MS: u64 = 2_000;

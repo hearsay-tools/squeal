@@ -5,6 +5,8 @@
 mod first_turn;
 #[path = "gate.rs"]
 mod gate;
+#[path = "groups.rs"]
+mod groups;
 #[path = "joined.rs"]
 mod joined;
 #[path = "startup.rs"]

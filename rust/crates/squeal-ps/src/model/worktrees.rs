@@ -32,7 +32,7 @@ pub struct ServedWorktree {
     /// Manual test files apart from pending, with their configured names.
     pub on_request: Option<f64>,
     pub request_groups: BTreeSet<String>,
-    /// Only a published remote state. Not inferred from the number of runners.
+    /// Only a published remote or slot wait. Not inferred from the number of runners.
     pub wait: Option<&'static str>,
 }
 
@@ -229,6 +229,24 @@ fn read_one(db: &Connection, id: &str) -> Result<Reading, String> {
             _ => {}
         }
     }
+    // A native first run can wait before its first claim. The slot queue is
+    // published with its reason and cleared with it. Match only a still-named
+    // key and never double-count a persisted queue entry or a running claim.
+    let waiting = "SELECT value FROM meta WHERE key=? AND length(value)<=8388608";
+    if let Some(row) = get(db, waiting, [format!("slot-queue:{id}")])? {
+        let sql = "SELECT DISTINCT k.project,k.path,k.key
+            FROM json_each(CASE WHEN json_valid(?1) THEN ?1 ELSE '[]' END) AS f
+            CROSS JOIN test_file_keys k ON k.worktree_id=?2
+            AND k.project=json_extract(f.value,'$.project')
+            AND k.path=json_extract(f.value,'$.path') AND k.key=json_extract(f.value,'$.key')
+            WHERE f.type='object' AND k.pending IS NULL";
+        for r in all(db, sql, [row.text("value")?.as_str(), id])? {
+            queued.push((
+                TestFileRef::new(r.text("project")?, r.text("path")?),
+                Some(r.text("key")?),
+            ));
+        }
+    }
     work.running = Some(running);
     work.pending = Some(queued.len() as f64);
     work.on_request = Some(0.0);
@@ -236,6 +254,29 @@ fn read_one(db: &Connection, id: &str) -> Result<Reading, String> {
         let meta = "SELECT value FROM meta WHERE key=?";
         if let Some(row) = get(db, meta, [format!("remote-summary:{id}")])? {
             work.wait = remote_wait(&row.text("value")?);
+        }
+        if work.wait.is_none() {
+            let sql = "SELECT key,value FROM meta WHERE key IN (?,?) AND length(value)<=8388608";
+            let keys = [format!("slow-tier:{id}"), format!("group-tier:{id}")];
+            for row in all(db, sql, keys)? {
+                let Ok(activity) = squeal_json::parse(&row.text("value")?) else {
+                    continue;
+                };
+                let waiting = |v: &Value| {
+                    v["kind"].as_str() == Some("waiting") && v["for"].as_str() == Some("slot")
+                };
+                let held = if row.text("key")?.starts_with("slow-tier:") {
+                    waiting(&activity)
+                } else {
+                    activity
+                        .as_object()
+                        .is_some_and(|o| o.iter().any(|(_, v)| waiting(v)))
+                };
+                if held {
+                    work.wait = Some("waiting for group slot");
+                    break;
+                }
+            }
         }
         // A fast checkpoint need not ask for a manual group. Use the actual selection.
         let open = "SELECT test_files FROM checkpoints WHERE worktree_id=?

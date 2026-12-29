@@ -93,7 +93,7 @@ impl WorktreeEngine {
 
     // Remember genuine scheduler sleeps across watch polls. Never cache a
     // capacity denial: a new external offer can arrive before the retry.
-    fn plan(&mut self, mut grant: impl FnMut(Ask) -> Option<Grant>) -> Step {
+    fn plan(&mut self, synthetic: bool, mut grant: impl FnMut(Ask) -> Option<Grant>) -> Step {
         if let Some(at) = self.planner_wake
             && at > self.now
         {
@@ -102,10 +102,15 @@ impl WorktreeEngine {
         self.refresh_routes();
         (self.asking, self.planned) = (false, true);
         let mut asked = false;
-        let step = self.scheduler.step(self.now, |ask| {
+        let ask = |ask| {
             asked = true;
             grant(ask)
-        });
+        };
+        let step = if synthetic {
+            self.scheduler.step(self.now, ask)
+        } else {
+            self.plan_with_slots(ask)
+        };
         self.planner_wake = match step {
             Step::Idle(next) if !asked => Some(next.unwrap_or(u64::MAX)),
             _ => None,
@@ -128,7 +133,7 @@ impl WorktreeEngine {
     }
 
     fn runnable(&mut self) -> bool {
-        match self.plan(|ask| Some(Grant::local(ask.want))) {
+        match self.plan(true, |ask| Some(Grant::local(ask.want))) {
             Step::Start(tier) => {
                 self.scheduler.finish(tier.id, End::NotStarted, []);
                 true
@@ -156,7 +161,7 @@ impl WorktreeEngine {
             return Ok(wake.min(self.planner_wake.unwrap_or(wake)));
         }
         let next = if self.flights.iter().all(|f| f.aside) {
-            self.plan(grant)
+            self.plan(false, grant)
         } else if let Some(next) = self.plan_beside(grant) {
             next
         } else {
@@ -249,7 +254,7 @@ impl WorktreeEngine {
             offer
         };
         let earlier = |a: Option<u64>, b: Option<u64>| a.into_iter().chain(b).min();
-        let mut next = self.scheduler.step(self.now, &mut ask);
+        let mut next = self.plan_with_slots(&mut ask);
         if let Step::Idle(wake) = next {
             next = match self.scheduler.start_beside(self.now, &mut ask) {
                 Step::Idle(at) => Step::Idle(earlier(wake, at)),

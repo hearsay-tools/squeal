@@ -292,3 +292,61 @@ fn edits_named_files_and_run_all_keep_their_place() {
     }
     assert_eq!(start(&mut s, 7).kind, Kind::Slow);
 }
+
+#[test]
+fn a_busy_group_is_one_wait_not_a_poll_per_file_and_does_not_hold_edits() {
+    let mut s = scheduler();
+    for i in 1..=137 {
+        s.enqueue(0, manual(i), Origin::Backlog);
+    }
+    let grant = |_: Ask| Some(Grant::local(4));
+    let never = |_: u32, _: usize, _: &[FileId]| panic!("no slot attempt due");
+    assert_eq!(s.step_with_slots(0, grant, never), Step::Idle(None));
+    for i in 1..=137 {
+        let w = manual(i);
+        assert!(s.request(w.id, &w.key));
+    }
+    let mut calls = 0;
+    s.step_with_slots(1, grant, |_, n, files| {
+        assert_eq!((n, files.len()), (1, 1));
+        calls += 1;
+        0
+    });
+    assert_eq!(calls, 1);
+    for now in 2..1001 {
+        assert_eq!(s.step_with_slots(now, grant, never), Step::Idle(Some(1001)));
+    }
+    for (n, origin) in [(200, Origin::Edit), (201, Origin::Backlog)] {
+        s.enqueue(1000, work(n), origin);
+        let Step::Start(t) = s.step_with_slots(1000, grant, never) else {
+            panic!("held {origin:?}")
+        };
+        assert_eq!(t.files, [work(n).id]);
+        complete(&mut s, &t);
+    }
+    assert_eq!(start(&mut s, 1001).kind, Kind::Slow);
+}
+
+#[test]
+fn a_partial_group_slot_only_spends_the_workers_it_starts() {
+    let mut s = scheduler();
+    let mut policy = Group::slow(Moment::Edit { quiet_ms: 0 }, 3);
+    policy.workers_per_file = 2;
+    s.configure_group(GROUP, policy);
+    for i in 1..4 {
+        s.enqueue(0, manual(i), Origin::Backlog);
+    }
+    let step = s.step_with_slots(
+        0,
+        |a| Some(Grant::local(a.want)),
+        |_, n, files| {
+            assert_eq!((n, files.len()), (3, 3));
+            2
+        },
+    );
+    let Step::Start(t) = step else {
+        panic!("{step:?}")
+    };
+    assert_eq!(t.files.len(), 2);
+    assert_eq!(t.allocation, Allocation::Local(4));
+}
