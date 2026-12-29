@@ -229,3 +229,60 @@ fn replay_repairs_peer_rows_even_with_the_same_key_and_timestamp() {
     inv.replace(&tx).unwrap();
     assert_eq!(tx.total_changes(), changes);
 }
+
+#[test]
+fn new_graphs_use_level_three_without_changing_the_walk_hash() {
+    use miniz_oxide::{deflate::compress_to_vec, inflate::decompress_to_vec};
+    let mut ledger = Ledger::default();
+    let imports = (0..100)
+        .map(|i| {
+            let path = ledger
+                .intern(format!("src/components/{i}/main.ts").as_bytes())
+                .unwrap();
+            std::sync::Arc::new(Imports {
+                path,
+                static_paths: vec![path],
+                dynamic: vec![],
+            })
+        })
+        .collect::<Vec<_>>();
+    let packed = capture::pack(&ledger, &imports).unwrap();
+    let raw = decompress_to_vec(&packed.bytes).unwrap();
+    assert_eq!(packed.hash, walk_hash(&raw));
+    assert_ne!(compress_to_vec(&raw, 6), compress_to_vec(&raw, 3));
+    assert!(packed.bytes == compress_to_vec(&raw, 3));
+}
+
+#[test]
+fn an_old_encoding_keeps_the_binding_only_for_one_exact_graph_and_environment() {
+    use miniz_oxide::deflate::compress_to_vec;
+    let mut db = database();
+    let tx = db.transaction().unwrap();
+    let a = view("a", "same", "a");
+    a.replace(&tx).unwrap();
+    let raw = br#"[["t",["a"],["t"]],["a",[],[]]]"#;
+    let old = compress_to_vec(raw, 0);
+    assert_ne!(a.files[&file()].walk.as_ref().unwrap().bytes, old);
+    let bound = "SELECT count(*) FROM test_file_list_walks WHERE list_updated_by='b'";
+    for (bytes, env, expected) in [
+        (old.clone(), "env", 1),
+        (old.clone(), "another", 0),
+        (old[..old.len() - 1].to_vec(), "env", 0),
+        ([&old[..], &[0]].concat(), "env", 0),
+        (compress_to_vec(&raw.repeat(100), 0), "env", 0),
+        (vec![255; 10], "env", 0),
+    ] {
+        tx.execute(
+            "UPDATE test_file_imports SET imports=?,environment=?",
+            rusqlite::params![bytes, env],
+        )
+        .unwrap();
+        forget(); // A restart has no in-memory proof of the prior bytes.
+        view("b", "same", "a").replace(&tx).unwrap();
+        assert_eq!(count(&tx, bound), expected);
+        let stored: Vec<u8> = tx
+            .query_row("SELECT imports FROM test_file_imports", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(stored, bytes);
+    }
+}

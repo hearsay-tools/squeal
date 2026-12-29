@@ -487,3 +487,30 @@ fn a_settled_view_saves_both_descents_but_a_same_tick_or_lost_watch_does_not() {
     let trusted = Root::open(&t.root()).unwrap().trusts_times() && meta.ctime_nsec() != 0;
     assert_eq!(settled, usize::from(!trusted), "directory still reopened");
 }
+
+#[test]
+fn a_peer_reconcile_only_stages_files_that_need_a_read() -> io::Result<()> {
+    use crate::revision::CANDIDATES;
+    let mut t = Tree::new("restage", "", &["a", "b"]);
+    // The first pass at zero left racy reads. Settle them before a peer's
+    // report calls for another full reconciliation without any local edit.
+    let batch = Batch {
+        paths: vec![],
+        reconcile: true,
+        lost: None,
+    };
+    for (edit, expected) in [(false, 3), (false, 0), (true, 1)] {
+        if edit {
+            fs::write(t.root().join("b"), "changed")?;
+        }
+        CANDIDATES.set(0);
+        let pass = t
+            .listing
+            .stage(&mut t.ledger, &mut t.watch, &batch, 100, i64::MAX / 2)?;
+        assert_eq!(CANDIDATES.get(), expected);
+        assert_eq!(pass.revision().updates().len(), expected);
+        assert_eq!(pass.revision().changes().len(), usize::from(edit));
+        t.listing.accept(&mut t.ledger, pass)?;
+    }
+    Ok(())
+}

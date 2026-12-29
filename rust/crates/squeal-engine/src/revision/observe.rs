@@ -31,6 +31,10 @@ pub(super) enum Observation {
     Set(Record, bool),
 }
 
+pub(super) fn reusable(trusted: Option<&Record>, before: FileStat) -> bool {
+    before.ctime_ms >= 0.0 && trusted.is_some_and(|record| record.stat == before)
+}
+
 /// The stat after a moving read becomes the next before. An exhausted read
 /// cannot prove a key. Fail the batch for retry rather than publish its bytes.
 pub(super) fn observe(
@@ -46,7 +50,7 @@ pub(super) fn observe(
             None => return Ok(Observation::Absent),
         },
     };
-    if before.ctime_ms >= 0.0 && trusted.is_some_and(|record| record.stat == before) {
+    if reusable(trusted, before) {
         return Ok(Observation::Reused);
     }
     for _ in 0..3 {
