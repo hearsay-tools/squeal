@@ -1,0 +1,51 @@
+name: Compare turn boundaries 1155
+on:
+  push:
+    branches: [cez/60735288-probe-1155]
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [stop, pause]
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract the exact stable bundles and fixture formats
+        run: |
+          git fetch --depth=1 origin tag squeal--v0.1.812
+          mkdir stable
+          git archive squeal--v0.1.812 plugins/claude-code plugins/codex-runtime test/harness/recorded test/fixtures/codex-hooks/app-server | tar -xf - -C stable
+          git rev-parse 'squeal--v0.1.812^{commit}' HEAD HEAD^
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - name: Rust toolchain
+        working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - uses: pnpm/action-setup@v6.1.0
+      - run: pnpm install --frozen-lockfile
+      - name: Build native CLI
+        working-directory: rust
+        run: cargo build --locked -j 6 -p squeal-cli
+      - name: Compare hooks with the same project in fresh homes
+        run: timeout 1800 python3 .probe-1155/paired.py ${{ matrix.group }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paired-${{ matrix.group }}
+          path: '*.jsonl'
