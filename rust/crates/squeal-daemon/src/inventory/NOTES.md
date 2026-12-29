@@ -63,11 +63,13 @@ shared writers use this protocol. It is not a general SQLite change marker.
   intact. For `store/import-edges.ts`, preserve map order, raw DEFLATE of
   JSON triples and the walk hash over uncompressed JSON. Compressor output
   need not match zlib bytes to decode. First keyed walk wins. Bind the new
-  list only with a view, imports and matching environment and compressed
-  SHA-256 on reuse. A different encoding or collision costs proof rather
-  than borrowing it. Prune superseded walks only when unheld. No pre-walk
-  view, package proof or Vitest cache-only static paths are available. Clear
-  obsolete bindings, never infer those proofs from a keyed list.
+  list only with a view, imports and matching environment and graph on
+  reuse. New walks use level 3 (032-1117). If compressed bytes differ, the
+  one complete stream must inflate to exactly the same bytes, bounded by
+  the new graph. Do not rewrite an old encoding or trust a hash alone.
+  Prune superseded walks only when unheld. No pre-walk view, package proof
+  or Vitest cache-only static paths are available. Clear obsolete bindings,
+  never infer those proofs from a keyed list.
 - Environment roots and imports default to empty arrays as in TS. Capture
   `ProjectKey::walk_files(ledger)` before ack for `environment_walks.files`.
   The order is independent of the D3 descriptor (always sorted unique).

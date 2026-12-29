@@ -161,3 +161,30 @@ fn a_link_that_leads_elsewhere_during_the_reads_is_followed_anew() {
     t.link("tree/node_modules", t.0.join("other/node_modules"));
     assert_eq!(text(&root, path).unwrap(), "other");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_pnpm_look_stats_each_name_without_rebuilding_its_parent() {
+    use super::root::SPLITS;
+    let t = Trees::new("literal");
+    let dir = "node_modules/.pnpm/p/node_modules";
+    t.write(&format!("tree/{dir}/p/file"), "here");
+    t.link(&format!("tree/{dir}/dep"), "p/file");
+    let root = t.root(false);
+    let kind = |leaf| {
+        root.at(&format!("{dir}/{leaf}"), false, |_, _, s| {
+            Ok(FileType::from_raw_mode(s.st_mode))
+        })
+        .unwrap()
+    };
+    SPLITS.set(0);
+    for _ in 0..2 {
+        assert_eq!(kind("p"), FileType::Directory);
+        assert_eq!(kind("dep"), FileType::Symlink);
+    }
+    assert_eq!(SPLITS.get(), 0);
+    assert_eq!(text(&root, &format!("{dir}/dep")).unwrap(), "here");
+    fs::remove_file(t.0.join(format!("tree/{dir}/dep"))).unwrap();
+    t.write(&format!("tree/{dir}/dep"), "now a file");
+    assert_eq!(kind("dep"), FileType::RegularFile);
+}
