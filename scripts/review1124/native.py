@@ -9,7 +9,7 @@ class Native(Fixture):
         super().__init__(path)
         self.env['SQUEAL_RUNNER_HOST']=BUNDLE
         (self.root/'squeal.config.json').write_text(json.dumps({
-            'node':'session','vitest':{'enabled':False},'lint':{'enabled':False},
+            'node':'session',
             'nodeTest':[{'name':'app','include':['*.test.mjs']}],
             'coverage':{'enabled':False},'baseline':{'onStart':'lookup-then-run-missing'}}))
         self.edit('original')

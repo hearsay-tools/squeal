@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
   CARGO_BUILD_JOBS: '6'
@@ -15,36 +16,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          ref: 7397a1f12bfc5b40e5679aef505cd0d5cf3f1327
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            rust/target
-          key: review-1124-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: Linux-X64-cargo-
-      - run: |
-          test "$(git rev-parse HEAD)" = 7397a1f12bfc5b40e5679aef505cd0d5cf3f1327
-          cd rust
-          rustup toolchain install
-          cargo build --locked -j 6 -p squeal-cli
-          mkdir -p "$RUNNER_TEMP/bins"
-          cp target/debug/squeal "$RUNNER_TEMP/bins/head"
-          strip "$RUNNER_TEMP/bins/head"
+          name: r2-bins
+          path: ${{ runner.temp }}/bins
+          run-id: 52584221399
+          github-token: ${{ github.token }}
       - uses: actions/upload-artifact@v4
         with:
           name: r2-bins
           path: ${{ runner.temp }}/bins
-      - uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            rust/target
-          key: review-1124-r2-${{ hashFiles('rust/Cargo.lock') }}
   control:
     needs: build
     runs-on: ubuntu-24.04
