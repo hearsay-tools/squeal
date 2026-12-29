@@ -32,6 +32,13 @@ with tempfile.TemporaryDirectory() as td:
     time.sleep(.1)
   body=b''.join((k+'='+v).encode()+b'\0' for k,v in env.items())
   reg=cli('register',inc,root,home,'/usr/bin/git',NODE,BUNDLE,body=body)['registration']
+ def request_baseline():
+  deadline=time.monotonic()+40
+  while True:
+   reply=cli('request',inc,root,reg,'30000','app','x.test.mjs',allow=True)
+   if 'error' not in reply:return
+   if reply['error']!='Busy' or time.monotonic()>=deadline:raise Exception(('baseline request',reply))
+   time.sleep(.1)
  def stop():
   result=cli('shutdown',inc);server.wait(timeout=30)
   out({'kind':'live-shutdown','variant':LABEL,'reply':result})
@@ -47,7 +54,7 @@ with tempfile.TemporaryDirectory() as td:
   raise Exception('no result after edit')
  start()
  # First request is only a baseline. Subsequent edits rely on observation.
- cli('request',inc,root,reg,'30000','app','x.test.mjs')
+ request_baseline()
  first=wait_result(0)
  with db() as c:
   fill(c,8871,rows=400000,wtrees=32,history=1024)
@@ -96,7 +103,7 @@ with tempfile.TemporaryDirectory() as td:
     th.join(timeout=10)
     locks.append(stop())
     with db() as c: out({'kind':'live-restart-midway','variant':LABEL,'remaining':c.execute('SELECT count(*) FROM results').fetchone()[0]})
-    start();cli('request',inc,root,reg,'30000','app','x.test.mjs')
+    start();request_baseline()
   th.join(timeout=10)
   # Restart preserves the shared hour marker. Remove only our isolated marker
   # so a second actual cleaner cycle can finish within this bounded run.
