@@ -23,7 +23,7 @@ fn code(version: usize, fail: bool, delay: u64) -> String {
 import {{appendFileSync}} from 'node:fs';
 import {{setTimeout}} from 'node:timers/promises';
 test('v{version}',async()=>{{
-appendFileSync('../starts',JSON.stringify({{root:import.meta.dirname.split('/').pop(),file:import.meta.url,version:{version}}})+'\n');
+appendFileSync('../starts',JSON.stringify({{root:import.meta.dirname.split('/').pop(),file:import.meta.url,version:{version},pid:process.pid}})+'\n');
 await setTimeout({delay});
 if ({fail}) throw Error('version-{version}');
 }});"#)
@@ -216,4 +216,45 @@ fn review_edit_latency() {
         println!("RAW_LATENCY side={side} files={count} roots=10 pair={pair} before_starts={started} edit_ms={}",at.elapsed().as_millis());
         for a in handles{assert!(!retire(&a).failed);}assert_eq!(h.finish(),Health::Ended);
     }}
+}
+
+fn facts(h:&Handle)->(String,Vec<(String,String)>) {
+    let f=h.status(true,end()).unwrap().detail.unwrap().files.remove(0);assert!(f.current);
+    let mut states=f.known.unwrap().states.into_iter().map(|s|(format!("{:?}",s.check),format!("{:?}",s.outcome))).collect::<Vec<_>>();states.sort();(f.key,states)
+}
+fn cold_facts(version:usize,fail:bool,delay:u64)->(String,Vec<(String,String)>) {
+    let (h,paths,_)=fixture(1,1,version,fail,delay);let a=h.start(&paths[0]).unwrap();settle(&a,1);let f=facts(&a);assert!(!retire(&a).failed);drop(a);assert_eq!(h.finish(),Health::Ended);f
+}
+
+#[test]
+#[ignore="independent GitHub probe"]
+fn review_running_random_series() {
+    let shard=std::env::var("REVIEW_SHARD").unwrap_or("0".into()).parse::<usize>().unwrap();
+    let mut rng=0x1130feed83u64+shard as u64*18343;let mut faults=0;
+    for series in shard*125..(shard+1)*125 {
+        let n=2+(next(&mut rng)%9)as usize;let mode=(next(&mut rng)%8)as usize;let delay=350+next(&mut rng)%300;let pause=next(&mut rng)%400;
+        let at=Instant::now();let attempt=std::panic::catch_unwind(|| {
+            let fail=mode==4;let (h,paths,starts)=fixture(1,n,0,fail,delay);let mut versions=vec![0;n];
+            if mode==1 {for (i,p) in paths.iter().enumerate().skip(1){if i%2==1{fs::write(p.join("0.test.mjs"),code(1,false,delay)).unwrap();versions[i]=1;}}}
+            let first=h.start(&paths[0]).unwrap();crate::engine::wait(||starts.exists());
+            let first_row=fs::read_to_string(&starts).unwrap().lines().next().unwrap().to_owned();let first_row=squeal_json::parse(&first_row).unwrap();let pid=first_row["pid"].as_i64().unwrap();
+            let mut handles=vec![Some(first)];for p in paths.iter().skip(1){handles.push(Some(h.start(p).unwrap()));}
+            std::thread::sleep(Duration::from_millis(pause));
+            match mode {
+                2=>{fs::write(paths[0].join("0.test.mjs"),code(1,false,delay)).unwrap();versions[0]=1;},
+                3=>{crate::common::git(&paths[0],&["branch","old"]);fs::write(paths[0].join("0.test.mjs"),code(1,false,delay)).unwrap();crate::common::git(&paths[0],&["commit","-qam","switch"]);crate::common::git(&paths[0],&["checkout","-q","--detach","old"]);},
+                5=>{let killed=Command::new("kill").args(["-KILL",&pid.to_string()]).status().unwrap();assert!(killed.success());let a=handles[0].take().unwrap();let _=retire(&a);handles[0]=Some(h.start(&paths[0]).unwrap());},
+                6=>{let a=handles[n-1].take().unwrap();let _=retire(&a);crate::common::git(&paths[0],&["worktree","remove","--force",paths[n-1].to_str().unwrap()]);},
+                7=>{fs::write(paths[0].join("0.test.mjs"),code(1,false,delay)).unwrap();std::thread::sleep(Duration::from_millis(30));fs::write(paths[0].join("0.test.mjs"),code(0,false,delay)).unwrap();},
+                _=>(),
+            }
+            let oracle0=cold_facts(0,fail,delay);let oracle1=versions.contains(&1).then(||cold_facts(1,false,delay));let mut completed=0;
+            for (i,a) in handles.iter().enumerate(){if let Some(a)=a{settle(a,1);assert_eq!(facts(a),if versions[i]==0{oracle0.clone()}else{oracle1.clone().unwrap()},"series={series} root={i}");completed+=1;}}
+            let count=fs::read_to_string(starts).unwrap().lines().count();let floor=if fail{completed}else if versions.contains(&1){2}else{1};
+            println!("RAW_RUNNING series={series} roots={n} mode={mode} delay_ms={delay} event_ms={pause} completed={completed} starts={count} lower_bound={floor} elapsed_ms={}",at.elapsed().as_millis());
+            for a in handles.into_iter().flatten(){let _=retire(&a);}assert_eq!(h.finish(),Health::Ended);
+        });
+        if attempt.is_err(){faults+=1;println!("RAW_RUNNING_FAULT series={series} roots={n} mode={mode}");}
+    }
+    println!("RAW_RUNNING_TOTAL shard={shard} series=125 faults={faults}");assert_eq!(faults,0);
 }

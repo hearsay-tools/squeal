@@ -70,6 +70,9 @@ jobs:
             cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_recovery_twenty_each -- --ignored --nocapture --test-threads=1
           elif [[ $SHARD == expiry ]]; then
             cargo test --locked -j 6 -p squeal-scheduler --test review_1130 expired_claims -- --nocapture
+          elif [[ $SHARD == running-* ]]; then
+            export REVIEW_SHARD=${SHARD#running-}
+            cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_running_random_series -- --ignored --nocapture --test-threads=1
           elif [[ $SHARD == sigkill ]]; then
             export SQUEAL_BIN=$PWD/target/debug/squeal
             cargo build --locked -j 6 -p squeal-cli
