@@ -446,3 +446,6 @@ await import(bundle);
     }
     e.shutdown().unwrap();
 }
+
+#[path = "discovery/review_one.rs"]
+mod review_one;
