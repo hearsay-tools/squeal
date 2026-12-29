@@ -7,7 +7,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       CARGO_INCREMENTAL: '0'
       GIT_NO_REPLACE_OBJECTS: '1'
@@ -43,21 +43,84 @@ jobs:
           git diff --exit-code
       - run: rustup toolchain install
         working-directory: rust
+      - name: Candidate format and lint
+        working-directory: rust
+        run: |
+          cargo fmt --manifest-path "$RUNNER_TEMP/exact/rust/Cargo.toml" --check
+          timeout 900 cargo clippy --locked -j 6 -p squeal-policy -p squeal-engine -p squeal-daemon -p squeal-hooks -p squeal-status -p squeal-text --lib -- -D warnings
       - name: Build once
         working-directory: rust
         run: |
           mkdir -p target/tmp
-          cargo build --locked -j 6 -p squeal-cli -p squeal-policy --example review1123
+          cargo build --locked -j 6 -p squeal-policy --example review1123
           cargo build --locked -j 6 -p squeal-cli
           cargo test --locked -j 6 -p squeal-daemon --features dev-harness --test hook_process --no-run
-      - name: Random settings and partial selector
-        run: timeout 180 pnpm exec tsx review-probes/random.mjs | tee random.jsonl
-      - name: Existing hook probes
-        working-directory: rust
+          cargo test --locked -j 6 -p squeal-policy --test contract --no-run
+          mkdir -p ../review-bin
+          cp target/debug/squeal target/debug/squeal-dev target/debug/examples/review1123 ../review-bin/
+          find target/debug/deps -maxdepth 1 -type f -executable -name 'hook_process-*' -exec cp '{}' ../review-bin/hook-process ';'
+          find target/debug/deps -maxdepth 1 -type f -executable -name 'contract-*' -exec cp '{}' ../review-bin/policy-contract ';'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: review1123-binaries
+          path: review-bin/
+      - name: Build policy guard mutations in one batch
         run: |
-          timeout 300 cargo test --locked -j 6 -p squeal-daemon --features dev-harness --test hook_process -- native::settings:: --ignored --nocapture --test-threads=1
+          python3 review-probes/mutants.py
+          cd rust
+          args=()
+          for n in {00..13}; do args+=(-p "squeal-policy-mutant-$n"); done
+          timeout 900 cargo test -j 6 "${args[@]}" --test contract --no-run
+      - name: Record policy mutation outcomes
+        run: |
+          python3 - <<'PY'
+          import json,subprocess,pathlib
+          for row in json.load(open('review-probes/mutants.json')):
+              p=subprocess.run(['cargo','test','-j','6','-p',row['name'],'--test','contract','--','--nocapture'],cwd='rust',capture_output=True,text=True,timeout=60)
+              print(json.dumps({**row,'code':p.returncode,'out':p.stdout,'err':p.stderr}),flush=True)
+          PY
+  probes:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [random, existing, selector, empty, json, folder, unreadable, large, deep, duplicate, bom, comments, personal-empty, personal-json, personal-folder, personal-unreadable, personal-large, personal-deep, personal-duplicate, personal-bom, personal-comments, rapid, simultaneous, restart, worktrees, prepare]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: review1123-binaries
+          path: review-bin
+      - name: Place the built binaries
+        run: |
+          chmod +x review-bin/*
+          mkdir -p rust/target/debug/examples rust/target/tmp
+          cp review-bin/squeal review-bin/squeal-dev rust/target/debug/
+          cp review-bin/review1123 rust/target/debug/examples/
+      - name: Probe and raw rows
+        env:
+          CASE: ${{ matrix.case }}
+        run: |
+          set -o pipefail
+          case "$CASE" in
+            random) timeout 180 pnpm exec tsx review-probes/random.mjs | tee rows.jsonl ;;
+            existing) timeout 300 review-bin/hook-process native::settings:: --ignored --nocapture --test-threads=1 | tee rows.jsonl ;;
+            *) timeout 180 node review-probes/live.mjs | tee rows.jsonl ;;
+          esac
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: review1123-raw
-          path: random.jsonl
+          name: review1123-${{ matrix.case }}
+          path: rows.jsonl
