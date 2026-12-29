@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  trace:
+  safety:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -40,4 +40,50 @@ jobs:
         with:
           name: p1153
           path: out/
+          retention-days: 4
+  trace:
+    needs: safety
+    runs-on: ubuntu-24.04
+    timeout-minutes: 43
+    strategy:
+      fail-fast: false
+      matrix:
+        pair: [1,2,3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-peer-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - run: |
+          set -euxo pipefail
+          mkdir -p data
+          base=4ea102406a516ab6f31712dcbb4b03d8e3326f26
+          git fetch --depth=1 origin "$base"
+          order="A B"; if [ "${{ matrix.pair }}" = 2 ]; then order="B A"; fi
+          for arm in $order; do
+            start=HEAD; if [ "$arm" = A ]; then start="$base"; fi
+            git restore --source="$start" --worktree rust/crates/squeal-engine/src
+            python3 instrument.py
+            (cd rust && timeout 980 cargo build --release --features squeal-daemon/dev-harness --locked -j 4 -p squeal-cli) 2>&1 | tee "data/build$arm"
+            timeout 730 python3 drive.py "$arm" 2>&1 | tee "data/run$arm"
+            cp /tmp/trace1153 out/trace
+            mv out "data/$arm"
+          done
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p1153-${{ matrix.pair }}
+          path: |
+            data/
+            out/
           retention-days: 4
