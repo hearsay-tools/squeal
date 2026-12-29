@@ -297,7 +297,7 @@ jobs:
           name: followup-${{ matrix.version }}
           path: followup.jsonl
   race:
-    if: inputs.source_run != '' && inputs.mode == 'diagnostics'
+    if: inputs.source_run != '' && (inputs.mode == 'diagnostics' || inputs.mode == 'boundary')
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -339,11 +339,16 @@ jobs:
             cli="[\"$(realpath probe-bin/squeal)\"]"
           fi
           python3 .github/review1138/race.py --version "$VERSION" --bin "$cli" | tee race.jsonl
+          if [ '${{ inputs.mode }}' = boundary ]; then
+            REVIEW1138_CASES=sessions python3 .github/review1138/extra.py --version "$VERSION" --bin "$cli" | tee sessions.jsonl
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: race-${{ matrix.version }}
-          path: race.jsonl
+          path: |
+            race.jsonl
+            sessions.jsonl
   statements:
     if: inputs.mode == 'diagnostics'
     runs-on: ubuntu-24.04

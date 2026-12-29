@@ -44,6 +44,16 @@ class Series:
         self.commit('ours')
 
     def call(self, cmd, i=0, timeout=30, input=None):
+        if cmd[:len(CLI)+2]==CLI+['hook','claude-code']:
+            name=cmd[len(CLI)+2]
+            if input:
+                payload=json.loads(input)
+                if name=='post-tool-batch':
+                    payload['hook_event_name']='PostToolBatch'
+                    payload.setdefault('tool_calls',[dict(tool_name='Read',tool_input={'file_path':str(self.roots[i]/'x.test.mjs')},tool_use_id='read',tool_output='',tool_output_error=False)])
+                input=json.dumps(payload)
+            if A.version=='stable':
+                cmd=[CLI[0],str(pathlib.Path(CLI[-1]).parent.parent/(name+'.mjs'))]+cmd[len(CLI)+3:]
         p = subprocess.run(cmd, cwd=self.roots[i], env=self.env, input=input, text=True, capture_output=True, timeout=timeout)
         return p
 

@@ -133,5 +133,6 @@ def extra(case,seed):
         emit(**row)
     return row
 
-rows=[extra(c,9000+i) for i,c in enumerate(['double-rebase','submodule','automatic-once','markers-staged','unrelated','sessions','poll-count','lint'])]
+cases=os.environ.get('REVIEW1138_CASES','double-rebase,submodule,automatic-once,markers-staged,unrelated,sessions,poll-count,lint').split(',')
+rows=[extra(c,9000+i) for i,c in enumerate(cases)]
 emit(summary=True,total=len(rows),exceptions=sum(not r.get('ok') for r in rows))
