@@ -40,7 +40,7 @@ impl<'a> Rekeying<'a> {
         }
     }
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum RekeyOutcome {
     Rekeyed {
         key: String,
@@ -187,6 +187,14 @@ pub(super) fn rekey_in(
     bundle: &Value,
     here: &Rekeying<'_>,
 ) -> Result<HashMap<TestFileRef, RekeyOutcome>> {
+    prove(db, bundle, here, &mut lists::Shared::default())
+}
+pub(super) fn prove(
+    db: &Connection,
+    bundle: &Value,
+    here: &Rekeying<'_>,
+    shared: &mut lists::Shared,
+) -> Result<HashMap<TestFileRef, RekeyOutcome>> {
     let files = items(&bundle["testFiles"]);
     let Some(blobs) = here.blobs else {
         return Ok(files
@@ -196,7 +204,6 @@ pub(super) fn rekey_in(
     };
     let at = git_entry_at(blobs, git_entry_hash(here.root));
     let declared = lists::Declared::new(here)?;
-    let mut shared = lists::Shared::default();
     let local = environment::local(db, here.worktree_id)?;
     let mut envs = HashMap::new();
     for e in items(&bundle["environments"]) {

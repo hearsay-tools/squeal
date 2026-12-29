@@ -7,7 +7,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-pub(super) fn keep(store: &Path, hash: &str, bytes: &[u8]) -> io::Result<()> {
+pub fn keep(store: &Path, hash: &str, bytes: &[u8]) -> io::Result<()> {
     let folder = store.with_file_name("exports");
     if folder.is_symlink() {
         return Ok(());

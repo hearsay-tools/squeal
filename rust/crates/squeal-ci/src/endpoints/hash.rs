@@ -38,9 +38,16 @@ impl View {
 
 fn tree_inputs(root: &Path, commit: &str, view: View) -> Result<HashMap<String, String>, String> {
     let out = git_bytes(root, &["ls-tree", "-r", "-z", "--full-tree", commit])?;
+    decode(&out, view)
+}
+/// The same lookup from a daemon's cancellable `git ls-tree -r -z --full-tree`.
+pub fn blobs_of(out: &[u8]) -> Result<HashMap<String, String>, String> {
+    decode(out, View::Lookup)
+}
+fn decode(out: &[u8], view: View) -> Result<HashMap<String, String>, String> {
     let mut blobs = HashMap::new();
     let mut names = HashMap::<String, HashSet<&[u8]>>::new();
-    for entry in byte_names(&out) {
+    for entry in byte_names(out) {
         let tab = entry
             .iter()
             .position(|&b| b == b'\t')

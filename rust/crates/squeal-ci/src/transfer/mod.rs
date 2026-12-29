@@ -3,8 +3,13 @@ mod repository;
 pub use repository::{environments_at, export_at, export_header, import_at};
 mod environment;
 mod export;
+mod kept;
 mod keys;
 mod lists;
+pub use kept::keep;
+mod queued;
+pub use lists::current_files;
+pub use queued::*;
 mod rows;
 
 use crate::{
@@ -133,7 +138,7 @@ fn import_slices(
 ) -> Result<ImportCounts> {
     let dry = options.dry_run.then(|| repository::begin(db)).transpose()?;
     let mut counts = ImportCounts::default();
-    lists::add_missing(db, bundle, options, &mut counts)?;
+    lists::add_missing(db, bundle, options, &mut counts, &current_files(db)?)?;
     let mut outcomes = match here {
         Some(local) => {
             let read = db
@@ -178,6 +183,20 @@ fn import_slices(
     if ids.is_empty() {
         repository::ensure_tables(db)?;
     }
+    complete(db, bundle, options, &marker)?;
+    finish(tx)?;
+    if let Some(tx) = dry {
+        tx.rollback()?;
+    }
+    Ok(counts)
+}
+
+fn complete(
+    db: &Connection,
+    bundle: &Value,
+    options: ImportOptions<'_>,
+    marker: &str,
+) -> Result<()> {
     environment::put(db, bundle, options.now)?;
     let header = to_string(&bundle["header"]);
     db.execute(
@@ -190,9 +209,5 @@ fn import_slices(
         params![header, options.file_hash, options.now, options.import_id],
     )?;
     db.execute("DELETE FROM meta WHERE key=?", [marker])?;
-    finish(tx)?;
-    if let Some(tx) = dry {
-        tx.rollback()?;
-    }
-    Ok(counts)
+    Ok(())
 }

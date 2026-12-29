@@ -1,6 +1,5 @@
 //! Repository exports and imports (spec 018 D2, D3 and D11).
 mod daemon;
-mod kept;
 mod text;
 
 use crate::Io;
@@ -186,7 +185,7 @@ fn import(io: &mut Io<'_>, file: &Path, dry_run: bool) -> Result<(), String> {
     let before = environment()?;
     if !dry_run {
         // Retention is best effort. A later re-key can fetch the export again.
-        let _ = kept::keep(&repo.path, &hash, &bytes);
+        let _ = transfer::keep(&repo.path, &hash, &bytes);
     }
     let (counts, here) = match daemon::request(&repo, file, options)? {
         Some(done) => done,
