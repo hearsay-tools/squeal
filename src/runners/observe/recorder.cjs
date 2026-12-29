@@ -70,7 +70,7 @@ const SHARED = "squeal.observe.settings";
 const SELF = __filename;
 /** Squeal's own runtimes, beside this file's folder. */
 const OWN = path.dirname(__dirname) + path.sep;
-const KINDS = ["f", "l", "r", "w", "d", "m", "g", "n", "a", "o"];
+const KINDS = ["f", "l", "r", "w", "d", "m", "g", "n", "a", "o", "v", "x"];
 /**
  * Spec 028 D3.2: the test file a runner's in-process sandbox works for now, set by that runner's
  * own code around each file (one process runs several files in turn), and read before any other.
@@ -214,6 +214,8 @@ function install(settings) {
         n: new Set(),
         a: new Set(),
         o: new Set(),
+        v: new Set(),
+        x: new Set(),
       };
       seen.set(file, known);
     }
@@ -221,7 +223,7 @@ function install(settings) {
     known[kind].add(abs);
     let sets = pending.get(file);
     if (sets === undefined) {
-      sets = { f: [], l: [], r: [], w: [], d: [], m: [], g: [], n: [], a: [], o: [] };
+      sets = { f: [], l: [], r: [], w: [], d: [], m: [], g: [], n: [], a: [], o: [], v: [], x: [] };
       pending.set(file, sets);
     }
     sets[kind].push(abs);
@@ -255,12 +257,16 @@ function install(settings) {
       const abs = scoped(p);
       if (abs === null) return;
       if (abs === gitEntry && !asked) usesGit();
+      const prior = seen.get(file);
+      // A second observation disproves a single matching read, even after a flush.
+      if (prior?.v.has(abs)) add(file, "x", abs);
       const added = [];
       for (const kind of kinds) if (add(file, kind, abs)) added.push(kind);
-      if (added.length === 0 || real) return;
+      if (added.length === 0) return;
+      if (real) return file;
       addRandom(file, abs);
       let target = resolveOnce(realpath, abs)();
-      if (target === null) return;
+      if (target === null) return file;
       if (realRoot !== root && `${target}${path.sep}`.startsWith(realRoot)) {
         target = path.join(top, target.slice(realRoot.length));
       }
@@ -269,6 +275,7 @@ function install(settings) {
       if (target !== abs && kept(target)) {
         for (const kind of added) add(file, kind, target);
       }
+      return file;
     } catch {
       // never the test's failure
     }
@@ -293,6 +300,35 @@ function install(settings) {
     process.env[VARIABLE] = stringify(settings);
   };
 
+  // 032-1136. Just the last synchronous UTF-8 write in a fresh directory.
+  // No bytes in the report: v means the only read got exactly this value.
+  // An unsupported call still records the normal f or w and cannot prove it.
+  const proof = (kind, abs) => {
+    const file = recordKinds([kind === "read" ? "f" : "w"], abs);
+    const known = seen.get(file);
+    if (!known) return;
+    if (kind === "created") {
+      known.fresh = abs;
+      return;
+    }
+    if (path.dirname(abs) !== known.fresh) return;
+    return (args, value) => {
+      try {
+        if (typeof args[0] !== "string" || realpath(abs) !== abs) return;
+        if (kind === "write") {
+          const data = args[1];
+          if (typeof data === "string" && data.length <= 65536 && args[2] === undefined) {
+            known.last = { abs, data };
+          }
+        } else if (known.last?.abs === abs && args[1] === "utf8" && value === known.last.data) {
+          add(file, "v", abs);
+        }
+      } catch {
+        // A disappearing name proves nothing.
+      }
+    };
+  };
+
   /** Records `p`, and the kept target of any symlink on its way; `real` when it is one already. */
   const record = (kind, p, real = false) => {
     if (kind === "s") recordKinds(["f"], p, real, true);
@@ -311,7 +347,7 @@ function install(settings) {
   };
 
   const Worker = workerThreads.Worker; // before `wrapChildren` replaces it
-  wrapFs({ scoped, record });
+  wrapFs({ scoped, record, proof });
   wrapChildren({ current, record, scoped, self: SELF, variable: VARIABLE, settings });
 
   module_.syncBuiltinESMExports();

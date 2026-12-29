@@ -276,27 +276,3 @@ fn unchanged_refusal_waits_for_an_edit_or_request_after_one_settling_run() {
     assert!(out.states.iter().any(|s| s.outcome == Outcome::Fail));
     e.shutdown().unwrap();
 }
-#[test]
-#[ignore]
-fn probe_restart() {
-    let t = Scratch::new("probe");
-    let body = "fs.mkdirSync('.tmp/nested',{recursive:true});const d=fs.mkdtempSync('.tmp/nested/s-');fs.writeFileSync(d+'/f','1');read(d+'/f','1');fs.rmSync(d,{recursive:true});";
-    let mut e = start(&t, ".tmp/\n", &[], &[".tmp/nested/old"], body);
-    for round in 0..=1 {
-        let now=rests(&mut e, 0) + 30_000;
-        assert!(refused(&mut e, now));
-        println!("{round} 4: {}",reason(&e));
-        quiet(&mut e, now+3599999);
-        assert!(refused(&mut e, now+3600000));
-        println!("{round} 5: {}",reason(&e));
-        quiet(&mut e, now+86_400_000);
-        let owed = e.handover().queued;
-        assert_eq!(owed.len(), 1);
-        let seed=super::owed::seed_of(&e,true);
-        e.shutdown().unwrap();
-        if round==1 { break; }
-        let mut reg=t.reg();reg.incarnation="restart".into();
-        e=WorktreeEngine::start(reg,seed,0).unwrap();
-        e.owe(owed.into_iter().map(|(f,_)|f));
-    }
-}
