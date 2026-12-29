@@ -149,8 +149,8 @@ impl Header {
         b: &Boundary,
         out: &mut Changes,
     ) -> Decoded<bool> {
-        // The hook reads the settings itself, and an engine that starts does not
-        // know them yet. Only an engine that answers knows of the other holds.
+        // The hook reads settings itself. Only an engine that answers can
+        // confirm command holds or the end of a merge.
         let (alive, starting) = match &self.daemon {
             Some(Daemon::Alive(_)) => (true, false),
             Some(Daemon::Down(d)) => (false, d.starting_since.is_some()),
@@ -159,14 +159,19 @@ impl Header {
         if !alive && !starting {
             return Ok(false);
         }
+        // The live engine commits a merge hold in the pass that prevents
+        // it from answering with a listing. Say that hold from the record,
+        // but only a new publication can say validation has resumed.
         let engine = alive && !b.alone;
+        let merge = alive && self.holds.iter().any(|h| matches!(h, Hold::Merge { .. }));
+        let recorded = |h: &Value| settings(h) || merge && h["ended"]["cause"] == "merge";
         let mut mark = self.hold_mark(b.hold_ids)?;
         if !engine {
             let kept = b.prior_holds.as_array().into_iter().flatten();
             let now = mark.as_array().into_iter().flatten();
             let marks: Vec<_> = kept
-                .filter(|h| !settings(h))
-                .chain(now.filter(|h| settings(h)))
+                .filter(|h| !recorded(h))
+                .chain(now.filter(|h| recorded(h)))
                 .cloned()
                 .collect();
             mark = if marks.is_empty() {
@@ -179,7 +184,7 @@ impl Header {
         let mut told = HashSet::new();
         let mut ends = vec![];
         for prior in b.prior_holds.as_array().into_iter().flatten() {
-            if !engine && !settings(prior) {
+            if !engine && !recorded(prior) {
                 continue;
             }
             if let (Some(id), Some(text)) = (prior["id"].as_js_str(), ended(&prior["ended"])) {
@@ -241,7 +246,10 @@ impl Header {
         }
         let mut now = false;
         for (id, h) in b.hold_ids.iter().zip(&self.holds) {
-            if told.contains(id) || !engine && !matches!(h, Hold::Settings { .. }) {
+            let can_tell = engine
+                || matches!(h, Hold::Settings { .. })
+                || merge && matches!(h, Hold::Merge { .. });
+            if told.contains(id) || !can_tell {
                 continue;
             }
             if matches!(h, Hold::Settings { partial: true, .. }) {

@@ -31,7 +31,17 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str) -> Value {
         insert(&mut entry, "verdict", word);
     }
     let path = &f.row.test_file.path;
-    if matches!(f.state, Validity::Unknown | Validity::Stale) {
+    if f.state == Validity::Pending
+        && let Some(hold) = report::merge(status)
+    {
+        let reason = squeal_text::work::holds::on_hold_text(&hold);
+        insert(
+            &mut entry,
+            "reason",
+            format!("queued, {}", reason.to_string_lossy()),
+        );
+        insert(&mut entry, "next", "none of Squeal's commands advances it");
+    } else if matches!(f.state, Validity::Unknown | Validity::Stale) {
         let unknown = list(&status["unknownTestFiles"]["files"])
             .iter()
             .find(|v| v["testFile"] == f.row.test_file.json());
@@ -123,7 +133,11 @@ pub(super) fn unsaved(files: &[selection::File], status: &Value, lines: &mut Vec
 /// Pending files that wait alike share a line, as in stable (032-688).
 /// `running`: how many test files of the worktree run now.
 fn waits(group: &[&Value], running: i64, lines: &mut Vec<String>) {
-    for reason in ["running", "queued", "pending"] {
+    let held = group
+        .iter()
+        .find(|f| s(&f["reason"]).starts_with("queued, on hold"));
+    let reasons = ["running", "queued", "pending"].into_iter();
+    for reason in reasons.chain(held.map(|f| s(&f["reason"]))) {
         let alike = group.iter().filter(|f| f["reason"] == reason);
         let paths: Vec<_> = alike.map(|f| label(f)).collect();
         let count = paths.len();
@@ -137,6 +151,9 @@ fn waits(group: &[&Value], running: i64, lines: &mut Vec<String>) {
         line += &format!(": {}", paths[..count.min(10)].join(", "));
         if count > 10 {
             line += &format!(" and {} more", count - 10);
+        }
+        if let Some(f) = held.filter(|f| f["reason"] == reason) {
+            line += &format!("; {}", s(&f["next"]));
         }
         lines.push(line);
     }

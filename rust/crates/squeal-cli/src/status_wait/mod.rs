@@ -358,6 +358,20 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let mut outcome = None;
         if no_daemon {
             outcome = Some("no-daemon");
+        } else if yes(&obs["conflict"])
+            && obs["revision"] == status["revision"]
+            && status["holds"][0]["cause"] == "merge"
+            && store.holds().as_ref() == Some(&selected.holds)
+            && store.unchanged(&selected)
+        {
+            // No listing can complete until git lists no unmerged path. The
+            // hold can answer a wait, not certify the old keys or their checks.
+            outcome = Some("on-hold");
+            for f in &mut selected.files {
+                f.state = Validity::Pending;
+                f.verdict = None;
+            }
+            selected.focus = None;
         } else if refreshed && crate::failed_runner::alone(obs) {
             outcome = Some("runner-failed");
         } else if synced {

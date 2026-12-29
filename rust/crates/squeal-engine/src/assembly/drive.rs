@@ -316,7 +316,20 @@ impl WorktreeEngine {
             return Ok(wake);
         }
         if self.held() {
-            return Ok(wake);
+            // `git add` alone can end the hold. Stat this worktree's own
+            // index once a second while held, not on every owner turn.
+            if self.merge_observed() && now >= self.next_merge_poll {
+                self.next_merge_poll = now.saturating_add(1000);
+                if self.listing.index_moved() {
+                    self.reconcile();
+                    return Ok(now);
+                }
+            }
+            return Ok(if self.next_merge_poll > now {
+                wake.min(self.next_merge_poll)
+            } else {
+                wake
+            });
         }
         if self.flights.is_empty() {
             if (self.state == State::Dirty || self.tentative_inventory()) && self.remote_gate()? {

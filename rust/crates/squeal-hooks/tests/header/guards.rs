@@ -78,65 +78,102 @@ fn keyed_command_hold_waits_at_stop_and_is_only_acked_once_shown() {
     assert!(probe(false, &mark).holds.is_none());
 }
 
-/// Of a hook that no engine answers, only the settings are its own evidence (032-908).
-#[test]
-fn without_an_engine_only_the_hold_for_the_settings_moves() {
+const ALIVE: &str = r#"{"state":"alive","lastHeartbeatAt":90000}"#;
+const MERGE: &str = r#"{"cause":"merge","revision":7,"since":1,"paths":["a"],"pathCount":1}"#;
+const TOLD: &str = r#"{"id":"merge","ended":{"cause":"merge"}}"#;
+const HELD: &str = "SQUEAL · validation on hold at revision 7: git lists 1 unmerged path (a). No test runs until git lists none: resolve it and `git add` it, or abort.";
+
+fn says(
+    daemon: &str,
+    holds: &str,
+    before: &str,
+    ids: &[JsString],
+    alone: bool,
+) -> (Vec<String>, Option<String>) {
     let d = Display {
         command: &"sq".into(),
         zone: &UTC,
     };
-    let says = |daemon: &str, holds: &str, before: &str, ids: &[JsString], alone| {
-        let header = format!(r#"{{"revision":7,"daemon":{daemon},"holds":[{holds}]}}"#);
-        let h = Header::decode(&parse(&header).unwrap(), true).unwrap();
-        let boundary = Boundary {
-            stop: false,
-            transitions: false,
-            rest: Rest::None,
-            prior_live: &Value::Null,
-            prior_holds: &parse(before).unwrap(),
-            hold_ids: ids,
-            alone,
-            queued: 2,
-            running: 0,
-        };
-        let changes = h.changes(&d, boundary).unwrap();
-        let lines: Vec<_> = changes
-            .hold_lines
-            .iter()
-            .map(|l| l.to_string_lossy().into_owned())
-            .collect();
-        (lines, changes.holds.map(|v| to_string(&v)))
+    let header = format!(r#"{{"revision":7,"daemon":{daemon},"holds":[{holds}]}}"#);
+    let h = Header::decode(&parse(&header).unwrap(), true).unwrap();
+    let boundary = Boundary {
+        stop: false,
+        transitions: false,
+        rest: Rest::None,
+        prior_live: &Value::Null,
+        prior_holds: &parse(before).unwrap(),
+        hold_ids: ids,
+        alone,
+        queued: 2,
+        running: 0,
     };
-    let alive = r#"{"state":"alive","lastHeartbeatAt":90000}"#;
+    let changes = h.changes(&d, boundary).unwrap();
+    let lines: Vec<_> = changes
+        .hold_lines
+        .iter()
+        .map(|l| l.to_string_lossy().into_owned())
+        .collect();
+    (lines, changes.holds.map(|v| to_string(&v)))
+}
+
+/// The hook reads settings itself (032-908). A starting engine cannot vouch
+/// for the merge record; a live one can, even without a listing (032-1138).
+#[test]
+fn only_a_live_engine_can_add_a_merge_to_the_settings_hold() {
     let starts = r#"{"state":"down","since":null,"startingSince":90000,"startMark":"start"}"#;
     let stopped = r#"{"state":"down","since":null,"stopped":true}"#;
     let settings = r#"{"cause":"settings","reason":"x"}"#;
-    let merge = r#"{"cause":"merge","revision":7,"since":1,"paths":["a"],"pathCount":1}"#;
-    let (s, m) = (
-        r#"{"id":"s","ended":{"cause":"settings"}}"#,
-        r#"{"id":"merge","ended":{"cause":"merge"}}"#,
-    );
-    for (daemon, alone) in [(alive, true), (starts, false)] {
-        // The merge has ended, or begun, for all that this hook knows.
-        let (lines, mark) = says(daemon, "", &format!("[{m},{s}]"), &[], alone);
+    let s = r#"{"id":"s","ended":{"cause":"settings"}}"#;
+    for (daemon, alone) in [(ALIVE, true), (starts, false)] {
+        // Neither can confirm the end of the merge from a missing row.
+        let (lines, mark) = says(daemon, "", &format!("[{TOLD},{s}]"), &[], alone);
         let loads = "SQUEAL · validating again at revision 7: squeal.config.json loads, so edits run their tests again.";
         assert_eq!(lines, [loads]);
-        assert_eq!(mark.unwrap(), format!("[{m}]"));
+        assert_eq!(mark.unwrap(), format!("[{TOLD}]"));
         let ids = ["merge".into(), "s".into()];
-        let (lines, mark) = says(daemon, &format!("{merge},{settings}"), "[]", &ids, alone);
-        let [line] = &lines[..] else {
-            panic!("{lines:?}")
-        };
+        let (lines, mark) = says(daemon, &format!("{MERGE},{settings}"), "[]", &ids, alone);
+        let (line, rest) = lines.split_last().unwrap();
         assert!(line.contains("on hold at revision 7: squeal.config.json does not load: x"));
-        assert_eq!(mark.unwrap(), format!("[{s}]"));
+        if daemon == ALIVE {
+            assert_eq!(rest, [HELD]);
+            assert_eq!(mark.unwrap(), format!("[{TOLD},{s}]"));
+        } else {
+            assert!(rest.is_empty());
+            assert_eq!(mark.unwrap(), format!("[{s}]"));
+            assert_eq!(says(daemon, MERGE, "[]", &ids[..1], alone), (vec![], None));
+        }
         assert_eq!(
-            says(daemon, merge, &format!("[{m}]"), &ids[..1], alone),
+            says(daemon, MERGE, &format!("[{TOLD}]"), &ids[..1], alone),
             (vec![], None)
         );
-        assert_eq!(says(daemon, merge, "[]", &ids[..1], alone), (vec![], None));
     }
-    let (lines, mark) = says(stopped, "", &format!("[{s}]"), &[], false);
-    assert_eq!((lines, mark), (vec![], None));
+    assert_eq!(
+        says(stopped, "", &format!("[{s}]"), &[], false),
+        (vec![], None)
+    );
+}
+
+/// 0.1.812: `git add` has resolved the conflict on disk, but the live daemon
+/// still holds validation until its next index read. The hook sees the same
+/// record as before the add; it cannot tell the two cases apart (032-1138).
+#[test]
+fn a_resolved_merge_still_recorded_is_told_once_until_the_engine_confirms_release() {
+    let ids = ["merge".into()];
+    let (lines, mark) = says(ALIVE, MERGE, "[]", &ids, true);
+    assert_eq!(lines, [HELD]);
+    let told = mark.unwrap();
+    assert_eq!(told, format!("[{TOLD}]"));
+    assert_eq!(says(ALIVE, MERGE, &told, &ids, true), (vec![], None));
+    assert_eq!(says(ALIVE, "", &told, &[], true), (vec![], None));
+    let (lines, mark) = says(ALIVE, "", &told, &[], false);
+    assert_eq!(
+        lines,
+        [
+            "SQUEAL · validating again at revision 7: git lists no unmerged path; 2 test files queued."
+        ]
+    );
+    assert_eq!(mark.as_deref(), Some("null"));
+    assert_eq!(says(ALIVE, "", "null", &[], false), (vec![], None));
 }
 
 /// Without a listing no own count can be made (032-1076).

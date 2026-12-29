@@ -5,6 +5,34 @@ use squeal_text::{
     detail::checks::{NotCurrentHeader, failure_count_text, not_current_text},
     words::plural,
 };
+
+pub(super) fn merge(status: &Value) -> Option<squeal_text::work::views::Hold> {
+    let hold = &status["holds"][0];
+    if hold["cause"] != "merge" {
+        return None;
+    }
+    squeal_text::work::views::Hold::decode(hold, "hold").ok()
+}
+
+pub(super) fn merge_line(status: &Value) -> Option<String> {
+    use squeal_text::work::{
+        holds::{merge_end_text, unmerged_paths_text},
+        views::Hold,
+    };
+    let Hold::Merge {
+        paths, path_count, ..
+    } = merge(status)?
+    else {
+        return None;
+    };
+    Some(format!(
+        "On hold: unresolved merge, git lists {} ({}); no verdict, since no test runs until git lists none. {}",
+        plural(path_count, "unmerged path"),
+        unmerged_paths_text(&paths, path_count).to_string_lossy(),
+        merge_end_text(path_count)
+    ))
+}
+
 fn write(io: &mut Io<'_>, status: &Value) {
     let _ = writeln!(io.stdout, "{}", squeal_json::to_string_pretty(status));
 }
@@ -94,7 +122,8 @@ pub(super) fn print(
                 no_daemon(status)
             ),
             "runner-failed" => format!("Returned {after}: no runner here can list test files"),
-            "on-hold" => format!("Returned on hold at revision {rev} {after}"),
+            "on-hold" => merge_line(status)
+                .unwrap_or_else(|| format!("Returned on hold at revision {rev} {after}")),
             _ => format!("Returned on timeout {after}: {}", left(status, rev)),
         };
         if let Some(edit) = &a.edit {

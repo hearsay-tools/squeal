@@ -239,6 +239,7 @@ pub struct WorktreeEngine {
     watch: Watch,
     deferred: Option<squeal_watch::Batch>,
     reconciling: bool,
+    next_merge_poll: u64,
     listed: asked::Listed,
     /// The next scan follows only new runtime inputs, not doubt about the graph.
     regrown: bool,
@@ -427,6 +428,7 @@ impl WorktreeEngine {
             watch,
             deferred: None,
             reconciling: true,
+            next_merge_poll: 0,
             listed: Default::default(),
             regrown: false,
             raced: None,

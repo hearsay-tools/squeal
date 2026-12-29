@@ -7,6 +7,7 @@ mod guard;
 mod imported;
 mod left_out;
 mod looks;
+mod merge;
 mod move_up;
 mod movement;
 mod no_result;
