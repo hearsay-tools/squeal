@@ -250,3 +250,6 @@ fn after_an_older_beta_the_note_copies_nothing_and_goes() {
     repo.start("forward").retire().unwrap();
     assert_eq!((count(&db, PROOFS), count(&db, NOTE)), (8, 0));
 }
+
+mod changes;
+mod timing;

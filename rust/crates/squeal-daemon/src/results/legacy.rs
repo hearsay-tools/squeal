@@ -7,7 +7,10 @@ use crate::{
 use rusqlite::{Connection, OptionalExtension, Row, Statement};
 use squeal_json::{MAX_SAFE_INTEGER, array, object, parse};
 use squeal_keys::digest::sha256_text;
-use std::collections::HashSet;
+use std::cell::Cell;
+
+mod decoded;
+use decoded::Decoded;
 
 // Both sides are unique by check id within this scope. Keep the union, not
 // just the intersection: a missing sibling on either side rejects the file.
@@ -77,27 +80,7 @@ struct Selection {
     revision: i64,
     start: i64,
     end: i64,
-    files: HashSet<TestFileRef>,
-}
-
-fn selection(row: &Row<'_>) -> Result<Option<Selection>> {
-    let Ok(Value::Array(items)) = parse(row.get_ref("test_files")?.as_str()?) else {
-        return Ok(None);
-    };
-    let Some(files) = items
-        .iter()
-        .map(TestFileRef::from_json)
-        .collect::<Option<HashSet<_>>>()
-    else {
-        return Ok(None);
-    };
-    Ok((files.len() == items.len()).then_some(Selection {
-        producer: row.get("worktree_id")?,
-        revision: row.get("revision")?,
-        start: row.get("started_at")?,
-        end: row.get("ended_at")?,
-        files,
-    }))
+    files: decoded::Files,
 }
 
 struct Verified {
@@ -107,6 +90,7 @@ struct Verified {
 }
 
 struct Bridge<'a> {
+    decoded: &'a mut Decoded,
     checks: Statement<'a>,
     runs: Statement<'a>,
     // Many files can belong to one tier. Decode its selection only once.
@@ -175,7 +159,7 @@ impl Bridge<'_> {
         if !self.selections.contains_key(&run.run_id) {
             let selected = self
                 .runs
-                .query_row([&run.run_id], selection)
+                .query_row([&run.run_id], |row| self.decoded.selection(row))
                 .optional()?
                 .flatten();
             self.selections.insert(run.run_id.clone(), selected);
@@ -241,10 +225,16 @@ pub(crate) fn owe_legacy(tx: &Transaction<'_>, wt: &str) -> Result<bool> {
 /// plan or run of this worktree ever sees a part of the copy.
 pub(crate) fn copy_legacy(writer: &Writer, wt: &str) -> io::Result<()> {
     let mut after = Some(TestFileRef::new("", ""));
+    let mut decoded = Decoded::default();
     while let Some(last) = after {
         let id = wt.to_owned();
-        after = Request::new(Job::new(wt, Priority::Ledger, move |tx| {
-            step(tx, &id, &last)
+        // Only a commit hands the decodes to the next job. If the writer
+        // retries this closure after a rollback, it gets an empty cache.
+        let prior = Cell::new(decoded);
+        (after, decoded) = Request::new(Job::new(wt, Priority::Ledger, move |tx| {
+            let mut decoded = prior.take();
+            let next = step(tx, &id, &last, &mut decoded)?;
+            Ok((next, decoded))
         }))
         .wait(writer)?;
     }
@@ -253,7 +243,12 @@ pub(crate) fn copy_legacy(writer: &Writer, wt: &str) -> io::Result<()> {
 
 /// The files behind `after`, each against the rows as they are now. Returns
 /// the last one, or `None` when the copy is complete and its note is gone.
-fn step(tx: &Transaction<'_>, wt: &str, after: &TestFileRef) -> Result<Option<TestFileRef>> {
+fn step(
+    tx: &Transaction<'_>,
+    wt: &str,
+    after: &TestFileRef,
+    decoded: &mut Decoded,
+) -> Result<Option<TestFileRef>> {
     let mut files = tx.prepare(
         "SELECT project,path,key FROM test_file_keys
          WHERE worktree_id=?1 AND (project,path)>(?2,?3) AND key<>'' AND pending IS NULL
@@ -261,6 +256,7 @@ fn step(tx: &Transaction<'_>, wt: &str, after: &TestFileRef) -> Result<Option<Te
     )?;
     let mut rows = files.query(params![wt, after.project, after.path, STEP as i64])?;
     let mut bridge = Bridge {
+        decoded,
         checks: tx.prepare(CHECKS)?,
         runs: tx.prepare(
             "SELECT worktree_id,revision,test_files,started_at,ended_at FROM runs
@@ -269,7 +265,7 @@ fn step(tx: &Transaction<'_>, wt: &str, after: &TestFileRef) -> Result<Option<Te
         selections: HashMap::new(),
         failures: metadata::Failures::read(tx, wt)?,
     };
-    let remotes = remote::read(tx, "failed-run-remotes")?.unwrap_or(Value::Null);
+    let remotes = bridge.decoded.remotes(tx)?;
     let mut evidence = history::Evidence::new(tx)?;
     let mut proven = tx.prepare("SELECT 1 FROM meta WHERE key=?")?;
     let mut put = tx.prepare("INSERT INTO meta(key,value) VALUES (?,?)")?;
