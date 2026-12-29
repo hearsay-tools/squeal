@@ -240,7 +240,7 @@ jobs:
           set +e
           mkdir -p "$RUNNER_TEMP/probes-1117" rust/target/tmp
           cp review-probes/1117/* "$RUNNER_TEMP/probes-1117/"
-          git checkout edfc369ce3ba4572e7901eb4e0588bd9b6547f5b -- rust
+          git checkout 74a51c0c0450392fbb136c9b4233013f9968fa13 -- rust
           case '${{ matrix.case }}' in
             *-base) git checkout faf18dc85631dd564f48307eed5e327fcfb63220 -- rust ;;
           esac
@@ -250,7 +250,7 @@ jobs:
             hygiene)
               git restore --staged rust
               git restore rust
-              git checkout --detach edfc369ce3ba4572e7901eb4e0588bd9b6547f5b
+              git checkout --detach 74a51c0c0450392fbb136c9b4233013f9968fa13
               (pnpm install --frozen-lockfile && pnpm run lint && pnpm run typecheck && pnpm run build && git diff --exit-code && cd rust && cargo fmt --check) > "$RUNNER_TEMP/result.log" 2>&1
               code=$?
               ;;
