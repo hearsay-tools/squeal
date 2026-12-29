@@ -96,7 +96,7 @@ pub(crate) fn adopt(
     revision: i64,
     at: i64,
 ) -> Result<Adopted> {
-    adopt_inventory(tx, wt, files, revision, at, false)
+    adopt_inventory(tx, wt, files, revision, at, false, &HashSet::new())
 }
 
 pub(crate) fn adopt_inventory(
@@ -106,6 +106,7 @@ pub(crate) fn adopt_inventory(
     revision: i64,
     at: i64,
     tentative: bool,
+    payable: &HashSet<TestFileRef>,
 ) -> Result<Adopted> {
     let (mut retained, mut notes) = (Vec::new(), Vec::new());
     if files.is_empty() {
@@ -143,8 +144,23 @@ pub(crate) fn adopt_inventory(
     for (f, k) in hits {
         let p = &k.run;
         let key = k.key.as_ref().ok_or(rusqlite::Error::InvalidQuery)?;
+        let settles = |answer: &Known| {
+            !tentative
+                && !key.is_empty()
+                && answer.key.as_ref() == Some(key)
+                && answer.states.iter().any(|s| s.check == Check::File)
+                && answer.states.iter().all(|s| {
+                    s.outcome != Outcome::Unknown
+                        && (answer.run.worktree == wt || s.outcome != Outcome::Fail)
+                })
+        };
         let old = match own(&mut evidence, &mut occupied, wt, f, key)? {
             Own::Stays(kept) => {
+                // The writer's witness won the race with lookup. The planner
+                // will cache that answer, not the rejected candidate.
+                if payable.contains(f) && kept.as_ref().is_some_and(settles) {
+                    settle.execute(params![wt, f.project, f.path, key, revision])?;
+                }
                 retained.push((f.clone(), kept));
                 continue;
             }
@@ -172,14 +188,7 @@ pub(crate) fn adopt_inventory(
         // 032-1130: capture kept this miss queued before the writer knew
         // whether it could take the engine's hit. No further inventory is
         // due after publish settles it. A tentative list proves no debt.
-        if queued == Some(true)
-            && !tentative
-            && !key.is_empty()
-            && k.states.iter().any(|s| s.check == Check::File)
-            && k.states
-                .iter()
-                .all(|s| s.outcome != Outcome::Unknown && (ours || s.outcome != Outcome::Fail))
-        {
+        if queued == Some(true) && settles(k) {
             settle.execute(params![wt, f.project, f.path, key, revision])?;
         }
         failures.applied(f, &k.states, key, &p.run_id, k.recorded_at);

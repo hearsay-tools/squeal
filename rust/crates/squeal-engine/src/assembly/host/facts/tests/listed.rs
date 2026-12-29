@@ -209,7 +209,7 @@ fn takes_stored_results() {
         assert_eq!(expected, here, "{at:?}");
     });
 }
-fn stored((file, key): &(TestFileRef, String)) -> (TestFileRef, Known) {
+pub(super) fn stored((file, key): &(TestFileRef, String)) -> (TestFileRef, Known) {
     let run = outcomes::Provenance {
         worktree: "another".into(),
         run_id: "its-1".into(),

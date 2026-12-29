@@ -37,6 +37,22 @@ impl Entry {
 }
 
 impl Scheduler {
+    /// Only a background miss can be paid by retaining an existing witness.
+    /// A named wait can join its answer, but a requested run is separate work.
+    pub fn background_queue(&self, id: FileId, key: &str, revision: u64) -> bool {
+        self.files.get(&id).is_some_and(|e| {
+            e.phase == Phase::Queued
+                && e.work.key == key
+                && e.work.revision <= revision
+                && !e.work.forced
+                && !e.work.second
+                && !e.work.edited
+                && e.work.group.is_none()
+                && !e.requested
+                && !e.commit_asked
+        })
+    }
+
     /// A named file can still take a finished result, but never waits for a
     /// run elsewhere. The same goes for a file whose wait has expired.
     pub fn share(&self, id: FileId, key: &str, now: u64) -> Option<(bool, Option<&str>)> {
