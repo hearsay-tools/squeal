@@ -44,9 +44,9 @@ fn dirty_header_is_fine_but_changed_inputs_are_not() {
 }
 fn misses(r: &Repo) {
     let mut child = r.start();
+    r.has_none("incompatible");
     until(|| r.count("SELECT count(*) FROM imports") == 1);
     r.status(&["x.test.mjs"], 3);
-    r.has_none("incompatible");
     r.stop();
     assert!(child.wait().unwrap().success());
 }
@@ -90,10 +90,11 @@ fn a_failure_a_carry_or_the_wrong_commit_never_reach_the_store() {
     ] {
         let (_from, r) = fixture(|_, _, s| s.replace(old, new));
         let mut child = r.start();
+        // The main file can exist before its schema is committed.
+        r.has_none("refused");
         until(|| {
             r.count("SELECT count(*) FROM meta WHERE key LIKE 'notes.%' AND value LIKE '%refused refs/squeal/%'")>0
         });
-        r.has_none("refused");
         assert_eq!(r.count("SELECT count(*) FROM results"), 0);
         assert_eq!(r.count("SELECT count(*) FROM imports"), 0);
         r.stop();
