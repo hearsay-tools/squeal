@@ -2567,7 +2567,8 @@ function hooks(name,version) {
   const root = claude ? env.CLAUDE_CONFIG_DIR || join(HOME,'.claude') : env.CODEX_HOME || join(HOME,'.codex');
   // An installed TS plugin must not register alongside the native hooks.
   // Switch only Squeal's own declarations, restoring them on rollback.
-  const plugins = join(root,'plugins');
+  const named = join(root,'plugins');
+  const plugins = claude && stat(named) ? fs.realpathSync(named) : named;
   const cache = children(join(plugins,'cache/hearsay/squeal'));
   const data = join(plugins,'data/squeal-hearsay');
   if (!claude) for (const dir of cache) codexSeed(dir,data);
@@ -2575,13 +2576,16 @@ function hooks(name,version) {
   const registry = join(plugins,'installed_plugins.json');
   if (claude && stat(registry)) {
     for (const {installPath} of JSON.parse(text(registry)).plugins?.['squeal@hearsay'] ?? []) {
-      if (typeof installPath==='string' && resolve(installPath).startsWith(plugins+'/')) dirs.add(resolve(installPath));
+      if (typeof installPath!=='string' || !isAbsolute(installPath) || !stat(installPath)) continue;
+      const real = fs.realpathSync(installPath);
+      if (real.startsWith(plugins+'/')) { stableTree(installPath); dirs.add(real); }
     }
   }
   const selected = claude ? new Map() : new Map(cache.map(dir=>[dir,codexSelected(dir,data)]).filter(([,root])=>root));
   const native = selected.size>0 && codexRuntimes(data,[...selected.values()][0]);
   for (const dir of dirs) {
     stableTree(dir);
+    if (named!==plugins) stableTree(named+dir.slice(plugins.length));
     if (selected.has(dir)) { codexPlugin(dir,actions,native); continue; }
     pluginLaunchers(dir,claude ? launcherScript : codexLauncher);
     if (claude) claudeRunner(dir);
