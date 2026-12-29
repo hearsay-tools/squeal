@@ -1,0 +1,68 @@
+name: Store header diagnostic
+on:
+  push:
+    branches: [cez/60735288-1158-controls]
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['253','r3']
+        fs: [tmpfs,ext4,xfs,unfilled]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - uses: actions/download-artifact@v4
+        with:
+          name: r3-bins
+          path: ${{ runner.temp }}/bins
+          run-id: 52594497153
+          github-token: ${{ github.token }}
+      - name: Fetch published binary and matching host
+        if: matrix.version != 'r3' && matrix.version != 'trace'
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          dest="$RUNNER_TEMP/release"
+          mkdir -m700 "$dest"
+          gh release download 'squeal--v0.2.0-beta.${{ matrix.version }}' -p 'squeal-linux-x64.*' -D "$dest"
+          cd "$dest"
+          echo "$(jq -r .sha256 squeal-linux-x64.sha256.json)  squeal-linux-x64.tar.gz" | sha256sum --check
+          tar -xzf squeal-linux-x64.tar.gz
+          test "$(bin/squeal --version)" = '0.2.0-beta.${{ matrix.version }}'
+      - name: Same warm fixture and low-space edit
+        shell: bash
+        run: |
+          export TMPDIR="$RUNNER_TEMP/iso" NATIVE_BIN="$RUNNER_TEMP/bins/head" PROBE_STABLE=unused
+          mkdir -m700 "$TMPDIR" "$RUNNER_TEMP/out"
+          git fetch --depth=1 origin 34fd4063fc97c2b345a0be0af47a47bb8aed7cef
+          git archive FETCH_HEAD plugins/claude-code/dist | tar -xf - -C "$TMPDIR"
+          export NATIVE_BUNDLE="$TMPDIR/plugins/claude-code/dist/cli/squeal.mjs"
+          export TEST_BIN="$RUNNER_TEMP/release/bin/squeal" TEST_BUNDLE="$RUNNER_TEMP/release/dist/cli/runner-host.mjs"
+          chmod +x "$NATIVE_BIN"
+          version='${{ matrix.version }}'; fs='${{ matrix.fs }}'; count=10; trace=()
+          if [[ $fs == xfs ]] && ! command -v mkfs.xfs; then sudo apt-get update -qq && sudo apt-get install -y xfsprogs; fi
+
+          if [[ $version == trace ]]; then
+            if ! command -v strace; then sudo apt-get update -qq && sudo apt-get install -y strace; fi
+            count=1
+            export TRACED_MOUNT="$TMPDIR/m"
+            mkdir "$TRACED_MOUNT"
+            sudo mount -t tmpfs -o size=12m,mode=0700,uid=$(id -u) tmpfs "$TRACED_MOUNT"
+            trap 'sudo umount --lazy "$TRACED_MOUNT"' EXIT
+            trace=(strace -f -ttt -y -s 48 -e trace=%file,%desc,mmap,munmap,exit_group -o "$TMPDIR/trace")
+          fi
+          timeout 400 "${trace[@]}" python3 -u scripts/review1124/pressure.py "$version" "$fs" "$count"
+          if [[ -f $TMPDIR/trace ]]; then grep -E 'store.sqlite|ENOSPC|SIGBUS|SIGKILL|execve\(|exit_group\(' "$TMPDIR/trace" | gzip > "$RUNNER_TEMP/out/trace.gz"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 'store-${{ matrix.version }}-${{ matrix.fs }}'
+          path: ${{ runner.temp }}/out
+      - if: always()
+        run: python3 -c 'import os,shutil;shutil.rmtree(os.path.join(os.environ["RUNNER_TEMP"],"iso"),ignore_errors=True)'
