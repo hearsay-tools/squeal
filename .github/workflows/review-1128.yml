@@ -1,99 +1,20 @@
-name: Review 1128 independent probes
+name: Review 1128 additional boundary probes
 on:
   push:
     branches: [cez/60735288-rev-1128]
 permissions:
   contents: read
+  actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
-  CARGO_INCREMENTAL: '0'
 jobs:
-  build:
+  boundary:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.19.0'
-      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '26.13.0'
-      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - run: rustup toolchain install
-        working-directory: rust
-      - name: Exact candidate lint typecheck build and format
-        continue-on-error: true
-        run: |
-          git worktree add "$RUNNER_TEMP/exact" eb44ebeccf2fa384f4301f6681b5d3136f2ae858
-          cp -al node_modules "$RUNNER_TEMP/exact/node_modules"
-          cd "$RUNNER_TEMP/exact"
-          set +e
-          pnpm run lint; echo "REVIEW_LINT=$?"
-          pnpm run typecheck; echo "REVIEW_TYPECHECK=$?"
-          pnpm run build; echo "REVIEW_BUILD=$?"
-          git diff --exit-code; echo "REVIEW_DRIFT=$?"
-          cargo fmt --manifest-path rust/Cargo.toml --check; echo "REVIEW_FMT=$?"
-      - name: Build candidate and focused checks
-        run: |
-          mkdir -p review-bin rust/target/tmp
-          cd rust
-          timeout 900 cargo build --locked -j 6 -p squeal-cli
-          cp target/debug/squeal ../review-bin/head
-          timeout 900 cargo clippy --locked -j 6 -p squeal-cli -p squeal-daemon -p squeal-engine -p squeal-policy -p squeal-wire --all-targets -- -D warnings
-          timeout 900 cargo test --locked -j 6 -p squeal-cli --test cli -- status_wait::warm:: run::unmatched:: run::second_worktree:: --nocapture --test-threads=1
-      - name: Touched library tests with daemon development harness
-        continue-on-error: true
-        run: |
-          cd rust
-          timeout 900 cargo test --locked -j 6 -p squeal-daemon --features dev-harness --lib
-          timeout 900 cargo test --locked -j 6 -p squeal-engine -p squeal-policy -p squeal-wire --lib
-      - name: Instrument and build head performance binary
-        run: |
-          python3 review1128/instrument.py
-          cd rust
-          timeout 900 cargo build --locked -j 6 -p squeal-cli
-          cp target/debug/squeal ../review-bin/head-perf
-      - name: Build base once, instrument and build base performance binary
-        run: |
-          git restore rust/crates/squeal-policy/src/glob_match.rs rust/crates/squeal-engine/src/keying/policy.rs
-          git diff eb44ebeccf2fa384f4301f6681b5d3136f2ae858 ac31fea3a541d8df871b25d06dbb9b5fd489ac14 -- rust | git apply
-          cd rust
-          timeout 900 cargo build --locked -j 6 -p squeal-cli
-          cp target/debug/squeal ../review-bin/base
-          cd ..
-          python3 review1128/instrument.py
-          cd rust
-          timeout 900 cargo build --locked -j 6 -p squeal-cli
-          cp target/debug/squeal ../review-bin/base-perf
-          strip ../review-bin/*
-      - uses: actions/upload-artifact@v4
-        with:
-          name: review1128-binaries
-          path: review-bin/
-  probes:
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
         engine: [head, base, stable]
-        runner: [node, vitest, jest, pytest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -109,96 +30,22 @@ jobs:
         with:
           name: review1128-binaries
           path: review-bin
-      - name: Fixture dependencies
-        run: |
+          run-id: 52570191517
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - run: |
           chmod +x review-bin/*
           ln -s "$GITHUB_WORKSPACE/node_modules" stable/node_modules
-          mkdir -p /tmp/review-jest
-          echo '{"private":true}' > /tmp/review-jest/package.json
-          (cd /tmp/review-jest && pnpm add jest@30.2.0)
-          ln -s /tmp/review-jest/node_modules/jest node_modules/jest
-          python3 -m venv /tmp/review-python
-          /tmp/review-python/bin/pip install -q pytest==9.2.0
-      - name: Seventy-five random series and raw rows
-        env:
-          ENGINE: ${{ matrix.engine }}
-          RUNNER: ${{ matrix.runner }}
-          CASE: random
-          REVIEW_PYTHON: /tmp/review-python/bin/python
-        run: timeout 1800 python3 review1128/live.py | tee random.jsonl
-      - name: Individual concurrency lifecycle and notes cases
-        if: matrix.runner == 'node'
+      - name: Pause group, setup and sleeping remote provider
         env:
           ENGINE: ${{ matrix.engine }}
           RUNNER: node
         run: |
-          for CASE in twice two-worktrees force-overlap run-overlap edit-during kill-during stop-during restart-during ignored-old manual paused notes remote-asleep; do
+          for CASE in pause-group setup remote-asleep; do
             export CASE
-            timeout 240 python3 review1128/live.py | tee "$CASE.jsonl"
+            timeout 240 python3 review1128/extra.py | tee "$CASE.jsonl"
           done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: review1128-${{ matrix.engine }}-${{ matrix.runner }}
+          name: review1128-extra-${{ matrix.engine }}
           path: '*.jsonl'
-  performance:
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '26.13.0'
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
-        with:
-          name: review1128-binaries
-          path: review-bin
-      - run: chmod +x review-bin/*
-      - name: Three pairs, thirty thousand files, sixty patterns
-        env:
-          RUNNER: node
-          CASE: perf
-        run: timeout 1200 python3 review1128/perf.py | tee perf.jsonl
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: review1128-performance
-          path: perf.jsonl
-  mutations:
-    if: false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.19.0'
-      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '26.13.0'
-      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - run: rustup toolchain install
-        working-directory: rust
-      - run: mkdir -p rust/target/tmp
-      - name: One mutation of each named guard, author regression tests
-        run: timeout 5000 python3 review1128/mutations.py | tee mutations.jsonl
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: review1128-mutations
-          path: mutations.jsonl
