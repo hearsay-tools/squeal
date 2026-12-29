@@ -1,0 +1,142 @@
+[
+  {
+    "id": "m01-inventory-no-handover",
+    "path": "rust/crates/squeal-daemon/src/inventory/mod.rs",
+    "old": "                    if self.tentative && old.is_some() {\n                        handover.file(tx, &self.worktree, project, path)?;\n                    }\n",
+    "new": "",
+    "merge": "3971d0ce9e",
+    "side": "left",
+    "tests": "-p squeal-daemon --lib inventory::tests::mirror::writers::",
+    "note": "semantic side restoration with current signatures retained"
+  },
+  {
+    "id": "m02-keying-no-unmatched",
+    "path": "rust/crates/squeal-engine/src/keying/mod.rs",
+    "old": "        index.unmatched = unmatched;\n",
+    "new": "",
+    "merge": "daec7ded24",
+    "side": "left",
+    "tests": "-p squeal-cli --test cli run::unmatched::unmatched_inputs_follow_the_listing_and_each_rules_order",
+    "note": "semantic side restoration with current signatures retained"
+  },
+  {
+    "id": "m03-policy-no-cache-replay",
+    "path": "rust/crates/squeal-engine/src/keying/policy.rs",
+    "old": "        // Applies to this listing even when a previous listing matched the name.\n        for &i in applicable.iter() {\n            self.rules[i].test_seen = true;\n        }\n",
+    "new": "",
+    "merge": "daec7ded24",
+    "side": "left",
+    "tests": "-p squeal-cli --test cli run::unmatched::unmatched_inputs_follow_the_listing_and_each_rules_order",
+    "note": "semantic side restoration with current signatures retained"
+  },
+  {
+    "id": "m04-wait-no-confirmed-withdrawal",
+    "path": "rust/crates/squeal-cli/src/status_wait/mod.rs",
+    "old": "        if refreshing && refreshed {\n            confirmed = obs[\"withdrawals\"].as_i64();\n        }\n",
+    "new": "",
+    "merge": "b144239dba",
+    "side": "left",
+    "tests": "-p squeal-cli --test cli status_wait::moments::a_closed_page_before_the_refresh_head_cannot_settle_a_wait_at_the_same_revision",
+    "note": "semantic side restoration with current signatures retained"
+  },
+  {
+    "id": "m05-wait-no-lint-read",
+    "path": "rust/crates/squeal-cli/src/status_wait/mod.rs",
+    "old": "            let lint = if named_wait {\n                lint::read(&store, &io.cwd, n(&answer.status[\"revision\"]), end)\n            } else {\n                None\n            };",
+    "new": "            let lint = None;",
+    "merge": "ef78ab9fe3",
+    "side": "left",
+    "tests": "-p squeal-cli --test cli status_wait::lint::",
+    "note": "semantic side restoration with current signatures retained"
+  },
+  {
+    "id": "m06-details-fixed-reasons",
+    "path": "rust/crates/squeal-cli/src/status_wait/details.rs",
+    "old": "    let mut reasons = vec![\"running\", \"queued\", \"pending\"];\n    for f in group {\n        let reason = s(&f[\"reason\"]);\n        if !reasons.contains(&reason) {\n            reasons.push(reason);\n        }\n    }\n    for reason in reasons {",
+    "new": "    let reasons = [\"running\", \"queued\", \"pending\"].into_iter();\n    for reason in reasons.chain(held.map(|f| s(&f[\"reason\"]))) {",
+    "merge": "b144239dba",
+    "side": "left",
+    "tests": "-p squeal-cli --test cli status_wait::moments::",
+    "note": "semantic side restoration with current signatures retained"
+  },
+  {
+    "id": "m07-phases-old-awaits",
+    "path": "rust/crates/squeal-cli/src/status_wait/phases.rs",
+    "old": "                _ if row[\"momentPending\"].as_bool() == Some(true) => Some(Phase::Due),\n                _ if row[\"awaitsMoment\"].as_bool() == Some(true) => Some(Phase::Awaits),",
+    "new": "                \"queued\" if row[\"awaitsMoment\"].as_bool() == Some(true) => Some(Phase::Awaits),",
+    "merge": "b144239dba",
+    "side": "left",
+    "tests": "-p squeal-cli --test cli status_wait::moments::",
+    "note": "semantic side restoration with current signatures retained"
+  },
+  {
+    "id": "m08-report-no-merge-decode",
+    "path": "rust/crates/squeal-cli/src/status_wait/report.rs",
+    "old": "    let hold = &status[\"holds\"][0];\n    if hold[\"cause\"] != \"merge\" {\n        return None;\n    }\n    squeal_text::work::views::Hold::decode(hold, \"hold\").ok()",
+    "new": "    let _ = status;\n    None",
+    "merge": "b144239dba",
+    "side": "right",
+    "tests": "-p squeal-cli --test cli status_wait::merge::",
+    "note": "semantic side restoration with current signatures retained"
+  },
+  {
+    "id": "m09-output-no-withdrawal",
+    "path": "rust/crates/squeal-daemon/src/service/output.rs",
+    "old": "    if o.withdrawals > 0\n        && let Value::Object(r) = &mut row\n    {\n        r.insert(\"withdrawals\", o.withdrawals as i64);\n    }\n",
+    "new": "",
+    "merge": "b144239dba",
+    "side": "left",
+    "tests": "-p squeal-cli --test cli status_wait::moments::a_closed_page_before_the_refresh_head_cannot_settle_a_wait_at_the_same_revision",
+    "note": "semantic side restoration with current signatures retained"
+  },
+  {
+    "id": "m10-observation-no-withdrawal",
+    "path": "rust/crates/squeal-daemon/src/registration/handle/observation.rs",
+    "old": "            withdrawals: c.withdrawals,",
+    "new": "            withdrawals: 0,",
+    "merge": "b144239dba",
+    "side": "left",
+    "tests": "-p squeal-cli --test cli status_wait::moments::a_closed_page_before_the_refresh_head_cannot_settle_a_wait_at_the_same_revision",
+    "note": "left lacked the field; retain zero placeholder solely for the newer struct contract"
+  },
+  {
+    "id": "m11-control-no-withdrawal",
+    "path": "rust/crates/squeal-engine/src/assembly/status.rs",
+    "old": "            withdrawals: self.withdrawals,",
+    "new": "            withdrawals: 0,",
+    "merge": "b144239dba",
+    "side": "left",
+    "tests": "-p squeal-cli --test cli status_wait::moments::a_closed_page_before_the_refresh_head_cannot_settle_a_wait_at_the_same_revision",
+    "note": "left lacked the field; retain zero placeholder solely for newer struct contract"
+  },
+  {
+    "id": "m12-edit-files-no-moment-projection",
+    "path": "rust/crates/squeal-engine/src/assembly/status.rs",
+    "old": "            // The first listing may leave a file off the queue altogether.\n            // Its group still owns its moment: a named wait cannot convert\n            // that baseline miss (or a resting non-edit file) into a retry.\n            if !file.current && matches!(file.phase, None | Some(Phase::Unknown)) {\n                file.awaits_moment = e.config.facts.groups()[e.inventory.owner(id)].at != \"edit\";\n            }\n            if file.awaits_moment {\n                file.moment_pending =\n                    match e.config.facts.groups()[e.inventory.owner(id)].at.as_str() {\n                        Some(\"commit\") => selecting,\n                        Some(\"pause\" | \"stop\") => file.phase == Some(Phase::Queued) && paused(),\n                        _ => false,\n                    };\n            }\n",
+    "new": "",
+    "merge": "b144239dba",
+    "side": "left",
+    "tests": "-p squeal-cli --test cli status_wait::moments::",
+    "note": "semantic side restoration with current signatures retained"
+  },
+  {
+    "id": "m13-projection-no-moment-context",
+    "path": "rust/crates/squeal-daemon/src/registration/projection.rs",
+    "old": "        .edit_files(selecting, paused)",
+    "new": "        .edit_files(false, || false)",
+    "merge": "b144239dba",
+    "side": "left",
+    "tests": "-p squeal-cli --test cli status_wait::moments::",
+    "note": "old edit_files had no selecting/paused parameters; retain false closures for the newer signature"
+  },
+  {
+    "id": "m14-named-no-lint-forward",
+    "path": "rust/crates/squeal-cli/src/status_wait/report.rs",
+    "old": "            &command.to_string_lossy(),\n            lint,\n            &io.cwd,",
+    "new": "            &command.to_string_lossy(),\n            None,\n            &io.cwd,",
+    "merge": "b144239dba",
+    "side": "right",
+    "tests": "-p squeal-cli --test cli status_wait::lint::",
+    "note": "right had no lint argument; retain None placeholder for the newer signature"
+  }
+]
