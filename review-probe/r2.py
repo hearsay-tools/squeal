@@ -76,7 +76,7 @@ class Owner:
             if tag==15 and op=='reserve':self.reserve_count+=1;self.replays+=1
             if tag==5:self.replays+=1
             return False,1
-        stage={4:'refresh',3:'waiting',5:'queue',13:'remote'}.get(tag,op)
+        stage={4:'refresh',2:'waiting',5:'queue',13:'remote'}.get(tag,op)
         if tag==15 and op=='reserve':
             self.admitted=True;self.reserve_count+=1
             return True,{'id':'reserved','registration':REG}
@@ -88,7 +88,7 @@ class Owner:
             if op=='page':return True,self.snapshot(True)
             return True,{}
         if tag==13:return True,{'schemaVersion':1,'ok':True,'type':'remote-reach-now','requestId':'a','settled':True,'error':None,'outcome':{'kind':'done'}}
-        if tag in [3,4]:return True,self.snapshot(False)
+        if tag in [2,3,4]:return True,self.snapshot(False)
         if tag==5:return True,{}
         return False,2
     def snapshot(self,files):
