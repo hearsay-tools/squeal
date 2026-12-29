@@ -1,0 +1,14 @@
+name: Review 1131 ageing cost
+on:
+  push:
+    branches: [cez/60735288-rev-1131]
+    paths: [review1131/aging.py, .github/workflows/review1131-aging.yml]
+permissions:
+  contents: read
+jobs:
+  aging:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 review1131/aging.py

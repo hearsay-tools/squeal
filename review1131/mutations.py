@@ -54,3 +54,10 @@ if results and results[0]['exit']==0:
  run=subprocess.run(['cargo','test','--manifest-path',str(top/'Cargo.toml'),'-j','6','--','--nocapture'],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=180)
  print(run.stdout.decode(),flush=True);results.append({'mutation':'directory-no-follow','outcome':'killed' if run.returncode else 'survived','exit':run.returncode})
 print(json.dumps({'mutation-summary':results}),flush=True)
+
+# Exercise review-only cost and static checks against unmodified helper code.
+shutil.copy(src/'assembly/logs.rs',top/'src/assembly/logs.rs')
+target.write_text(original+(root/'review1131/helper-cost.rs').read_text())
+p=subprocess.run(['cargo','test','--manifest-path',str(top/'Cargo.toml'),'-j','6','review1131_','--','--nocapture','--test-threads=1'],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=180)
+print(p.stdout.decode(),flush=True)
+print(json.dumps({'review-helper-tests-exit':p.returncode}),flush=True)
