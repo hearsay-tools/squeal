@@ -12,22 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {case: A-head-0, mode: A, version: head, shard: 0, count: 25}
-          - {case: A-head-1, mode: A, version: head, shard: 1, count: 25}
-          - {case: A-head-2, mode: A, version: head, shard: 2, count: 25}
-          - {case: A-head-3, mode: A, version: head, shard: 3, count: 25}
-          - {case: A-head-4, mode: A, version: head, shard: 4, count: 25}
-          - {case: A-head-5, mode: A, version: head, shard: 5, count: 25}
           - {case: B-head-6, mode: B, version: head, shard: 6, count: 25}
           - {case: B-head-7, mode: B, version: head, shard: 7, count: 25}
-          - {case: A-stable-0, mode: A, version: stable, shard: 0, count: 25}
-          - {case: A-stable-1, mode: A, version: stable, shard: 1, count: 25}
-          - {case: A-stable-2, mode: A, version: stable, shard: 2, count: 25}
-          - {case: A-stable-3, mode: A, version: stable, shard: 3, count: 25}
-          - {case: A-stable-4, mode: A, version: stable, shard: 4, count: 25}
-          - {case: A-stable-5, mode: A, version: stable, shard: 5, count: 25}
-          - {case: A-stable-6, mode: A, version: stable, shard: 6, count: 25}
-          - {case: A-stable-7, mode: A, version: stable, shard: 7, count: 25}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0

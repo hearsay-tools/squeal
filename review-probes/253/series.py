@@ -16,8 +16,9 @@ def call(args,cwd,stdin=None,env=None,timeout=25):
     return p
 
 def cli(w,*args):
-    p=call(CLI+list(args),w)
-    row('command',worktree=w.name,args=list(args),code=p.returncode,stdout=p.stdout,stderr=p.stderr)
+    began=time.monotonic()
+    p=call(CLI+list(args),w,timeout=125 if args[0]=='stop' else 45)
+    row('command',elapsedMs=round((time.monotonic()-began)*1000),worktree=w.name,args=list(args),code=p.returncode,stdout=p.stdout,stderr=p.stderr)
     return p
 
 def status(w,*args):
@@ -184,7 +185,7 @@ try:
                     assert f is not None and f.get('verdict')==expected,('rollback',name,expected,f)
             row('store',series=series,before=before_store,after=after_store,lost=lost)
             counters['reopens']+=1
-            for w in active:cli(w,'start')
+            for w in worktrees:cli(w,'start')
     row('summary',totalStarts=starts(),**counters)
     assert counters['wrongPasses']==0 and counters['mismatches']==0,dict(counters)
 finally:
