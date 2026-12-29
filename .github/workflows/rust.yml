@@ -122,3 +122,31 @@ jobs:
           path: |
             source/real*.json
             source/real.log
+  mutation:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Toolchain
+        working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-review1136-mutation
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Eight guard mutations, raw rows
+        run: python3 review1136/mutate.py | tee mutation.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutations
+          path: |
+            mutation*.log
+            mutations.json
