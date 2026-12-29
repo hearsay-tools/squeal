@@ -41,7 +41,7 @@ jobs:
           set -euo pipefail
           cd rust
           cargo build --locked -j 6 -p squeal-cli
-          cargo test --locked -j 6 -p squeal-engine -p squeal-daemon --features squeal-daemon/dev-harness --lib --test service --no-run --message-format json | tee /tmp/review1131r2-units.json
+          cargo test --locked -j 6 -p squeal-engine -p squeal-daemon --features squeal-daemon/dev-harness --lib --no-run --message-format json | tee /tmp/review1131r2-units.json
           cd ..
           mkdir review-bins
           cp rust/target/debug/squeal review-bins/squeal
@@ -60,4 +60,4 @@ jobs:
         run: |
           timeout 180 review-bins/squeal_engine assembly::logs::archive:: --nocapture --test-threads=1
           timeout 180 review-bins/squeal_daemon results::inventory::tests::first:: --nocapture --test-threads=1
-          timeout 180 review-bins/service cleaner::aging:: --nocapture --test-threads=1
+          timeout 180 review-bins/squeal_daemon service::cleaner::tests::aging:: --nocapture --test-threads=1
