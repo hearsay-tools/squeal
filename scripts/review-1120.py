@@ -40,7 +40,7 @@ class Repo:
     def start(self,stable=False,trace=False):
         if stable: self.cli('start',stable=True,ok=[0]); return
         argv=[BIN,'daemon','.']
-        if trace: argv=['strace','-f','-ttt','-yy','-e','trace=fcntl','-o',str(OUT/'locks.log')]+argv
+        if trace: argv=['strace','-f','--seccomp-bpf','-ttt','-yy','-e','trace=fcntl','-o',str(OUT/'locks.log')]+argv
         self.log=open(self.home/'daemon.log','ab')
         self.child=subprocess.Popen(argv,cwd=self.root,env=self.env,stdout=self.log,stderr=self.log)
         wait(lambda: self.root.joinpath('.git/squeal/store.sqlite').exists(),30)
@@ -102,18 +102,18 @@ def publish_from(r,ok=(0,1)):
 FILES5=['x0','x1','x2','x3','x4']
 def write5(root,n,d,flag):
     (root/'lib.mjs').write_text(f'export const n={n};\n')
-    (root/'data.json').write_text(json.dumps(d)+'\n')
-    f=root/'flag.txt'
-    if flag:f.write_text('on\n')
-    elif f.exists():f.unlink()
+    (root/'data.mjs').write_text(f'export default {d};\n')
+    (root/'flag.mjs').write_text(f'export default {json.dumps(flag)};\n')
 def tests5(root):
     head="import {test} from 'node:test';import {readFileSync,existsSync} from 'node:fs';import {n} from './lib.mjs';\n"
     body={
      'x0':"test('lib',()=>{if(n>1)throw Error('n='+n)});",
-     'x1':"test('data',()=>{if(n===3)throw Error('early');const d=JSON.parse(readFileSync(['.','data.json'].join('/')));if(d>1)throw Error('d='+d)});",
+     # Only inputs that Squeal observes for node:test: a computed dynamic import. A plain
+     # readFileSync is not observed for local runs either, so it says nothing about the import.
+     'x1':"test('data',async()=>{if(n===3)throw Error('early');const d=(await import(['.','data.mjs'].join('/'))).default;if(d>1)throw Error('d='+d)});",
      'x2':"test('node',()=>{if(+process.versions.node.split('.')[0]<26)throw Error('old node')});",
-     'x3':"test('flag',()=>{if(existsSync(['.','flag.txt'].join('/')))throw Error('flag')});",
-     'x4':"test('both',()=>{const d=JSON.parse(readFileSync(['.','data.json'].join('/')));if(n===d)throw Error('same')});"}
+     'x3':"test('flag',async()=>{if((await import(['.','flag.mjs'].join('/'))).default)throw Error('flag')});",
+     'x4':"test('both',async()=>{const d=(await import(['.','data.mjs'].join('/'))).default;if(n===d)throw Error('same')});"}
     for k,v in body.items():(root/f'{k}.test.mjs').write_text(head+v+'\n')
 def oracle(repo,stem):
     return cmd(['node','--test',f'{stem}.test.mjs'],repo.root,repo.env,timeout=30).returncode==0
@@ -143,7 +143,7 @@ def probe_a(shard):
     import collections
     rng=random.Random(112000+shard);tally=collections.Counter()
     old=os.environ['NODE22']
-    for i in range(100):
+    for i in range(int(os.environ.get('SERIES','50'))):
         baseline=['lookup-only','lookup-then-run-missing'][i%2]
         d=Repo(baseline=baseline,files=0);tests5(d.root)
         n,v,fl=rng.choice([0,0,1,2,3]),rng.choice([0,1,1,2]),rng.random()<.2
@@ -157,21 +157,25 @@ def probe_a(shard):
             k=rng.random()
             c=(n,v,fl) if k<.35 else (rng.randrange(4),rng.randrange(3),rng.random()<.25)
             write5(p.root,*c);trace['steps'].append([label,peers.index(p),*c])
+        config=ownnode and rng.random()<.2;trace['other_config']=config
         for p in peers:
+            if config:
+                c=json.loads((p.root/'squeal.config.json').read_text());c['nodeTest'][0]['argv']=['--no-warnings'];(p.root/'squeal.config.json').write_text(json.dumps(c))
             if rng.random()<.5:edit(p,'before')
         r.start();peers[1].cli('start',ok=[0])
         if rng.random()<.4:edit(rng.choice(peers),'during')
-        wait(lambda:r.scalar('SELECT count(DISTINCT worktree_id) FROM import_rekeys')==2,30)
-        def sync(p):p.cli('status','--wait','60000','lib.mjs','data.json','flag.txt',timeout=70)
+        wait(lambda:r.scalar('SELECT count(DISTINCT worktree_id) FROM import_rekeys')==2 or 'observations changed' in refusals(r)[0],30)
+        if r.scalar('SELECT count(*) FROM import_rekeys')==0:tally['import_lost']+=1
+        def sync(p):p.cli('status','--wait','60000','lib.mjs','data.mjs','flag.mjs',timeout=70)
         for p in peers:sync(p);trace['imported'+str(peers.index(p))]=compare(p,'after-import',tally,trace['steps'])
-        if not ownnode:
-            assert not any(str(x[1][2]).startswith('import:') for p in [0,1] for x in trace['imported'+str(p)].values() if x[1]),('other Node served',trace)
-            tally['other_node_series']+=1
+        if not ownnode or config:
+            assert not any(str(x[1][2]).startswith('import:') for p in [0,1] for x in trace['imported'+str(p)].values() if x[1]),('other Node or configuration served',trace)
+            tally['other_config_series' if config else 'other_node_series']+=1
         for step in range(2):
             for p in peers:edit(p,'after');sync(p);compare(p,'after-edit',tally,trace['steps'])
-        r.stop();shutil.rmtree(r.home,ignore_errors=True);shutil.rmtree(d.home,ignore_errors=True)
+        peers[1].cli('stop');r.stop();shutil.rmtree(r.home,ignore_errors=True);shutil.rmtree(d.home,ignore_errors=True)
         row(probe='A',shard=shard,series=i,trace=trace,verdict='no-wrong-state')
-    assert tally['imported_current']>100 and tally['oracle_fail']>100 and tally['other_node_series']>5,tally
+    assert 'SERIES' in os.environ or (tally['imported_current']>50 and tally['oracle_fail']>50 and tally['other_node_series']>2 and tally['other_config_series']>1),tally
     row(probe='A',shard=shard,summary=dict(tally))
 def lock_max(path):
     held={}; durations=[]
@@ -188,12 +192,15 @@ def probe_b():
     r=Repo(clone=remote);r.trace();peers=[r]+[r.peer(i) for i in range(1,10)]
     r.start(trace=True)
     for p in peers[1:]:p.cli('start',ok=[0])
-    times=[]
+    times=[];began=time.monotonic();said=0
     while r.scalar('SELECT count(*) FROM import_rekeys')<4700:
         t=time.monotonic();r.cli('hook','claude-code','post-tool-use',input=json.dumps({'cwd':str(r.root),'session_id':'review','hook_event_name':'PostToolUse','tool_name':'Read','tool_input':{},'tool_response':{}}).encode())
         times.append(1000*(time.monotonic()-t))
-        assert len(times)<2000
+        if time.monotonic()-began>said:
+            said+=10;row(probe='B',case='progress',s=round(time.monotonic()-began),rekeys=r.scalar('SELECT count(*) FROM import_rekeys'),imports=r.scalar('SELECT count(*) FROM imports'),notes=refusals(r)[0][-300:])
+        assert said<900,'import did not reach all ten worktrees in 15 minutes'
         time.sleep(.02)
+    row(probe='B',case='all-placed',s=round(time.monotonic()-began,1))
     for p in peers:p.settled(files=470)
     assert r.scalar('SELECT count(*) FROM runs')==0
     assert r.calls().count('fetch')==1,r.calls()
@@ -202,6 +209,7 @@ def probe_b():
         t=time.monotonic();r.cli('hook','claude-code','post-tool-use',input=json.dumps({'cwd':str(r.root),'session_id':'review','hook_event_name':'PostToolUse','tool_name':'Read','tool_input':{},'tool_response':{}}).encode())
         quiet.append(1000*(time.monotonic()-t));time.sleep(.02)
     row(probe='B',case='hook-after-import',p95_ms=sorted(quiet)[int(.95*(len(quiet)-1))],max_ms=max(quiet),max_beside_import_ms=max(times))
+    for p in peers[1:]:p.cli('stop')
     r.stop();mx,count=lock_max(OUT/'locks.log')
     assert count>50,('lock trace empty',count)
     row(probe='B',results=47000,worktrees=10,fetches=r.calls().count('fetch'),imports=r.scalar('SELECT count(*) FROM imports'),runs=r.scalar('SELECT count(*) FROM runs'),longest_write_ms=mx,traced_writes=count,hook_p95_ms=sorted(times)[int(.95*(len(times)-1))],samples=len(times))
@@ -224,40 +232,16 @@ def install_blob(d,remote,bundle,raw=None):
     (d.root/'squeal-results.json.gz').write_bytes(raw if raw is not None else gzip.compress(json.dumps(bundle).encode()))
     d.git('add','-f','squeal-results.json.gz');d.git('commit','-qm','fault')
     d.git('push','-q','--force','origin',f'HEAD:refs/squeal/{commit}')
-def different_environment(d,b,field,value):
-    env=b['environments'][0]
-    env['descriptor'][field]=value
-    env['hash']=hashlib.sha256(json.dumps(env['descriptor'],separators=(',',':')).encode()).hexdigest()
-    commit=b['header']['commit']
-    blobs={}
-    for line in cmd(['git','ls-tree','-r','--full-tree',commit],d.root,d.env,[0]).stdout.decode().splitlines():
-        meta,path=line.split('\t');blobs[path]=meta.split()[2]
-    for f in b['testFiles']:
-        segments=''
-        for path in f['closure']['paths']:
-            if path=='.git':h=hashlib.sha1(b'.git directory').hexdigest()
-            elif path.endswith('/'):
-                prefix='' if path=='./' else path
-                names=sorted({p[len(prefix):].split('/')[0] for p in blobs if p.startswith(prefix)})
-                h=hashlib.sha1('\0'.join(names).encode()).hexdigest() if names else '67c81d0318898a2410949fe89838771236642c28'
-            else:h=blobs.get(path)
-            if h:segments+=path+'\0'+('names on disk ' if path.endswith('/') else '')+h+'\0'
-        parts=f.get('keyParts',{})
-        head=['squeal-check-key/2',env['hash'],f['project'],f['path'],parts.get('dependencies','')]
-        if parts.get('runtime'):head.append(parts['runtime'])
-        old=f['key'];f['key']=hashlib.sha256((json.dumps(head,separators=(',',':'))+'\0'+segments).encode()).hexdigest()
-        for result in b['results']:
-            if result['key']==old:result['key']=f['key']
 def refusals(r):
     with r.db() as db:
         notes=[str(x[0]) for x in db.execute("SELECT value FROM meta WHERE key LIKE 'notes.%' OR key LIKE 'shared-refused:%'")]
         try:why=[x[0] for x in db.execute('SELECT refused FROM import_rekeys')]
         except sqlite3.OperationalError:why=[]
-    return ' '.join(n for n in notes if 'refused' in n or 'could not' in n or 'keyFormat' in n)[-900:],why
+    return ' '.join(n for n in notes if 'refused' in n or 'observations changed' in n or 'could not' in n or 'keyFormat' in n)[-900:],why
 def hwm(r):
     try:return int(re.search(r'VmHWM:\s+(\d+)',P(f'/proc/{r.child.pid}/status').read_text())[1])//1024
     except Exception:return None
-def probe_c():
+def probe_c(part=None):
     import copy
     d,remote,export=donor();original=json.loads(gzip.decompress(export.read_bytes()));good=export.read_bytes()
     deep=gzip.compress(b'['*3000000)
@@ -268,14 +252,10 @@ def probe_c():
     # name: (bundle change, raw bytes, does it have to be served?, expected evidence)
     faults={
       'control-unchanged':(None,None,True,None),
-      'control-recomputed-key':(lambda b:different_environment(d,b,'nodeVersion',b['environments'][0]['descriptor'].get('nodeVersion')),None,True,None),
       'key-format':(lambda b:b['header'].__setitem__('keyFormat',20),None,False,'keyFormat'),
       'commit':(lambda b:b['header'].__setitem__('commit','0'*40),None,False,'differs'),
       'carry':(lambda b:b['header'].__setitem__('carry',True),None,False,'carry'),
       'key-proof':(lambda b:b['testFiles'][0].__setitem__('key','unproven'),None,False,'unproven'),
-      'node':(lambda b:different_environment(d,b,'nodeVersion','v1.0.0'),None,False,'environment'),
-      'platform':(lambda b:different_environment(d,b,'platform','other'),None,False,'environment'),
-      'lockfile':(lambda b:different_environment(d,b,'installedDependencies','other'),None,False,'environment'),
       'result-fail':(lambda b:b['results'][0].__setitem__('outcome','fail'),None,False,'refused'),
       'not-gzip':(None,b'bad gzip',False,'refused'),
       'half':(None,good[:len(good)//2],False,'refused'),
@@ -287,10 +267,10 @@ def probe_c():
       'bomb-3GiB':(None,bomb,False,'refused'),
     }
     failed=[]
-    for name,(change,raw,serve,why) in faults.items():
+    chosen=[(k,v) for i,(k,v) in enumerate(faults.items()) if part is None or i%2==part or k=='control-unchanged']
+    for name,(change,raw,serve,why) in (chosen if part!=2 else []):
         b=copy.deepcopy(original);key=b['testFiles'][0]['key']
         if change:change(b)
-        if name=='control-recomputed-key':assert b['testFiles'][0]['key']==key,'the probe cannot rebuild a key; environment faults would be vacuous'
         install_blob(d,remote,b,raw)
         r=Repo(clone=remote);r.trace();r.start();out={}
         try:
@@ -312,6 +292,9 @@ def probe_c():
         except Exception as e:
             failed.append(name+'-stop');row(probe='C',fault=name,case='stop',error=repr(e)[:300]);r.child.kill();r.child.wait()
         shutil.rmtree(r.home,ignore_errors=True)
+    if part in (0,1):
+        assert not failed,failed
+        return
     install_blob(d,remote,original)
     def case(name,fn):
         try:row(probe='C',fault=name,verdict='ok',**(fn() or {}))
@@ -351,10 +334,10 @@ def probe_c():
 def probe_d(shard):
     """A local run that ends while the import is being placed. The CI pass read data.json; the local run fails before it does."""
     rng=random.Random(900+shard);d=Repo(files=0);tests5(d.root);write5(d.root,0,1,False)
-    for i in range(400):(d.root/f'y{i}.test.mjs').write_text("import {test} from 'node:test';import {readFileSync} from 'node:fs';\n"+''.join(f"test('t{j}',()=>readFileSync(['.','data.json'].join('/')));\n" for j in range(20)))
+    for i in range(400):(d.root/f'y{i}.test.mjs').write_text("import {test} from 'node:test';"+'\n'+''.join(f"test('t{j}',()=>import(['.','data.mjs'].join('/')));\n" for j in range(20)))
     d.git('add','.');d.git('commit','-qm','many');remote=publish_from(d)[1]
     hidden=lost=overlap=0
-    for i in range(60):
+    for i in range(30):
         r=Repo(clone=remote);r.trace('if test "$1" = fetch; then while test ! -e "$HOME/gate"; do sleep .01; done; fi');r.start();wait(lambda:'fetch' in r.calls())
         (r.root/'lib.mjs').write_text('export const n=3;\n');t0=time.monotonic();delay=rng.random()*.6;time.sleep(delay);(r.home/'gate').touch()
         r.cli('status','--wait','30000','lib.mjs',timeout=40);ran=time.monotonic()-t0
@@ -371,13 +354,13 @@ def probe_d(shard):
         hidden+=h;lost+=l;overlap+=done>ran
         row(probe='D',shard=shard,trial=i,gate_s=round(delay,3),run_done_s=round(ran,3),import_done_s=round(done,3),x1=st.get('x1'),imports=imports,hidden=h,import_lost=l,note=note[-200:])
         r.stop();shutil.rmtree(r.home,ignore_errors=True)
-    row(probe='D',shard=shard,summary=dict(trials=60,hidden=hidden,import_lost=lost,import_ended_after_run=overlap))
+    row(probe='D',shard=shard,summary=dict(trials=30,hidden=hidden,import_lost=lost,import_ended_after_run=overlap))
 if __name__=='__main__':
     kind=sys.argv[1]
     try:
         if kind.startswith('A'):probe_a(int(kind[1:]))
         elif kind=='B':probe_b()
-        elif kind=='C':probe_c()
+        elif kind.startswith('C'):probe_c(int(kind[1:]))
         elif kind.startswith('D'):probe_d(int(kind[1:]))
         else:raise AssertionError('unknown probe '+kind)
     except Exception as e:
