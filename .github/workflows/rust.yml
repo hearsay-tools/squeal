@@ -49,9 +49,9 @@ jobs:
           cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
           cargo build --locked -p squeal-cli
           export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$(command -v node)
-          cargo test --locked -p squeal-daemon --lib results::inventory::tests::first:: -- --nocapture 2>&1 | tee "$RUNNER_TEMP/unit.log"
+          cargo test --locked -p squeal-daemon --features dev-harness --lib results::inventory::tests::first:: -- --nocapture 2>&1 | tee "$RUNNER_TEMP/unit.log"
           grep -E '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/unit.log"
-          cargo test --locked -p squeal-daemon --lib results::inventory::tests::first::sequences:: -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/author-sequence.log"
+          cargo test --locked -p squeal-daemon --features dev-harness --lib results::inventory::tests::first::sequences:: -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/author-sequence.log"
           grep -E '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/author-sequence.log"
           cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine journal::growth:: -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/growth.log"
           grep -E '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/growth.log"
@@ -81,7 +81,7 @@ jobs:
           python3 probes/review-probes/install-a.py candidate
           export REVIEW_SCHEMA=$PWD/candidate/test/contracts/store/schema.sql
           cd candidate/rust
-          cargo test --locked -p squeal-daemon --lib independent_all_tables_states_and_sequences -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/independent-a.log"
+          cargo test --locked -p squeal-daemon --features dev-harness --lib independent_all_tables_states_and_sequences -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/independent-a.log"
           grep -E '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/independent-a.log"
           grep 'A RESULT random_states=20000 sequences=20000' "$RUNNER_TEMP/independent-a.log"
       - uses: actions/upload-artifact@v4

@@ -142,7 +142,7 @@ def main() -> int:
             cmd += ["--features", "dev-harness", "--test", "store_and_engine", test]
             cmd += ["--", "--include-ignored", "--test-threads=1"]
         else:
-            cmd += ["--lib", test, "--", "--exact", "--test-threads=1"]
+            cmd += ["--features", "dev-harness", "--lib", test, "--", "--exact", "--test-threads=1"]
         return cmd
 
     def execute(name: str, test: str, integration: bool) -> dict:
