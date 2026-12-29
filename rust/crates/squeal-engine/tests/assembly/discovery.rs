@@ -446,3 +446,10 @@ await import(bundle);
     }
     e.shutdown().unwrap();
 }
+
+#[path = "discovery/review_late_two.rs"]
+mod review_late_two;
+#[path = "discovery/review_b1_two.rs"]
+mod review_b1_two;
+#[path = "discovery/review_multi_two.rs"]
+mod review_multi_two;
