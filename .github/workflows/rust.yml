@@ -33,5 +33,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: B2-${{ matrix.case }}
+          name: B3-${{ matrix.case }}
           path: out

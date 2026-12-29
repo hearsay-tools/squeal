@@ -9,7 +9,7 @@ store, WAL and SHM bytes are restored at the same paths for a stable control
 only when the head fails. Every damage case also has a no-damage control with
 the same SQL reads, raw audits, freeze, crash, restart and passive settlement.
 """
-import argparse, contextlib, hashlib, json, os, pathlib, re, shutil, signal, sqlite3, subprocess, sys, tempfile, time, traceback
+import argparse, contextlib, hashlib, json, os, pathlib, re, shutil, signal, socket, sqlite3, struct, subprocess, sys, tempfile, time, traceback
 P=pathlib.Path
 
 # SQLite connections never coexist in a process with raw store descriptors.
@@ -159,29 +159,69 @@ class Case:
         return child(SQL_CHILD,{'path':str(self.db),'oracle':True,'target':target},self.env)
     def raw(self,op,**kwargs):
         return child(RAW_CHILD,dict(op=op,db=str(self.db),**kwargs),self.env)
-    def process_ids(self):
+    def inode_holders(self):
+        images={}
+        for path in self.db.parent.iterdir():
+            if path.is_file():
+                st=path.stat();images[(st.st_dev,st.st_ino)]=path.name
         found=[]
-        for p in P('/proc').iterdir():
-            if not p.name.isdigit():continue
+        for proc in P('/proc').iterdir():
+            if not proc.name.isdigit():continue
             try:
-                private=(b'HOME='+str(self.base/'home').encode()) in (p/'environ').read_bytes().split(b'\0')
-                # Every fixture child inherits the exact private HOME.
-                if private and int(p.name)!=os.getpid():found.append(int(p.name))
+                for fd in (proc/'fd').iterdir():
+                    try:
+                        st=fd.stat();name=images.get((st.st_dev,st.st_ino))
+                        if name:found.append({'pid':int(proc.name),'fd':fd.name,'store_file':name})
+                    except OSError:pass
             except OSError:pass
         return found
+    def socket_owners(self):
+        found=[]
+        for path in (self.base/'run').rglob('*'):
+            if not path.is_socket():continue
+            try:
+                with socket.socket(socket.AF_UNIX) as peer:
+                    peer.settimeout(.3);peer.connect(str(path));pid,uid,gid=struct.unpack('3i',peer.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))
+                    found.append({'pid':pid,'uid':uid,'gid':gid,'socket':str(path)})
+            except OSError:pass
+        return found
+    def process_details(self):
+        found=[];holders={p['pid'] for p in self.inode_holders()}
+        for p in P('/proc').iterdir():
+            if not p.name.isdigit() or int(p.name)==os.getpid():continue
+            try:
+                args=(p/'cmdline').read_bytes().split(b'\0')
+                env=(p/'environ').read_bytes().split(b'\0')
+                private_env=(b'HOME='+str(self.base/'home').encode()) in env
+                private_argv=any(str(self.base).encode() in x for x in args)
+                cwd=os.readlink(p/'cwd')
+                private_cwd=cwd==str(self.base) or cwd.startswith(str(self.base)+'/')
+                if private_env or private_argv or private_cwd or int(p.name) in holders or int(p.name) in getattr(self,'verified_owners',set()):
+                    fields=(p/'stat').read_text().rsplit(')',1)[1].split()
+                    found.append({'pid':int(p.name),'private_home':private_env,'private_argv':private_argv,'private_cwd':private_cwd,'inode_holder':int(p.name) in holders,'state':fields[0],'parent':int(fields[1]),'starttime':fields[19],'argv':[os.fsdecode(a) for a in args if a]})
+            except OSError:pass
+        return found
+    def process_ids(self):return [p['pid'] for p in self.process_details()]
     def freeze(self):
-        ids=self.process_ids()
-        for pid in ids:
-            with contextlib.suppress(ProcessLookupError):os.kill(pid,signal.SIGSTOP)
-        return ids
+        self.owner_proof=self.socket_owners();self.verified_owners={p['pid'] for p in self.owner_proof}
+        if not self.owner_proof:raise RuntimeError('unverified-socket-owner')
+        self.inodes_at_freeze=self.inode_holders();ids=set()
+        for _ in range(5):
+            details=self.process_details()
+            for p in details:
+                ids.add(p['pid'])
+                with contextlib.suppress(ProcessLookupError):os.kill(p['pid'],signal.SIGSTOP)
+            time.sleep(.025)
+            if all(p['state'] in ('T','t','Z') for p in self.process_details()):break
+        self.holders_at_freeze=self.process_details()
+        if not self.holders_at_freeze or any(p['state'] not in ('T','t','Z') for p in self.holders_at_freeze):raise RuntimeError(('unverified-freeze',self.holders_at_freeze))
+        return sorted(ids)
     def crash(self,ids=None):
-        ids=set(ids or ())|set(self.process_ids())
+        before=self.process_details();ids=set(ids or ())|{p['pid'] for p in before}
         for pid in ids:
             with contextlib.suppress(ProcessLookupError):os.kill(pid,signal.SIGKILL)
-        # Reap-by-init may leave zombies; argv disappears, so they cannot hold
-        # descriptors or locks. No unknown process is signalled.
         gone=bool(wait(lambda:not self.process_ids(),5,.05))
-        return {'signalled_pids':len(ids),'no_fixture_holders':gone}
+        return {'signalled_pids':len(ids),'no_fixture_holders':gone,'before':before,'after':self.process_details(),'remaining_inode_holders':self.inode_holders()}
     def hook(self,root):
         payload={'cwd':str(root),'session_id':f'damage2-{self.num}','hook_event_name':'PostToolUse','tool_name':'Write','tool_input':{'file_path':str(root/'lib.mjs')},'tool_response':{'success':True}}
         return self.call(['hook','claude-code','post-tool-use'],root,input=json.dumps(payload))
@@ -314,7 +354,7 @@ def probe(bundles,out,num,control=False):
     try:
         c.setup(phase);row['phase_observed']=c.activate(phase)
         if num//12==4:c.sql("INSERT OR REPLACE INTO meta(key,value) VALUES ('damage-probe',?)",(str(num),),True)
-        ids=c.freeze();row['frozen_holders']=len(ids)
+        ids=c.freeze();row['frozen_holders']=len(ids);row['holders_at_freeze']=c.holders_at_freeze;row['socket_owners']=c.owner_proof;row['store_inode_holders']=c.inodes_at_freeze
         row['phase_at_freeze']=c.sql_details(c.active_sql(phase))
         row['oracle_before']=c.oracle(target)
         if not row['oracle_before'].get('ok'):row['status']='unverified-already-damaged';return row
@@ -323,7 +363,7 @@ def probe(bundles,out,num,control=False):
         row['crash']=c.crash(ids)
         row['oracle_reopen_after']=c.oracle(target)
         row['damaged_start_input']=c.raw('snapshot',snapshot=str(c.base/'snapshots/input'))
-        if not row['crash']['no_fixture_holders']:row['status']='unverified-holders-remain';return row
+        if not row['crash']['no_fixture_holders'] or row['crash']['remaining_inode_holders']:row['status']='unverified-holders-remain';return row
         if control:
             if not row['oracle_frozen_after'].get('ok') or not row['oracle_reopen_after'].get('ok'):row['status']='control-damaged-by-instrumentation';return row
         elif not all(proven_damage(row[k]) for k in ['oracle_frozen_after','oracle_reopen_after']):
