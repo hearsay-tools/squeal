@@ -16,7 +16,7 @@ fn review_random_600() {
   let mut injected=[false,false];
   for s in &mut schedulers { s.enqueue(0,Work::new(id,"a".into(),1,Lane(0)),Origin::Edit); }
   let event_at=4_000_000+rng(&mut random)%10_000;
-  for tick in 0..4_300u64 {
+  for tick in 0..11_500u64 {
    let now=tick*1000;
    for w in 0..2 {
     if !injected[w] && now>=event_at {
