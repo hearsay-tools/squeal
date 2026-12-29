@@ -94,7 +94,11 @@ fn end_hint(hold: &CommandHold, command: &JsString) -> JsString {
 /// `holdLine(hold, command)`: one hold's `On hold:` line.
 pub fn hold_line(hold: &Hold, command: &JsString, zone: &dyn Zone) -> JsString {
     match hold {
-        Hold::Settings { reason } => js![
+        Hold::Settings {
+            reason,
+            partial: true,
+        } => js![reason, "."],
+        Hold::Settings { reason, .. } => js![
             "On hold: ",
             settings_text(reason),
             "; no test runs until it loads. ",

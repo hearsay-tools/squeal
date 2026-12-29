@@ -362,6 +362,9 @@ impl Request<'_> {
                     self.end,
                 )?;
                 ext.unanswered = matches!(mode, Mode::Unanswered(_));
+                if let Some(e) = &pending {
+                    ext.retain_previous(e.loaded())?;
+                }
                 if pending
                     .as_ref()
                     .is_some_and(|e| e.fresh || e.loaded() != ext.policy())

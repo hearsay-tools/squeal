@@ -148,26 +148,23 @@ fn object(value: &Value, path: &JsString, rules: &[(&str, KeyRule)]) -> Option<J
     })
 }
 
+pub(crate) mod repair;
+
+const DEFER: &[(&str, KeyRule)] = &[("maxLoadPerCpu", above_zero), ("maxDeferMs", at_least_zero)];
+const LIMITS: &[(&str, KeyRule)] = &[
+    ("maxParallel", positive_integer),
+    ("maxWorkers", positive_integer),
+    ("priority", priority),
+    ("deferUnderLoad", defer_under_load),
+];
+
 fn defer_under_load(v: &Value, p: &JsString) -> Option<JsString> {
-    object(
-        v,
-        p,
-        &[("maxLoadPerCpu", above_zero), ("maxDeferMs", at_least_zero)],
-    )
+    object(v, p, DEFER)
 }
 
 /// D3: every key optional.
 fn limits(v: &Value, p: &JsString) -> Option<JsString> {
-    object(
-        v,
-        p,
-        &[
-            ("maxParallel", positive_integer),
-            ("maxWorkers", positive_integer),
-            ("priority", priority),
-            ("deferUnderLoad", defer_under_load),
-        ],
-    )
+    object(v, p, LIMITS)
 }
 
 const TEST_RULES: [(&str, KeyRule); 9] = [
@@ -190,13 +187,18 @@ const LINT_RULES: [(&str, KeyRule); 4] = [
 
 /// The `checks` rule: the entries kept and one problem per entry left out.
 pub(crate) fn check_groups(value: &Value) -> Verdict {
+    groups(value, true)
+}
+
+pub(crate) fn groups(value: &Value, omitted: bool) -> Verdict {
     let Some(entries) = value.as_array() else {
         return Verdict::Expected("an array of check groups".to_owned());
     };
     let (mut kept, mut problems): (Vec<Value>, Vec<JsString>) = (Vec::new(), Vec::new());
     for (index, entry) in entries.iter().enumerate() {
         let at = JsString::from(format!("checks[{index}]"));
-        let problem = entry_problem(entry, &at).or_else(|| name_problem(entry, &at, &kept));
+        let problem =
+            entry_problem(entry, &at, omitted).or_else(|| name_problem(entry, &at, &kept));
         match problem {
             None => kept.push(entry.clone()),
             Some(problem) => problems.push(problem),
@@ -230,7 +232,7 @@ fn name_problem(entry: &Value, at: &JsString, kept: &[Value]) -> Option<JsString
         })
 }
 
-fn entry_problem(entry: &Value, at: &JsString) -> Option<JsString> {
+fn entry_problem(entry: &Value, at: &JsString, omitted: bool) -> Option<JsString> {
     let Some(group) = entry.as_object() else {
         return Some(js!(
             "\"",
@@ -241,7 +243,11 @@ fn entry_problem(entry: &Value, at: &JsString) -> Option<JsString> {
         ));
     };
     let problem = shape_problem(entry, group, at)?;
-    Some(js!(problem, "; ", left_out(group)))
+    Some(if omitted {
+        js!(problem, "; ", left_out(group))
+    } else {
+        problem
+    })
 }
 
 fn shape_problem(entry: &Value, group: &Object, at: &JsString) -> Option<JsString> {

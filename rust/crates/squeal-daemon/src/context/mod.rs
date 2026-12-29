@@ -271,17 +271,18 @@ impl External {
         })
     }
 
-    /// No engine runs a test with settings that do not load. The reason is
-    /// part of the id, so another one is told too.
+    /// No established policy to fall back to. A running engine keeps its
+    /// last settings instead of stopping on an unreadable edit.
     fn settings_hold(&self) -> Option<(J, Value)> {
-        let problems = squeal_policy::status::config_problems(&self.loaded)?;
-        let mut reason = problems[0].clone();
-        if problems.len() > 1 {
-            let more = squeal_text::words::plural((problems.len() - 1) as f64, "more problem");
-            reason.push_str(&format!(" (and {more})"));
-        }
-        let id = squeal_keys::digest::sha256_text(&reason.to_string_lossy());
-        let hold = object! {"cause"=>"settings","reason"=>reason};
+        let cold = self
+            .live
+            .started
+            .is_none()
+            .then(|| self.loaded.cold_reason())
+            .flatten();
+        let reason = cold.or_else(|| self.loaded.held_groups())?;
+        let id = squeal_keys::digest::sha256_text(reason);
+        let hold = object! {"cause"=>"settings","reason"=>reason,"partial"=>cold.is_none()};
         Some((squeal_text::js!["settings:", id], hold))
     }
 
@@ -293,7 +294,9 @@ impl External {
             r["runner"] == EVERY && why.starts_with("squeal.config.json: ")
         };
         let failed = header.get("failedRunners").and_then(Value::as_array);
-        if failed.is_some_and(|f| f.iter().all(old)) && self.settings_hold().is_none() {
+        if failed.is_some_and(|f| f.iter().all(old))
+            && (!self.loaded.needs_previous() || self.live.started.is_some())
+        {
             let rest = header.iter().filter(|(k, _)| **k != "failedRunners");
             *header = rest.map(|(k, v)| (k.clone(), v.clone())).collect();
         }

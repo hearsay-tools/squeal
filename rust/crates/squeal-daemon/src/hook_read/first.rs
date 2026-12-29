@@ -53,7 +53,8 @@ impl FirstRequest<'_> {
         let cut = owner.fresh(self.end)?;
         let presence = sample()?;
         let started = live_start(&presence)?;
-        let external = owner.external(self.at, self.process, presence, self.end)?;
+        let mut external = owner.external(self.at, self.process, presence, self.end)?;
+        external.retain_previous(cut.evidence().loaded())?;
         Ok(FirstPlan {
             source: Source::Live(owner, started, cut.opening(&external)?),
             inputs: self.prepare(owner.environment(), external)?,

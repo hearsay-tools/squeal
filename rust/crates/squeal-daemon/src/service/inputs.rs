@@ -50,7 +50,7 @@ impl Service {
         caller.validate_runtime()?;
         let policy =
             squeal_policy::load_bounded_policy(&owner.root).map_err(|_| Refusal::Unavailable)?;
-        if policy.unparsed {
+        if policy.unparsed || policy.retained().contains(&"env") {
             return Err(Refusal::Unavailable);
         }
         let policy = squeal_json::Value::Object(policy.policy);
