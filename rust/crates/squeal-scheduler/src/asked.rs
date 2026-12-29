@@ -69,6 +69,7 @@ impl Entry {
 
     /// The same ask, for a key that moved since: its refused runs still count.
     pub(super) fn ask_again(&mut self) {
+        self.wake_claim();
         self.explicit = true;
         self.requested = true;
         self.lost_starts = 0;
@@ -83,6 +84,7 @@ impl Scheduler {
             && e.work.key == key
             && e.phase.goes_on(&[])
         {
+            e.wake_claim();
             e.explicit = true;
         }
     }

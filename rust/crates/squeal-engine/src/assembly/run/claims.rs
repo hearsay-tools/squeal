@@ -31,6 +31,68 @@ impl WorktreeEngine {
         })
     }
 
+    /// A cheap store probe is worthwhile only where a full lookup could
+    /// stand for a run. Reuse itself still belongs solely to `peer_results`.
+    pub fn share_claim(&self, file: &TestFileRef, key: &str) -> Option<(bool, Option<String>)> {
+        let id = self.inventory.id(&self.ledger, file)?;
+        let (wait, checked) = self.scheduler.share(id, key, self.now)?;
+        let index = self.inventory.index.as_ref()?;
+        let row = index.get(&self.ledger, file)?;
+        let part = self.inventory.part(id);
+        (self.remote.lookup.results.is_some()
+            && row.key == key
+            && !self.tentative_inventory()
+            && self.inventory.saving(id, row, false).keeps_key()
+            && self.inventory.gap(id).is_none()
+            && self.hosts.get(part).is_some()
+            && self.stands_at(index, part, &file.project, row)
+            && (!self.config.hosts[part].at().missing_imports_block_reuse()
+                || row.imports.is_some()))
+        .then(|| (wait, checked.map(str::to_owned)))
+    }
+
+    /// Nothing was published: put the whole tier back before the next plan.
+    /// Only the refused keys wait. Re-picking fills their places without
+    /// mutating a host selection, its estimate or its remote entitlement.
+    pub fn repick(
+        &mut self,
+        sequence: u64,
+        held: Vec<(TestFileRef, String, Option<String>)>,
+    ) -> io::Result<()> {
+        let Some(n) = self
+            .flights
+            .iter()
+            .position(|f| f.sequence == sequence && f.unsent.is_some())
+        else {
+            return Ok(());
+        };
+        let mut f = self.flights.remove(n);
+        self.outcomes.unstart(&self.ledger, sequence);
+        self.scheduler.finish(f.tier.id, Finish::NotStarted, []);
+        self.planner_wake = None;
+        if f.routed {
+            if let Some(Host::Routed(host)) = f.owned.as_ref().or_else(|| self.hosts.get(f.part)) {
+                host.retire(&f.run);
+            }
+            self.remote.inputs.lock().unwrap().release(&f.run);
+        }
+        if let Some(host) = f.owned.take() {
+            self.retire_pass(host, Some(&f.logs))?;
+        }
+        self.close_folders(&mut f);
+        self.release_logs(f.logs)?;
+        for (file, key, run) in held {
+            let Some(id) = self.inventory.id(&self.ledger, &file) else {
+                continue;
+            };
+            let found = run.is_some();
+            if self.scheduler.wait_on_peer(self.now, id, &key, run) && found {
+                self.ask_lookup(self.now, &file, &key);
+            }
+        }
+        Ok(())
+    }
+
     /// Reconcile a replacement inventory only with the original selected keys.
     pub fn live_claims(&self) -> impl Iterator<Item = (&TestFileRef, &str)> {
         self.flights

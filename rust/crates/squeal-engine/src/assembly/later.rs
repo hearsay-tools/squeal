@@ -42,6 +42,9 @@ impl Files {
 
 #[derive(Default)]
 pub(super) struct Later {
+    /// Keys the writer or a peer found while they were queued here. Gather
+    /// them while other tests can run. No listing per post (032-1130).
+    prompt: Option<u64>,
     /// Told since the last look at the store. A listing for another reason
     /// leaves them: to take over what a run elsewhere has so far costs that run
     /// time, and once is enough.
@@ -110,6 +113,11 @@ impl Later {
 }
 
 impl WorktreeEngine {
+    pub(super) fn ask_lookup(&mut self, now: u64, file: &TestFileRef, key: &str) {
+        self.later.told.named.insert(file.clone(), key.to_owned());
+        self.later.prompt.get_or_insert(now.saturating_add(750));
+    }
+
     /// Another worktree of the clone has stored results for these files at
     /// these keys, and may have `more` to run. None: for some, and nobody knows
     /// which.
@@ -123,6 +131,17 @@ impl WorktreeEngine {
             // `quiet` has asked for all: only whether it is worth a listing.
             self.later.missed |= told.is_none_or(|files| self.lacks_any(files));
             return;
+        }
+        if self.claim_before_send
+            && let Some(files) = told
+        {
+            for (file, key) in files {
+                if let Some(id) = self.inventory.id(&self.ledger, file)
+                    && self.scheduler.wait_on_peer(now, id, key, None)
+                {
+                    self.ask_lookup(now, file, key);
+                }
+            }
         }
         match told {
             Some(files) => self.later.told.named.extend(files.iter().cloned()),
@@ -176,13 +195,18 @@ impl WorktreeEngine {
     pub fn take_later(&mut self, now: u64) -> bool {
         // An unsent run would be dropped by a listing and count as crashed. A
         // runner that cannot keep its walks gets them with its next listing.
-        if !self.later.due(now)
+        let prompt = self
+            .later
+            .prompt
+            .is_some_and(|at| now >= at || self.flights.is_empty() && self.planner_wake.is_some());
+        if !prompt && !self.later.due(now)
             || !self.control().ready
-            || !self.can_grow_files()
+            || !prompt && !self.can_grow_files()
             || self.flights.iter().any(|f| f.unsent.is_some())
         {
             return false;
         }
+        self.later.prompt = None;
         self.later.came = None;
         let mut told = std::mem::take(&mut self.later.told);
         told.named.retain(|f, k| self.lacks(f, k));
@@ -192,10 +216,19 @@ impl WorktreeEngine {
         if told.none() {
             return false;
         }
+        for (file, key) in &told.named {
+            if let Some(id) = self.inventory.id(&self.ledger, file) {
+                self.scheduler.defer(id, key, 0);
+            }
+        }
         self.later.asked.all |= told.all;
         self.later.asked.named.extend(told.named);
         self.later.began = Some(now);
-        self.regrow();
+        if self.can_grow_files() {
+            self.regrow();
+        } else {
+            self.reconcile();
+        }
         true
     }
 }
