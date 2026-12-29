@@ -265,6 +265,10 @@ impl Scheduler {
                     entry.lost_starts = old.lost_starts;
                     entry.commit_asked = old.commit_asked;
                     entry.ready_at = old.ready_at;
+                    entry.claim = std::mem::take(&mut old.claim);
+                    if entry.work.forced || entry.work.edited || origin == Origin::Edit {
+                        entry.wake_claim();
+                    }
                     entry.cut = old.cut;
                     entry.left = old.left;
                     entry.work.here = old.work.here;
@@ -329,6 +333,7 @@ impl Entry {
             lost_starts: 0,
             commit_asked: false,
             ready_at: 0,
+            claim: Default::default(),
         }
     }
 }

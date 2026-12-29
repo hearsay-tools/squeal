@@ -3,6 +3,7 @@
 
 mod asked;
 pub mod capacity;
+mod claims;
 mod groups;
 mod kept;
 pub use groups::{Group, Moment};
@@ -327,6 +328,7 @@ struct Entry {
     lost_starts: u8,
     commit_asked: bool,
     ready_at: u64,
+    claim: claims::Claim,
 }
 
 struct Flight {

@@ -210,6 +210,20 @@ impl Outcomes {
         Ok(())
     }
 
+    /// The writer declined the whole selection before dispatch. No run to
+    /// record, and no authority over a newer selection of the same file.
+    pub(crate) fn unstart(&mut self, ledger: &Ledger, seq: u64) {
+        if let Some(f) = self.active.remove(&seq) {
+            for s in f.files {
+                if let Some(id) = id(ledger, &s.file)
+                    && self.running.get(&id) == Some(&seq)
+                {
+                    self.running.remove(&id);
+                }
+            }
+        }
+    }
+
     /// Only after the lane has checked the remote tree, before terminal projection.
     pub(crate) fn proven_placement(&mut self, seq: u64, machines: &HashMap<TestFileRef, String>) {
         for selected in &mut self.active.get_mut(&seq).unwrap().files {

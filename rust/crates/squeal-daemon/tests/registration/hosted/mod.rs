@@ -7,6 +7,7 @@ mod first_turn;
 mod gate;
 #[path = "joined.rs"]
 mod joined;
+mod share;
 #[path = "startup.rs"]
 mod startup;
 #[path = "tail.rs"]

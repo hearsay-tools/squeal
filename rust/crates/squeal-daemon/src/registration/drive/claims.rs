@@ -6,8 +6,22 @@ use crate::{
     writer::{Effect, Job, Priority},
 };
 
+use rusqlite::OptionalExtension;
+use squeal_store::repos::{HEARTBEAT_GRACE_INTERVALS, TestFileRef};
+
+enum Answer {
+    Send(bool),
+    Again(Vec<(TestFileRef, String, Option<String>)>),
+}
+
+const STORED: &str = "SELECT run_id FROM results WHERE key=? LIMIT 1";
+const RUNNING: &str = "SELECT k.worktree_id, coalesce(w.daemon_socket IS NOT NULL AND
+    w.daemon_heartbeat_interval_ms>0 AND w.daemon_heartbeat_at>=?3-?4*w.daemon_heartbeat_interval_ms,0)
+    FROM test_file_keys k JOIN worktrees w ON w.id=k.worktree_id
+    WHERE k.key=?1 AND k.pending='running' AND k.worktree_id<>?2";
+
 #[derive(Default)]
-pub(super) struct Claims(Option<(u64, Request<bool>)>);
+pub(super) struct Claims(Option<(u64, Request<Answer>)>);
 
 impl Claims {
     pub fn still(&self) -> bool {
@@ -22,7 +36,54 @@ impl Claims {
             pair
         } else if let Some((seq, keys)) = e.pending_claim() {
             let root = e.worktree().to_owned();
+            let probes: Vec<_> = keys
+                .iter()
+                .filter_map(|(file, key)| {
+                    let (wait, checked) = e.share_claim(file, key)?;
+                    Some((file.clone(), wait, checked))
+                })
+                .collect();
+            // Native owners hold the per-root singleton, not a TS socket.
+            // Snapshot before submitting: the writer takes no pool lock.
+            let live: std::collections::HashSet<_> = pool
+                .roots
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(_, seat)| seat.is_none())
+                .map(|(id, _)| id.clone())
+                .collect();
+            let now = epoch()?;
             let write = Job::journal(root.clone(), Priority::Edit, move |tx, _| {
+                if !probes.is_empty() {
+                    let mut stored = tx.prepare(STORED)?;
+                    let mut running = tx.prepare(RUNNING)?;
+                    let mut held = Vec::new();
+                    for (file, wait, checked) in &probes {
+                        let key = &keys[file];
+                        let run: Option<String> =
+                            stored.query_row([key], |r| r.get(0)).optional()?;
+                        if run.is_some() {
+                            if run != *checked {
+                                held.push((file.clone(), key.clone(), run));
+                            }
+                        } else if *wait {
+                            let mut rows =
+                                running.query((key, &root, now, HEARTBEAT_GRACE_INTERVALS))?;
+                            while let Some(row) = rows.next()? {
+                                if row.get::<_, bool>(1)?
+                                    || live.contains(row.get_ref(0)?.as_str()?)
+                                {
+                                    held.push((file.clone(), key.clone(), None));
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if !held.is_empty() {
+                        return Ok((Answer::Again(held), Effect::Unchanged));
+                    }
+                }
                 let mut stmt = tx.prepare(
                     "UPDATE test_file_keys SET pending='running'
                     WHERE worktree_id=? AND project=? AND path=? AND key=?",
@@ -43,7 +104,7 @@ impl Claims {
                     }
                 }
                 Ok((
-                    claimed,
+                    Answer::Send(claimed),
                     Effect::Files {
                         dirty,
                         inventory: None,
@@ -56,7 +117,8 @@ impl Claims {
         };
         match write.poll(&pool.writer)? {
             Step::Pending(next) => self.0 = Some((seq, next)),
-            Step::Committed(claimed) => e.send_prepared(seq, claimed)?,
+            Step::Committed(Answer::Send(claimed)) => e.send_prepared(seq, claimed)?,
+            Step::Committed(Answer::Again(held)) => e.repick(seq, held)?,
         }
         Ok(())
     }
