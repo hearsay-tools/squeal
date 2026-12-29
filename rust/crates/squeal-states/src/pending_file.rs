@@ -202,6 +202,15 @@ impl<'a> Standings<'a, '_, '_> {
         lane: &str,
     ) -> Result<Object, StoreError> {
         let mut o = Object::new();
+        if let Some(key)=key
+            && let Some(id)=self.r.queue.claimant(key,self.r.revision)
+            && let Some(root)=crate::reads::query(self.s,
+                "SELECT w.root FROM test_file_keys k JOIN worktrees w ON w.id=k.worktree_id
+                WHERE k.worktree_id=? AND k.project=? AND k.path=? AND k.key=? AND k.pending='running'",
+                (id,&file.project,&file.path,key),|c|c.text("root"))?.pop()
+        {
+            return Ok(self.claim(root));
+        }
         if let Some(key) = key
             && let Some(root) = claimant_of(self.s, self.r.wt, file, key, self.r.now)?
             && !result_at(self.s, key)?

@@ -40,6 +40,8 @@ pub struct Reads<'a> {
     pub load: &'a dyn Fn() -> HostLoad,
     /// Whether a file with no pending phase is surely not queued.
     pub queue_known: bool,
+    pub queue: &'a crate::Queue,
+    pub revision: i64,
 }
 
 /// One worktree's standings, from one read (`standingsOf(...)`).

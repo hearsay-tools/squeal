@@ -119,6 +119,8 @@ impl Journal {
             ledger::serving(tx, &squeal_keys::files::worktree_id(&root))?;
             let installs = ledger::unlooked::installs(tx, &squeal_keys::files::worktree_id(&root))?;
             let id = ledger::register(tx, &root, &common, main, at)?;
+            // A killed owner cannot withdraw its last ps display.
+            tx.execute("DELETE FROM meta WHERE key=?", [format!("claim-wait:{id}")])?;
             let owed = results::owe_legacy(tx, &id)?;
             let unlooked = ledger::unlooked::owe(tx, &id, &owner, owed)?;
             Ok((id, owed, unlooked, installs))

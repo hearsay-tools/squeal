@@ -172,6 +172,7 @@ impl Claims {
 pub(in crate::registration) fn clear(pool: &Pool, root: &str) -> io::Result<()> {
     let root = root.to_owned();
     Request::new(Job::new(root.clone(), Priority::Ledger, move |tx| {
+        notes::set(tx, &format!("claim-wait:{root}"), "")?;
         if tx.execute(
             "UPDATE test_file_keys SET pending=NULL WHERE worktree_id=? AND pending='running'",
             [&root],

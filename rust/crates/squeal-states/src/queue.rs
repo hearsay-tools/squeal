@@ -34,6 +34,7 @@ pub struct Told {
     /// Whether every queued file is in it. If not, a file it leaves out may still be queued.
     whole: bool,
     phases: HashMap<String, Phase>,
+    claims: HashMap<String, String>,
 }
 
 impl Queue {
@@ -50,12 +51,33 @@ impl Queue {
                 phases.insert(key.as_str()?.to_owned(), phase);
             }
         }
+        let mut claims = HashMap::new();
+        if let Some(Value::Object(hints)) = queue.get("claims") {
+            let keys = queue["queued"].as_array()?;
+            for (index, id) in hints.iter() {
+                if let Ok(i) = index.to_string_lossy().parse::<usize>()
+                    && let Some(key) = keys.get(i).and_then(Value::as_str)
+                    && let Some(owner) = id.as_str()
+                {
+                    claims.insert(key.to_owned(), owner.to_owned());
+                }
+            }
+        }
         Some(Told {
             revision: reply["revision"].as_i64()?,
             newest_run: reply[NEWEST_RUN].as_i64()?,
             whole: queue["whole"].as_bool()?,
             phases,
+            claims,
         })
+    }
+
+    /// Only a live answer for this revision may name a native claimant.
+    pub(crate) fn claimant(&self, key: &str, revision: i64) -> Option<&str> {
+        match self {
+            Self::Told(t) if t.revision == revision => t.claims.get(key).map(String::as_str),
+            _ => None,
+        }
     }
 
     /// Take back the mark of a slow or group line: the queue is known after all.
@@ -114,6 +136,7 @@ impl Queue {
         Ok(Self::Told(Told {
             whole,
             phases: HashMap::new(),
+            claims: told.claims.clone(),
             ..*told
         }))
     }
@@ -149,6 +172,12 @@ fn only_a_whole_answer_at_this_revision_proves_a_file_unqueued() {
         let queue = object! {"whole" => whole, "queued" => array!["k"], "running" => array![]};
         Queue::of(&reply(queue))
     };
+    let held = Queue::of(&reply(
+        object! {"whole"=>true,"queued"=>array!["k","other"],"running"=>array![],"claims"=>object!{"0"=>"peer"}},
+    ));
+    assert_eq!(held.claimant("k", 7), Some("peer"));
+    assert_eq!(held.claimant("other", 7), None);
+    assert_eq!(held.claimant("k", 8), None);
     assert!(Queue::Stored.known(7));
     assert!(queue(true).known(7));
     assert!(!queue(true).known(8));

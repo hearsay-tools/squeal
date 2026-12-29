@@ -364,6 +364,7 @@ pub struct Scheduler {
     policy: Policy,
     seq: u64,
     files: BTreeMap<FileId, Entry>,
+    peer_waits: BTreeSet<FileId>,
     flights: BTreeMap<RunId, Flight>,
     /// Those that have ended and wait for another listing (`aside.rs`).
     waiting: BTreeMap<RunId, Flight>,
@@ -392,6 +393,7 @@ impl Scheduler {
             policy,
             seq: 0,
             files: BTreeMap::new(),
+            peer_waits: BTreeSet::new(),
             names: Default::default(),
             flights: BTreeMap::new(),
             waiting: BTreeMap::new(),
