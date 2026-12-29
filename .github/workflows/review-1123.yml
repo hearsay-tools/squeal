@@ -54,7 +54,8 @@ jobs:
         run: timeout 180 pnpm exec tsx review-probes/random.mjs | tee random.jsonl
       - name: Existing hook probes
         working-directory: rust
-        run: timeout 300 cargo test --locked -j 6 -p squeal-daemon --features dev-harness --test hook_process -- native::settings:: --ignored --nocapture --test-threads=1
+        run: |
+          timeout 300 cargo test --locked -j 6 -p squeal-daemon --features dev-harness --test hook_process -- native::settings:: --ignored --nocapture --test-threads=1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
