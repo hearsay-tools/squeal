@@ -1,6 +1,7 @@
 //! Scratch main-store transactions (032-62). Propagate every error to the
 //! transaction owner. Only adopt returned cursors after a successful commit.
 mod evidence;
+mod merge;
 pub(crate) mod refined;
 mod revision;
 mod rows;

@@ -233,6 +233,7 @@ pub(super) fn named(
                 "Named test files have no verdict: {paths}; the test files {which} at revision {rev}: {counted}"
             )
         }
+        Some("on-hold") if let Some(line) = report::merge_line(&a.status) => line,
         Some(why) => {
             let what = match why {
                 "pending" => format!(

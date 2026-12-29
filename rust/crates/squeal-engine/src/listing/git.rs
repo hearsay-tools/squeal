@@ -118,6 +118,13 @@ pub(super) struct Membership {
 }
 
 impl super::Listing {
+    /// The worktree watch excludes .git. A missing or torn comparison is
+    /// reason to ask git again, never evidence that a merge has ended.
+    pub(crate) fn index_moved(&self) -> bool {
+        let last = self.membership.as_ref().and_then(|m| m.index.as_ref());
+        last.is_none() || index(&self.repo.root).as_ref() != last
+    }
+
     pub(super) fn membership(&self, ledger: &mut Ledger) -> io::Result<(Status, Arc<Membership>)> {
         let before = index(&self.repo.root);
         let raw = self.repo.tree()?.raw_status()?;

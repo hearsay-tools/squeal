@@ -85,7 +85,9 @@ impl Driver {
         }
         let asleep = |e: &WorktreeEngine| call.command.hook() && e.can_compare_asleep();
         if !(c.ready || stands) || (c.quiet && !asleep(j.engine())) {
-            if self.listing_failed(j, refresh.failures_due) {
+            if self.listing_failed(j, refresh.failures_due)
+                || (matches!(call.command, Command::Refresh(_)) && j.engine().merge_observed())
+            {
                 self.end_unlisted(j, pool, analysis);
                 return Ok(true);
             }

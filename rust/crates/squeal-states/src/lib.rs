@@ -104,7 +104,12 @@ pub fn states_sections(
         .flat_map(|run| run.test_files.iter().map(model::TestFileRef::id))
         .collect();
     let holds = match row {
-        Some(_) => holds::read_holds(s, wt, live_started, inputs.now, inputs.probes)?,
+        Some(w) => {
+            // A native registration has no legacy daemon row. Its transaction
+            // clears any previous merge hold before this owner can be live.
+            let start = live_started.or_else(|| inputs.daemon.alive().then_some(w.registered_at));
+            holds::read_holds(s, wt, start, inputs.now, inputs.probes)?
+        }
         None => Vec::new(),
     };
     let header = header::read_header(s, inputs, &states, &keys, &held, collation)?;

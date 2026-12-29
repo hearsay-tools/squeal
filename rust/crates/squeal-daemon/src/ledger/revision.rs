@@ -10,6 +10,7 @@ pub struct Revision {
     head: String,
     updates: Vec<rows::Update>,
     append: Option<Append>,
+    merge: Option<super::merge::Change>,
 }
 
 struct Append {
@@ -25,7 +26,10 @@ struct Append {
 impl Revision {
     /// A quiet pass can repeat records without changing durable evidence.
     pub(crate) fn is_noop(&self) -> bool {
-        self.updates.is_empty() && self.append.is_none() && self.base.head() == Some(&self.head)
+        self.merge.is_none()
+            && self.updates.is_empty()
+            && self.append.is_none()
+            && self.base.head() == Some(&self.head)
     }
 
     /// Resolve on this engine's own path table before crossing the queue.
@@ -56,6 +60,7 @@ impl Revision {
         Ok(Self {
             base: base.clone(),
             head: evidence::head(ledger, stage.head())?,
+            merge: super::merge::Change::capture(ledger, stage)?,
             updates,
             append,
         })
@@ -138,6 +143,9 @@ pub fn apply(tx: &Transaction<'_>, pass: &Revision) -> Result<Cursor> {
         return Ok(base.clone());
     }
     tx.execute("DELETE FROM meta WHERE key=?", [key(&base.id, "exact")])?;
+    if let Some(merge) = &pass.merge {
+        merge.write(tx, &base.id, base.revision)?;
+    }
     rows::write(tx, &base.id, &pass.updates)?;
     let mut revision = base.revision;
     if let Some(append) = &pass.append {

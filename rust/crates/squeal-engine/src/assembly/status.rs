@@ -182,6 +182,18 @@ impl WorktreeEngine {
     pub fn look_soon(&mut self) {
         self.watch.look_soon();
     }
+    /// A comparison has committed a nonempty index conflict set. This can
+    /// answer a request for status, never confirm the withdrawn listing.
+    pub fn merge_observed(&self) -> bool {
+        !self.reconciling
+            && self.deferred.is_none()
+            && self.pending().is_none()
+            && self
+                .ledger
+                .head()
+                .and_then(|h| h.unmerged.as_ref())
+                .is_some_and(|p| !p.is_empty())
+    }
     pub fn control(&self) -> Control<'_> {
         let pending = self.pending().is_some();
         let (failed_runners, retrying) = self.gap_counts();
