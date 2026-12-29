@@ -5,6 +5,7 @@ mod crowd;
 mod guard;
 mod imported;
 mod left_out;
+mod lint;
 mod looks;
 mod move_up;
 mod movement;

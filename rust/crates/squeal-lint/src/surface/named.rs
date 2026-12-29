@@ -56,7 +56,7 @@ fn fresh(
     s: &LintKnownState,
     scope: &Scope,
     rev: i64,
-    bytes: &impl Fn(&str) -> Option<Vec<u8>>,
+    expected: &mut Option<String>,
 ) -> Result<Object> {
     let mut o = json::subject(&s.check, true);
     if let Some(reason) = &scope.off {
@@ -72,27 +72,12 @@ fn fresh(
         return Ok(pending(o, &keying(scope, rev), "keying", None));
     }
     if matches!(s.outcome, LintOutcome::Pass | LintOutcome::Fail) {
-        let same = bytes(&s.check.path)
-            .as_deref()
-            .zip(s.judged.as_ref())
-            .is_some_and(|(b, j)| {
-                blob_hash(
-                    b,
-                    if j.blob.len() == 64 {
-                        ObjectFormat::Sha256
-                    } else {
-                        ObjectFormat::Sha1
-                    },
-                ) == j.blob
-            });
-        if !same {
-            return Ok(pending(
-                o,
-                "its saved result is of other bytes; lint has not keyed the file as it is now",
-                "keying",
-                None,
-            ));
-        }
+        *expected = Some(
+            s.judged
+                .as_ref()
+                .map(|j| j.blob.clone())
+                .unwrap_or_default(),
+        );
     }
     if s.stale || s.outcome == LintOutcome::Pending {
         return Ok(waiting(o, s, scope));
@@ -122,6 +107,30 @@ pub fn named_lint_of(
     named: impl Fn(&str) -> bool,
     bytes: impl Fn(&str) -> Option<Vec<u8>>,
 ) -> Result<Option<Value>> {
+    Ok(
+        named_lint_snapshot(db, id, now, revision, files, named)?.finish(|path, blob| {
+            let format = if blob.len() == 64 {
+                ObjectFormat::Sha256
+            } else {
+                ObjectFormat::Sha1
+            };
+            bytes(path).is_some_and(|b| blob_hash(&b, format) == blob)
+        }),
+    )
+}
+
+/// The cursor, states and findings from a single read. Saved verdicts still
+/// need the comparison with disk, outside the borrowed transaction.
+pub struct NamedLintSnapshot(Vec<(LintCheckId, Object, Option<String>)>);
+
+pub fn named_lint_snapshot(
+    db: &LintStore<impl LintConnection>,
+    id: &str,
+    now: i64,
+    revision: i64,
+    files: &[String],
+    named: impl Fn(&str) -> bool,
+) -> Result<NamedLintSnapshot> {
     let mut rows = vec![];
     for scope in Snapshot::read(db, id, now)?.tools {
         let mut checked = HashSet::new();
@@ -135,9 +144,10 @@ pub fn named_lint_of(
             if !named(&s.check.path) {
                 continue;
             }
-            let row = fresh(db, &s, &scope, revision, &bytes)?;
+            let mut expected = None;
+            let row = fresh(db, &s, &scope, revision, &mut expected)?;
             checked.insert(s.check.path.clone());
-            rows.push((s.check, Value::from(row)));
+            rows.push((s.check, row, expected));
         }
         if scope.revision.is_some_and(|r| r < revision)
             && scope.off.is_none()
@@ -154,24 +164,40 @@ pub fn named_lint_of(
                     "keying",
                     None,
                 );
-                rows.push((check, Value::from(row)));
+                rows.push((check, row, None));
             }
         }
     }
-    if rows.is_empty() {
-        return Ok(None);
+    Ok(NamedLintSnapshot(rows))
+}
+impl NamedLintSnapshot {
+    pub fn finish(self, same: impl Fn(&str, &str) -> bool) -> Option<Value> {
+        let mut rows = self.0;
+        if rows.is_empty() {
+            return None;
+        }
+        let col = squeal_code::Collation::new("en");
+        rows.sort_by(|(a, ..), (b, ..)| col.compare(&a.path, &b.path).then(a.tool.cmp(&b.tool)));
+        let moved = "its saved result is of other bytes; lint has not keyed the file as it is now";
+        let files: Vec<_> = rows
+            .into_iter()
+            .map(|(check, row, expected)| {
+                if expected.is_some_and(|blob| !same(&check.path, &blob)) {
+                    Value::from(pending(json::subject(&check, true), moved, "keying", None))
+                } else {
+                    Value::from(row)
+                }
+            })
+            .collect();
+        let count = |s: &str| files.iter().filter(|v| v["outcome"] == s).count() as i64;
+        Some(object! {
+            "done" => count("pass") + count("fail"),
+            "pending" => count("pending"),
+            "failing" => count("fail"),
+            "unknown" => count("unknown"),
+            "files" => files
+        })
     }
-    let col = squeal_code::Collation::new("en");
-    rows.sort_by(|(a, _), (b, _)| col.compare(&a.path, &b.path).then(a.tool.cmp(&b.tool)));
-    let files: Vec<_> = rows.into_iter().map(|(_, v)| v).collect();
-    let count = |s: &str| files.iter().filter(|v| v["outcome"] == s).count() as i64;
-    Ok(Some(object! {
-        "done" => count("pass") + count("fail"),
-        "pending" => count("pending"),
-        "failing" => count("fail"),
-        "unknown" => count("unknown"),
-        "files" => files
-    }))
 }
 pub fn named_lint_waits(lint: Option<&Value>) -> usize {
     lint.and_then(|v| v["files"].as_array())

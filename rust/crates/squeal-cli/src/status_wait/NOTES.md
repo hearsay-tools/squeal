@@ -237,8 +237,14 @@ over all files, within 30 s.
     outside this row); the same probe on the shared host did sync.
   Each pass still reads a full status snapshot (C6 says a poll reads only
   what decides): unchanged here.
+- 032-1129: like stable 0.1.812 only named `--wait` reads per-path lint.
+  The check states, tool cursors and findings come from one lint snapshot;
+  the file comparison follows outside that transaction. Test decisions
+  precede the read. A pending check can ask for another full pass while
+  there is time, never settle a test. JSON carries the same lint object
+  under `selection` and `wait`; the extra lines are for plain output.
 - The named wait handles core file verdicts. The specialized TypeScript
-  promotion, paused group, per-path lint, remote outage and pending discovery
+  promotion, paused group, remote outage and pending discovery
   explanations are not reproduced here. `Run` promotes queued own files (and asks
   one awaiting its group's moment, as before) or requests the focused
   fallback. Ordinary named misses use the v1 one-shot guard in
