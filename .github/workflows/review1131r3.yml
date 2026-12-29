@@ -1,0 +1,80 @@
+name: Review 1131 round 3
+on:
+  push:
+    branches: [cez/60735288-rev-1131-r3]
+    paths: [.github/workflows/review1131r3.yml, 'review1131r3/**']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  cap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [control, mutations]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: squeal--v0.1.812, path: stable }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Rust side
+        run: |
+          set -euo pipefail
+          mkdir -p raw stores
+          python3 review1131r3/driver.py ${{ matrix.mode }} | tee raw/rust.log
+      - name: Stable side and comparison
+        if: always() && matrix.mode == 'control'
+        run: |
+          set -euo pipefail
+          node_modules/.bin/esbuild review1131r3/stable.ts --bundle --platform=node --format=esm --outfile=stable-prune.mjs
+          python3 review1131r3/compare.py stores stable-prune.mjs | tee raw/compare.log
+          cp -r stores/lock/pre stores/lock/stable
+          rm -f stores/lock/stop
+          python3 review1131r3/peer.py stores/lock/stable/squeal/store.sqlite stores/lock/stop stable > raw/lock-stable.log &
+          sleep 1
+          node stable-prune.mjs "$PWD/stores/lock/stable|$(python3 -c 'import json;c=json.load(open("stores/lock/case.json"));print(c["now"],c["cap"],sep="|")')|1" | tee raw/lock-stable-run.log
+          touch stores/lock/stop; wait; cat raw/lock-stable.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'r3-${{ matrix.mode }}', path: raw }
+  beta250-disk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - name: Full disk with the last published beta, before these rows
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          set -euo pipefail
+          mkdir -p raw base-bins dl
+          gh release download squeal--v0.2.0-beta.250 -p squeal-linux-x64.tar.gz -D dl
+          tar xzf dl/squeal-linux-x64.tar.gz -C dl
+          ln -s "$(find "$PWD/dl" -type f -name squeal | head -1)" base-bins/squeal
+          base-bins/squeal --version
+          sed -e "s/range(10)/range(3)/" -e "s/\['original','full-before','free-again'\]/['original','full-before','free-again']/" review1131r2/disk.py > /tmp/disk.py
+          mkdir -p /tmp/r2-store
+          sudo mount -t tmpfs -o size=64m,mode=0700,uid=$(id -u),gid=$(id -g) tmpfs /tmp/r2-store
+          timeout 900 python3 /tmp/disk.py base same | tee raw/disk.log
+          cat disk-*.log | grep -i 'engine ended' | sort | uniq -c || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: r3-beta250, path: raw }
