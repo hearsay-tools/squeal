@@ -1,5 +1,6 @@
 //! 032-1127. Stable's SQLite permits. A local reservation avoids even opening
 //! a busy permit of this clone. Never hold the map's mutex over a file call.
+mod turn;
 use super::{Owner, epoch};
 use crate::{primitives::random_hex, scratch::Scratch};
 use squeal_engine::assembly::GroupSlot;
@@ -10,15 +11,19 @@ use squeal_presence::host::{
 };
 use squeal_store::{StoreKind, repos::TestFileRef};
 use std::{
-    collections::HashSet,
+    collections::HashMap,
     fs,
     io::{self, Read, Write},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
-pub(super) type Local = Arc<Mutex<HashSet<PathBuf>>>;
+type Signal = Arc<AtomicBool>;
+pub(super) type Local = Arc<Mutex<HashMap<PathBuf, Signal>>>;
 
 struct Reservation(Local, PathBuf);
 impl Drop for Reservation {
@@ -29,6 +34,7 @@ impl Drop for Reservation {
 
 pub(super) struct Slots {
     local: Local,
+    turns: turn::Turns,
     owner: pool::Owner,
     base: PathBuf,
     clone: Option<Scratch>,
@@ -39,6 +45,7 @@ impl Slots {
     pub fn new(owner: &Owner, env: &HostEnv, user: bool) -> Self {
         Self {
             local: owner.pool.slots.clone(),
+            turns: Default::default(),
             owner: pool::Owner {
                 pid: std::process::id(),
                 worktree_id: owner.id.clone(),
@@ -73,10 +80,10 @@ impl Slots {
 
     pub fn take(&mut self, group: &str, cap: usize, files: &[TestFileRef]) -> GroupSlot {
         match self.acquire(group, cap, files) {
-            Ok(held) if !held.is_empty() => GroupSlot::Taken(held),
-            Ok(_) => {
+            Ok((held, _)) if !held.is_empty() => GroupSlot::Taken(held),
+            Ok((_, reason)) => {
                 let dir = self.dir.as_ref().unwrap().to_string_lossy();
-                let activity = object! {"kind"=>"waiting","for"=>"slot","slot"=>"held",
+                let activity = object! {"kind"=>"waiting","for"=>"slot","slot"=>reason,
                 "slotAt"=>object!{"dir"=>dir.as_ref(),"permits"=>cap as i64}};
                 GroupSlot::Waiting {
                     activity,
@@ -98,23 +105,40 @@ impl Slots {
         group: &str,
         cap: usize,
         files: &[TestFileRef],
-    ) -> io::Result<Vec<Box<dyn Send>>> {
+    ) -> io::Result<(Vec<Box<dyn Send>>, &'static str)> {
         let name = host::permit_names(group).ok_or(io::ErrorKind::InvalidInput)?;
         let dir = self.dir()?.to_owned();
         let mut prepared = None;
         let mut held = Vec::<Box<dyn Send>>::new();
         let mut dbs = vec![];
+        let signal = Signal::default();
+        let mut reason = "held";
         for i in 0..cap {
             let file = name(i as f64);
             let path = dir.join(&file);
-            if !self.local.lock().unwrap().insert(path.clone()) {
-                continue;
+            {
+                let mut local = self.local.lock().unwrap();
+                if let Some(other) = local.get(&path) {
+                    other.store(true, Ordering::Relaxed);
+                    continue;
+                }
+                local.insert(path.clone(), signal.clone());
             }
             let reservation = Reservation(self.local.clone(), path);
             if prepared.is_none() {
                 let uid = host::uid();
                 PoolDir::prepare(&self.base, uid).map_err(io::Error::other)?;
-                prepared = Some(PoolDir::prepare(&dir, uid).map_err(io::Error::other)?);
+                let checked = PoolDir::prepare(&dir, uid).map_err(io::Error::other)?;
+                let defer = self.turns.yields(group, checked.path());
+                prepared = Some(checked);
+                match defer {
+                    Ok(true) => {
+                        reason = "turn";
+                        break;
+                    }
+                    Err(e) => eprintln!("{group} slot waiters: {e}"),
+                    _ => (),
+                }
             }
             let path = prepared.as_ref().unwrap().path().join(file);
             let at = epoch()?;
@@ -126,6 +150,16 @@ impl Slots {
                     break;
                 }
             }
+        }
+        if let Some(dir) = prepared
+            && let Err(e) = self.turns.record(
+                group,
+                dir.path(),
+                &self.owner.worktree_id,
+                (!dbs.is_empty()).then_some(signal),
+            )
+        {
+            eprintln!("{group} slot handover: {e}");
         }
         if !dbs.is_empty() {
             let list = Value::Array(files[..dbs.len()].iter().map(|f| object!{
@@ -139,7 +173,7 @@ impl Slots {
                 held.push(Box::new((db, reservation)));
             }
         }
-        Ok(held)
+        Ok((held, reason))
     }
 }
 

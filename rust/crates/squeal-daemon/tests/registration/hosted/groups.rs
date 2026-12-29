@@ -227,3 +227,79 @@ fn an_edit_cuts_the_old_run_before_a_peer_can_take_its_slot() {
     assert!(!retire(&main).failed);
     assert_eq!(h.finish(), Health::Ended);
 }
+
+#[test]
+#[ignore = "requires paired Node executables and the stable TypeScript daemon bundle"]
+fn the_stable_daemon_hands_a_user_slot_to_the_native_daemon() {
+    use std::process::Command;
+    struct Stable(Command);
+    impl Drop for Stable {
+        fn drop(&mut self) {
+            let _ = self.0.arg("stop").output();
+        }
+    }
+    let gate = tempfile::tempdir().unwrap();
+    let gate = gate.path();
+    let h = live(gate);
+    h.user_config(r#"{"capacity":{"groupSlotScope":"user"}}"#);
+    let a = suite(gate);
+    // Stable's Unix socket has to fit even with a long TMPDIR.
+    let run = tempfile::tempdir_in("/tmp").unwrap();
+    let settings = |root: &Path| {
+        let mut settings = h.settings(root);
+        settings
+            .env
+            .insert("XDG_RUNTIME_DIR".into(), run.path().as_os_str().into());
+        settings
+    };
+    let peer = settings(&h.repo.root);
+    let settings = settings(&a.root);
+    let cli = || {
+        let mut cmd = Command::new(&settings.node);
+        cmd.env_clear()
+            .envs(&settings.env)
+            .env(
+                "PATH",
+                format!(
+                    "{}:/usr/bin:/bin",
+                    settings.node.parent().unwrap().display()
+                ),
+            )
+            .env("HOME", &settings.home)
+            .current_dir(&a.root)
+            .arg("--disable-warning=ExperimentalWarning")
+            .arg(&settings.bundle);
+        cmd
+    };
+    let stable = Stable(cli());
+    let start = cli().arg("start").output().unwrap();
+    assert!(
+        start.status.success(),
+        "{start:?} {:?}",
+        fs::read_to_string(
+            a.root
+                .join(format!(".git/squeal/logs/daemon-{}.log", id(&a.root)))
+        )
+    );
+    wait(|| starts(gate) == 1);
+    let b = h.owners.start(peer).unwrap();
+    wait(|| starts(gate) == 2 || waiting(&h, &h.repo.root));
+    assert_eq!(starts(gate), 1);
+    let mark = || {
+        fs::read_dir(run.path().join("squeal"))
+            .unwrap()
+            .flatten()
+            .any(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("group.browser.wait.")
+            })
+    };
+    assert!(mark(), "stable cannot see the native waiter");
+    fs::write(gate.join("go"), "").unwrap();
+    wait(|| starts(gate) == 2 && !waiting(&h, &h.repo.root));
+    assert!(!mark());
+    drop(stable);
+    assert!(!retire(&b).failed);
+    assert_eq!(h.finish(), Health::Ended);
+}
