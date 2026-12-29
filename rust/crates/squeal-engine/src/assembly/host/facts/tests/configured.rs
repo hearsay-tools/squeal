@@ -222,3 +222,46 @@ fn prepared_node_projects_never_get_a_background_host() {
         assert!(config.hosts.is_empty(), "{at:?}");
     }
 }
+
+#[test]
+fn invalid_settings_preserve_key_inputs_and_broken_json_keeps_the_whole_policy() {
+    let at = At {
+        runner: Some(Kind::NodeTest),
+        place: Place::JsHere,
+    };
+    for (key, valid, invalid) in [
+        ("inputs", r#"["data"]"#, "false"),
+        (
+            "runtimeFiles",
+            r#"[{"project":"p","tests":["*.js"],"paths":["data"]}]"#,
+            "[{}]",
+        ),
+        ("env", r#"{"allowlist":["CI"]}"#, r#"{"allowlist":123}"#),
+        ("remote", r#"{"allowed":false}"#, r#"{"allowed":1}"#),
+    ] {
+        let home = Home::new();
+        let good = format!(
+            r#""{key}":{valid},"checks":[{{"name":"suite","runner":"nodeTest","at":"manual"}}],"#
+        );
+        let (reg, config) = read(&home, at, &good, true);
+        let before = &config.loaded;
+        for (text, unparsed) in [("{", true), ("[]", true), (invalid, false)] {
+            if unparsed {
+                home.write("repo/squeal.config.json", text);
+            } else {
+                home.configure(at, &format!(r#""{key}":{text},"runner":{{"tierSize":2}},"#));
+            }
+            assert!(Config::read(&reg).is_err());
+            let next = config.reload(&reg).unwrap();
+            let after = next.loaded;
+            assert_eq!(after.unparsed, unparsed);
+            assert!(!after.problems.is_empty());
+            assert_eq!(after.policy.get(key), before.policy.get(key), "{key}");
+            if unparsed {
+                assert_eq!(after.policy, before.policy);
+            } else {
+                assert_eq!(after.policy.get("runner").unwrap()["tierSize"], 2);
+            }
+        }
+    }
+}

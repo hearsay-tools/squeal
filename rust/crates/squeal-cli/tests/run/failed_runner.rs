@@ -275,15 +275,8 @@ fn settings_that_no_longer_load_end_an_older_clean_checkpoint() {
     let good = fs::read_to_string(r.root.join("squeal.config.json")).unwrap();
     r.cli(&["run", "--all", "--wait", "30000"], 0);
     let why = "no runner could list its test files: squeal.config.json: ";
-    for (restart, bad) in [
-        (true, r#"{"nodeTest":7}"#),
-        (true, r#"{"nodeTest":["#),
-        (false, r#"{"nodeTest":7}"#),
-        (false, r#"{"nodeTest":["#),
-    ] {
-        if restart {
-            r.stop();
-        }
+    for bad in [r#"{"inputs":7}"#, r#"{"nodeTest":["#] {
+        r.cli(&["stop"], 0);
         r.put("squeal.config.json", bad);
         nothing_left(&r, why, 1, 1);
         r.put("squeal.config.json", &good);
@@ -304,7 +297,7 @@ fn a_start_says_at_once_which_setting_no_daemon_can_work_with() {
         (out.status.code(), String::from_utf8(out.stderr).unwrap())
     };
     // In a worktree that no daemon has listed yet, and in one that is known.
-    for bad in [r#"{"runner":"nodeTest"}"#, r#"{"nodeTest":7}"#] {
+    for bad in [r#"{"inputs":7}"#, r#"{"remote":{"allowed":7}}"#] {
         r.put("squeal.config.json", bad);
         let (code, said) = start();
         assert_eq!(code, Some(1), "{said}");
@@ -426,10 +419,10 @@ fn runners_that_list_nothing_are_not_failed() {
 fn repaired_settings_run_at_once() {
     let r = own("", &["one"]);
     let good = fs::read_to_string(r.root.join("squeal.config.json")).unwrap();
-    // The daemon's owner of this worktree ends on settings that name no
-    // runner, and its registration outlives it for a moment.
+    // With no earlier settings a missing key input stops registration.
     for command in [&["run", "--all", "--wait", "30000"][..], &["warmup"]] {
-        r.put("squeal.config.json", r#"{"nodeTest":7}"#);
+        r.stop();
+        r.put("squeal.config.json", r#"{"inputs":7}"#);
         r.cli(&["run", "--all", "--wait", "20000"], 3);
         r.put("squeal.config.json", &good);
         r.cli(command, 0);
@@ -469,4 +462,26 @@ fn prepared_node_projects_are_skipped_with_one_note_even_across_a_reload() {
     let notes = r.cli(&["status", "--notes"], 0);
     let why = r#"node-test project "prep" has a prepare command, so Squeal does not run its tests in the background; squeal code --base runs the prepare, then them"#;
     assert_eq!(notes.matches(why).count(), 1, "{notes}");
+}
+
+#[test]
+fn invalid_settings_do_not_stop_the_other_checks_or_repeat_a_problem_after_restart() {
+    let r = Repo::new();
+    let unknown = r#""runner":{"extra":1,"tierSize":0},"#;
+    r.put("squeal.config.json", &config(&format!("{unknown}{NODE}")));
+    for _ in 0..2 {
+        r.cli(&["start"], 0);
+        r.cli(&["run", "--all", "--wait", "20000"], 0);
+        let s = status(&r, &[], 0);
+        assert_eq!(s["configProblems"].as_array().unwrap().len(), 2);
+        assert_eq!(s["ignoredConfig"][0]["key"], "runner.extra");
+        assert_eq!(s.get("failedRunners"), None);
+        let notes = r.cli(&["status", "--notes"], 0);
+        assert_eq!(
+            notes.matches("squeal.config.json: unknown key").count(),
+            1,
+            "{notes}"
+        );
+        r.cli(&["stop"], 0);
+    }
 }

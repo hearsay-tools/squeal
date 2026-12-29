@@ -69,7 +69,7 @@ pub fn load_bounded_policy(root: &Path) -> io::Result<crate::LoadedPolicy> {
     if bytes.len() > LIMIT as usize {
         return Err(io::Error::other("squeal.config.json exceeds 1 MiB"));
     }
-    Ok(crate::LoadedPolicy::of(&parse_config(&bytes)))
+    Ok(crate::LoadedPolicy::background(&parse_config(&bytes)))
 }
 
 pub(crate) fn parse_config(bytes: &[u8]) -> ConfigFile {
