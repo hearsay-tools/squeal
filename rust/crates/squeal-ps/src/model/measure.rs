@@ -70,9 +70,11 @@ pub fn take_sample(
 pub fn below(table: &ProcessTable, pids: &[f64]) -> Vec<f64> {
     let mut children: PidMap<Vec<f64>> = PidMap::new();
     for row in table.iter() {
-        let mut list = children.get(row.ppid).cloned().unwrap_or_default();
-        list.push(row.pid);
-        children.insert(row.ppid, list);
+        if let Some(list) = children.get_mut(row.ppid) {
+            list.push(row.pid);
+        } else {
+            children.insert(row.ppid, vec![row.pid]);
+        }
     }
     let mut all = PidSet::new();
     let mut next: Vec<f64> = pids.to_vec();
