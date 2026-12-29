@@ -34,7 +34,7 @@ def alive(pid):
 
 
 class Scene:
-    def __init__(self, variant, n, seed, mixed=True, scope='user', trigger='edit'):
+    def __init__(self, variant, n, seed, mixed=True, scope='user', trigger='edit', full=False):
         self.tmp = tempfile.TemporaryDirectory(prefix='r1127-', dir='/tmp')
         self.top = Path(self.tmp.name)
         self.marker = self.top.name
@@ -42,6 +42,14 @@ class Scene:
         self.gate.mkdir()
         self.runtime = self.top / 'run'
         self.runtime.mkdir(mode=0o700)
+        self.mounted = full
+        if full:
+            slotdir = self.runtime / 'squeal'
+            slotdir.mkdir(mode=0o700)
+            mount = command(['sudo', 'mount', '-t', 'tmpfs', '-o', 'size=1m,mode=700', 'tmpfs', str(slotdir)], SOURCE)
+            if mount['code']:
+                raise RuntimeError(mount)
+            command(['sudo', 'chown', str(os.getuid()), str(slotdir)], SOURCE)
         self.config = self.top / 'config/squeal'
         self.config.mkdir(parents=True)
         (self.config / 'config.json').write_text(json.dumps({
@@ -202,6 +210,8 @@ test('one slot', async () => {{
                 except (PermissionError, ProcessLookupError, FileNotFoundError):
                     pass
         self.pool.shutdown(wait=True)
+        if self.mounted:
+            command(['sudo', 'umount', str(self.runtime / 'squeal')], SOURCE)
         self.tmp.cleanup()
 
 
@@ -210,7 +220,7 @@ def exercise(variant, seed, fault=None):
     n = 2 if fault else rng.randint(2, 6)
     mixed = fault is None and seed % 3 != 0
     scope = 'user'  # Cross-repository exclusion is the strongest form.
-    scene = Scene(variant, n, seed, mixed=mixed, scope=scope)
+    scene = Scene(variant, n, seed, mixed=mixed, scope=scope, full=fault == 'full')
     row = {'variant': variant, 'seed': seed, 'fault': fault, 'n': n, 'mixed': mixed}
     try:
         s = scene
@@ -233,9 +243,7 @@ def exercise(variant, seed, fault=None):
                 time.sleep(.3)
                 lockdir.chmod(0o700)
             else:
-                # Private tiny filesystem. No host disk filling.
-                command(['sudo', 'mount', '-t', 'tmpfs', '-o', 'size=1m,mode=700', 'tmpfs', str(lockdir)], SOURCE)
-                command(['sudo', 'chown', str(os.getuid()), str(lockdir)], SOURCE)
+                # Fill the filesystem that already owns the live lock inodes.
                 try:
                     with (lockdir / 'filler').open('wb') as f:
                         while True:
@@ -243,7 +251,7 @@ def exercise(variant, seed, fault=None):
                 except OSError:
                     pass
                 time.sleep(.4)
-                command(['sudo', 'umount', str(lockdir)], SOURCE)
+                (lockdir / 'filler').unlink()
         if fault == 'crash':
             os.kill(s.starts(first)[0]['pid'], signal.SIGKILL)
         elif fault == 'cancel':
@@ -278,9 +286,19 @@ def exercise(variant, seed, fault=None):
         s.release()
         complete = s.until(lambda: all(s.starts(r) for r in rest) and not s.active, seconds=100)
         s.poll()
+        # Also compare completed intervals by timestamps. A blocking CLI call
+        # must not hide an overlap whose two processes ended before the poll.
+        ends = {(e['root'], e['pid'], e['version']): e['at'] for e in s.events if e['kind'] == 'end'}
+        timestamp_overlaps = []
+        for i, a in enumerate(s.starts()):
+            for b in s.starts()[i + 1:]:
+                end = ends.get((a['root'], a['pid'], a['version']))
+                if end is not None and b['at'] < end:
+                    timestamp_overlaps.append({'new': b, 'with': a, 'end': end})
         row['complete'] = complete
         row['lost'] = [r.name for r in rest if not s.starts(r)]
         row['overlaps'] = s.overlaps
+        row['timestamp_overlaps'] = timestamp_overlaps
         row['events'] = s.events
         row['longest_wait_ms'] = max((e['at'] - s.requested[e['root']]
                                       for e in s.starts()), default=0)
