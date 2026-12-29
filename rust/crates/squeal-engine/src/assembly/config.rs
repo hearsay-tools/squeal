@@ -73,6 +73,11 @@ impl Config {
             (HostRunner::Pytest, "pytest"),
         ] {
             for project in get(key).as_array().unwrap() {
+                // 020 D15.6: only the code gate prepares a built project.
+                // Omit it before choosing a local, container or routed host.
+                if kind == HostRunner::NodeTest && project.get("prepare").is_some() {
+                    continue;
+                }
                 if project.get("container").is_some() {
                     hosts.push(Spec::Container(kind, project.clone()));
                     continue;

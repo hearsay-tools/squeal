@@ -2,7 +2,7 @@
 use super::*;
 use crate::keying::{Identity, Producer};
 use squeal_wire::{
-    HostRunner, Launch,
+    Launch,
     runner::{Closure, Pending, Shared},
 };
 use std::{
@@ -90,11 +90,6 @@ impl Job {
                 let Spec::Js(kind, options) = spec else {
                     unreachable!()
                 };
-                if *kind == HostRunner::NodeTest
-                    && options["process"]["project"].get("prepare").is_some()
-                {
-                    continue;
-                }
                 hosts.push(
                     squeal_wire::Client::start_interruptible(
                         Launch {
