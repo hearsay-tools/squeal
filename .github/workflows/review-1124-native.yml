@@ -1,5 +1,5 @@
 name: Review 1124 native R3
-# Reuse the pristine exact-head binary; fix only the probe mutability and dependent-job condition.
+# Finish secondary-store evidence and untouched full-disk cases; retain all prior outcomes.
 on:
   push:
     branches: [cez/60735288-rev-1124]

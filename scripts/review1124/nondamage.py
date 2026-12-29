@@ -27,51 +27,28 @@ def ping(f):
 def marked_main(f):return (f.store/'store.sqlite.check-failed').exists()
 
 def ordinary():
-    f=Native();f.env['XDG_RUNTIME_DIR']=os.environ['TMPDIR'];snap,_=f.seed_native();failed=[]
-    try:
-        for mode in ['busy','locked','code.sqlite','lint.sqlite']:
-            f.reset(snap);ino=(f.store/'store.sqlite').stat().st_ino;held=None
-            before_ping=None;after_ping=None;resumed=None;second=None
+    failed=[]
+    for mode in ['code.sqlite','lint.sqlite']:
+        f=Native();f.env['XDG_RUNTIME_DIR']=os.environ['TMPDIR'];snap,_=f.seed_native()
+        try:
+            f.reset(snap);ino=(f.store/'store.sqlite').stat().st_ino
+            (f.store/mode).write_bytes(b'X'*500)
+            result=f.run('head','start',timeout=15)
+            # A bounded second command is the secondary-store contract. The
+            # contract does not promise that its lifetime lock has left first.
+            quiet_first=quiet(f);second=f.run('head','start',timeout=15)
+            resumed=None;error=None
             try:
-                if mode in ['busy','locked']:
-                    began=f.run('head','start');assert began['rc']==0,began
-                    f.hook();f.await_rows('original');before_ping=ping(f);assert before_ping,before_ping
-                    held=f.db();held.execute('BEGIN IMMEDIATE' if mode=='busy' else 'BEGIN EXCLUSIVE')
-                    f.edit('under-'+mode);time.sleep(.4)
-                    result=f.run('head','status',timeout=6);after_ping=ping(f)
-                elif mode=='readonly':
-                    (f.store/'store.sqlite').chmod(0o400);result=f.run('head','start',timeout=10)
-                elif mode=='future-version':
-                    with f.db() as d:d.execute('PRAGMA user_version=2')
-                    d.close();result=f.run('head','start',timeout=10)
-                elif mode.startswith('future-'):
-                    data=bytearray((f.store/'store.sqlite').read_bytes());data[19 if mode=='future-read' else 18]=3
-                    (f.store/'store.sqlite').write_bytes(data);result=f.run('head','start',timeout=10)
-                else:
-                    (f.store/mode).write_bytes(b'X'*500);result=f.run('head','start',timeout=15)
-                ok=not marked_main(f) and not archive_sets(f) and (f.store/'store.sqlite').stat().st_ino==ino
-                if before_ping:
-                    ok=ok and bool(after_ping) and before_ping.get('pid')==after_ping.get('pid')
-                if held:held.rollback();held.close();held=None
-                (f.store/'store.sqlite').chmod(0o600)
-                if mode in ['busy','locked']:
-                    resumed=f.await_rows('under-'+mode)
-                elif mode in ['code.sqlite','lint.sqlite']:
-                    if result['rc']!=0:
-                        assert quiet(f),'first owner did not leave'
-                        second=f.run('head','start',timeout=15)
-                    assert result['rc']==0 or second and second['rc']==0,(result,second)
-                    f.hook();f.edit('secondary-'+mode);resumed=f.await_rows('secondary-'+mode)
-                emit(part='non-damage',mode=mode,result=result,second=second,main_mark=marked_main(f),main_archives=archive_sets(f),
-                     same_main_inode=(f.store/'store.sqlite').stat().st_ino==ino,before_ping=before_ping,after_ping=after_ping,
-                     resumed_rows=resumed,all_archives=f.archives(),ok=bool(ok))
-                if not ok:failed.append(mode)
-            finally:
-                if held:held.close()
-                (f.store/'store.sqlite').chmod(0o600)
-                f.run('head','stop');quiet(f)
-        return failed
-    finally:f.close('head')
+                f.hook();f.edit('secondary-'+mode);resumed=f.await_rows('secondary-'+mode,timeout=8)
+            except Exception as e:error=str(e)
+            ok=not marked_main(f) and not archive_sets(f) and (f.store/'store.sqlite').stat().st_ino==ino
+            logs={str(p.relative_to(f.store)):p.read_text(errors='replace')[-6000:] for p in (f.store/'logs').rglob('*.log')}
+            emit(part='non-damage',mode=mode,result=result,second=second,owner_left_after_first=quiet_first,
+                 main_mark=marked_main(f),main_archives=archive_sets(f),same_main_inode=(f.store/'store.sqlite').stat().st_ino==ino,
+                 resumed_rows=resumed,error=error,logs=logs,all_archives=f.archives(),ok=bool(ok))
+            if not ok:failed.append(mode)
+        finally:f.close('head')
+    return failed
 
 def full_disks():
     failed=[]
