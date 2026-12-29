@@ -513,3 +513,73 @@ fn a_checkpoint_only_asks_for_its_own_manual_files() {
         )
     );
 }
+
+#[test]
+fn a_manual_retry_is_pending_only_in_its_worktree_at_its_key_until_it_ends() {
+    let clone = Clone::new("manual-retry");
+    clone.serve("app", 1, 0);
+    fs::write(clone.base().join("app/squeal.config.json"),
+        r#"{"vitest":[{"name":"p"}],"checks":[{"name":"browser","runner":"vitest","at":"manual"}]}"#).unwrap();
+    let db = Connection::open(clone.store()).unwrap();
+    let id: String = db
+        .query_row("SELECT id FROM worktrees", [], |r| r.get(0))
+        .unwrap();
+    let ask = |key: &str, asker: &str, claim: Value, end: Value| {
+        let retry = squeal_json::object! {
+            "id"=>"one", "askedIn"=>asker, "askedAt"=>1, "session"=>"s", "reason"=>"environment",
+            "testFile"=>squeal_json::object!{"project"=>"p", "path"=>"queued-0.test.ts"},
+            "key"=>key, "claim"=>claim, "end"=>end
+        };
+        let records = squeal_json::to_string(&Value::Array(vec![retry]));
+        db.execute(
+            "INSERT OR REPLACE INTO meta(key,value) VALUES('retries',?)",
+            [records],
+        )
+        .unwrap();
+        cells(&clone.text(&[])).1
+    };
+    let here = || squeal_json::object! {"worktreeId"=>&id,"at"=>2};
+    let held = "1 on request (squeal run browser)";
+    assert_eq!(ask("k", &id, here(), Value::Null), "1 pending");
+    let row = clone.json();
+    assert_eq!(row["work"]["pending"], 1);
+    assert_eq!(row["worktrees"][0]["onRequest"], 0);
+    assert_eq!(ask("k", "other", here(), Value::Null), "1 pending");
+    assert_eq!(ask("k", &id, Value::Null, Value::Null), "1 pending");
+    assert_eq!(ask("old", &id, here(), Value::Null), held);
+    assert_eq!(
+        ask("k", &id, here(), squeal_json::object! {"outcome"=>"passed"}),
+        held
+    );
+    assert_eq!(ask("k", "other", Value::Null, Value::Null), held);
+    let away = squeal_json::object! {"worktreeId"=>"other","at"=>2};
+    assert_eq!(ask("k", &id, away, Value::Null), held);
+}
+
+#[test]
+fn a_lease_wait_is_more_specific_than_dormant() {
+    remote_reason(
+        "stack dormant: waiting for lease: all busy",
+        "waiting for lease",
+    );
+}
+
+#[test]
+fn a_sleeping_machine_is_not_starting() {
+    remote_reason("box: sleeping", "remote asleep");
+}
+
+fn remote_reason(summary: &str, reason: &str) {
+    let clone = Clone::new("remote-reason");
+    clone.serve("app", 1, 0);
+    let db = Connection::open(clone.store()).unwrap();
+    db.execute(
+        "INSERT INTO meta(key,value) SELECT 'remote-summary:'||id,? FROM worktrees",
+        [summary],
+    )
+    .unwrap();
+    assert_eq!(
+        cells(&clone.text(&[])),
+        pair("app", &format!("1 pending ({reason})"))
+    );
+}

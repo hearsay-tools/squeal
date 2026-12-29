@@ -109,3 +109,23 @@ fn an_automatic_miss_wakes_and_runs_once_even_on_local_fallback() {
     runs_once(&mut e, &key);
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_failed_dormant_listing_still_wakes_for_an_automatic_miss() {
+    let t = lookup_only();
+    commit(&t);
+    let (seed, key) = snapshot(&t);
+    let mut e = dormant(&t, seed);
+    let (entered, listed) = std::sync::mpsc::channel();
+    e.dormant_walks(move |_| {
+        entered.send(()).unwrap();
+        Err(std::io::Error::other("walks unavailable"))
+    });
+    until(|| {
+        assert!(pump(&mut e, 0).is_none());
+        listed.try_recv().is_ok()
+    });
+    runs_once(&mut e, &key);
+    e.shutdown().unwrap();
+}
