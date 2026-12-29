@@ -28,3 +28,35 @@ cli/setup/antigravity lists no Antigravity|rejects an antigravity|refuses an unk
 cli/ps prints its usage and exits 0 without a snapshot|squeal --help lists it|unknown option exits 2 through main
 cli/init-node-test squeal init seeds nodeTest.*(refuses a piped|never overwrites|suggests nothing|names a seeded|writes an empty)
 harness/init
+e2e/merge-hold
+e2e/antigravity-stop hand the open slow file
+cli/run-all-verdict-daemon
+cli/run-group-daemon runs a Stop group now|names the daemon.s startup
+cli/retry-no-result-daemon
+cli/setup/jest writes a block that names Jest and not Vitest
+cli/checks ^(?!.*(received command name|reads the policy once|the block the skill|owning only unlisted container projects)).*$
+cli/setup/plan ^(?!.*(names node:test projects squeal init|counts one path for two Jest|passes --check for a slow|shared.test.js|two Jest|two node:test)).*$
+cli/setup/plan-runners ^(?!.*passes the listed projects through).*$
+cli/codex ^(?!.*names no false cause).*$
+cli/codex-trust with --yes trusts without asking|rejects --trust and --yes
+cli/code-gate-args names squeal code --base after
+cli/setup/block squeal remove takes it out
+cli/setup/candidates names no artifact, and says
+cli/setup/exclude-bounded setup --yes keeps the partial proposal
+cli/remove keeps squeal.config.json and says|--config in a linked worktree|names squeal@hearsay|names the previous squeal@squeal|rejects other arguments
+cli/hold leaves `--help` after
+cli/run-group exits 1 without a daemon
+cli/run-all-verdict exits 3 with no daemon|rejects a malformed deadline
+cli/run-implicit-lint takes no --base
+cli/run-slow exits 1 without a daemon|rejects --slow
+cli/run-slow-unchanged prints the same usage errors
+cli/status-at exits 2 on a usage error through main
+cli/status-check-args with no path, or no text
+cli/status-wait rejects |returns without a daemon when|names the outcome in a JSON field|returns on timeout with|waits the settle time before quiet|waits while the runner part
+cli/status-wait-paths prints the revision, the selection|prints the worktree.s status before|names --full.s and --notes|lists a selected failure in full|exits 3 with D2.s text
+cli/warmup takes none|exits 1 outside a git worktree
+cli/remote shows how long each detached|times an older detached|names no prune when every|exits 1 naming a file|names the template|names no prune for a shareable|names no keep cap|exits 2 on an unknown|has its own help|names pools in the top-level|stays quiet with --json|has squeal pools. help
+cli/remote-tunnel is a usage error for|is hidden from squeal.s help
+daemon/child-env
+harness/skill-focused the status help names
+cli/update is a usage error with arguments
