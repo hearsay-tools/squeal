@@ -1,7 +1,5 @@
 name: Review 1124 probes
 on:
-  push:
-    branches: [cez/60735288-rev-1124]
   workflow_dispatch:
 permissions:
   contents: read

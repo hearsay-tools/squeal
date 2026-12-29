@@ -1,0 +1,43 @@
+name: Review 1124 guard mutations
+on:
+  push:
+    branches: [cez/60735288-rev-1124]
+    paths: [scripts/review1124/mutate.py, .github/workflows/review-1124-guards.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_BUILD_JOBS: '6'
+jobs:
+  mutations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: review-1124-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: Linux-X64-cargo-
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - name: One mutation per recovery guard
+        run: |
+          mkdir -p rust/target/tmp /tmp/review1124-mutations
+          python3 -u scripts/review1124/mutate.py | tee /tmp/review1124-mutations/rows.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1124-mutations
+          path: /tmp/review1124-mutations
+          retention-days: 7
