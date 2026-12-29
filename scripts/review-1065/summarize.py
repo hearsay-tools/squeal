@@ -22,7 +22,7 @@ def midpoint(xs):
 
 fields=['group','runner','scenario','side','round','ok','ms','current_ms','failure_to_edit_ms','survivors','survivors_5s','restart_raced','change_phase','first_fail_messages','later_check_messages']
 with (output/'timings.csv').open('w') as f:
-    w=csv.DictWriter(f,fieldnames=fields);w.writeheader()
+    w=csv.DictWriter(f,fieldnames=fields,lineterminator='\n');w.writeheader()
     for x in sorted(samples,key=lambda x:(x['runner'],x['group'],x['scenario'],x['side'],x['round'])):
         row={k:x.get(k) for k in ['group','runner','scenario','side','round','ok','ms']}
         after=[m for m in x.get('messages',[]) if m['at']>=x.get('editAt',float('inf'))]
@@ -39,7 +39,7 @@ for runner in ['pytest','node-test','jest']:
                 ys=[s for s in xs if s['side']==side]
                 cell[side]={'n':len(ys),'ok':sum(bool(s.get('ok')) for s in ys),'timed':sum(s.get('ms') is not None for s in ys),'upper_median_ms':upper([s.get('ms') for s in ys]),'midpoint_ms':midpoint([s.get('ms') for s in ys]),'restart_races':sum(bool(s.get('restartRace')) for s in ys),'changes_before':sum(s.get('changePhase')=='before' for s in ys),'changes_after':sum(s.get('changePhase')=='after' for s in ys)}
             cell['counter_hits']=sum(c['hits'] for c in counters if all(c.get(k)==v for k,v in cell.items() if k in ['runner','group','scenario']))
-            cell['errors']=[{'side':s['side'],'round':s['round'],'error':s.get('error')} for s in xs if not s.get('ok')]
+            cell['errors']=[{'side':s['side'],'round':s['round'],'error':(s.get('error') or '').splitlines()[0]} for s in xs if not s.get('ok')]
             summary.append(cell)
 (output/'summary.json').write_text(json.dumps(summary,indent=2)+'\n')
 lines=['| Runner | Case | Base n/ok | Head n/ok | Upper median, base/head ms | Midpoint, base/head ms | Hits |','| --- | --- | --- | --- | --- | --- | --- |']

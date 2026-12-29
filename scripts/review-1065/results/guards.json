@@ -1,0 +1,121 @@
+{
+  "run_id": 52454152729,
+  "tested_commit": "f97ab03256c729f27fcaf6e144fd15d4b547d14f",
+  "runtime_commit": "109402171c2912ac02af4cdb435df2ff30d4a064",
+  "nodes": [
+    {
+      "node": "v22.19.0",
+      "format_patch_bytes": 0,
+      "control": [
+        "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 119 filtered out; finished in 0.11s"
+      ],
+      "mutations": [
+        {
+          "guard": "barred",
+          "test": "assembly::host::facts::tests::repeats::an_unbarred_id_keeps_its_result_after_proof",
+          "summaries": [
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 124 filtered out; finished in 0.04s"
+          ],
+          "expected_assertion": "retired before proof"
+        },
+        {
+          "guard": "first",
+          "test": "assembly::host::facts::tests::repeats::a_barred_first_look_still_needs_proof",
+          "summaries": [
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 124 filtered out; finished in 0.04s"
+          ],
+          "expected_assertion": "retired before proof"
+        },
+        {
+          "guard": "deadline",
+          "test": "assembly::host::facts::tests::repeats::cleanup_holds_the_listing_for_at_most_two_seconds",
+          "summaries": [
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 124 filtered out; finished in 0.04s"
+          ],
+          "expected_assertion": "listing still blocked"
+        },
+        {
+          "guard": "overtaken",
+          "test": "assembly::host::facts::tests::repeats::a_cut_not_overtaken_by_an_edit_still_needs_proof",
+          "summaries": [
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 124 filtered out; finished in 0.04s"
+          ],
+          "expected_assertion": "retired before proof"
+        },
+        {
+          "guard": "hosts",
+          "test": "assembly::host::facts::tests::repeats::a_second_configured_host_needs_the_listing_even_when_idle",
+          "summaries": [
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 124 filtered out; finished in 0.04s"
+          ],
+          "expected_assertion": "retired before proof"
+        },
+        {
+          "guard": "sole",
+          "test": "assembly::host::facts::tests::repeats::a_repeat_waiting_aside_still_shares_the_listing",
+          "summaries": [
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 124 filtered out; finished in 0.05s"
+          ],
+          "expected_assertion": "retired before proof"
+        }
+      ]
+    },
+    {
+      "node": "v26.13.0",
+      "format_patch_bytes": 0,
+      "control": [
+        "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 119 filtered out; finished in 0.16s"
+      ],
+      "mutations": [
+        {
+          "guard": "barred",
+          "test": "assembly::host::facts::tests::repeats::an_unbarred_id_keeps_its_result_after_proof",
+          "summaries": [
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 124 filtered out; finished in 0.04s"
+          ],
+          "expected_assertion": "retired before proof"
+        },
+        {
+          "guard": "first",
+          "test": "assembly::host::facts::tests::repeats::a_barred_first_look_still_needs_proof",
+          "summaries": [
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 124 filtered out; finished in 0.04s"
+          ],
+          "expected_assertion": "retired before proof"
+        },
+        {
+          "guard": "deadline",
+          "test": "assembly::host::facts::tests::repeats::cleanup_holds_the_listing_for_at_most_two_seconds",
+          "summaries": [
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 124 filtered out; finished in 0.04s"
+          ],
+          "expected_assertion": "listing still blocked"
+        },
+        {
+          "guard": "overtaken",
+          "test": "assembly::host::facts::tests::repeats::a_cut_not_overtaken_by_an_edit_still_needs_proof",
+          "summaries": [
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 124 filtered out; finished in 0.04s"
+          ],
+          "expected_assertion": "retired before proof"
+        },
+        {
+          "guard": "hosts",
+          "test": "assembly::host::facts::tests::repeats::a_second_configured_host_needs_the_listing_even_when_idle",
+          "summaries": [
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 124 filtered out; finished in 0.06s"
+          ],
+          "expected_assertion": "retired before proof"
+        },
+        {
+          "guard": "sole",
+          "test": "assembly::host::facts::tests::repeats::a_repeat_waiting_aside_still_shares_the_listing",
+          "summaries": [
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 124 filtered out; finished in 0.04s"
+          ],
+          "expected_assertion": "retired before proof"
+        }
+      ]
+    }
+  ]
+}

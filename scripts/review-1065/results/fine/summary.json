@@ -1,0 +1,1466 @@
+[
+  {
+    "runner": "pytest",
+    "group": "A",
+    "scenario": "delete",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 263,
+      "midpoint_ms": 262.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 271,
+      "midpoint_ms": 269.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "pytest",
+    "group": "A",
+    "scenario": "fix",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 707,
+      "midpoint_ms": 706.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 652,
+      "midpoint_ms": 651.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "pytest",
+    "group": "A",
+    "scenario": "named",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 760,
+      "midpoint_ms": 752.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 691,
+      "midpoint_ms": 688.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "pytest",
+    "group": "A",
+    "scenario": "other",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 496,
+      "midpoint_ms": 495.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 495,
+      "midpoint_ms": 495.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 0,
+    "errors": []
+  },
+  {
+    "runner": "pytest",
+    "group": "A",
+    "scenario": "quick",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 618,
+      "midpoint_ms": 617.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 577,
+      "midpoint_ms": 575.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "pytest",
+    "group": "A",
+    "scenario": "rename",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 341,
+      "midpoint_ms": 341.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 280,
+      "midpoint_ms": 279.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "pytest",
+    "group": "A",
+    "scenario": "second-break",
+    "base": {
+      "n": 30,
+      "ok": 30,
+      "timed": 30,
+      "upper_median_ms": 686,
+      "midpoint_ms": 684.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 30,
+      "ok": 30,
+      "timed": 30,
+      "upper_median_ms": 642,
+      "midpoint_ms": 641.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "pytest",
+    "group": "A",
+    "scenario": "undo",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 0,
+      "upper_median_ms": null,
+      "midpoint_ms": null,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 0,
+      "upper_median_ms": null,
+      "midpoint_ms": null,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "pytest",
+    "group": "B",
+    "scenario": "fork",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1938,
+      "midpoint_ms": 1934.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1866,
+      "midpoint_ms": 1865.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "pytest",
+    "group": "B",
+    "scenario": "late",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1634,
+      "midpoint_ms": 1633.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1596,
+      "midpoint_ms": 1595.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "pytest",
+    "group": "B",
+    "scenario": "slow",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1770,
+      "midpoint_ms": 1766.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1706,
+      "midpoint_ms": 1704.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "pytest",
+    "group": "B",
+    "scenario": "term",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1655,
+      "midpoint_ms": 1653.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1618,
+      "midpoint_ms": 1617.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "pytest",
+    "group": "C",
+    "scenario": "consent",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 0,
+      "upper_median_ms": null,
+      "midpoint_ms": null,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 0,
+      "upper_median_ms": null,
+      "midpoint_ms": null,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "pytest",
+    "group": "C",
+    "scenario": "replaced",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 2337,
+      "midpoint_ms": 2227.0,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 2330,
+      "midpoint_ms": 2224.5,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "counter_hits": 0,
+    "errors": []
+  },
+  {
+    "runner": "pytest",
+    "group": "C",
+    "scenario": "restarted",
+    "base": {
+      "n": 3,
+      "ok": 3,
+      "timed": 3,
+      "upper_median_ms": 2187,
+      "midpoint_ms": 2187,
+      "restart_races": 3,
+      "changes_before": 2,
+      "changes_after": 1
+    },
+    "head": {
+      "n": 4,
+      "ok": 3,
+      "timed": 4,
+      "upper_median_ms": 2215,
+      "midpoint_ms": 2206.5,
+      "restart_races": 4,
+      "changes_before": 2,
+      "changes_after": 2
+    },
+    "counter_hits": 0,
+    "errors": [
+      {
+        "side": "head",
+        "round": 3,
+        "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
+      }
+    ]
+  },
+  {
+    "runner": "pytest",
+    "group": "C",
+    "scenario": "retagged",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 2940,
+      "midpoint_ms": 2938.0,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 3077,
+      "midpoint_ms": 3075.5,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "pytest",
+    "group": "C",
+    "scenario": "stopped",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 2690,
+      "midpoint_ms": 2638.5,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 2676,
+      "midpoint_ms": 2626.0,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "counter_hits": 0,
+    "errors": []
+  },
+  {
+    "runner": "pytest",
+    "group": "C",
+    "scenario": "upgraded",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 2705,
+      "midpoint_ms": 2565.5,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 2612,
+      "midpoint_ms": 2392.5,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "node-test",
+    "group": "A",
+    "scenario": "delete",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 254,
+      "midpoint_ms": 254.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 264,
+      "midpoint_ms": 263.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "node-test",
+    "group": "A",
+    "scenario": "fix",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 422,
+      "midpoint_ms": 421.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 386,
+      "midpoint_ms": 385.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "node-test",
+    "group": "A",
+    "scenario": "named",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 397,
+      "midpoint_ms": 396.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 335,
+      "midpoint_ms": 335.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "node-test",
+    "group": "A",
+    "scenario": "other",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 266,
+      "midpoint_ms": 265.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 265,
+      "midpoint_ms": 265.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 0,
+    "errors": []
+  },
+  {
+    "runner": "node-test",
+    "group": "A",
+    "scenario": "quick",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 483,
+      "midpoint_ms": 482.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 443,
+      "midpoint_ms": 443.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "node-test",
+    "group": "A",
+    "scenario": "rename",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 231,
+      "midpoint_ms": 231.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 213,
+      "midpoint_ms": 212.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "node-test",
+    "group": "A",
+    "scenario": "second-break",
+    "base": {
+      "n": 30,
+      "ok": 30,
+      "timed": 30,
+      "upper_median_ms": 424,
+      "midpoint_ms": 424.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 30,
+      "ok": 30,
+      "timed": 30,
+      "upper_median_ms": 375,
+      "midpoint_ms": 374.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "node-test",
+    "group": "A",
+    "scenario": "undo",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 0,
+      "upper_median_ms": null,
+      "midpoint_ms": null,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 0,
+      "upper_median_ms": null,
+      "midpoint_ms": null,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 0,
+    "errors": []
+  },
+  {
+    "runner": "node-test",
+    "group": "B",
+    "scenario": "fork",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 388,
+      "midpoint_ms": 386.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 347,
+      "midpoint_ms": 346.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "node-test",
+    "group": "B",
+    "scenario": "late",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 441,
+      "midpoint_ms": 438.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 399,
+      "midpoint_ms": 398.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "node-test",
+    "group": "B",
+    "scenario": "slow",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 496,
+      "midpoint_ms": 496.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 450,
+      "midpoint_ms": 447.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "node-test",
+    "group": "B",
+    "scenario": "term",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 378,
+      "midpoint_ms": 377.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 344,
+      "midpoint_ms": 343.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "node-test",
+    "group": "C",
+    "scenario": "consent",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 0,
+      "upper_median_ms": null,
+      "midpoint_ms": null,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 0,
+      "upper_median_ms": null,
+      "midpoint_ms": null,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "counter_hits": 0,
+    "errors": []
+  },
+  {
+    "runner": "node-test",
+    "group": "C",
+    "scenario": "replaced",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1823,
+      "midpoint_ms": 1756.0,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1829,
+      "midpoint_ms": 1759.0,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "counter_hits": 0,
+    "errors": []
+  },
+  {
+    "runner": "node-test",
+    "group": "C",
+    "scenario": "restarted",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 882,
+      "midpoint_ms": 863.5,
+      "restart_races": 10,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 808,
+      "midpoint_ms": 794.0,
+      "restart_races": 10,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "node-test",
+    "group": "C",
+    "scenario": "retagged",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1616,
+      "midpoint_ms": 1616.0,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1424,
+      "midpoint_ms": 1422.0,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "node-test",
+    "group": "C",
+    "scenario": "stopped",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 949,
+      "midpoint_ms": 936.0,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 871,
+      "midpoint_ms": 857.5,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "node-test",
+    "group": "C",
+    "scenario": "upgraded",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1668,
+      "midpoint_ms": 1051.5,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1773,
+      "midpoint_ms": 1088.0,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "jest",
+    "group": "A",
+    "scenario": "delete",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 326,
+      "midpoint_ms": 326.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 331,
+      "midpoint_ms": 331.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "jest",
+    "group": "A",
+    "scenario": "fix",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 942,
+      "midpoint_ms": 937.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 890,
+      "midpoint_ms": 889.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "jest",
+    "group": "A",
+    "scenario": "named",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 599,
+      "midpoint_ms": 599.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 576,
+      "midpoint_ms": 573.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "jest",
+    "group": "A",
+    "scenario": "other",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 212,
+      "midpoint_ms": 212.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 215,
+      "midpoint_ms": 214.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 0,
+    "errors": []
+  },
+  {
+    "runner": "jest",
+    "group": "A",
+    "scenario": "quick",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 882,
+      "midpoint_ms": 881.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 851,
+      "midpoint_ms": 850.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "jest",
+    "group": "A",
+    "scenario": "rename",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 397,
+      "midpoint_ms": 396.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 14,
+      "upper_median_ms": 361,
+      "midpoint_ms": 360.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "jest",
+    "group": "A",
+    "scenario": "second-break",
+    "base": {
+      "n": 30,
+      "ok": 30,
+      "timed": 30,
+      "upper_median_ms": 843,
+      "midpoint_ms": 842.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 30,
+      "ok": 30,
+      "timed": 30,
+      "upper_median_ms": 792,
+      "midpoint_ms": 791.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "jest",
+    "group": "A",
+    "scenario": "undo",
+    "base": {
+      "n": 14,
+      "ok": 14,
+      "timed": 0,
+      "upper_median_ms": null,
+      "midpoint_ms": null,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 14,
+      "ok": 14,
+      "timed": 0,
+      "upper_median_ms": null,
+      "midpoint_ms": null,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 0,
+    "errors": []
+  },
+  {
+    "runner": "jest",
+    "group": "B",
+    "scenario": "fork",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 688,
+      "midpoint_ms": 688.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 659,
+      "midpoint_ms": 655.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "jest",
+    "group": "B",
+    "scenario": "late",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 722,
+      "midpoint_ms": 721.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 687,
+      "midpoint_ms": 687.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "jest",
+    "group": "B",
+    "scenario": "slow",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 765,
+      "midpoint_ms": 763.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 717,
+      "midpoint_ms": 716.5,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "jest",
+    "group": "B",
+    "scenario": "term",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 699,
+      "midpoint_ms": 698.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 656,
+      "midpoint_ms": 656.0,
+      "restart_races": 0,
+      "changes_before": 0,
+      "changes_after": 0
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "jest",
+    "group": "C",
+    "scenario": "consent",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 0,
+      "upper_median_ms": null,
+      "midpoint_ms": null,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 0,
+      "upper_median_ms": null,
+      "midpoint_ms": null,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "counter_hits": 0,
+    "errors": []
+  },
+  {
+    "runner": "jest",
+    "group": "C",
+    "scenario": "replaced",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 2272,
+      "midpoint_ms": 2195.0,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 2287,
+      "midpoint_ms": 2212.5,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "counter_hits": 0,
+    "errors": []
+  },
+  {
+    "runner": "jest",
+    "group": "C",
+    "scenario": "restarted",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1515,
+      "midpoint_ms": 1506.5,
+      "restart_races": 10,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1483,
+      "midpoint_ms": 1469.5,
+      "restart_races": 10,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "jest",
+    "group": "C",
+    "scenario": "retagged",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1678,
+      "midpoint_ms": 1677.0,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1561,
+      "midpoint_ms": 1549.5,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "jest",
+    "group": "C",
+    "scenario": "stopped",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1116,
+      "midpoint_ms": 1109.5,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1097,
+      "midpoint_ms": 1083.0,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "counter_hits": 1,
+    "errors": []
+  },
+  {
+    "runner": "jest",
+    "group": "C",
+    "scenario": "upgraded",
+    "base": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1477,
+      "midpoint_ms": 1091.0,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "head": {
+      "n": 10,
+      "ok": 10,
+      "timed": 10,
+      "upper_median_ms": 1486,
+      "midpoint_ms": 1073.5,
+      "restart_races": 0,
+      "changes_before": 5,
+      "changes_after": 5
+    },
+    "counter_hits": 1,
+    "errors": []
+  }
+]
