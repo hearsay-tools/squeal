@@ -109,3 +109,49 @@ fn raw_and_replacement_names_are_distinct_for_git_hints_and_views() -> io::Resul
     );
     Ok(())
 }
+
+#[test]
+fn ignored_entries_and_replacements_move_a_settled_parent_without_hints() -> io::Result<()> {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let repo = Repo::new();
+    repo.write(".gitignore", "*.ignored\n");
+    repo.write("src/d/input", "tracked");
+    let mut e = repo.start(Ledger::default())?;
+    e.listing.name(&mut e.ledger, "src/d/")?;
+    let dir = repo.0.join("src/d");
+    // Settle the initial observation. Changes after the first add can land
+    // in the same clock tick and must still be read.
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    let mut check = |names: &[&str], changed: bool| -> io::Result<()> {
+        let at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        let pass = e
+            .listing
+            .stage(&mut e.ledger, &mut e.watch, &full(), 1, at)?;
+        if changed {
+            assert!(
+                pass.moved().iter().any(|d| d == "src/d/"),
+                "missed directory change: {names:?}"
+            );
+        }
+        e.apply(pass)?;
+        assert_eq!(
+            e.listing.hash(&e.ledger, "src/d/"),
+            Some(names_hash(names).as_str())
+        );
+        Ok(())
+    };
+    check(&["input"], false)?;
+    repo.write("src/d/a.ignored", "new");
+    check(&["a.ignored", "input"], true)?;
+    fs::rename(dir.join("a.ignored"), dir.join("b.ignored"))?;
+    check(&["b.ignored", "input"], true)?;
+    fs::remove_file(dir.join("b.ignored"))?;
+    check(&["input"], true)?;
+    fs::rename(&dir, repo.0.join("old"))?;
+    repo.write("src/d/input", "tracked");
+    check(&["input"], true)?;
+    Ok(())
+}

@@ -15,7 +15,7 @@ impl Stamp {
 
     // The nanoseconds are unsigned on Linux and an i64 on macOS.
     #[allow(clippy::unnecessary_cast)]
-    fn new(s: &fs::Stat) -> Self {
+    pub(in crate::listing) fn new(s: &fs::Stat) -> Self {
         Self([
             s.st_dev as i64,
             s.st_ino as i64,
@@ -49,7 +49,7 @@ impl Stamp {
         Self::of(fd).ok()?.proof(now)
     }
 
-    pub(super) fn proof(self, now: Duration) -> Option<Self> {
+    pub(in crate::listing) fn proof(self, now: Duration) -> Option<Self> {
         const STEP: Duration = Duration::from_millis(50);
         let at =
             |s: i64, ns: i64| Some(Duration::new(s.try_into().ok()?, ns.try_into().ok()?) + STEP);

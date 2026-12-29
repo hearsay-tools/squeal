@@ -71,6 +71,7 @@ pub struct Listing {
     /// Registered by name. `views` also holds what the trees reach.
     named: BTreeSet<views::Directory>,
     views: views::Views,
+    views_at: i64,
     trees: trees::Trees,
     declared: declared::Declared,
     /// See `Root::moving`.
@@ -198,6 +199,7 @@ impl Listing {
             full: true,
             named: BTreeSet::new(),
             views: views::Views::new(),
+            views_at: 0,
             trees: trees::Trees::default(),
             declared: Default::default(),
             moving: false,
@@ -412,7 +414,9 @@ impl Listing {
         let mut source = Disk::listed(&self.repo.root, &root.fd, self.repo.format, || created_at)?
             .through(through);
         let revision = ledger.stage_inspected(&mut source, batch, &inspected)?;
-        let mut observed = self.observe_views(threads, &root, ledger, &revision)?;
+        let pinned =
+            (hints.lost.is_none() && !watch.needs_rearm() && root.trusts_times()).then_some(&walk);
+        let mut observed = self.observe_views(threads, &root, ledger, &revision, pinned)?;
         let top_moved = self.top_moved(&top);
         observed.name_top(top_moved);
         let declared = self.observe_declared(&root, ledger, &names.opaque, hints, full)?;
@@ -512,7 +516,9 @@ impl Listing {
         if !Arc::ptr_eq(&self.registration, &pass.registration) {
             return Err(io::Error::other("foreign or stale listing batch"));
         }
+        let at = pass.revision.created_at();
         ledger.accept(pass.revision)?;
+        self.views_at = at;
         self.membership = pass.membership;
         self.rules = pass.rules;
         self.views = pass.observed.views;
