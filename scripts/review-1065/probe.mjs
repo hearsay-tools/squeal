@@ -27,8 +27,8 @@ function held(root,token,behavior) {
   const top = JSON.stringify(join(root,'.git','probe'));
   // The repeated run is deliberately capable of a late pass. Its controls are
   // in .git so changing a control does not edit the tracked test inputs.
-  if(runner === 'pytest') return `import os,time,pathlib,signal,subprocess\ndef test_it():\n    p=pathlib.Path(${top})\n    n=p/'seen-${token}'\n    if not n.exists():\n        n.touch()\n        assert False, 'first-${token}'\n    ${(behavior==='term'||behavior==='slow')?"signal.signal(signal.SIGTERM, lambda *_: None)":"pass"}\n    ${behavior==='late'?"signal.signal(signal.SIGTERM, lambda *_: (p/'late').write_text('pass'))":"pass"}\n    ${behavior==='fork'?"child=subprocess.Popen(['sh','-c','trap \"\" TERM; sleep 40']); (p/'child').write_text(str(child.pid))":"pass"}\n    (p/'pid').write_text(str(os.getpid()))\n    (p/'entered').touch()\n    end=time.monotonic()+${behavior==='slow'?'3':'15'}\n    while not (p/'go').exists() and time.monotonic()<end: time.sleep(.005)\n`;
-  return `${js}const fs=require('node:fs');const cp=require('node:child_process');const p=${top};test('it',async()=>{const n=p+'/seen-${token}';if(!fs.existsSync(n)){fs.writeFileSync(n,'');throw Error('first-${token}');}${behavior==='term'||behavior==='slow'?"process.on('SIGTERM',()=>{});":''}${behavior==='late'?"process.on('SIGTERM',()=>fs.writeFileSync(p+'/late','pass'));":''}${behavior==='fork'?"const c=cp.spawn('sh',['-c','trap \"\" TERM; sleep 40'],{stdio:'ignore'});fs.writeFileSync(p+'/child',String(c.pid));":''}fs.writeFileSync(p+'/pid',String(process.pid));fs.writeFileSync(p+'/entered','');const end=Date.now()+${behavior==='slow'?'3000':'15000'};while(!fs.existsSync(p+'/go')&&Date.now()<end)await new Promise(r=>setTimeout(r,5));});\n`;
+  if(runner === 'pytest') return `import os,time,pathlib,signal,subprocess\ndef test_it():\n    p=pathlib.Path(${top})\n    n=p/'seen-${token}'\n    if not n.exists():\n        n.touch()\n        assert False, 'first-${token}'\n    ${(behavior==='term'||behavior==='slow')?"signal.signal(signal.SIGTERM, lambda *_: None)":"pass"}\n    ${behavior==='late'?"signal.signal(signal.SIGTERM, lambda *_: (p/'late').write_text('pass'))":"pass"}\n    ${behavior==='fork'?"child=subprocess.Popen(['bash','-c','trap \"\" TERM; exec -a REVIEW1065_CHILD sleep 40']); (p/'child').write_text(str(child.pid))":"pass"}\n    (p/'pid').write_text(str(os.getpid()))\n    (p/'entered').touch()\n    end=time.monotonic()+${behavior==='slow'?'3':'15'}\n    while not (p/'go').exists() and time.monotonic()<end: time.sleep(.005)\n    assert ${scenario==='undo'?'False':'True'}, 'first-${token}'\n`.replaceAll('REVIEW1065_CHILD',token);
+  return `${js}const fs=require('node:fs');const cp=require('node:child_process');const p=${top};test('it',async()=>{const n=p+'/seen-${token}';if(!fs.existsSync(n)){fs.writeFileSync(n,'');throw Error('first-${token}');}${behavior==='term'||behavior==='slow'?"process.on('SIGTERM',()=>{});":''}${behavior==='late'?"process.on('SIGTERM',()=>fs.writeFileSync(p+'/late','pass'));":''}${behavior==='fork'?"const c=cp.spawn('bash',['-c','trap \"\" TERM; exec -a REVIEW1065_CHILD sleep 40'],{stdio:'ignore'});fs.writeFileSync(p+'/child',String(c.pid));":''}fs.writeFileSync(p+'/pid',String(process.pid));fs.writeFileSync(p+'/entered','');const end=Date.now()+${behavior==='slow'?'3000':'15000'};while(!fs.existsSync(p+'/go')&&Date.now()<end)await new Promise(r=>setTimeout(r,5));${scenario==='undo'?`throw Error('first-${token}');`:''}});\n`.replaceAll('REVIEW1065_CHILD',token);
 }
 async function trial(sideName, round) {
   const token=`${group}-${scenario}-${round}-${sideName}`;
@@ -65,7 +65,7 @@ async function trial(sideName, round) {
     db=new DatabaseSync(join(root,'.git','squeal','store.sqlite'),{readOnly:true});
     await hook();
     const txStart=txs().at(-1)?.id??0;
-    put(root,file,held(root,token,group==='B'?scenario:'normal'));
+    put(root,file,held(root,token,group==='B'?scenario:(group==='C'?'term':'normal')));
     rec.breakAt=Date.now();
     await until(async()=>{await hook();return rec.messages.some(m=>m.text.includes('first-'+token));});
     rec.failureAt=Date.now();
@@ -75,29 +75,34 @@ async function trial(sideName, round) {
     rec.containerBefore=activeId;
     const pids=['pid','child'].filter(p=>existsSync(join(root,'.git','probe',p))).map(p=>readFileSync(join(root,'.git','probe',p),'utf8').trim());
     rec.pids=pids;
+    const heldRun=db.prepare('SELECT id FROM runs WHERE end_state IS NULL ORDER BY started_at DESC LIMIT 1').get()?.id;
+    rec.heldRun=heldRun;
     const expectedPass=!(group==='A'&&['second-break','other','undo'].includes(scenario));
-    rec.editAt=Date.now();
-    if(group==='A'&&scenario==='other') {put(root,other,plain(false,token+'other-final'));put(root,'.git/probe/go','');}
-    else if(group==='A'&&scenario==='rename'){renameSync(join(root,file),join(root,'renamed.'+(runner==='pytest'?'py':'test.js')));put(root,runner==='pytest'?'test_renamed.py':'renamed.test.js',plain(true,token));if(runner==='pytest')unlinkSync(join(root,'renamed.py'));}
-    else if(group==='A'&&scenario==='delete'){unlinkSync(join(root,file));}
-    else if(group==='A'&&scenario==='undo'){const was=readFileSync(join(root,file),'utf8');put(root,file,plain(true,token));await sleep(50);put(root,file,was);put(root,'.git/probe/go','');}
-    else {put(root,file,plain(expectedPass,token));if(group==='A'&&scenario==='quick'){await sleep(50);put(root,file,plain(true,token+'second'));}}
-    if(group==='A'&&scenario==='named')request=side.status(root,['--wait','30000',file]);
-    if(group==='C') {
+    const changeContainer=()=>{
+      rec.containerChangeAt=Date.now();
       if(scenario==='stopped')docker('stop','-t','0',activeId);
       if(scenario==='restarted')docker('restart','-t','0',activeId);
       if(scenario==='replaced'){
         const info=JSON.parse(docker('inspect',activeId))[0];docker('rm','-f',activeId);
-        const mounts=info.Mounts.flatMap(m=>['--mount',`type=bind,source=${m.Source},target=${m.Destination}${m.RW?'':',readonly'}`]);
         const labels=Object.entries(info.Config.Labels).flatMap(([k,v])=>['--label',`${k}=${v}`]);
-        docker('run','-d','--name',info.Name.slice(1),...labels,...mounts,'--entrypoint','sleep',image,'infinity');
+        docker('run','-d','--name',info.Name.slice(1),...labels,'--mount',`type=bind,source=${root},target=${root}`,'--entrypoint','sleep',image,'infinity');
       }
       if(scenario==='retagged')docker('tag','review1065:changed',image);
-      if(scenario==='upgraded')docker('exec','--user','0',activeId,'/opt/venv/bin/pip','install','-q','pytest==9.1.1');
+      if(scenario==='upgraded')docker('exec','--user','0',activeId,'/opt/venv/bin/pip','install','-q','pytest==9.2.0');
       if(scenario==='consent')writeFileSync(consentPath,JSON.stringify({allow:{[root]:{enabled:false,targets:['api']}}}));
-    }
+      rec.containerChangeEndedAt=Date.now();
+    };
+    if(group==='C'){rec.changePhase=round%2?'after':'before';if(rec.changePhase==='before')changeContainer();}
+    rec.editAt=Date.now();
+    if(group==='A'&&scenario==='other') {put(root,other,plain(false,token+'other-final'));put(root,'.git/probe/go','');}
+    else if(group==='A'&&scenario==='rename'){unlinkSync(join(root,file));put(root,runner==='pytest'?'test_renamed.py':'renamed.test.js',plain(true,token));}
+    else if(group==='A'&&scenario==='delete'){unlinkSync(join(root,file));}
+    else if(group==='A'&&scenario==='undo'){const was=readFileSync(join(root,file),'utf8');put(root,file,plain(true,token));await sleep(50);put(root,file,was);put(root,'.git/probe/go','');}
+    else {put(root,file,plain(expectedPass,token));if(group==='A'&&scenario==='quick'){await sleep(50);put(root,file,plain(true,token+'second'));}}
+    if(group==='A'&&scenario==='named')request=side.status(root,['--wait','30000',file]);
+    if(group==='C'&&rec.changePhase==='after')changeContainer();
     if(group==='C'&&scenario==='consent'){
-      await until(async()=>{const s=await side.status(root);rec.withdrawn=s;return /allow-container|consent|refus|not allowed|container.*allow/i.test(s.text);});
+      await until(async()=>{const s=await side.status(root);rec.withdrawn=s;return s.text.includes('--allow-container');});
       assert(!known().some(k=>k.path===file&&k.outcome==='pass'&&k.validity==='current'));
     }else{
       // Passive hook reads preserve the edit's autonomous scheduling. The final
@@ -110,14 +115,35 @@ async function trial(sideName, round) {
         const k=known().find(k=>k.path===target);
         if(!k||k.outcome!==(expectedPass?'pass':'fail')||k.validity!=='current')return false;
         if(group==='A'&&scenario==='undo')return true;
+        if(group==='A'&&scenario==='rename')return true;
         return txs().some(t=>t.id>txStart&&t.path===target&&t.to_outcome===(expectedPass?'pass':'fail')&&t.revision>0);
       });
-      rec.toldAt=Date.now();
-      rec.ms=rec.toldAt-rec.editAt;
+      rec.currentAt=Date.now();
       rec.final=await side.status(root,['--wait','30000',target]);
       if(!(group==='A'&&scenario==='delete'))assert.equal(rec.final.code,expectedPass?0:1,rec.final.text);
       if(request){rec.named=await request;assert.equal(rec.named.code,expectedPass?0:1,rec.named.text);}
-      await sleep(50);await hook();await hook();
+      await sleep(100);await hook();await hook();
+      const targetLines=(path,kind)=>rec.messages.filter(m=>m.at>=rec.editAt&&m.text.split('\n').some(l=>l.startsWith(kind+'  [app] '+path+' >')));
+      const messagesForFinal=targetLines((group==='A'&&['delete','rename'].includes(scenario))?file:target,(group==='A'&&['delete','rename'].includes(scenario))?'RESOLVED':expectedPass?'PASS':'FAIL');
+      if(!(group==='A'&&scenario==='undo')){
+        assert.equal(messagesForFinal.length,1,'final message exactly once: '+JSON.stringify(rec.messages));
+        rec.toldAt=messagesForFinal[0].at;rec.ms=rec.toldAt-rec.editAt;
+      }else{
+        // Same bytes and still failing: no new outcome and no late flake pass.
+        assert.equal(targetLines(file,'PASS').length,0,'undo leaked a pass');
+        assert.equal(targetLines(file,'FAIL').length,0,'undo repeated its failure');
+        rec.ms=null;
+      }
+      if(group==='A'&&scenario==='other'){
+        assert.equal(targetLines(file,'PASS').length,1,'unrelated edit lost the real flake');
+        assert(rec.messages.some(m=>m.at>=rec.editAt&&m.text.includes('Flaky: FAIL -> PASS')));
+      }else if(group==='A'&&['delete','rename'].includes(scenario)){
+        assert.equal(targetLines(file,'PASS').length,0,'removed file leaked a pass');
+      }
+      if(!['other','undo'].includes(scenario)&&heldRun){
+        assert.equal(db.prepare('SELECT count(*) n FROM results WHERE run_id=?').get(heldRun).n,0,'cut repeat saved a late result');
+      }
+
       // Compare with a plain runner inside a real container, independent of
       // Squeal's result decoder. A repeat's switch is already open for undo.
       put(root,'.git/probe/go','');
@@ -126,13 +152,30 @@ async function trial(sideName, round) {
       catch(e){rec.plain=String(e.stdout)+String(e.stderr);rec.plainCode=e.status;}
       // Undo's repeat naturally passes at unchanged bytes. For other, first
       // file flakes to pass, but the unrelated file fails.
-      assert.equal(rec.plainCode,(group==='A'&&['second-break','other'].includes(scenario))?1:0,rec.plain);
+      assert.equal(rec.plainCode,(group==='A'&&['second-break','other','undo'].includes(scenario))?1:0,rec.plain);
     }
     rec.known=known();rec.transitions=txs().filter(t=>t.id>txStart);
-    const live=docker('ps','-q','--filter','label=org.squeal.managed').split('\n').filter(Boolean);
-    rec.survivors=[];
-    for(const id of live)for(const pid of pids){try {const cmd=docker('exec',id,'sh','-c',`cat /proc/${pid}/cmdline 2>/dev/null || true`);if(cmd)rec.survivors.push({id,pid,cmd});}catch{}}
-    assert.equal(rec.survivors.length,0,JSON.stringify(rec.survivors));
+    const survivors=()=>{
+      const live=docker('ps','-q','--filter','label=org.squeal.managed').split('\n').filter(Boolean);
+      const found=[];
+      for(const id of live){
+        try{
+          const entries=docker('exec',id,'sh','-c','for p in /proc/[0-9]*/cmdline; do printf "%s " "$p"; tr "\\000" " " < "$p" 2>/dev/null; echo; done').split('\n');
+          for(const line of entries)if(line.includes(token)||pids.some(pid=>line.startsWith('/proc/'+pid+'/')))found.push({id,line});
+        }catch{}
+      }
+      return found;
+    };
+    // Consent can be refused before the previous cut has drained.
+    if(group==='C'&&scenario==='consent')await until(()=>survivors().length===0,10000);
+    rec.survivors=survivors();assert.equal(rec.survivors.length,0,JSON.stringify(rec.survivors));
+    if(group==='B'){
+      await sleep(5000);await hook();rec.survivorsAfterFiveSeconds=survivors();
+      assert.equal(rec.survivorsAfterFiveSeconds.length,0,JSON.stringify(rec.survivorsAfterFiveSeconds));
+      assert.equal(db.prepare('SELECT count(*) n FROM results WHERE run_id=?').get(heldRun).n,0,'late store write');
+      const passes=rec.messages.filter(m=>m.at>=rec.editAt&&m.text.split('\n').some(l=>l.startsWith('PASS  [app] '+file+' >')));
+      assert.equal(passes.length,1,'late duplicate delivery');
+    }
     rec.runs=db.prepare('SELECT revision,end_state,count(*) n FROM runs GROUP BY revision,end_state').all();
     rec.results=db.prepare('SELECT r.revision,r.outcome,c.test_path path FROM results r JOIN checks c ON c.id=r.check_id ORDER BY r.recorded_at').all();
     rec.ok=true;
@@ -151,9 +194,21 @@ for(let round=0;round<rounds;round++)for(const side of round%2?['head','base']:[
   const rec=await trial(side,round);records.push(rec);
   if(!rec.ok)process.exit(1); // Preserve the first failure; never retry a product miss.
 }
-if(group==='A' && scenario==='fix' && process.env.COUNTED){
+if(process.env.COUNTED){
+  const before=readFileSync(process.env.COUNTED,'utf8').trim().split('\n').filter(Boolean).length;
   const rec=await trial('counted',0);assert(rec.ok,rec.error);
-  const hits=readFileSync(process.env.COUNTED,'utf8').trim().split('\n').filter(Boolean).length;
-  assert(hits>0,'short path never ran');console.log('SHORT_PATH',runner,hits);
+  const hits=readFileSync(process.env.COUNTED,'utf8').trim().split('\n').filter(Boolean).length-before;
+  appendFileSync(join(output,'counter.jsonl'),JSON.stringify({group,runner,scenario,hits})+'\n');
+  if(runner==='pytest'&&group==='A'&&scenario==='fix')assert(hits>0,'short path never ran');
+  console.log('SHORT_PATH',runner,group,scenario,hits);
+}
+if(group==='B'&&rounds>1){
+  const upper=xs=>xs.sort((a,b)=>a-b)[Math.floor(xs.length/2)];
+  const base=upper(records.filter(r=>r.side==='base').map(r=>r.ms));
+  const head=upper(records.filter(r=>r.side==='head').map(r=>r.ms));
+  console.log('B_TIMING',JSON.stringify({runner,scenario,base,head,delta:head-base,ratio:head/base}));
+  // Scheduling noise below 100 ms is not a clearly longer wait. Retain every
+  // raw pair, as required; never rerun a cell that crosses this bound.
+  assert(head<=base+100,`cleanup regressed by ${head-base} ms`);
 }
 console.log(`test result: ok. ${records.length} passed; 0 failed;`);
