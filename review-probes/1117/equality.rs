@@ -102,7 +102,12 @@ fn review_random_equality() -> io::Result<()> {
                     20 => fs::write(root.join("v"), "one")?,
                     21 => policy.insert("inputs", array![]),
                     22 => policy.insert("inputs", object! {"t*" => array!["a", "data"], "u*" => array!["b"]}),
-                    23 => {},
+                    23 => {
+                        if let Some(map) = policy.get("inputs").and_then(Value::as_object) {
+                            let mut rows = map.iter().map(|(k,v)|(k.clone(),v.clone())).collect::<Vec<_>>(); rows.reverse();
+                            policy.insert("inputs", squeal_json::Object::from_iter(rows));
+                        }
+                    },
                     _ => {},
                 }
                 let closures = paths.iter().map(|p| closure(&project, p, &target, root)).collect::<Vec<_>>();

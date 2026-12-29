@@ -224,6 +224,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '26.15.1'
+      - uses: pnpm/action-setup@v6.1.0
+        if: matrix.case == 'hygiene'
       - uses: actions/cache@v4
         with:
           path: |
@@ -245,6 +247,18 @@ jobs:
           export SQUEAL_NODE="$(command -v node)"
           export SQUEAL_PEER_NODE="$SQUEAL_NODE"
           case '${{ matrix.case }}' in
+            hygiene)
+              git restore --staged rust
+              git restore rust
+              git checkout --detach edfc369ce3ba4572e7901eb4e0588bd9b6547f5b
+              (pnpm install --frozen-lockfile && pnpm run lint && pnpm run typecheck && pnpm run build && git diff --exit-code && cd rust && cargo fmt --check) > "$RUNNER_TEMP/result.log" 2>&1
+              code=$?
+              ;;
+            order)
+              python3 review-probes/1117/inject.py equality
+              python3 review-probes/1117/order-proof.py > "$RUNNER_TEMP/result.log" 2>&1
+              code=$?
+              ;;
             equality|edges|memory-*)
               python3 review-probes/1117/inject.py equality
               if [[ '${{ matrix.case }}' == 'memory-base' ]]; then

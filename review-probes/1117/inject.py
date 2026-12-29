@@ -9,7 +9,8 @@ if kind == 'equality':
         with (root/'reads/differential.rs').open('a') as f: f.write('\ninclude!("differential/review_fixture.rs");\n')
     (root/'reads/differential/review.rs').write_text(source)
     (root/'reads/differential/review_edges.rs').write_text(Path('review-probes/1117/edges.rs').read_text())
-    with (root/'reads/differential.rs').open('a') as f: f.write('\nmod review;\nmod review_edges;\n')
+    (root/'reads/differential/review_order.rs').write_text(Path('review-probes/1117/order.rs').read_text())
+    with (root/'reads/differential.rs').open('a') as f: f.write('\nmod review;\nmod review_edges;\nmod review_order;\n')
     with (root/'reads.rs').open('a') as f: f.write('\n#[cfg(test)] static REVIEW_HITS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);\n')
     p = root/'reads/memo.rs'
     p.write_text(p.read_text().replace('let key = saved.key.clone();', 'super::REVIEW_HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);\n            let key = saved.key.clone();'))
