@@ -1,3 +1,4 @@
+mod warm;
 mod alive;
 mod boundary;
 mod busy;
