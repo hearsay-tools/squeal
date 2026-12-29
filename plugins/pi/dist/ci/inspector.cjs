@@ -43,6 +43,7 @@
 // does each process its workers start, and so on.
 // CommonJS with Node built-ins only; any error of its own is swallowed.
 "use strict";
+const { parse, stringify } = JSON;
 const fs = require("node:fs");
 const path = require("node:path");
 const module_ = require("node:module");
@@ -137,7 +138,7 @@ function installWatch(raw, provider) {
       if (was === true || was === loaded) return;
       written.set(key, loaded);
       mkdir(dir, { recursive: true });
-      append(out, `${JSON.stringify({ t: [project, file], i: loaded })}\n`);
+      append(out, `${stringify({ t: [project, file], i: loaded })}\n`);
     } catch {}
   };
   module_.registerHooks({
@@ -247,7 +248,7 @@ function withWatch(covered, raw, ended) {
 /** One line `installWatch` wrote, or `null`: a cut last line, or not one. */
 function parseLine(line) {
   try {
-    const value = JSON.parse(line);
+    const value = parse(line);
     const t = value?.t;
     return Array.isArray(t) && typeof t[0] === "string" && typeof t[1] === "string" ? value : null;
   } catch {

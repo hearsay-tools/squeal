@@ -1,0 +1,76 @@
+2026-12-28T04:32:14.744Z [121338] squeal daemon: slow start: reading what is recorded 673 ms
+2026-12-28T04:32:16.991Z [121338] squeal daemon: slow start: the engine 2246 ms
+2026-12-28T04:32:17.019Z [121338] squeal daemon: slow start: the registration of the worktree, in all 2957 ms
+2026-12-28T04:33:40.121Z [121338] squeal daemon: long write: store.sqlite write lock held 5253 ms, 319 of them for the commit, by reconcile; 155557 rows written
+2026-12-28T04:34:03.743Z [121338] squeal daemon: long write: code.sqlite write lock held 1723 ms, 878 of them for the commit, by reconcile; 66006 rows written
+2026-12-28T04:34:11.912Z [121338] squeal daemon: long write: code.sqlite write lock held 676 ms, 237 of them for the commit, by reconcile; 125772 rows written
+2026-12-28T04:35:49.712Z [121338] squeal daemon: long write: store.sqlite write lock held 763 ms, 0 of them for the commit, by edit; 16 rows written
+2026-12-28T04:35:49.745Z [121338] squeal daemon: slow hook, registration, 799 ms: 0 before the daemon, HEAD 0, turn 0, reads 1, engine 0, stored 795, other 1
+2026-12-28T04:35:49.752Z [121338] squeal daemon: slow hook, session start, 816 ms: 812 before the daemon, HEAD 0, turn 0, reads 3, engine 0, stored 0, other 0
+2026-12-28T04:35:59.003Z [121338] squeal daemon: long write: store.sqlite write lock held 717 ms, 151 of them for the commit, by reconcile; 155185 rows written
+2026-12-28T04:36:29.144Z [121338] squeal daemon: slow hook, after a tool, 458 ms: 16 before the daemon, HEAD 0, turn 0, reads 281 (CPU 227, 312 KB from the disk), engine 155, stored 0, other 4
+2026-12-28T04:36:37.272Z [121338] squeal daemon: slow hook, after a tool, 163 ms: 18 before the daemon, HEAD 0, turn 0, reads 47, engine 95, stored 0, other 2
+2026-12-28T04:36:45.372Z [121338] squeal daemon: slow hook, after a tool, 651 ms: 6 before the daemon, HEAD 0, turn 0, reads 78 (CPU 48, 0 KB from the disk), engine 564, stored 0, other 2
+2026-12-28T04:37:26.883Z [121338] squeal daemon: slow hook, after a tool, 630 ms: 15 before the daemon, HEAD 0, turn 0, reads 470 (CPU 280, 772 KB from the disk), engine 140, stored 0, other 4
+2026-12-28T04:37:41.248Z [121338] squeal daemon: slow hook, before a tool, 860 ms: 8 before the daemon, HEAD 0, turn 0, reads 631 (CPU 624, 20 KB from the disk), engine 218, stored 0, other 1
+2026-12-28T04:37:41.535Z [121338] squeal daemon: slow hook, after a tool, 275 ms: 8 before the daemon, HEAD 0, turn 0, reads 181 (CPU 178, 0 KB from the disk), engine 83, stored 0, other 2
+2026-12-28T04:37:45.296Z [121338] squeal daemon: slow hook, after a tool, 651 ms: 11 before the daemon, HEAD 0, turn 0, reads 310 (CPU 298, 0 KB from the disk), engine 326, stored 0, other 2
+2026-12-28T04:37:57.214Z [121338] squeal daemon: hook, 644 ms, reads 1 for news of tests, no engine answer in 437 ms; held back 17 test files, first test/m1927.test.ts: its inputs cannot be compared here
+2026-12-28T04:37:57.214Z [121338] squeal daemon: slow hook, after a tool, 671 ms: 18 before the daemon, HEAD 0, turn 0, reads 208 (CPU 106, 148 KB from the disk), engine 437, stored 0, other 7
+2026-12-28T04:37:58.441Z [121338] squeal daemon: long write: store.sqlite write lock held 311 ms, 57 of them for the commit, by reconcile; 17857 rows written
+2026-12-28T04:38:11.305Z [121338] squeal daemon: slow hook, after a tool, 226 ms: 12 before the daemon, HEAD 0, turn 0, reads 137 (CPU 108, 0 KB from the disk), engine 75, stored 0, other 1
+2026-12-28T04:38:21.950Z [121338] squeal daemon: long write: store.sqlite write lock held 318 ms, 176 of them for the commit, by reconcile; 17855 rows written
+2026-12-28T04:38:24.679Z [121338] squeal daemon: slow hook, after a tool, 623 ms: 16 before the daemon, HEAD 0, turn 0, reads 421 (CPU 269, 376 KB from the disk), engine 181, stored 0, other 4
+2026-12-28T04:38:32.257Z [121338] squeal daemon: slow hook, after a tool, 645 ms: 17 before the daemon, HEAD 0, turn 0, reads 81 (CPU 75, 0 KB from the disk), engine 542, stored 0, other 3
+2026-12-28T04:38:34.644Z [121338] squeal daemon: slow hook, after a tool, 299 ms: 13 before the daemon, HEAD 0, turn 0, reads 176 (CPU 174, 0 KB from the disk), engine 107, stored 0, other 1
+2026-12-28T04:39:10.056Z [121338] squeal daemon: slow hook, after a tool, 615 ms: 14 before the daemon, HEAD 0, turn 0, reads 378 (CPU 279, 188 KB from the disk), engine 219, stored 0, other 2
+2026-12-28T04:39:32.550Z [121338] squeal daemon: slow hook, before a tool, 945 ms: 8 before the daemon, HEAD 0, turn 0, reads 718 (CPU 593, 44 KB from the disk), engine 216, stored 0, other 1
+2026-12-28T04:39:32.874Z [121338] squeal daemon: slow hook, after a tool, 312 ms: 8 before the daemon, HEAD 0, turn 0, reads 213 (CPU 212, 0 KB from the disk), engine 87, stored 0, other 3
+2026-12-28T04:39:36.599Z [121338] squeal daemon: slow hook, after a tool, 617 ms: 19 before the daemon, HEAD 0, turn 1, reads 288 (CPU 278, 0 KB from the disk), engine 304, stored 0, other 4
+2026-12-28T04:39:48.634Z [121338] squeal daemon: hook, 628 ms, reads 1 for news of tests, no engine answer in 530 ms; held back 21 test files, first test/m2425.test.ts: its inputs cannot be compared here
+2026-12-28T04:39:48.634Z [121338] squeal daemon: slow hook, after a tool, 647 ms: 16 before the daemon, HEAD 0, turn 0, reads 97 (CPU 97, 0 KB from the disk), engine 530, stored 0, other 2
+2026-12-28T04:40:03.419Z [121338] squeal daemon: hook, 643 ms, reads 1 for news of tests, no engine answer in 521 ms; held back 21 test files, first test/m2425.test.ts: its inputs cannot be compared here
+2026-12-28T04:40:03.419Z [121338] squeal daemon: slow hook, after a tool, 653 ms: 6 before the daemon, HEAD 0, turn 0, reads 120 (CPU 114, 0 KB from the disk), engine 521, stored 1, other 2
+2026-12-28T04:40:10.408Z [121338] squeal daemon: long write: store.sqlite write lock held 325 ms, 81 of them for the commit, by ledger; 145354 rows written
+2026-12-28T04:40:10.717Z [121338] squeal daemon: hook, 818 ms, reads 1 for news of tests, no engine answer in 474 ms; held back 21 test files, first test/m2425.test.ts: it has no key now
+2026-12-28T04:40:10.717Z [121338] squeal daemon: slow hook, after a tool, 828 ms: 8 before the daemon, HEAD 0, turn 0, reads 337 (CPU 272, 0 KB from the disk), engine 474, stored 6, other 2
+2026-12-28T04:40:49.938Z [121338] squeal daemon: long write: store.sqlite write lock held 639 ms, 60 of them for the commit, by reconcile; 20404 rows written
+2026-12-28T04:42:32.430Z [121338] squeal daemon: long write: store.sqlite write lock held 1153 ms, 50 of them for the commit, by results; 15201 rows written
+2026-12-28T04:42:36.413Z [121338] squeal daemon: long write: code.sqlite write lock held 725 ms, 63 of them for the commit, by ledger; 45740 rows written
+2026-12-28T04:43:57.269Z [121338] squeal daemon: long write: store.sqlite write lock held 1451 ms, 32 of them for the commit, by results; 15201 rows written
+2026-12-28T04:44:00.920Z [121338] squeal daemon: long write: code.sqlite write lock held 796 ms, 87 of them for the commit, by ledger; 45774 rows written
+2026-12-28T04:45:46.140Z [121338] squeal daemon: long write: store.sqlite write lock held 3249 ms, 732 of them for the commit, by results; 13985 rows written
+2026-12-28T04:45:54.293Z [121338] squeal daemon: long write: code.sqlite write lock held 2164 ms, 185 of them for the commit, by ledger; 42111 rows written
+2026-12-28T04:47:57.278Z [121338] squeal daemon: long write: store.sqlite write lock held 2863 ms, 471 of them for the commit, by results; 12693 rows written
+2026-12-28T04:48:02.085Z [121338] squeal daemon: long write: code.sqlite write lock held 1348 ms, 70 of them for the commit, by ledger; 38249 rows written
+2026-12-28T04:49:32.832Z [121338] squeal daemon: long write: store.sqlite write lock held 1691 ms, 241 of them for the commit, by results; 11857 rows written
+2026-12-28T04:49:36.572Z [121338] squeal daemon: long write: code.sqlite write lock held 693 ms, 79 of them for the commit, by ledger; 35718 rows written
+2026-12-28T04:50:54.548Z [121338] squeal daemon: long write: store.sqlite write lock held 1197 ms, 30 of them for the commit, by results; 10945 rows written
+2026-12-28T04:50:58.622Z [121338] squeal daemon: long write: code.sqlite write lock held 829 ms, 115 of them for the commit, by ledger; 32965 rows written
+2026-12-28T04:52:19.800Z [121338] squeal daemon: long write: store.sqlite write lock held 1131 ms, 26 of them for the commit, by results; 10261 rows written
+2026-12-28T04:52:22.709Z [121338] squeal daemon: long write: code.sqlite write lock held 422 ms, 53 of them for the commit, by ledger; 30909 rows written
+2026-12-28T04:53:28.402Z [121338] squeal daemon: long write: store.sqlite write lock held 859 ms, 23 of them for the commit, by results; 9653 rows written
+2026-12-28T04:53:31.635Z [121338] squeal daemon: long write: code.sqlite write lock held 807 ms, 75 of them for the commit, by ledger; 29047 rows written
+2026-12-28T04:54:32.237Z [121338] squeal daemon: long write: store.sqlite write lock held 1273 ms, 39 of them for the commit, by results; 9121 rows written
+2026-12-28T04:54:36.130Z [121338] squeal daemon: long write: code.sqlite write lock held 863 ms, 108 of them for the commit, by ledger; 27468 rows written
+2026-12-28T04:55:42.347Z [121338] squeal daemon: long write: store.sqlite write lock held 1147 ms, 25 of them for the commit, by results; 8665 rows written
+2026-12-28T04:55:45.446Z [121338] squeal daemon: long write: code.sqlite write lock held 661 ms, 96 of them for the commit, by ledger; 26113 rows written
+2026-12-28T04:57:10.521Z [121338] squeal daemon: long write: store.sqlite write lock held 1700 ms, 39 of them for the commit, by results; 8209 rows written
+2026-12-28T04:57:14.642Z [121338] squeal daemon: long write: code.sqlite write lock held 999 ms, 88 of them for the commit, by ledger; 24727 rows written
+2026-12-28T04:58:11.090Z [121338] squeal daemon: long write: store.sqlite write lock held 984 ms, 27 of them for the commit, by results; 7829 rows written
+2026-12-28T04:58:13.456Z [121338] squeal daemon: long write: code.sqlite write lock held 396 ms, 40 of them for the commit, by ledger; 23594 rows written
+2026-12-28T04:58:51.813Z [121338] squeal daemon: long write: store.sqlite write lock held 401 ms, 21 of them for the commit, by results; 7525 rows written
+2026-12-28T04:58:54.257Z [121338] squeal daemon: long write: code.sqlite write lock held 582 ms, 77 of them for the commit, by ledger; 22674 rows written
+2026-12-28T04:59:33.628Z [121338] squeal daemon: long write: store.sqlite write lock held 488 ms, 32 of them for the commit, by results; 7145 rows written
+2026-12-28T05:00:09.250Z [121338] squeal daemon: long write: store.sqlite write lock held 383 ms, 18 of them for the commit, by results; 6841 rows written
+2026-12-28T05:00:43.733Z [121338] squeal daemon: long write: store.sqlite write lock held 874 ms, 17 of them for the commit, by results; 6461 rows written
+2026-12-28T05:01:19.420Z [121338] squeal daemon: long write: store.sqlite write lock held 403 ms, 35 of them for the commit, by results; 6157 rows written
+2026-12-28T05:01:21.374Z [121338] squeal daemon: long write: code.sqlite write lock held 326 ms, 56 of them for the commit, by ledger; 18551 rows written
+2026-12-28T05:01:54.325Z [121338] squeal daemon: long write: store.sqlite write lock held 336 ms, 13 of them for the commit, by results; 5853 rows written
+2026-12-28T05:01:56.054Z [121338] squeal daemon: long write: code.sqlite write lock held 329 ms, 42 of them for the commit, by ledger; 17626 rows written
+2026-12-28T05:02:27.098Z [121338] squeal daemon: long write: store.sqlite write lock held 302 ms, 65 of them for the commit, by results; 5473 rows written
+2026-12-28T05:02:49.070Z [121338] squeal daemon: long write: store.sqlite write lock held 319 ms, 15 of them for the commit, by results; 5169 rows written
+2026-12-28T05:03:13.607Z [121338] squeal daemon: long write: store.sqlite write lock held 378 ms, 75 of them for the commit, by results; 4637 rows written
+2026-12-28T05:03:29.383Z [121338] squeal daemon: long write: store.sqlite write lock held 579 ms, 13 of them for the commit, by results; 4637 rows written
+2026-12-28T05:03:32.434Z [121338] squeal daemon: slow hook, stop, 1817 ms: 10 before the daemon, HEAD 0, turn 0, reads 1778 (CPU 1694, 164 KB from the disk), engine 24, stored 0, other 3
+2026-12-28T05:03:48.949Z [121338] squeal daemon: slow stop: ending its test processes 415 ms

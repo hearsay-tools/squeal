@@ -1,7 +1,33 @@
 //! The first graph at a digest wins. Only bind the list to that graph if
-//! the captured environment and compressed bytes actually agree.
+//! the captured environment and raw walk bytes actually agree.
 use super::{Inventory, Packed, TestFileRef, mirror::Walk};
+use miniz_oxide::inflate::{
+    TINFLStatus,
+    core::{DecompressorOxide, decompress, inflate_flags},
+    decompress_to_vec,
+};
 use rusqlite::{Result, Statement, Transaction, params};
+
+/// Stable zlib and older Rust releases can encode the same walk differently.
+/// On a mismatch bound the store read by the graph we just packed. A prefix,
+/// sync flush or trailing bytes never prove equality, even if a reader accepts them.
+fn same_walk(stored: &[u8], packed: &Packed) -> bool {
+    if stored == packed.bytes {
+        return true;
+    }
+    let Ok(raw) = decompress_to_vec(&packed.bytes) else {
+        return false;
+    };
+    let mut prior = vec![0; raw.len() + 1];
+    let (status, read, written) = decompress(
+        &mut DecompressorOxide::new(),
+        stored,
+        &mut prior,
+        0,
+        inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF,
+    );
+    status == TINFLStatus::Done && read == stored.len() && prior[..written] == raw
+}
 
 pub(super) struct Writer<'a> {
     prior: Statement<'a>,
@@ -70,8 +96,9 @@ impl<'a> Writer<'a> {
         if !self.fresh {
             let mut rows = self.prior.query([&file.project, &file.path, key])?;
             if let Some(r) = rows.next()? {
-                matches =
-                    Some(r.get_ref(0)?.as_str()? == env && r.get_ref(1)?.as_blob()? == walk.bytes);
+                matches = Some(
+                    r.get_ref(0)?.as_str()? == env && same_walk(r.get_ref(1)?.as_blob()?, walk),
+                );
             }
         }
         if matches.is_none() {

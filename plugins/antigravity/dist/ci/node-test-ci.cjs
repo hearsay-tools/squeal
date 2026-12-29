@@ -31,6 +31,7 @@
 // marks no preload. Without the settings (`SQUEAL_CI_RECORD`, `nodeTest`) it does nothing.
 // Dependency-free CommonJS; never the test's failure.
 "use strict";
+const { parse, stringify } = JSON;
 const fs = require("node:fs");
 const path = require("node:path");
 const { isInternalThread, isMainThread } = require("node:worker_threads");
@@ -67,7 +68,7 @@ function recorded(name) {
  * the command's env carries `NODE_TEST_CONTEXT`, or `null`. */
 function graphDir() {
   try {
-    const settings = JSON.parse(recorded(VARIABLE) ?? "");
+    const settings = parse(recorded(VARIABLE) ?? "");
     const nodeTest = settings?.nodeTest;
     const graph = nodeTest?.graph;
     if (typeof graph !== "string" || !path.isAbsolute(graph)) return null;
@@ -117,7 +118,7 @@ if (found !== null) {
       process.env[FILE] = path.resolve(script);
       process.env[PROCESS] = String(process.pid);
       const info = { file: process.env[FILE], ppid: process.ppid, cwd: process.cwd(), ...probe() };
-      own.writeFileSync(path.join(graph, `${process.pid}.json`), JSON.stringify(info));
+      own.writeFileSync(path.join(graph, `${process.pid}.json`), stringify(info));
     }
     const owner = recorded(PROCESS);
     if (recorded(FILE) && owner && /^\d+$/.test(owner)) {

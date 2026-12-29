@@ -32,7 +32,6 @@
 // Spec 022 D1 (row 022-03): `takeCoverage` also returns the files the
 // worker's module runner fetched for the test file (`loadedFiles`), beside
 // the payload's path; the main side keeps them with the batch.
-const { randomUUID } = process.getBuiltinModule("node:crypto");
 const { existsSync, mkdirSync, readFileSync, writeFileSync } = process.getBuiltinModule("node:fs");
 const inspector = process.getBuiltinModule("node:inspector/promises");
 const { isAbsolute, join } = process.getBuiltinModule("node:path");
@@ -42,6 +41,9 @@ const { fileURLToPath } = process.getBuiltinModule("node:url");
 // (015-01's probe: `takeCoverage` found no session), so the session lives
 // on the process.
 const SESSION = Symbol.for("squeal.coverage.session");
+// Keep the first evaluation's methods too: a test's spies can outlive it (032-1116).
+const { parse, stringify } = globalThis[SESSION] ?? JSON;
+const { randomUUID } = globalThis[SESSION] ?? process.getBuiltinModule("node:crypto");
 /** The id of the next payload, whose children's directory the variable names (020 D12). */
 const CHILDREN = Symbol.for("squeal.coverage.children");
 
@@ -70,7 +72,7 @@ function filesDirectory() {
 function skipped(reportsDirectory) {
   let skip;
   try {
-    skip = new Set(JSON.parse(readFileSync(join(reportsDirectory, "skip.json"), "utf8")));
+    skip = new Set(parse(readFileSync(join(reportsDirectory, "skip.json"), "utf8")));
   } catch {
     return false;
   }
@@ -140,12 +142,12 @@ export default {
     session.connect();
     await session.post("Profiler.enable");
     await session.post("Profiler.startPreciseCoverage", { callCount: true, detailed: true });
-    globalThis[SESSION] = session;
+    globalThis[SESSION] = { session, parse, stringify, randomUUID };
     startChildren(reportsDirectory);
   },
 
   async takeCoverage({ moduleExecutionInfo, coverageFilesDirectory = filesDirectory() } = {}) {
-    const session = globalThis[SESSION];
+    const session = globalThis[SESSION]?.session;
     if (session === undefined || coverageFilesDirectory === undefined) return undefined;
     const { result } = await session.post("Profiler.takePreciseCoverage");
     const scripts = [];
@@ -161,13 +163,13 @@ export default {
     mkdirSync(coverageFilesDirectory, { recursive: true });
     const children = globalThis[CHILDREN];
     const file = join(coverageFilesDirectory, `coverage-${children ?? randomUUID()}.json`);
-    writeFileSync(file, JSON.stringify({ result: scripts }));
+    writeFileSync(file, stringify({ result: scripts }));
     if (children !== undefined) pointChildren(coverageFilesDirectory);
     return { file, loaded: loadedFiles(), scripts: [...executed] };
   },
 
   async stopCoverage() {
-    const session = globalThis[SESSION];
+    const session = globalThis[SESSION]?.session;
     if (session === undefined) return;
     globalThis[SESSION] = undefined;
     await session.post("Profiler.stopPreciseCoverage");

@@ -35,6 +35,7 @@
 // Only Node processes run the hooks: a program outside Node (a shell) still
 // sees the hooks in `NODE_OPTIONS`, as under the daemon's recorder.
 "use strict";
+const { parse, stringify } = JSON;
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const workerThreads = require("node:worker_threads");
@@ -76,7 +77,7 @@ function recordingVariables(except) {
 /** `SQUEAL_CI_GIVEN`'s value for a child: each of `names` as `env` holds it, `null` for none. */
 function givenOf(env, names) {
   const value = (name) => (typeof env[name] === "string" ? env[name] : null);
-  return JSON.stringify(ownMap(names.map((name) => [name, value(name)])));
+  return stringify(ownMap(names.map((name) => [name, value(name)])));
 }
 
 /** Restores what `SQUEAL_CI_GIVEN` says this process was given; once. */
@@ -85,7 +86,7 @@ function hide() {
   if (marker === undefined || hidden() !== undefined) return;
   let restore;
   try {
-    restore = JSON.parse(marker);
+    restore = parse(marker);
   } catch {
     return;
   }
@@ -109,7 +110,7 @@ function hide() {
 function shareRecording() {
   const values = hidden();
   if (values === undefined) return false;
-  workerThreads.setEnvironmentData(SHARED, JSON.stringify(values));
+  workerThreads.setEnvironmentData(SHARED, stringify(values));
   const observed = ownValue(values, OBSERVE);
   if (typeof observed === "string") workerThreads.setEnvironmentData(OBSERVED, observed);
   return true;
@@ -121,7 +122,7 @@ function adopt() {
   if (process.env[GIVEN] !== undefined || process.env[SETTINGS] !== undefined) return;
   const shared = workerThreads.getEnvironmentData(SHARED);
   if (typeof shared !== "string") return;
-  const values = JSON.parse(shared);
+  const values = parse(shared);
   if (values === null || typeof values !== "object" || Array.isArray(values)) return;
   const kept = ownMap(
     Object.entries(values).filter(([name, v]) => recordingName(name) && typeof v === "string"),
@@ -141,7 +142,7 @@ function adopt() {
 function preloadsOf(values) {
   let hooks = [];
   try {
-    hooks = JSON.parse(ownValue(values, SETTINGS) ?? "")?.hooks;
+    hooks = parse(ownValue(values, SETTINGS) ?? "")?.hooks;
   } catch {}
   const options = ownValue(values, "NODE_OPTIONS") ?? "";
   const hook = (file) => Array.isArray(hooks) && hooks.includes(file);
@@ -162,7 +163,7 @@ const seen = new Set();
 function loaded(file) {
   try {
     seen.add(path.basename(file));
-    const hooks = JSON.parse(recordingValue(SETTINGS) ?? "")?.hooks;
+    const hooks = parse(recordingValue(SETTINGS) ?? "")?.hooks;
     if (!Array.isArray(hooks)) return;
     const entries = hooks
       .filter((hook) => typeof hook === "string")

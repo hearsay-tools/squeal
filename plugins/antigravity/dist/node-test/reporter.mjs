@@ -2,6 +2,7 @@
 // nothing. Writes every TestsStream event as one NDJSON line. Error fields such as `message`,
 // `stack` and `cause` are non-enumerable, so every own property is copied by name.
 
+const { stringify } = JSON;
 const encode = (value, seen) => {
   if (typeof value === "bigint") return `${value}n`;
   if (typeof value === "function") return `[function ${value.name}]`;
@@ -20,5 +21,5 @@ const encode = (value, seen) => {
 };
 
 export default async function* squealReporter(events) {
-  for await (const event of events) yield `${JSON.stringify(encode(event, new WeakSet()))}\n`;
+  for await (const event of events) yield `${stringify(encode(event, new WeakSet()))}\n`;
 }

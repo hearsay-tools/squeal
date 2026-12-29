@@ -1,0 +1,5 @@
+2026-12-28T00:10:44.064Z [241402] squeal daemon: long clean-up: 383 ms to empty the write-ahead log of code.sqlite
+2026-12-28T00:14:07.870Z [241402] squeal daemon: slow hook, registration, 225 ms: 0 before the daemon, HEAD 0, turn 0, reads 8, engine 0, stored 216, other 1
+2026-12-28T00:14:08.000Z [241402] squeal daemon: slow hook, session start, 369 ms: 240 before the daemon, HEAD 0, turn 0, reads 90 (CPU 90, 0 KB from the disk), engine 35, stored 0, other 3
+2026-12-28T00:14:42.729Z [241402] squeal daemon: slow hook, before a tool, 174 ms: 6 before the daemon, HEAD 0, turn 0, reads 112 (CPU 112, 0 KB from the disk), engine 55, stored 0, other 1
+2026-12-28T00:20:14.312Z [241402] squeal daemon: slow hook, stop, 376 ms: 6 before the daemon, HEAD 0, turn 0, reads 297 (CPU 291, 0 KB from the disk), engine 54, stored 15, other 3

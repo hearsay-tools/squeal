@@ -1,0 +1,14 @@
+2026-12-28T00:37:40.431Z [302496] squeal daemon: long write: store.sqlite write lock held 401 ms, 44 of them for the commit, by reconcile; 14007 rows written
+2026-12-28T00:38:54.814Z [302496] squeal daemon: slow hook, registration, 150 ms: 0 before the daemon, HEAD 0, turn 0, reads 9, engine 0, stored 138, other 1
+2026-12-28T00:38:54.915Z [302496] squeal daemon: slow hook, session start, 283 ms: 185 before the daemon, HEAD 0, turn 1, reads 50 (CPU 26, 0 KB from the disk), engine 41, stored 0, other 3
+2026-12-28T00:39:28.511Z [302496] squeal daemon: slow hook, after a tool, 184 ms: 26 before the daemon, HEAD 0, turn 1, reads 102 (CPU 37, 0 KB from the disk), engine 48, stored 0, other 5
+2026-12-28T00:39:38.122Z [302496] squeal daemon: slow hook, after a tool, 170 ms: 21 before the daemon, HEAD 0, turn 0, reads 89 (CPU 24, 0 KB from the disk), engine 51, stored 0, other 7
+2026-12-28T00:41:05.469Z [302496] squeal daemon: slow hook, before a tool, 268 ms: 26 before the daemon, HEAD 0, turn 0, reads 182 (CPU 75, 0 KB from the disk), engine 58, stored 0, other 2
+2026-12-28T00:41:08.810Z [302496] squeal daemon: slow hook, after a tool, 180 ms: 14 before the daemon, HEAD 0, turn 0, reads 96 (CPU 36, 0 KB from the disk), engine 64, stored 0, other 5
+2026-12-28T00:41:30.265Z [302496] squeal daemon: slow hook, after a tool, 605 ms: 14 before the daemon, HEAD 0, turn 2, reads 106 (CPU 45, 0 KB from the disk), engine 476, stored 0, other 5
+2026-12-28T00:43:44.269Z [302496] squeal daemon: slow hook, before a tool, 261 ms: 27 before the daemon, HEAD 0, turn 0, reads 134 (CPU 65, 0 KB from the disk), engine 97, stored 0, other 2
+2026-12-28T00:43:49.784Z [302496] squeal daemon: slow hook, after a tool, 171 ms: 26 before the daemon, HEAD 0, turn 0, reads 99 (CPU 36, 0 KB from the disk), engine 42, stored 0, other 2
+2026-12-28T00:44:16.432Z [302496] squeal daemon: slow hook, after a tool, 629 ms: 19 before the daemon, HEAD 0, turn 0, reads 99 (CPU 47, 0 KB from the disk), engine 500, stored 0, other 10
+2026-12-28T00:49:38.573Z [302496] squeal daemon: slow hook, stop, 430 ms: 23 before the daemon, HEAD 0, turn 0, reads 279 (CPU 138, 0 KB from the disk), engine 99, stored 21, other 4
+2026-12-28T00:53:05.337Z [302496] squeal daemon: slow stop: saving what its runs had found 1734 ms
+2026-12-28T00:53:05.640Z [302496] squeal daemon: slow stop: ending its test processes 302 ms

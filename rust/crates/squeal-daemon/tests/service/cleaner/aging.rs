@@ -145,7 +145,9 @@ fn a_set_that_somebody_uses_again_stays_and_one_goes_as_a_whole() {
     assert_eq!(keys(&due), all);
     let used = "INSERT INTO test_file_keys(worktree_id,project,path,key,revision)
         VALUES ('w','p','b','due: unused',1)";
-    tx.execute(used, []).unwrap();
+    tx.commit().unwrap();
+    open(&f, Main).execute(used, []).unwrap();
+    let tx = db.transaction().unwrap();
     let more = RESULTS.take(&tx, &due[1..], cutoff, ROWS).unwrap();
     assert_eq!(more, 3);
     let [_, left] = RESULTS.page(&tx, None, cutoff, PAGE).unwrap();
@@ -234,4 +236,24 @@ fn no_rule_reads_a_whole_table_for_one_key() {
             }
         }
     }
+}
+
+#[test]
+fn finding_a_newer_main_result_skips_other_worktrees_history() {
+    let (f, now) = filled();
+    let db = open(&f, Main);
+    // The main result stays even with a thousand later runs of the same
+    // check elsewhere. One index seek should settle that question.
+    db.execute(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<1024)
+         INSERT INTO results SELECT 1,'other '||i,'pass',1,NULL,NULL,NULL,NULL,NULL,'w',1,NULL,0,'r',
+            ?+i,1 FROM n",
+        [now],
+    )
+    .unwrap();
+    let mut ask = db.prepare(&format!("SELECT ({})", RESULTS.due)).unwrap();
+    let key = "keep: one row is the newest on main";
+    assert_eq!(ask.query_row((now, "[]", key), |r| r.get(0)), Ok(false));
+    let steps = ask.get_status(rusqlite::StatementStatus::VmStep);
+    assert!(steps < 1024, "{steps} steps for one key");
 }

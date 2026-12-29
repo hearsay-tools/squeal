@@ -59,15 +59,17 @@ shared writers use this protocol. It is not a general SQLite change marker.
   a prior usable result. Do not change D3 bytes. Pending is NULL: inventory
   does not prove a queue or running phase. The live reader test checks both
   initial uncertainty and withdrawal of an earlier key. 64 must not trust it.
-- `test_files` is shared, incomplete, last writer wins. Delisting leaves it
+- `test_files` is shared, incomplete. Its producer is the last actual writer. Delisting leaves it
   intact. For `store/import-edges.ts`, preserve map order, raw DEFLATE of
   JSON triples and the walk hash over uncompressed JSON. Compressor output
   need not match zlib bytes to decode. First keyed walk wins. Bind the new
-  list only with a view, imports and matching environment and compressed
-  SHA-256 on reuse. A different encoding or collision costs proof rather
-  than borrowing it. Prune superseded walks only when unheld. No pre-walk
-  view, package proof or Vitest cache-only static paths are available. Clear
-  obsolete bindings, never infer those proofs from a keyed list.
+  list only with a view, imports and matching environment and graph on
+  reuse. New walks use level 3 (032-1117). If compressed bytes differ, the
+  one complete stream must inflate to exactly the same bytes, bounded by
+  the new graph. Do not rewrite an old encoding or trust a hash alone.
+  Prune superseded walks only when unheld. No pre-walk view, package proof
+  or Vitest cache-only static paths are available. Clear obsolete bindings,
+  never infer those proofs from a keyed list.
 - Environment roots and imports default to empty arrays as in TS. Capture
   `ProjectKey::walk_files(ledger)` before ack for `environment_walks.files`.
   The order is independent of the D3 descriptor (always sorted unique).
@@ -103,7 +105,7 @@ shared writers use this protocol. It is not a general SQLite change marker.
   per file and 8 MiB of payload total). A miss or oversized file uses the
   original verifier. Clear on rollback or idle shrink. This is only for
   inventory reclassification, never a shortcut through a reader's budget.
-- Keep changed revision, producer, walk and validity writes even for
+- Keep changed revision, walk and validity writes even for
   identical paths. They are observable. A list and its binding that the
   mirror proves are in place keep the time of their own write (032-554). The existing conditional updates
   skip identical rows. `tests/scale` checks whole-table replay and damage.
@@ -139,10 +141,21 @@ value are, inside the transaction, as after the last job here. Any commit of
 another process, a new connection, a failed or ambiguous write or a restart
 loses it, and the next publication looks at every row.
 
-- A file with everything in place is left as it is.
-- A stored list with another producer or walk is claimed and bound without its
-  text. Readers trust a list by its producer, so two worktrees that publish in
-  turn claim each other's lists each time.
+- A file with everything in place is left as it is. After a foreign commit,
+  `prepare` still compares the full list and stored walk. It can recover the
+  producer only for the matching binding (writer, times, key and walk hash),
+  method and completeness, without a package or own proof. `last` checks
+  the peer key again, even if it lost that key between parts. The closure
+  marker alone says nothing about changes to the walks and bindings.
+- Another publisher leaves a list with its writer and time only for the same
+  list digest, exact stored walk (key, environment and hash) and binding state,
+  while that producer still holds the key in this transaction (032-1118).
+  Otherwise claim and bind it again, without building its text. Even a claim
+  makes SQLite read overflow pages of the list and update two markers.
+- Stopping or resting does not withdraw keys. After a withdrawal or removal,
+  peers can lose closure attribution and coverage hints until the next publication
+  repairs the affected lists. A hook without an engine can hold a pass for proof.
+  Neither the list nor its producer proves a result or carries a running claim.
 - Only another list writes its text. The engine thread keeps a digest for each
   ordered list of path ids (`made.rs`). A key is no proof of its list: an
   absent path is not in the key.

@@ -50,3 +50,30 @@ fn inventory_rechecks_every_witness_input_but_does_not_hash_unchanged_files_agai
         );
     }
 }
+
+#[test]
+fn keeping_the_list_neither_borrows_a_result_nor_prevents_withdrawal() {
+    use super::super::mirror::{Store, file, listing};
+    let mut store = Store::new();
+    let (a, mut b) = (listing("a", 2), listing(ROOT, 2));
+    store.publish(&a);
+    store.publish(&b);
+    seed_history(&mut store.db, &b);
+    let current = "SELECT count(*) FROM known_states WHERE validity='current'";
+    assert_eq!(store.count(current), 14);
+    let tx = store.db.transaction().unwrap();
+    results::invalidate_files(&tx, ROOT, &[file(0)]).unwrap();
+    tx.commit().unwrap();
+    store.publish(&a);
+    assert_eq!(store.count(current), 7, "a peer cannot restore our claims");
+    b.files.get_mut(&file(0)).unwrap().key = Some("different".into());
+    store.publish(&b);
+    assert_eq!(
+        store.count(current),
+        7,
+        "a new key cannot use the old result"
+    );
+    b.files.get_mut(&file(0)).unwrap().key = Some("k0".into());
+    store.publish(&b);
+    assert_eq!(store.count(current), 14, "our witnessed key is back");
+}

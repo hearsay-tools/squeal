@@ -5,53 +5,47 @@ permissions:
   contents: read
 jobs:
   reuse:
-    name: reuse ${{ matrix.node }}
+    name: stable ${{ matrix.sha }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        node: ["26.15.1", "26.13.0"]
+        node: ["26.15.1"]
+        sha: ["04c3936bf2e016a70a2df65c26cabc63192b42b8", "01602781c"]
     steps:
       - uses: actions/checkout@v4
         with:
           repository: hearsay-tools/squawk
-          ref: 04c3936bf2e016a70a2df65c26cabc63192b42b8
-          fetch-depth: 50
+          ref: main
+          fetch-depth: 60
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
       - run: npm install -g pnpm@12.11.2 && pnpm install --frozen-lockfile > "$RUNNER_TEMP/install.log" 2>&1; tail -3 "$RUNNER_TEMP/install.log"
-      - name: reuse
+      - uses: actions/checkout@v4
+        with:
+          repository: hearsay-tools/squeal
+          ref: squeal--v0.1.812
+          path: .sq-stable
+          persist-credentials: false
+      - name: stable
         shell: bash
         run: |
           set +e
-          mkdir -p "$RUNNER_TEMP/sq" && cd "$RUNNER_TEMP/sq"
-          curl -fsSL -o s.tgz https://github.com/hearsay-tools/squeal/releases/download/squeal--v0.2.0-beta.250/squeal-linux-x64.tar.gz && tar xzf s.tgz
-          SQ=$(find "$PWD" -type f -name squeal -perm -u+x | head -1); echo "binary $SQ"; "$SQ" --version
-          cd "$GITHUB_WORKSPACE"
-          say() { sed -E 's#[A-Za-z0-9_./-]+\.(test|spec|e2e)\.[a-z]+#<test>#g' | cut -c1-220 | head -"$1"; }
-          "$SQ" start 2>&1 | say 8
-          printf '{"session_id":"11111111-2222-4333-8444-555555555555","transcript_path":"/dev/null","cwd":"%s","hook_event_name":"SessionStart","source":"startup"}' "$PWD" | "$SQ" hook claude-code session-start 2>&1 | say 20
-          for i in 1 2; do echo "== status $i $(date +%T)"; timeout 100 "$SQ" status --wait 60000 > st.txt 2>&1; echo "exit $?"; say 14 < st.txt; sleep 25; done
-          R=refs/squeal/04c3936bf2e016a70a2df65c26cabc63192b42b8
-          git fetch -q --depth 1 https://github.com/hearsay-tools/squawk.git "$R"; git ls-tree -r -l FETCH_HEAD | say 5
-          F=$(git ls-tree -r --name-only FETCH_HEAD | head -1); git cat-file blob "FETCH_HEAD:$F" > "$RUNNER_TEMP/export.bin"; ls -l "$RUNNER_TEMP/export.bin"
-          echo "== import"; "$SQ" import "$RUNNER_TEMP/export.bin" --dry-run 2>&1 | say 25; "$SQ" import "$RUNNER_TEMP/export.bin" 2>&1 | say 25
-          for i in 1 2 3; do sleep 25; echo "== after import $i"; timeout 100 "$SQ" status --wait 60000 2>&1 | say 9; done
-          echo "== ps"; "$SQ" ps 2>&1 | say 14
-          LOG=$(git rev-parse --git-common-dir)/squeal/logs
-          echo "== log"; cat "$LOG"/*.log 2>/dev/null | grep -i -E 'import|remote result|shared result|refs/squeal|match' | say 25
+          mv .sq-stable "$RUNNER_TEMP/stable"; CLI=$(ls "$RUNNER_TEMP"/stable/plugins/claude-code/dist/cli.mjs "$RUNNER_TEMP"/stable/plugins/claude-code/dist/cli/*.mjs 2>/dev/null | head -1); echo "cli $CLI"
+          sq() { node --disable-warning=ExperimentalWarning "$CLI" "$@"; }; sq --version
+          say() { sed -E 's#[A-Za-z0-9_./-]+\.(test|spec|e2e)\.[a-z]+#<test>#g' | cut -c1-230 | head -"$1"; }
+          git checkout -q -B main ${{ matrix.sha }}; git update-ref refs/remotes/origin/main ${{ matrix.sha }}; git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main; git log --oneline -1 | cut -c1-9
+          sq start 2>&1 | say 4
+          for i in 1 2 3 4 5 6; do echo "== status $i $(date +%T)"; timeout 100 node --disable-warning=ExperimentalWarning "$CLI" status 2>&1 | grep -E '^Known|^Affected|not current|mported|shared|export' | say 8; sleep 40; done
+          timeout 60 node --disable-warning=ExperimentalWarning "$CLI" status --full 2>&1 | grep -i -E 'import|shared|differ|refus|CI run' | say 12
           S=$(git rev-parse --git-common-dir)/squeal/store.sqlite
           python3 - "$S" <<'P'
           import sqlite3,sys
           d=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True)
-          names=[r[0] for r in d.execute("select name from sqlite_master where type='table'")]
-          for t in names:
-              if any(w in t for w in ('result','import','test_file_keys','states','runs')):
-                  try: print(t, d.execute(f'select count(*) from "{t}"').fetchone()[0])
-                  except Exception as e: print(t, e)
-          print([c[1] for c in d.execute('pragma table_info(results)')])
+          for t in ('imports','runs','results','known_states'): print(t, d.execute(f'select count(*) from {t}').fetchone()[0])
+          print([(str(k)[:60],str(v)[:160]) for k,v in d.execute("select key,value from meta where key like 'shared%'")])
           P
-          "$SQ" stop | say 3
+          sq stop | say 2

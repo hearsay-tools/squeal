@@ -19,6 +19,9 @@ pub(super) struct Selection {
     /// Where each rule looks for files that git ignores.
     pub(super) reach: Arc<Vec<InputReach>>,
     rules: HashMap<String, Box<[usize]>>,
+    /// Only which rules apply, not their current files or failures. Indexed
+    /// by the literal test name from this Keying's append-only name table.
+    tests: HashMap<Name, Box<[usize]>>,
     /// The git names of the last key step, if a rule selects from them.
     listed: Option<(Vec<u8>, usize)>,
     #[cfg(test)]
@@ -28,6 +31,11 @@ pub(super) struct Selection {
 /// So many files that git ignores can be inputs by one rule (032-717). With
 /// more, no result of its tests is saved: a pass could not count on them.
 const IGNORED: usize = 10_000;
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static TEST_MATCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 pub(super) struct Rule {
     tests: Option<InputMatcher>,
@@ -40,6 +48,8 @@ impl Rule {
         self.reach.names(ignored)
     }
     pub fn applies(&self, test: &str) -> bool {
+        #[cfg(test)]
+        TEST_MATCHES.set(TEST_MATCHES.get() + 1);
         self.tests.as_ref().is_none_or(|m| m.matches(test))
     }
     pub fn matches(&self, path: &str) -> bool {
@@ -130,7 +140,9 @@ impl<'a> Policy<'a> {
                 old.inputs = Some(inputs.clone());
                 old.reach = Arc::new(rules.iter().map(|r| r.reach.clone()).collect());
                 old.rules.clear();
+                old.tests.clear();
             }
+            known.tests = old.tests;
             known.inputs = old.inputs;
             known.reach = old.reach;
             for (name, why) in listing.unread() {
@@ -228,18 +240,27 @@ impl<'a> Policy<'a> {
         let rule = |paths: &Vec<String>| paths.iter().map(|p| add(p)).collect();
         self.selected.iter().map(rule).collect()
     }
-    pub fn declared(&self, test: &str, selected: &[Vec<Name>]) -> impl Iterator<Item = Name> {
-        self.rules
-            .iter()
-            .zip(selected)
-            .filter(move |(r, _)| r.applies(test))
-            .flat_map(|(_, names)| names.iter().copied())
+    pub fn applicable<'k>(
+        &self,
+        test: Name,
+        table: &super::names::Names,
+        known: &'k mut Selection,
+    ) -> &'k [usize] {
+        if self.rules.is_empty() {
+            return &[];
+        }
+        known.tests.entry(test).or_insert_with(|| {
+            self.rules
+                .iter()
+                .enumerate()
+                .filter(|(_, rule)| rule.applies(table.text(test)))
+                .map(|(i, _)| i)
+                .collect()
+        })
     }
     /// Why this test has not all of the inputs that it is to have.
-    pub fn short(&self, test: &str) -> Option<String> {
-        let rules = self.rules.iter().zip(&self.short);
-        let mut rules = rules.filter(|(r, _)| r.applies(test));
-        rules.find_map(|(_, why)| why.clone())
+    pub fn short(&self, applicable: &[usize]) -> Option<String> {
+        applicable.iter().find_map(|&i| self.short[i].clone())
     }
     pub fn runtime(&self, file: &TestFileRef) -> BTreeMap<String, bool> {
         let mut selected = BTreeMap::new();
@@ -252,4 +273,28 @@ impl<'a> Policy<'a> {
         }
         selected
     }
+}
+
+#[test]
+fn a_different_test_name_does_not_inherit_the_last_tests_rules() -> io::Result<()> {
+    let mut names = super::names::Names::default();
+    let mut known = Selection::default();
+    let globs = squeal_json::array!["a*"];
+    let policy = Policy {
+        rules: vec![Rule {
+            tests: Some(matcher(&globs)?),
+            inputs: matcher(&globs)?,
+            reach: reach(&globs)?,
+        }],
+        selected: vec![],
+        short: vec![],
+        runtime: vec![],
+        allowlist: BTreeSet::new(),
+        observe: true,
+    };
+    for (path, count) in [("a", 1), ("b", 0), ("a", 1)] {
+        let name = names.add(path)?;
+        assert_eq!(policy.applicable(name, &names, &mut known).len(), count);
+    }
+    Ok(())
 }
