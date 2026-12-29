@@ -1,0 +1,60 @@
+name: Review 1131 consented container series
+on:
+  push:
+    branches: [cez/60735288-rev-1131]
+    paths: [review1131/containers.py, .github/workflows/review1131-container-series.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  series:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [docker-node, docker-jest, docker-pytest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: squeal--v0.1.812
+          path: stable
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-bins
+          path: review-bins
+          run-id: 52560431247
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Prepare isolated fixtures
+        run: |
+          chmod +x review-bins/*
+          mkdir -p rust/target/debug stable/node_modules/@parcel /tmp/review-jest
+          cp review-bins/squeal rust/target/debug/squeal
+          ln -s "$PWD/node_modules/@parcel/watcher" stable/node_modules/@parcel/watcher
+          echo '{"name":"review-jest","private":true}' > /tmp/review-jest/package.json
+          (cd /tmp/review-jest && pnpm add jest@30.2.0)
+          ln -s /tmp/review-jest/node_modules/jest node_modules/jest
+          python3 -m venv /tmp/review-python
+          /tmp/review-python/bin/pip install -q pytest==9.2.0
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libfaketime
+      - name: Docker image
+        if: startsWith(matrix.part, 'docker-')
+        run: |
+          docker build -q -t review1131:1 - <<'IMAGE'
+          FROM node:26-bookworm-slim
+          RUN apt-get update -qq && apt-get install -yqq python3 python3-venv git >/dev/null
+          RUN python3 -m venv /opt/venv && /opt/venv/bin/pip install -q pytest==9.2.0
+          IMAGE
+      - name: Random sequences, both worktrees explicitly registered
+        run: timeout 1500 /tmp/review-python/bin/python review1131/containers.py '${{ matrix.part }}'
+      - name: Named lint behavior
+        if: matrix.part == 'node'
+        run: |
+          timeout 180 review-bins/cli status_wait::lint:: --include-ignored --nocapture --test-threads=1
