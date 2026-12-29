@@ -99,6 +99,9 @@ impl Scheduler {
             .filter_map(|e| e.work.group)
             .collect();
         let need = |group| {
+            if self.groups[&group].slot_retry.is_some_and(|at| at > now) {
+                return None;
+            }
             // As if every run in flight had ended.
             let next = self.next_asked(group, &self.ready(group, now));
             next.first().filter(|e| !e.lost())?;
@@ -145,7 +148,8 @@ impl Scheduler {
         !self.dormant
             && gives_way(f)
             && self.asked(now).0.iter().any(|need| {
-                need.blocked_by_run(f)
+                !self.waits_for_slot(need.group)
+                    && need.blocked_by_run(f)
                     && self.flights.values().all(|other| {
                         other.group() != Some(need.group)
                             && (!need.blocked_by_run(other) || gives_way(other))

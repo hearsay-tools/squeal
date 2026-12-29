@@ -45,6 +45,7 @@ pub(super) struct GroupState {
     pub(super) policy: Group,
     overloaded: bool,
     deferred: Option<u64>,
+    pub(super) slot_retry: Option<u64>,
     pub(super) spent: u64,
 }
 
@@ -92,6 +93,7 @@ impl Scheduler {
                 policy,
                 overloaded: false,
                 deferred: None,
+                slot_retry: None,
                 spent: 0,
             },
         );
@@ -236,11 +238,17 @@ impl Scheduler {
         }
     }
 
+    /// One retry clock for a whole group, not one for every file.
+    pub fn waits_for_slot(&self, id: u32) -> bool {
+        self.groups.get(&id).is_some_and(|g| g.slot_retry.is_some())
+    }
+
     pub(super) fn slow(
         &mut self,
         now: u64,
         grant: &mut impl FnMut(Ask) -> Option<Grant>,
         wake: &mut Wake,
+        slots: &mut impl FnMut(u32, usize, &[FileId]) -> usize,
     ) -> Option<Candidate> {
         // An asked group starts without a permit. The stable starts it beside
         // anything, this machine only when it runs nothing else, and then no
@@ -257,6 +265,14 @@ impl Scheduler {
                 continue;
             }
             let none = !self.pending().any(|e| e.work.group == Some(id));
+            if none {
+                self.groups.get_mut(&id).unwrap().slot_retry = None;
+            } else if let Some(at) = self.groups[&id].slot_retry
+                && at > now
+            {
+                wake.at(at);
+                continue;
+            }
             if none && !self.follows(id) {
                 self.groups.get_mut(&id).unwrap().spent = 0;
                 continue;
@@ -341,7 +357,21 @@ impl Scheduler {
                 queue.truncate(g.workers / least);
                 Allocation::Local(queue.len() * least)
             };
+            let files: Vec<_> = queue.iter().map(|e| e.work.id).collect();
+            let count = slots(id, group.policy.max_parallel, &files);
+            if count == 0 {
+                self.groups.get_mut(&id).unwrap().slot_retry = Some(now.saturating_add(1_000));
+                // Reconsider background work that made room for an asked group.
+                wake.at(now);
+                continue;
+            }
+            queue.truncate(count);
+            let allocation = match allocation {
+                Allocation::Local(_) => Allocation::Local(queue.len() * least),
+                other => other,
+            };
             let mut next = Candidate::new(&queue, Kind::Slow, allocation);
+            self.groups.get_mut(&id).unwrap().slot_retry = None;
             next.pool = pool;
             return Some(next);
         }

@@ -604,6 +604,7 @@ impl WorktreeEngine {
             }
             let mut scheduler = next.scheduler().map_err(|e| self.no_runner(e))?;
             scheduler.number_after(&self.scheduler);
+            self.slots.waits.clear();
             self.scheduler = scheduler;
             self.note_names();
             self.scheduler.hold_until(self.hold);

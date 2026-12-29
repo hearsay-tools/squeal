@@ -32,7 +32,7 @@ pub struct ServedWorktree {
     /// Manual test files apart from pending, with their configured names.
     pub on_request: Option<f64>,
     pub request_groups: BTreeSet<String>,
-    /// Only a published remote state. Not inferred from the number of runners.
+    /// Only a published remote or slot wait. Not inferred from the number of runners.
     pub wait: Option<&'static str>,
 }
 
@@ -236,6 +236,29 @@ fn read_one(db: &Connection, id: &str) -> Result<Reading, String> {
         let meta = "SELECT value FROM meta WHERE key=?";
         if let Some(row) = get(db, meta, [format!("remote-summary:{id}")])? {
             work.wait = remote_wait(&row.text("value")?);
+        }
+        if work.wait.is_none() {
+            let sql = "SELECT key,value FROM meta WHERE key IN (?,?) AND length(value)<=8388608";
+            let keys = [format!("slow-tier:{id}"), format!("group-tier:{id}")];
+            for row in all(db, sql, keys)? {
+                let Ok(activity) = squeal_json::parse(&row.text("value")?) else {
+                    continue;
+                };
+                let waiting = |v: &Value| {
+                    v["kind"].as_str() == Some("waiting") && v["for"].as_str() == Some("slot")
+                };
+                let held = if row.text("key")?.starts_with("slow-tier:") {
+                    waiting(&activity)
+                } else {
+                    activity
+                        .as_object()
+                        .is_some_and(|o| o.iter().any(|(_, v)| waiting(v)))
+                };
+                if held {
+                    work.wait = Some("waiting for group slot");
+                    break;
+                }
+            }
         }
         // A fast checkpoint need not ask for a manual group. Use the actual selection.
         let open = "SELECT test_files FROM checkpoints WHERE worktree_id=?

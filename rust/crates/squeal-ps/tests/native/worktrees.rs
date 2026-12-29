@@ -583,3 +583,30 @@ fn remote_reason(summary: &str, reason: &str) {
         pair("app", &format!("1 pending ({reason})"))
     );
 }
+
+#[test]
+fn a_published_group_slot_wait_is_shown_only_for_pending_work() {
+    let clone = Clone::new("slot-wait");
+    clone.serve("app", 1, 0);
+    let db = Connection::open(clone.store()).unwrap();
+    for (prefix, row) in [
+        (
+            "group-tier:",
+            r#"{"browser":{"kind":"waiting","for":"slot","slot":"held"}}"#,
+        ),
+        ("slow-tier:", r#"{"kind":"waiting","for":"slot"}"#),
+    ] {
+        db.execute(
+            "INSERT INTO meta(key,value) SELECT ?||id,? FROM worktrees",
+            [prefix, row],
+        )
+        .unwrap();
+        assert_eq!(
+            cells(&clone.text(&[])),
+            pair("app", "1 pending (waiting for group slot)")
+        );
+        db.execute("DELETE FROM meta WHERE key LIKE ?", [format!("{prefix}%")])
+            .unwrap();
+        assert_eq!(cells(&clone.text(&[])), pair("app", "1 pending"));
+    }
+}

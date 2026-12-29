@@ -287,7 +287,19 @@ impl Scheduler {
 
     /// One admission per call. The offer callback must not acquire resources:
     /// the fit may shrink an offer or prefer an unleased edit instead.
-    pub fn step(&mut self, now: u64, mut grant: impl FnMut(Ask) -> Option<Grant>) -> Step {
+    pub fn step(&mut self, now: u64, grant: impl FnMut(Ask) -> Option<Grant>) -> Step {
+        self.step_with_slots(now, grant, |_, _, files| files.len())
+    }
+
+    /// Like `step`, but after a group's width is settled, try its shared slot
+    /// once. The caller owns the returned prefix's permits until the run ends.
+    /// A refusal starts nothing and spends no provisional CPU grant.
+    pub fn step_with_slots(
+        &mut self,
+        now: u64,
+        mut grant: impl FnMut(Ask) -> Option<Grant>,
+        mut slots: impl FnMut(u32, usize, &[FileId]) -> usize,
+    ) -> Step {
         let mut wake = Wake::default();
         self.quiet.expire(now);
         self.end_rests(now, &mut wake);
@@ -321,7 +333,7 @@ impl Scheduler {
         };
         let mut next = self.fast(now, &mut asks, &mut wake, None);
         if next.is_none() && !waiting {
-            next = self.slow(now, &mut grant, &mut wake);
+            next = self.slow(now, &mut grant, &mut wake, &mut slots);
         }
         match next {
             Some(candidate) => Step::Start(self.begin(now, candidate, false)),

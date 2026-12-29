@@ -65,7 +65,7 @@ impl Shared {
                     cpus,
                 })?;
                 crate::registration::note_settings(&scratch, &writer, &found);
-                Ok(found.config)
+                Ok(found)
             }),
         };
         let shared = Self {

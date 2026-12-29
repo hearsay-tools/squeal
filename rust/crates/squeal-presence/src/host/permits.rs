@@ -64,7 +64,7 @@ pub fn held_permits(dir: &str, permits: f64, group: &str, uid: u32) -> Option<Ve
 /// `slotFiles(group).permit`: `slow.lock` then `slow.<i>.lock` for the `slow` group,
 /// `group.<name>.<i>.lock` for another; `None` for a name that is not a group's word
 /// (`/^[A-Za-z0-9][A-Za-z0-9_-]*$/`).
-fn permit_names(group: &str) -> Option<Box<dyn Fn(f64) -> String + '_>> {
+pub fn permit_names(group: &str) -> Option<Box<dyn Fn(f64) -> String + '_>> {
     if group == SLOW_GROUP {
         return Some(Box::new(|i| {
             if i == 0.0 {
