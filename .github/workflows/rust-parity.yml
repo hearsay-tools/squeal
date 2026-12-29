@@ -46,7 +46,10 @@ jobs:
           node-version: '22.19.0'
       - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v6.1.0
-        if: matrix.shard == 'stable'
+        if: matrix.shard == 'stable' || startsWith(matrix.shard, 'owed-')
+      - name: Dependencies for Vitest owed-run controls
+        if: startsWith(matrix.shard, 'owed-')
+        run: pnpm install --frozen-lockfile
       - uses: actions/cache@v4
         with:
           path: |
@@ -64,7 +67,10 @@ jobs:
           SHARD: ${{ matrix.shard }}
         shell: bash
         run: |
-          if [[ $SHARD == extra ]]; then
+          if [[ $SHARD == owed-* ]]; then
+            export REVIEW_RUNNER=${SHARD#owed-}
+            cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_round2_owed -- --ignored --nocapture --test-threads=1
+          elif [[ $SHARD == extra ]]; then
             cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_pytest_owed_same_key -- --ignored --nocapture --test-threads=1
           elif [[ $SHARD == recovery ]]; then
             cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_recovery_twenty_each -- --ignored --nocapture --test-threads=1

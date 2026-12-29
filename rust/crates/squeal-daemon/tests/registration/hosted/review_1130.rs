@@ -270,3 +270,41 @@ fn review_idle_thousand() {
     let cpu=ticks();let at=Instant::now();std::thread::sleep(Duration::from_secs(10));println!("RAW_IDLE files=1000 roots=10 policy=lookup-only wall_ms={} cpu_ticks={} starts={}",at.elapsed().as_millis(),ticks()-cpu,fs::read_to_string(starts).unwrap_or_default().lines().count());
     for a in handles{assert!(!retire(&a).failed);}assert_eq!(h.finish(),Health::Ended);
 }
+
+#[test]
+#[ignore="independent GitHub round 2 probe"]
+fn review_round2_owed() {
+    let runner=std::env::var("REVIEW_RUNNER").unwrap();
+    let mut missing=0;let mut not_started=0;let mut failed=0;
+    for repeat in 0..20 {
+        let (h,paths,starts)=fixture(1,1,0,false,0);
+        if runner=="pytest" {
+            fs::remove_file(paths[0].join("0.test.mjs")).unwrap();
+            python::python(&Scratch(paths[0].parent().unwrap().into()));
+            fs::write(paths[0].join("test_sample.py"),"def test_sample():\n    assert True\n").unwrap();
+        } else if runner=="vitest" {
+            fs::write(paths[0].join("package.json"),r#"{"type":"module"}"#).unwrap();
+            fs::write(paths[0].join("squeal.config.json"),r#"{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"lint":{"enabled":false}}"#).unwrap();
+            fs::write(paths[0].join("vitest.config.mjs"),"export default {test:{cache:false,include:['*.test.mjs']}};").unwrap();
+            fs::write(paths[0].join("0.test.mjs"),"import {test} from 'vitest';test('works',()=>{})").unwrap();
+            let vitest=Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../node_modules/vitest");
+            std::os::unix::fs::symlink(vitest.canonicalize().unwrap(),paths[0].join("node_modules/vitest")).unwrap();
+        }
+        crate::common::git(&paths[0],&["add","."]);crate::common::git(&paths[0],&["commit","-qm","owed fixture"]);
+        let first=h.start(&paths[0]).unwrap();assert_eq!(settle(&first,1),[false]);
+        let old=first.status(true,end()).unwrap().detail.unwrap().files.remove(0).known.unwrap().run.run_id;
+        assert!(!retire(&first).failed);drop(first);
+        let changed=h.repo.fault_db().execute("UPDATE test_file_keys SET pending='queued' WHERE worktree_id=? AND key IS NOT NULL",[id(&paths[0])]).unwrap();assert_eq!(changed,1);
+        let second=h.start(&paths[0]).unwrap();let at=Instant::now();let mut ran=false;let mut current=false;let mut cleared=false;let mut pass=false;
+        while at.elapsed()<Duration::from_secs(30) {
+            if let Ok(s)=second.status(true,end()) {if let Some(d)=s.detail {if let Some(f)=d.files.first(){current=f.current;ran=f.known.as_ref().is_some_and(|k|k.run.run_id!=old);pass=f.known.as_ref().is_some_and(|k|k.states.iter().all(|s|s.outcome==Outcome::Pass));}}}
+            cleared=h.repo.read(|tx|tx.query_row("SELECT pending IS NULL FROM test_file_keys WHERE worktree_id=? AND key IS NOT NULL",[id(&paths[0])],|r|r.get::<_,bool>(0)));
+            if current&&pass&&cleared&&(runner!="pytest"||ran){break;}
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if !ran {not_started+=1;}if !current||!cleared{missing+=1;}if !pass{failed+=1;}
+        println!("RAW_OWED2 runner={runner} repeat={repeat} current={current} new_run={ran} cleared={cleared} pass={pass} elapsed_ms={} node_starts={}",at.elapsed().as_millis(),fs::read_to_string(&starts).unwrap_or_default().lines().count());
+        assert!(!retire(&second).failed);drop(second);assert_eq!(h.finish(),Health::Ended);
+    }
+    println!("RAW_OWED2_TOTAL runner={runner} repeats=20 never_starts={not_started} missing={missing} failed={failed}");
+}
