@@ -186,11 +186,17 @@ describe("the comparison, under a change unmade", SLOW, () => {
     );
     expect(result.fired).toBe(true);
     const differing = result.cases.filter((c) => !c.outputsEqual).map((c) => c.name);
-    expect(differing).toEqual(["a stat, a read and a listing"]);
+    expect(differing).toEqual([
+      "a stat, a read and a listing",
+      "a read of the run's bytes below mkdtemp and a second observation",
+    ]);
     expect(result.uncovered).toEqual([]);
     expect(failures(result, release())).toEqual([
       expect.stringMatching(
         /^observe case "a stat, a read and a listing": .* raise RECORDER_VERSION/,
+      ),
+      expect.stringMatching(
+        /^observe case "a read of the run's bytes below mkdtemp and a second observation": .* raise RECORDER_VERSION/,
       ),
     ]);
   });

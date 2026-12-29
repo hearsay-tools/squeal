@@ -10,6 +10,53 @@ import type { Case } from "../../case.js";
 export const OBSERVED_WRITTEN: readonly Case[] = [
   {
     kind: "observe",
+    name: "an incomplete recording beside a fixed rewrite",
+    why: "032-1136: a missing stream can veto only the new ownership evidence",
+    input: {
+      files: { "test/scratch.js": "" },
+      testFile: "test/scratch.js",
+      script: [
+        'const fs = require("node:fs");',
+        'fs.mkdirSync("cache/dir", { recursive: true });',
+        'fs.writeFileSync("cache/dir/other", "mine");',
+        'fs.writeFileSync("cache/dir/other", "mine");',
+        'fs.writeFileSync("cache/dir/out", "mine");',
+        'fs.readFileSync("cache/dir/out", "utf8");',
+        'require("node:child_process").execFileSync(process.execPath, ["-e", "0"]);',
+        'fs.mkdirSync(JSON.parse(process.env.SQUEAL_OBSERVE).out + "/partial.ndjson");',
+      ].join("\n"),
+    },
+  },
+  {
+    kind: "observe",
+    name: "a read of the run's bytes below mkdtemp and a second observation",
+    why: "032-1136: the same inputs and rewrites; evidence about their origin applies to the just-completed run alone",
+    input: {
+      files: { "scratch/nested/old": "marker", "test/scratch.js": "" },
+      testFile: "test/scratch.js",
+      script: [
+        'const fs = require("node:fs");',
+        'const d = fs.mkdtempSync("scratch/nested/run-");',
+        'for (const name of ["single", "again"]) {',
+        '  const path = d + "/" + name;',
+        '  fs.writeFileSync(path, "mine");',
+        '  fs.readFileSync(path, "utf8");',
+        '  if (name === "single") fs.statSync(path);',
+        "}",
+        "fs.rmSync(d, { recursive: true });",
+        'fs.existsSync(d + "/again");',
+        'const direct = fs.mkdtempSync("scratch/nested/yes-");',
+        'fs.writeFileSync(direct + "/out", "mine");',
+        'fs.readFileSync(direct + "/out", "utf8");',
+        "fs.rmSync(direct, { recursive: true });",
+        'process.stdout.write(direct + "\\n");',
+        'process.stdout.write(d + "\\n");',
+      ].join("\n"),
+      temporary: true,
+    },
+  },
+  {
+    kind: "observe",
     name: "reads below a directory made by mkdir and one made by mkdtemp",
     why: "016 D4, the case that stands for RECORDER_VERSION 4: the recorder records mkdtemp as a create, and observedInputs names the directories the run wrote, created or removed above a kept path as `written`, which the core's written-directory bound reads, so what is kept changes (the human, 2026-10-25)",
     input: {

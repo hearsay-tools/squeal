@@ -225,7 +225,7 @@ impl<'a> Stood<'a> {
 
     /// Git's own, or another run's. A deleted tracked file is absent, but git
     /// still tracks it.
-    fn claimed(&self, rel: &PathBuf) -> bool {
+    pub(super) fn claimed(&self, rel: &PathBuf) -> bool {
         let shared = self.shared.range(rel.clone()..).next();
         let mut above = rel.ancestors();
         self.above.contains(rel)

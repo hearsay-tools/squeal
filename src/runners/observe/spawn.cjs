@@ -130,6 +130,8 @@ function wrapChildren(api) {
     if (inherited) for (const key in env) out[key] = env[key];
     const runGroup = process.env[RUN_GROUP];
     if (typeof runGroup === "string" && runGroup !== "") out[RUN_GROUP] = runGroup;
+    // The test launched a child even when it uses its own recorder (032-1136).
+    const file = api.current();
     // Another Squeal's settings (a test starting its own Squeal): that subtree is its.
     if (foreign(out[variable], settings.out)) return out;
     const options = typeof out.NODE_OPTIONS === "string" ? out.NODE_OPTIONS : "";
@@ -145,7 +147,6 @@ function wrapChildren(api) {
       const rest = own.length === tokens.length ? options : own.map(asWritten).join(" ");
       out.NODE_OPTIONS = rest.trim() === "" ? option : `${option} ${rest}`;
     }
-    const file = api.current();
     out[variable] = stringify({
       ...settings,
       ...(typeof file === "string" ? { file } : {}),
