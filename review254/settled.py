@@ -17,7 +17,7 @@ class Settled(Fixture):
      except ValueError:s={}
      files=s.get('selection',{}).get('testFiles',[]);sample['roots'].append({'root':root.name,'exit':answer['code'],'files':files});complete=complete and len(files)==3 and all(f.get('state')=='current' for f in files)
     self.final.append(sample)
-    if complete:break
+    # Observe the full60seconds even after a current snapshot.
    self.extra=len((self.base/'starts').read_text().splitlines())-before
   super().stop(roots,parent)
  def series(self,n):
@@ -28,7 +28,7 @@ class Settled(Fixture):
     actual=by.get((old['root'],old['path']),{});f=dict(old,current=actual.get('state')=='current',verdict=actual.get('verdict'));new.append(f)
    row['files']=new;row['never_settled']=sum(not f['current'] for f in new);row['missing']=sum((f['root'],f['path']) not in by for f in new);row['wrong_passes']=sum(f['current'] and f['verdict']=='pass' and f['expected']=='fail' for f in new);row['verdict_mismatches']=sum(f['current'] and f['verdict']!=f['expected'] for f in new);row['status']='pass' if not any(row[k] for k in ['never_settled','missing','wrong_passes','verdict_mismatches']) else 'failed'
   return row
-p=argparse.ArgumentParser();p.add_argument('--bundles',type=P,required=True);p.add_argument('--out',type=P,required=True);p.add_argument('--shard',type=int,required=True);p.add_argument('--shards',type=int,default=15);a=p.parse_args();a.out.mkdir(parents=True,exist_ok=True);f=Settled(a.bundles.resolve(),'head');rows=[]
+p=argparse.ArgumentParser();p.add_argument('--bundles',type=P,required=True);p.add_argument('--out',type=P,required=True);p.add_argument('--shard',type=int,required=True);p.add_argument('--shards',type=int,default=30);p.add_argument('--version',choices=['head','stable'],required=True);a=p.parse_args();a.out.mkdir(parents=True,exist_ok=True);f=Settled(a.bundles.resolve(),a.version);rows=[]
 try:
  f.setup();controls=f.control();(a.out/'controls.json').write_text(json.dumps(controls,indent=2));assert controls['import'] and controls['sharing']
  for n in range(150):

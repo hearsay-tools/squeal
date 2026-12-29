@@ -6,14 +6,68 @@ permissions:
   actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
 jobs:
-  attribution:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 073e2d03f219606da75522d0571f18ec0eb26648
+          path: candidate
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            candidate/rust/target
+          key: line254-review-build-v1
+          fail-on-cache-miss: true
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52601500901
+          name: line254-bundles
+      - name: Build exact repaired head once and run the two retained-hit regressions
+        run: |
+          mkdir -p "$RUNNER_TEMP/rv" out
+          export TMPDIR="$RUNNER_TEMP/rv"
+          tar -xzf bundles.tgz
+          cd candidate/rust
+          test "$(git rev-parse HEAD)" = 073e2d03f219606da75522d0571f18ec0eb26648
+          rustup toolchain install
+          cargo build --locked --release -p squeal-cli
+          cp target/release/squeal ../../bundles/head/bin/squeal
+          export SQUEAL_NODE="$(command -v node)"
+          cargo test --release --locked -p squeal-engine --lib relisting_a_queued_hit_pays_only_background_debt -- --nocapture --test-threads=1 > ../../out/engine-test.log 2>&1
+          cargo test --release --locked -p squeal-daemon --features dev-harness --lib a_retained_import_pays_only_the_exact_background_queue -- --nocapture --test-threads=1 > ../../out/writer-test.log 2>&1
+          cd ../..
+          chmod +x bundles/head/bin/squeal
+          sha256sum bundles/head/bin/squeal > out/binary-digest.txt
+          tar -czf "$RUNNER_TEMP/a2-bundles.tgz" bundles
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: A2-build-tests
+          path: out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: A2-bundles
+          path: ${{ runner.temp }}/a2-bundles.tgz
+  series:
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        case: [4, 8]
+        version: [head, stable]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,26 +75,41 @@ jobs:
           node-version: '22.19.0'
       - uses: actions/download-artifact@v4
         with:
-          github-token: ${{ github.token }}
-          run-id: 52601500901
-          name: line254-bundles
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52594497153
-          name: r3-bins
-          path: r3-bins
-      - name: Attribute deep-page owner survival on identical input and inspect live threads
+          name: A2-bundles
+      - name: 150 series per version, each with a full60second passive observation
         run: |
           mkdir -p "$RUNNER_TEMP/rv" out
-          tar -xzf bundles.tgz
-          cp -a bundles/head bundles/standalone
-          cp r3-bins/head bundles/standalone/bin/squeal
-          chmod +x bundles/head/bin/squeal bundles/standalone/bin/squeal
-          sha256sum bundles/head/bin/squeal bundles/standalone/bin/squeal > out/binary-digests.txt
-          TMPDIR="$RUNNER_TEMP/rv" python3 review254/damage_attribution.py --bundles bundles --out out --case '${{ matrix.case }}'
+          tar -xzf a2-bundles.tgz
+          chmod +x bundles/head/bin/squeal
+          TMPDIR="$RUNNER_TEMP/rv" python3 review254/settled.py --bundles bundles --version '${{ matrix.version }}' --out out --shard '${{ matrix.shard }}' --shards 30
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: B4-${{ matrix.case }}
+          name: A2-${{ matrix.version }}-${{ matrix.shard }}
+          path: out
+  focused:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        series: [71,83]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: A2-bundles
+      - run: |
+          mkdir -p "$RUNNER_TEMP/rv" out
+          tar -xzf a2-bundles.tgz
+          chmod +x bundles/head/bin/squeal
+          TMPDIR="$RUNNER_TEMP/rv" python3 review254/attribution.py --bundles bundles --version head --series '${{ matrix.series }}' --out out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: A2-focused-${{ matrix.series }}
           path: out
