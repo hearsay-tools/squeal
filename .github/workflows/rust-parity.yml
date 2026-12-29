@@ -45,6 +45,8 @@ jobs:
         with:
           node-version: '22.19.0'
       - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+        if: matrix.shard == 'stable'
       - uses: actions/cache@v4
         with:
           path: |
@@ -79,7 +81,7 @@ jobs:
             git fetch origin tag squeal--v0.1.812 --depth=1
             git worktree add --detach /tmp/review-stable squeal--v0.1.812
             cd /tmp/review-stable
-            corepack pnpm install --frozen-lockfile
+            pnpm install --frozen-lockfile
             python3 /tmp/review-1130-stable.py
           elif [[ $SHARD == running-* ]]; then
             export REVIEW_SHARD=${SHARD#running-}
