@@ -27,6 +27,7 @@ for iteration in range(20):
    git('add','.');git('commit','-qm','files');git('worktree','add','-q','--detach',str(peer))
    for root in [repo,peer]:(root/'node_modules').mkdir()
    try:
+    p=cli(peer,'start');assert p.returncode==0,(version,p.returncode,p.stdout,p.stderr)
     p=cli(peer,'run','--all','--wait','20000');assert p.returncode==1,(version,p.returncode,p.stdout,p.stderr)
     peer_fail=rows("SELECT count(*) FROM results WHERE outcome='fail'")[0][0];assert peer_fail>0
     cli(peer,'stop','--until-start')
