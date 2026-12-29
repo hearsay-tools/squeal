@@ -19,7 +19,7 @@ fn name(path: &Path, suffix: &str) -> PathBuf {
     full.into()
 }
 
-pub(super) fn replace(layout: &Scratch, kind: StoreKind, fault: &super::Fault) -> io::Result<()> {
+pub(super) fn lock(layout: &Scratch, kind: StoreKind) -> io::Result<File> {
     let path = layout.database(kind)?;
     // Not BEGIN EXCLUSIVE: that permits other WAL readers. Every SQLite
     // connection in this process must be closed first. Do not open or close
@@ -33,6 +33,16 @@ pub(super) fn replace(layout: &Scratch, kind: StoreKind, fault: &super::Fault) -
         .map_err(|e| io::Error::other(format!("cannot lock damaged database: {e}")))?;
     layout.database(kind)?;
     supported(&held)?;
+    Ok(held)
+}
+
+pub(super) fn replace(
+    layout: &Scratch,
+    kind: StoreKind,
+    fault: &super::Fault,
+    _held: &File,
+) -> io::Result<()> {
+    let path = layout.database(kind)?;
     let at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(io::Error::other)?

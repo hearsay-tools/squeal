@@ -66,17 +66,28 @@ fn recover(layout: &Scratch, root: &Path, _owner: &ServerGuard) -> io::Result<Sc
     let _locks = recovery_locks(layout.common_dir()).map_err(|e| {
         io::Error::other(format!("could not lock the clone for store recovery: {e}"))
     })?;
-    let mut current = layout.clone();
+    // Check access to *all* the damaged files before replacing the first.
+    let mut held = Vec::new();
     for kind in StoreKind::ALL {
-        let path = current.database(kind)?;
+        let path = layout.database(kind)?;
         // Recheck under the same lock as stable. A competing start may have
         // replaced the store since the first look. Never follow it by path.
         if let Some(problem) = fault(&path, kind) {
-            rotate::replace(&current, kind, &problem).map_err(|e| {
-                io::Error::other(format!("could not recover {}: {e}", path.display()))
+            let lock = rotate::lock(layout, kind).map_err(|e| {
+                io::Error::other(format!(
+                    "could not lock {} for recovery: {e}",
+                    path.display()
+                ))
             })?;
-            current = Scratch::open_live(root)?;
+            held.push((kind, problem, lock));
         }
+    }
+    let mut current = layout.clone();
+    for (kind, problem, lock) in held {
+        rotate::replace(&current, kind, &problem, &lock).map_err(|e| {
+            io::Error::other(format!("could not recover {}: {e}", kind.file_name()))
+        })?;
+        current = Scratch::open_live(root)?;
     }
     Ok(current)
 }

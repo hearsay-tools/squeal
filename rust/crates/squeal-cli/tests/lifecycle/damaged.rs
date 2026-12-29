@@ -243,13 +243,9 @@ fn a_daily_check_marks_a_bad_index_and_stops_before_the_next_start_recovers_it()
     let mark = r.dir.join("store.sqlite.check-failed");
     await_check(|| mark.exists());
     assert!(fs::read_to_string(&mark).unwrap().contains("full-check"));
-    await_check(|| {
-        socket::ping(
-            &r.layout().unwrap(),
-            Instant::now() + Duration::from_secs(1),
-        )
-        .is_err()
-    });
+    let lock = fs::File::open(r.layout().unwrap().lifetime_lock().unwrap()).unwrap();
+    await_check(|| lock.try_lock().is_ok());
+    drop(lock);
     r.run(&["start"], 0);
     assert!(!mark.exists());
     let text = String::from_utf8(r.run(&["status", "--notes"], 0).stdout).unwrap();
@@ -261,7 +257,12 @@ fn a_healthy_check_leaves_a_day_claim_but_no_holder() {
     let r = made();
     r.run(&["start"], 0);
     await_check(|| {
-        r.db().query_row("SELECT count(*) FROM meta WHERE key='store.full-check' AND NOT EXISTS(SELECT 1 FROM meta WHERE key='store.full-check.holder')", [], |row| row.get::<_, i64>(0)).unwrap() == 1
+        let settled = "SELECT count(*) FROM meta WHERE key='store.full-check'
+            AND NOT EXISTS(SELECT 1 FROM meta WHERE key='store.full-check.holder')";
+        r.db()
+            .query_row(settled, [], |row| row.get::<_, i64>(0))
+            .unwrap()
+            == 1
     });
 }
 
@@ -301,4 +302,20 @@ fn a_hook_after_recovery_registers_and_runs_the_edit_between_hooks() {
     let why = r.run(&["status"], 0);
     let text = String::from_utf8_lossy(&why.stdout);
     assert!(text.contains("after"), "{text}");
+}
+
+#[test]
+fn a_refused_secondary_lock_leaves_every_damaged_store_in_place() {
+    use std::os::unix::fs::PermissionsExt;
+    if squeal_presence::host::uid() == 0 {
+        return;
+    }
+    let r = damaged();
+    let lint = r.dir.join("lint.sqlite");
+    fs::set_permissions(&lint, fs::Permissions::from_mode(0o400)).unwrap();
+    r.run(&["start"], 1);
+    for name in ["store", "code", "lint"] {
+        let file = r.dir.join(format!("{name}.sqlite"));
+        assert_eq!(fs::metadata(&file).unwrap().len(), 500, "{name}");
+    }
 }
