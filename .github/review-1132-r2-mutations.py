@@ -57,7 +57,7 @@ mutants=[
 ]
 commands=[
  ['cargo','test','--locked','-j','6','-p','squeal-cli','--test','cli','status_wait::edit::','--','--test-threads=1'],
- ['cargo','test','--locked','-j','6','-p','squeal-cli','--lib','status_wait::phases::tests::','--','--test-threads=1'],
+ ['cargo','test','--locked','-j','6','-p','squeal-cli','--bin','squeal','status_wait::phases::tests::','--','--test-threads=1'],
  ['cargo','test','--locked','-j','6','-p','squeal-engine','--lib','review_r2::','--','--test-threads=1'],
 ]
 def run(name):
