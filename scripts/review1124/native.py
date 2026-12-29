@@ -155,7 +155,7 @@ def loops(f,snap):
         result=f.run('head','start',timeout=20)
         archives=f.archives()
         if archived is None:archived=archives
-        assert result['rc']==0 and archives==archived and len(archives)==1,(i,result,archives)
+        assert result['rc']==0 and archives==archived and len(archive_sets(f))==1,(i,result,archives)
         f.run('head','stop')
         emit(part='one-damage-20-starts',i=i,archives=archives,ok=True)
     mount=Path(tempfile.mkdtemp(prefix='r1124-full-'))
@@ -179,11 +179,15 @@ def loops(f,snap):
             emit(part='one-damage-full-disk',i=i,free_blocks=free,result=result,archives=full.archives(),bytes_unchanged=before==after,ok=True)
         filler.unlink()
         started=full.run('head','start',timeout=20);assert started['rc']==0,started
-        assert len(full.archives())==1
+        assert len(archive_sets(full))==1
         emit(part='full-disk-space-restored',started=started,archives=full.archives(),ok=True)
     finally:
         if full:full.close('head')
         sp.run(['sudo','umount',str(mount)],check=True);mount.rmdir()
+
+def archive_sets(f):
+    import re
+    return sorted(p.name for p in f.store.iterdir() if re.fullmatch(r'store\.sqlite\.corrupt-\d+-[0-9a-f]+',p.name))
 
 if __name__=='__main__':
     if sys.argv[1]=='control':control()
