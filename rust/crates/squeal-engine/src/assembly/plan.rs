@@ -338,7 +338,8 @@ impl WorktreeEngine {
                 self.edit_moves.open(id, self.ledger.number());
             }
             if self.hit(&next, id, &file, key) {
-                if self.scheduler.cached(work) {
+                { use std::io::Write; writeln!(std::fs::OpenOptions::new().append(true).create(true).open(concat!(env!("RUNNER_TEMP"),"/trace")).unwrap(),"plan.rs0 {:?}",(&self.worktree,&file,&self.owed.get(&file),self.scheduler.state(id).map(|x|x.1),self.outcomes.known(&self.ledger,&file).map(|k|&k.run.run_id))).unwrap(); }
+if self.scheduler.cached(work) {
                     self.edit_moves.settle(id, &self.scheduler);
                 }
                 continue;

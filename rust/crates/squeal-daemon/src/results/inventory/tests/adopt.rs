@@ -18,7 +18,15 @@ fn adopt(tx: &Transaction<'_>) -> bool {
 }
 
 fn try_adopt(tx: &Transaction<'_>, outcome: Outcome, tentative: bool) -> bool {
-    let known = Known {
+    let files = [(TestFileRef::new("app", "x.js"), known(outcome))].into();
+    dormant::adopt_inventory(tx, ROOT, &files, 3, 5, tentative)
+        .unwrap()
+        .0
+        .is_empty()
+}
+
+fn known(outcome: Outcome) -> Known {
+    Known {
         run: Provenance {
             worktree: PEER.into(),
             run_id: "run".into(),
@@ -37,12 +45,7 @@ fn try_adopt(tx: &Transaction<'_>, outcome: Outcome, tentative: bool) -> bool {
             location: None,
             fingerprint: None,
         }],
-    };
-    let files = [(TestFileRef::new("app", "x.js"), known)].into();
-    dormant::adopt_inventory(tx, ROOT, &files, 3, 5, tentative)
-        .unwrap()
-        .0
-        .is_empty()
+    }
 }
 
 #[test]
@@ -135,4 +138,51 @@ fn adoption_after_a_killed_writer_leaves_no_queue() {
     let passes = "SELECT count(*) FROM known_states WHERE worktree_id='root'
         AND validity='current' AND outcome='pass'";
     assert_eq!(db.query_row(passes, [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+}
+
+#[test]
+fn a_retained_import_pays_only_the_exact_background_queue() {
+    for (key, rev, phase, tentative, lost, expected) in [
+        (K, 3, "running", false, false, Some("running")),
+        ("next", 4, "queued", false, false, Some("queued")),
+        (K, 4, "queued", false, false, Some("queued")),
+        (K, 3, "queued", true, false, Some("queued")),
+        (K, 3, "queued", false, true, Some("queued")),
+        (K, 3, "queued", false, false, None),
+    ] {
+        let mut db = database();
+        queued(&db);
+        let tx = db.transaction().unwrap();
+        tx.execute("INSERT INTO imports VALUES('ci','{}','hash',1)", [])
+            .unwrap();
+        let mut import = known(Outcome::Pass);
+        import.run.worktree = "import:ci".into();
+        import.run.run_id = "import:ci".into();
+        let f = TestFileRef::new("app", "x.js");
+        let files = [(f.clone(), import)].into();
+        assert!(
+            dormant::adopt(&tx, ROOT, &files, 3, 4)
+                .unwrap()
+                .0
+                .is_empty()
+        );
+        tx.commit().unwrap();
+        db.execute(
+            "UPDATE test_file_keys SET key=?,revision=?,pending=? WHERE worktree_id='root'",
+            (key, rev, phase),
+        )
+        .unwrap();
+        if lost {
+            db.execute("DELETE FROM imports", []).unwrap();
+        }
+        let tx = db.transaction().unwrap();
+        // A listing captured before the import was adopted also found a hit.
+        let (kept, news) = dormant::adopt_inventory(&tx, ROOT, &files, 3, 5, tentative).unwrap();
+        assert!(news.is_empty());
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].1.is_none(), lost);
+        tx.commit().unwrap();
+        assert_eq!(keys(&db, ROOT), [row("x.js", Some(key), rev, expected)]);
+        assert_eq!(keys(&db, PEER), [row("x.js", Some(K), 3, Some("queued"))]);
+    }
 }

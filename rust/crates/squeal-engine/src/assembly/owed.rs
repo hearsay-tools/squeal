@@ -136,7 +136,8 @@ impl WorktreeEngine {
             // Dispatched but unsettled stays owed: a relist before its
             // claim (or without claims) must not write a NULL window.
             Some(Debt::Queued(k)) => {
-                key == Some(k.as_str())
+                { use std::io::Write; writeln!(std::fs::OpenOptions::new().append(true).create(true).open(concat!(env!("RUNNER_TEMP"),"/trace")).unwrap(),"owed.rs0 {:?}",(&self.worktree,file,k,self.unrun(file,k),self.remote.lookup.inherited.contains_key(file),self.outcomes.known(&self.ledger,file).map(|k|&k.run.run_id))).unwrap(); }
+key == Some(k.as_str())
                     && matches!(self.unrun(file, k), Some(Phase::Queued | Phase::Running(_)))
             }
         }

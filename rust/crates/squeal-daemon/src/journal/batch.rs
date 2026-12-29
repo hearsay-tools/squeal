@@ -151,7 +151,8 @@ impl Journal {
                     let (retained, notifications) = results::dormant::adopt_inventory(
                         tx, &id, &inherited, revision, at, tentative,
                     )?;
-                    // A state only follows its file's key, demand and result. These
+                    { use std::io::Write; writeln!(std::fs::OpenOptions::new().append(true).create(true).open(concat!(env!("RUNNER_TEMP"),"/trace")).unwrap(),"batch.rs0 {:?}",(&id,revision,inherited.keys().collect::<Vec<_>>(),retained.len(),tx.prepare("select path,key,pending from test_file_keys where worktree_id=?").unwrap().query_map([&id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,Option<String>>(1)?,r.get::<_,Option<String>>(2)?))).unwrap().collect::<Vec<_>>())).unwrap(); }
+// A state only follows its file's key, demand and result. These
                     // keys name all that this worktree knew, also what its own run
                     // just added, so only the rows that moved can have a new state.
                     // After a growth it did not know, `publish` took keys again.

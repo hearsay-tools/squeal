@@ -145,7 +145,8 @@ pub(crate) fn adopt_inventory(
         let key = k.key.as_ref().ok_or(rusqlite::Error::InvalidQuery)?;
         let old = match own(&mut evidence, &mut occupied, wt, f, key)? {
             Own::Stays(kept) => {
-                retained.push((f.clone(), kept));
+                { use std::io::Write; writeln!(std::fs::OpenOptions::new().append(true).create(true).open(concat!(env!("RUNNER_TEMP"),"/trace")).unwrap(),"dormant.rs0 {:?}",(wt,f,key,kept.as_ref().map(|k|&k.run.run_id))).unwrap(); }
+retained.push((f.clone(), kept));
                 continue;
             }
             Own::Vacant => None,
@@ -168,7 +169,8 @@ pub(crate) fn adopt_inventory(
             retained.push((f.clone(), None));
             continue;
         }
-        touch.execute(params![at, key, p.run_id, before])?;
+        { use std::io::Write; writeln!(std::fs::OpenOptions::new().append(true).create(true).open(concat!(env!("RUNNER_TEMP"),"/trace")).unwrap(),"dormant.rs1 {:?}",(wt,f,key,&p.run_id,queued)).unwrap(); }
+touch.execute(params![at, key, p.run_id, before])?;
         // 032-1130: capture kept this miss queued before the writer knew
         // whether it could take the engine's hit. No further inventory is
         // due after publish settles it. A tentative list proves no debt.
