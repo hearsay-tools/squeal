@@ -5,7 +5,7 @@ mod queue;
 pub(crate) mod reader;
 pub mod recovery;
 mod stored;
-mod transaction;
+mod transaction; pub(crate) use transaction::perf;
 
 pub(crate) use ahead::Ahead;
 #[cfg(test)]
@@ -84,6 +84,7 @@ type Apply<T> = dyn Fn(&Transaction<'_>) -> rusqlite::Result<Option<T>> + Send;
 /// Capture immutable owned inputs. No transaction control, waits, schema or
 /// connection changes, external effects or acknowledgements inside `apply`.
 pub struct Job<T> {
+    site: &'static std::panic::Location<'static>,
     root: Arc<str>,
     priority: Priority,
     result: Option<Arc<std::sync::OnceLock<Instant>>>,
@@ -142,6 +143,7 @@ impl<T> Job<T> {
         self.root.clone()
     }
 
+    #[track_caller]
     pub fn new(
         root: impl Into<Arc<str>>,
         priority: Priority,
@@ -150,6 +152,7 @@ impl<T> Job<T> {
         Self::conditional(root, priority, move |tx| apply(tx).map(Some))
     }
 
+    #[track_caller]
     pub(crate) fn journal(
         root: impl Into<Arc<str>>,
         priority: Priority,
@@ -189,6 +192,7 @@ impl<T> Job<T> {
 
     /// Run a read-only proof before any mutation. Some(value) commits a
     /// no-op with that result; None continues to the uncached apply stage.
+    #[track_caller]
     pub(crate) fn guarded(
         root: impl Into<Arc<str>>,
         priority: Priority,
@@ -202,6 +206,7 @@ impl<T> Job<T> {
 
     /// None requests rollback of superseded work. Only a proven rollback
     /// returns Interrupted, never an apply, commit or rollback failure.
+    #[track_caller]
     pub(crate) fn conditional(
         root: impl Into<Arc<str>>,
         priority: Priority,
@@ -210,8 +215,10 @@ impl<T> Job<T> {
         Self::mutation(root, priority, Box::new(move |tx, _, _| apply(tx)))
     }
 
+    #[track_caller]
     fn mutation(root: impl Into<Arc<str>>, priority: Priority, apply: Box<Mutation<T>>) -> Self {
         Self {
+            site: std::panic::Location::caller(),
             root: root.into(),
             priority,
             result: None,

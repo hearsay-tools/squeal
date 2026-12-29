@@ -91,7 +91,7 @@ impl Worker<'_> {
                 error: io::Error::other(e),
             };
         }
-        let before = db.total_changes();
+        let before = db.total_changes();let [hits,misses,_] = perf(db);
         let fence = self.fence.as_deref();
         // No SQLite connection sees that a copy was put in the file's place.
         if let (Some(f), Some(file)) = (fence, self.rested.take())
@@ -164,6 +164,9 @@ impl Worker<'_> {
         });
         let epoch = epoch.filter(|_| schema(&tx) == trusted);
         let before_commit = Instant::now();
+        fn describe(e:&Effect)->&'static str { match e { Effect::Shared{own,..}=>describe(own),Effect::Worktree=>"worktree",Effect::Unknown=>"unknown",Effect::NoObservations=>"no_obs",Effect::Files{..}=>"files",Effect::Unchanged=>"unchanged",Effect::Verified=>"verified",Effect::Settlement=>"settlement" } }
+        if self.store.kind.file_name()=="store.sqlite" { log(format!("TRUST {} {} {} {}",job.site,job.kind,epoch.as_ref().map_or(-1,|e|e.verified.len() as i32),describe(&effect))); }
+
         // Keep the handle on COMMIT failure. A successful explicit ROLLBACK
         // is proof. Autocommit alone cannot distinguish commit from abort.
         let error = match result {
@@ -181,6 +184,13 @@ impl Worker<'_> {
                     let (stored, more) = std::mem::take(&mut job.stores);
                     self.queue.stored().post(&job.root, stored, more);
                     let (whole, rows) = (committed - start, db.total_changes() - before);
+                    if self.store.kind.file_name()=="store.sqlite" {
+                    let [h,m,used] = perf(db);
+                    if rows>0||m>misses+30 {
+                        use std::io::Write as _;
+                        let mut out=std::fs::OpenOptions::new().create(true).append(true).open(env!("PROBE_LOG")).unwrap();
+                        let _ = writeln!(out,"TX {} {} {} {} {} {} {}",matches!(job.behavior,TransactionBehavior::Immediate), job.kind, rows,whole.as_micros(),h-hits,m-misses,used);
+                    }}
                     self.queue.record(&job, whole, rows, false);
                     if matches!(job.behavior, TransactionBehavior::Immediate) {
                         let held = Held {
@@ -224,7 +234,8 @@ impl Worker<'_> {
         self.store
             .scratch
             .log_merged(self.store.kind, start.elapsed());
-        db.execute_batch("PRAGMA shrink_memory")?;
+        let prev=perf(db); db.execute_batch("PRAGMA shrink_memory")?;
+        if self.store.kind.file_name()=="store.sqlite"{log(format!("SHRINK {} {}",prev[2],perf(db)[2]));}
         let checkpoint = checkpoint.map(Some)?;
         #[cfg(test)]
         rest::tests::at(rest::tests::Step::End);
@@ -418,14 +429,15 @@ impl Fence {
         let mut state = self.observer.lock().unwrap();
         let (db, last, epoch) = &mut *state;
         let version = data_version(db);
-        if *last != version {
+        if *last != version {log(format!("EXTERNAL {:?} {:?}",last,version));
             *last = version;
             *epoch = Arc::default();
         }
         version.map(|_| epoch.clone())
     }
 
-    fn invalidate(&self) {
+    #[track_caller]
+    fn invalidate(&self) {log(format!("LOST {}",std::panic::Location::caller()));
         self.observer.lock().unwrap().2 = Arc::default();
     }
 
@@ -602,3 +614,16 @@ fn guard_failure_restores_the_same_connection_before_retirement() {
         assert!(matches!(worker.run(write), Completion::Committed(0)));
     }
 }
+
+#[allow(unsafe_code)]
+pub(crate) fn perf(db:&Connection) -> [i32;3] {
+    use rusqlite::ffi::*;
+    [SQLITE_DBSTATUS_CACHE_HIT,SQLITE_DBSTATUS_CACHE_MISS,SQLITE_DBSTATUS_CACHE_USED].map(|op|{
+        let(mut v,mut high)=(0,0);
+        // Only this writer thread owns the live connection; both outputs point at local ints.
+        unsafe{sqlite3_db_status(db.handle(),op,&mut v,&mut high,0);}
+        v
+    })
+}
+
+fn log(msg:String){use std::io::Write as _; let mut f=std::fs::OpenOptions::new().create(true).append(true).open(env!("PROBE_LOG")).unwrap();let _=writeln!(f,"{msg}");}
