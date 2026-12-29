@@ -1,0 +1,173 @@
+name: Review 1123 round 2 independent probes
+on:
+  push:
+    branches: [cez/60735288-rev-1123-r2]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [base, old, new]
+    env:
+      CARGO_INCREMENTAL: '0'
+      GIT_NO_REPLACE_OBJECTS: '1'
+      ENGINE: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Pin product sources and toolchain
+        run: |
+          case "$ENGINE" in
+            base) sha=faf18dc85631dd564f48307eed5e327fcfb63220 ;;
+            old) sha=ac31fea3a541d8df871b25d06dbb9b5fd489ac14 ;;
+            new) sha=1845aef58083489d854faa4064667ac473309e1c ;;
+          esac
+          git fetch --depth 1 origin "$sha"
+          git worktree add "$RUNNER_TEMP/exact" "$sha"
+          mv rust/target "$RUNNER_TEMP/exact/rust/target"
+          mkdir -p "$RUNNER_TEMP/exact/rust/crates/squeal-policy/examples"
+          cp rust/crates/squeal-policy/examples/review1123.rs "$RUNNER_TEMP/exact/rust/crates/squeal-policy/examples/"
+          cd "$RUNNER_TEMP/exact/rust"
+          rustup toolchain install
+          git rev-parse HEAD
+      - name: Build shipping binaries once
+        run: |
+          cd "$RUNNER_TEMP/exact/rust"
+          cargo build --locked -j 6 -p squeal-cli
+          mkdir -p "$GITHUB_WORKSPACE/review-bin/$ENGINE"
+          cp target/debug/squeal "$GITHUB_WORKSPACE/review-bin/$ENGINE/"
+          if [ "$ENGINE" != base ]; then
+            cargo build --locked -j 6 -p squeal-policy --example review1123
+            cp target/debug/examples/review1123 "$GITHUB_WORKSPACE/review-bin/$ENGINE/"
+          fi
+          sha256sum "$GITHUB_WORKSPACE/review-bin/$ENGINE/"*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r2-binaries-${{ matrix.engine }}
+          path: review-bin/
+      - name: Exact candidate targeted tests and routine checks
+        if: matrix.engine == 'new'
+        continue-on-error: true
+        run: |
+          cp -al node_modules "$RUNNER_TEMP/exact/node_modules"
+          cd "$RUNNER_TEMP/exact"
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git diff --exit-code
+          cd rust
+          cargo fmt --check
+          cargo clippy --locked -j 6 -p squeal-policy -p squeal-daemon --lib -- -D warnings
+          timeout 300 cargo test --locked -j 6 -p squeal-policy --test contract -- --nocapture
+          timeout 300 cargo test --locked -j 6 -p squeal-cli --test cli run::selectors:: -- --nocapture --test-threads=1
+      - name: New policy guard mutations
+        if: matrix.engine == 'new'
+        run: |
+          cp review-probes/mutants.py review-probes/mutation-results.mjs "$RUNNER_TEMP/exact/"
+          mkdir -p "$RUNNER_TEMP/exact/review-probes"
+          cp review-probes/mutants.py review-probes/mutation-results.mjs "$RUNNER_TEMP/exact/review-probes/"
+          cd "$RUNNER_TEMP/exact"
+          python3 review-probes/mutants.py
+          node review-probes/mutation-results.mjs | tee "$GITHUB_WORKSPACE/mutations.jsonl"
+      - name: Daemon retention-gate mutation
+        if: matrix.engine == 'new'
+        run: |
+          cd "$RUNNER_TEMP/exact"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('rust/crates/squeal-daemon/src/context/external.rs')
+          s=p.read_text();old='self.loaded.needs_previous() || self.loaded.held_groups().is_some()';assert old in s;p.write_text(s.replace(old,'self.loaded.needs_previous()',1))
+          PY
+          cd rust
+          cargo build --locked -j 6 -p squeal-cli
+          mkdir -p "$GITHUB_WORKSPACE/review-bin/gate-mutant"
+          cp target/debug/squeal "$GITHUB_WORKSPACE/review-bin/gate-mutant/"
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.engine == 'new'
+        with:
+          name: r2-mutations
+          path: |
+            mutations.jsonl
+            review-bin/gate-mutant/
+  probes:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [base, old, new, stable]
+        mode: [manual, commit, pause]
+        include:
+          - engine: new
+            mode: random
+          - engine: new
+            mode: policy
+          - engine: gate-mutant
+            mode: manual
+          - engine: new
+            mode: manual
+            floor: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.floor && '22.19.0' || '26.13.0' }}
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: r2-binaries-*
+          path: review-bin
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: r2-mutations
+          path: mutations
+      - name: Place binaries and exact stable files
+        run: |
+          mkdir -p review-bin/gate-mutant
+          cp mutations/review-bin/gate-mutant/squeal review-bin/gate-mutant/
+          chmod +x review-bin/*/*
+          git fetch --depth 1 origin tag squeal--v0.1.812
+          mkdir stable-tag
+          git archive squeal--v0.1.812 src plugins/claude-code/dist | tar -x -C stable-tag
+          ln -s "$GITHUB_WORKSPACE/node_modules" stable-tag/node_modules
+      - name: Independent raw rows
+        env:
+          ENGINE: ${{ matrix.engine }}
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -o pipefail
+          if [ "$MODE" = policy ]; then
+            timeout 180 node review-probes/policy-delta.mjs | tee rows.jsonl
+          else
+            timeout 1000 node review-probes/live.mjs | tee rows.jsonl
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-${{ matrix.engine }}-${{ matrix.mode }}-${{ matrix.floor && '22' || '26' }}
+          path: rows.jsonl
