@@ -1,0 +1,1296 @@
+{
+  "meta": {
+    "startedAt": "2026-12-28T03:06:23.013Z",
+    "format": "squeal-pair/1",
+    "profile": "default",
+    "steps": 24,
+    "squealVersion": "ts-ace84ed8f3eb vs rust-934b8358993f",
+    "plugins": [
+      {
+        "version": "0.1.812",
+        "label": "ts-ace84ed8f3eb",
+        "backend": "ts",
+        "sha": "ace84ed8f3eb094a23aca0bf28fb20aa36366dfe",
+        "bundleSha256": "a5922d525ecf968eb4dae2c34046779412aaec7badf22dfe9eab51bc83dadbb5",
+        "launcherSha256": "629b746b9cf1c984ac00b83aa1df65629a0b9e725cb6ec84ed00ec8aaeae0e7d"
+      },
+      {
+        "version": "0.2.0-beta.239",
+        "backend": "rust",
+        "label": "rust-934b8358993f",
+        "sha": "934b8358993f8c30a25be7e6d2ec06f7d7947223",
+        "target": "x86_64-unknown-linux-gnu",
+        "allocator": "jemalloc",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "archiveSha256": "113033e929885c4d7c2e67da31b84b8ef50fcd738878c840d07d85bc5a20e3c6",
+        "binSha256": "b8b6057cdbf638db133740587ca4a7311caf4fb97b474d84830ef6eb308807cd"
+      }
+    ],
+    "repeat": 1,
+    "node": "v26.13.0",
+    "cpuModel": "AMD EPYC",
+    "vcpus": 4,
+    "memGiB": 7.7,
+    "freeMemGiB": 6.6,
+    "sha256MiBPerS": [
+      1672,
+      1649.6666666666667,
+      1673.6666666666667
+    ],
+    "loadavgAtStart": "1.68 1.70 0.98 2/428 21609",
+    "cells": [
+      {
+        "name": "used-store@ts-ace84ed8f3eb",
+        "files": 2550,
+        "worktrees": 2,
+        "load": 0,
+        "cases": 17,
+        "used": "full",
+        "profile": "default",
+        "backend": "ts",
+        "base": "used-store",
+        "plugin": "ts-ace84ed8f3eb",
+        "rep": 1,
+        "postStop": false,
+        "exit": 0
+      },
+      {
+        "name": "used-store@rust-934b8358993f",
+        "files": 2550,
+        "worktrees": 2,
+        "load": 0,
+        "cases": 17,
+        "used": "full",
+        "profile": "default",
+        "backend": "rust",
+        "base": "used-store",
+        "plugin": "rust-934b8358993f",
+        "rep": 1,
+        "postStop": false,
+        "exit": 0
+      }
+    ],
+    "deps": {
+      "p2550-c17-f0-used": {
+        "vitest": "5.0.3",
+        "vite": "8.4.0",
+        "@vitest/coverage-v8": "5.0.3"
+      }
+    },
+    "endedAt": "2026-12-28T05:07:51.970Z"
+  },
+  "correctness": "pass, with 1967 coverage records lost by stable",
+  "overall": null,
+  "gateFails": {
+    "used-store@ts-ace84ed8f3eb": [],
+    "used-store@rust-934b8358993f": []
+  },
+  "scores": {
+    "used-store@ts-ace84ed8f3eb": 35.5,
+    "used-store@rust-934b8358993f": 32.5
+  },
+  "values": {
+    "used-store@ts-ace84ed8f3eb": {
+      "hook.preToolUse.p50": 177.31905799999868,
+      "hook.preToolUse.p95": 1113.6346642499993,
+      "hook.preToolUse.p99": 1184.7553940600233,
+      "hook.preToolUse.max": 1219.3220750000037,
+      "hook.postToolBatch.p50": 408.0825560000012,
+      "hook.postToolBatch.p95": 1193.1543557499979,
+      "hook.postToolBatch.p99": 1374.1690584399962,
+      "hook.postToolBatch.max": 1377.491326000003,
+      "hook.sessionStart.max": 922.838699,
+      "hook.stop.max": 1486.7722109998576,
+      "hook.overTimeout": 0,
+      "cmd.status.p95": 1477.9295052500092,
+      "cmd.statusJson.p95": 1472.9119837499893,
+      "cmd.start.main": 1529.7435570000016,
+      "cmd.start.others.max": 347.4553359999845,
+      "cmd.runAll.overhead": null,
+      "cmd.runAll": 87.71524282899999,
+      "cold.analysisSettle ms": 94239.70311199999,
+      "session.pushFail.p50": 5077.0775479999975,
+      "session.pushFail.missed": 0,
+      "session.pushRecovery.missed": 0,
+      "session.verdict.p50": 8025.082304000025,
+      "session.verdict.p95": 33175.67487270009,
+      "session.verdict.within60s": 97.22222222222223,
+      "session.verdict.wrong": 0,
+      "session.broad.verdict": 1876.3823554800001,
+      "notice.falseAlarm": 0,
+      "notice.unnamed": 0,
+      "notice.wrongTest": 0,
+      "notice.wrongSession": 0,
+      "cold.ready ms": 1530.2897040000025,
+      "cold.returned ms": 1530.3111940000017,
+      "cold.publication ms": 5319.813780000004,
+      "cold.firstResult ms": 5319.813780000004,
+      "cold.settled ms": 191005.078469,
+      "cold.quiet ms": 193005.567386,
+      "warm.ready ms": 347.6155549999967,
+      "warm.returned ms": 347.6206249999814,
+      "warm.publication ms": 12743.810323999991,
+      "warm.firstResult ms": 12743.810323999991,
+      "warm.settled ms": 25063.19682100002,
+      "warm.quiet ms": 93096.73824600002,
+      "peak.rss MiB": 3801.66796875,
+      "peak.pss MiB": 3408.23046875,
+      "peak.rssPerRoot MiB": 1900.833984375,
+      "peak.pssPerRoot MiB": 1704.115234375,
+      "idle.rss MiB": 1483.0772135416667,
+      "idle.pss MiB": 1325.7715169270834,
+      "idle.rssPerRoot MiB": 741.5386067708333,
+      "idle.pssPerRoot MiB": 662.8857584635417,
+      "foreground peak.rss MiB": 1365.359375,
+      "foreground peak.pss MiB": 1266.4951171875,
+      "foreground peak.rssPerRoot MiB": 1365.359375,
+      "foreground peak.pssPerRoot MiB": 1266.4951171875,
+      "Stop +0s.rss MiB": 2731.26171875,
+      "Stop +0s.pss MiB": 2539.6806640625,
+      "Stop +0s.rssPerRoot MiB": 1365.630859375,
+      "Stop +0s.pssPerRoot MiB": 1269.84033203125,
+      "Stop +0s.observed children": 1,
+      "Stop +0s.boundary PSS MiB": 2539.6806640625,
+      "Stop +0s.boundary RSS MiB": 2731.26171875,
+      "Stop +0s.store bytes": 4994953216,
+      "Stop +0s.store WAL bytes": 10959232,
+      "Stop +0s.code bytes": 2326155264,
+      "Stop +0s.code WAL bytes": 67108864,
+      "Stop +0s.lint bytes": null,
+      "Stop +0s.lint WAL bytes": null,
+      "wait.p95 ms": 357623.8838103978,
+      "session.pushRecovery.p50 ms": 4855.845152499984,
+      "clone.idle CPU %": 3.4166666666665435,
+      "clone.session CPU s": 5060.129999999999,
+      "clone.session CPU s/root": 2530.0649999999996,
+      "res.cpuPerEdit": 133.16131578947366,
+      "cmd.impact.s": 14.907597648999653,
+      "res.impact.rss": 928.12890625,
+      "store.longWrites": 111,
+      "store.longWrite.maxMs": 160297,
+      "score": 35.5
+    },
+    "used-store@rust-934b8358993f": {
+      "hook.preToolUse.p50": 32.45648600000277,
+      "hook.preToolUse.p95": 811.7911275999794,
+      "hook.preToolUse.p99": 926.1539117999869,
+      "hook.preToolUse.max": 957.3226229999855,
+      "hook.postToolBatch.p50": 88.9696094999963,
+      "hook.postToolBatch.p95": 699.2740634,
+      "hook.postToolBatch.p99": 841.939499949998,
+      "hook.postToolBatch.max": 861.555002000001,
+      "hook.sessionStart.max": 1052.878422,
+      "hook.stop.max": 1817.214381000027,
+      "hook.overTimeout": 0,
+      "cmd.status.p95": 319.3792184500007,
+      "cmd.statusJson.p95": 313.2975525499985,
+      "cmd.start.main": 20158.404966000002,
+      "cmd.start.others.max": 3206.61097899999,
+      "cmd.runAll.overhead": null,
+      "cmd.runAll": 932.874379138,
+      "cold.analysisSettle ms": 4195.743126999936,
+      "session.pushFail.p50": 4538.4891995,
+      "session.pushFail.missed": 0,
+      "session.pushRecovery.missed": 0,
+      "session.verdict.p50": 4657.20653299999,
+      "session.verdict.p95": 20831.00683675,
+      "session.verdict.within60s": 100,
+      "session.verdict.wrong": 0,
+      "session.broad.verdict": 1400.725631743,
+      "notice.falseAlarm": 0,
+      "notice.unnamed": 0,
+      "notice.wrongTest": 0,
+      "notice.wrongSession": 0,
+      "cold.ready ms": 20158.693716999995,
+      "cold.returned ms": 20158.708456999993,
+      "cold.publication ms": 4478.084359,
+      "cold.firstResult ms": 4478.084359,
+      "cold.settled ms": 960901.214513,
+      "cold.quiet ms": 964902.97785,
+      "warm.ready ms": 3206.697409000015,
+      "warm.returned ms": 3206.704759000102,
+      "warm.publication ms": 87572.242723,
+      "warm.firstResult ms": 87572.242723,
+      "warm.settled ms": 117913.1103660001,
+      "warm.quiet ms": 143925.20195300016,
+      "peak.rss MiB": 2501.74609375,
+      "peak.pss MiB": 2180.5849609375,
+      "peak.rssPerRoot MiB": 1250.873046875,
+      "peak.pssPerRoot MiB": 1090.29248046875,
+      "idle.rss MiB": 984.98408203125,
+      "idle.pss MiB": 949.4864908854166,
+      "idle.rssPerRoot MiB": 492.492041015625,
+      "idle.pssPerRoot MiB": 474.7432454427083,
+      "foreground peak.rss MiB": 60.26953125,
+      "foreground peak.pss MiB": 40.6650390625,
+      "foreground peak.rssPerRoot MiB": 60.26953125,
+      "foreground peak.pssPerRoot MiB": 40.6650390625,
+      "Stop +0s.rss MiB": 1865.09765625,
+      "Stop +0s.pss MiB": 1777.42578125,
+      "Stop +0s.rssPerRoot MiB": 932.548828125,
+      "Stop +0s.pssPerRoot MiB": 888.712890625,
+      "Stop +0s.observed children": 2,
+      "Stop +0s.boundary PSS MiB": 1777.42578125,
+      "Stop +0s.boundary RSS MiB": 1865.09765625,
+      "Stop +0s.store bytes": 5008830464,
+      "Stop +0s.store WAL bytes": 11622552,
+      "Stop +0s.code bytes": 2373296128,
+      "Stop +0s.code WAL bytes": 0,
+      "Stop +0s.lint bytes": 49152,
+      "Stop +0s.lint WAL bytes": 0,
+      "wait.p95 ms": 223348.4249555481,
+      "session.pushRecovery.p50 ms": 3089.815738000005,
+      "clone.idle CPU %": 2.8833333333333635,
+      "clone.session CPU s": 3433.0299999999997,
+      "clone.session CPU s/root": 1716.5149999999999,
+      "res.cpuPerEdit": 90.3428947368421,
+      "cmd.impact.s": 8.08870924700005,
+      "res.impact.rss": 308.60546875,
+      "store.longWrites": 127,
+      "store.longWrite.maxMs": 22045.23,
+      "score": 32.5
+    }
+  },
+  "diagnostics": {
+    "used-store@ts-ace84ed8f3eb": {
+      "lockFailures": 0,
+      "storeExecutionMs": 123160,
+      "hookWriteWait": {
+        "seen": true,
+        "taken": 133,
+        "p95MaxMs": 1288,
+        "maxMs": 1288,
+        "longWaitsMs": [
+          886,
+          1288,
+          369,
+          529,
+          252
+        ]
+      },
+      "sqliteBusyUs": null
+    },
+    "used-store@rust-934b8358993f": {
+      "windows": {
+        "stop+0": {
+          "main": {
+            "commits": 744,
+            "committedChanges": 1938399,
+            "busyAttempts": 0,
+            "busyUs": 0,
+            "waitUs": 7775013,
+            "checkpointBusy": 8,
+            "holdsOver250ms": 61,
+            "writeHoldsOver250ms": 61
+          },
+          "code": {
+            "commits": 2656,
+            "committedChanges": 2199940,
+            "busyAttempts": 0,
+            "busyUs": 0,
+            "waitUs": 852341,
+            "checkpointBusy": 16,
+            "holdsOver250ms": 32,
+            "writeHoldsOver250ms": 32
+          },
+          "lint": {
+            "commits": 1,
+            "committedChanges": 0,
+            "busyAttempts": 0,
+            "busyUs": 0,
+            "waitUs": 3041,
+            "checkpointBusy": 0,
+            "holdsOver250ms": 0,
+            "writeHoldsOver250ms": 0
+          }
+        },
+        "preStop": {
+          "main": {
+            "commits": 1,
+            "committedChanges": 898,
+            "busyAttempts": 0,
+            "busyUs": 0,
+            "waitUs": 92,
+            "checkpointBusy": 1,
+            "holdsOver250ms": 0,
+            "writeHoldsOver250ms": 0
+          },
+          "code": {
+            "commits": 1,
+            "committedChanges": 1118,
+            "busyAttempts": 0,
+            "busyUs": 0,
+            "waitUs": 291,
+            "checkpointBusy": 0,
+            "holdsOver250ms": 0,
+            "writeHoldsOver250ms": 0
+          },
+          "lint": {
+            "commits": 1,
+            "committedChanges": 0,
+            "busyAttempts": 0,
+            "busyUs": 0,
+            "waitUs": 168,
+            "checkpointBusy": 0,
+            "holdsOver250ms": 0,
+            "writeHoldsOver250ms": 0
+          }
+        }
+      },
+      "sqliteBusyUs": 0,
+      "busyAttempts": 0,
+      "checkpointBusy": 27,
+      "committedChanges": 17016535,
+      "waitUs": 18273043,
+      "holdsOver250ms": 127,
+      "recentHolds": {
+        "main": [
+          {
+            "kind": "results",
+            "root": "6c4da1202b732c4b",
+            "mode": "immediate",
+            "holdUs": 648395,
+            "changes": 6841,
+            "rollback": false
+          },
+          {
+            "kind": "results",
+            "root": "f4a5246219883f92",
+            "mode": "immediate",
+            "holdUs": 383842,
+            "changes": 6841,
+            "rollback": false
+          },
+          {
+            "kind": "results",
+            "root": "6c4da1202b732c4b",
+            "mode": "immediate",
+            "holdUs": 431042,
+            "changes": 6461,
+            "rollback": false
+          },
+          {
+            "kind": "results",
+            "root": "6c4da1202b732c4b",
+            "mode": "immediate",
+            "holdUs": 694053,
+            "changes": 6157,
+            "rollback": false
+          },
+          {
+            "kind": "results",
+            "root": "f4a5246219883f92",
+            "mode": "immediate",
+            "holdUs": 874014,
+            "changes": 6461,
+            "rollback": false
+          },
+          {
+            "kind": "results",
+            "root": "6c4da1202b732c4b",
+            "mode": "immediate",
+            "holdUs": 517293,
+            "changes": 5853,
+            "rollback": false
+          },
+          {
+            "kind": "results",
+            "root": "f4a5246219883f92",
+            "mode": "immediate",
+            "holdUs": 403082,
+            "changes": 6157,
+            "rollback": false
+          },
+          {
+            "kind": "results",
+            "root": "6c4da1202b732c4b",
+            "mode": "immediate",
+            "holdUs": 538683,
+            "changes": 5549,
+            "rollback": false
+          },
+          {
+            "kind": "results",
+            "root": "f4a5246219883f92",
+            "mode": "immediate",
+            "holdUs": 336247,
+            "changes": 5853,
+            "rollback": false
+          },
+          {
+            "kind": "results",
+            "root": "6c4da1202b732c4b",
+            "mode": "immediate",
+            "holdUs": 423621,
+            "changes": 5169,
+            "rollback": false
+          },
+          {
+            "kind": "results",
+            "root": "f4a5246219883f92",
+            "mode": "immediate",
+            "holdUs": 302063,
+            "changes": 5473,
+            "rollback": false
+          },
+          {
+            "kind": "results",
+            "root": "6c4da1202b732c4b",
+            "mode": "immediate",
+            "holdUs": 332471,
+            "changes": 4713,
+            "rollback": false
+          },
+          {
+            "kind": "results",
+            "root": "f4a5246219883f92",
+            "mode": "immediate",
+            "holdUs": 319004,
+            "changes": 5169,
+            "rollback": false
+          },
+          {
+            "kind": "results",
+            "root": "6c4da1202b732c4b",
+            "mode": "immediate",
+            "holdUs": 377075,
+            "changes": 5093,
+            "rollback": false
+          },
+          {
+            "kind": "results",
+            "root": "f4a5246219883f92",
+            "mode": "immediate",
+            "holdUs": 378295,
+            "changes": 4637,
+            "rollback": false
+          },
+          {
+            "kind": "results",
+            "root": "f4a5246219883f92",
+            "mode": "immediate",
+            "holdUs": 579336,
+            "changes": 4637,
+            "rollback": false
+          }
+        ],
+        "code": [
+          {
+            "kind": "ledger",
+            "root": "6c4da1202b732c4b",
+            "mode": "immediate",
+            "holdUs": 430166,
+            "changes": 27235,
+            "rollback": false
+          },
+          {
+            "kind": "ledger",
+            "root": "f4a5246219883f92",
+            "mode": "immediate",
+            "holdUs": 863017,
+            "changes": 27468,
+            "rollback": false
+          },
+          {
+            "kind": "ledger",
+            "root": "6c4da1202b732c4b",
+            "mode": "immediate",
+            "holdUs": 557853,
+            "changes": 25890,
+            "rollback": false
+          },
+          {
+            "kind": "ledger",
+            "root": "f4a5246219883f92",
+            "mode": "immediate",
+            "holdUs": 661405,
+            "changes": 26113,
+            "rollback": false
+          },
+          {
+            "kind": "ledger",
+            "root": "6c4da1202b732c4b",
+            "mode": "immediate",
+            "holdUs": 801957,
+            "changes": 24729,
+            "rollback": false
+          },
+          {
+            "kind": "ledger",
+            "root": "f4a5246219883f92",
+            "mode": "immediate",
+            "holdUs": 999247,
+            "changes": 24727,
+            "rollback": false
+          },
+          {
+            "kind": "ledger",
+            "root": "6c4da1202b732c4b",
+            "mode": "immediate",
+            "holdUs": 725819,
+            "changes": 23598,
+            "rollback": false
+          },
+          {
+            "kind": "ledger",
+            "root": "f4a5246219883f92",
+            "mode": "immediate",
+            "holdUs": 396278,
+            "changes": 23594,
+            "rollback": false
+          },
+          {
+            "kind": "ledger",
+            "root": "f4a5246219883f92",
+            "mode": "immediate",
+            "holdUs": 582351,
+            "changes": 22674,
+            "rollback": false
+          },
+          {
+            "kind": "ledger",
+            "root": "6c4da1202b732c4b",
+            "mode": "immediate",
+            "holdUs": 321165,
+            "changes": 21517,
+            "rollback": false
+          },
+          {
+            "kind": "ledger",
+            "root": "f4a5246219883f92",
+            "mode": "immediate",
+            "holdUs": 275094,
+            "changes": 21519,
+            "rollback": false
+          },
+          {
+            "kind": "ledger",
+            "root": "f4a5246219883f92",
+            "mode": "immediate",
+            "holdUs": 259823,
+            "changes": 20620,
+            "rollback": false
+          },
+          {
+            "kind": "ledger",
+            "root": "6c4da1202b732c4b",
+            "mode": "immediate",
+            "holdUs": 326858,
+            "changes": 18551,
+            "rollback": false
+          },
+          {
+            "kind": "ledger",
+            "root": "6c4da1202b732c4b",
+            "mode": "immediate",
+            "holdUs": 332154,
+            "changes": 17630,
+            "rollback": false
+          },
+          {
+            "kind": "ledger",
+            "root": "f4a5246219883f92",
+            "mode": "immediate",
+            "holdUs": 326324,
+            "changes": 18551,
+            "rollback": false
+          },
+          {
+            "kind": "ledger",
+            "root": "f4a5246219883f92",
+            "mode": "immediate",
+            "holdUs": 329304,
+            "changes": 17626,
+            "rollback": false
+          }
+        ],
+        "lint": []
+      },
+      "maxHoldUs": 22045230
+    }
+  },
+  "used": {
+    "used-store@ts-ace84ed8f3eb": {
+      "backend": "ts",
+      "errors": [],
+      "failedStep": null,
+      "before": {
+        "store": {
+          "bytes": 4993335296,
+          "wal": null,
+          "rows": {
+            "meta": 1011,
+            "worktrees": 91,
+            "revisions": 3610,
+            "file_hashes": 487602,
+            "test_files": 2550,
+            "test_file_keys": 193035,
+            "checks": 45900,
+            "failure_texts": 680,
+            "results": 3717900,
+            "checkpoints": 2,
+            "runs": 20413,
+            "known_states": 3474630,
+            "transitions": 640,
+            "consumers": 0,
+            "consumer_views": 0,
+            "state_born": 3474630,
+            "environments": 2,
+            "worktree_environment_hashes": 91,
+            "test_file_imports": 206550,
+            "environment_walks": 1,
+            "test_file_list_package_views": 2550,
+            "test_file_list_walks": 0,
+            "request_covered_files": 1,
+            "imports": 815,
+            "import_files": 921060,
+            "import_exported_files": 836400,
+            "import_identities": 415,
+            "import_rekeys": 717764
+          }
+        },
+        "code": {
+          "bytes": 2243100672,
+          "wal": null,
+          "rows": {
+            "meta": 567477,
+            "counts": 6234,
+            "files": 471915,
+            "checks": 59769,
+            "states": 10027458,
+            "transitions": 0,
+            "views": 0,
+            "coverage": 206550,
+            "coverage_parts": 77533
+          }
+        },
+        "lint": {
+          "bytes": null,
+          "wal": null,
+          "rows": null
+        }
+      },
+      "sampleMs": 500,
+      "firstMessage": [
+        {
+          "ms": 5366.976644000002,
+          "attempts": [
+            {
+              "ms": 3834.2380980000016,
+              "code": 0,
+              "text": "SQUEAL · registered at revision 0\nKnown failures: 0; all 2550 test files are current (run on the files as they are now).\nComplexity: 0 functions over 20; squeal code lists them.\n\nSqueal runs this repository's checks in the background and tells you with your next tool call when one changes; a pass is",
+              "stderr": ""
+            }
+          ]
+        },
+        {
+          "ms": 466.0989669999981,
+          "attempts": [
+            {
+              "ms": 118.11978299997281,
+              "code": 0,
+              "text": "SQUEAL · registered at revision 0\nRevision 0: Squeal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\n\nSqueal runs this repository's checks in the background and tells you with your next tool call when one changes; a pa",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "listed": [
+        {
+          "ms": 9049.698361000002
+        },
+        {
+          "ms": 12623.668562999985
+        }
+      ],
+      "own": {
+        "maxMs": 160297,
+        "over250ms": 111
+      },
+      "longest": [
+        {
+          "store": "store",
+          "ms": 160297,
+          "by": "reconcileBatch < #pass < withBusySlice",
+          "rows": 142804
+        },
+        {
+          "store": "store",
+          "ms": 132036,
+          "by": "reconcileBatch < #pass < withBusySlice",
+          "rows": 142804
+        },
+        {
+          "store": "store",
+          "ms": 24502,
+          "by": "#write < #record",
+          "rows": 14803
+        },
+        {
+          "store": "store",
+          "ms": 23435,
+          "by": "#write < #record",
+          "rows": 14805
+        },
+        {
+          "store": "store",
+          "ms": 18579,
+          "by": "#write < #record",
+          "rows": 12657
+        }
+      ],
+      "failures": null,
+      "kernel": {
+        "samples": 116173,
+        "maxMs": 160274,
+        "over250ms": 111,
+        "longest": [
+          {
+            "store": "store",
+            "at": 1798428906626,
+            "ms": 160274
+          },
+          {
+            "store": "store",
+            "at": 1798428766379,
+            "ms": 132020
+          },
+          {
+            "store": "store",
+            "at": 1798429680876,
+            "ms": 24473
+          },
+          {
+            "store": "store",
+            "at": 1798429739362,
+            "ms": 23413
+          },
+          {
+            "store": "store",
+            "at": 1798429839286,
+            "ms": 18550
+          },
+          {
+            "store": "store",
+            "at": 1798430255093,
+            "ms": 17190
+          },
+          {
+            "store": "store",
+            "at": 1798429943438,
+            "ms": 16334
+          },
+          {
+            "store": "store",
+            "at": 1798430027693,
+            "ms": 16233
+          },
+          {
+            "store": "store",
+            "at": 1798430048432,
+            "ms": 15077
+          },
+          {
+            "store": "store",
+            "at": 1798429906246,
+            "ms": 14089
+          }
+        ]
+      },
+      "slow": [
+        {
+          "wt": 1,
+          "step": 22,
+          "type": "benign",
+          "ms": 126567.377668,
+          "waitedMs": 126567.377668,
+          "overLimit": false,
+          "lockMs": 132020
+        }
+      ],
+      "limits": [
+        {
+          "wt": 0,
+          "ms": 180000,
+          "shortFrom": null
+        },
+        {
+          "wt": 1,
+          "ms": 180000,
+          "shortFrom": null
+        }
+      ],
+      "reruns": [
+        {
+          "runs": 13,
+          "inherited": 0
+        },
+        {
+          "runs": 0,
+          "inherited": 2550
+        }
+      ],
+      "lostCoverage": {
+        "wt0": 1109,
+        "wt1": 858
+      },
+      "coverageUnsettled": false,
+      "steps": [
+        {
+          "name": "start wt0",
+          "ms": 1530.4801729999963,
+          "ok": true
+        },
+        {
+          "name": "first message wt0",
+          "ms": 3836.6636300000027,
+          "ok": true
+        },
+        {
+          "name": "listing wt0",
+          "ms": 3682.7119969999985,
+          "ok": true
+        },
+        {
+          "name": "full run wt0",
+          "ms": 181955.420638,
+          "ok": true
+        },
+        {
+          "name": "quiet wt0",
+          "ms": 2000.4258269999991,
+          "ok": true
+        },
+        {
+          "name": "start wt1",
+          "ms": 347.6407649999892,
+          "ok": true
+        },
+        {
+          "name": "first message wt1",
+          "ms": 118.48628199999803,
+          "ok": true
+        },
+        {
+          "name": "listing wt1",
+          "ms": 12157.553895999998,
+          "ok": true
+        },
+        {
+          "name": "settle wt1",
+          "ms": 12439.541018000018,
+          "ok": true
+        },
+        {
+          "name": "quiet",
+          "ms": 68033.58203499997,
+          "ok": true
+        },
+        {
+          "name": "start-up proof",
+          "ms": 19801.299768000026,
+          "ok": true
+        },
+        {
+          "name": "idle",
+          "ms": 60002.70469099999,
+          "ok": true
+        },
+        {
+          "name": "sessions",
+          "ms": 2431128.161661,
+          "ok": true
+        },
+        {
+          "name": "final proof",
+          "ms": 156743.17326000007,
+          "ok": true
+        },
+        {
+          "name": "stop",
+          "ms": 758.201361999847,
+          "ok": true
+        },
+        {
+          "name": "logs",
+          "ms": 0.8427639999426901,
+          "ok": true
+        },
+        {
+          "name": "closed store",
+          "ms": 312338.6775910002,
+          "ok": true
+        }
+      ],
+      "sessions": {
+        "expected": 18,
+        "silent": 0,
+        "hooks": 126,
+        "refusedHooks": 0,
+        "edits": 36,
+        "result": {
+          "p50Ms": 9741.178860000004,
+          "maxMs": 126567.377668,
+          "n": 36
+        },
+        "broad": {
+          "maxMs": 1876382.3554800001,
+          "n": 2
+        },
+        "broadEdits": 2,
+        "alerts": 16,
+        "alert": {
+          "p50Ms": 5004.22197649999,
+          "maxMs": 9501.413681999999,
+          "n": 16
+        }
+      },
+      "daemons": {
+        "count": 2,
+        "minMs": 2738051.1077409997,
+        "maxMs": 2869052.1397410003
+      }
+    },
+    "used-store@rust-934b8358993f": {
+      "backend": "rust",
+      "errors": [],
+      "failedStep": null,
+      "before": {
+        "store": {
+          "bytes": 4993335296,
+          "wal": null,
+          "rows": {
+            "meta": 1011,
+            "worktrees": 91,
+            "revisions": 3610,
+            "file_hashes": 487602,
+            "test_files": 2550,
+            "test_file_keys": 193035,
+            "checks": 45900,
+            "failure_texts": 680,
+            "results": 3717900,
+            "checkpoints": 2,
+            "runs": 20413,
+            "known_states": 3474630,
+            "transitions": 640,
+            "consumers": 0,
+            "consumer_views": 0,
+            "state_born": 3474630,
+            "environments": 2,
+            "worktree_environment_hashes": 91,
+            "test_file_imports": 206550,
+            "environment_walks": 1,
+            "test_file_list_package_views": 2550,
+            "test_file_list_walks": 0,
+            "request_covered_files": 1,
+            "imports": 815,
+            "import_files": 921060,
+            "import_exported_files": 836400,
+            "import_identities": 415,
+            "import_rekeys": 717764
+          }
+        },
+        "code": {
+          "bytes": 2243100672,
+          "wal": null,
+          "rows": {
+            "meta": 567477,
+            "counts": 6234,
+            "files": 471915,
+            "checks": 59769,
+            "states": 10027458,
+            "transitions": 0,
+            "views": 0,
+            "coverage": 206550,
+            "coverage_parts": 77533
+          }
+        },
+        "lint": {
+          "bytes": null,
+          "wal": null,
+          "rows": null
+        }
+      },
+      "sampleMs": 500,
+      "firstMessage": [
+        {
+          "ms": 23504.173302999996,
+          "attempts": [
+            {
+              "ms": 1811.7287250000081,
+              "code": 0,
+              "text": null,
+              "stderr": ""
+            },
+            {
+              "ms": 527.7517069999885,
+              "code": 0,
+              "text": "SQUEAL · registered at revision 0\nRecorded at revision 0; workspace not confirmed.\nKnown failures: 0; 0 of 2550 test files matched recorded inputs, and `squeal status` counts the rest.\nComplexity: 0 functions over 20; squeal code lists them.\n\nSqueal runs this repository's checks in the background an",
+              "stderr": ""
+            }
+          ]
+        },
+        {
+          "ms": 3317.3320640000748,
+          "attempts": [
+            {
+              "ms": 110.32819500006735,
+              "code": 0,
+              "text": "SQUEAL · registered at revision 0\nRevision 0: Squeal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\n\nSqueal runs this repository's checks in the background and tells you with your next tool call when one changes; a pa",
+              "stderr": ""
+            }
+          ]
+        }
+      ],
+      "listed": [
+        {
+          "ms": 23830.81279799999
+        },
+        {
+          "ms": 86996.87894600001
+        }
+      ],
+      "own": {
+        "maxMs": 22045.23,
+        "over250ms": 127
+      },
+      "longest": [
+        {
+          "store": "store",
+          "ms": 22045.23,
+          "by": "results",
+          "rows": 844815
+        },
+        {
+          "store": "store",
+          "ms": 16320.01,
+          "by": "results",
+          "rows": 824181
+        },
+        {
+          "store": "store",
+          "ms": 15233.163,
+          "by": "results",
+          "rows": 863910
+        },
+        {
+          "store": "store",
+          "ms": 14699.001,
+          "by": "results",
+          "rows": 957276
+        },
+        {
+          "store": "store",
+          "ms": 13860.066,
+          "by": "results",
+          "rows": 757662
+        }
+      ],
+      "failures": {
+        "owner": 0,
+        "cleanup": 0
+      },
+      "kernel": {
+        "samples": 110993,
+        "maxMs": 20548,
+        "over250ms": 156,
+        "longest": [
+          {
+            "store": "store",
+            "at": 1798431820974,
+            "ms": 20548
+          },
+          {
+            "store": "store",
+            "at": 1798431623306,
+            "ms": 14716
+          },
+          {
+            "store": "store",
+            "at": 1798431684556,
+            "ms": 13770
+          },
+          {
+            "store": "store",
+            "at": 1798432132036,
+            "ms": 12646
+          },
+          {
+            "store": "store",
+            "at": 1798431527624,
+            "ms": 11947
+          },
+          {
+            "store": "store",
+            "at": 1798432042345,
+            "ms": 11278
+          },
+          {
+            "store": "store",
+            "at": 1798431898030,
+            "ms": 11229
+          },
+          {
+            "store": "store",
+            "at": 1798431971880,
+            "ms": 8686
+          },
+          {
+            "store": "store",
+            "at": 1798432263383,
+            "ms": 7955
+          },
+          {
+            "store": "store",
+            "at": 1798431578823,
+            "ms": 7265
+          }
+        ]
+      },
+      "slow": [],
+      "limits": [
+        {
+          "wt": 0,
+          "ms": 180000,
+          "shortFrom": null
+        },
+        {
+          "wt": 1,
+          "ms": 180000,
+          "shortFrom": null
+        }
+      ],
+      "reruns": [
+        {
+          "runs": 26,
+          "inherited": 0
+        },
+        {
+          "runs": 0,
+          "inherited": 2550
+        }
+      ],
+      "lostCoverage": {
+        "wt0": 0,
+        "wt1": 0
+      },
+      "coverageUnsettled": false,
+      "steps": [
+        {
+          "name": "start wt0",
+          "ms": 20158.798548000006,
+          "ok": true
+        },
+        {
+          "name": "first message wt0",
+          "ms": 3345.460896000004,
+          "ok": true
+        },
+        {
+          "name": "listing wt0",
+          "ms": 326.624444999994,
+          "ok": true
+        },
+        {
+          "name": "full run wt0",
+          "ms": 937070.437025,
+          "ok": true
+        },
+        {
+          "name": "quiet wt0",
+          "ms": 4001.714977000025,
+          "ok": true
+        },
+        {
+          "name": "start wt1",
+          "ms": 3206.726268999977,
+          "ok": true
+        },
+        {
+          "name": "first message wt1",
+          "ms": 110.70688599999994,
+          "ok": true
+        },
+        {
+          "name": "listing wt1",
+          "ms": 83679.46304099995,
+          "ok": true
+        },
+        {
+          "name": "settle wt1",
+          "ms": 30916.22388000018,
+          "ok": true
+        },
+        {
+          "name": "quiet",
+          "ms": 26012.088546999963,
+          "ok": true
+        },
+        {
+          "name": "start-up proof",
+          "ms": 7875.103011999978,
+          "ok": true
+        },
+        {
+          "name": "idle",
+          "ms": 60009.9428249998,
+          "ok": true
+        },
+        {
+          "name": "sessions",
+          "ms": 1676295.590677,
+          "ok": true
+        },
+        {
+          "name": "final proof",
+          "ms": 5751.719682000112,
+          "ok": true
+        },
+        {
+          "name": "stop",
+          "ms": 1164.4645040002652,
+          "ok": true
+        },
+        {
+          "name": "logs",
+          "ms": 2.1491620000451803,
+          "ok": true
+        },
+        {
+          "name": "closed store",
+          "ms": 238360.9745240002,
+          "ok": true
+        }
+      ],
+      "sessions": {
+        "expected": 18,
+        "silent": 0,
+        "hooks": 126,
+        "refusedHooks": 0,
+        "edits": 36,
+        "result": {
+          "p50Ms": 4657.20653299999,
+          "maxMs": 21281.589726000006,
+          "n": 36
+        },
+        "broad": {
+          "maxMs": 1400725.631743,
+          "n": 2
+        },
+        "broadEdits": 2,
+        "alerts": 16,
+        "alert": {
+          "p50Ms": 3630.7299235000028,
+          "maxMs": 6174.491574999993,
+          "n": 16
+        }
+      },
+      "daemons": {
+        "count": 1,
+        "minMs": 2859474.9143870003,
+        "maxMs": 2859474.9143870003
+      }
+    }
+  }
+}

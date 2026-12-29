@@ -1,0 +1,19 @@
+file:///home/user/bench/paired-cell.mjs:259
+  if (cell.errors.length) throw Error(cell.errors.join("; "));
+                                ^
+
+Error: wt0: wrong or late broad 23; stale or missing result 2837d3f4ddeb1cbe/m0 revision 19; Error: stale or missing result 2837d3f4ddeb1cbe/m0 revision 19
+    at testProof (file:///home/user/bench/evidence.mjs:177:13)
+    at file:///home/user/bench/evidence.mjs:109:44
+    at read (file:///home/user/bench/evidence.mjs:17:12)
+    at evidence (file:///home/user/bench/evidence.mjs:109:17)
+    at file:///home/user/bench/paired-start.mjs:97:19
+    at Array.map (<anonymous>)
+    at verified (file:///home/user/bench/paired-start.mjs:96:16)
+    at offlineImpact (file:///home/user/bench/paired-cell.mjs:102:16)
+    at measure (file:///home/user/bench/paired-cell.mjs:196:9)
+    at async pairedCell (file:///home/user/bench/paired-cell.mjs:230:5)
+    at pairedCell (file:///home/user/bench/paired-cell.mjs:259:33)
+    at async file:///home/user/bench/run-cell.mjs:156:3
+
+Node.js v26.13.0
