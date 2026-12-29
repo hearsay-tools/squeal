@@ -1,0 +1,53 @@
+name: Independent review 1139 valid hooks
+on:
+  push:
+    branches: [cez/60735288-rev-1139]
+    paths: [review-probe/hooks.py]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  hooks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [base, head, stable]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: probe
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.version == 'stable' && 'squeal--v0.1.812' || 'bd07977630ef914fb132eb2b91d3ffe0d5e6c442' }}
+          path: source
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: source/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: source/.node-version
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-${{ matrix.version }}
+          run-id: 52568996302
+          github-token: ${{ github.token }}
+          path: downloaded
+      - name: Restore exact binaries, no rebuild
+        run: |
+          pnpm --dir source install --frozen-lockfile
+          mkdir artifact
+          tar -C artifact -xzf downloaded/review-${{ matrix.version }}.tgz
+          ln -s "$PWD/source/node_modules" artifact/node_modules
+          chmod +x artifact/squeal 2>/dev/null || true
+      - name: Valid harness envelopes and shipped stable entry points
+        run: python3 probe/review-probe/hooks.py '${{ matrix.version }}' 0 | tee hooks.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hooks-${{ matrix.version }}
+          path: hooks.jsonl
+          retention-days: 7
