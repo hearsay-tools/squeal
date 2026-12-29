@@ -4,6 +4,7 @@ mod launchers;
 mod live;
 mod loaded;
 mod removed;
+mod refusal;
 mod rollback;
 mod tamper;
 use std::{fs, path::Path, process::Command};
