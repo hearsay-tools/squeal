@@ -12,9 +12,12 @@ mod review_lifecycle {
 }
 """
 mode=os.environ['MUTANT']
+before=s
 if mode=='edit':s=s.replace('pub fn note_edit(&mut self, changes: impl Iterator<Item = PathId>) {\n        self.after_cut = None;','pub fn note_edit(&mut self, changes: impl Iterator<Item = PathId>) {')
 elif mode=='again':s=s.replace('pub fn again(&mut self) {\n        self.after_cut = None;','pub fn again(&mut self) {')
 elif mode=='eligibility':
  a=s.index('            if unlisted\n');b=s.index('            pick\n',a);s=s[:a]+s[b:]
 elif mode=='take':s=s.replace('let waiting = self.first.after_cut.take();','let waiting: Option<Pick> = None; self.first.after_cut = None;')
+assert mode=='control' or s!=before, f'mutation did not apply: {mode}'
+print(f'REVIEW_MUTATION_APPLIED mutant={mode} changed={s!=before}')
 p.write_text(s+unit)
