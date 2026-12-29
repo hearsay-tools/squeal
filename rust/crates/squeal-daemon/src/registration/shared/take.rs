@@ -3,7 +3,7 @@
 use super::*;
 use crate::primitives::lower_hex;
 use squeal_ci::{
-    codec::read_bundle,
+    codec::read_bundle_limited,
     endpoints::blobs_of,
     transfer::{self, Rekeying, Upload},
 };
@@ -15,6 +15,9 @@ use squeal_keys::{
 };
 use squeal_store::repos::TestFileRef;
 use std::{collections::HashSet, fs};
+
+// Over three times the largest observed export (137,034,938 bytes).
+const UNPACKED_LIMIT: usize = 512 * 1024 * 1024;
 
 fn sql(e: impl ToString) -> rusqlite::Error {
     rusqlite::Error::ToSqlConversionFailure(io::Error::other(e.to_string()).into())
@@ -180,7 +183,7 @@ impl Work<'_> {
         keep: bool,
         due: Option<&HashSet<TestFileRef>>,
     ) -> io::Result<()> {
-        let bundle = read_bundle(bytes).map_err(bad)?;
+        let bundle = read_bundle_limited(bytes, UNPACKED_LIMIT).map_err(bad)?;
         let h = &bundle["header"];
         if h["commit"] != commit {
             return Err(bad("the export commit differs from the ref"));
