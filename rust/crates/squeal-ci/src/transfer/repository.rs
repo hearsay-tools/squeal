@@ -95,7 +95,7 @@ pub fn import_at(
     options: ImportOptions<'_>,
     here: &Rekeying<'_>,
 ) -> Result<ImportCounts> {
-    parse_bundle(bundle.clone())?;
+    validate_bundle(bundle)?;
     validate_import(bundle)?;
     if options.dry_run && !path.try_exists()? {
         return import_results(&ScratchStore::new()?, bundle, options, Some(here));

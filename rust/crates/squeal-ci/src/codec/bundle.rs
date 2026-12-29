@@ -79,6 +79,11 @@ fn result(v: &Value) -> bool {
         && number(&v["durationMs"])
 }
 pub fn parse_bundle(v: Value) -> Result<Value, String> {
+    validate_bundle(&v)?;
+    Ok(v)
+}
+
+pub(crate) fn validate_bundle(v: &Value) -> Result<(), String> {
     if v.as_object().is_none() {
         return Err("not a Squeal results export".into());
     }
@@ -107,5 +112,5 @@ pub fn parse_bundle(v: Value) -> Result<Value, String> {
     }) {
         return Err("its projectDiscovery is malformed".into());
     }
-    Ok(v)
+    Ok(())
 }

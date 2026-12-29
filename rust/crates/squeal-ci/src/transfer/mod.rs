@@ -8,7 +8,7 @@ mod lists;
 mod rows;
 
 use crate::{
-    codec::parse_bundle,
+    codec::validate_bundle,
     withheld::{entries, items, number, strings},
 };
 pub use export::{ExportedResults, export_results};
@@ -92,7 +92,7 @@ pub fn import_results(
     options: ImportOptions<'_>,
     here: Option<&Rekeying<'_>>,
 ) -> Result<ImportCounts> {
-    parse_bundle(bundle.clone())?;
+    validate_bundle(bundle)?;
     validate_import(bundle)?;
     import_slices(store.connection(), bundle, options, here, &|| options.now)
 }

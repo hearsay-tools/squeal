@@ -1,7 +1,7 @@
 //! RFC 1952 gzip encode/decode over `miniz_oxide` for `.json.gz` bundles.
 mod bundle;
-pub(crate) use bundle::read_proof_bundle;
 pub use bundle::{parse_bundle, read_bundle};
+pub(crate) use bundle::{read_proof_bundle, validate_bundle};
 use miniz_oxide::{
     deflate::compress_to_vec,
     inflate::{
