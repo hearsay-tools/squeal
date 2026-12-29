@@ -1,0 +1,50 @@
+name: Share 1130
+on:
+  push:
+    branches: [cez/60735288-share]
+permissions:
+  contents: read
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  arm:
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        rev: [f76c0b7563bea14a9287e96caa15ca6b89fd16a2, 76b32ae94d3b48c8dd14b5159c5aecf0dbb2a300]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.rev }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: 1130-arm-${{ hashFiles('rust/Cargo.lock') }}
+      - working-directory: rust
+        run: |
+          mkdir -p target/tmp
+          export SQUEAL_NODE=$(command -v node)
+          timeout 800 cargo test --locked -j 6 --no-run -p squeal-cli --test cli
+      - working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          for n in 1 2 3 4; do
+            timeout 140 cargo test --locked -j 6 -p squeal-cli --test cli daemon::another_ran::a_file_that_fails_elsewhere -- --test-threads=1 || exit 1
+          done
