@@ -92,6 +92,11 @@ fn a_long_sequence_leaves_what_full_publications_leave() {
 fn run(seed: u64) {
     let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
     let (mut full, mut narrow) = (Store::new(), Store::new());
+    for store in [&full, &narrow] {
+        store.db.execute_batch("CREATE TEMP TRIGGER protect_named BEFORE DELETE ON main.test_file_imports
+        WHEN EXISTS (SELECT 1 FROM test_file_keys WHERE key=OLD.key AND project=OLD.project AND path=OLD.path)
+        BEGIN SELECT RAISE(ABORT, 'deleted a named walk'); END").unwrap();
+    }
     let tree = |name| Tree {
         name,
         files: (0..12).map(|i| (i, 0)).collect(),
@@ -137,6 +142,20 @@ fn run(seed: u64) {
                 });
             }
             9 => fail = true,
+            // Stable names a live walk or withdraws its key on another connection.
+            12 => {
+                sql = Some(format!(
+                    "INSERT OR REPLACE INTO test_file_keys
+                SELECT 'stable',project,path,key,1,NULL FROM test_file_keys
+                WHERE path='t{i}' AND key IS NOT NULL AND worktree_id<>'stable'
+                ORDER BY worktree_id LIMIT 1"
+                ))
+            }
+            13 => {
+                sql = Some(format!(
+                    "DELETE FROM test_file_keys WHERE worktree_id='stable' AND path='t{i}'"
+                ))
+            }
             _ => (),
         }
         if dice.roll(2) == 0 {
@@ -155,7 +174,7 @@ fn run(seed: u64) {
         for store in [&mut full, &mut narrow] {
             let whole = kept.is_none();
             if whole {
-                kept = Some(mirror::swap(Mirror::default()));
+                kept = Some(mirror::swap(Default::default()));
             } else {
                 mirror::swap(kept.take().unwrap());
             }
@@ -193,16 +212,18 @@ fn run(seed: u64) {
     }
     assert!(silent > 20, "{silent} of 160 publications wrote no text");
     assert!(skipped > 40, "{skipped} of 160 sweeps were not whole");
-    // A walk of a withdrawn key can outlast a narrow sweep, not a whole one.
-    // Nobody keys the files of those that stay in both.
-    mirror::age();
+    // A sweep leaves delisted files alone. Key every path, including the
+    // renamed ones, to compare even the rows that no reader can reach.
     for store in [&mut narrow, &mut full] {
         for tree in &trees {
             store.publish(&tree.inventory(5000, false));
         }
+        mirror::age();
+        store.publish(&listing("all", 34));
         forget();
     }
     compare(&full, &narrow, &format!("seed {seed} at the end"));
+    assert!(rows(&full.db, ORPHANS).is_empty());
     assert_eq!(
         rows(&narrow.db, ORPHANS),
         rows(&full.db, ORPHANS),

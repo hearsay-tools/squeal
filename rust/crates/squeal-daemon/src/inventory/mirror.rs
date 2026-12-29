@@ -11,7 +11,7 @@
 //! (`tests/mirror.rs` checks the sources). Each such job takes the mirror
 //! first and keeps it at its end, so an error in between loses it. A failed
 //! commit or a rollback ends the connection, and a new one starts with
-//! `forget`. Without a mirror a publication and its sweep look at every row.
+//! `forget`. The sweep clock is not evidence. It outlives the connection.
 use super::TestFileRef;
 use rusqlite::{OptionalExtension, Result, Transaction};
 use std::{
@@ -26,6 +26,7 @@ use std::{
 const WHOLE: Duration = Duration::from_mins(10);
 
 thread_local! {
+    static SWEPT: RefCell<HashMap<String, Instant>> = RefCell::default();
     static MIRROR: RefCell<Mirror> = RefCell::default();
 }
 
@@ -38,10 +39,8 @@ pub(crate) fn forget() {
 pub(super) struct Mirror {
     seen: Option<(i64, Option<String>)>,
     pub files: HashMap<TestFileRef, Shared>,
-    /// Files that can have a walk without a key.
-    pub loose: HashSet<TestFileRef>,
-    /// When all walks of a project were last looked at.
-    swept: HashMap<String, Instant>,
+    /// Exact walk candidates. Only the store can prove a key is unused.
+    pub loose: HashSet<(TestFileRef, String)>,
 }
 
 /// What the store holds for one test file, as it was last written here.
@@ -90,7 +89,20 @@ impl Mirror {
     }
 
     pub fn loosen(&mut self, files: &[TestFileRef]) {
-        self.loose.extend(files.iter().cloned());
+        for file in files {
+            self.moved(file, None, None);
+        }
+    }
+
+    /// A withdrawal leaves a NULL in membership. Try the last shared walk
+    /// instead. If that too is gone, leave the orphan for the whole pass.
+    pub fn moved(&mut self, file: &TestFileRef, old: Option<&str>, new: Option<&str>) {
+        let key = old.or_else(|| Some(self.files.get(file)?.walk.as_ref()?.key.as_str()));
+        if let Some(key) = key
+            && Some(key) != new
+        {
+            self.loose.insert((file.clone(), key.to_owned()));
+        }
     }
     pub fn pruned(&mut self, file: &TestFileRef, key: &str) {
         if let Some(shared) = self.files.get_mut(file)
@@ -99,22 +111,27 @@ impl Mirror {
             shared.walk = None;
         }
     }
-    pub fn sweep_whole(&mut self) {
-        self.swept.clear();
-    }
-    pub fn swept(&mut self, project: &str) {
-        self.swept.insert(project.into(), Instant::now());
-    }
-    pub fn needs_sweep(&self, project: &str) -> bool {
-        self.swept.get(project).is_none_or(|t| t.elapsed() >= WHOLE)
-    }
+}
+
+/// Reserve when scheduling, not at the last slice: several journals can
+/// publish before the first one's low-priority job gets to run.
+pub(super) fn reserve(project: &str) -> bool {
+    SWEPT.with_borrow_mut(|swept| {
+        if swept.get(project).is_some_and(|at| at.elapsed() < WHOLE) {
+            return false;
+        }
+        swept.insert(project.into(), Instant::now());
+        true
+    })
 }
 
 #[cfg(test)]
 pub(super) fn age() {
-    MIRROR.with_borrow_mut(|m| m.swept.values_mut().for_each(|at| *at -= WHOLE));
+    SWEPT.with_borrow_mut(|s| s.values_mut().for_each(|at| *at -= WHOLE));
 }
 #[cfg(test)]
-pub(super) fn swap(mirror: Mirror) -> Mirror {
-    MIRROR.replace(mirror)
+type State = (Mirror, HashMap<String, Instant>);
+#[cfg(test)]
+pub(super) fn swap((mirror, swept): State) -> State {
+    (MIRROR.replace(mirror), SWEPT.replace(swept))
 }

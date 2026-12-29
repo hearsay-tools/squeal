@@ -191,7 +191,12 @@ impl Journal {
                             cursor: Some(cursor),
                             growth: Some(growth),
                             notifications,
-                            sweep: sweep.map_or(Ok(None), |s| s.until(tx, end))?,
+                            // Even the first project scan belongs to a quiet
+                            // writer, never to the publication transaction.
+                            sweep: match sweep {
+                                Some(s) if !s.is_whole() => s.until(tx, end)?,
+                                _ => sweep,
+                            },
                             ..Default::default()
                         },
                         effect.and_taken(taken, step),

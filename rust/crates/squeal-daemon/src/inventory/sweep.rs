@@ -1,12 +1,11 @@
 //! Drop the walks that no worktree's key names any more, then the project
 //! walks that nothing names. Run it after the keys are published.
 //!
-//! The files whose keys moved are enough while the mirror knows of every move
-//! (032-554). A whole pass reads every walk of a project: without a mirror,
-//! after an environment moved, and else once in `mirror::WHOLE`.
+//! Between whole passes only look up individual keys (032-1150). Never
+//! enumerate a file's history just because its key had been withdrawn.
 use super::{
     Inventory,
-    mirror::Mirror,
+    mirror::{self, Mirror},
     parts::{PART, far},
 };
 use crate::writer::{Effect, Job, Priority};
@@ -24,7 +23,7 @@ const DELETES: usize = 64;
 
 #[cfg(test)]
 thread_local! {
-    /// Stored walks that a whole pass read, and files looked at alone.
+    /// Stored walks a whole pass read and individual keys checked.
     pub(super) static LOOKED: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
 }
 
@@ -40,19 +39,26 @@ impl Inventory {
         if self.tentative || self.partial {
             return Ok(None);
         }
-        let mirror = Mirror::take(tx)?;
+        let mut mirror = Mirror::take(tx)?;
         let projects: Vec<_> = (self.projects.keys())
-            .filter(|p| mirror.needs_sweep(p))
+            .filter(|p| mirror::reserve(p))
             .cloned()
             .collect();
-        let keyed = |file: &&TestFileRef| self.files.get(file).is_some_and(|r| r.key.is_some());
-        let whole = |file: &&TestFileRef| projects.contains(&file.project);
-        let loose: Vec<_> = (mirror.loose.iter())
-            .filter(|f| keyed(f) && !whole(f))
-            .cloned()
-            .collect();
+        let keyed = |file: &TestFileRef| self.files.get(file).is_some_and(|r| r.key.is_some());
+        let whole = |file: &TestFileRef| projects.contains(&file.project);
+        let mut loose = Vec::new();
+        mirror.loose.retain(|pair| {
+            if !keyed(&pair.0) {
+                return true;
+            }
+            if whole(&pair.0) {
+                return false;
+            }
+            loose.push(pair.clone());
+            true
+        });
         let files = (self.files.keys())
-            .filter(|f| keyed(f) && whole(f))
+            .filter(|f| whole(f) && keyed(f))
             .cloned()
             .collect();
         mirror.keep(tx)?;
@@ -71,8 +77,8 @@ impl Inventory {
 
 #[derive(Clone)]
 pub(crate) struct Sweep {
-    /// Files to look at alone.
-    loose: Vec<TestFileRef>,
+    /// Walks to look at alone.
+    loose: Vec<(TestFileRef, String)>,
     /// The keyed files of `projects`, whose walks are all looked at.
     files: Arc<HashSet<TestFileRef>>,
     projects: Vec<String>,
@@ -82,6 +88,10 @@ pub(crate) struct Sweep {
 }
 
 impl Sweep {
+    pub(crate) fn is_whole(&self) -> bool {
+        !self.projects.is_empty()
+    }
+
     pub(crate) fn job(self, worktree: &str) -> Job<Option<Self>> {
         Job::journal(worktree, Priority::Prune, move |tx, _| {
             // No walk is an input of a classification.
@@ -118,33 +128,21 @@ impl Sweep {
     }
 
     fn moved(&mut self, tx: &Transaction<'_>, mirror: &mut Mirror, end: Instant) -> Result<()> {
-        let mut walks = tx.prepare(
-            "SELECT key,EXISTS(SELECT 1 FROM worktree_environment_hashes h
-                WHERE h.project=i.project AND h.hash=i.environment)
-             FROM test_file_imports i WHERE project=?1 AND path=?2 AND NOT EXISTS(
-                SELECT 1 FROM test_file_keys k
-                WHERE k.key=i.key AND k.project=i.project AND k.path=i.path)",
-        )?;
+        let mut named =
+            tx.prepare("SELECT 1 FROM test_file_keys WHERE key=? AND project=? AND path=?")?;
         let mut delete = delete(tx)?;
         let mut deleted = 0;
         while deleted < DELETES
-            && let Some(file) = self.loose.pop()
+            && let Some(pair) = self.loose.pop()
         {
             #[cfg(test)]
             LOOKED.set((LOOKED.get().0, LOOKED.get().1 + 1));
-            let stale = walks
-                .query_map([&file.project, &file.path], |r| Ok((r.get(0)?, r.get(1)?)))?
-                .collect::<Result<Vec<(String, bool)>>>()?;
-            for (key, used) in stale {
-                delete.execute([&file.project, &file.path, &key])?;
-                mirror.pruned(&file, &key);
-                deleted += 1;
-                if !used {
-                    // It can be the last one of its environment.
-                    mirror.sweep_whole();
-                }
+            let (file, key) = &pair;
+            if !named.exists([key, &file.project, &file.path])? {
+                deleted += delete.execute([&file.project, &file.path, key])?;
+                mirror.pruned(file, key);
             }
-            mirror.loose.remove(&file);
+            mirror.loose.remove(&pair);
             if Instant::now() >= end {
                 break;
             }
@@ -159,7 +157,6 @@ impl Sweep {
         project: &str,
         end: Instant,
     ) -> Result<()> {
-        let start = self.after.0.clone();
         let mut stale = vec![];
         let mut done = true;
         {
@@ -176,10 +173,6 @@ impl Sweep {
                 self.after = (row.get(0)?, row.get(1)?);
                 let file = TestFileRef::new(project, &self.after.0);
                 let ours = self.files.contains(&file);
-                // Of the first file, an earlier part saw some keys.
-                if ours && self.after.0 != start {
-                    mirror.loose.remove(&file);
-                }
                 // A peer can still own an old key.
                 let named = row.get::<_, bool>(3)?;
                 if ours && !named {
@@ -188,7 +181,7 @@ impl Sweep {
                     self.environments.insert(row.get(2)?);
                     if !named {
                         // Left for a worktree that keys the file.
-                        mirror.loose.insert(file);
+                        mirror.loose.insert((file, self.after.1.clone()));
                     }
                 }
                 if stale.len() == DELETES || Instant::now() >= end {
@@ -212,7 +205,6 @@ impl Sweep {
                  AND environment NOT IN (SELECT value FROM json_each(?2))",
                 params![project, to_string(&kept)],
             )?;
-            mirror.swept(project);
             self.projects.pop();
             self.after = Default::default();
         }
