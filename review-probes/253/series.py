@@ -31,9 +31,9 @@ def git(w,*args,ok=(0,)):
     return p.stdout.strip()
 
 def hook(w,name,event,paths=()):
-    payload={'cwd':str(w),'session_id':'review','hook_event_name':event,'source':'startup','prompt':'continue','tool_name':'Write','tool_input':{'file_path':str(w/paths[0]) if paths else str(w/'lib.mjs')},'tool_response':{'success':True}}
+    payload={'cwd':str(w),'session_id':'review-'+w.name,'hook_event_name':event,'source':'startup','prompt':'continue','tool_name':'Write','tool_input':{'file_path':str(w/paths[0]) if paths else str(w/'lib.mjs')},'tool_response':{'success':True}}
     cmd=CLI+['hook','claude-code',name] if VERSION=='head' else [NODE,str(INSTALL/'stable'/'dist'/f'{name}.mjs')]
-    p=call(cmd,w,json.dumps(payload))
+    p=call(cmd,w,json.dumps(payload),env={**ENV,'CLAUDE_CODE_SESSION_ID':'review-'+w.name})
     assert p.returncode==0,(name,p.stderr)
     row('hook',worktree=w.name,name=name,payload=payload,code=p.returncode,stdout=p.stdout,stderr=p.stderr)
 
