@@ -8,6 +8,7 @@ pub(crate) struct Safety {
     cold: Option<String>,
     groups: Option<String>,
     repaired: bool,
+    selectors: std::collections::BTreeSet<String>,
 }
 
 fn line(text: &str, at: usize) -> usize {
@@ -46,8 +47,13 @@ impl LoadedPolicy {
                                 .map(|(_, _, name)| name.as_str())
                                 .collect::<Vec<_>>()
                                 .join(", ");
+                            let action = if loaded.safety.selectors.is_empty() {
+                                "held for manual runs"
+                            } else {
+                                "keeps its last settings if available; otherwise files outside explicit groups are held for manual runs"
+                            };
                             loaded.safety.groups = Some(format!(
-                                "{POLICY_FILE}:{}: {names} held for manual runs; correct checks[{i}].{field}",
+                                "{POLICY_FILE}:{}: {names} {action}; correct checks[{i}].{field}",
                                 line(&text, at)
                             ));
                         }
@@ -103,6 +109,18 @@ impl LoadedPolicy {
                 return None;
             }
         }
+        // First match wins. A cold fallback follows every explicit group.
+        for (_, field, name) in &held {
+            if *field == "tests" {
+                self.safety.selectors.insert(name.clone());
+            }
+        }
+        if !self.safety.selectors.is_empty() {
+            let mut list = candidate.get("checks")?.as_array()?.clone();
+            let missing = &self.safety.selectors;
+            list.sort_by_key(|g| missing.contains(g["name"].as_str().unwrap_or("")));
+            candidate.insert("checks", list);
+        }
         self.policy = candidate;
         Some(held)
     }
@@ -146,6 +164,27 @@ impl LoadedPolicy {
         if self.unparsed || self.previous.contains(&"checks") {
             // Do not announce a group recovery until its policy actually changes.
             self.safety.groups.clone_from(&last.safety.groups);
+            self.safety.selectors.clone_from(&last.safety.selectors);
+        } else if !self.safety.selectors.is_empty() {
+            let checks = self.policy.get("checks").unwrap().as_array().unwrap();
+            let mut groups = checks.clone();
+            let prior = last.policy.get("checks").unwrap().as_array().unwrap();
+            for (index, group) in prior.iter().enumerate() {
+                let name = group["name"].as_str().unwrap_or("");
+                if last.safety.selectors.contains(name) || !self.safety.selectors.contains(name) {
+                    continue;
+                }
+                if checks.iter().any(|g| {
+                    g["name"] == name
+                        && g["runner"] == group["runner"]
+                        && g.get("project") == group.get("project")
+                }) {
+                    self.safety.selectors.remove(name);
+                    groups.retain(|g| g["name"] != name);
+                    groups.insert(index.min(groups.len()), group.clone());
+                }
+            }
+            self.policy.insert("checks", groups);
         }
         if self.unparsed {
             self.policy.clone_from(&last.policy);

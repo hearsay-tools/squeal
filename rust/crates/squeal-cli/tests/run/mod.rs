@@ -50,6 +50,7 @@ mod rests;
 mod retry_in_time;
 mod runs_again;
 mod second_worktree;
+mod selectors;
 mod shared_walks;
 mod stopped;
 mod unmatched;
