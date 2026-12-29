@@ -1,0 +1,61 @@
+name: Review 1132 probes
+on:
+  push:
+    branches: [cez/60735288-rev-1132]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Build exact candidate once
+        working-directory: rust
+        run: cargo build --locked -j 6 -p squeal-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: review-bin
+          path: rust/target/debug/squeal
+      - name: Author focused tests
+        working-directory: rust
+        run: timeout 180 cargo test --locked -j 6 -p squeal-cli --test cli status_wait::edit:: -- --test-threads=1
+  probes:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [candidate, stable]
+        node: ['22.19.0', '26.15.1']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-bin
+          path: review-bin
+      - run: chmod +x review-bin/squeal
+      - name: Cases and 300 seeded edits, raw rows
+        env:
+          PROBE_MODE: ${{ matrix.mode }}
+        run: python3 -u .github/review-1132.py | tee rows.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rows-${{ matrix.mode }}-${{ matrix.node }}
+          path: rows.jsonl
