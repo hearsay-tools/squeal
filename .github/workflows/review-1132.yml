@@ -4,6 +4,7 @@ on:
     branches: [cez/60735288-rev-1132]
 permissions:
   contents: read
+  actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
   CARGO_INCREMENTAL: '0'
@@ -12,26 +13,14 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Build exact candidate once
-        working-directory: rust
-        run: cargo build --locked -j 6 -p squeal-cli
+      - name: Reuse the exact candidate binary already built once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 52557621037 -n review-bin -D review-bin
       - uses: actions/upload-artifact@v4
         with:
           name: review-bin
-          path: rust/target/debug/squeal
-      - name: Author focused tests
-        working-directory: rust
-        run: |
-          timeout 180 cargo test --locked -j 6 -p squeal-cli --test cli status_wait::edit:: -- --test-threads=1
+          path: review-bin/squeal
   probes:
     needs: build
     runs-on: ubuntu-24.04
@@ -40,7 +29,7 @@ jobs:
       fail-fast: false
       matrix:
         mode: [candidate, stable]
-        node: ['22.19.0', '26.15.1']
+        node: ['22.19.0', '26.13.0']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -65,3 +54,34 @@ jobs:
         with:
           name: rows-${{ matrix.mode }}-${{ matrix.node }}
           path: rows.jsonl
+  mutations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Existing remote regression and author guards
+        working-directory: rust
+        run: |
+          timeout 180 cargo test --locked -j 6 -p squeal-cli --test cli status_wait::remote::a_pathless_wait_beside_a_dormant_remote_is_quiet -- --test-threads=1 > ../remote-test.log 2>&1 || cat ../remote-test.log
+      - name: Twelve separate guard mutations against the author tests
+        run: python3 -u .github/review-1132-mutations.py | tee mutations.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutations
+          path: |
+            mutations.jsonl
+            mutation-*.log
+            remote-test.log

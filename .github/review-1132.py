@@ -10,7 +10,7 @@ def emit(**v):
     print(json.dumps(v, separators=(',', ':')), flush=True)
 
 class Repo:
-    def __init__(self, checks=None):
+    def __init__(self, checks=None, backlog=False, remote=False):
         self.tmp = tempfile.TemporaryDirectory(prefix='wait-review-')
         self.home = pathlib.Path(self.tmp.name)
         self.root = self.home / 'repo'
@@ -25,10 +25,17 @@ class Repo:
         for i in range(3):
             self.write(f'lib{i}.mjs', f'export const v={i};')
             self.test(f'x{i}.test.mjs', i, 'initial')
+        if backlog: self.write('back.test.mjs',"import test from 'node:test';import {existsSync} from 'node:fs';test('back',async()=>{while(!existsSync('../back-release'))await new Promise(r=>setTimeout(r,20));});")
         self.git('add','.')
         self.git('-c','user.name=Review','-c','user.email=review@example.org','commit','-qm','fixture')
+        if remote:
+            conf=self.home/'.config/squeal';conf.mkdir(parents=True)
+            (conf/'pools.json').write_text(json.dumps({'repositories':{str(self.root):{'target':'fake','start':'on-demand','runners':['node-test'],'lanes':'all','planning':'local','whenLost':'not-run','diskCheck':{'enabled':False}}}}))
+            bindir=self.home/'bin';bindir.mkdir()
+            ssh=bindir/'ssh';ssh.write_text('#!/bin/sh\nset -eu\nfor cmd; do :; done\nHOME="$HOME/there"\nexport HOME\nmkdir -p "$HOME"\ncd "$HOME"\nexec sh -c "$cmd"\n');ssh.chmod(0o700)
+            self.env['PATH']=str(bindir)+':'+self.env['PATH']
         self.cli('start', timeout=30)
-        c,v,t,e = self.status('--wait=20000','.')
+        c,v,t,e = self.status('--wait=20000','x0.test.mjs','x1.test.mjs','x2.test.mjs')
         if not v.get('available') or v.get('testFileCounts',{}).get('current') != 3:
             raise RuntimeError(f'primer {c} {v} {e}')
         for s in ['a','b']: self.hook(s)
@@ -73,11 +80,20 @@ def record(name,r,args=('--wait=450',),session='a',**extra):
     return c,v,ms,e
 
 def edge_cases():
-    for case in ['held','request-only','no-session','codex','antigravity','restart-before','restart-during','refused','unsaved','same-bytes','during-wait','lockfile','delete','rename']:
+    for case in ['held','request-only','no-session','codex','antigravity','restart-before','restart-during','refused','unsaved','same-bytes','during-wait','lockfile','delete','rename','remote-asleep','group-order']:
         r=None
         try:
-            checks = [{'name':'manual','include':['**/*.test.mjs'],'at':'manual'}] if case=='request-only' else None
-            r=Repo(checks)
+            checks = [{'name':'manual','runner':'nodeTest','tests':['**/*.test.mjs'],'at':'manual'}] if case=='request-only' else None
+            r=Repo(checks,remote=case=='remote-asleep')
+            if case=='remote-asleep':
+                until=time.monotonic()+15
+                while r.status()[1].get('pendingRetries') and time.monotonic()<until:time.sleep(.03)
+                r.cli('stop');r.cli('start');record(case,r,args=('--wait=2000',));continue
+            if case=='group-order':
+                r.config['checks']=[{'name':'zeta','runner':'nodeTest','tests':['x0.test.mjs'],'at':'manual'},{'name':'alpha','runner':'nodeTest','tests':['x1.test.mjs'],'at':'manual'}]
+                r.write('squeal.config.json',json.dumps(r.config))
+                r.write('lib0.mjs','export const v=700;');r.write('lib1.mjs','export const v=701;')
+                record(case,r,args=('--wait=2000',));continue
             r.gate(); r.test('x0.test.mjs',0,case,True)
             # First make the edit pending without opening an edit-wait window.
             r.status('--wait=150','x0.test.mjs')
@@ -108,9 +124,9 @@ def edge_cases():
             elif case=='lockfile':
                 r.write('pnpm-lock.yaml','lockfileVersion: "9.0"\n');record(case,r)
             elif case=='unsaved':
-                r.release();r.write('x0.test.mjs',"import test from 'node:test';test('x',()=>{process.exit(0)});");record(case,r,args=('--wait=1500',))
+                r.release();r.write('x0.test.mjs',"import test from 'node:test';import fs from 'node:fs';test('x',()=>{fs.readdirSync('.git')});");record(case,r,args=('--wait=2500',))
             elif case=='refused':
-                r.release();r.write('x0.test.mjs',"import test from 'node:test';test('x',()=>{process.exit(99)});");record(case,r,args=('--wait=1500',))
+                r.release();r.write('x0.test.mjs',"import test from 'node:test';import fs from 'node:fs';test('x',()=>{const p='package.json',was=fs.readFileSync(p);fs.writeFileSync('left',String(Math.random()));fs.renameSync('left',p);fs.readFileSync(p);fs.writeFileSync('left',was);fs.renameSync('left',p)});");record(case,r,args=('--wait=4000',))
             else: record(case,r)
             if case=='held': thread.join()
         except Exception as e: emit(kind='error',mode=MODE,name=case,error=str(e))
@@ -118,10 +134,9 @@ def edge_cases():
             if r: r.close()
 
 def random_series():
-    r=Repo(); rng=random.Random(1132)
+    r=Repo(backlog=True); rng=random.Random(1132)
     try:
         # A requested baseline backlog must not become one of the edit's moves.
-        r.write('back.test.mjs',"import test from 'node:test';import {existsSync} from 'node:fs';test('back',async()=>{while(!existsSync('../back-release'))await new Promise(r=>setTimeout(r,20));});")
         r.status('--wait=100','back.test.mjs')
         for n in range(300):
             session=rng.choice(['a','b']); i=rng.randrange(3); action=rng.choice(['source','test','new','delete','rename','same','during','config'])
@@ -151,7 +166,7 @@ def random_series():
                     time.sleep(.1);r.write(f'lib{i}.mjs',f'export const v={-1 if fail else n+1};')
                 th=threading.Thread(target=during);th.start()
             c,v,ms,e=r.status('--wait=450',session=session)
-            unfinished=blocked and not (r.home/'release').exists() and any((r.root/p).exists() for p in paths)
+            unfinished=blocked and action not in ['delete','rename'] and not (r.home/'release').exists() and any((r.root/p).exists() for p in paths)
             r.release()
             if action=='during':th.join()
             oracle=r.cold(paths)
@@ -168,8 +183,8 @@ def random_series():
         (r.home/'back-release').touch();r.close()
 
 try:
-    edge_cases()
-    random_series()
+    if os.environ.get('PROBE_PART','all') in ['all','edge']: edge_cases()
+    if os.environ.get('PROBE_PART','all') in ['all','random']: random_series()
 except Exception as e:
     emit(kind='fatal',mode=MODE,error=str(e),trace=traceback.format_exc())
     sys.exit(1)
