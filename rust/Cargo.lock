@@ -1363,6 +1363,7 @@ dependencies = [
  "libc",
  "regex",
  "rusqlite",
+ "rustix",
  "sha2",
  "squeal-ci",
  "squeal-code",

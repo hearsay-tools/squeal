@@ -7,7 +7,7 @@ macro_rules! re {
     }};
 }
 pub(crate) mod args;
-mod block;
+pub(crate) mod block;
 mod candidates;
 mod config;
 mod containers;
