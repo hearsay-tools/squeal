@@ -108,79 +108,122 @@ def sync_io(pid,others,monitors):
   mon.poll();out[k+'_wal'],out[k+'_ck']=mon.samples()
  return out
 
-def measure(path,name,pair,mode):
- global chosen
- assert run(sq,'start')==0
- payload=json.dumps(dict(session_id='11111111-2222-4333-8444-555555555555',transcript_path='/dev/null',cwd=str(path),hook_event_name='SessionStart',source='startup')).encode()
- assert run(sq,'hook','claude-code','session-start',input=payload)==0
- if name=='squawk':print('import',run(sq,'import',tmp/'export.bin',timeout=200))
- for i in range(90):
-  time.sleep(2)
+
+def processes(pid):
+ # Sum the live tree including any detached store process. A dead, waited-for
+ # child's I/O moves to its parent, so total counters are compared as snapshots.
+ roles={pid:'daemon'};parents={};rootdir=str(Path.cwd()).encode();files={}
+ for proc in Path('/proc').glob('[0-9]*'):
+  n=int(proc.name)
+  if n==os.getpid():continue
   try:
-   d=db()
-   if d.execute('select count(key) from test_file_keys').fetchone()[0]>500:break
-  except sqlite3.Error:pass
- else:raise RuntimeError('listing')
+   pp=int((proc/'stat').read_text().rsplit(')',1)[1].split()[1])
+   args=(proc/'cmdline').read_bytes().split(b'\x00')
+   parents[n]=pp
+   if n!=pid and any(a.startswith(rootdir) for a in args):
+    if b'store-process' in args:roles[n]='store'
+    elif b'runner-host' in args:roles[n]='runner'
+  except (OSError,ValueError,UnicodeError):pass
+ current,extras=holders()
+ assert current==pid
+ for n in extras:roles[n]='store'
+ for n in parents:
+  p=n
+  while p in parents and p not in roles:p=parents[p]
+  if p in roles and n not in roles:roles[n]='worker'
+ for n,tag in roles.items():
+  try:
+   io=dict(line.split(': ') for line in Path('/proc',str(n),'io').read_text().splitlines())
+   files[n]=[tag,parents.get(n,0),int(io['write_bytes']),int(io['cancelled_write_bytes'])]
+  except OSError:pass
+ assert pid in files
+ return files
+
+def measure(path,probe):
+ import uuid,hashlib
+ session=str(uuid.uuid4())
+ print('start',run(sq,'start',timeout=150))
+ payload=json.dumps(dict(session_id=session,transcript_path='/dev/null',cwd=str(path),hook_event_name='SessionStart',source='startup')).encode()
+ hook=[sq,'hook','claude-code','session-start']
+ if mode==2:
+  entry=json.loads((plugin/'hooks/hooks.json').read_text())['hooks']['SessionStart'][0]['hooks'][0]
+  hook=[x.replace('${CLAUDE_PLUGIN_ROOT}',str(plugin)) for x in [entry['command'],*entry['args']]]
+  assert hook[-1].endswith('/dist/session-start.mjs')
+ rc=run(*hook,input=payload,env={**os.environ,'CLAUDE_PLUGIN_ROOT':str(plugin),'CLAUDE_PROJECT_DIR':str(path)} if mode==2 else None)
+ print('hook',rc);assert rc==0
+ d=db()
+ for _ in range(60):
+  if d.execute('select 1 from consumers where session_id=?',(session,)).fetchone():break
+  time.sleep(.25)
+ else:raise RuntimeError('registration')
+ print('registered',1)
+ rc=run(sq,'import',tmp/'export.bin',timeout=240);print('import',rc);assert rc==0
  def stats():
   return d.execute('''select count(*),count(key),count(pending),(select count(*) from results),(select count(*) from known_states where validity='current'),(select max(number) from revisions) from test_file_keys''').fetchone()
+ for _ in range(150):
+  time.sleep(2);s=stats()
+  if s[1]>2000 and s[3]>40000:break
+ else:print('listing failed',s);raise RuntimeError('listing')
  tests=[Path(r[0]) for r in d.execute('select distinct path from test_file_keys where key is not null order by path') if r[0].endswith(('.test.ts','.test.js','.test.mjs','.test.tsx')) and Path(r[0]).is_file() and not Path(r[0]).is_symlink()]
  tests=sorted(tests,key=lambda p:p.stat().st_size)
- if chosen is None:chosen=tests[:14]
- print('matched',len(set(chosen)&set(tests)))
- tests=chosen
  assert len(tests)>13
- print('seed',run(sq,'status','--wait','90000',*tests[10:13],timeout=100))
- for i in range(60):
-  time.sleep(1)
-  s=stats()
-  if s[1]>500 and s[3]>0 and s[2]==0:break
- print('baseline',stats())
- assert stats()[3]>0
- time.sleep(3)
- monitors={k:Wal(Path('.git/squeal/'+k+'.sqlite')) for k in ['store','code','lint']}
+ print('seed',run(sq,'status','--wait','90000',*tests[10:13],timeout=115))
+ for _ in range(90):
+  time.sleep(1);s=stats()
+  if s[1]>2000 and s[3]>40000 and s[2]==0:break
+ print('baseline',stats());time.sleep(3)
+ # A digest, not paths, to check that the nine jobs cover identical edits.
+ signature=hashlib.sha256(b'\0'.join(os.fsencode(p) for p in tests[:10])).hexdigest()
+ if not probe:print('selection',signature)
+ monitors={} if probe else {k:Wal(Path('.git/squeal/'+k+'.sqlite')) for k in ['store','code','lint']}
  pid,others=holders()
- print('holders',len(others),'io',list(sync_io(pid,others,monitors)))
- for i,p in enumerate(tests[:10]):
+ for i,p in enumerate(tests[:1 if probe else 10]):
   s=stats();low=s[1];old=s[-1] or 0
-  published=visible=cpu_pub=ready=None
-  start=sync_io(pid,others,monitors);t=clock()
+  published=visible=ready=None;result=0
+  before=processes(pid);start=sync_io(pid,others,monitors);t=clock()
   with p.open('ab') as out:out.write(b'\n// measurement\n')
-  while clock()-t<65:
-   time.sleep(.009)
+  while clock()-t<150:
+   time.sleep(.012)
    for mon in monitors.values():mon.poll()
    keys,pending,rev,refined=d.execute('''select count(key),count(pending),coalesce((select max(number) from revisions),0),coalesce((select max(cast(value as integer)) from meta where key glob 'refined.*'),0) from test_file_keys''').fetchone()
    low=min(low,keys)
-   if rev>old and refined>=rev and published is None:
-    published=round((clock()-t)*1000)
-   if rev>old and keys>=s[1]-1 and pending==0 and published is not None:
+   if rev>old and refined>=rev and published is None:published=round((clock()-t)*1000)
+   if rev>old and not result:
+    result=d.execute('''select count(*) from checks c join results r on r.check_id=c.id join test_file_keys k on k.path=c.test_path and k.project=c.project and k.key=r.key and k.worktree_id=r.worktree_id where c.test_path=? and r.revision>?''',(str(p),old)).fetchone()[0]
+   if result and rev>old and keys>=s[1]-1 and pending==0 and published is not None:
     if ready is None:ready=clock()
     if clock()-ready>1.8:break
    else:ready=None
-  end=sync_io(pid,others,monitors); elapsed=round((clock()-t)*1000)
+  end=sync_io(pid,others,monitors);after=processes(pid);elapsed=round((clock()-t)*1000)
   if ready:visible=round((ready-t)*1000)
   cost={k:end[k]-v for k,v in start.items() if k in end}
-  print('DISK',json.dumps(dict(pair=pair,mode=mode,edit=i+1,withdrawn=s[1]-low,published=published,visible=visible,window=elapsed,after=stats(),**cost)))
-  if not published or rev!=old+1:print('warning',published,rev,old)
- print('PAGES',json.dumps(dict(pair=pair,mode=mode,**{k:m.finish() for k,m in monitors.items()})))
+  for j,key in [(2,'tree_write_bytes'),(3,'tree_cancelled_write_bytes')]:cost[key]=sum(x[j] for x in after.values())-sum(x[j] for x in before.values())
+  print('SMOKE' if probe else 'DISK',json.dumps(dict(pair=pair,mode=mode,edit=i+1,withdrawn=s[1]-low,published=published,visible=visible,window=elapsed,after=stats(),results=result,p0=before,p1=after,**cost)))
+  if probe:assert result and rev>old
+  if not published or rev!=old+1 or not result:print('warning',published,rev,old,result)
+ if not probe:print('PAGES',json.dumps(dict(pair=pair,mode=mode,**{k:m.finish() for k,m in monitors.items()})))
  d.close()
-errors=0
-pair=int(sys.argv[1]);chosen=None
-native=sq;stable=root/'stable/plugins/claude-code/dist/cli/squeal.mjs'
-assert '0.1.812' in silent(stable,'--version')
-name='squawk';source=setup(name,'04c3936bf2e016a70a2df65c26cabc63192b42b8')
-for mode in [[0,1,2],[2,0,1],[1,2,0]][pair-1]:
- sq=stable if mode==2 else native
- print('arm',name,pair,mode)
- with tempfile.TemporaryDirectory(dir=tmp) as td:
-  path=Path(td)/['unchanged-base','unproved-upper-bound','stable-arm'][mode]
-  assert run('cp','-a',source,path)==0
-  os.chdir(path)
-  try:measure(path,name,pair,mode)
-  except Exception as e:
-   tb=sys.exc_info()[2]
-   while tb.tb_next:tb=tb.tb_next
-   print('error',type(e).__name__,tb.tb_lineno);errors+=1
-  finally:
-   if Path('.git/squeal').is_dir():print('stop',run(sq,'stop',timeout=45))
-   os.chdir(root)
-sys.exit(int(errors>0))
+
+pair,mode=map(int,sys.argv[1:]);name='squawk'
+plugin=root/'stable/plugins/claude-code'
+if mode==2:
+ sq=plugin/'dist/cli/squeal.mjs'
+ assert '0.1.812' in silent(sq,'--version')
+source=setup(name,'04c3936bf2e016a70a2df65c26cabc63192b42b8')
+for probe in (True,False):
+ print('arm',pair,mode,int(probe))
+ path=Path(tempfile.mkdtemp(dir=tmp))/['unchanged-base','unproved-upper-bound','stable-arm'][mode]
+ assert run('cp','-a',source,path,timeout=180)==0
+ os.chdir(path)
+ try:measure(path,probe)
+ except Exception as e:
+  tb=sys.exc_info()[2]
+  while tb.tb_next:tb=tb.tb_next
+  print('error',type(e).__name__,tb.tb_lineno);sys.exit(1)
+ finally:
+  if Path('.git/squeal').is_dir():
+   try:rc=run(sq,'stop',timeout=150)
+   except sp.TimeoutExpired:rc=124
+   print('stop',rc)
+   if probe and rc:sys.exit(1)
+  os.chdir(root)

@@ -4,26 +4,17 @@ on:
     branches: ["cez/60735288-withdraw-disk"]
 permissions:
   contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_BUILD_JOBS: 6
+  PROBE_LOG: ${{ github.workspace }}/guard-counts
 jobs:
-  probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        pair: [1, 2, 3]
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
-    env:
-      CARGO_INCREMENTAL: 0
-      CARGO_BUILD_JOBS: 6
-      PROBE_LOG: ${{ github.workspace }}/guard-counts
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: squeal--v0.1.812
-          path: stable
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -42,12 +33,54 @@ jobs:
           uptime
           awk '$1>=12{exit 1}' /proc/loadavg
           timeout 1100 cargo build --locked -j 6 --release -p squeal-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isolated-probe
+          path: rust/target/release/squeal
+          retention-days: 1
+  probe:
+    needs: build
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - {pair: 1, mode: 2}
+          - {pair: 1, mode: 0}
+          - {pair: 1, mode: 1}
+          - {pair: 2, mode: 1}
+          - {pair: 2, mode: 2}
+          - {pair: 2, mode: 0}
+          - {pair: 3, mode: 0}
+          - {pair: 3, mode: 1}
+          - {pair: 3, mode: 2}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: matrix.mode == 2
+        with:
+          ref: squeal--v0.1.812
+          path: stable
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26.15.1
+      - uses: actions/download-artifact@v4
+        if: matrix.mode != 2
+        with:
+          name: isolated-probe
+          path: rust/target/release
       - name: measure
         run: |
-          timeout 3300 python3 -u withdraw-disk.py ${{ matrix.pair }} | tee "$RUNNER_TEMP/counts-${{ matrix.pair }}.txt"
+          if [ -f rust/target/release/squeal ]; then chmod +x rust/target/release/squeal; fi
+          timeout 2900 python3 -u withdraw-disk.py ${{ matrix.pair }} ${{ matrix.mode }} | tee "$RUNNER_TEMP/counts-${{ matrix.pair }}-${{ matrix.mode }}.txt"
           exit ${PIPESTATUS[0]}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: counts-${{ matrix.pair }}
-          path: ${{ runner.temp }}/counts-${{ matrix.pair }}.txt
+          name: counts-${{ matrix.pair }}-${{ matrix.mode }}
+          path: ${{ runner.temp }}/counts-${{ matrix.pair }}-${{ matrix.mode }}.txt
