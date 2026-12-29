@@ -1,7 +1,7 @@
 """Independent row 1120 probes. Only isolated CI fixtures, no installed state."""
 import concurrent.futures, gzip, hashlib, json, os, pathlib, random, re, shutil, sqlite3, statistics, subprocess, sys, tempfile, time
 P = pathlib.Path
-BIN = str(P('rust/target/debug/squeal').resolve())
+BIN = os.environ.get('SQUEAL_BIN') or str(P('rust/target/debug/squeal').resolve())
 STABLE = [shutil.which('node'), str(P('review-stable/plugins/claude-code/dist/cli/squeal.mjs').resolve())]
 OUT = P(os.environ.get('RUNNER_TEMP', '/tmp')) / ('review-1120-' + sys.argv[1])
 OUT.mkdir(exist_ok=True)
@@ -185,9 +185,10 @@ def lock_max(path):
         pid,t,fd,kind=m.groups(); key=(pid,fd);t=float(t)
         if kind=='F_WRLCK':held[key]=t
         elif key in held:durations.append(1000*(t-held.pop(key)))
+    row(probe='locks',top_ms=[round(x) for x in sorted(durations)[-8:]])
     return max(durations,default=None),len(durations)
 def probe_b():
-    d,remote,export=donor(files=470,names=99) # 470*(99 tests + file result) = 47000
+    d,remote,export=donor(files=int(os.environ.get("NF","470")),names=int(os.environ.get("NN","99"))) # 470*(99 tests + file result) = 47000
     bundle=json.loads(gzip.decompress(export.read_bytes()));assert len(bundle['results'])==47000
     r=Repo(clone=remote);r.trace();peers=[r]+[r.peer(i) for i in range(1,10)]
     r.start(trace=True)
@@ -355,10 +356,44 @@ def probe_d(shard):
         row(probe='D',shard=shard,trial=i,gate_s=round(delay,3),run_done_s=round(ran,3),import_done_s=round(done,3),x1=st.get('x1'),imports=imports,hidden=h,import_lost=l,note=note[-200:])
         r.stop();shutil.rmtree(r.home,ignore_errors=True)
     row(probe='D',shard=shard,summary=dict(trials=30,hidden=hidden,import_lost=lost,import_ended_after_run=overlap))
+def probe_e(kind):
+    """E<cand|base>-<trace|hook>: ten worktrees, 47,000 results, release build. The base has no reader: it imports by CLI."""
+    who,how=kind[1:].split('-');d,remote,export=donor(files=int(os.environ.get("NF","470")),names=int(os.environ.get("NN","99")))
+    r=Repo(clone=remote);r.trace();peers=[r]+[r.peer(i) for i in range(1,10)]
+    payload=json.dumps({'cwd':str(r.root),'session_id':'review','hook_event_name':'PostToolUse','tool_name':'Read','tool_input':{},'tool_response':{}}).encode()
+    def hook(into):
+        t=time.monotonic();r.cli('hook','claude-code','post-tool-use',input=payload);into.append(1000*(time.monotonic()-t));time.sleep(.02)
+    def q(v,x):return round(sorted(v)[int(x*(len(v)-1))],1)
+    def current():
+        try:
+            with r.db() as db:return db.execute("SELECT count(*) FROM known_states WHERE validity='current'").fetchone()[0]
+        except sqlite3.OperationalError:return 0
+    r.start(trace=how=='trace')
+    for p in peers[1:]:p.cli('start',ok=[0])
+    began=time.monotonic();child=None
+    if who=='base':child=subprocess.Popen([BIN,'import',str(export)],cwd=r.root,env=r.env)
+    during=[];need=10*int(os.environ.get("NF","470"))*(1+int(os.environ.get("NN","99")))
+    while current()<need:
+        if how=='hook':hook(during)
+        else:time.sleep(.25)
+        assert time.monotonic()-began<600,('not adopted',current())
+    took=time.monotonic()-began
+    if child:assert child.wait(60)==0
+    quiet=[]
+    if how=='hook':
+        time.sleep(3)
+        for _ in range(200):hook(quiet)
+    runs=r.scalar('SELECT count(*) FROM runs')
+    for p in peers[1:]:p.cli('stop')
+    r.stop();mx=n=None;top=None
+    if how=='trace':
+        mx,n=lock_max(OUT/'locks.log');assert n>50
+    row(probe='E',who=who,how=how,current=need,took_s=round(took,1),runs=runs,fetches=r.calls().count('fetch'),longest_write_ms=mx,writes=n,**(dict(during_p50=q(during,.5),during_p95=q(during,.95),during_max=q(during,1),samples=len(during),quiet_p95=q(quiet,.95),quiet_max=q(quiet,1)) if quiet else {}))
 if __name__=='__main__':
     kind=sys.argv[1]
     try:
         if kind.startswith('A'):probe_a(int(kind[1:]))
+        elif kind.startswith('E'):probe_e(kind)
         elif kind=='B':probe_b()
         elif kind.startswith('C'):probe_c(int(kind[1:]))
         elif kind.startswith('D'):probe_d(int(kind[1:]))

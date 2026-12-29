@@ -6,84 +6,41 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - {who: cand, sha: c5c02b0ac844365859cce484ba02c8df5d112f4e}
+          - {who: base, sha: faf18dc85631dd564f48307eed5e327fcfb63220}
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: Linux-X64-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: Linux-X64-cargo-
-      - name: Build candidate once and the focused integration harness
+        with: {ref: "${{ matrix.sha }}"}
+      - run: rustup toolchain install && cargo build --release --locked -p squeal-cli
         working-directory: rust
-        run: |
-          rustup toolchain install
-          cargo test --locked -j 6 -p squeal-ci --test review_1120_protection --no-run
-          mkdir -p ../review-harness
-          find target/debug -type f -name 'review_1120_protection-*' -executable -exec cp {} ../review-harness/protection \;
       - uses: actions/upload-artifact@v4
-        with:
-          name: review-harness
-          path: review-harness/protection
+        with: {name: "release-${{ matrix.who }}", path: rust/target/release/squeal}
   probes:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        probe: [A0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, A15, A16, A17, A18, A19, B, C0, C1, C2, D0, D1, D2, D3]
+        who: [cand, base]
+        how: [trace, hook]
+        n: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: actions/download-artifact@v4
-        with:
-          name: review-binaries
-          path: rust/target/debug
-          run-id: 52563538254
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: review-harness
-          path: review-harness
+        with: {name: "release-${{ matrix.who }}", path: rust/target/release}
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
-        with:
-          node-version: '26.13.0'
-      - name: Stable comparison and test dependencies
-        run: |
-          curl -fsSL https://nodejs.org/dist/v22.19.0/node-v22.19.0-linux-x64.tar.xz | tar -xJ -C "$RUNNER_TEMP"
-          cp "$RUNNER_TEMP/node-v22.19.0-linux-x64/bin/node" "$RUNNER_TEMP/node22"
-          chmod +x "$RUNNER_TEMP/node22"; "$RUNNER_TEMP/node22" --version | grep -x v22.19.0
-          pnpm install --frozen-lockfile
-          mkdir review-stable
-          git archive squeal--v0.1.812 | tar -x -C review-stable
-          ln -s "$PWD/node_modules" review-stable/node_modules
-          chmod +x rust/target/debug/squeal
-          chmod +x review-harness/protection
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq strace
-      - name: Independent probes with raw rows
-        env:
-          PROBE: ${{ matrix.probe }}
-        run: |
+        with: {node-version: '26.13.0'}
+      - run: |
           set -o pipefail
-          export NODE22="$RUNNER_TEMP/node22"
-          if test "$PROBE" = protection; then
-            timeout 30 review-harness/protection --nocapture 2>&1 | tee "$RUNNER_TEMP/protection.log"
-          else
-            timeout 2400 python3 scripts/review-1120.py "$PROBE" 2>&1 | tee "$RUNNER_TEMP/$PROBE.log"
-          fi
+          pnpm install --frozen-lockfile >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq strace >/dev/null
+          chmod +x rust/target/release/squeal; export SQUEAL_BIN="$PWD/rust/target/release/squeal"
+          timeout 1500 python3 scripts/review-1120.py E${{ matrix.who }}-${{ matrix.how }} 2>&1 | tee "$RUNNER_TEMP/E.log"
       - uses: actions/upload-artifact@v4
         if: always()
-        with:
-          name: raw-${{ matrix.probe }}
-          path: |
-            ${{ runner.temp }}/*.log
-            ${{ runner.temp }}/review-1120-*/locks.log
+        with: {name: "raw-E-${{ matrix.who }}-${{ matrix.how }}-${{ matrix.n }}", path: "${{ runner.temp }}/E.log"}
