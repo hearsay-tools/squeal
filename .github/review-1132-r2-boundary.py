@@ -1,6 +1,6 @@
 import os,sys,pathlib,time,json,socket,struct,threading,subprocess,importlib.util
 os.environ['PROBE_PART']='none'
-spec=importlib.util.spec_from_file_location('probe',pathlib.Path(__file__).with_name('review-1132.py'))
+spec=importlib.util.spec_from_file_location('probe',pathlib.Path(__file__).with_name('review-1132-r2-common.py'))
 p=importlib.util.module_from_spec(spec);spec.loader.exec_module(p)
 
 def recv(s,n):
@@ -39,14 +39,17 @@ try:
       data=line(c);upstream.sendall(data);reply=line(upstream)
       req=json.loads(data);answer=json.loads(reply)
       if req.get('type') in ['sync','sync-status'] and answer.get('revision') is not None and not paused.is_set():
-       mark('sync-reply-paused',revision=answer['revision']);paused.set();resume.wait(10)
+       mark('sync-reply-paused',revision=answer['revision']);paused.set();resume.wait(20)
       c.sendall(reply)
      else:
       c.sendall(frame(upstream));data=frame(c)
       tag=data[4];payload=json.loads(data[5:]);params=payload[-1]
-      if tag==15 and params[-1][0]=='page' and not paused.is_set():
-       mark('page-paused',revision=params[-1][1]);paused.set();resume.wait(10)
-      upstream.sendall(data);reply=frame(upstream);c.sendall(reply)
+      if p.MODE!='base' and tag==15 and params[-1][0]=='page' and not paused.is_set():
+       mark('page-paused',revision=params[-1][1]);paused.set();resume.wait(20)
+      upstream.sendall(data);reply=frame(upstream)
+      if p.MODE=='base' and tag==4 and not paused.is_set():
+       mark('refresh-reply-paused');paused.set();resume.wait(20)
+      c.sendall(reply)
    except Exception as e:mark('relay-error',error=str(e))
   def accept():
    while not ending.is_set():
@@ -54,18 +57,21 @@ try:
     except socket.timeout:pass
   thread=threading.Thread(target=accept);thread.start()
  t=time.monotonic()
- child=subprocess.Popen([*p.BIN,'status','--json','--wait=5000'],env=env,cwd=r.root,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
- if not paused.wait(6):
-  out,err=child.communicate(timeout=10);print(json.dumps(dict(kind='harness-error',mode=p.MODE,timeline=timeline,stdout=out,stderr=err)),flush=True);raise RuntimeError('no boundary intercepted')
+ child=subprocess.Popen([*p.BIN,'status','--json','--wait=15000'],env=env,cwd=r.root,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+ if not paused.wait(10):
+  out,err=child.communicate(timeout=20);print(json.dumps(dict(kind='harness-error',mode=p.MODE,timeline=timeline,stdout=out,stderr=err)),flush=True);raise RuntimeError('no boundary intercepted')
  r.release();v=r.status('--wait=3000','x0.test.mjs');mark('first-failure',code=v[0],revision=v[1].get('revision'),failures=len(v[1].get('knownFailures',[])))
  r.write('lib0.mjs','export const v=77;')
  # The new body has its own gate. Resolving the first never releases it.
  r.write('x0.test.mjs',(r.root/'x0.test.mjs').read_text().replace("../release","../release-second"))
  v=r.status('--wait=150','x0.test.mjs');mark('second-pending',code=v[0],revision=v[1].get('revision'),selection=v[1].get('selection',{}).get('reason'))
  resume.set()
- out,err=child.communicate(timeout=10);v=json.loads(out)
+ out,err=child.communicate(timeout=20);v=json.loads(out)
  print(json.dumps(dict(kind='race',mode=p.MODE,code=child.returncode,ms=round(1000*(time.monotonic()-t)),wait=v.get('wait'),counts=v.get('testFileCounts'),failures=v.get('knownFailures'),timeline=timeline,stderr=err)),flush=True)
 finally:
  resume.set();ending.set();(r.home/'release-second').touch()
- if 'thread' in globals():thread.join();listener.close()
+ if 'thread' in globals():
+  thread.join();listener.close()
+  if p.MODE=='stable':
+   proxy.unlink(missing_ok=True);actual.rename(proxy)
  r.close()

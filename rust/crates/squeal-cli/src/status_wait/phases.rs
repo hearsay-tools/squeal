@@ -23,6 +23,8 @@ pub(super) struct EditMove {
     pub first: i64,
     pub last: i64,
     pub closed: Option<i64>,
+    pub prior: Vec<[i64; 3]>,
+    pub dropped_through: i64,
     pub lane: bool,
     pub request: Option<String>,
     pub pending: bool,
@@ -94,12 +96,22 @@ pub(super) fn collect(
                 if first > last || last > revision {
                     return Err(changed());
                 }
+                let mut prior = Vec::new();
+                for span in m.as_array().ok_or(bad)?.iter().skip(6) {
+                    prior.push([
+                        span[0].as_i64().ok_or(bad)?,
+                        span[1].as_i64().ok_or(bad)?,
+                        span[2].as_i64().ok_or(bad)?,
+                    ]);
+                }
                 phases.moves.push((
                     TestFileRef::from_json(row).ok_or(bad)?,
                     EditMove {
                         first,
                         last,
                         closed: m[2].as_i64(),
+                        prior,
+                        dropped_through: n(&m[5]),
                         lane: m[3].as_bool().ok_or(bad)?,
                         request: m[4].as_str().map(str::to_owned),
                         pending: matches!(phase, Some(Phase::Queued | Phase::Running)),

@@ -65,10 +65,14 @@ fn file(f: File) -> Value {
     if let Some((edit, lane, request)) = f.edit
         && let Value::Object(o) = &mut row
     {
-        o.insert(
-            "edit",
-            squeal_json::array![edit.first, edit.last, edit.closed, lane, request],
-        );
+        let mut moves = squeal_json::array![edit.first, edit.last, edit.closed, lane, request];
+        if let Some(prior) = edit.prior
+            && let Value::Array(values) = &mut moves
+        {
+            values.push(prior.dropped_through.into());
+            values.extend(prior.spans.iter().map(|span| Value::from(span.as_slice())));
+        }
+        o.insert("edit", moves);
     }
     if awaits && let Value::Object(o) = &mut row {
         o.insert("awaitsMoment", true);

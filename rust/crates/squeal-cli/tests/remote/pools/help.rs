@@ -15,18 +15,7 @@ fn help() -> &'static str {
 #[test]
 fn top_level_names_pools_but_not_the_hidden_alias_or_tunnel() {
     let user = User::new();
-    // 032-346: only the native cutover replaces a TS help entry. Pin its
-    // exact bytes independently; everything around it must still match TS.
-    let ts = help();
-    let start = ts.find("  squeal update ").unwrap();
-    let end = ts.find("  squeal codex-runtime ensure ").unwrap();
-    let native = "  squeal update [--yes] [--version <tag>] [--prerelease] [--check] [--rollback]
-                [--source <url-or-dir>]
-                                List and stop all Squeal daemons, then switch to a
-                                verified native bundle, or restore TypeScript.
-                                --check reports only; scripts must pass --yes.
-";
-    let expected = [&ts[..start], native, &ts[end..]].concat();
+    let expected = crate::native_help(help());
     for args in [&["--help"][..], &["-h"], &["help"], &[]] {
         let (out, err) = user.run(args, 0);
         assert_eq!(out, expected);

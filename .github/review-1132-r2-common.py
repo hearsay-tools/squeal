@@ -2,7 +2,7 @@ import os, sys, json, time, random, tempfile, subprocess, pathlib, threading, tr
 
 BASE = pathlib.Path(os.environ['GITHUB_WORKSPACE'])
 MODE = os.environ.get('PROBE_MODE', 'candidate')
-BIN = [str(BASE / 'review-bin/squeal')] if MODE != 'stable' else ['node', str(pathlib.Path(os.environ['RUNNER_TEMP']) / 'stable/plugins/claude-code/dist/cli/squeal.mjs')]
+BIN = [str(BASE / 'review-bin' / MODE / 'squeal')] if MODE != 'stable' else ['node', str(pathlib.Path(os.environ['RUNNER_TEMP']) / 'stable/plugins/claude-code/dist/cli/squeal.mjs')]
 rows = []
 
 def emit(**v):
@@ -183,8 +183,8 @@ def random_series():
         (r.home/'back-release').touch();r.close()
 
 try:
-    if os.environ.get('PROBE_PART','all') in ['all','edge']: edge_cases()
-    if os.environ.get('PROBE_PART','all') in ['all','random']: random_series()
+    if os.environ.get('PROBE_PART','none') in ['all','edge']: edge_cases()
+    if os.environ.get('PROBE_PART','none') in ['all','random']: random_series()
 except Exception as e:
     emit(kind='fatal',mode=MODE,error=str(e),trace=traceback.format_exc())
     sys.exit(1)
