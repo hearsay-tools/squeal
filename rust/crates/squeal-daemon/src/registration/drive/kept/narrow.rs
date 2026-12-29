@@ -103,7 +103,7 @@ pub(super) fn request(
                             Ok((&files[i].0, &files[i].1))
                         })
                     {
-                        return Ok(Err(e));
+                        return selection_error(e);
                     }
                     selected.extend(hits.into_iter().map(|i| files[i].0.clone()));
                 }
@@ -135,4 +135,60 @@ fn queue(
         e.request(&owed, owner.pool.now().saturating_add(PROMOTE_MS))?;
     }
     Ok(true)
+}
+
+fn selection_error<T>(error: io::Error) -> rusqlite::Result<io::Result<T>> {
+    // Let the snapshot observe SQLite failures, not timeouts or invalid imports.
+    match error.downcast::<rusqlite::Error>() {
+        Ok(sql) => Err(sql),
+        Err(other) => Ok(Err(other)),
+    }
+}
+
+#[test]
+fn a_kept_selection_marks_damage_first_seen_reading_imports() {
+    use std::{fs, os::unix::fs::FileExt, sync::atomic::Ordering};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    crate::common::git(&root, &["init", "-q"]);
+    let mut scratch = Scratch::ensure_live(&root).unwrap();
+    writer::Writers::open(&scratch).unwrap().close().unwrap();
+    scratch.damaged = Some(Arc::default());
+    let path = scratch.database(StoreKind::Main).unwrap();
+    let page: u32 = rusqlite::Connection::open(&path)
+        .unwrap()
+        .query_row(
+            "SELECT rootpage FROM sqlite_schema WHERE name='test_file_imports'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .write_all_at(&[0; 4096], 4096 * u64::from(page - 1))
+        .unwrap();
+    let file = TestFileRef::new("app", "x.test.mjs");
+    let end = Instant::now() + Duration::from_secs(30);
+    let mut read_failed = false;
+    let error = writer::snapshot(&scratch, StoreKind::Main, |db| {
+        let error = narrow::reduce(db, end, 1, "x.mjs", &[], &mut vec![0], |_| Ok((&file, "k")))
+            .unwrap_err();
+        let result = selection_error::<()>(error);
+        // COMMIT can independently return CORRUPT. The read itself must fail.
+        read_failed = result.is_err();
+        result
+    })
+    .unwrap_err();
+    assert!(read_failed);
+    assert_eq!(
+        error
+            .downcast::<rusqlite::Error>()
+            .unwrap()
+            .sqlite_error_code(),
+        Some(rusqlite::ErrorCode::DatabaseCorrupt)
+    );
+    assert!(scratch.damaged.unwrap().load(Ordering::Relaxed));
+    assert!(path.with_extension("sqlite.check-failed").exists());
 }
