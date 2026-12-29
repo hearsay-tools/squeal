@@ -1,5 +1,13 @@
 name: Independent row 1130 probes
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      matrix:
+        default: '[0,1,2,3,"scale-60","scale-1000"]'
+        type: string
+      source:
+        default: 'f47544d72ac53e4139cffe485e9deac82283aacf'
+        type: string
 permissions:
   contents: read
 jobs:
@@ -9,13 +17,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, scale-60, scale-1000]
+        shard: ${{ fromJSON(inputs.matrix) }}
     env:
       CARGO_BUILD_JOBS: '6'
       CARGO_INCREMENTAL: '0'
       GIT_NO_REPLACE_OBJECTS: '1'
     steps:
       - uses: actions/checkout@v4
+      - name: Pin product code; keep only independent probe additions
+        env:
+          SOURCE: ${{ inputs.source }}
+        run: |
+          cp rust/crates/squeal-daemon/tests/registration/hosted/review_1130.rs /tmp/review_1130.rs
+          cp rust/crates/squeal-scheduler/tests/review_1130.rs /tmp/review_scheduler.rs
+          git checkout --detach "$SOURCE"
+          cp /tmp/review_1130.rs rust/crates/squeal-daemon/tests/registration/hosted/review_1130.rs
+          echo 'mod review_1130;' >> rust/crates/squeal-daemon/tests/registration/hosted/mod.rs
+          if [[ "$SOURCE" == f47544d* ]]; then cp /tmp/review_scheduler.rs rust/crates/squeal-scheduler/tests/review_1130.rs; fi
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
@@ -41,7 +59,11 @@ jobs:
           SHARD: ${{ matrix.shard }}
         shell: bash
         run: |
-          if [[ $SHARD == scale-* ]]; then
+          if [[ $SHARD == extra ]]; then
+            cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_pytest_owed_same_key -- --ignored --nocapture --test-threads=1
+          elif [[ $SHARD == guards ]]; then
+            cargo test --locked -j 6 -p squeal-scheduler --test review_1130 -- --nocapture
+          elif [[ $SHARD == scale-* ]]; then
             export REVIEW_FILES=${SHARD#scale-}
             cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_scale -- --ignored --nocapture --test-threads=1
           else

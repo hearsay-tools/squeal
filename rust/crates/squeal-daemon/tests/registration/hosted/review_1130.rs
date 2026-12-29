@@ -1,6 +1,12 @@
 //! Independent, disposable row-1130 probes. Raw rows go to the CI log.
 use super::*;
 use squeal_engine::outcomes::Outcome;
+use std::process::Command;
+struct Scratch(PathBuf);
+impl Scratch {fn write(&self,file:&str,body:&str){fs::write(self.0.join("repo").join(file),body).unwrap();}}
+#[path="../../../../squeal-engine/tests/assembly/python.rs"]
+#[allow(dead_code)]
+mod python;
 
 fn code(version: usize, fail: bool, delay: u64) -> String {
     format!(r#"import test from 'node:test';
@@ -119,4 +125,29 @@ fn review_scale() {
     let before=cpu();let at=Instant::now();std::thread::sleep(Duration::from_secs(10));
     println!("RAW_IDLE files={count} roots=10 wall_ms={} cpu_us={}",at.elapsed().as_millis(),cpu()-before);
     for a in handles{assert!(!retire(&a).failed);}assert_eq!(h.finish(),Health::Ended);
+}
+
+#[test]
+#[ignore="independent GitHub probe"]
+fn review_pytest_owed_same_key() {
+    let (h,paths,_)=fixture(1,1,0,false,0);
+    fs::remove_file(paths[0].join("0.test.mjs")).unwrap();
+    python::python(&Scratch(paths[0].parent().unwrap().into()));
+    fs::write(paths[0].join("test_sample.py"),"def test_sample():\n    assert True\n").unwrap();
+    crate::common::git(&paths[0],&["add","."]);
+    crate::common::git(&paths[0],&["commit","-qm","python"]);
+    let first=h.start(&paths[0]).unwrap();
+    assert_eq!(settle(&first,1),[false]);
+    let old=first.status(true,end()).unwrap().detail.unwrap().files.remove(0).known.unwrap().run.run_id;
+    assert!(!retire(&first).failed);drop(first);
+    let changed=h.repo.fault_db().execute("UPDATE test_file_keys SET pending='queued' WHERE worktree_id=? AND key IS NOT NULL",[id(&paths[0])]).unwrap();assert_eq!(changed,1);
+    let second=h.start(&paths[0]).unwrap();
+    let began=Instant::now();let mut ran=false;let mut current=false;
+    while began.elapsed()<Duration::from_secs(30) {
+        if let Ok(s)=second.status(true,end()) {if let Some(d)=s.detail {if let Some(f)=d.files.first(){current=f.current;ran=f.known.as_ref().is_some_and(|k|k.run.run_id!=old);if current&&ran{break;}}}}
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    println!("RAW_OWED current={current} new_run={ran} elapsed_ms={}",began.elapsed().as_millis());
+    assert!(!retire(&second).failed);drop(second);assert_eq!(h.finish(),Health::Ended);
+    assert!(current&&ran,"owed file never ran after restarting with an own result at the same key");
 }
