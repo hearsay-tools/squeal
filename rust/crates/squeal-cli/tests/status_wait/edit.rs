@@ -94,20 +94,10 @@ fn a_failure_outside_the_window_is_counted_but_does_not_end_the_wait() {
 
 #[test]
 fn told_sessions_have_distinct_starts_but_both_hold_an_unresolved_edit() {
-    use std::{io::Write, process::Stdio};
     let r = pace::ready();
-    let register = |name: &str| {
-        let mut cmd = r
-            .cmd(env!("CARGO_BIN_EXE_squeal"))
-            .args(["hook", "claude-code", "session-start"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let event = squeal_json::object! {"session_id"=>name, "cwd"=>r.root.to_str().unwrap(), "hook_event_name"=>"SessionStart", "source"=>"startup"};
-        writeln!(cmd.stdin.take().unwrap(), "{event}").unwrap();
-        let out = cmd.wait_with_output().unwrap();
-        assert!(out.status.success(), "{out:?}");
+    let register = |name| {
+        let output = super::queue::hook(&r, name, "session-start", "SessionStart");
+        assert!(output.contains("registered at revision"), "{output}");
     };
     register("a");
     fs::write(

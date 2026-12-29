@@ -246,7 +246,7 @@ fn a_result_stored_after_the_answer_wins() {
     assert_eq!(v["testFileCounts"]["unknown"], Value::Int(1), "{v}");
 }
 
-fn hook(r: &Repo, session: &str, name: &str, event: &str) -> String {
+pub(super) fn hook(r: &Repo, session: &str, name: &str, event: &str) -> String {
     let payload = object! {
         "cwd"=>r.root.to_str().unwrap(),
         "session_id"=>session, "hook_event_name"=>event, "source"=>"startup", "prompt"=>"go on"
