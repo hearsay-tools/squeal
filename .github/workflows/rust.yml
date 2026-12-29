@@ -6,71 +6,14 @@ permissions:
   actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
-  CARGO_INCREMENTAL: '0'
-  CARGO_TERM_COLOR: never
 jobs:
-  repair:
+  damage:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {version: repair1120, commit: c0a76098b62d5068e18a8cc93c5ccade1f539895}
-          - {version: repair1130, commit: d21b9d7d8c3583b7e9f6ab3dab5c46a910619930}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ matrix.commit }}
-          path: candidate
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            candidate/rust/target
-          key: line254-review-build-v1
-          fail-on-cache-miss: true
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52606292393
-          name: attribution-bundles
-      - run: |
-          mkdir -p "$RUNNER_TEMP/rv"
-          export TMPDIR="$RUNNER_TEMP/rv"
-          tar -xzf attribution-bundles.tgz
-          cd candidate/rust
-          test "$(git rev-parse HEAD)" = '${{ matrix.commit }}'
-          rustup toolchain install
-          cargo build --locked --release -p squeal-cli
-          cd ../..
-          cp -a bundles/head bundles/${{ matrix.version }}
-          cp candidate/rust/target/release/squeal bundles/${{ matrix.version }}/bin/squeal
-          chmod +x bundles/${{ matrix.version }}/bin/squeal
-          tar -czf "$RUNNER_TEMP/repair-bundles.tgz" bundles/${{ matrix.version }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: bundles-${{ matrix.version }}
-          path: ${{ runner.temp }}/repair-bundles.tgz
-  attribution:
-    needs: repair
-    runs-on: ubuntu-24.04
-    timeout-minutes: 6
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {version: head, series: 71, manual: ''}
-          - {version: head, series: 83, manual: ''}
-          - {version: base, series: 71, manual: '--manual'}
-          - {version: base, series: 83, manual: '--manual'}
-          - {version: stable, series: 71, manual: ''}
-          - {version: stable, series: 83, manual: ''}
-          - {version: repair1120, series: 71, manual: ''}
-          - {version: repair1120, series: 83, manual: ''}
-          - {version: repair1130, series: 71, manual: '--manual'}
-          - {version: repair1130, series: 83, manual: '--manual'}
+        case: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -79,21 +22,44 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 52606292393
-          name: attribution-bundles
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: bundles-repair*
-          path: repairs
-      - run: |
+          run-id: 52601500901
+          name: line254-bundles
+      - name: Controlled active-phase damage and crash-reopen recovery
+        run: |
           mkdir -p "$RUNNER_TEMP/rv" out
-          tar -xzf attribution-bundles.tgz
-          tar -xzf repairs/bundles-repair1120/repair-bundles.tgz
-          tar -xzf repairs/bundles-repair1130/repair-bundles.tgz
-          chmod +x bundles/*/bin/squeal
-          TMPDIR="$RUNNER_TEMP/rv" python3 review254/attribution.py --bundles bundles --version '${{ matrix.version }}' --series '${{ matrix.series }}' ${{ matrix.manual }} --out out
+          tar -xzf bundles.tgz
+          chmod +x bundles/head/bin/squeal
+          TMPDIR="$RUNNER_TEMP/rv" python3 review254/damage2.py --bundles bundles --out out --shard '${{ matrix.case }}' --shards 60
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: debt-${{ matrix.version }}-${{ matrix.series }}
+          name: B2-${{ matrix.case }}
+          path: out
+  settlement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52601500901
+          name: line254-bundles
+      - name: Re-observe every head series through passive settlement
+        run: |
+          mkdir -p "$RUNNER_TEMP/rv" out
+          tar -xzf bundles.tgz
+          chmod +x bundles/head/bin/squeal
+          TMPDIR="$RUNNER_TEMP/rv" python3 review254/settled.py --bundles bundles --out out --shard '${{ matrix.shard }}' --shards 15
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: A2-${{ matrix.shard }}
           path: out
