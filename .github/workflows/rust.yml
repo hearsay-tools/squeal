@@ -1,4 +1,4 @@
-name: Independent 1110 second round
+name: Independent 1110 second round full
 on:
   workflow_dispatch:
 permissions:
@@ -7,14 +7,14 @@ env:
   GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_INCREMENTAL: "0"
 jobs:
-  first:
+  named:
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
         side: [base, first, head]
-        case: [after, before, forced, background, again_before, background_join_before]
+        case: [two, all, answered, background_join, again, awaited, group]
     env:
       SIDE: ${{ matrix.side }}
       CASE: ${{ matrix.case }}
@@ -44,27 +44,32 @@ jobs:
             head) ref=8183f31944 ;;
           esac
           for file in rust/crates/squeal-engine/src/assembly/first.rs rust/crates/squeal-engine/src/assembly/groups.rs rust/crates/squeal-scheduler/src/asked.rs; do git show "$ref:$file" > "$file"; done
-      - name: B1 ten rounds
+      - name: Named and answered demand
         shell: bash
         run: |
-          set -o pipefail
           export SQUEAL_NODE=$(command -v node)
           cd rust
-          cargo test --locked -j 4 -p squeal-engine --test assembly discovery::review_b1_two::requests_beside_one_delayed_cut -- --ignored --nocapture --test-threads=1 2>&1 | tee ../B1.log
+          cargo test --locked -j 4 -p squeal-engine --test assembly discovery::review_b1_two::requests_beside_one_delayed_cut -- --ignored --nocapture --test-threads=1 2>&1 | tee ../named.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: B1-${{ matrix.side }}-${{ matrix.case }}
-          path: B1.log
-  late-smoke:
+          name: named-${{ matrix.side }}-${{ matrix.case }}
+          path: named.log
+  late:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+        case: [0, 1, 2, 3, 4, 5, 6]
     env:
-      SIDE: head
-      CASE: "0"
-      ROUND: "0"
+      SIDE: ${{ matrix.side }}
+      CASE: ${{ matrix.case }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
@@ -79,14 +84,153 @@ jobs:
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Exact flight smoke
+      - name: Pin production side
+        run: |
+          case "$SIDE" in
+            base) ref=acb98be80cde3c0bfd7cff693e629c79e04c4b87 ;;
+            first) ref=98a1d750804d48e71b7cc905c3ff6c7210b4e94e ;;
+            head) ref=8183f31944 ;;
+          esac
+          for file in rust/crates/squeal-engine/src/assembly/first.rs rust/crates/squeal-engine/src/assembly/groups.rs rust/crates/squeal-scheduler/src/asked.rs; do git show "$ref:$file" > "$file"; done
+      - name: Ten identified late cuts
         shell: bash
         run: |
           export SQUEAL_NODE=$(command -v node)
           cd rust
-          cargo test --locked -j 4 -p squeal-engine --test assembly discovery::review_late_two::identified_late_cut -- --ignored --nocapture --test-threads=1 2>&1 | tee ../late-smoke.log
+          for round in 0 1 2 3 4 5 6 7 8 9; do
+            export ROUND=$round
+            cargo test --locked -j 4 -p squeal-engine --test assembly discovery::review_late_two::identified_late_cut -- --ignored --nocapture --test-threads=1 2>&1 | tee -a ../late.log
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: late-smoke
-          path: late-smoke.log
+          name: late-${{ matrix.side }}-${{ matrix.case }}
+          path: late.log
+  multi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    env:
+      SIDE: ${{ matrix.side }}
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.13.0"
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Pin production side
+        run: |
+          case "$SIDE" in
+            base) ref=acb98be80cde3c0bfd7cff693e629c79e04c4b87 ;;
+            first) ref=98a1d750804d48e71b7cc905c3ff6c7210b4e94e ;;
+            head) ref=8183f31944 ;;
+          esac
+          for file in rust/crates/squeal-engine/src/assembly/first.rs rust/crates/squeal-engine/src/assembly/groups.rs rust/crates/squeal-scheduler/src/asked.rs; do git show "$ref:$file" > "$file"; done
+      - name: Projects and runner groups
+        shell: bash
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          cd rust
+          cargo test --locked -j 4 -p squeal-engine --test assembly discovery::review_multi_two::two_projects_and_two_runner_groups -- --ignored --nocapture --test-threads=1 2>&1 | tee ../multi.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: multi-${{ matrix.side }}-${{ matrix.shard }}
+          path: multi.log
+  mutation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.13.0"
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Remove request guard
+        run: |
+          python3 - <<'PYM'
+          from pathlib import Path
+          p=Path('rust/crates/squeal-engine/src/assembly/first.rs')
+          s=p.read_text();line='                || self.scheduler.has_request()\n'
+          assert s.count(line)==1
+          p.write_text(s.replace(line,''))
+          print('MUTATION_APPLIED has_request_guard=True')
+          PYM
+      - name: Named red test
+        shell: bash
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          cd rust
+          set +e
+          cargo test --locked -j 4 -p squeal-engine --test assembly discovery::cut_wait::late::waiter::named_and_queued_before_the_edit -- --ignored --nocapture --test-threads=1 > ../mutation.log 2>&1
+          result=$?
+          cat ../mutation.log
+          echo "R2_MUTATION exit=$result"
+          test "$result" != 0 && grep -F 'test result: FAILED' ../mutation.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-guard
+          path: mutation.log
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8183f31944
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.19.0"
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Focused floor tests
+        shell: bash
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          cd rust
+          cargo fmt --check
+          cargo test --locked -j 4 -p squeal-engine --test assembly discovery::cut_wait::late:: -- --ignored --nocapture --test-threads=1
+          cargo test --locked -j 4 -p squeal-scheduler --test aside --test requested_group --test requested_choice --test promoted
+      - run: pnpm run lint
+      - run: pnpm run typecheck
+      - run: pnpm run build
+      - run: test -z "$(git status --porcelain)"

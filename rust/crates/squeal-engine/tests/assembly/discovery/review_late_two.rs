@@ -29,7 +29,7 @@ fn identified_late_cut(){
  let mode:usize=std::env::var("CASE").unwrap().parse().unwrap();
  let hold_ms=if round%2==0{3000}else{6000};
  let t=Scratch::new(&format!("r2-late-{mode}-{round}"));
- let mut e=busy::busy(&t,reg(&t));
+ let mut e=busy::busy_with(&t,reg(&t),r#"{"coverage":{"enabled":false},"baseline":{"onStart":"lookup-then-run-missing"}}"#);
  // The first pass has not run yet; all sixty files are in the initial listing.
  for i in 0..57{t.write(&format!("extra{i:02}.test.mjs"),"import {it} from 'vitest';it('extra',()=>{});");}
  if mode==5{
