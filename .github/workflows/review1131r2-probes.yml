@@ -1,0 +1,327 @@
+name: Review 1131 round 2 independent probes
+on:
+  push:
+    branches: [cez/60735288-rev-1131-r2]
+    paths: [.github/workflows/review1131r2-probes.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '6'
+jobs:
+  disk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [head, base, stable]
+        layout: [same, cross]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: squeal--v0.1.812
+          path: stable
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: review1131r2-bins
+          path: review-bins
+          run-id: 52567363963
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-bins
+          path: base-bins
+          run-id: 52560431247
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fixtures and binaries
+        run: |
+          chmod +x review-bins/* base-bins/*
+          mkdir -p stable/node_modules/@parcel r2-output
+          ln -s "$PWD/node_modules/@parcel/watcher" stable/node_modules/@parcel/watcher
+      - name: Run independent probe
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/r2-store /tmp/r2-scratch
+          sudo mount -t tmpfs -o size=64m,mode=0700,uid=$(id -u),gid=$(id -g) tmpfs /tmp/r2-store
+          sudo mount -t tmpfs -o size=64m,mode=0700,uid=$(id -u),gid=$(id -g) tmpfs /tmp/r2-scratch
+          timeout 2400 python3 review1131r2/disk.py '${{ matrix.side }}' '${{ matrix.layout }}' | tee r2-output/raw.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-results-disk-${{ matrix.side }}-${{ matrix.layout }}
+          path: |
+            r2-output
+            disk-*.log
+            perf-*.log
+            crash-*.log
+            trace-*.log
+  perf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        layout: [same, cross]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: squeal--v0.1.812
+          path: stable
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: review1131r2-bins
+          path: review-bins
+          run-id: 52567363963
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-bins
+          path: base-bins
+          run-id: 52560431247
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fixtures and binaries
+        run: |
+          chmod +x review-bins/* base-bins/*
+          mkdir -p stable/node_modules/@parcel r2-output
+          ln -s "$PWD/node_modules/@parcel/watcher" stable/node_modules/@parcel/watcher
+      - name: Run independent probe
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/r2-store /tmp/r2-scratch
+          sudo mount -t tmpfs -o size=256m,mode=0700,uid=$(id -u),gid=$(id -g) tmpfs /tmp/r2-store
+          sudo mount -t tmpfs -o size=256m,mode=0700,uid=$(id -u),gid=$(id -g) tmpfs /tmp/r2-scratch
+          timeout 600 python3 review1131r2/perf.py '${{ matrix.layout }}' | tee r2-output/raw.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-results-perf-${{ matrix.layout }}
+          path: |
+            r2-output
+            disk-*.log
+            perf-*.log
+            crash-*.log
+            trace-*.log
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: squeal--v0.1.812
+          path: stable
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: review1131r2-bins
+          path: review-bins
+          run-id: 52567363963
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-bins
+          path: base-bins
+          run-id: 52560431247
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fixtures and binaries
+        run: |
+          chmod +x review-bins/* base-bins/*
+          mkdir -p stable/node_modules/@parcel r2-output
+          ln -s "$PWD/node_modules/@parcel/watcher" stable/node_modules/@parcel/watcher
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Run independent probe
+        run: |
+          set -euo pipefail
+          timeout 900 python3 review1131r2/archive_probe.py | tee r2-output/raw.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-results-archive
+          path: |
+            r2-output
+            disk-*.log
+            perf-*.log
+            crash-*.log
+            trace-*.log
+  cap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [control, mutations]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: squeal--v0.1.812
+          path: stable
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: review1131r2-bins
+          path: review-bins
+          run-id: 52567363963
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-bins
+          path: base-bins
+          run-id: 52560431247
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fixtures and binaries
+        run: |
+          chmod +x review-bins/* base-bins/*
+          mkdir -p stable/node_modules/@parcel r2-output
+          ln -s "$PWD/node_modules/@parcel/watcher" stable/node_modules/@parcel/watcher
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Run independent probe
+        run: |
+          set -euo pipefail
+          timeout 2700 python3 review1131r2/cap_driver.py '${{ matrix.mode }}' | tee r2-output/raw.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-results-cap-${{ matrix.mode }}
+          path: |
+            r2-output
+            disk-*.log
+            perf-*.log
+            crash-*.log
+            trace-*.log
+  interop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: squeal--v0.1.812
+          path: stable
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: review1131r2-bins
+          path: review-bins
+          run-id: 52567363963
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-bins
+          path: base-bins
+          run-id: 52560431247
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fixtures and binaries
+        run: |
+          chmod +x review-bins/* base-bins/*
+          mkdir -p stable/node_modules/@parcel r2-output
+          ln -s "$PWD/node_modules/@parcel/watcher" stable/node_modules/@parcel/watcher
+      - name: Run independent probe
+        run: |
+          set -euo pipefail
+          timeout 300 python3 review1131r2/cap_interop.py review-bins/squeal stable/plugins/claude-code/dist/cli/squeal.mjs node_modules | tee r2-output/raw.log
+          timeout 180 review-bins/squeal_daemon service::cleaner::aging::tests:: --nocapture --test-threads=1 | tee r2-output/original-aging.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-results-interop
+          path: |
+            r2-output
+            disk-*.log
+            perf-*.log
+            crash-*.log
+            trace-*.log
+  crash:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [head, base, stable]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: squeal--v0.1.812
+          path: stable
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: review1131r2-bins
+          path: review-bins
+          run-id: 52567363963
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-bins
+          path: base-bins
+          run-id: 52560431247
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fixtures and binaries
+        run: |
+          chmod +x review-bins/* base-bins/*
+          mkdir -p stable/node_modules/@parcel r2-output
+          ln -s "$PWD/node_modules/@parcel/watcher" stable/node_modules/@parcel/watcher
+      - name: Run independent probe
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq strace
+          timeout 240 python3 review1131r2/crash.py '${{ matrix.side }}' | tee r2-output/raw.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-results-crash-${{ matrix.side }}
+          path: |
+            r2-output
+            disk-*.log
+            perf-*.log
+            crash-*.log
+            trace-*.log
