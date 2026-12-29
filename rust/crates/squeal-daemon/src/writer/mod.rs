@@ -3,6 +3,7 @@ mod ahead;
 mod database;
 mod queue;
 pub(crate) mod reader;
+pub mod recovery;
 mod stored;
 mod transaction;
 

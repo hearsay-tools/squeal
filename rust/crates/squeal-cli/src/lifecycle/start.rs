@@ -16,6 +16,9 @@ use std::thread;
 mod report;
 
 pub(super) fn run(repo: &Repo, io: &mut Io<'_>) -> Result<u8> {
+    if repo.dir.join("store.sqlite").try_exists()? {
+        squeal_daemon::writer::recovery::before_start(&repo.root)?;
+    }
     marks::clear(repo, io)?;
     let first = repo.read()?;
     let discover = legacy::ping(repo, first.record.as_ref(), now(io))?;

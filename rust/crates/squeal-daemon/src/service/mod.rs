@@ -493,7 +493,6 @@ fn serve_layout(
     after_bind: &dyn Fn(),
 ) -> io::Result<()> {
     let _panics = crate::panics::watch(&scratch);
-    let mut start = Start::new(&scratch, None);
     let guard = if inherited {
         ServerGuard::inherit(&scratch)?
     } else {
@@ -505,6 +504,12 @@ fn serve_layout(
             "this Squeal installation is no longer selected",
         ));
     }
+    let mut scratch = crate::writer::recovery::on_launch(scratch, anchor, &guard)?;
+    let damage = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    if scratch.is_live() {
+        scratch.damaged = Some(damage.clone());
+    }
+    let mut start = Start::new(&scratch, None);
     let controls = allocator::controls().map_err(|_| io::Error::other("allocator controls"))?;
     if controls.dirty_decay_ms != 1000 || controls.background_thread != cfg!(target_os = "linux") {
         return Err(io::Error::other("allocator settings"));
@@ -552,7 +557,10 @@ fn serve_layout(
     let mut expiry = Instant::now() + CONSUMER_EXPIRY;
     let mut away = false;
     loop {
-        if server.finished() || server.lifecycle() == Lifecycle::Stopping {
+        if server.finished()
+            || server.lifecycle() == Lifecycle::Stopping
+            || damage.load(std::sync::atomic::Ordering::Relaxed)
+        {
             service.registry.lock().unwrap().stop()
         }
         service.tick(Instant::now());

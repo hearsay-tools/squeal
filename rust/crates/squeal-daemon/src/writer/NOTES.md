@@ -145,3 +145,51 @@ pass, including if no connection remains. A submission resets it. For allocator
 purge, observe all three idle and shrink counters, purge **once** per idle
 period, not on each poll. Neither a checkpoint nor a shrink proves an RSS
 reduction.
+
+## Damaged stores (032-1124)
+
+`writer::recovery` is for live startup only, before **any** local connection
+can still be open. `start` needs it before reading the stop mark. The daemon
+needs it for a launch by a hook. It checks for a page too short to be SQLite,
+`SQLITE_CORRUPT`, `SQLITE_NOTADB`, or stable's mark naming this main file's
+exact device and inode. No full check on the start path. A busy, newer,
+unreadable or unsupported store is not evidence of damage.
+
+A deeper page can fail first during registration, before a daily check.
+Only the serving daemon arms its store handles. A CORRUPT or NOTADB at
+writer open, transaction or snapshot records the exact file in the same
+mark format (`found: daemon`) and asks the service to stop. The failed
+request can return `Unavailable`. The next owner checks the mark and locks
+again before replacement. Read-only CLI snapshots never write a mark.
+
+The native lifetime guard excludes the other native owner. The stable
+recovery and existing worktree locks exclude stable owners. Recheck under
+those locks. Take a nonblocking POSIX write lock on **every** damaged file
+before replacing any. This excludes even an idle WAL connection. A bare open
+before SQLite's first lock is not detectable. Never close another descriptor
+of that inode in this process while locked: that would drop the lock.
+`Scratch::database` revalidates the live layout by stat only.
+
+Build in a private directory on the same filesystem. Require a successful
+commit and TRUNCATE checkpoint before moving anything: SQLite close can
+hide a failed checkpoint on a full disk. A failure discards only this
+attempt's new files. Move the sidecars beside the archive, then atomically
+exchange the database with the replacement. No old data is removed.
+This is not one transaction across files: a crash can leave separated
+sidecars or a staged replacement. Main's `store.recovered` gives the status
+note. Stable reports corrupt code and lint stores without moving them. Native
+opens both on every launch, so it archives and rebuilds those too, with a
+message on stderr. A SessionStart that triggered recovery can report
+`unsafe clone layout` and suggest `squeal start`: the greeting still pins
+the old inode. The next SessionStart registers and sees intervening edits.
+Do not weaken layout validation to hide that first miss.
+
+As in stable, only main gets `integrity_check(10)`. The cleaner looks once
+per daemon start, after Ready and a quiet moment. It shares the 24-hour
+claim and live holder with stable. The read-only thread runs at lower
+priority. Its SQLite progress callback yields on activity, shutdown or after
+3 seconds, not a deadline on a blocking filesystem call. No answer gives
+back the claim for the next start. A confirmed problem marks the exact file
+under the recovery lock and stops the daemon. Only a new owner replaces it.
+On a warm 1,097,879,552-byte store (run 52562914470), two reads cost 0.56
+and 0.58 CPU seconds in Rust, 0.58 and 0.56 in Node.

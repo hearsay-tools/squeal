@@ -163,7 +163,7 @@ fn told(r: &Repo, event: &str, name: &str) -> (String, Duration) {
     });
     (said, took)
 }
-fn session_start(r: &Repo) -> String {
+pub(super) fn session_start(r: &Repo) -> String {
     told(r, "SessionStart", "session-start").0
 }
 

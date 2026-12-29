@@ -39,6 +39,8 @@ pub struct Scratch {
     runtime: Option<PathBuf>,
     id: String,
     identity: String,
+    /// Only the serving owner sets this. A CLI snapshot must not mark a store.
+    pub(crate) damaged: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl Scratch {
@@ -148,6 +150,7 @@ impl Scratch {
             common,
             id,
             identity,
+            damaged: None,
         })
     }
 }

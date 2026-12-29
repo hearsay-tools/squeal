@@ -102,7 +102,10 @@ impl Worker<'_> {
         let epoch = fence.and_then(Fence::sample);
         let tx = match begin(db, self.queue, job.behavior) {
             Ok(tx) => tx,
-            Err(error) => return Completion::RolledBack { job, error },
+            Err(error) => {
+                self.store.observe(&error);
+                return Completion::RolledBack { job, error };
+            }
         };
         let start = Instant::now();
         self.queue.beats().fetch_add(1, Ordering::Relaxed);
@@ -195,6 +198,7 @@ impl Worker<'_> {
             },
         };
         let rollback = tx.rollback();
+        self.store.observe(&error);
         self.queue.record(&job, start.elapsed(), 0, true);
         match rollback {
             Ok(()) => Completion::RolledBack { job, error },

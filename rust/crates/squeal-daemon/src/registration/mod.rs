@@ -15,6 +15,8 @@ mod remote;
 mod root_lock;
 mod shared;
 mod slots;
+pub(crate) use root_lock::mark_lock;
+pub(crate) use root_lock::recovery_locks;
 mod temp;
 mod threads;
 mod trace;
