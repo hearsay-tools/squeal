@@ -20,6 +20,15 @@ RUST
 RUST
 }
 case "$1" in
+oracle)
+ restore "$head"
+ printf 'mod review_result_oracle;\n' >> rust/crates/squeal-daemon/src/inventory/tests/mirror.rs
+ cat scripts/review-1118/result-helpers.rs >> rust/crates/squeal-daemon/src/results/mod.rs
+ REVIEW_ORACLE_EVENTS="$out/oracle-events.jsonl" timeout 1800 cargo test --manifest-path rust/Cargo.toml --locked -j 6 -p squeal-daemon --features dev-harness --lib review_result_oracle_1000 -- --nocapture --test-threads=1 > "$out/oracle-head.log" 2>&1
+ echo "oracle head exit=$?"; tail -n 22 "$out/oracle-head.log"
+ python3 scripts/review-1118/result-oracle.py "$out/oracle-events.jsonl" | tee "$out/oracle-summary.txt"
+ ;;
+
 repair|stream-complete|ownership)
  restore "$head"
  timeout 1200 cargo test --manifest-path rust/Cargo.toml --locked -j 6 -p squeal-daemon --features dev-harness --lib review_handover_ -- --nocapture --test-threads=1 > "$out/repair-head.log" 2>&1
