@@ -24,13 +24,18 @@ def holders(f):
     return result
 
 def owner(f):
-    for path in (Path(f.env['XDG_RUNTIME_DIR'])/'squeal').glob('*.sock'):
+    runtime=Path(f.env['XDG_RUNTIME_DIR'])
+    for path in list((runtime/'squeal').glob('*.sock'))+list(runtime.glob('*.sock')):
         try:
             with socket.socket(socket.AF_UNIX) as s:
                 s.settimeout(.3);s.connect(str(path))
                 pid,_,_=struct.unpack('3i',s.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))
                 if pid in holders(f):return pid,stat_process(pid)
-        except OSError:pass
+                # Stable's front desk delegates SQLite to a store process.
+                s.sendall(b'{"type":"ping"}\n');answer=s.recv(65536)
+                value=json.loads(answer)
+                if value.get('root')==str(f.root) and value.get('pid')==pid:return pid,stat_process(pid)
+        except (OSError,ValueError):pass
     return None
 
 def end_owner(f,owned):

@@ -1,5 +1,5 @@
 name: Review 1124 native R3
-# Parent-requested quiescent400 evidence and stable tag three trials per Node.
+# Fix stable front-desk endpoint discovery; retained native quiescent outcomes are green.
 on:
   push:
     branches: [cez/60735288-rev-1124]
