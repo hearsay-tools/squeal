@@ -161,3 +161,46 @@ fn probe(path: &Path) -> rusqlite::Result<i64> {
     }
     Ok(version)
 }
+
+/// Stable and native daemons both honour this mark. Only the next owner
+/// may replace the file. The check used this layout, not just this path.
+#[cfg(feature = "daemon-allocator")]
+pub(crate) fn mark(layout: &Scratch, at: i64, problem: &str) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    use squeal_json::{object, to_string};
+    use std::io::Write;
+    let _guard = crate::registration::mark_lock(layout.common_dir())?;
+    let path = layout.database(StoreKind::Main)?;
+    if marked(&path).is_some() {
+        return Ok(());
+    }
+    let meta = fs::symlink_metadata(&path)?;
+    let file = object! {"dev" => meta.dev() as i64, "ino" => meta.ino() as i64};
+    let note = object! {"at" => at, "file" => file, "found" => "full-check", "problem" => problem};
+    let mark = path.with_extension("sqlite.check-failed");
+    let temp = path.with_extension(format!("sqlite.check-{}", crate::primitives::random_hex()?));
+    let mut out = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&temp)?;
+    out.write_all(to_string(&note).as_bytes())?;
+    out.sync_all()?;
+    layout.database(StoreKind::Main)?;
+    // Preserve an old mark for another inode. No reader of it may see a
+    // partial document, even across a crash.
+    match renameat_with(CWD, &temp, CWD, &mark, RenameFlags::NOREPLACE) {
+        Err(rustix::io::Errno::EXIST) => {
+            let old = fs::symlink_metadata(&mark)?;
+            if !old.is_file()
+                || old.nlink() != 1
+                || old.uid() != rustix::process::geteuid().as_raw()
+            {
+                return Err(io::Error::other("unsafe store mark"));
+            }
+            renameat_with(CWD, temp, CWD, mark, RenameFlags::EXCHANGE)?;
+        }
+        result => result?,
+    }
+    Ok(())
+}

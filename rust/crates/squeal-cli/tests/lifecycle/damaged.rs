@@ -174,7 +174,8 @@ fn zero_page(r: &Repo, name: &str) {
         .write(true)
         .open(r.dir.join("store.sqlite"))
         .unwrap();
-    file.write_all_at(&[0; 4096], u64::from(page - 1) * 4096).unwrap();
+    file.write_all_at(&[0; 4096], u64::from(page - 1) * 4096)
+        .unwrap();
 }
 
 #[test]
@@ -224,4 +225,42 @@ fn a_missing_wal_and_a_mark_for_a_previous_file_are_not_damage() {
             .exists([])
             .unwrap()
     );
+}
+
+fn await_check(ready: impl Fn() -> bool) {
+    let end = Instant::now() + Duration::from_secs(8);
+    while !ready() {
+        assert!(Instant::now() < end, "no answer from the daily check");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_daily_check_marks_a_bad_index_and_stops_before_the_next_start_recovers_it() {
+    let r = made();
+    zero_page(&r, "test_file_keys_by_key");
+    r.run(&["start"], 0);
+    let mark = r.dir.join("store.sqlite.check-failed");
+    await_check(|| mark.exists());
+    assert!(fs::read_to_string(&mark).unwrap().contains("full-check"));
+    await_check(|| {
+        socket::ping(
+            &r.layout().unwrap(),
+            Instant::now() + Duration::from_secs(1),
+        )
+        .is_err()
+    });
+    r.run(&["start"], 0);
+    assert!(!mark.exists());
+    let text = String::from_utf8(r.run(&["status", "--notes"], 0).stdout).unwrap();
+    assert!(text.contains("full integrity check"), "{text}");
+}
+
+#[test]
+fn a_healthy_check_leaves_a_day_claim_but_no_holder() {
+    let r = made();
+    r.run(&["start"], 0);
+    await_check(|| {
+        r.db().query_row("SELECT count(*) FROM meta WHERE key='store.full-check' AND NOT EXISTS(SELECT 1 FROM meta WHERE key='store.full-check.holder')", [], |row| row.get::<_, i64>(0)).unwrap() == 1
+    });
 }

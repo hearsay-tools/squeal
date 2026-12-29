@@ -17,6 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 mod aging;
+mod daily;
 pub(crate) mod removal;
 
 const FIRST: Duration = Duration::from_mins(1);
@@ -34,7 +35,16 @@ pub(super) fn spawn(desk: &Arc<Desk>) -> io::Result<JoinHandle<()>> {
         .name("cleaner".into())
         .spawn(move || {
             if let Some(service) = desk.0.get() {
-                Cleaner::new(service).run(FIRST, LOOK);
+                let mut cleaner = Cleaner::new(service);
+                let start = Instant::now();
+                if service.scratch.is_live()
+                    && cleaner.rest(Duration::from_secs(2)).is_ok()
+                    && let Err(e) = cleaner.daily()
+                    && e.kind() != io::ErrorKind::Interrupted
+                {
+                    eprintln!("store integrity check: {e}");
+                }
+                cleaner.run(FIRST.saturating_sub(start.elapsed()), LOOK);
             }
         })
 }
