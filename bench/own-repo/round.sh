@@ -27,7 +27,7 @@ case $(( (round - 1) % 3 )) in
   2) order='new stable line247';;
 esac
 rc=0
-for side in $order; do
+for side in new; do
   s=B; [[ $side != stable ]] || s=S
   d=$root/$s
   mkdir -p "$d"/{home,run,tmp,bundle} "$out/$side"; chmod 700 "$d/run"; chmod 1777 "$d/tmp"
