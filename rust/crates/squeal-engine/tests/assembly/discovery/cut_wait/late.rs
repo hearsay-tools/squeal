@@ -179,6 +179,9 @@ fn a_first_part_does_not_forget_the_rest_of_a_wide_edit() {
     release(&t);
     let batch = busy::outcome(&mut e);
     assert!(e.partial_inventory() && batch.files.len() < 9);
+    // Release the two-minute quiet wait of the remaining readers, without
+    // enqueuing any of them. They must already be in the queue.
+    e.commit_moment();
     until_in(35, || {
         pump(&mut e, now());
         let files = e.status().files;
