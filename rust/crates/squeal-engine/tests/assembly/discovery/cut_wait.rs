@@ -26,6 +26,13 @@ await import(bundle);
 /// Three tests, which is a long list here. The edits end the walks of two, so
 /// none of them gets a first part.
 fn engine(t: &Scratch) -> WorktreeEngine {
+    busy(t, wrapped(t))
+}
+
+#[path = "cut_wait/late.rs"]
+mod late;
+
+fn wrapped(t: &Scratch) -> Registration {
     let mut reg = t.reg();
     let bundle = squeal_json::Value::from(reg.cli.to_str().unwrap());
     let prefix = squeal_json::Value::from(squeal_wire::MARKER);
@@ -33,7 +40,7 @@ fn engine(t: &Scratch) -> WorktreeEngine {
     let wrap = format!("const bundle={bundle}, prefix={prefix};\n{HOLD}");
     fs::write(&reg.cli, wrap).unwrap();
     reg.whole_listing = 2;
-    busy(t, reg)
+    reg
 }
 
 /// No test reads this file, so the run goes on beside its listing.

@@ -55,7 +55,7 @@ enum Gap {
 const PASS: &str = "export default 1;";
 const FAIL: &str = "export default 2;";
 
-fn branch(t: &Scratch) {
+pub(super) fn branch(t: &Scratch) {
     use crate::scratch::git;
     for (name, value) in [("broken", FAIL), ("original", PASS)] {
         git(t, &["switch", "-c", name]);
