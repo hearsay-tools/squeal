@@ -51,7 +51,11 @@ fn rand(state: &mut u64, n: usize) -> usize {
 #[test]
 fn review_a_random_oracle() {
     let total = std::env::var("REVIEW_SERIES").ok().and_then(|s| s.parse().ok()).unwrap_or(1024);
-    for seed in 1..=total {
+    let selected=std::env::var("REVIEW_SEEDS").ok();
+    let seeds:Vec<usize>=selected.map_or_else(||(1..=total).collect(),|s|s.split(',').map(|x|x.parse().unwrap()).collect());
+    let pinned=std::env::var("REVIEW_PINNED_WRITER").is_ok();
+    let dump=std::env::var("REVIEW_DUMP_ROWS").is_ok();
+    for seed in seeds {
         let mut dice = seed as u64 * 7919;
         let n = 2 + rand(&mut dice, 9);
         let mut s = Store::new();
@@ -88,13 +92,24 @@ fn review_a_random_oracle() {
                 },
                 7 => cache::forget(),
                 8 => foreign(&s,"INSERT OR REPLACE INTO test_file_keys SELECT 'stable',project,path,key,revision,pending FROM test_file_keys WHERE key IS NOT NULL ORDER BY worktree_id LIMIT 1; INSERT OR REPLACE INTO worktree_environment_hashes SELECT 'stable',project,hash,recorded_at FROM worktree_environment_hashes ORDER BY worktree_id LIMIT 1;"),
-                9 => foreign(&s,"DELETE FROM test_file_keys WHERE worktree_id='stable'; DELETE FROM worktree_environment_hashes WHERE worktree_id='stable';"),
+                9 => foreign(&s,if pinned {"DELETE FROM test_file_keys WHERE worktree_id IN ('stable','stable-old'); DELETE FROM worktree_environment_hashes WHERE worktree_id IN ('stable','stable-old');"} else {"DELETE FROM test_file_keys WHERE worktree_id='stable'; DELETE FROM worktree_environment_hashes WHERE worktree_id='stable';"}),
                 10 => {
                     let inv = inventory(&trees[who],who,at);
                     cache::age();
                     let tx = s.db.transaction().unwrap(); inv.replace_tracked(&tx).unwrap();
                     let sweep = inv.sweep(&tx).unwrap(); tx.commit().unwrap();
-                    foreign(&s,"INSERT OR REPLACE INTO test_file_keys SELECT 'stable',project,path,key,1,NULL FROM test_file_imports ORDER BY path,key LIMIT 1; INSERT OR REPLACE INTO worktree_environment_hashes SELECT 'stable',project,environment,1 FROM test_file_imports ORDER BY path,key LIMIT 1;");
+                    if pinned {
+                        let (path,key):(String,String)=s.db.query_row("SELECT path,key FROM test_file_keys WHERE key IS NOT NULL AND worktree_id LIKE 'tree%' ORDER BY worktree_id,project,path LIMIT 1",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
+                        let old=format!("review-old-{seed}-{step}");
+                        foreign(&s,&format!("INSERT OR REPLACE INTO test_file_imports SELECT project,path,'{old}',environment,imports,1 FROM test_file_imports WHERE project='app' AND path='{path}' AND key='{key}'; INSERT OR REPLACE INTO test_file_keys VALUES ('stable','app','{path}','{key}',1,NULL),('stable-old','app','{path}','{old}',1,NULL); INSERT OR REPLACE INTO worktree_environment_hashes SELECT 'stable',project,environment,1 FROM test_file_imports WHERE project='app' AND path='{path}' AND key='{key}'; INSERT OR REPLACE INTO worktree_environment_hashes SELECT 'stable-old',project,environment,1 FROM test_file_imports WHERE project='app' AND path='{path}' AND key='{key}';"));
+                        if dump {eprintln!("CHOICE A seed={seed} step={step} live_path={path} live_key={key} constructed={old}");}
+                    } else {
+                        if dump {
+                            let choice:(String,String,String)=s.db.query_row("SELECT path,key,environment FROM test_file_imports ORDER BY path,key LIMIT 1",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+                            eprintln!("CHOICE A seed={seed} step={step} chosen={choice:?}");
+                        }
+                        foreign(&s,"INSERT OR REPLACE INTO test_file_keys SELECT 'stable',project,path,key,1,NULL FROM test_file_imports ORDER BY path,key LIMIT 1; INSERT OR REPLACE INTO worktree_environment_hashes SELECT 'stable',project,environment,1 FROM test_file_imports ORDER BY path,key LIMIT 1;");
+                    }
                     if let Some(sweep) = sweep { let tx = s.db.transaction().unwrap(); assert!(sweep.until(&tx,parts::far()).unwrap().is_none()); tx.commit().unwrap(); }
                 },
                 11 => { let tx = s.db.transaction().unwrap(); crate::results::invalidate(&tx,&format!("tree{who}"),None).unwrap(); tx.commit().unwrap(); oracle(&s,"A withdrawn"); },
@@ -109,9 +124,14 @@ fn review_a_random_oracle() {
             }
             if trees[who].active { publish(&mut s,&trees[who],who,at); }
             oracle(&s,&format!("A seed={seed} step={step} event={event} trees={n}"));
+            if dump && seed==513 && (36..=45).contains(&step) { dump_rows(&s,seed,&step.to_string()); }
         }
         // Make every file eligible for one final whole pass, including delisted files.
         cache::age(); s.publish(&listing("all",12)); oracle(&s,"A final whole");
+        let orphan_env=s.count("SELECT count(*) FROM environment_walks e WHERE NOT EXISTS (SELECT 1 FROM worktree_environment_hashes h WHERE h.project=e.project AND h.hash=e.environment) AND NOT EXISTS (SELECT 1 FROM test_file_imports i WHERE i.project=e.project AND i.environment=e.environment)");
+        eprintln!("CLEAN A seed={seed} orphan_imports={} orphan_environments={orphan_env}",s.count(ORPHANS));
+        if dump {dump_rows(&s,seed,"final");}
+        if pinned {assert_eq!(s.count(ORPHANS),0);assert_eq!(orphan_env,0);}
         let mut h = Sha256::new();
         for sql in ["SELECT project,path,key,environment,hex(imports) FROM test_file_imports ORDER BY 1,2,3", "SELECT project,environment,files,roots,hex(imports) FROM environment_walks ORDER BY 1,2"] {
             let mut q = s.db.prepare(sql).unwrap(); let cols = q.column_count();
@@ -218,4 +238,15 @@ fn review_guards() {
     let mut s=Store::new(); let a=listing("tree0",4); s.publish(&a);
     foreign(&s,"INSERT INTO test_file_imports SELECT project,path,'orphan',environment,imports,1 FROM test_file_imports WHERE path='t1';");
     cache::age(); s.publish(&a); assert_eq!(s.count(ORPHANS),0,"whole pass must eventually run");
+}
+
+fn dump_rows(s:&Store,seed:usize,at:&str) {
+    for (table,sql) in [
+      ("imports","SELECT i.project,i.path,i.key,i.environment,hex(i.imports),coalesce((SELECT group_concat(worktree_id,',') FROM (SELECT worktree_id FROM test_file_keys k WHERE k.project=i.project AND k.path=i.path AND k.key=i.key ORDER BY worktree_id)),'') FROM test_file_imports i ORDER BY 1,2,3"),
+      ("environments","SELECT e.project,e.environment,e.files,e.roots,hex(e.imports),coalesce((SELECT group_concat(worktree_id,',') FROM (SELECT worktree_id FROM worktree_environment_hashes h WHERE h.project=e.project AND h.hash=e.environment ORDER BY worktree_id)),'') FROM environment_walks e ORDER BY 1,2")
+    ] {
+      let mut q=s.db.prepare(sql).unwrap();let cols=q.column_count();
+      let rows=q.query_map([],|r|(0..cols).map(|i|r.get::<_,String>(i)).collect::<Result<Vec<_>>>()).unwrap();
+      for row in rows {eprintln!("ROW A seed={seed} at={at} table={table} data={}",squeal_json::to_string(&squeal_json::Value::from(row.unwrap())));}
+    }
 }

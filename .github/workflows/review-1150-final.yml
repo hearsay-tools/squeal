@@ -1,0 +1,43 @@
+name: Review 1150 final comparison
+on:
+  push:
+    branches: [cez/60735288-rev-1150]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '6'
+  RUSTUP_TOOLCHAIN: '1.100.1'
+jobs:
+  bounded-followup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Exact toolchain
+        working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - name: Trace the differing seeds; compare 1024 with fixed writer inputs; two repaired mutations
+        run: |
+          mkdir results
+          python3 bench/review-1150/followup.py | tee results/followup.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1150-final
+          path: results/

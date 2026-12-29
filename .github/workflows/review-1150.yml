@@ -1,7 +1,6 @@
 name: Independent review 1150
 on:
-  push:
-    branches: [cez/60735288-rev-1150]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
