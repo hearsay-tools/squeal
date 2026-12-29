@@ -1594,6 +1594,7 @@ dependencies = [
  "squeal-keys",
  "squeal-policy",
  "squeal-presence",
+ "squeal-remote",
  "squeal-store",
  "squeal-text",
  "squeal-zone",
