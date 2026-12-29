@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use squeal_json::{JsString, Value};
-use squeal_policy::{ConfigFile, LoadedPolicy, read_config};
+use squeal_policy::{ConfigFile, LoadedPolicy, read_background};
 use squeal_sections::inputs::{CodePolicy, RuntimeFileRule, RuntimePolicy};
 use squeal_states::{PolicyFacts, PolicyView};
 
@@ -37,7 +37,8 @@ impl Policies {
         if let Some(policy) = self.roots.borrow().get(root) {
             return Rc::clone(policy);
         }
-        let policy = Rc::new(RootPolicy::of(&read_config(root)));
+        let (file, loaded) = read_background(root);
+        let policy = Rc::new(RootPolicy::of(&file, loaded));
         self.roots
             .borrow_mut()
             .insert(root.to_owned(), Rc::clone(&policy));
@@ -68,13 +69,13 @@ impl Policies {
 }
 
 impl RootPolicy {
-    fn of(file: &ConfigFile) -> Self {
+    fn of(file: &ConfigFile, loaded: LoadedPolicy) -> Self {
         let file_sets = |section: &str, key: &str| {
             matches!(file, ConfigFile::Object(object)
                 if object.get(section).and_then(|s| s.get(key)).and_then(Value::as_bool) == Some(true))
         };
         Self {
-            loaded: LoadedPolicy::of(file),
+            loaded,
             file_sets_crap: file_sets("crap", "enabled"),
             file_sets_untested: file_sets("coverage", "untested"),
             facts: OnceCell::new(),

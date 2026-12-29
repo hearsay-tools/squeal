@@ -40,6 +40,8 @@ pub(crate) struct Loaded {
     pub unparsed: bool,
     /// The path of each key the shape does not know.
     pub unknown_keys: Vec<JsString>,
+    pub rejected: Vec<&'static str>,
+    pub check_problems: Option<std::ops::Range<usize>>,
 }
 
 /// `loadConfigFile` past its read: `file` over `defaults` by `shape`.
@@ -49,6 +51,8 @@ pub(crate) fn load(file: &ConfigFile, shape: Shape, defaults: &Object) -> Loaded
         problems: vec![problem],
         unparsed: true,
         unknown_keys: Vec::new(),
+        rejected: Vec::new(),
+        check_problems: None,
     };
     match file {
         ConfigFile::Missing => Loaded {
@@ -56,6 +60,8 @@ pub(crate) fn load(file: &ConfigFile, shape: Shape, defaults: &Object) -> Loaded
             problems: Vec::new(),
             unparsed: false,
             unknown_keys: Vec::new(),
+            rejected: Vec::new(),
+            check_problems: None,
         },
         ConfigFile::Unreadable(error) => unparsed(js!("could not be read: ", error)),
         ConfigFile::NotJson(message) => unparsed(js!("not valid JSON (", message, ")")),
@@ -74,6 +80,8 @@ pub(crate) fn load(file: &ConfigFile, shape: Shape, defaults: &Object) -> Loaded
                 problems: found.problems,
                 unparsed: false,
                 unknown_keys: found.unknown_keys,
+                rejected: found.rejected,
+                check_problems: found.check_problems,
             }
         }
     }
@@ -83,6 +91,8 @@ pub(crate) fn load(file: &ConfigFile, shape: Shape, defaults: &Object) -> Loaded
 struct Found {
     problems: Vec<JsString>,
     unknown_keys: Vec<JsString>,
+    rejected: Vec<&'static str>,
+    check_problems: Option<std::ops::Range<usize>>,
 }
 
 fn merge(
@@ -95,7 +105,9 @@ fn merge(
     let mut result = defaults.clone();
     for (key, value) in given.iter() {
         let path = js!(prefix, key);
-        match shape.iter().find(|(name, _)| key == name) {
+        let rule = shape.iter().find(|(name, _)| key == name);
+        let before = found.problems.len() - found.unknown_keys.len();
+        match rule {
             None => {
                 found.problems.push(unknown_key(&path));
                 found.unknown_keys.push(path);
@@ -103,6 +115,10 @@ fn merge(
             Some((_, Rule::Leaf(leaf))) => match leaf(value) {
                 Verdict::Fits => result.insert(key, value.clone()),
                 Verdict::Kept(kept, problems) => {
+                    if prefix.is_empty() && key == "checks" && !problems.is_empty() {
+                        let start = found.problems.len();
+                        found.check_problems = Some(start..start + problems.len());
+                    }
                     result.insert(key, kept);
                     found.problems.extend(problems);
                 }
@@ -133,6 +149,14 @@ fn merge(
                     result.insert(key, merged);
                 }
             },
+        }
+        // Record the rejected section where we know the rule. Never classify
+        // a diagnostic by parsing its text or a user-supplied key.
+        if prefix.is_empty()
+            && let Some((name, _)) = rule
+            && found.problems.len() - found.unknown_keys.len() > before
+        {
+            found.rejected.push(name);
         }
     }
     result

@@ -30,6 +30,25 @@ pub enum ConfigFile {
 /// Reads `<root>/squeal.config.json`. Its bytes are decoded as UTF-8 with U+FFFD for invalid
 /// sequences, as `readFileSync(path, "utf8")` decodes them, then parsed as `JSON.parse` does.
 pub fn read_config(root: &Path) -> ConfigFile {
+    read(root).map_or_else(|file| file, |bytes| parse_config(&bytes))
+}
+
+/// Status uses the same group decisions and source locations as the daemon.
+pub fn read_background(root: &Path) -> (ConfigFile, crate::LoadedPolicy) {
+    match read(root) {
+        Err(file) => {
+            let loaded = crate::LoadedPolicy::of(&file);
+            (file, loaded)
+        }
+        Ok(bytes) => {
+            let file = parse_config(&bytes);
+            let loaded = crate::LoadedPolicy::background(&file, &bytes);
+            (file, loaded)
+        }
+    }
+}
+
+fn read(root: &Path) -> Result<Vec<u8>, ConfigFile> {
     let path = root.join(POLICY_FILE);
     let mut bytes = Vec::new();
     let read = File::open(&path)
@@ -39,12 +58,12 @@ pub fn read_config(root: &Path) -> ConfigFile {
                 .map_err(|error| (error, "read"))
         });
     if let Err((error, syscall)) = read {
-        return match error.raw_os_error() {
+        return Err(match error.raw_os_error() {
             Some(code) if is_missing(code) => ConfigFile::Missing,
             _ => ConfigFile::Unreadable(node_error(&error, syscall, &path)),
-        };
+        });
     }
-    parse_config(&bytes)
+    Ok(bytes)
 }
 
 /// The daemon reads only a regular file up to 1 MiB. A missing file gives
@@ -69,7 +88,10 @@ pub fn load_bounded_policy(root: &Path) -> io::Result<crate::LoadedPolicy> {
     if bytes.len() > LIMIT as usize {
         return Err(io::Error::other("squeal.config.json exceeds 1 MiB"));
     }
-    Ok(crate::LoadedPolicy::of(&parse_config(&bytes)))
+    Ok(crate::LoadedPolicy::background(
+        &parse_config(&bytes),
+        &bytes,
+    ))
 }
 
 pub(crate) fn parse_config(bytes: &[u8]) -> ConfigFile {

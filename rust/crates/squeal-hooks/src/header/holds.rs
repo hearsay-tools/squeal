@@ -45,7 +45,11 @@ fn start(hold: &Hold, d: &Display) -> J {
             d.command,
             " start` ends the hold."
         ],
-        Hold::Settings { reason } => js![
+        Hold::Settings {
+            reason,
+            partial: true,
+        } => js![reason, "."],
+        Hold::Settings { reason, .. } => js![
             settings_text(reason),
             ". Edits are recorded and not run until it loads; ",
             settings_hint(d.command)
@@ -93,6 +97,9 @@ impl Header {
                 .map(|(id, h)| {
                     let e = match h {
                         Hold::Merge { .. } => object! {"cause"=>"merge"},
+                        Hold::Settings { partial: true, .. } => {
+                            object! {"cause"=>"settings","partial"=>true}
+                        }
                         Hold::Settings { .. } => object! {"cause"=>"settings"},
                         Hold::Command(c) => {
                             object! {"cause"=>"command","command"=>&c.command,"pid"=>c.pid}
@@ -107,7 +114,14 @@ impl Header {
     /// Its hold names the reason, so nothing else repeats it.
     pub(super) fn settings_held(&self) -> bool {
         let mut holds = self.holds.iter();
-        holds.any(|h| matches!(h, Hold::Settings { .. }))
+        holds.any(|h| matches!(h, Hold::Settings { partial: false, .. }))
+    }
+
+    /// A fallback for a single group never suspends Stop or late notices.
+    pub fn worktree_held(&self) -> bool {
+        self.holds
+            .iter()
+            .any(|h| !matches!(h, Hold::Settings { partial: true, .. }))
     }
 
     fn remaining(&self) -> J {
@@ -171,15 +185,25 @@ impl Header {
             if let (Some(id), Some(text)) = (prior["id"].as_js_str(), ended(&prior["ended"])) {
                 told.insert(id);
                 // Another reason is not the end of this hold.
-                let unloaded = self.settings_held() && settings(prior);
+                let unloaded = settings(prior)
+                    && self
+                        .holds
+                        .iter()
+                        .any(|h| matches!(h, Hold::Settings { .. }));
                 if !ids.contains(id) && !unloaded {
-                    ends.push(text)
+                    if prior["ended"]["partial"] == Value::Bool(true) {
+                        out.hold_lines.push(
+                            "SQUEAL · the manual fallback for squeal.config.json ended.".into(),
+                        );
+                    } else {
+                        ends.push(text)
+                    }
                 }
             }
         }
         let rev = self.revision();
         for (i, text) in ends.iter().enumerate() {
-            let line = if !engine && self.holds.is_empty() {
+            let line = if !engine && !self.worktree_held() {
                 js![
                     "SQUEAL · validating again at revision ",
                     rev,
@@ -187,7 +211,7 @@ impl Header {
                     text,
                     ", so edits run their tests again."
                 ]
-            } else if self.holds.is_empty() && i + 1 == ends.len() {
+            } else if !self.worktree_held() && i + 1 == ends.len() {
                 let running = if b.running == 0 {
                     String::new()
                 } else {
@@ -218,6 +242,10 @@ impl Header {
         let mut now = false;
         for (id, h) in b.hold_ids.iter().zip(&self.holds) {
             if told.contains(id) || !engine && !matches!(h, Hold::Settings { .. }) {
+                continue;
+            }
+            if matches!(h, Hold::Settings { partial: true, .. }) {
+                out.hold_lines.push(js!["SQUEAL · ", start(h, d)]);
                 continue;
             }
             now |= matches!(h, Hold::Merge { .. } | Hold::Settings { .. });
