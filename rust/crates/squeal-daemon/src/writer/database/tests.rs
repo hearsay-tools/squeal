@@ -114,6 +114,38 @@ fn seed(tx: &Transaction<'_>, wt: &str, paths: &[String], fail: bool) -> Result<
 }
 
 #[test]
+fn large_writes_use_the_main_writers_cache_and_memory_temp_store() -> Result<()> {
+    let (_tmp, scratch, mut db) = fixture();
+    let settings = |db: &Connection| -> Result<(i64, i64)> {
+        db.query_row(
+            "SELECT cache_size, temp_store FROM pragma_cache_size, pragma_temp_store",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+    };
+    assert_eq!(settings(&db)?, (-16384, 2));
+    let tx = db.transaction()?;
+    // Force the temporary database above the default cache size. A file-backed
+    // temp database reports `delete`, even when its filename is hidden.
+    tx.execute_batch(
+        "CREATE TEMP TABLE copies AS SELECT zeroblob(8388608) AS data;
+                      UPDATE copies SET data=zeroblob(4194304)",
+    )?;
+    let journal: String = tx.query_row("PRAGMA temp.journal_mode", [], |r| r.get(0))?;
+    assert_eq!(journal, "memory");
+    tx.rollback()?;
+    db.execute_batch("PRAGMA shrink_memory")?;
+    Database::new(&scratch, StoreKind::Main)
+        .unwrap()
+        .validate(&db)
+        .unwrap();
+    assert_eq!(settings(&db)?, (-16384, 2));
+    let reader = snapshot(&scratch, StoreKind::Main, |tx| settings(tx)).unwrap();
+    assert_eq!(reader, settings(&Connection::open_in_memory()?)?);
+    Ok(())
+}
+
+#[test]
 fn snapshot_always_checks_live_schema_and_pragmas() -> io::Result<()> {
     let (_tmp, scratch, main) = fixture();
     for kind in StoreKind::ALL {
