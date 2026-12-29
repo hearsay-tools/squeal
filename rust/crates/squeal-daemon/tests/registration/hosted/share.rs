@@ -261,3 +261,26 @@ fn status_gets_the_wait_only_for_the_queued_key_and_ps_gets_one_count() {
     assert!(!retire(&other).failed);
     assert_eq!(h.finish(), Health::Ended);
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn the_same_edit_in_two_roots_does_not_wait() {
+    let (h, peer, starts) = pair("same-edit", "// first");
+    let owner = h.start(&h.repo.root).unwrap();
+    wait(|| current(&owner));
+    let other = h.start(&peer).unwrap();
+    wait(|| current(&other));
+    let file = h.repo.root.join("x.test.mjs");
+    let edited = fs::read_to_string(&file)
+        .unwrap()
+        .replace("// first", BLOCK);
+    assert!(edited.contains(BLOCK));
+    fs::write(&file, &edited).unwrap();
+    wait(|| fs::read_to_string(&starts).unwrap().lines().count() == 2);
+    fs::write(peer.join("x.test.mjs"), &edited).unwrap();
+    wait(|| fs::read_to_string(&starts).unwrap().lines().count() == 3);
+    assert_eq!(fs::read_to_string(starts).unwrap(), "repo\nrepo\npeer\n");
+    assert!(!retire(&owner).failed);
+    assert!(!retire(&other).failed);
+    assert_eq!(h.finish(), Health::Ended);
+}

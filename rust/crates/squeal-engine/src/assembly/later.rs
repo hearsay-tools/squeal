@@ -69,7 +69,9 @@ pub(super) struct Later {
 impl Later {
     /// Whether the store may have a result for this file that no listing saw.
     pub fn wants(&self, file: &TestFileRef) -> bool {
-        self.asked.all || self.asked.named.contains_key(file)
+        self.asked.all
+            || self.asked.named.contains_key(file)
+            || self.prompt.is_some() && self.told.named.contains_key(file)
     }
     pub fn confirms(&mut self, file: &TestFileRef) {
         self.confirm.insert(file.clone());
@@ -115,7 +117,9 @@ impl Later {
 impl WorktreeEngine {
     pub(super) fn ask_lookup(&mut self, now: u64, file: &TestFileRef, key: &str) {
         self.later.told.named.insert(file.clone(), key.to_owned());
-        self.later.prompt.get_or_insert(now.saturating_add(750));
+        // This was picked for a run. Unlike a broadcast, ask at the next
+        // safe boundary even if the remaining queue is not drained yet.
+        self.later.prompt = Some(now);
     }
 
     /// Another worktree of the clone has stored results for these files at
@@ -140,7 +144,9 @@ impl WorktreeEngine {
                     && self.share_claim(file, key).is_some()
                     && self.scheduler.wait_on_peer(now, id, key, None)
                 {
-                    self.later.prompt.get_or_insert(now.saturating_add(750));
+                    self.later
+                        .prompt
+                        .get_or_insert(now.saturating_add(PAUSE_MS));
                 }
             }
         }
@@ -196,10 +202,9 @@ impl WorktreeEngine {
     pub fn take_later(&mut self, now: u64) -> bool {
         // An unsent run would be dropped by a listing and count as crashed. A
         // runner that cannot keep its walks gets them with its next listing.
-        let prompt = self
-            .later
-            .prompt
-            .is_some_and(|at| now >= at || self.flights.is_empty() && self.planner_wake.is_some());
+        let prompt = self.later.prompt.is_some_and(|at| {
+            self.flights.is_empty() && (now >= at || self.planner_wake.is_some())
+        });
         if !prompt && !self.later.due(now)
             || !self.control().ready
             || !prompt && !self.can_grow_files()
@@ -216,11 +221,6 @@ impl WorktreeEngine {
                 .any(|(id, _, key)| self.lacks(&self.inventory.file(&self.ledger, id), &key.key));
         if told.none() {
             return false;
-        }
-        for (file, key) in &told.named {
-            if let Some(id) = self.inventory.id(&self.ledger, file) {
-                self.scheduler.defer(id, key, 0);
-            }
         }
         self.later.asked.all |= told.all;
         self.later.asked.named.extend(told.named);
