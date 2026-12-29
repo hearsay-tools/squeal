@@ -12,13 +12,16 @@ pub(super) struct Claim {
     /// From first sight, on this scheduler's monotonic clock.
     until: Option<u64>,
     owner: Option<String>,
+    /// Knowing a row exists is not proof that lookup has tried it.
+    pending: Option<String>,
     /// If lookup refused that run, run here instead of looking it up again.
     checked: Option<String>,
 }
 
 impl Entry {
     fn shares(&self, key: &str) -> bool {
-        !self.work.forced
+        self.phase.goes_on(&[])
+            && !self.work.forced
             && !self.work.second
             && self.work.key == key
             && !self.work.edited
@@ -58,7 +61,7 @@ impl Scheduler {
         let end = *e.claim.until.get_or_insert(now.saturating_add(bound));
         match peer {
             Some(Peer::Stored(run)) => {
-                e.claim.checked = Some(run);
+                e.claim.pending = Some(run);
                 e.claim.owner = None;
             }
             _ if e.explicit || now >= end => return false,
@@ -68,7 +71,29 @@ impl Scheduler {
             }
             None => e.claim.owner = None,
         }
-        self.defer(id, key, end.min(now.saturating_add(1000)))
+        // The native result is already available. Batch it into the next
+        // listing rather than racing the one-second liveness recheck.
+        let delay = if e.claim.owner.is_none() {
+            15_000
+        } else {
+            1000
+        };
+        self.defer(id, key, end.min(now.saturating_add(delay)))
+    }
+
+    /// Only after the ordinary lookup ran, not when it was requested.
+    pub fn looked_up(&mut self, id: FileId, key: &str) {
+        if let Some(e) = self.files.get_mut(&id)
+            && e.phase == Phase::Queued
+            && e.work.key == key
+            && e.claim.owner.is_none()
+            && e.claim.until.is_some()
+        {
+            e.ready_at = 0;
+            if let Some(run) = e.claim.pending.take() {
+                e.claim.checked = Some(run);
+            }
+        }
     }
 
     /// A cancellation or a lost host frees the place without storing a result.

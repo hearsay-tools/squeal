@@ -52,7 +52,10 @@ impl WorktreeEngine {
     /// is not answered from the store. Any other request looks there first
     /// (`stored.rs`).
     /// Dormant listings have their own runtime-input proof.
-    pub(super) fn peer_results(&self, index: &Index) -> io::Result<(Peers, HashSet<TestFileRef>)> {
+    pub(super) fn peer_results(
+        &mut self,
+        index: &Index,
+    ) -> io::Result<(Peers, HashSet<TestFileRef>)> {
         let Some(read) = &self.remote.lookup.results else {
             return Ok(Default::default());
         };
@@ -108,11 +111,14 @@ impl WorktreeEngine {
         let mut hits = match read(&files) {
             Ok(hits) => hits,
             // The tests run here then.
-            Err(_) if !cold => return Ok(Default::default()),
+            Err(_) if !cold => Default::default(),
             Err(e) => return Err(e),
         };
         let (mut inherited, mut held) = (HashMap::new(), HashSet::new());
         for (f, key) in files {
+            if let Some(id) = self.inventory.id(&self.ledger, &f) {
+                self.scheduler.looked_up(id, &key);
+            }
             let Some(k) = hits.remove(&f).filter(|k| self.whole(&key, k)) else {
                 continue;
             };
