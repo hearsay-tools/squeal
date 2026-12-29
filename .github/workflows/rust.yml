@@ -46,17 +46,6 @@ jobs:
             cp "$bin" "../probe-bins/$name"
           }
           build candidate-daemon -p squeal-daemon --features dev-harness --test store_and_engine
-          build candidate-ps -p squeal-ps --test native
-          git diff 1fc85e09a4 454b30744f -- crates/squeal-ps/src > /tmp/ps.patch
-          git apply -R /tmp/ps.patch
-          build base-ps -p squeal-ps --test native
-          git apply /tmp/ps.patch
-          build candidate-states -p squeal-states --lib
-          build candidate-engine -p squeal-engine --test assembly
-          git diff 1fc85e09a4 454b30744f -- crates/squeal-engine/src > /tmp/engine.patch
-          git apply -R /tmp/engine.patch
-          build base-daemon -p squeal-daemon --features dev-harness --test store_and_engine
-          git apply /tmp/engine.patch
       - uses: actions/upload-artifact@v4
         with:
           name: probe-binaries
@@ -69,7 +58,7 @@ jobs:
       fail-fast: false
       max-parallel: 14
       matrix:
-        probe: [concurrent, author]
+        probe: [concurrent]
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
     steps:

@@ -132,6 +132,9 @@ fn review_concurrent() {
         crate::common::git(&repo.root, &["worktree", "add", "--detach", "-q", &relative]);
         let root = repo.root.parent().unwrap().join(format!("tree-{i}"));
         fs::create_dir(root.join("node_modules")).unwrap();
+        fs::write(root.join("x.test.mjs"),format!("{OK}\n// unique tree {i}\n")).unwrap();
+        crate::common::git(&root,&["add","."]);
+        crate::common::git(&root,&["commit","-qm","unique tree inputs"]);
         let first = owners.start(settings(&root)).unwrap();
         wait(|| first.last().is_ok_and(|o| o.ready));
         assert!(!first.retire(end()).unwrap().failed);
@@ -143,36 +146,36 @@ fn review_concurrent() {
     }
     let mut settings=vec![];
     let mut homes=vec![];
-    let mut pools=squeal_json::Object::new();
-    let mut repositories=squeal_json::Object::new();
-    for (i,root) in roots.iter().enumerate() {
+    for root in &roots {
         let mut s=listing(&repo,true,false);
         s.root=root.clone();
-        let name=format!("guest-{i}");
-        let home=s.home.join(format!("home-{i}"));
+        let wid=squeal_store::layout::worktree_id_of_real_path(root.to_str().unwrap());
+        let home=s.home.join(wid);
         fs::create_dir_all(&home).unwrap();
-        let provider=home.join("provider");
-        fs::write(&provider,format!(r#"#!/bin/sh
-+echo "$1" >> "$HOME/home-{i}/operations"
-+if [ "$1" = acquire ]; then echo '{{"v":1,"id":"tree-{i}","destination":"fake","sleepOnIdle":true}}'; fi
-+"#).replace("\n+","\n")).unwrap();
-        fs::set_permissions(&provider,fs::Permissions::from_mode(0o755)).unwrap();
-        let hook=|op:&str|array![provider.to_str().unwrap(),op];
-        pools.insert(name.as_str(),object!{"provider"=>"command","providerConfig"=>object!{
-            "acquire"=>hook("acquire"),"wake"=>hook("wake"),"sleep"=>hook("sleep"),"release"=>hook("release")},
-            "idleSleepMinutes"=>0.1,"maxLeases"=>1,"runners"=>"all","lanes"=>"all",
-            "planning"=>"remote","environmentMode"=>"match-local","whenLost"=>"not-run","diskCheck"=>object!{"enabled"=>false}});
-        repositories.insert(root.to_str().unwrap(),object!{"stack"=>array![name],"start"=>"on-demand","whenFull"=>"wait","listWhenDormant"=>true});
-        fs::write(s.home.join("exec"),"").unwrap();
-        fs::write(s.home.join("release"),"").unwrap();
         settings.push(s); homes.push(home);
     }
-    let config=object!{"pools"=>squeal_json::Value::Object(pools),"repositories"=>squeal_json::Value::Object(repositories)};
-    fs::write(settings[0].home.join(".config/squeal/pools.json"),to_string(&config)).unwrap();
+    let shared=&settings[0].home;
+    let provider=shared.join("provider");
+    fs::write(&provider,r#"#!/bin/sh
++echo "$1" >> "$HOME/$SQUEAL_WORKTREE_ID/operations"
++if [ "$1" = acquire ]; then printf '{"v":1,"id":"%s","destination":"fake","sleepOnIdle":true}\n' "$SQUEAL_WORKTREE_ID"; fi
++"#.replace("\n+","\n")).unwrap();
+    fs::set_permissions(&provider,fs::Permissions::from_mode(0o755)).unwrap();
+    let hook=|op:&str|array![provider.to_str().unwrap(),op];
+    let pool=object!{"provider"=>"command","providerConfig"=>object!{
+        "acquire"=>hook("acquire"),"wake"=>hook("wake"),"sleep"=>hook("sleep"),"release"=>hook("release")},
+        "idleSleepMinutes"=>0.1,"maxLeases"=>10,"runners"=>"all","lanes"=>"all",
+        "planning"=>"remote","environmentMode"=>"match-local","whenLost"=>"not-run","diskCheck"=>object!{"enabled"=>false}};
+    // Remote configuration belongs to the clone root, including its linked worktrees.
+    let config=object!{"pools"=>object!{"guest"=>pool},"repositories"=>object!{repo.root.to_str().unwrap()=>object!{
+        "stack"=>array!["guest"],"start"=>"on-demand","whenFull"=>"wait","listWhenDormant"=>true}}};
+    fs::write(shared.join(".config/squeal/pools.json"),to_string(&config)).unwrap();
+    fs::write(shared.join("exec"),"").unwrap();
+    fs::write(shared.join("release"),"").unwrap();
     for s in &settings {
         let env=squeal_worktree::WorktreeEnv::new(s.root.clone(),s.home.clone(),s.home.clone(),s.git.clone(),Some(s.node.clone()),s.env.clone()).unwrap();
         let remote=squeal_remote::settings::load_remote_settings(&env);
-        assert!(remote.stack_for(&s.root,&repo.root.join(".git")).is_some(),"configuration failed: {:?}",remote.problems);
+        assert!(remote.stack_for(&repo.root,&repo.root.join(".git")).is_some(),"configuration failed: {:?}",remote.problems);
     }
     let handles = settings.iter().map(|s| owners.start(s.clone()).unwrap()).collect::<Vec<_>>();
     let until=Instant::now()+Duration::from_secs(45);
