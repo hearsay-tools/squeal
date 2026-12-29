@@ -1,4 +1,4 @@
-name: Review 1137 file preservation
+name: Review 1137 readonly documentation and clean corpus
 on:
   push:
     branches: [cez/60735288-rev-1137]
@@ -50,15 +50,10 @@ jobs:
           git show squeal--v0.1.812:plugins/claude-code/dist/cli/squeal.mjs > stable.mjs
           if [ "$RUNNER_OS" = Linux ]; then cc -shared -fPIC fault.c -ldl -o fault.so; fi
       - name: Generated files and individual controls, raw rows
-        run: python3 -u review1137.py
-      - name: Mutation per removal guard
-        if: runner.os == 'Linux'
-        run: python3 -u mutations1137.py
+        run: python3 -u followup1137.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: review-1137-${{ runner.os }}
           path: |
-            raw.json
-            baseline.json
-            mutations.json
+            followup.json
