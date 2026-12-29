@@ -1,4 +1,5 @@
 //! All calls after discovery name both the clone incarnation and the root's registration.
+mod warmup;
 use crate::serving;
 use squeal_daemon::{
     launch,

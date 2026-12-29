@@ -6,6 +6,7 @@ mod store;
 #[cfg(test)]
 #[path = "../../../tests/registration/checkpoint.rs"]
 mod tests;
+mod warmup;
 use super::{Call, Command, Explicit, Owner, Response, WorktreeEngine, epoch};
 use crate::journal::queue::{Request, Step};
 use squeal_engine::{
@@ -57,6 +58,7 @@ pub(super) struct Active {
     fast: bool,
     // A resumed request has no kind of its own; never issue its old ID as a new receipt.
     force: Option<bool>,
+    warmup: Option<warmup::Reads>,
     queue: Vec<TestFileRef>,
     selected: HashMap<TestFileRef, Input>,
     dirty: bool,
@@ -304,16 +306,21 @@ impl Tracker {
         asked: &Command,
         reply: Option<Reply>,
     ) -> io::Result<Option<Response>> {
-        let Command::Explicit(Explicit::Checkpoint {
-            revision,
-            withdrawals,
-            fast,
-            force,
-        }) = *asked
-        else {
-            unreachable!()
-        };
         let view = e.status_view();
+        let (revision, withdrawals, fast, force, warm) = match *asked {
+            Command::Explicit(Explicit::Checkpoint {
+                revision,
+                withdrawals,
+                fast,
+                force,
+            }) => (revision, withdrawals, fast, force, false),
+            // No client-side selection. This request owns every file of
+            // the whole inventory that this turn sees at the given revision.
+            Command::Explicit(Explicit::Warmup(revision)) => {
+                (revision, view.withdrawals() as i64, false, true, true)
+            }
+            _ => unreachable!(),
+        };
         let c = view.control();
         if !owner.pool.scratch.is_live()
             || c.revision != revision
@@ -329,6 +336,8 @@ impl Tracker {
         let mut covering = None;
         for slot in std::iter::once(&self.owner).chain(&self.children) {
             if let Slot::Running(active) = slot
+                && !warm
+                && active.warmup.is_none()
                 && active.revision == revision
                 && active.withdrawals == withdrawals
             {
@@ -355,6 +364,7 @@ impl Tracker {
             policy: view.policy(),
             fast,
             force: Some(force),
+            warmup: warm.then(warmup::Reads::default),
             queue: vec![],
             selected: HashMap::new(),
             dirty: true,
@@ -415,7 +425,18 @@ impl Tracker {
             child.tick(owner, e)?;
         }
         self.children.retain(Slot::busy);
-        self.owner.tick(owner, e)
+        self.owner.tick(owner, e)?;
+        if let Slot::Running(active) = &self.owner
+            && active.warmup.is_some()
+        {
+            e.observe_warmup(&active.id, |file| {
+                active
+                    .selected
+                    .get(file)
+                    .is_some_and(|i| i.asked && i.run.is_none())
+            });
+        }
+        Ok(())
     }
 
     pub fn capture(&mut self, e: &WorktreeEngine) -> Option<String> {

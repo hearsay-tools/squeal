@@ -136,6 +136,14 @@ impl Tree<'_> {
         self.observe(&["check-ignore", "--no-index", "-z", "--stdin"], input)
     }
 
+    /// Reads can include tracked files. Unlike `raw_ignored`, consult the index.
+    pub fn ignored_reads(&self, input: &[u8]) -> io::Result<Vec<u8>> {
+        if input.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.observe(&["check-ignore", "-z", "--stdin"], input)
+    }
+
     pub fn object_format(&self) -> io::Result<squeal_keys::files::ObjectFormat> {
         use squeal_keys::files::ObjectFormat;
         match self

@@ -161,6 +161,7 @@ impl Tracker {
             dirty: true,
             asks: vec![],
             confirms: false,
+            warmup: None,
         };
         let forced = debt.original.as_ref().is_some_and(|o| o.forced);
         let mut ran = debt.original.as_ref().map(|o| o.ran.clone());
