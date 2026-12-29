@@ -14,7 +14,7 @@ use squeal_store::{Snapshot, StoreError};
 use crate::frame::test_file_frame;
 use crate::model::{CheckId, Kind, KnownState, Location, Origin, Outcome, Validity};
 use crate::reads::{meta_json, meta_key};
-use crate::results::{FingerprintRules, ResultRow, results_by_key, results_for_check};
+use crate::results::{FingerprintRules, ResultRow, failure_results, results_by_key};
 use crate::retries::{read_retries, retries_at, retry_fact};
 use crate::unsaved::unsaved_run;
 
@@ -76,8 +76,9 @@ pub fn known_failures(
             }
             let id = state.check.identity();
             let producer = lookup(&producers, &id).filter(|p| is_producer(p));
-            let results = results_for_check(s, &state.check)?;
-            match producing(wt, state, producer, keys.get(&id), &results, rules) {
+            let key = keys.get(&id);
+            let results = failure_results(s, &state.check, key)?;
+            match producing(wt, state, producer, key, &results, rules) {
                 None => failure.insert("recordedUnknown", true),
                 Some(row) => {
                     let mut recorded = facts.recorded(s, row, &state.check)?;

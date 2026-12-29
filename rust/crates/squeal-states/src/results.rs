@@ -100,14 +100,43 @@ pub(crate) fn select_results(extra: &str, tail: &str) -> String {
     )
 }
 
+const FOR_CHECK: &str =
+    "WHERE c.project = ?1 AND c.test_path = ?2 AND c.kind = ?3 AND c.full_name = ?4";
+
 /// `results.listForCheck(check, MAX_SAFE_INTEGER)`: newest first.
 pub fn results_for_check(s: &Snapshot<'_>, check: &CheckId) -> Result<Vec<ResultRow>, StoreError> {
-    let sql = results_sql(
-        "WHERE c.project = ?1 AND c.test_path = ?2 AND c.kind = ?3 AND c.full_name = ?4
-         ORDER BY r.recorded_at DESC, r.rowid DESC",
-    );
+    let sql = results_sql(&format!(
+        "{FOR_CHECK} ORDER BY r.recorded_at DESC, r.rowid DESC"
+    ));
     let name = check.full_name.as_deref().unwrap_or("");
     let params = (&check.project, &check.test_path, check.kind.as_str(), name);
+    query(s, &sql, params, result_row)
+}
+
+/// Only the saved key can have produced this failure. The two unique indexes on
+/// check identity and (check_id, key) leave at most one row to decode.
+pub(crate) fn failure_results(
+    s: &Snapshot<'_>,
+    check: &CheckId,
+    key: Option<&String>,
+) -> Result<Vec<ResultRow>, StoreError> {
+    let Some(key) = key else {
+        return Ok(Vec::new());
+    };
+    // Cols::text replaces invalid UTF-8. SQLite byte equality could miss a
+    // match after that conversion, so retain the history read in this case.
+    if key.contains(char::REPLACEMENT_CHARACTER) {
+        return results_for_check(s, check);
+    }
+    let sql = results_sql(&format!("{FOR_CHECK} AND r.key = ?5"));
+    let name = check.full_name.as_deref().unwrap_or("");
+    let params = (
+        &check.project,
+        &check.test_path,
+        check.kind.as_str(),
+        name,
+        key,
+    );
     query(s, &sql, params, result_row)
 }
 
