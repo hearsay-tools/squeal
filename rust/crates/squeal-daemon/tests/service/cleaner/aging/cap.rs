@@ -67,7 +67,14 @@ fn a_whole_set_leaves_by_its_last_use_before_the_newest_main_and_frees_pages() {
             .unwrap()
     };
     let before = pages();
-    let used = db.query_row("SELECT (page_count-freelist_count)*page_size FROM pragma_page_count,pragma_freelist_count,pragma_page_size", [],|r|r.get::<_,i64>(0)).unwrap();
+    let used: i64 = db
+        .query_row(
+            "SELECT (page_count-freelist_count)*page_size
+         FROM pragma_page_count,pragma_freelist_count,pragma_page_size",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
     let cap = (used - 65536) as f64 / 1048576.;
     fs::write(
         f.settings.root.join("squeal.config.json"),
