@@ -1,0 +1,122 @@
+//! Independent, disposable row-1130 probes. Raw rows go to the CI log.
+use super::*;
+use squeal_engine::outcomes::Outcome;
+
+fn code(version: usize, fail: bool, delay: u64) -> String {
+    format!(r#"import test from 'node:test';
+import {{appendFileSync}} from 'node:fs';
+import {{setTimeout}} from 'node:timers/promises';
+test('v{version}',async()=>{{
+appendFileSync('../starts',JSON.stringify({{root:import.meta.dirname.split('/').pop(),file:import.meta.url,version:{version}}})+'\n');
+await setTimeout({delay});
+if ({fail}) throw Error('version-{version}');
+}});"#)
+}
+
+fn fixture(files: usize, roots: usize, version: usize, fail: bool, delay: u64) -> (Hosted, Vec<PathBuf>, PathBuf) {
+    let repo = Store::live();
+    let node = std::env::var("SQUEAL_PEER_NODE").unwrap();
+    let config = format!(r#"{{"baseline":{{"onStart":"lookup-then-run-missing"}},"nodeTest":[{{"name":"app","node":"{node}","include":["**/*.test.mjs"]}}],"coverage":{{"enabled":false}}}}"#);
+    fs::write(repo.root.join("squeal.config.json"), config).unwrap();
+    fs::write(repo.root.join(".gitignore"),"node_modules/\n").unwrap();
+    for i in 0..files { fs::write(repo.root.join(format!("{i}.test.mjs")),code(version,fail,delay)).unwrap(); }
+    crate::common::git(&repo.root,&["add","."]);
+    crate::common::git(&repo.root,&["commit","-qm","files"]);
+    let mut paths=vec![repo.root.clone()];
+    for i in 1..roots {
+        let name=format!("../peer-{i}");
+        crate::common::git(&repo.root,&["worktree","add","-q","--detach",&name]);
+        paths.push(repo.root.parent().unwrap().join(format!("peer-{i}")));
+    }
+    for p in &paths {fs::create_dir(p.join("node_modules")).unwrap();}
+    let starts=repo.root.parent().unwrap().join("starts");
+    (Hosted::new(repo,"rev1130",6),paths,starts)
+}
+
+fn result(h: &Handle, count: usize) -> Option<Vec<bool>> {
+    let s=h.status(true,end()).ok()?.detail?;
+    if s.files.len()!=count || s.files.iter().any(|f|!f.current) {return None;}
+    Some(s.files.into_iter().map(|f|f.known.unwrap().states.iter().any(|s|s.outcome==Outcome::Fail)).collect())
+}
+fn settle(h: &Handle, count: usize) -> Vec<bool> {
+    let by=Instant::now()+Duration::from_secs(180);
+    loop {
+        if let Some(r)=result(h,count) {return r;}
+        assert!(Instant::now()<by,"results missing after 180s: {:?}",h.status(true,end()));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+fn cold(version: usize, fail: bool, delay:u64) -> bool {
+    let (h,paths,_)=fixture(1,1,version,fail,delay);
+    let a=h.start(&paths[0]).unwrap();
+    let answer=settle(&a,1)[0];
+    assert!(!retire(&a).failed);drop(a);assert_eq!(h.finish(),Health::Ended);answer
+}
+fn next(r:&mut u64)->u64 {*r^=*r<<13;*r^=*r>>7;*r^=*r<<17;*r}
+
+#[test]
+#[ignore="independent GitHub probe"]
+fn review_random_series() {
+    let shard=std::env::var("REVIEW_SHARD").unwrap_or("0".into()).parse::<usize>().unwrap();
+    let mut rng=0x1130abcd93u64+(shard as u64)*7123;
+    let mut faults=0;
+    for series in shard*125..(shard+1)*125 {
+        let n=2+(next(&mut rng)%9)as usize;
+        let mode=(next(&mut rng)%7)as usize;
+        let delay=30+next(&mut rng)%100;
+        let pause=next(&mut rng)%80;
+        let fail=mode==4;
+        let before=Instant::now();
+        let attempt=std::panic::catch_unwind(|| {
+            let (h,paths,starts)=fixture(1,n,0,fail,delay);
+            let mut versions=vec![0;n];
+            if mode==1 {for (i,p) in paths.iter().enumerate().skip(1) {if i%2==1 {fs::write(p.join("0.test.mjs"),code(1,false,delay)).unwrap();versions[i]=1;}}}
+            let mut handles=paths.iter().map(|p|Some(h.start(p).unwrap())).collect::<Vec<_>>();
+            std::thread::sleep(Duration::from_millis(pause));
+            if mode==2 || mode==3 {
+                let i=(pause as usize)%n;
+                fs::write(paths[i].join("0.test.mjs"),code(1,false,delay)).unwrap();versions[i]=1;
+                if mode==3 {
+                    crate::common::git(&paths[i],&["add","0.test.mjs"]);
+                    crate::common::git(&paths[i],&["commit","-qm","switch"]);
+                    crate::common::git(&paths[i],&["checkout","-q","--detach","HEAD~1"]);versions[i]=0;
+                }
+            }
+            if mode==5 || mode==6 {
+                let i=(pause as usize)%n;
+                let old=handles[i].take().unwrap();
+                assert!(!retire(&old).failed);drop(old);
+                if mode==6 && i>0 {crate::common::git(&paths[0],&["worktree","remove","--force",paths[i].to_str().unwrap()]);}
+                else {handles[i]=Some(h.start(&paths[i]).unwrap());}
+            }
+            let oracle0=cold(0,fail,delay);
+            let oracle1=if versions.contains(&1){cold(1,false,delay)}else{false};
+            let mut completed=0;
+            for (i,a) in handles.iter().enumerate() {if let Some(a)=a {assert_eq!(settle(a,1)[0],if versions[i]==0 {oracle0}else{oracle1},"series={series} root={i}");completed+=1;}}
+            let lines=fs::read_to_string(starts).unwrap_or_default().lines().count();
+            let floor=if fail {completed}else{if versions.contains(&1){2}else{1}};
+            println!("RAW_RANDOM series={series} roots={n} mode={mode} delay_ms={delay} event_ms={pause} completed={completed} starts={lines} lower_bound={floor} elapsed_ms={}",before.elapsed().as_millis());
+            for a in handles.into_iter().flatten(){assert!(!retire(&a).failed);}
+            assert_eq!(h.finish(),Health::Ended);
+        });
+        if attempt.is_err(){faults+=1;println!("RAW_RANDOM_FAULT series={series} roots={n} mode={mode}");}
+    }
+    println!("RAW_RANDOM_TOTAL shard={shard} series=125 faults={faults}");assert_eq!(faults,0);
+}
+
+#[test]
+#[ignore="independent GitHub probe"]
+fn review_scale() {
+    let count=std::env::var("REVIEW_FILES").unwrap_or("60".into()).parse::<usize>().unwrap();
+    let (h,paths,starts)=fixture(count,10,0,false,5);
+    let began=Instant::now();
+    let handles=paths.iter().map(|p|h.start(p).unwrap()).collect::<Vec<_>>();
+    for (i,a) in handles.iter().enumerate(){settle(a,count);println!("RAW_SCALE files={count} root={i} current={count} elapsed_ms={}",began.elapsed().as_millis());}
+    let lines=fs::read_to_string(starts).unwrap().lines().count();
+    println!("RAW_SCALE_TOTAL files={count} roots=10 starts={lines} lower_bound={count} elapsed_ms={}",began.elapsed().as_millis());
+    // Process CPU includes every native owner, journal and writer thread.
+    fn cpu()->i64 {let mut r=std::mem::MaybeUninit::<libc::rusage>::uninit();unsafe{assert_eq!(libc::getrusage(libc::RUSAGE_SELF,r.as_mut_ptr()),0);let r=r.assume_init();(r.ru_utime.tv_sec+r.ru_stime.tv_sec)*1_000_000+r.ru_utime.tv_usec+r.ru_stime.tv_usec}}
+    let before=cpu();let at=Instant::now();std::thread::sleep(Duration::from_secs(10));
+    println!("RAW_IDLE files={count} roots=10 wall_ms={} cpu_us={}",at.elapsed().as_millis(),cpu()-before);
+    for a in handles{assert!(!retire(&a).failed);}assert_eq!(h.finish(),Health::Ended);
+}

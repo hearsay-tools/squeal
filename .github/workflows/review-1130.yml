@@ -1,0 +1,50 @@
+name: Independent row 1130 probes
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  probes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, scale-60, scale-1000]
+    env:
+      CARGO_BUILD_JOBS: '6'
+      CARGO_INCREMENTAL: '0'
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            rust/target
+          key: review-1130-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Build once
+        working-directory: rust
+        run: cargo test --locked -j 6 -p squeal-daemon --test registration_hosted --no-run
+      - name: Native randomized or scale probes
+        working-directory: rust
+        env:
+          SHARD: ${{ matrix.shard }}
+        shell: bash
+        run: |
+          if [[ $SHARD == scale-* ]]; then
+            export REVIEW_FILES=${SHARD#scale-}
+            cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_scale -- --ignored --nocapture --test-threads=1
+          else
+            export REVIEW_SHARD=$SHARD
+            cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_random_series -- --ignored --nocapture --test-threads=1
+          fi
