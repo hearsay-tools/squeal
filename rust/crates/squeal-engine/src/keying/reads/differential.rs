@@ -39,9 +39,12 @@ fn completion_rebuilds_remote_and_gitfile_keys_after_release() -> io::Result<()>
     let mut watch = Watch::start(&root, listing.watch_spec(&ledger)?, 0)?;
     let file = TestFileRef::new("app", "t");
     let defaults = squeal_policy::LoadedPolicy::defaults().policy;
-    let [some, all] = ["t*", "*"].map(|glob| {
+    let [some, none] = ["t*", "other*"].map(|glob| {
         let mut policy = defaults.clone();
-        policy.insert("inputs", squeal_json::array![glob]);
+        policy.insert(
+            "inputs",
+            squeal_json::object! {glob => squeal_json::array!["t"]},
+        );
         policy
     });
     let mut read = Observation {
@@ -93,7 +96,18 @@ fn completion_rebuilds_remote_and_gitfile_keys_after_release() -> io::Result<()>
             fs::write(root.join(".git"), "gitdir: ../metadata\n")?;
         }
         if step == 4 {
-            read.policy = &all;
+            read.policy = &none;
+        }
+        if step == 1 {
+            use squeal_json::{array, object};
+            let row = object! {
+                "testFile" => object! {"project" => "app", "path" => "t"},
+                "paths" => array!["t"], "directories" => array![]
+            };
+            let report = object! {"observed" => array![row]};
+            let growth =
+                keying.merge_shared(&mut ledger, |_| true, |_, _| false, Some(&report), &[])?;
+            assert_eq!(growth.files.len(), 1);
         }
         let mut refresh = |keys: &mut Keying| -> io::Result<_> {
             let mut other = Others::new();
@@ -133,7 +147,17 @@ fn completion_rebuilds_remote_and_gitfile_keys_after_release() -> io::Result<()>
             }
             panic!("registration did not settle")
         };
+        use crate::keying::policy::TEST_MATCHES;
+        TEST_MATCHES.set(0);
         let warm = refresh(&mut keying)?;
+        assert_eq!(warm.0.declared.len(), usize::from(step < 4));
+        if step == 1 {
+            assert_eq!(
+                TEST_MATCHES.get(),
+                0,
+                "same test and rules after a peer update"
+            );
+        }
         assert_eq!(warm, refresh(&mut Keying::default())?);
         assert_eq!(keying.memo.hits, usize::from(step == 1));
         // Neither the rules nor the graph again for what is known (032-548).

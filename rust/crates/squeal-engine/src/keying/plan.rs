@@ -212,7 +212,9 @@ impl<'a> Plan<'a> {
                 .get_mut(&file.project)
                 .ok_or_else(|| invalid(format!("no environment for {}", file.project)))?;
             let test = ledger.intern(file.path.as_bytes())?;
-            let mut names = vec![table.add(&file.path)?];
+            let path = table.add(&file.path)?;
+            let applicable = policy.applicable(path, table, selection);
+            let mut names = vec![path];
             let mut behind = None;
             for name in &closure.paths {
                 let name = table.reported(name)?;
@@ -236,10 +238,7 @@ impl<'a> Plan<'a> {
                     || project.runner.files.contains(p)
                     || p == "squeal.config.json"
                     || p.rsplit('/').next() == Some("package.json")
-                    || policy
-                        .rules
-                        .iter()
-                        .any(|rule| rule.applies(&file.path) && rule.matches(p));
+                    || applicable.iter().any(|&i| policy.rules[i].matches(p));
                 let loaded = ledger.paths().lookup(p.as_bytes()).is_some_and(|id| {
                     held.as_ref().is_some_and(|r| {
                         r.modules.contains(&id)
@@ -350,7 +349,10 @@ impl<'a> Plan<'a> {
             if top && !table.find("./").is_some_and(|p| names.contains(&p)) {
                 names.push(table.top()?);
             }
-            let declared = policy.declared(&file.path, &selected).collect::<Vec<_>>();
+            let declared = applicable
+                .iter()
+                .flat_map(|&i| selected[i].iter().copied())
+                .collect::<Vec<_>>();
             names.extend(&declared);
             names.sort_unstable();
             names.dedup();
@@ -382,7 +384,7 @@ impl<'a> Plan<'a> {
                 runtime,
                 refused,
                 partial: outside.is_some() || trees.iter().any(|&dir| !listing.whole(dir)),
-                outside: outside.or_else(|| policy.short(&file.path)),
+                outside: outside.or_else(|| policy.short(applicable)),
                 strange,
                 trees,
             });
