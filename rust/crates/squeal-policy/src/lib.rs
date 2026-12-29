@@ -10,6 +10,7 @@
 //! reads, typed. The status sections are in [`status`]. The golden contract is
 //! `test/contracts/policy/`.
 
+mod background;
 mod checks;
 mod containers;
 mod defaults;
@@ -59,6 +60,9 @@ pub struct LoadedPolicy {
     pub unparsed: bool,
     /// The path of each key the loader does not know, each also among `problems`.
     pub unknown_keys: Vec<JsString>,
+    /// A background engine must keep these sections rather than substituting
+    /// defaults that could change a key or release a manual test.
+    previous: Vec<&'static str>,
 }
 
 impl LoadedPolicy {
@@ -76,6 +80,11 @@ impl LoadedPolicy {
             problems,
             unparsed: loaded.unparsed,
             unknown_keys: loaded.unknown_keys,
+            previous: loaded
+                .rejected
+                .into_iter()
+                .filter(|k| matches!(*k, "inputs" | "runtimeFiles" | "env" | "remote"))
+                .collect(),
         }
     }
 

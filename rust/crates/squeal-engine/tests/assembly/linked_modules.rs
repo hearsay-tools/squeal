@@ -228,10 +228,14 @@ fn an_edit_ends_the_long_pause() {
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
     let clock = Clock::new();
     clock.ends(&mut e, &Outcome::Pass);
-    t.write("squeal.config.json", "{");
+    // A real I/O error, not a syntax error with a working fallback.
+    let config = t.0.join("repo/squeal.config.json");
+    fs::remove_file(&config).unwrap();
+    fs::create_dir(&config).unwrap();
     // The edit itself is one try.
     let (count, end) = failures(&mut e, clock.now());
     assert!((3..=10).contains(&count), "{count}, {:?}", e.status());
+    fs::remove_dir(&config).unwrap();
     t.write("squeal.config.json", NODE);
     let at = Instant::now();
     until(|| {
