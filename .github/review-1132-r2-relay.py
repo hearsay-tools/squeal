@@ -14,7 +14,7 @@ def frame(s):
 class Relay:
  def __init__(self,r,mode,after_page=False):
   self.mode=mode;self.after_page=after_page;self.paged=False;self.paused=threading.Event();self.resume=threading.Event();self.ending=threading.Event();self.timeline=[]
-  self.real=next((r.home if mode=='stable' else r.home/'squeal').glob('*.sock'))
+  self.real=next((r.home if mode=='stable' else r.home/'squeal').glob('squeal-????????????????.sock' if mode=='stable' else '*.sock'))
   self.env=r.env.copy()
   if mode=='stable':
    self.actual=self.real.with_name(self.real.name+'.up');self.real.rename(self.actual);self.proxy=self.real
@@ -22,7 +22,7 @@ class Relay:
    self.actual=self.real;runtime=r.home/'proxy';runtime.mkdir(mode=0o700,exist_ok=True);(runtime/'squeal').mkdir(mode=0o700,exist_ok=True)
    self.proxy=runtime/'squeal'/self.real.name;self.env['XDG_RUNTIME_DIR']=str(runtime)
   self.listener=socket.socket(socket.AF_UNIX);self.listener.bind(str(self.proxy));self.proxy.chmod(0o600);self.listener.listen();self.listener.settimeout(.1)
-  self.thread=threading.Thread(target=self.accept);self.thread.start()
+  self.thread=threading.Thread(target=self.accept,daemon=True);self.thread.start()
  def pause(self,kind):
   if self.paused.is_set():return
   self.timeline.append(kind);self.paused.set()

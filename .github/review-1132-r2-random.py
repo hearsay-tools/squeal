@@ -3,6 +3,7 @@ os.environ['PROBE_PART']='none'
 def module(name,file):
  spec=importlib.util.spec_from_file_location(name,pathlib.Path(__file__).with_name(file));m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
 p=module('common','review-1132-r2-common.py');rel=module('relay','review-1132-r2-relay.py')
+relay=None;child=None;gates=[]
 r=p.Repo(backlog=True);rng=random.Random(21132)
 def body(i,label,gate=None):
  wait=f"while(!existsSync('../{gate}'))await new Promise(r=>setTimeout(r,10));" if gate else ''
@@ -16,7 +17,7 @@ try:
   red=rng.randrange(3)!=0;gate=f'g{n}-0';r.hook(session)
   r.write(f'lib{i}.mjs',f'export const v={-1 if red else n+1};');r.write(f'x{i}.test.mjs',body(i,f'first{n}',gate));v=r.status('--wait=150',f'x{i}.test.mjs')
   if v[1].get('testFileCounts',{}).get('pending',0)<1:raise RuntimeError('first gate not pending')
-  relay=rel.Relay(r,p.MODE,after_page=action=='after-first-page');env=relay.env.copy();env['CLAUDE_CODE_SESSION_ID']=session
+  relay=rel.Relay(r,p.MODE,after_page=action=='after-first-page' or (action=='many-reopens' and n%120==119));env=relay.env.copy();env['CLAUDE_CODE_SESSION_ID']=session
   budget='--wait=15000' if action=='many-reopens' else '--wait=4000'
   t=time.monotonic();child=subprocess.Popen([*p.BIN,'status','--json',budget],env=env,cwd=r.root,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
   if not relay.paused.wait(10):raise RuntimeError('wait did not reach controlled boundary')
@@ -36,13 +37,16 @@ try:
    for k in range(2,11):
     (r.home/gate).touch();v=r.status('--wait=3000',f'x{i}.test.mjs');resolved.append(v[0]);gate=f'g{n}-{k}';gates.append(gate)
     r.write(f'x{i}.test.mjs',body(i,f'reopen{n}-{k}',gate));r.status('--wait=50',f'x{i}.test.mjs')
-  relay.resume.set();out,err=child.communicate(timeout=20);v=json.loads(out);relay.close()
+  relay.resume.set();out,err=child.communicate(timeout=20);v=json.loads(out);relay.close();relay=None
   wait=v.get('wait',{});failures=[f for f in v.get('knownFailures',[]) if f['check'].get('testPath')==f'x{i}.test.mjs'];quiet=wait.get('outcome')=='quiet'
   for g in gates:(r.home/g).touch()
   cold=r.cold([f'x{i}.test.mjs',f'x{j}.test.mjs'])
-  emit(dict(kind='random-r2',mode=p.MODE,n=n,session=session,action=action,red=red,firstClosed=first_closed,resolved=resolved,code=child.returncode,ms=round(1000*(time.monotonic()-t)),wait=wait,counts=v.get('testFileCounts'),quietWithAnyPending=quiet and v.get('testFileCounts',{}).get('pending',0)>0,quietWithInitialGatePending=quiet and not first_closed,redNotOwnNews=bool(first_closed and red and failures and wait.get('transitions',0)==0),cold=cold,relay=relay.timeline,stderr=err))
+  emit(dict(kind='random-r2',mode=p.MODE,n=n,session=session,action=action,red=red,firstClosed=first_closed,resolved=resolved,code=child.returncode,ms=round(1000*(time.monotonic()-t)),wait=wait,counts=v.get('testFileCounts'),quietWithAnyPending=quiet and v.get('testFileCounts',{}).get('pending',0)>0,quietWithInitialGatePending=quiet and not first_closed,redNotOwnNews=bool(first_closed and red and failures and wait.get('transitions',0)==0),cold=cold,relay=['controlled-boundary'],stderr=err))
   for k in {i,j}:r.write(f'lib{k}.mjs',f'export const v={n+1000};');r.write(f'x{k}.test.mjs',body(k,f'reset{n}'))
   v=r.status('--wait=5000',f'x{i}.test.mjs',f'x{j}.test.mjs')
   if v[0]!=0:raise RuntimeError(f'reset {n} {v[0]} {v[1].get("selection")}')
 finally:
+ for g in gates:(r.home/g).touch()
+ if relay is not None:relay.close()
+ if child is not None and child.poll() is None:child.terminate();child.wait(timeout=5)
  (r.home/'back-release').touch();r.close()

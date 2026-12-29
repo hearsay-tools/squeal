@@ -1,4 +1,4 @@
-name: Review 1132 round 2 extra
+name: Review 1132 round 2 stable controls
 on:
   push:
     branches: [cez/60735288-rev-1132]
@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [new, stable]
+        mode: [stable]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -43,35 +43,29 @@ jobs:
         with:
           name: r2-random-${{ matrix.mode }}
           path: random.jsonl
-  mutations:
+  boundary:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: ['0','1','2']
+        mode: [stable]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '26.13.0'
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Mutate repaired lines and round-one survivors independently
+      - name: Extract exact stable tag
+        run: |
+          git fetch --depth=1 origin tag squeal--v0.1.812
+          mkdir -p "$RUNNER_TEMP/stable"
+          git archive squeal--v0.1.812 plugins/claude-code/dist | tar -x -C "$RUNNER_TEMP/stable"
+      - name: Twenty B1 repeats with raw rows
         env:
-          MUTATION_SHARD: ${{ matrix.shard }}
-        run: python3 -u .github/review-1132-r2-mutations.py | tee mutations.jsonl
+          PROBE_MODE: ${{ matrix.mode }}
+        run: python3 -u .github/review-1132-r2-repeats.py | tee boundary.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r2-mutations-${{ matrix.shard }}
-          path: |
-            mutations.jsonl
-            mutation-r2-*.log
+          name: r2-boundary-${{ matrix.mode }}
+          path: boundary.jsonl
