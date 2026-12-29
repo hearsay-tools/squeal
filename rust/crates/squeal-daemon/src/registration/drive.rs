@@ -539,10 +539,29 @@ impl Driver {
                 } else if !c.ready || c.quiet || c.conflict {
                     Err(io::ErrorKind::WouldBlock.into())
                 } else {
-                    Ok(Response::Projected(Snapshot {
-                        observation: self.counters.observe(c, pool.now()),
-                        detail: Some(projection::page(&view, *offset as usize)),
-                    }))
+                    // Consult the turn only for a queued pause/stop file,
+                    // once per page. The scheduler's cached answer may
+                    // predate the hook that ended the turn.
+                    let turn = std::cell::OnceCell::new();
+                    let paused = || {
+                        matches!(
+                            turn.get_or_init(|| epoch().and_then(|at| turns::in_turn(
+                                &pool.scratch,
+                                &owner.id,
+                                at
+                            ))),
+                            Ok(false)
+                        )
+                    };
+                    let detail =
+                        projection::page(&view, *offset as usize, analysis.selecting(e), paused);
+                    match turn.into_inner() {
+                        Some(Err(error)) => Err(error),
+                        _ => Ok(Response::Projected(Snapshot {
+                            observation: self.counters.observe(c, pool.now()),
+                            detail: Some(detail),
+                        })),
+                    }
                 }
             }
             Command::Explicit(Explicit::Holding { revision, files }) => {

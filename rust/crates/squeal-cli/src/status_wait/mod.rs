@@ -145,6 +145,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     }
     let mut asks = ask::Wait::default();
     let mut refreshed = false;
+    let mut confirmed = None;
     let named_wait = opts.wait.is_some() && !opts.paths.is_empty();
     let mut wake_pending = named_wait;
     let mut short_probe = false;
@@ -200,6 +201,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             by = end;
         }
         let obs = observation.as_ref().unwrap_or(&Value::Null);
+        if refreshing && refreshed {
+            confirmed = obs["withdrawals"].as_i64();
+        }
         if let Some(window) = &mut window {
             window.capture(obs);
         }
@@ -224,7 +228,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             && let (Ok(sel), Some(l)) = (&mut selection, &live)
             && (window.is_some() || sel.needs_phases())
         {
-            match l.phases(obs, by) {
+            match l.phases(obs, confirmed, by) {
                 Ok(p) => {
                     pages = ((n(&obs["fileCount"]).max(1) + 1023) / 1024) as u32;
                     if window.is_some() {

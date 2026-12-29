@@ -5,6 +5,7 @@ use squeal_scheduler::Ask;
 #[derive(Clone, Copy, Debug)]
 pub struct Observation {
     pub edit_seq: i64,
+    pub withdrawals: u64,
     pub at_ms: u64,
     pub revision: i64,
     pub ready: bool,
@@ -47,6 +48,7 @@ impl Counters {
     pub fn observe(&self, c: Control<'_>, at_ms: u64) -> Observation {
         Observation {
             edit_seq: c.edit_seq,
+            withdrawals: c.withdrawals,
             at_ms,
             revision: c.revision,
             ready: c.ready,

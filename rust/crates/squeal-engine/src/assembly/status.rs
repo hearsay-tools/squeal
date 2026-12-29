@@ -4,6 +4,8 @@ use super::{standing::Standing, *};
 #[derive(Clone, Copy, Debug)]
 pub struct Control<'a> {
     pub edit_seq: i64,
+    /// Also advances for a HEAD change without a numbered revision.
+    pub withdrawals: u64,
     pub revision: i64,
     /// A named request can use this inventory. Not a currentness claim.
     pub ready: bool,
@@ -188,6 +190,7 @@ impl WorktreeEngine {
         let (failed_runners, retrying) = self.gap_counts();
         Control {
             edit_seq: self.edit_moves.seq,
+            withdrawals: self.withdrawals,
             revision: self.ledger.number(),
             ready: self.published() && !self.inventory.partial && !self.asks_a_machine(),
             standing: self.standing(),
@@ -276,6 +279,8 @@ pub struct FileView<'a> {
     /// Waiting for a group's moment that no request opened. Phase pages
     /// include files not yet queued, not just `scheduler.awaits_moment`.
     pub awaits_moment: bool,
+    /// A named wait must still wait for the group, without requesting it.
+    pub moment_pending: bool,
     /// Its runs were refused again and again, so it waits for its next one
     /// (032-585). `known` says why.
     pub rests: bool,
@@ -334,7 +339,11 @@ impl<'a> StatusView<'a> {
     }
     /// Only the bounded phase pages need edit provenance. Plain snapshots,
     /// hooks and checkpoints need no second lookup per file.
-    pub fn edit_files(&self) -> impl Iterator<Item = FileView<'a>> {
+    pub fn edit_files(
+        &self,
+        selecting: bool,
+        mut paused: impl FnMut() -> bool,
+    ) -> impl Iterator<Item = FileView<'a>> {
         let e = self.engine;
         self.rows().map(move |(id, _, _, mut file)| {
             // The first listing may leave a file off the queue altogether.
@@ -342,6 +351,14 @@ impl<'a> StatusView<'a> {
             // that baseline miss (or a resting non-edit file) into a retry.
             if !file.current && matches!(file.phase, None | Some(Phase::Unknown)) {
                 file.awaits_moment = e.config.facts.groups()[e.inventory.owner(id)].at != "edit";
+            }
+            if file.awaits_moment {
+                file.moment_pending =
+                    match e.config.facts.groups()[e.inventory.owner(id)].at.as_str() {
+                        Some("commit") => selecting,
+                        Some("pause" | "stop") => file.phase == Some(Phase::Queued) && paused(),
+                        _ => false,
+                    };
             }
             file.edit = e
                 .edit_moves
@@ -481,6 +498,7 @@ impl<'a> StatusView<'a> {
                     known,
                     phase,
                     awaits_moment: e.scheduler.awaits_moment(id),
+                    moment_pending: false,
                     rests: e.scheduler.rests(id),
                     looks_again,
                     unconfirmed: !e.walks.unconfirmed.is_empty()

@@ -154,7 +154,10 @@ impl Wait {
 }
 
 fn named(selected: &Selection) -> impl Iterator<Item = &selection::File> {
-    let named = selected.files.iter().filter(|f| f.named && !f.left());
+    let named = selected
+        .files
+        .iter()
+        .filter(|f| f.named && !f.left() && f.live != Some(phases::Phase::Due));
     named.filter(|f| f.state != Validity::Current && f.row.key.is_some())
 }
 

@@ -21,6 +21,11 @@ pub(super) fn observation(o: Observation) -> Value {
         "coverage"=>object!{"helpers"=>o.coverage.helpers as i64,"pending"=>o.coverage.pending,"commits"=>o.coverage.commits as i64,"drops"=>o.coverage.drops as i64},
         "code"=>o.analysis[0].projection(),"lint"=>o.analysis[1].projection(),
     };
+    if o.withdrawals > 0
+        && let Value::Object(r) = &mut row
+    {
+        r.insert("withdrawals", o.withdrawals as i64);
+    }
     if o.edit_seq > 0
         && let Value::Object(r) = &mut row
     {
@@ -76,6 +81,9 @@ fn file(f: File) -> Value {
     }
     if awaits && let Value::Object(o) = &mut row {
         o.insert("awaitsMoment", true);
+        if f.moment_pending {
+            o.insert("momentPending", true);
+        }
     }
     if rests && let Value::Object(o) = &mut row {
         o.insert("rests", true);
@@ -217,6 +225,7 @@ mod tests {
             phase: Some(Phase::Unknown),
             known: Some(&history),
             awaits_moment: false,
+            moment_pending: false,
             rests: true,
             looks_again: false,
             unconfirmed: false,
@@ -234,6 +243,7 @@ mod tests {
             current: false,
             phase: Some(Phase::Queued),
             awaits_moment: true,
+            moment_pending: false,
             rests: false,
             looks_again: true,
             unconfirmed: true,
@@ -249,6 +259,7 @@ mod tests {
     fn compact_quiet_and_refusal_are_distinct() {
         let observation = Observation {
             edit_seq: 0,
+            withdrawals: 0,
             at_ms: 10,
             revision: 5,
             ready: true,

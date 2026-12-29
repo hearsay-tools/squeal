@@ -42,8 +42,9 @@ pub struct File {
     pub key: String,
     pub current: bool,
     pub phase: Option<Phase>,
-    /// Queued for a group's moment no request opened: a wait cannot hold it.
+    /// A wait must never request this file, even while the moment is pending.
     pub awaits_moment: bool,
+    pub moment_pending: bool,
     /// Its runs were refused again and again, so its next one waits (032-585).
     pub rests: bool,
     /// Its new failure stands, and it runs once more by itself (032-904).
@@ -108,15 +109,24 @@ fn bytes(f: &FileView<'_>) -> usize {
 
 /// Even worst-case JSON escaping (six bytes per input byte) leaves room
 /// for the per-row fields and envelope inside the 2 MiB response frame.
-pub(super) fn page(view: &StatusView<'_>, offset: usize) -> Result<Detail, Refusal> {
+pub(super) fn page(
+    view: &StatusView<'_>,
+    offset: usize,
+    selecting: bool,
+    paused: impl FnMut() -> bool,
+) -> Result<Detail, Refusal> {
     let mut remaining = 192 * 1024usize;
-    let rows = view.edit_files().skip(offset).take(1024).take_while(|f| {
-        let Some(left) = remaining.checked_sub(bytes(f)) else {
-            return false;
-        };
-        remaining = left;
-        true
-    });
+    let rows = view
+        .edit_files(selecting, paused)
+        .skip(offset)
+        .take(1024)
+        .take_while(|f| {
+            let Some(left) = remaining.checked_sub(bytes(f)) else {
+                return false;
+            };
+            remaining = left;
+            true
+        });
     let mut detail = project(1024, 0, || rows, std::iter::empty)?;
     if detail.files.is_empty() && offset < view.control().files {
         return Err(Refusal::TooLarge);
@@ -155,6 +165,7 @@ where
             current: f.current,
             phase: f.phase,
             awaits_moment: f.awaits_moment,
+            moment_pending: f.moment_pending,
             rests: f.rests,
             looks_again: f.looks_again,
             unconfirmed: f.unconfirmed,
@@ -193,6 +204,7 @@ fn inclusive_row_and_host_limits() {
                 current: false,
                 phase: None,
                 awaits_moment: false,
+                moment_pending: false,
                 rests: false,
                 looks_again: false,
                 unconfirmed: false,
@@ -242,6 +254,7 @@ fn byte_budget_is_shared_across_files_and_counts_utf8_and_run_ids_only() {
                     current: false,
                     phase: Some(Phase::Settled),
                     awaits_moment: false,
+                    moment_pending: false,
                     rests: false,
                     looks_again: false,
                     unconfirmed: false,

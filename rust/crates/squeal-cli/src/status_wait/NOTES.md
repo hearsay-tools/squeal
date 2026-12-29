@@ -128,6 +128,13 @@ over all files, within 30 s.
   `testFiles` and appears in `leftForPause`, outside the verdict counts
   (019 D6, `pauseOnlyIds`). With only such files the wait exits 3 (`slow`,
   `paused`). The group's run names up to ten files, then the whole group.
+  The confirming `Refresh` gives a lower bound for the phase page's
+  `withdrawals`: even a HEAD change without a new revision advances it.
+  While the commit reader is selecting work for that HEAD, and for queued
+  pause or stop work after the turn ends, the page adds `momentPending`
+  (phase `Due`). The wait holds these files without requesting them. A
+  commit decision with no matching work or a Git error closes the moment
+  again. Only the scheduler and the commit reader start group work.
   A folder promotes nothing. Plain snapshots do not leave files out.
 - Between two full looks (032-642, `still.rs`): a full look reads every test
   file's row and results and builds the whole report, so its price grows
