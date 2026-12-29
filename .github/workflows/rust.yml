@@ -1,17 +1,33 @@
-name: Rust join review 253 controls
+name: Rust join review 253 A B
 on:
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 jobs:
-  controls:
+  probes:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        version: [head, stable]
+        include:
+          - {case: A-head-0, mode: A, version: head, shard: 0, count: 25}
+          - {case: A-head-1, mode: A, version: head, shard: 1, count: 25}
+          - {case: A-head-2, mode: A, version: head, shard: 2, count: 25}
+          - {case: A-head-3, mode: A, version: head, shard: 3, count: 25}
+          - {case: A-head-4, mode: A, version: head, shard: 4, count: 25}
+          - {case: A-head-5, mode: A, version: head, shard: 5, count: 25}
+          - {case: B-head-6, mode: B, version: head, shard: 6, count: 25}
+          - {case: B-head-7, mode: B, version: head, shard: 7, count: 25}
+          - {case: A-stable-0, mode: A, version: stable, shard: 0, count: 25}
+          - {case: A-stable-1, mode: A, version: stable, shard: 1, count: 25}
+          - {case: A-stable-2, mode: A, version: stable, shard: 2, count: 25}
+          - {case: A-stable-3, mode: A, version: stable, shard: 3, count: 25}
+          - {case: A-stable-4, mode: A, version: stable, shard: 4, count: 25}
+          - {case: A-stable-5, mode: A, version: stable, shard: 5, count: 25}
+          - {case: A-stable-6, mode: A, version: stable, shard: 6, count: 25}
+          - {case: A-stable-7, mode: A, version: stable, shard: 7, count: 25}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
@@ -35,11 +51,11 @@ jobs:
           ln -s "$PWD/node_modules" review-install/stable/node_modules
           echo "REVIEW_NODE=$(command -v node)" >> "$GITHUB_ENV"
           echo "TMPDIR=$RUNNER_TEMP/series-data" >> "$GITHUB_ENV"
-      - name: One real pass-failure-recovery series before wider runs
-        run: python3 review-probes/253/series.py control '${{ matrix.version }}' 10 0
+      - name: Seeded series with fresh direct test verdicts and store checks
+        run: python3 review-probes/253/series.py '${{ matrix.mode }}' '${{ matrix.version }}' '${{ matrix.shard }}' '${{ matrix.count }}'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rows-control-${{ matrix.version }}
+          name: rows-${{ matrix.case }}
           path: review-rows
           retention-days: 30
