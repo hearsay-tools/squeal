@@ -62,6 +62,7 @@ struct Recorded<'a> {
     rows: Statement<'a>,
     files: Statement<'a>,
     given: Option<Statement<'a>>,
+    headers: HashMap<String, bool>,
     runs: HashMap<String, HashMap<TestFileRef, Vec<String>>>,
 }
 
@@ -70,10 +71,12 @@ impl<'a> Recorded<'a> {
         let imports = db
             .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='imports'")?
             .exists([])?;
+        // Bind the bare id so both tables can use their primary keys.
         let given = "SELECT i.header FROM imports i JOIN import_files f ON f.import_id=i.id
-            WHERE 'import:'||i.id=? AND f.project=? AND f.path=? AND f.key=?";
+            WHERE i.id=? AND f.project=? AND f.path=? AND f.key=?";
         Ok(Self {
             given: imports.then(|| db.prepare(given)).transpose()?,
+            headers: HashMap::new(),
             rows: db.prepare(
                 "SELECT c.kind,c.full_name,r.outcome,r.run_id FROM checks c
                 JOIN results r ON r.check_id=c.id AND r.key=?
@@ -106,13 +109,21 @@ impl<'a> Recorded<'a> {
         let Some(given) = &mut self.given else {
             return Ok(false);
         };
-        let at = params![import, file.project, file.path, key];
-        let header: Option<String> = given.query_row(at, |r| r.get(0)).optional()?;
-        let header = header.and_then(|h| parse(&h).ok());
-        Ok(header.is_some_and(|h| {
+        // Only the header verdict is shared within this snapshot. Each file
+        // must still match its own placement at this key.
+        let mut rows = given.query(params![import, file.project, file.path, key])?;
+        let Some(row) = rows.next()? else {
+            return Ok(false);
+        };
+        if let Some(&whole) = self.headers.get(import) {
+            return Ok(whole);
+        }
+        let whole = parse(&row.get::<_, String>(0)?).is_ok_and(|h| {
             h["keyFormat"].as_i64() == Some(KEY_FORMAT_VERSION)
                 && h[WHOLE_SETS].as_bool() == Some(true)
-        }))
+        });
+        self.headers.insert(import.into(), whole);
+        Ok(whole)
     }
 
     fn whole(&mut self, file: &TestFileRef, key: &str) -> Result<bool> {
@@ -128,9 +139,9 @@ impl<'a> Recorded<'a> {
         let [run] = &runs.into_iter().collect::<Vec<_>>()[..] else {
             return Ok(false);
         };
-        if run.starts_with("import:") {
+        if let Some(import) = run.strip_prefix("import:") {
             let own = rows.iter().any(|(kind, ..)| kind == "file");
-            return Ok(own && rows.len() > 1 && self.gave(run, file, key)?);
+            return Ok(own && rows.len() > 1 && self.gave(import, file, key)?);
         }
         let digest = squeal_store::result_set::digest(key, rows);
         let sets = self.sets(run)?.get(file);
