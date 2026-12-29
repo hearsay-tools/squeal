@@ -9,6 +9,7 @@ use crate::results;
 use squeal_store::repos::TestFileRef;
 use std::{collections::BTreeMap, path::Path, time::Instant};
 mod sequence;
+mod sweeps;
 
 /// Two connections to one store file, as this writer and another process.
 pub(super) struct Store {
