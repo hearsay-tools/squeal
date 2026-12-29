@@ -1,0 +1,45 @@
+name: Share 1130
+on:
+  push:
+    branches: [cez/60735288-share]
+permissions:
+  contents: read
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        trees: [3, 10]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: v0.1.812
+          path: stable
+      - &pnpm
+        uses: pnpm/action-setup@v6.1.0
+      - &node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - &build
+        run: pnpm install --frozen-lockfile && pnpm run build
+      - &toolchain
+        working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - working-directory: rust
+        run: cargo build --locked --release -j 6 -p squeal-cli
+      - run: |
+          nproc; node --version
+          timeout -k2 1650 python3 -u scripts/share1130.py ${{ matrix.trees }}
+  pages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: timeout 60 python3 -u scripts/pages.py
