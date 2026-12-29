@@ -143,7 +143,7 @@ impl Selection {
             if own.asked && self.remote.is_some() && !own.input.as_ref().is_none_or(held) {
                 continue;
             }
-            if crate::listing::gone(root, &own.top) {
+            if own.verified || crate::listing::gone(root, &own.top) {
                 self.folders.extend(own.input.filter(|_| !own.asked));
                 self.scratch.insert(path);
             } else {

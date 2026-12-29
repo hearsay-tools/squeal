@@ -336,10 +336,12 @@ impl WorktreeEngine {
         if let (Some(launch), Some(rows)) = (&mut f.launch, v["observed"].as_array()) {
             launch.watched(&self.ledger, rows, &mut self.watch);
         }
+        // The root mount of a container says nothing about a nested mount.
+        let local = f.remote.is_none() && !f.routed && self.config.hosts[f.part].remote().is_none();
         let scratch = match (&f.launch, v["observed"].as_array()) {
             (Some(launch), Some(rows)) => self
                 .listing
-                .scratch(&self.ledger, launch, rows, project)
+                .scratch(&self.ledger, launch, rows, local, project)
                 .unwrap_or_default(),
             _ => Scratch::default(),
         };
