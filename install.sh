@@ -1588,40 +1588,38 @@ async function stop(processes,scan=discover) {
   for (const item of fresh) check(processes.some(p=>same(p,item)), 'daemon list changed; retry');
   const running = p => alive(p.pid);
   for (const p of processes) check(fresh.some(item=>same(p,item)) || !running(p), 'daemon list changed; retry');
+  // The checked shutdown and all replacements share one minute. Like
+  // update/stop.rs, allow no changes in the first confirmed census.
+  const deadline = Date.now()+60000;
   // Let the worktree writers finish before closing their shared code writer.
   for (const stores of [false,true]) {
-    const group = fresh.filter(p=>(p.kind==='TS store-process')===stores);
-    // One budget for a group's native requests and every exit in it.
-    const native = group.some(p=>p.kind==='Rust clone daemon');
-    // A native daemon may still have a large store to merge or a remote machine
-    // to let go. `squeal update` gives it as long.
-    let end = Date.now()+(native ? 60000 : 15000);
-    const long = native && setTimeout(()=>console.log("Waiting for Squeal's daemon to end: "+
-      'it saves its results and lets go of remote machines. This can take up to a minute.'),5000);
-    try {
-      for (const p of group) {
-        if (!running(p)) continue;
-        const step = {sent:false,reached:false};
-        try {
-          check(same(await probe(p.pid,p.args),p),'daemon changed: '+p.pid);
-          if (p.kind==='Rust clone daemon') await shutdownNative(p,end,step);
-          else process.kill(p.pid,'SIGTERM');
-        } catch(e) {
-          // Only a daemon that exited before its endpoint answered was not ours to stop.
-          if (step.sent || step.reached || running(p)) throw e;
-        }
+    await stopGroup(fresh.filter(p=>(p.kind==='TS store-process')===stores),deadline);
+  }
+  // Unlike the native updater, Node cannot hold daemon-launch.lock. An
+  // open session can therefore restart a confirmed native clone. Stop it
+  // again only at the same executable, version and confirmed worktrees.
+  const native = processes.filter(p=>p.kind==='Rust clone daemon');
+  const previous = stat(exe) ? fs.realpathSync.native(exe) : undefined;
+  async function recheck(switched) {
+    for (;;) {
+      let next = await scan();
+      if (switched) {
+        // A newly selected installation is entitled to start. Only an old
+        // executable can still owe a shutdown here.
+        const selected = stat(exe) ? fs.realpathSync.native(exe) : undefined;
+        next = next.filter(p=>p.kind==='Rust clone daemon' && p.exe!==selected &&
+          ((previous && p.exe===previous) || native.some(old=>p.exe===old.exe)));
       }
-      // TS writers keep their window from the signals.
-      if (!native) end = Date.now()+15000;
-      while (group.some(running)) {
-        check(Date.now()<end,'timed out stopping '+group.filter(running).map(p=>p.pid));
-        await new Promise(done=>setTimeout(done,50));
+      if (!next.length) return;
+      for (const p of next) {
+        check(Date.now()<deadline && p.kind==='Rust clone daemon' && p.box===undefined &&
+          native.some(old=>p.common===old.common && p.exe===old.exe && p.version===old.version &&
+            p.roots.every(root=>old.roots.includes(root))), 'new Squeal daemon started; retry');
       }
-    } finally {
-      clearTimeout(long);
+      await stopGroup(next,deadline);
     }
   }
-  check(!(await scan()).length, 'new Squeal daemon started; retry');
+  await recheck(false);
   for (const common of new Set(processes.map(p=>p.common))) {
     for (const name of ['store.sqlite','code.sqlite','lint.sqlite']) {
       const file = join(common,'squeal',name);
@@ -1634,6 +1632,39 @@ async function stop(processes,scan=discover) {
         check(db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get().busy===0,'busy store: '+file);
       } finally { db.close(); }
     }
+  }
+  if (previous || native.length) return ()=>recheck(true);
+}
+async function stopGroup(group,deadline) {
+  const running = p => alive(p.pid);
+  // One budget for a group's native requests and every exit in it.
+  const native = group.some(p=>p.kind==='Rust clone daemon');
+  // A native daemon may still have a large store to merge or a remote machine
+  // to let go. `squeal update` gives it as long.
+  let end = native ? deadline : Date.now()+15000;
+  const long = native && setTimeout(()=>console.log("Waiting for Squeal's daemon to end: "+
+    'it saves its results and lets go of remote machines. This can take up to a minute.'),5000);
+  try {
+    for (const p of group) {
+      if (!running(p)) continue;
+      const step = {sent:false,reached:false};
+      try {
+        check(same(await probe(p.pid,p.args),p),'daemon changed: '+p.pid);
+        if (p.kind==='Rust clone daemon') await shutdownNative(p,end,step);
+        else process.kill(p.pid,'SIGTERM');
+      } catch(e) {
+        // Only a daemon that exited before its endpoint answered was not ours to stop.
+        if (step.sent || step.reached || running(p)) throw e;
+      }
+    }
+    // TS writers keep their window from the signals.
+    if (!native) end = Date.now()+15000;
+    while (group.some(running)) {
+      check(Date.now()<end,'timed out stopping '+group.filter(running).map(p=>p.pid));
+      await new Promise(done=>setTimeout(done,50));
+    }
+  } finally {
+    clearTimeout(long);
   }
 }
 
@@ -2173,7 +2204,7 @@ function removeTree(record,matched) {
 }
 // A gate, when given, runs before the change at that index: after the
 // switched files are sealed, before native becomes usable (032-446).
-async function commit(gate) {
+async function commit(gate,afterSwitch) {
   const output = [...stable,...Array.from(records.values(),r=>{
     // Whole-config backups belong only to the shared, mode-0600 history.
     const owned = r.edits ? {...r,value:undefined,original:undefined} : r;
@@ -2188,6 +2219,7 @@ async function commit(gate) {
       apply();
     }
     if (gate>=changes.length) await drain(false);
+    if (afterSwitch) await afterSwitch();
   }
   catch (e) {
     for (const restore of undo.reverse()) {
@@ -2742,14 +2774,15 @@ async function run() {
         records.delete(path);
       }
     }
+    let afterSwitch;
     if (active) {
       // Removing this installation must not stop unrelated TS installations.
       const scan = v.uninstall ? async () => (await discover()).filter(p=>(p.exe || p.args).startsWith(home+'/versions/')) : discover;
       const processes = await scan();
       confirm(processes,v.yes || v.uninstall, v.rollback?'roll back to TypeScript':'uninstall native Squeal');
-      await stop(processes,scan);
+      afterSwitch = await stop(processes,scan);
     }
-    await commit();
+    await commit(undefined,afterSwitch);
     return;
   }
   const pinned = validVersion.test(env.SQUEAL_VERSION) && env.SQUEAL_VERSION.includes('-')
@@ -2769,8 +2802,8 @@ async function run() {
     const processes = await discover();
     await drain(true,processes);
     confirm(processes,v.yes,'switch to native '+version);
-    await stop(processes);
-    await commit(usable);
+    const afterSwitch = await stop(processes);
+    await commit(usable,afterSwitch);
     console.log('Installed native Squeal '+version+'. Restart open harness sessions.');
     if (codexApproval) console.log(approveCodex);
   } finally { fs.rmSync(tmp,{recursive:true,force:true}); }
