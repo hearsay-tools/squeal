@@ -27,8 +27,8 @@ fn news(two: &Two) -> Vec<String> {
             "SELECT t.kind FROM transitions t JOIN checks c ON t.check_id=c.id
              WHERE c.kind='test' ORDER BY t.id",
         )?
-            .query_map([], |r| r.get(0))?
-            .collect()
+        .query_map([], |r| r.get(0))?
+        .collect()
     })
 }
 

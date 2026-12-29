@@ -100,7 +100,11 @@ fn a_retag_after_cleanup_runs_on_the_new_image() {
     }
     w.settled();
     assert_eq!(w.said(FILE)[2..], [FAIL]);
-    assert!(fs::read_to_string(t.0.join("live")).unwrap().contains("sha256:def"));
+    assert!(
+        fs::read_to_string(t.0.join("live"))
+            .unwrap()
+            .contains("sha256:def")
+    );
     w.e.shutdown().unwrap();
 }
 
@@ -113,7 +117,11 @@ fn a_stopped_container_is_replaced_before_the_new_run() {
     w.settled();
     assert_eq!(w.said(FILE)[2..], [PASS]);
     assert_eq!(count(&t, "run"), 1);
-    assert!(fs::read_to_string(t.0.join("live")).unwrap().starts_with("abcd1\t"));
+    assert!(
+        fs::read_to_string(t.0.join("live"))
+            .unwrap()
+            .starts_with("abcd1\t")
+    );
     w.e.shutdown().unwrap();
 }
 
@@ -139,8 +147,14 @@ fn a_change_only_inside_the_image_rekeys_the_next_run() {
     let packages = image.join(site.strip_prefix(t.0.join("repo/.venv")).unwrap());
     fs::rename(t.0.join("repo/.venv"), &image).unwrap();
     let config = fs::read_to_string(t.0.join("repo/squeal.config.json")).unwrap();
-    t.write("squeal.config.json", &config.replace(".venv", image.to_str().unwrap()));
-    t.write(FILE, "import pytest\ndef test_it(): assert not hasattr(pytest, 'changed')\n");
+    t.write(
+        "squeal.config.json",
+        &config.replace(".venv", image.to_str().unwrap()),
+    );
+    t.write(
+        FILE,
+        "import pytest\ndef test_it(): assert not hasattr(pytest, 'changed')\n",
+    );
     let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
     let first = result(&mut e, 0);
     assert_eq!(first.files[0].states[0].outcome, Outcome::Pass);

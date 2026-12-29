@@ -362,8 +362,8 @@ mod digest;
 mod kept;
 #[path = "container/lifetime.rs"]
 mod lifetime;
-#[path = "container/warm.rs"]
-mod warm;
 #[cfg(target_os = "linux")]
 #[path = "container/second.rs"]
 mod second;
+#[path = "container/warm.rs"]
+mod warm;
