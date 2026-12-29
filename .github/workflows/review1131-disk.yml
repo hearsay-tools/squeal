@@ -1,0 +1,43 @@
+name: Review 1131 bounded output disk
+on:
+  push:
+    branches: [cez/60735288-rev-1131]
+    paths: [review1131/full_disk.py, .github/workflows/review1131-disk.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  disk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [head, stable]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: squeal--v0.1.812
+          path: stable
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-bins
+          path: review-bins
+          run-id: 52560431247
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: A full disk confined to this fixture
+        run: |
+          chmod +x review-bins/*
+          mkdir -p stable/node_modules/@parcel /tmp/review1131-disk
+          ln -s "$PWD/node_modules/@parcel/watcher" stable/node_modules/@parcel/watcher
+          sudo mount -t tmpfs -o size=64m,mode=0700,uid=$(id -u),gid=$(id -g) tmpfs /tmp/review1131-disk
+          timeout 90 python3 review1131/full_disk.py '${{ matrix.side }}'
+      - name: Remove only this fixture's mount
+        if: always()
+        run: sudo umount /tmp/review1131-disk || true
