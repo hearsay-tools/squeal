@@ -1,4 +1,5 @@
 //! 032-1152: a second Claude profile and settings another program saved again.
+mod lossless;
 mod options;
 #[cfg(target_os = "linux")]
 mod restart;
@@ -17,8 +18,11 @@ fn write(home: &Path, path: &str, text: &str) {
     fs::write(path, text).unwrap();
 }
 fn machine() -> tempfile::TempDir {
-    let tmp = temp();
+    let tmp = tempfile::tempdir_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
     let home = tmp.path();
+    for name in ["run", "tmp", "bin"] {
+        fs::create_dir(home.join(name)).unwrap();
+    }
     fixture::release(home, BETA);
     write(home, "bin/squeal", TS);
     write(home, "data/squeal/pi/old/dist/cli/squeal.mjs", "");
