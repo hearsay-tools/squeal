@@ -567,11 +567,6 @@ export interface ObservedInputs {
    */
   readonly rewritten?: readonly RelativePath[];
   /**
-   * Written directories above `rewritten`, including when no kept read
-   * caused `written` to name them. Absent: none reported (032-1136).
-   */
-  readonly rewriteParents?: readonly RelativePath[];
-  /**
    * Of `rewritten`, the directories that the run did not list: `mkdir -p` and a
    * look at one that stood says nothing of what is in it (032-784). Absent:
    * none, or the runner cannot tell.

@@ -10,21 +10,6 @@ import type { Case } from "../../case.js";
 export const OBSERVED_WRITTEN: readonly Case[] = [
   {
     kind: "observe",
-    name: "a written directory above a rewrite only",
-    why: "032-1136: rewriteParents supplies a fact for admission, not a new input to the key",
-    input: {
-      files: { "test/scratch.js": "" },
-      testFile: "test/scratch.js",
-      script: [
-        'const fs = require("node:fs");',
-        'fs.mkdirSync("cache/dir", { recursive: true });',
-        'fs.writeFileSync("cache/dir/out", "mine");',
-        'fs.readFileSync("cache/dir/out");',
-      ].join("\n"),
-    },
-  },
-  {
-    kind: "observe",
     name: "reads below a directory made by mkdir and one made by mkdtemp",
     why: "016 D4, the case that stands for RECORDER_VERSION 4: the recorder records mkdtemp as a create, and observedInputs names the directories the run wrote, created or removed above a kept path as `written`, which the core's written-directory bound reads, so what is kept changes (the human, 2026-10-25)",
     input: {

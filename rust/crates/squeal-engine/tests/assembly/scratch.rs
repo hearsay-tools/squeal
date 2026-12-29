@@ -544,3 +544,6 @@ fn a_name_two_files_of_one_run_write_is_neither_ones_own() {
     }
     e.shutdown().unwrap();
 }
+
+#[path = "scratch/nested.rs"]
+mod nested;

@@ -24,8 +24,7 @@ import type { RecordedFile } from "./read.js";
  * (spec 016 D4, row 016-22). `rewritten` names the paths the run read and
  * also wrote, which `paths` leaves out, whatever stands there after the run,
  * for the core to key the ones git tracks as files (row 023-47), `unlisted`
- * the directories of them whose names the run did not ask for (032-784),
- * `rewriteParents` the written directories above rewrites (032-1136).
+ * the directories of them whose names the run did not ask for (032-784).
  * `absent` names the kept paths that were not there when a load looked for them, and that
  * nothing else asked for (032-886).
  * `outside` names the modules loaded from outside the worktree (032-880).
@@ -77,7 +76,6 @@ export function observedInputs(
     const outside = outsideOf(entry.outside, paths);
     if (read.length + listed.length + rewritten.length + outside.length > 0) {
       const written = writtenAbove([...read, ...listed], entry.written, paths);
-      const rewriteParents = writtenAbove(rewritten, entry.written, paths);
       const temporary = [
         ...new Set([
           ...writtenAbove([...read, ...listed], entry.temporary, paths),
@@ -101,7 +99,6 @@ export function observedInputs(
         ...(temporary.length > 0 ? { temporary } : {}),
         ...(absent.length > 0 ? { absent } : {}),
         ...(rewritten.length > 0 ? { rewritten } : {}),
-        ...(rewriteParents.length > 0 ? { rewriteParents } : {}),
         ...(unlisted.length > 0 ? { unlisted } : {}),
         ...(direct.length > 0 ? { direct } : {}),
         ...(modules.length > 0 ? { modules } : {}),
