@@ -16,10 +16,10 @@ for line in open(sys.argv[1]):
     if row.get('reason')=='compiler-artifact' and row['target']['name']=='review_1151' and row.get('executable'):
         shutil.copy2(row['executable'],sys.argv[2])
 PY
-cargo test --locked -p squeal-daemon --lib large_writes_use_the_main_writers_cache_and_memory_temp_store -- --nocapture > "$PROBE_RESULTS/writer.log" 2>&1
+cargo test --locked -p squeal-daemon --features dev-harness --lib large_writes_use_the_main_writers_cache_and_memory_temp_store -- --nocapture > "$PROBE_RESULTS/writer.log" 2>&1
 echo "$?" > "$PROBE_RESULTS/writer.exit"
-cargo test --locked -p squeal-keys --test packages -- --nocapture > "$PROBE_RESULTS/packages.log" 2>&1
+cargo test --locked -p squeal-keys --test vectors packages -- --nocapture > "$PROBE_RESULTS/packages.log" 2>&1
 echo "$?" > "$PROBE_RESULTS/packages.exit"
-cargo test --locked -p squeal-daemon --test store_and_engine registration::later::carry:: -- --ignored --nocapture --test-threads=1 > "$PROBE_RESULTS/siblings.log" 2>&1
+cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine registration::later::carry:: -- --ignored --nocapture --test-threads=1 > "$PROBE_RESULTS/siblings.log" 2>&1
 echo "$?" > "$PROBE_RESULTS/siblings.exit"
 test -x "$PROBE_RESULTS/driver"

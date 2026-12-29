@@ -250,18 +250,24 @@ def install_case(base, case, rep, cut=None):
         d=compare(root,d,after,rep,f'{case}-{cut or "live"}',retained)
     finally: d.close()
 
-with tempfile.TemporaryDirectory(prefix=f'review-1151-{PM}-',dir=os.environ['TMPDIR']) as raw:
-    base=pathlib.Path(raw)
-    if MODE=='random':
-        cases=[('random', SHARD*10+n) for n in range(10)]
-    elif MODE=='install': cases=[(case,n) for case in CASES for n in range(5)]
-    else: cases=[(case,n,cut) for case in ['link-target','lock-and-install','workspace-content'] for n in range(5) for cut in ['before-reconcile','before-commit','after-commit']]
-    for args in cases:
-        try:
-            if MODE=='random': random_session(base,args[1])
-            else: install_case(base,*args)
-        except Exception as error:
-            import traceback
-            emit(kind='error',case=args,error=str(error),trace=traceback.format_exc())
-    emit(kind='complete',requested=len(cases))
-LOG.close()
+def main():
+    with tempfile.TemporaryDirectory(prefix=f'review-1151-{PM}-',dir=os.environ['TMPDIR']) as raw:
+        base=pathlib.Path(raw)
+        if MODE=='random':
+            cases=[('random', SHARD*10+n) for n in range(10)]
+        elif MODE=='install': cases=[(case,n) for case in CASES for n in range(int(os.environ.get('PROBE_REPETITIONS','5')))]
+        else: cases=[(case,n,cut) for case in ['link-target','lock-and-install','workspace-content'] for n in range(int(os.environ.get('PROBE_REPETITIONS','5'))) for cut in ['before-reconcile','before-commit','after-commit']]
+        if os.environ.get('PROBE_CASES'):
+            cases=[args for args in cases if args[0] in os.environ['PROBE_CASES'].split(',')]
+        for args in cases:
+            try:
+                if MODE=='random': random_session(base,args[1])
+                else: install_case(base,*args)
+            except Exception as error:
+                import traceback
+                emit(kind='error',case=args,error=str(error),trace=traceback.format_exc())
+        emit(kind='complete',requested=len(cases))
+    LOG.close()
+
+if __name__ == "__main__":
+    main()
