@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod blocks;
 mod bounds;
 mod busy_register;
 mod busy_store;

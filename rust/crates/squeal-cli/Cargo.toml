@@ -60,6 +60,8 @@ rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"
 regex = "=1.13.2"
 sha2 = { version = "0.11.3", default-features = false }
 libc = "0.2.191"
+# 032-1137: remove blocks relative to pinned directories, never through an escaped symlink.
+rustix = { version = "1", features = ["fs"] }
 
 [build-dependencies]
 # Reads the repository's `package.json` version at build time (spec 032 D1).

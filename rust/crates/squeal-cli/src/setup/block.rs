@@ -2,7 +2,8 @@
 use super::*;
 use squeal_json::object;
 const CLAUDE: [&str; 3] = ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"];
-const NAMES: [&str; 3] = ["AGENTS.md", "CLAUDE.md", "CLAUDE.local.md"];
+pub(crate) const ROOT_FILES: [&str; 4] = ["AGENTS.md", CLAUDE[0], CLAUDE[1], CLAUDE[2]];
+pub(crate) const NAMES: [&str; 3] = ["AGENTS.md", "CLAUDE.md", "CLAUDE.local.md"];
 pub(super) fn instruction(path: &str) -> bool {
     NAMES.contains(&path.rsplit('/').next().unwrap_or_default())
 }
@@ -174,10 +175,7 @@ pub(super) fn edit(
             "--block takes AGENTS.md, CLAUDE.md or CLAUDE.local.md; squeal remove could not find a block in \"{file}\""
         ));
     }
-    if !CLAUDE.contains(&file)
-        && file != "AGENTS.md"
-        && !git(root, &["check-ignore", "--", file])?.is_empty()
-    {
+    if !ROOT_FILES.contains(&file) && !git(root, &["check-ignore", "--", file])?.is_empty() {
         return Err(format!(
             "git ignores it, so squeal remove could not find a block in \"{file}\""
         ));
@@ -213,4 +211,24 @@ pub(super) fn edit(
         write_file(&path, &after)?;
     }
     Ok(format!("wrote the Squeal block to {file}"))
+}
+
+/// Reverse `edit`: undo the separator it adds only for a block at EOF.
+/// Keep the other lines and their carriage returns byte for byte.
+pub(crate) fn without_block(text: &str) -> Result<Option<String>, usize> {
+    let mut lines: Vec<_> = text.split('\n').collect();
+    let Some(found) = span(&lines) else {
+        return Ok(None);
+    };
+    let end = found.end.ok_or(found.start + 1)?;
+    let mut start = found.start;
+    if start > 0 && lines[start - 1].is_empty() && lines[end + 1..].iter().all(|l| l.is_empty()) {
+        start -= 1;
+    }
+    lines.drain(start..=end);
+    Ok(Some(if lines.iter().all(|l| l.is_empty()) {
+        String::new()
+    } else {
+        lines.join("\n")
+    }))
 }

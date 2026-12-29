@@ -1,5 +1,6 @@
-//! Delete only this clone's fixed store and, on request, the named root's
-//! config. A recorded root is for locating a daemon, never a deletion target.
+//! Delete this clone's fixed store, managed blocks here and, on request,
+//! this root's config. A recorded root is never a deletion target.
+mod blocks;
 use super::{Duration, Instant, Io, POLL, Repo, Result, git, legacy, native, now, stat, store};
 use squeal_store::layout;
 use std::{
@@ -67,6 +68,7 @@ pub(super) fn run(repo: &Repo, config: bool, io: &mut Io<'_>) -> Result<u8> {
             )),
         }
     }
+    let write_denied = blocks::remove(repo, &mut removed, &mut failures);
     if removed.is_empty() && failures.is_empty() {
         writeln!(
             io.stdout,
@@ -110,7 +112,13 @@ pub(super) fn run(repo: &Repo, config: bool, io: &mut Io<'_>) -> Result<u8> {
         io.stdout,
         "  The plugin: claude plugin uninstall squeal@hearsay --scope project (the scope it was installed with)."
     )?;
-    Ok(if failures.is_empty() { 0 } else { 3 })
+    Ok(if write_denied {
+        1
+    } else if failures.is_empty() {
+        0
+    } else {
+        3
+    })
 }
 type Look<'a> = &'a mut dyn FnMut(&Path) -> io::Result<Option<fs::Metadata>>;
 fn check(path: &Path, dev: u64, look: Look<'_>) -> Result<()> {
