@@ -4,7 +4,7 @@ on:
     inputs:
       phase:
         type: choice
-        options: [smoke, counted, verify]
+        options: [smoke, counted, verify, mutations]
         default: smoke
 permissions:
   contents: read
@@ -18,7 +18,7 @@ env:
   CARGO_TERM_COLOR: never
 jobs:
   probe:
-    if: inputs.phase != 'verify'
+    if: inputs.phase == 'smoke' || inputs.phase == 'counted'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -117,3 +117,57 @@ jobs:
         with:
           name: verify-${{ matrix.node }}
           path: '*.log'
+  mutations:
+    if: inputs.phase == 'mutations'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        guard: [overtaken, barred, flights, hosts, first, bound]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 109402171c2912ac02af4cdb435df2ff30d4a064
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: .probe
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Drop exactly one guard and prosecute it
+        env:
+          MUTANT: ${{ matrix.guard }}
+        run: |
+          set -euo pipefail
+          python3 .probe/scripts/review-1065/mutate.py
+          git diff | tee mutation.patch
+          pnpm install --frozen-lockfile
+          export SQUEAL_NODE=$(command -v node)
+          cd rust
+          rustup toolchain install
+          set +e
+          cargo test --locked -p squeal-engine --test assembly container:: -- --include-ignored --test-threads=2 --nocapture 2>&1 | tee ../mutation.log
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "mutant=$MUTANT exit=$code" | tee ../outcome.txt
+          grep '^test result:' ../mutation.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-${{ matrix.guard }}
+          path: |
+            mutation.log
+            mutation.patch
+            outcome.txt
