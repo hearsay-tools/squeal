@@ -151,3 +151,40 @@ fn review_pytest_owed_same_key() {
     assert!(!retire(&second).failed);drop(second);assert_eq!(h.finish(),Health::Ended);
     assert!(current&&ran,"owed file never ran after restarting with an own result at the same key");
 }
+
+#[test]
+#[ignore="independent GitHub probe"]
+fn review_recovery_twenty_each() {
+    for mode in ["stop","edit","removed","runner-killed","timeout"] {
+        for repeat in 0..20 {
+            let (h,paths,starts)=fixture(1,2,0,false,0);
+            let config=fs::read_to_string(paths[0].join("squeal.config.json")).unwrap().replacen('{',r#"{"runner":{"timeoutMs":1500},"#,1);
+            for p in &paths {fs::write(p.join("squeal.config.json"),&config).unwrap();}
+            let body=r#"import test from 'node:test';
+import {appendFileSync,existsSync} from 'node:fs';
+import {setTimeout} from 'node:timers/promises';
+test('one',async()=>{
+ const here=import.meta.dirname.split('/').pop();appendFileSync('../starts',here+'\n');
+ if(here==='repo') {while(!existsSync('../release')) await setTimeout(10);if(existsSync('../kill'))process.kill(process.pid,'SIGKILL');}
+});"#;
+            for p in &paths {fs::write(p.join("0.test.mjs"),body).unwrap();crate::common::git(p,&["add","."]);crate::common::git(p,&["commit","-qm","block"]);}
+            let owner=h.start(&paths[0]).unwrap();
+            crate::engine::wait(||starts.exists());
+            let other=h.start(&paths[1]).unwrap();
+            // Wait until the second inventory is visible, without promoting it.
+            crate::engine::wait(||other.status(true,end()).ok().and_then(|s|s.detail).is_some_and(|s|s.files.len()==1));
+            std::thread::sleep(Duration::from_millis(100));
+            let before=Instant::now();let mut owner=Some(owner);
+            match mode {
+                "stop"=>{let a=owner.take().unwrap();assert!(!retire(&a).failed);},
+                "removed"=>{fs::remove_dir_all(&paths[0]).unwrap();let a=owner.take().unwrap();let _=retire(&a);},
+                "edit"=>{fs::write(paths[0].join("0.test.mjs"),code(1,false,0)).unwrap();},
+                "runner-killed"=>{fs::write(paths[0].parent().unwrap().join("kill"),"").unwrap();fs::write(paths[0].parent().unwrap().join("release"),"").unwrap();},
+                _=>(),
+            }
+            assert_eq!(settle(&other,1),[false]);
+            println!("RAW_RECOVERY mode={mode} repeat={repeat} run_ms={} starts={}",before.elapsed().as_millis(),fs::read_to_string(&starts).unwrap().lines().count());
+            if let Some(a)=owner {let _=retire(&a);}assert!(!retire(&other).failed);drop(other);assert_eq!(h.finish(),Health::Ended);
+        }
+    }
+}
