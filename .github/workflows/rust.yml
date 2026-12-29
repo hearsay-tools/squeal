@@ -34,7 +34,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          mv .sq-stable "$RUNNER_TEMP/stable"; CLI=$(ls "$RUNNER_TEMP"/stable/plugins/claude-code/dist/cli.mjs "$RUNNER_TEMP"/stable/plugins/claude-code/dist/cli/*.mjs 2>/dev/null | head -1); echo "cli $CLI"
+          mv .sq-stable "$RUNNER_TEMP/stable"; CLI="$RUNNER_TEMP/stable/plugins/claude-code/dist/cli/squeal.mjs"; echo "cli $CLI"
           sq() { node --disable-warning=ExperimentalWarning "$CLI" "$@"; }; sq --version
           say() { sed -E 's#[A-Za-z0-9_./-]+\.(test|spec|e2e)\.[a-z]+#<test>#g' | cut -c1-230 | head -"$1"; }
           git checkout -q -B main ${{ matrix.sha }}; git update-ref refs/remotes/origin/main ${{ matrix.sha }}; git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main; git log --oneline -1 | cut -c1-9
