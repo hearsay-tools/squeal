@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: d193d39a8d6b9c9e243666a9e94df647d79726fd
+          ref: e8b599252b9011f0d49460b19f7b0566852b2137
           persist-credentials: false
       - run: cd rust && rustup toolchain install
       - uses: actions/cache@v4
@@ -43,11 +43,41 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      - name: First inventory on unchanged sources counts all twelve
+      - name: First inventory, shared growth, withdrawal, import
         working-directory: rust
         run: |
           export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$(command -v node)
-          trap 'grep -E "^test |^error|^assertion.*failed|^ *(left|right):|^thread .*panicked at [a-z]+/" red.log' EXIT
-          if cargo test --locked -j 4 -p squeal-daemon --features dev-harness --test store_and_engine -- --include-ignored --test-threads=2 journal::growth::first:: >red.log 2>&1; then exit 1; fi
-          grep -q 'files checked after withdrawal' red.log
-          grep -q 'left: 12' red.log
+          trap 'grep -EA5 "^error|^thread .*panicked at [a-z]+/" proof.log | cut -c1-350 || true; grep -E "^test " proof.log' EXIT
+          cargo test --locked -j 4 -p squeal-daemon --features dev-harness --lib -- results::inventory:: >proof.log 2>&1
+          cargo test --locked -j 4 -p squeal-daemon --features dev-harness --test store_and_engine -- --include-ignored --test-threads=2 journal::growth:: journal::revision::narrow_revision journal::visibility:: >>proof.log 2>&1
+          grep -q '^test .*the_first_inventory_after_a_full_withdrawal.*ok' proof.log
+      - name: fmt and clippy
+        if: always() && matrix.node == '26.13.0'
+        working-directory: rust
+        run: |
+          cargo fmt --all -- --check > fmt.log 2>&1 || { grep -E '^[-+]' fmt.log | head -30; exit 1; }
+          cargo clippy --locked -j 4 -p squeal-daemon --features dev-harness --all-targets -- -D warnings > clippy.log 2>&1 || { grep -A8 '^error' clippy.log | sed -E 's@/home/[^/]+/@~/@g'; exit 1; }
+          grep Finished clippy.log
+      - name: Compare all rows in twenty thousand sequences
+        if: always() && matrix.node == '22.19.0'
+        working-directory: rust
+        run: |
+          trap 'grep -EA5 "^error|^thread .*panicked at [a-z]+/" model.log | cut -c1-350 || true; grep -E "^test " model.log' EXIT
+          cargo test --locked -j 4 -p squeal-daemon --features dev-harness --lib -- --ignored every_first_inventory_agrees_with_a_whole_look >model.log 2>&1
+          grep -q '1 passed' model.log
+      - name: Three invalid proofs each fail their named assertion
+        if: always() && matrix.node == '26.13.0'
+        working-directory: rust
+        run: |
+          file=crates/squeal-daemon/src/results/inventory
+          for mutant in skip-set skip-one current; do
+            case $mutant in
+              skip-set) sed -i 's/AND k.key IS NULL/AND 0 AND k.key IS NULL/' "$file/partial.rs"; test=a_withdrawn_key_keeps_debt;;
+              skip-one) sed -i "s/AND key IS NOT NULL ORDER BY project,path/AND key IS NOT NULL AND path<>'idle.js' ORDER BY project,path/" "$file.rs"; test=every_surviving_key_needs;;
+              current) sed -i "s/ELSE 'stale'/ELSE 'current'/" "$file/partial.rs"; test=a_withdrawn_key_keeps_debt;;
+            esac
+            if cargo test --locked -j 4 -p squeal-daemon --features dev-harness --lib -- "$test" >mut.log 2>&1; then exit 1; fi
+            grep -E '^test |first inventory diverged in known_states' mut.log
+            grep -q 'first inventory diverged in known_states' mut.log
+            git restore "$file.rs" "$file/partial.rs"
+          done
