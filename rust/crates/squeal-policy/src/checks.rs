@@ -331,3 +331,34 @@ pub(crate) fn group_after(group: &Value) -> Vec<&JsString> {
 pub(crate) fn moment_index(at: &JsString) -> Option<usize> {
     MOMENTS.iter().position(|m| is(at, m))
 }
+
+/// The background runner must not return a rejected group's files to the
+/// default edit group. Keep valid fields, in the original ownership order.
+pub(crate) fn repair(entries: &[Value], without_after: bool) -> Vec<Value> {
+    let mut groups = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let path = JsString::from(format!("checks[{index}]"));
+        let Some(raw) = entry.as_object() else {continue};
+        let mut group = Object::new();
+        let rules: &[(&str, KeyRule)] = if is_lint(entry) { &LINT_RULES } else { &TEST_RULES };
+        for (key, rule) in rules {
+            if without_after && *key == "after" {continue;}
+            if let Some(value) = raw.get(key) && rule(value, &path).is_none() {
+                group.insert(*key, value.clone());
+            }
+        }
+        let mut held = group.get("at").is_none();
+        if !is_lint(entry) && let Some(files) = raw.get("tests") && group.get("tests").is_none() {
+            held = true;
+            let readable: Vec<_> = files.as_array().into_iter().flatten().filter_map(Value::as_js_str)
+                .filter(|s| compiles([*s]).is_none()).cloned().collect();
+            if !readable.is_empty() { group.insert("tests", readable); }
+        }
+        if held {group.insert("at", "manual");}
+        let group = Value::Object(group);
+        if entry_problem(&group, &path).is_none() && name_problem(&group, &path, &groups).is_none() {
+            groups.push(group);
+        }
+    }
+    groups
+}

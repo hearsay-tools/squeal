@@ -271,9 +271,12 @@ impl External {
         })
     }
 
-    /// No engine runs a test with settings that do not load. The reason is
-    /// part of the id, so another one is told too.
+    /// No established policy to fall back to. A scanned engine keeps its
+    /// last settings instead of stopping on an unreadable edit.
     fn settings_hold(&self) -> Option<(J, Value)> {
+        if !self.loaded.needs_previous() || self.live.scanned {
+            return None;
+        }
         let problems = squeal_policy::status::config_problems(&self.loaded)?;
         let mut reason = problems[0].clone();
         if problems.len() > 1 {

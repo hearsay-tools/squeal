@@ -450,3 +450,42 @@ fn a_locked_store_does_not_hold_an_answer_past_its_deadline() {
     let took = start.elapsed();
     assert!(took.as_secs() < 3, "{took:?}");
 }
+
+#[test]
+fn prepared_node_projects_are_skipped_with_one_note_even_across_a_reload() {
+    let r = Repo::new();
+    let prepared =
+        r#"{"name":"prep","include":["p.spec.mjs"],"prepare":{"command":["node","prepare.mjs"]}}"#;
+    r.put("p.spec.mjs", "throw Error('not prepared');");
+    let key = "squeal.config.json";
+    r.put(key, &config(&format!(r#""nodeTest":[{prepared},{APP}],"#)));
+    r.cli(&["run", "--all", "--wait", "20000"], 0);
+    r.put(key, &config(&format!(r#""nodeTest":[{prepared}],"#)));
+    let said = r.cli(&["run", "--all", "--wait", "10000"], 3);
+    assert!(!said.contains("could not list"), "{said}");
+    let notes = r.cli(&["status", "--notes"], 0);
+    let why = r#"node-test project "prep" has a prepare command, so Squeal does not run its tests in the background; squeal code --base runs the prepare, then them"#;
+    assert_eq!(notes.matches(why).count(), 1, "{notes}");
+}
+
+#[test]
+fn invalid_settings_do_not_stop_the_other_checks_or_repeat_a_problem_after_restart() {
+    let r = Repo::new();
+    let unknown = r#""runner":{"extra":1,"tierSize":0},"#;
+    r.put("squeal.config.json", &config(&format!("{unknown}{NODE}")));
+    for _ in 0..2 {
+        r.cli(&["start"], 0);
+        r.cli(&["run", "--all", "--wait", "20000"], 0);
+        let s = status(&r, &[], 0);
+        assert_eq!(s["configProblems"].as_array().unwrap().len(), 2);
+        assert_eq!(s["ignoredConfig"][0]["key"], "runner.extra");
+        assert_eq!(s.get("failedRunners"), None);
+        let notes = r.cli(&["status", "--notes"], 0);
+        assert_eq!(
+            notes.matches("squeal.config.json: unknown key").count(),
+            1,
+            "{notes}"
+        );
+        r.cli(&["stop"], 0);
+    }
+}

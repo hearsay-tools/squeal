@@ -315,7 +315,7 @@ impl WorktreeEngine {
     /// Settings that no longer load have moved too. Discovery reads them
     /// again and records why no runner is left (003-52).
     pub(super) fn settings_moved(&self) -> bool {
-        !Config::read(&self.reg).is_ok_and(|next| self.config.same_settings(&next))
+        !self.config.reload(&self.reg).is_ok_and(|next| self.config.same_settings(&next))
     }
 
     /// Reads what each project has installed now, and compares it with what its
