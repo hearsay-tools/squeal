@@ -57,7 +57,7 @@ fn abandoned_claim_wakes_after_listing() {
     automatic("running", true);
 }
 
-pub(super) fn save(repo: &Repo) {
+fn save(repo: &Repo) {
     crate::common::git(&repo.root, &["add", "."]);
     crate::common::git(&repo.root, &["commit", "-qm", "before restart"]);
 }

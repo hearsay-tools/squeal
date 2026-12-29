@@ -3,6 +3,15 @@ use squeal_json::{array, to_string};
 use std::path::Path;
 use std::time::Instant;
 
+fn save(repo: &Repo) {
+    crate::common::git(&repo.root, &["add", "."]);
+    crate::common::git(&repo.root, &["commit", "--allow-empty", "-qm", "review seed"]);
+}
+fn probe_owners(repo: &Repo) -> squeal_daemon::registration::Owners {
+    squeal_daemon::registration::Owners::new(repo.scratch.clone(), repo.writer.clone(),
+        squeal_scheduler::capacity::Capacity::new(1.try_into().unwrap(),32.try_into().unwrap()),
+        temp(repo),Duration::from_secs(30)).unwrap()
+}
 fn sql(repo: &Repo, query: String) {
     let mut t = repo.writer.submit(Job::new(id(repo), Priority::Edit, move |tx| tx.execute_batch(&query))).unwrap();
     wait(|| match t.poll() { None => false, Some(Completion::Committed(())) => true, x => panic!("{x:?}") });
@@ -32,7 +41,7 @@ fi
     let hook = |op: &str| array![provider.to_str().unwrap(), op];
     let pool = object!{"provider"=>"command","providerConfig"=>object!{
         "acquire"=>hook("acquire"),"wake"=>hook("wake"),"sleep"=>hook("sleep"),"release"=>hook("release")},
-        "idleSleepMinutes"=>0.01,"maxLeases"=>1,"runners"=>"all","lanes"=>"all",
+        "idleSleepMinutes"=>0.1,"maxLeases"=>1,"runners"=>"all","lanes"=>"all",
         "planning"=>"remote","environmentMode"=>"match-local","whenLost"=>"not-run","diskCheck"=>object!{"enabled"=>false}};
     let config = object!{"pools"=>object!{"guest"=>pool},"repositories"=>object!{root.to_str().unwrap()=>object!{
         "stack"=>array!["guest"],"start"=>"on-demand","whenFull"=>"wait","listWhenDormant"=>true}}};
@@ -61,8 +70,8 @@ fn review_matrix() {
                     fs::write(config, text).unwrap();
                     if case == "mixed" { fs::write(repo.root.join("y.test.mjs"), OK).unwrap(); }
                 }
-                restart::save(&repo);
-                let owners = owners(&repo);
+                save(&repo);
+                let owners = probe_owners(&repo);
                 let first = owners.start(settings(&repo.root)).unwrap();
                 wait(|| first.last().is_ok_and(|o| o.ready && !o.running));
                 if mode == "lookup-then-run-missing" && case != "manual" {
@@ -83,7 +92,7 @@ fn review_matrix() {
                 sql(&repo, format!("UPDATE test_file_keys SET pending='{phase}';"));
                 if case == "gone" {
                     fs::remove_file(repo.root.join("x.test.mjs")).unwrap();
-                    restart::save(&repo);
+                    save(&repo);
                 }
                 let s = remote(&repo, &repo.root, "matrix", case == "unclaimable");
                 let home = s.home.clone();
@@ -115,7 +124,7 @@ fn review_matrix() {
 #[ignore]
 fn review_concurrent() {
     let repo = Repo::live(OK, false);
-    let owners = owners(&repo);
+    let owners = probe_owners(&repo);
     let mut roots = vec![];
     for i in 0..10 {
         let relative = format!("../tree-{i}");
