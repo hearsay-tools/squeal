@@ -1,6 +1,11 @@
 name: Review 032-1119 probes
 on:
   workflow_dispatch:
+    inputs:
+      cases:
+        description: JSON case list
+        required: false
+        default: '["same-rows","at-work","few-short","few-long","many-short","many-long","many-main","no-main","analyzed","stale-stats","verification"]'
 permissions:
   contents: read
 jobs:
@@ -10,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [same-rows, at-work, few-short, few-long, many-short, many-long, many-main, no-main, analyzed, stale-stats, verification]
+        case: ${{ fromJSON(inputs.cases) }}
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_INCREMENTAL: '0'
