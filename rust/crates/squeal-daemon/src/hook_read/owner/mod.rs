@@ -422,7 +422,8 @@ impl Cut<'_> {
         before: impl FnOnce(&context::External) -> io::Result<(P, Walks)>,
         project: impl FnOnce(&Transaction<'_>, Inputs<'_>, P) -> Result<T>,
     ) -> io::Result<(T, Guard, context::External)> {
-        let external = self.owner.external(at, process, live, self.end)?;
+        let mut external = self.owner.external(at, process, live, self.end)?;
+        external.retain_previous(self.evidence.loaded())?;
         let wt = external.worktree();
         if external.policy() != self.evidence.loaded() {
             // The engine has not read the new settings yet, and no comparison
@@ -532,7 +533,11 @@ pub(crate) fn check_policy(
 ) -> io::Result<()> {
     // A policy write can precede its watch notification. Keep the same
     // regular file and size requirement as context::External::acquire.
-    if &load_bounded_policy(root)? != expected {
+    let mut disk = load_bounded_policy(root)?;
+    // Reproduce the fallback only for sections that did not validate. An
+    // intervening repair or any other setting change still fails equality.
+    disk.retain_previous(expected);
+    if &disk != expected {
         return Err(io::Error::other("policy changed"));
     }
     Ok(())

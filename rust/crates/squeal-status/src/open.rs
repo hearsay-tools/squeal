@@ -236,6 +236,9 @@ fn with_config_problems(
     };
     let policy = owned.policies.of(root);
     if let Some(problems) = config_problems(&policy.loaded) {
+        if let Some(fallback) = policy.loaded.fallback() {
+            o.insert("configFallback", fallback);
+        }
         o.insert(
             "configProblems",
             Value::Array(problems.iter().cloned().map(Value::from).collect()),

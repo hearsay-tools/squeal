@@ -144,7 +144,7 @@ impl Header {
     pub fn may_say_late(&self) -> bool {
         self.listed
             && !self.no_tests_at_edit
-            && self.holds.is_empty()
+            && !self.worktree_held()
             && matches!(&self.daemon, Some(Daemon::Alive(a)) if a.stopping.is_none())
     }
 
