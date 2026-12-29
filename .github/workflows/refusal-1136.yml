@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: ['f76c0b7563bea14a9287e96caa15ca6b89fd16a2', 'cfd44030e63aa89aafc78c52b94f52e35fbd78ea']
+        ref: ['427d6abb49b338e7a54dec1d10c6f4d55969e9c1']
         part: [files, remote, rest]
     env:
       CARGO_INCREMENTAL: '0'

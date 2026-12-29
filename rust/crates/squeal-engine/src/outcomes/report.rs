@@ -349,14 +349,15 @@ impl<'a> Report<'a> {
             && matches!(rest.next, Next::At(_)))
         .then_some(cause);
         let next = match &rest.next {
-            Next::At(_) if matches!(rest.previous.after(cause), Retry::InAnHour(_)) =>
-                "one last try in an hour; `squeal retry <test file>` runs it now".to_owned(),
-            Next::At(_) if rest.previous.after(cause) == Retry::OnRequest =>
-                "automatic retries stopped; it runs again after an edit, a settings change or a request (`squeal retry <test file>`)".to_owned(),
             Next::At(until) => {
-                let s = until.div_euclid(1000).rem_euclid(86_400);
-                let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
-                format!("next run not before {h:02}:{m:02}:{s:02} UTC")
+                if let Retry::Hours(_, hours) = rest.previous.after(cause) {
+                    let unit = if hours == 1 { "hour" } else { "hours" };
+                    format!("next try in {hours} {unit}; `squeal retry <test file>` runs it now")
+                } else {
+                    let s = until.div_euclid(1000).rem_euclid(86_400);
+                    let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
+                    format!("next run not before {h:02}:{m:02}:{s:02} UTC")
+                }
             }
             Next::Env => "check whether a test or setup writes this file; it runs again after an edit, or when you ask".to_owned(),
             Next::Names => "it runs again after an edit, or when you ask".to_owned(),
@@ -545,3 +546,6 @@ impl Evidence<'_> {
         )
     }
 }
+
+#[cfg(test)]
+mod repeated;
