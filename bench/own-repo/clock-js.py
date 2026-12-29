@@ -6,6 +6,13 @@ p=Path(sys.argv[1]); stable=sys.argv[2]=='stable'; text=p.read_text()
 # reuse of that exact instance, even when a host serves multiple sessions.
 text+='''
 function ownClock(kind,count=0){
+  const fs = process.getBuiltinModule('node:fs');
+  if(kind==='vitest_done' && count>4 && fs.existsSync('/tmp/own-late')){
+    fs.unlinkSync('/tmp/own-late');
+    ownClock('pause_begin');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,2900);
+    ownClock('pause_end');
+  }
   process.getBuiltinModule('node:fs').appendFileSync('/tmp/own-clocks', `${Date.now()} ${kind} ${count}\\n`);
 }
 function ownVitest(v,n){

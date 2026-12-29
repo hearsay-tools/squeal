@@ -1,4 +1,4 @@
-name: Own repository, traced (032-1110 inventory)
+name: Own repository, traced (032-1110 B1 delayed fixes)
 on:
   push:
     branches: ["cez/60735288-own-245-bench"]
@@ -17,56 +17,27 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { store: short, group: all, round: 1 }
-          - { store: short, group: all, round: 2 }
-          - { store: short, group: all, round: 3 }
-          - { store: fresh, group: left, round: 1 }
-          - { store: fresh, group: right, round: 1 }
-          - { store: fresh, group: left, round: 2 }
-          - { store: fresh, group: right, round: 2 }
-          - { store: fresh, group: left, round: 3 }
-          - { store: fresh, group: right, round: 3 }
-          - { store: warm, group: left, round: 1 }
-          - { store: warm, group: right, round: 1 }
-          - { store: warm, group: left, round: 2 }
-          - { store: warm, group: right, round: 2 }
-          - { store: warm, group: left, round: 3 }
-          - { store: warm, group: right, round: 3 }
-          - { store: warm, group: left, round: 4 }
-          - { store: warm, group: right, round: 4 }
-          - { store: warm, group: left, round: 5 }
-          - { store: warm, group: right, round: 5 }
-          - { store: warm, group: left, round: 6 }
-          - { store: warm, group: right, round: 6 }
-          - { store: warm, group: left, round: 7 }
-          - { store: warm, group: right, round: 7 }
-          - { store: warm, group: left, round: 8 }
-          - { store: warm, group: right, round: 8 }
-          - { store: warm, group: left, round: 9 }
-          - { store: warm, group: right, round: 9 }
-          - { store: warm, group: left, round: 10 }
-          - { store: warm, group: right, round: 10 }
+          - { store: warm, group: right, round: 13 }
+          - { store: warm, group: right, round: 14 }
+          - { store: warm, group: right, round: 15 }
+          - { store: warm, group: right, round: 16 }
+          - { store: warm, group: right, round: 17 }
+          - { store: warm, group: right, round: 18 }
+          - { store: warm, group: right, round: 19 }
+          - { store: warm, group: right, round: 20 }
+          - { store: warm, group: right, round: 21 }
+          - { store: warm, group: right, round: 22 }
+          - { store: warm, group: right, round: 23 }
+          - { store: warm, group: right, round: 24 }
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: bundle-stable
-          path: bundles/bundle-stable
-          run-id: 52332466016
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
           name: bundle-new
           path: bundles/bundle-new
-          run-id: 52429242015
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: bundle-line247
-          path: bundles/bundle-line247
-          run-id: 52429242015
+          run-id: 52439004759
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         if: matrix.store == 'warm'
