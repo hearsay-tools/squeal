@@ -191,3 +191,39 @@ fn a_request_waits_for_a_run_that_is_about_to_start() {
     assert!(e.status().files.iter().all(|f| f.current));
     assert_as_fresh(&t, e);
 }
+
+/// The first listing already judged this run. Sending its claim back through
+/// the same listing once more makes live hooks lose their current evidence.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_peer_failure_at_start_is_checked_before_the_first_claim() {
+    let t = Scratch::new("confirm");
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    e.require_claims();
+    e.dormant_results(|files| {
+        Ok(files
+            .iter()
+            .map(|(f, key)| {
+                let mut k = pass(key);
+                k.states[0].outcome = Outcome::Fail;
+                (f.clone(), k)
+            })
+            .collect())
+    });
+    until(|| {
+        e.step(0, 1000).unwrap();
+        if let Some((id, _)) = e.pending() {
+            e.ack(id).unwrap();
+        }
+        e.pending_claim().is_some()
+    });
+    let (seq, keys) = e.pending_claim().unwrap();
+    assert_eq!(keys.len(), 1);
+    for (f, key) in keys {
+        assert_eq!(e.share_claim(&f, &key), Some((true, Some("its-1".into()))));
+    }
+    e.send_prepared(seq, true).unwrap();
+    let run = result(&mut e, 0);
+    assert_eq!(run.files[0].decision, Decision::Accepted);
+    e.shutdown().unwrap();
+}

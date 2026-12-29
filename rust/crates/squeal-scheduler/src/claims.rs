@@ -81,6 +81,17 @@ impl Scheduler {
         self.defer(id, key, end.min(now.saturating_add(delay)))
     }
 
+    /// The listing already judged this peer failure before queuing the file.
+    /// A different run at the same key still needs its own lookup.
+    pub fn rejected(&mut self, id: FileId, key: &str, run: String) {
+        if let Some(e) = self.files.get_mut(&id)
+            && e.phase == Phase::Queued
+            && e.shares(key)
+        {
+            e.claim.checked = Some(run);
+        }
+    }
+
     /// Only after the ordinary lookup ran, not when it was requested.
     pub fn looked_up(&mut self, id: FileId, key: &str) {
         if let Some(e) = self.files.get_mut(&id)

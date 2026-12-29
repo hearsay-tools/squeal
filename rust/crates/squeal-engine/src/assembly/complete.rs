@@ -68,6 +68,7 @@ impl WorktreeEngine {
         let Some(read) = &self.remote.lookup.results else {
             return Ok(Default::default());
         };
+        self.later.rejected.clear();
         let mut files = Vec::new();
         let mut at_first = HashSet::new();
         let cold = self.no_whole_inventory();
@@ -131,8 +132,13 @@ impl WorktreeEngine {
             };
             if self.counts_here(&k) {
                 inherited.insert(f, k);
-            } else if at_first.contains(&f) {
-                held.insert(f);
+            } else {
+                if self.claim_before_send && !self.tentative_inventory() {
+                    self.later.rejected.insert(f.clone(), (key, k.run.run_id));
+                }
+                if at_first.contains(&f) {
+                    held.insert(f);
+                }
             }
         }
         Ok((inherited, held))

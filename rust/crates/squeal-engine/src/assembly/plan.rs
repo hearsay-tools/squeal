@@ -422,6 +422,11 @@ impl WorktreeEngine {
             }
         }
         self.enqueue_edits(&mut next, edits);
+        for (file, (key, run)) in self.later.rejected.drain() {
+            if let Some(id) = next.id(&self.ledger, &file) {
+                self.scheduler.rejected(id, &key, run);
+            }
+        }
         if !self.tentative_inventory() {
             self.settle_owed(&next);
             // A tentative list cannot schedule a miss. Keep the numbered

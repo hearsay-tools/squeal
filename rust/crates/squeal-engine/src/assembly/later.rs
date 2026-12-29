@@ -56,6 +56,9 @@ pub(super) struct Later {
     /// Failures of other worktrees that came later. A run here confirms them,
     /// at the file's normal priority: nobody here has edited for it.
     confirm: HashSet<TestFileRef>,
+    /// A peer failure can precede the very first queue entry. Hand that
+    /// exact decision to the scheduler when this listing is published.
+    pub(super) rejected: HashMap<TestFileRef, (String, String)>,
     /// When the first and the newest of `told` came.
     came: Option<(u64, u64)>,
     /// The worktree that told last had more to run.
