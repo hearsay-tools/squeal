@@ -356,6 +356,7 @@ pub(super) struct InstallReplay {
     root: String,
     environment: RunnerPackages,
     runs: Vec<(std::ops::Range<usize>, RunnerPackages)>,
+    marker: Option<crate::install::Layout>,
 }
 
 fn copy_packages(packages: &RunnerPackages) -> RunnerPackages {
@@ -382,14 +383,34 @@ impl InstallReplay {
         host: &squeal_wire::runner::Environment,
         files: &[File<'_>],
         start: usize,
+        disk: &DiskInstall,
     ) -> Option<Self> {
         let mut replay = Self {
             root: host.root.clone().unwrap_or_default(),
             environment: copy_packages(host.packages.as_ref()?),
             runs: Vec::new(),
+            marker: None,
         };
+        let mut dirs = HashSet::new();
         for (slot, file) in (start..).zip(files) {
-            replay.record(slot, file.closure.packages.as_ref()?)?;
+            let packages = file.closure.packages.as_ref()?;
+            replay.record(slot, packages)?;
+            if packages.builtins.iter().any(|name| name == "module") {
+                // The host can report an unnamed installed file as `module`.
+                // It need not appear in the list of named package lookups.
+                fn parent(p: &str) -> &str {
+                    p.rsplit_once('/').map_or("", |(dir, _)| dir)
+                }
+                dirs.insert(parent(&file.closure.test_file.path));
+                for path in &file.closure.paths {
+                    dirs.insert(parent(path));
+                }
+                dirs.extend(packages.imports.iter().map(|p| p.from.as_str()));
+            }
+        }
+        if !dirs.is_empty() {
+            dirs.insert(&replay.root);
+            replay.marker = Some(disk.layout(dirs)?);
         }
         Some(replay)
     }
@@ -397,14 +418,11 @@ impl InstallReplay {
     fn record(&mut self, slot: usize, packages: &RunnerPackages) -> Option<()> {
         // A newly edited runtime import can register a location that changes
         // a later manifest reader's opacity. Replaying old imports misses it.
-        // The host also uses `module` for unnamed loads (e.g. a symlink
-        // resolving under node_modules/.real). There is no lookup to replay.
         if packages
             .imports
             .iter()
             .chain(&packages.runner)
             .any(|import| import.manifest)
-            || packages.builtins.iter().any(|name| name == "module")
         {
             return None;
         }
@@ -467,7 +485,7 @@ impl Index {
     /// A matching lock alone proves neither pnpm graph selection nor npm
     /// package transparency. Replay just the installed inputs of `build`.
     pub(crate) fn installs_match(&self, root: &std::path::Path) -> io::Result<bool> {
-        let (users, same) = self.users_of_moved(root, None)?;
+        let (users, same) = self.replay(root, None, true)?;
         Ok(same && users.is_empty())
     }
 
@@ -479,19 +497,39 @@ impl Index {
         root: &std::path::Path,
         of: Option<&str>,
     ) -> io::Result<(BTreeSet<usize>, bool)> {
+        self.replay(root, of, false)
+    }
+
+    fn replay(
+        &self,
+        root: &std::path::Path,
+        of: Option<&str>,
+        withdrawal: bool,
+    ) -> io::Result<(BTreeSet<usize>, bool)> {
         let (mut users, mut same) = (BTreeSet::from_iter(0..self.rows().len()), true);
         for (name, project) in &self.projects {
             let Some(replay) = &project.replay else {
                 same = false;
                 continue;
             };
+            // The extra proof is for the revision only. A linked folder
+            // moving during a run still counts against all its possible users.
+            if !withdrawal && replay.marker.is_some() {
+                same = false;
+                continue;
+            }
             let source = ReplaySource {
                 disk: DiskInstall::new(root)?.apart(of),
                 scans_complete: Cell::new(false),
             };
             let deps = installed_dependencies(&source, &replay.root)?;
             source.scans_complete.set(true);
-            let proven = deps.note.is_none() && project.note.is_none();
+            let proven = deps.note.is_none()
+                && project.note.is_none()
+                && replay
+                    .marker
+                    .as_ref()
+                    .is_none_or(|layout| layout.matches(&source.disk));
             let mut keys = deps.dependency_keys(Some(&replay.environment));
             same &= keys.installed == project.installed;
             let mut kept = vec![];

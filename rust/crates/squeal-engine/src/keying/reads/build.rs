@@ -83,6 +83,8 @@ pub(in crate::keying) fn build(
                     Some(deps.dependency_keys(host.packages.as_ref())),
                 )
             };
+        // Before any project source reads: only the install has used this disk.
+        let replay = InstallReplay::capture(host, &files, index.rows().len(), &source);
         let core = producer.identity.core(
             keys.as_ref().map_or(&installed, |k| &k.environment),
             producer.variables(&plan.policy.allowlist)?,
@@ -149,7 +151,7 @@ pub(in crate::keying) fn build(
         let mut project = ProjectKey {
             // Record the actual observations even on a file memo hit. Equal
             // segments today need not result from the same package lookups.
-            replay: InstallReplay::capture(host, &files, index.rows().len()),
+            replay,
             walk_files: Some(walk_files),
             installed_inputs: source.installed_inputs(&locks),
             optional: optional.into(),
@@ -286,6 +288,7 @@ fn shared_runtime_packages_need_one_segment_replay_for_two_thousand_files() {
         root: String::new(),
         environment: RunnerPackages::default(),
         runs: vec![],
+        marker: None,
     };
     let mut packages = RunnerPackages {
         imports: vec![squeal_keys::packages::PackageImport {
@@ -312,5 +315,6 @@ fn shared_runtime_packages_need_one_segment_replay_for_two_thousand_files() {
     assert!(replay.record(2011, &packages).is_none());
     packages.imports[0].manifest = false;
     packages.builtins.push("module".into());
-    assert!(replay.record(2011, &packages).is_none());
+    replay.record(2011, &packages).unwrap();
+    assert_eq!(replay.runs.len(), 5);
 }

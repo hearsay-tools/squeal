@@ -275,6 +275,13 @@ impl Database {
         }
         db.execute_batch("PRAGMA synchronous=NORMAL; PRAGMA journal_size_limit=67108864;")
             .map_err(io::Error::other)?;
+        // Spec 024 D5, like stable: keep a large revision's working set and
+        // temporary tables in memory under the write lock. Only the main
+        // writer gets this budget; its idle shrink still releases the pages.
+        if self.kind == StoreKind::Main {
+            db.execute_batch("PRAGMA cache_size=-16384; PRAGMA temp_store=MEMORY;")
+                .map_err(io::Error::other)?;
+        }
         Ok(db)
     }
 
