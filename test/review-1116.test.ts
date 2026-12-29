@@ -16,6 +16,7 @@ import { unobservedEnv } from '../src/runners/observe/runtime.js';
 import { readPart } from '../src/core/ci/parts.js';
 import { headerOf } from './ci/export-harness.js';
 import { exportResults } from '../src/core/store/transfer.js';
+import { TS_WORKER } from './code/coverage/payloads.js';
 import { buildRecord } from '../src/core/code/coverage/record.js';
 import { worktreeIdFor } from '../src/core/fs/git-layout.js';
 
@@ -111,7 +112,8 @@ for(const mode of modes)it(`independent mixed recording ${mode}`,{timeout:480000
  }
  const root=project(files);
  symlinkSync(join(ROOT,'node_modules/vitest'),join(root,'node_modules/vitest'));
- symlinkSync(join(installJest(30),'node_modules/jest'),join(root,'node_modules/jest'));
+ const savedTemp=process.env.TMPDIR;mkdirSync('/tmp/row1116-shared-jest',{recursive:true});process.env.TMPDIR='/tmp/row1116-shared-jest';let jestInstall;try{jestInstall=installJest(30);}finally{if(savedTemp===undefined)delete process.env.TMPDIR;else process.env.TMPDIR=savedTemp;}
+ symlinkSync(join(jestInstall,'node_modules/jest'),join(root,'node_modules/jest'));
  const collected:any[]=[];
  const basicCoverage={enabled:()=>true,children:()=>true,collected:(r:any)=>collected.push(r)};
  const node=await createNodeTestAdapter(nt,{root,coverage:basicCoverage});
@@ -136,7 +138,7 @@ for(const mode of modes)it(`independent mixed recording ${mode}`,{timeout:480000
  const records=collected.flatMap(run=>run.files.map((file:any)=>({testFile:file.testFile,sources:buildRecord(file,JSON.parse(readFileSync(file.payload,'utf8')).result,'sha1',new Map()).sources})));
  console.log('DAEMON-RECORDS',mode,records.length);
  expect(records.length).toBeGreaterThanOrEqual(8);
- const daemon={observed,reads,loaded:reports.flatMap(r=>r.loaded??[]),testFiles:bundle.testFiles,coverage:records};
+ const daemon={environments:bundle.environments,observed,reads,loaded:reports.flatMap(r=>r.loaded??[]),testFiles:bundle.testFiles,coverage:records};
  const out=join(temp(),'parts');
  const env=settled({...process.env,...unobservedEnv(process.env)});
  const io={cwd:root,env,stdout:(s:string)=>console.log('CI-OUT',s),stderr:(s:string)=>console.log('CI-ERR',s)};
@@ -145,7 +147,7 @@ for(const mode of modes)it(`independent mixed recording ${mode}`,{timeout:480000
   [process.execPath,'--test','--test-reporter=spec','--test-reporter-destination=stdout',...reporterPair(),...testFiles.filter(f=>f.startsWith('nt/'))],
   [process.execPath,join(root,'node_modules/jest/bin/jest.js'),'--runInBand'],
  ];
- for(const command of commands){const code=await ciCommand(['record','--out',out,'--',...command],io);expect(code,command.join(' ')).toBe(0);}
+ for(const command of commands){const code=await ciCommand(['record','--out',out,'--',...command],io,{mapWorker:TS_WORKER});expect(code,command.join(' ')).toBe(0);}
  const parts=readdirSync(out).map(f=>readPart(join(out,f))) as any[];
  const ciObserved=parts.flatMap(p=>p.testFiles.map((f:any)=>({testFile:{project:f.project,path:f.path},...f.observed})));
  evidenceChecks(ciObserved,testFiles.filter(f=>!f.startsWith('jt/')&&!f.startsWith('nt/')&&!f.includes('vmThreads')),'ci');
@@ -155,7 +157,9 @@ for(const mode of modes)it(`independent mixed recording ${mode}`,{timeout:480000
  expect(await ciCommand(['export','--parts',out,'--out',file],io,{tempDir:temp()})).toBe(0);
  const exported=JSON.parse(gunzipSync(readFileSync(file)).toString());
  expect(exported.testFiles.length).toBeGreaterThan(0);
- console.log('CI-SUMMARY',mode,'parts',parts.length,'files',parts.flatMap(p=>p.testFiles).length,'exported',exported.testFiles.length);
+ const ciRecords=parts.flatMap(p=>p.coverage?.records??[]).length;
+ console.log('CI-SUMMARY',mode,'parts',parts.length,'files',parts.flatMap(p=>p.testFiles).length,'exported',exported.testFiles.length,'coverage',ciRecords);
+ expect(ciRecords).toBeGreaterThanOrEqual(4);
  const ci={files:parts.flatMap(p=>p.testFiles),evidence:parts.map(p=>p.evidence),exportedFiles:exported.testFiles,coverage:parts.map(p=>p.coverage)};
  mkdirSync(DEST,{recursive:true});writeFileSync(join(DEST,mode+'.json'),JSON.stringify(normalize({daemon,ci},root),null,2));
 });
