@@ -50,6 +50,8 @@
 // main thread's port message, nor a thread's message to a Worker it started:
 // neither stops the sender, and tsx's esbuild posts one per module (001-147).
 //
+// `v` marks a matching write and read, and a fresh folder removed around
+// them (032-1136). `x` revokes a `v`, even in a line already flushed.
 // Not in Node's internal threads: a synchronous resolve hook in an async
 // loader's hooks thread kills the process on Node 22 (003-30).
 "use strict";
@@ -70,7 +72,7 @@ const SHARED = "squeal.observe.settings";
 const SELF = __filename;
 /** Squeal's own runtimes, beside this file's folder. */
 const OWN = path.dirname(__dirname) + path.sep;
-const KINDS = ["f", "l", "r", "w", "d", "m", "g", "n", "a", "o"];
+const KINDS = ["f", "l", "r", "w", "d", "m", "g", "n", "a", "o", "v", "x"];
 /**
  * Spec 028 D3.2: the test file a runner's in-process sandbox works for now, set by that runner's
  * own code around each file (one process runs several files in turn), and read before any other.
@@ -181,6 +183,7 @@ function install(settings) {
     return abs !== null && kept(abs) ? abs : null;
   };
 
+  const branched = new Set();
   const flush = () => {
     scheduled = false;
     if (pending.size === 0) return;
@@ -214,14 +217,23 @@ function install(settings) {
         n: new Set(),
         a: new Set(),
         o: new Set(),
+        v: new Set(),
+        x: new Set(),
       };
       seen.set(file, known);
+    }
+    // A second observation disproves a single matching read, even through
+    // a symlink or after a flush. Another write disqualifies a pending one.
+    if (kind !== "v" && kind !== "x") {
+      if (known.v.has(abs)) add(file, "x", abs);
+      if (known.matched === abs) known.matched = null;
+      if (kind === "w" && known.last?.abs === abs) known.last = null;
     }
     if (known[kind].has(abs)) return false;
     known[kind].add(abs);
     let sets = pending.get(file);
     if (sets === undefined) {
-      sets = { f: [], l: [], r: [], w: [], d: [], m: [], g: [], n: [], a: [], o: [] };
+      sets = { f: [], l: [], r: [], w: [], d: [], m: [], g: [], n: [], a: [], o: [], v: [], x: [] };
       pending.set(file, sets);
     }
     sets[kind].push(abs);
@@ -257,10 +269,11 @@ function install(settings) {
       if (abs === gitEntry && !asked) usesGit();
       const added = [];
       for (const kind of kinds) if (add(file, kind, abs)) added.push(kind);
-      if (added.length === 0 || real) return;
+      if (added.length === 0) return;
+      if (real) return file;
       addRandom(file, abs);
       let target = resolveOnce(realpath, abs)();
-      if (target === null) return;
+      if (target === null) return file;
       if (realRoot !== root && `${target}${path.sep}`.startsWith(realRoot)) {
         target = path.join(top, target.slice(realRoot.length));
       }
@@ -269,6 +282,7 @@ function install(settings) {
       if (target !== abs && kept(target)) {
         for (const kind of added) add(file, kind, target);
       }
+      return file;
     } catch {
       // never the test's failure
     }
@@ -284,6 +298,7 @@ function install(settings) {
   globalThis[Symbol.for("squeal.observeReset")] = (nextOut, nextSkip) => {
     flush();
     seen.clear();
+    branched.clear();
     if (typeof nextOut !== "string" || nextOut === "") return;
     if (Array.isArray(nextSkip)) settings.skip = nextSkip.filter((s) => typeof s === "string");
     settings.out = nextOut;
@@ -291,6 +306,69 @@ function install(settings) {
     output = outputIn(nextOut);
     // What a child inherits names the same folder: `spawn.cjs` leaves another folder's settings alone.
     process.env[VARIABLE] = stringify(settings);
+  };
+
+  // 032-1136. Just the last synchronous UTF-8 write in a written directory.
+  // No bytes in the report: v means the only read got exactly this value.
+  // An unsupported call still records the normal f or w and cannot prove it.
+  const proof = (kind, abs) => {
+    // Node's rmSync stats the folder and, on Node 22, lists it and stats
+    // its entries. Check the evidence *before* cleanup, publish after success.
+    if (kind === "remove") {
+      recordKinds(["w"], abs);
+      const file = current();
+      const known = seen.get(file);
+      if (known?.fresh !== abs || known.f.has(abs) || known.l.has(abs) || branched.has(file))
+        return;
+      const matched = known.matched;
+      known.fresh = null;
+      if (!matched || path.dirname(matched) !== abs) return;
+      return () => {
+        add(file, "v", abs);
+        add(file, "v", matched);
+      };
+    }
+    const file = recordKinds([kind === "read" ? "f" : "w"], abs);
+    const known = seen.get(file);
+    if (!known || settings.started || branched.has(file)) return;
+    if (kind === "created") {
+      known.fresh = abs;
+      known.last = null;
+      known.matched = null;
+      return;
+    }
+    if (kind === "folder") {
+      return () => {
+        known.folder = abs;
+        known.last = null;
+      };
+    }
+    const dir = path.dirname(abs);
+    if (dir !== known.fresh && dir !== known.folder) return;
+    if (kind === "read" && known.last?.abs !== abs) return;
+    return (args, value) => {
+      if (
+        typeof args[0] !== "string" ||
+        args[0].split(path.sep).includes("..") ||
+        resolveOnce(realpath, abs)() !== abs
+      )
+        return;
+      if (kind === "write") {
+        const data = args[1];
+        if (
+          typeof data === "string" &&
+          data.length <= 65536 &&
+          !data.includes("\uFFFD") &&
+          args[2] === undefined
+        ) {
+          known.last = { abs, data };
+        }
+      } else if (known.last?.abs === abs && args[1] === "utf8" && value === known.last.data) {
+        if (dir === known.fresh) known.matched = abs;
+        else if (!known.f.has(dir) && !known.l.has(dir)) add(file, "v", abs);
+        known.last = null;
+      }
+    };
   };
 
   /** Records `p`, and the kept target of any symlink on its way; `real` when it is one already. */
@@ -311,8 +389,17 @@ function install(settings) {
   };
 
   const Worker = workerThreads.Worker; // before `wrapChildren` replaces it
-  wrapFs({ scoped, record });
-  wrapChildren({ current, record, scoped, self: SELF, variable: VARIABLE, settings });
+  wrapFs({ scoped, record, proof });
+  // A worker may stop without an output line. Do not rely on the absence of one.
+  const starting = () => {
+    const file = current();
+    if (typeof file === "string") {
+      branched.add(file);
+      for (const path of seen.get(file)?.v ?? []) add(file, "x", path);
+    }
+    return file;
+  };
+  wrapChildren({ current: starting, record, scoped, self: SELF, variable: VARIABLE, settings });
 
   module_.syncBuiltinESMExports();
 

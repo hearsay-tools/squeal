@@ -35158,6 +35158,11 @@ function observedInputs(recorded2, completed2, paths) {
           ...[...read8, ...listed17].filter((path) => entry4.temporary.has(paths.toAbsolute(path)))
         ])
       ].sort(compare);
+      const verifiedScratch = rewritten.filter((path) => {
+        const abs = paths.toAbsolute(path);
+        const dir2 = dirname27(abs);
+        return entry4.verified?.has(abs) && entry4.written.has(dir2) && (entry4.verified.has(dir2) || !entry4.temporary.has(dir2) && !entry4.paths.has(dir2) && !entry4.listed.has(dir2)) && !entry4.paths.has(dirname27(dir2)) && !entry4.missed.has(abs) && !entry4.modules.has(abs) && !entry4.missed.has(dir2) && !entry4.modules.has(dir2) && !entry4.listed.has(dirname27(dir2)) && entry4.recursive.size === 0;
+      });
       const direct2 = read8.filter((path) => entry4.direct.has(paths.toAbsolute(path)));
       const modules = read8.filter((path) => entry4.modules.has(paths.toAbsolute(path)));
       const unlisted4 = rewritten.filter((path) => {
@@ -35174,6 +35179,7 @@ function observedInputs(recorded2, completed2, paths) {
         ...temporary.length > 0 ? { temporary } : {},
         ...absent4.length > 0 ? { absent: absent4 } : {},
         ...rewritten.length > 0 ? { rewritten } : {},
+        ...verifiedScratch.length > 0 ? { verifiedScratch } : {},
         ...unlisted4.length > 0 ? { unlisted: unlisted4 } : {},
         ...direct2.length > 0 ? { direct: direct2 } : {},
         ...modules.length > 0 ? { modules } : {},
@@ -45012,6 +45018,9 @@ import { readdirSync as readdirSync27, readFileSync as readFileSync55, rmSync as
 import { join as join93 } from "node:path";
 function takeRecorded(dir2) {
   const recorded2 = /* @__PURE__ */ new Map();
+  const sources = /* @__PURE__ */ new Map();
+  const repeated2 = /* @__PURE__ */ new Map();
+  let complete = true;
   let names9;
   try {
     names9 = readdirSync27(dir2).filter((name3) => name3.endsWith(".ndjson"));
@@ -45025,9 +45034,19 @@ function takeRecorded(dir2) {
       text5 = readFileSync55(file, "utf8");
       rmSync15(file, { force: true });
     } catch {
+      complete = false;
       continue;
     }
-    for (const line of text5.split("\n")) addLine(recorded2, line);
+    for (const line of text5.split("\n")) {
+      if (line.trim() === "") continue;
+      const test = addLine(recorded2, line, repeated2);
+      if (test === void 0) complete = false;
+      else sources.set(test, !sources.has(test) || sources.get(test) === name3 ? name3 : "");
+    }
+  }
+  for (const [test, entry4] of recorded2) {
+    if (!complete || !sources.get(test)) delete entry4.verified;
+    else for (const path of repeated2.get(test) ?? []) entry4.verified?.delete(path);
   }
   return recorded2;
 }
@@ -45050,8 +45069,7 @@ function recordedFile(recorded2, file) {
   }
   return entry4;
 }
-function addLine(recorded2, line) {
-  if (line.trim() === "") return;
+function addLine(recorded2, line, repeated2) {
   let value;
   try {
     value = JSON.parse(line);
@@ -45060,6 +45078,15 @@ function addLine(recorded2, line) {
   }
   if (typeof value.t !== "string") return;
   const entry4 = recordedFile(recorded2, value.t);
+  if (value.v) {
+    entry4.verified ??= /* @__PURE__ */ new Set();
+    addAll(entry4.verified, value.v);
+  }
+  if (value.x) {
+    const paths = repeated2.get(value.t) ?? /* @__PURE__ */ new Set();
+    addAll(paths, value.x);
+    repeated2.set(value.t, paths);
+  }
   addAll(entry4.paths, value.f);
   addAll(entry4.listed, value.l);
   addAll(entry4.recursive, value.r);
@@ -45070,6 +45097,7 @@ function addLine(recorded2, line) {
   addAll(entry4.temporary, value.n);
   addAll(entry4.missed, value.a);
   addAll(entry4.outside, value.o);
+  return value.t;
 }
 function addAll(into, values2) {
   if (!Array.isArray(values2)) return;
