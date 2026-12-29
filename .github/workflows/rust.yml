@@ -6,7 +6,7 @@ on:
         description: Probe scope
         default: all
         type: choice
-        options: [all, ab, a]
+        options: [all, ab, a, bprobe]
 permissions:
   contents: read
 env:
@@ -63,6 +63,7 @@ jobs:
           cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine journal::growth:: -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/growth.log"
           grep -E '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/growth.log"
   differential-a:
+    if: inputs.scope != 'bprobe'
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -191,7 +192,12 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm run build
           git diff --exit-code
-          cd rust
+          cd ..
+          if [ "${{ inputs.scope }}" = bprobe ]; then
+            python3 probes/review-probes/instrument-b.py candidate head
+            python3 probes/review-probes/instrument-b.py base base
+          fi
+          cd candidate/rust
           cargo build --locked -p squeal-cli
           cp target/debug/squeal "$RUNNER_TEMP/head-squeal"
           cd ../../base/rust
@@ -200,7 +206,9 @@ jobs:
       - name: Real daemon and plain-run oracle 40 rounds per side
         run: |
           set -euo pipefail
-          python3 probes/review-probes/daemon-b.py --base-bin "$RUNNER_TEMP/base-squeal" --head-bin "$RUNNER_TEMP/head-squeal" --bundle "$PWD/candidate/plugins/claude-code/dist/cli/squeal.mjs" --modules "$PWD/candidate/node_modules" --output "$RUNNER_TEMP/daemon-b/results.json" 2>&1 | tee "$RUNNER_TEMP/daemon-b-console.log"
+          probe_flags=()
+          if [ "${{ inputs.scope }}" = bprobe ]; then probe_flags+=(--instrumented); fi
+          python3 probes/review-probes/daemon-b.py "${probe_flags[@]}" --base-bin "$RUNNER_TEMP/base-squeal" --head-bin "$RUNNER_TEMP/head-squeal" --bundle "$PWD/candidate/plugins/claude-code/dist/cli/squeal.mjs" --modules "$PWD/candidate/node_modules" --output "$RUNNER_TEMP/daemon-b/results.json" 2>&1 | tee "$RUNNER_TEMP/daemon-b-console.log"
           grep -E '^test result:' "$RUNNER_TEMP/daemon-b-console.log"
       - uses: actions/upload-artifact@v4
         if: always()

@@ -23,6 +23,7 @@ parser.add_argument('--bundle', required=True)
 parser.add_argument('--modules', required=True)
 parser.add_argument('--output', required=True)
 parser.add_argument('--rounds', type=int, default=40)
+parser.add_argument('--instrumented', action='store_true')
 parser.add_argument('--side', choices=['base', 'head', 'both'], default='both')
 args = parser.parse_args()
 assert os.environ.get('GITHUB_ACTIONS') == 'true', 'Heavy probe belongs on GitHub Actions'
@@ -64,6 +65,8 @@ class Fixture:
             path = self.home / name.lower()
             path.mkdir(mode=0o700)
             self.env[name] = str(path)
+        self.trace = self.home / 'short-path.trace'
+        self.env['SQUEAL_REVIEW_PARTIAL_TRACE'] = str(self.trace)
         self.db = self.root / '.git/squeal/store.sqlite'
         self.files = [f'{p}/f{i:02}.test.mjs' for p in ['a', 'b'] for i in range(32)]
         self.files += ['node/group.test.mjs']
@@ -235,7 +238,8 @@ export default defineConfig({test:{maxWorkers:2,fileParallelism:true,
         assert status.get('available') is True, status
         # These are actual CLI counts, not counts reconstructed only from SQL.
         fields = ['counts', 'knownFailureCounts', 'testFilesWithoutChecks',
-                  'pendingByPhase', 'testFilesWithoutChecksRunning', 'testFilesListed']
+                  'pendingByPhase', 'testFilesWithoutChecksRunning', 'testFilesListed',
+                  'fileLevelCounts', 'testFileCounts', 'testFilesByPhase', 'testsByPhase', 'runsOpen']
         counts = {key: status[key] for key in fields if key in status}
         assert 'counts' in counts, status
         assert counts['counts']['current'] == 2 * len(self.files), counts
@@ -268,6 +272,12 @@ export default defineConfig({test:{maxWorkers:2,fileParallelism:true,
             # Explicitly mark the start of the observation window before any changed bytes.
             mark = len(self.heard)
             modes = []
+            trace_before = self.trace.read_text().splitlines() if self.trace.exists() else []
+            if args.instrumented:
+                # A structural source addition prevents narrow withdrawal. Both builds
+                # use the same low listing limits; the named test still goes first.
+                self.put(f'added-{round_no}.mjs', f'export const generation = {round_no};\n')
+                modes.append('structural-addition')
             if round_no == 12:
                 self.commit('before branch switch')
                 self.git('switch', '-qc', 'probe-alternate')
@@ -323,13 +333,24 @@ export default defineConfig({test:{maxWorkers:2,fileParallelism:true,
             counts = self.status()
             expected_fails = sum(outcome == 'fail' for outcome in plain.values())
             assert counts['knownFailureCounts']['current'] == expected_fails, (counts, expected_fails)
-            record = {'round': round_no, 'modes': modes, 'target': target, 'outcomes_checked': len(saved),
+            trace_after = self.trace.read_text().splitlines() if self.trace.exists() else []
+            assert trace_after[:len(trace_before)] == trace_before
+            calls = [[int(v) for v in line.split()] for line in trace_after[len(trace_before):]]
+            record = {'short_path_calls': len(calls), 'short_path_rows': calls, 'round': round_no, 'modes': modes, 'target': target, 'outcomes_checked': len(saved),
                       'failures': expected_fails, 'told': told, 'counts': counts,
                       'seconds': round(time.monotonic() - tick, 3)}
             results[self.label].append(record)
             persist()
             log('B round', self.label, round_no, ','.join(modes), json.dumps(record, sort_keys=True))
         results[self.label + '_seconds'] = round(time.monotonic() - began, 3)
+        exercised = sum(r['short_path_calls'] > 0 for r in results[self.label])
+        with_keyed = sum(any(row[2] > 0 for row in r['short_path_rows']) for r in results[self.label])
+        results[self.label + '_exercised_rounds'] = exercised
+        results[self.label + '_keyed_rounds'] = with_keyed
+        log('B EXERCISE', self.label, 'rounds', exercised, 'with_keyed', with_keyed)
+        if args.instrumented and self.label == 'head':
+            assert exercised >= 20, f'only {exercised}/40 head rounds exercised short path'
+            assert with_keyed > 0, 'no short-path call left non-NULL keys'
 
     def close(self):
         try:
