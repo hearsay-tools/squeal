@@ -169,7 +169,7 @@ fn result(e: &mut WorktreeEngine, now: u64) -> ResultBatch {
 }
 
 #[test]
-fn rejects_unsupported_execution_and_waits_for_exact_revision_ack() {
+fn holds_an_unsupported_lint_trigger_and_waits_for_exact_revision_ack() {
     let t = Scratch::new("reject");
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
     e.step(1, 1_000).unwrap();
@@ -194,14 +194,16 @@ fn rejects_unsupported_execution_and_waits_for_exact_revision_ack() {
         "squeal.config.json",
         r#"{"lint":{"enabled":true},"checks":[{"name":"style","lint":true,"at":"unsupported"}]}"#,
     );
-    let error = WorktreeEngine::start(t.reg(), Seed::default(), 0)
-        .err()
-        .unwrap()
-        .to_string();
-    assert!(
-        error.contains(".at") && error.contains("unsupported"),
-        "{error}"
-    );
+    let e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    let loaded = e.status_view().policy();
+    let check = &loaded.policy.get("checks").unwrap()[0];
+    assert_eq!(check["name"], "style");
+    assert_eq!(check["at"], "manual");
+    assert!(loaded.problems.iter().any(|problem| {
+        let text = problem.to_string_lossy();
+        text.contains(".at") && text.contains("unsupported")
+    }));
+    e.shutdown().unwrap();
 }
 
 const BLOCK: &str = r#"import test from 'node:test';import n from './n.mjs';import fs from 'node:fs';
