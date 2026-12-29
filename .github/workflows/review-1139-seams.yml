@@ -1,0 +1,50 @@
+name: Independent review 1139 seams
+on:
+  push:
+    branches: [cez/60735288-rev-1139]
+    paths: [review-probe/seams.py]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  seams:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [base, head, stable]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: source/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: source/.node-version
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-${{ matrix.version }}
+          run-id: 52568996302
+          github-token: ${{ github.token }}
+          path: downloaded
+      - name: Restore exact binaries, no rebuild
+        run: |
+          pnpm --dir source install --frozen-lockfile
+          mkdir artifact
+          tar -C artifact -xzf downloaded/review-${{ matrix.version }}.tgz
+          ln -s "$PWD/source/node_modules" artifact/node_modules
+          chmod +x artifact/squeal 2>/dev/null || true
+          cc -shared -fPIC -o interpose.so source/review-probe/interpose.c -ldl
+      - name: Registration, handoff and explicit recovery
+        run: python3 source/review-probe/seams.py '${{ matrix.version }}' 0 | tee seams.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seams-${{ matrix.version }}
+          path: seams.jsonl
+          retention-days: 7
