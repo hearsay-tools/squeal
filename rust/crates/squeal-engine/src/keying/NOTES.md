@@ -361,3 +361,30 @@ empty sets and subsets don't count. Never remove local reads or rewrite the
 flight's `learned()` report. Imported glob markers are already durable, not
 new `inventory_globs()` deltas. Only actual growth retires the old selection.
 Even growth for an unlisted file conservatively requests one reconciliation.
+
+## Which keys a revision may leave in place (032-1151)
+
+- `pending_withdrawal` first needs an ordinary edit with a bounded set of
+  possible users. It asks `installs_match` outside SQL. No earlier lookup,
+  stored row, partial index or surviving process supplies this answer.
+- Read each distinct project search root afresh. The npm or pnpm graph starts
+  with the same parsed lock and folder observations for that root, but each
+  project gets **empty** scans and visited locations. Replay the environment,
+  then runtime imports in keying order. Compare the whole fingerprint, the
+  environment segment and every file segment at its own slot. A manifest
+  import still vetoes replay: an edit could add a lookup before that reader.
+  A stale install, failed read or incomplete lazy scan is not a match, even
+  when a fallback segment compares equal.
+- `module` means the whole install under 001 D3, not a hash of arbitrary
+  bytes below `node_modules`. It can stand for a load with no named lookup.
+  For such projects also compare the selected lock, pnpm layout, resolved
+  package links observed by the install and the `node_modules` directories
+  on the marker rows' search paths (including missing directories). A
+  dangling target or uncertain observation refuses the shortcut. This is
+  evidence for withdrawal only, never for attributing a moved linked folder.
+- Only the revision transaction may use the subset, and only with verified
+  lineage and the same shared-input stamp. Otherwise it withdraws the whole
+  worktree. No later inventory needs to repair an unsafe intermediate state.
+  A crash leaves either the earlier revision or the withdrawal with the new
+  revision. A fresh owner cannot inherit this in-memory proof. No persisted
+  key, schema, stamp or result format changes.
