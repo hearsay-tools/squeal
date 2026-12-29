@@ -1,5 +1,5 @@
 """Independent row 1120 probes. Only isolated CI fixtures, no installed state."""
-import concurrent.futures, gzip, json, os, pathlib, random, re, shutil, sqlite3, statistics, subprocess, sys, tempfile, time
+import concurrent.futures, gzip, hashlib, json, os, pathlib, random, re, shutil, sqlite3, statistics, subprocess, sys, tempfile, time
 P = pathlib.Path
 BIN = str(P('rust/target/debug/squeal').resolve())
 STABLE = [shutil.which('node'), str(P('review-stable/plugins/claude-code/dist/cli/squeal.mjs').resolve())]
@@ -33,7 +33,7 @@ class Repo:
             self.git('commit','-qm','fixture')
         (self.root/'node_modules').mkdir(exist_ok=True)
     def git(self,*args): return cmd(['git','-c','user.name=Review','-c','user.email=review@example.org',*args],self.root,self.env,[0]).stdout.decode().strip()
-    def cli(self,*args,ok=None,stable=False,timeout=30): return cmd((STABLE if stable else [BIN])+list(args),self.root,self.env,ok,timeout)
+    def cli(self,*args,ok=None,stable=False,timeout=30,input=None): return cmd((STABLE if stable else [BIN])+list(args),self.root,self.env,ok,timeout,input=input)
     def status(self,full=False,stable=False):
         p=self.cli('status','--json',*(['--full'] if full else []),stable=stable)
         return json.loads(p.stdout)
@@ -152,7 +152,7 @@ def probe_b():
     for p in peers[1:]:p.cli('start',ok=[0])
     times=[]
     while r.scalar('SELECT count(*) FROM import_rekeys')<4700:
-        t=time.monotonic();r.cli('hook','claude-code','post-tool-use',input=json.dumps({'cwd':str(r.root),'session_id':'review','hook_event_name':'PostToolUse','tool_name':'Read','tool_input':{},'tool_response':{}}).encode()) if False else r.status()
+        t=time.monotonic();r.cli('hook','claude-code','post-tool-use',input=json.dumps({'cwd':str(r.root),'session_id':'review','hook_event_name':'PostToolUse','tool_name':'Read','tool_input':{},'tool_response':{}}).encode())
         times.append(1000*(time.monotonic()-t))
         assert len(times)<2000
         time.sleep(.02)
@@ -160,7 +160,7 @@ def probe_b():
     assert r.scalar('SELECT count(*) FROM runs')==0
     assert r.calls().count('fetch')==1,r.calls()
     r.stop();mx,count=lock_max(OUT/'locks.log')
-    row(probe='B',results=47000,worktrees=10,fetches=r.calls().count('fetch'),imports=r.scalar('SELECT count(*) FROM imports'),runs=r.scalar('SELECT count(*) FROM runs'),longest_write_ms=mx,traced_writes=count,status_p95_ms=sorted(times)[int(.95*(len(times)-1))],samples=len(times))
+    row(probe='B',results=47000,worktrees=10,fetches=r.calls().count('fetch'),imports=r.scalar('SELECT count(*) FROM imports'),runs=r.scalar('SELECT count(*) FROM runs'),longest_write_ms=mx,traced_writes=count,hook_p95_ms=sorted(times)[int(.95*(len(times)-1))],samples=len(times))
     # Restart with no remote, proving kept bytes prevent another fetch.
     remote.rename(remote.with_suffix('.offline'))
     before=r.calls();r.start();r.settled(files=470);r.stop();assert r.calls()==before
@@ -176,10 +176,34 @@ def probe_b():
     assert not alive
     row(probe='B',case='stop-during-git',stop_ms=1000*(time.monotonic()-t),child_alive=alive)
 def install_blob(d,remote,bundle,raw=None):
-    commit=bundle['header']['commit']
+    commit=d.git('rev-parse','refs/remotes/origin/main')
     (d.root/'squeal-results.json.gz').write_bytes(raw if raw is not None else gzip.compress(json.dumps(bundle).encode()))
     d.git('add','-f','squeal-results.json.gz');d.git('commit','-qm','fault')
     d.git('push','-q','--force','origin',f'HEAD:refs/squeal/{commit}')
+def different_environment(d,b,field,value):
+    env=b['environments'][0]
+    env['descriptor'][field]=value
+    env['hash']=hashlib.sha256(json.dumps(env['descriptor'],separators=(',',':')).encode()).hexdigest()
+    commit=b['header']['commit']
+    blobs={}
+    for line in cmd(['git','ls-tree','-r','--full-tree',commit],d.root,d.env,[0]).stdout.decode().splitlines():
+        meta,path=line.split('\t');blobs[path]=meta.split()[2]
+    for f in b['testFiles']:
+        segments=''
+        for path in f['closure']['paths']:
+            if path=='.git':h=hashlib.sha1(b'.git directory').hexdigest()
+            elif path.endswith('/'):
+                prefix='' if path=='./' else path
+                names=sorted({p[len(prefix):].split('/')[0] for p in blobs if p.startswith(prefix)})
+                h=hashlib.sha1('\0'.join(names).encode()).hexdigest() if names else '67c81d0318898a2410949fe89838771236642c28'
+            else:h=blobs.get(path)
+            if h:segments+=path+'\0'+('names on disk ' if path.endswith('/') else '')+h+'\0'
+        parts=f.get('keyParts',{})
+        head=['squeal-check-key/2',env['hash'],f['project'],f['path'],parts.get('dependencies','')]
+        if parts.get('runtime'):head.append(parts['runtime'])
+        old=f['key'];f['key']=hashlib.sha256((json.dumps(head,separators=(',',':'))+'\0'+segments).encode()).hexdigest()
+        for result in b['results']:
+            if result['key']==old:result['key']=f['key']
 def probe_c():
     import copy
     d,remote,export=donor();original=json.loads(gzip.decompress(export.read_bytes()))
@@ -188,8 +212,9 @@ def probe_c():
       'commit':lambda b:b['header'].__setitem__('commit','0'*40),
       'carry':lambda b:b['header'].__setitem__('carry',True),
       'key-proof':lambda b:b['testFiles'][0].__setitem__('key','unproven'),
-      'node':lambda b:b['environments'][0]['descriptor'].__setitem__('nodeVersion','v1.0.0'),
-      'platform':lambda b:b['environments'][0]['descriptor'].__setitem__('platform','other'),
+      'node':lambda b:different_environment(d,b,'nodeVersion','v1.0.0'),
+      'platform':lambda b:different_environment(d,b,'platform','other'),
+      'lockfile':lambda b:different_environment(d,b,'installedDependencies','other'),
       'result-fail':lambda b:b['results'][0].__setitem__('outcome','fail'),
       'damaged-gzip':lambda b:None,
       'missing-list':lambda b:b['testFiles'][0]['closure']['paths'].append('missing.mjs'),
@@ -205,6 +230,11 @@ def probe_c():
     r=Repo(clone=remote);r.trace('if test "$1" = fetch; then exit 1; fi');r.start();wait(lambda:'fetch' in r.calls());time.sleep(.2)
     assert r.status().get('testFileCounts',{}).get('current',0)==0;r.stop()
     row(probe='C',fault='ref-vanished-at-fetch',verdict='refused')
+    install_blob(d,remote,original)
+    r=Repo(clone=remote);r.trace('echo fake-credential-sentinel >&2');r.start();r.settled();r.stop()
+    assert 'fake-credential-sentinel' not in (r.home/'daemon.log').read_text()
+    assert r.scalar("SELECT count(*) FROM meta WHERE value LIKE '%fake-credential-sentinel%'")==0
+    row(probe='C',fault='credential-stderr-and-noninteractive',verdict='contained')
     # Source guards and the staged protection image are tested in the Rust integration probe.
 if __name__=='__main__':
     kind=sys.argv[1]
