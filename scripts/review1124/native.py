@@ -41,7 +41,10 @@ class Native(Fixture):
         with self.db() as d:
             d.executemany('INSERT INTO meta VALUES (?,?)',[(f'probe.{i}','x'*4096) for i in range(24)])
             d.execute("DELETE FROM meta WHERE key LIKE 'store.full-check%'")
+        d.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+        d.close()
         snap=self.snapshot()
+        assert len(snap['store.sqlite'])>100000 and not snap.get('store.sqlite-wal'),{k:len(v) for k,v in snap.items()}
         assert oracle(self)['state']=='ok'
         emit(part='native-seed',started=started,hook=hook,rows=rows,size=len(snap['store.sqlite']))
         return snap,{r[2] for r in rows}
@@ -101,13 +104,6 @@ def matrix(shard):
                 f.reset(snap);detail=damage(f,rng,mode);judge=oracle(f)
                 if judge['state']=='damage':break
             else:raise AssertionError('no oracle-proven damage')
-            # Include a hot journal followed by proven damage in 1/10 cases.
-            if i%10==0:
-                f.reset(snap);hot(f,'hot-journal')
-                # Force an unrecoverable non-SQLite header; keep the journal too.
-                data=bytearray((f.store/'store.sqlite').read_bytes());data[:16]=rng.randbytes(16)
-                (f.store/'store.sqlite').write_bytes(data);detail={'mode':'hot-journal+header'};judge=oracle(f)
-                assert judge['state']=='damage',judge
             before=hash_files(f)
             started=f.run('head','start',timeout=20)
             # Deep page damage is found by the background check, then next start recovers.

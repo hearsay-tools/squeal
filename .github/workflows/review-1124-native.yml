@@ -1,4 +1,5 @@
 name: Review 1124 native R2
+# Seed is explicitly checkpointed and closed before copying; SIGKILL journals are healthy controls.
 on:
   push:
     branches: [cez/60735288-rev-1124]
