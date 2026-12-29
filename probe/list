@@ -1,0 +1,30 @@
+cli/daemon-commands
+cli/setup/setup-changes
+cli/failures-replaced
+cli/ci-proof
+cli/setup/pytest writes both projects|seeds a broad project|selects pytest files
+cli/subcommand-help
+cli/setup/init-flags
+cli/main ^(?!.*(emits the versioned snapshot|prints the version|manifest.s version)).*$
+cli/ci-usage
+cli/ci-select
+cli/ci-export exits 2 on|is in the CLI|names both subcommands|exits 1 and writes|exits 2 with one line
+cli/setup/setup-flow squeal setup --yes|without a terminal|setup and Codex trust|defaults to no block
+cli/setup/setup-exclude ^(?!.*(on a terminal|wave 13 B1|beside a file)).*$
+cli/ci-publish
+cli/failures ^(?!.*(caps the list|prints the --json|reads durations)).*$
+cli/setup/excluded ^(?!.*keeps a node).*$
+cli/checks-config ^(?!.*points a rejected jest).*$
+cli/failures-per-check
+cli/failures-selection
+cli/status-config-problem
+cli/antigravity-init ^(?!.*writes squeal.config).*$
+cli/antigravity-status adds it when no store|stays silent when
+cli/pi-status adds it when no store|stays silent when
+cli/opencode-status adds it when a squeal|stays silent when
+cli/proof-args prints usage with the help
+cli/setup/block-remove
+cli/setup/antigravity lists no Antigravity|rejects an antigravity|refuses an unknown|asks about Antigravity|sets Antigravity up with --harness antigravity, writing
+cli/ps prints its usage and exits 0 without a snapshot|squeal --help lists it|unknown option exits 2 through main
+cli/init-node-test squeal init seeds nodeTest.*(refuses a piped|never overwrites|suggests nothing|names a seeded|writes an empty)
+harness/init

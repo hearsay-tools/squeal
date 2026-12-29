@@ -1,0 +1,42 @@
+name: Stable test probe
+on:
+  push:
+    branches: ['cez/60735288-stable-tests']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - name: Use the two release builds
+        run: |
+          mkdir "$RUNNER_TEMP/beta"
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/beta.tgz" https://github.com/hearsay-tools/squeal/releases/download/squeal--v0.2.0-beta.250/squeal-linux-x64.tar.gz
+          echo "dfd3ee6332861a8a6422c17b90f161ad8b9b82ace4f0bae1dd54172eff5c8c8f  $RUNNER_TEMP/beta.tgz" | sha256sum -c
+          tar xzf "$RUNNER_TEMP/beta.tgz" -C "$RUNNER_TEMP/beta"
+          node --disable-warning=ExperimentalWarning plugins/claude-code/dist/cli/squeal.mjs --version
+          "$RUNNER_TEMP/beta/bin/squeal" --version
+          python3 probe/patch.py
+      - name: Run each stable file, repeat its green cases against beta
+        run: |
+          set +e
+          python3 probe/run.py ${{ matrix.shard }} 6
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports-${{ matrix.shard }}
+          path: ${{ runner.temp }}/reports
+          retention-days: 7
