@@ -135,6 +135,16 @@ impl WorktreeEngine {
         if self.tentative_inventory() || !self.control().ready {
             return Err(io::ErrorKind::WouldBlock.into());
         }
+        // An unsent tier may still be handed back to lookup. Never join
+        // a forced request to a run that has not won its claim yet.
+        if forced
+            && self
+                .flights
+                .iter()
+                .any(|f| f.unsent.is_some() && f.files.iter().any(|file| files.contains(file)))
+        {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
         if forced {
             self.answer_anew(files);
         }

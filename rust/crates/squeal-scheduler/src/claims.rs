@@ -1,11 +1,18 @@
 //! 001-205: a wait belongs to the queued key, never to the other worktree.
 use super::*;
 
+/// The writer found a run in progress or a result the next listing must judge.
+pub enum Peer {
+    Running(String),
+    Stored(String),
+}
+
 #[derive(Default)]
 pub(super) struct Claim {
     /// From first sight, on this scheduler's monotonic clock.
     until: Option<u64>,
-    /// The store had a result. If lookup refused that run, run here.
+    owner: Option<String>,
+    /// If lookup refused that run, run here instead of looking it up again.
     checked: Option<String>,
 }
 
@@ -21,6 +28,7 @@ impl Entry {
     pub(super) fn wake_claim(&mut self) {
         if self.claim.until.is_some() {
             self.ready_at = 0;
+            self.claim.owner = None;
         }
     }
 }
@@ -34,15 +42,9 @@ impl Scheduler {
         e.shares(key).then_some((wait, e.claim.checked.as_deref()))
     }
 
-    /// Defer only this exact queued key. The owner looks up stored runs in
-    /// batches; if a lookup fails the scheduler still has its ordinary wake.
-    pub fn wait_on_peer(
-        &mut self,
-        now: u64,
-        id: FileId,
-        key: &str,
-        stored: Option<String>,
-    ) -> bool {
+    /// `None`: a batch of results from the local writer, not yet read.
+    /// The deadline also recovers a missed post or a dead stable daemon.
+    pub fn wait_on_peer(&mut self, now: u64, id: FileId, key: &str, peer: Option<Peer>) -> bool {
         let Some(e) = self.files.get_mut(&id) else {
             return false;
         };
@@ -54,11 +56,29 @@ impl Scheduler {
             .timeout_ms
             .map_or(600_000, |t| t.saturating_add(6000));
         let end = *e.claim.until.get_or_insert(now.saturating_add(bound));
-        if let Some(run) = stored {
-            e.claim.checked = Some(run);
-        } else if e.explicit || now >= end {
-            return false;
+        match peer {
+            Some(Peer::Stored(run)) => {
+                e.claim.checked = Some(run);
+                e.claim.owner = None;
+            }
+            _ if e.explicit || now >= end => return false,
+            Some(Peer::Running(owner)) => e.claim.owner = Some(owner),
+            None => e.claim.owner = None,
         }
         self.defer(id, key, end.min(now.saturating_add(1000)))
+    }
+
+    /// A cancellation or a lost host frees the place without storing a result.
+    pub fn release_peer(&mut self, id: FileId, key: &str, owner: &str) -> bool {
+        if let Some(e) = self.files.get_mut(&id)
+            && e.phase == Phase::Queued
+            && e.work.key == key
+            && e.claim.owner.as_deref() == Some(owner)
+        {
+            e.wake_claim();
+            true
+        } else {
+            false
+        }
     }
 }
