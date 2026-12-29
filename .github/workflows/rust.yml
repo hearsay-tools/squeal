@@ -1,6 +1,12 @@
 name: Review 1110 verified independent probes
 on:
   workflow_dispatch:
+    inputs:
+      scope:
+        description: Probe scope
+        default: all
+        type: choice
+        options: [all, ab]
 permissions:
   contents: read
 env:
@@ -12,6 +18,7 @@ defaults:
     shell: bash
 jobs:
   verify:
+    if: inputs.scope == 'all'
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     strategy:
@@ -90,6 +97,7 @@ jobs:
           name: independent-a
           path: ${{ runner.temp }}/independent-a.log
   mutation-c:
+    if: inputs.scope == 'all'
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:

@@ -30,7 +30,7 @@ fn late(wt:&str,p:&str,f:&str,run:&str,outcome:Outcome)->Captured {
         changes:vec![Change{file:TestFileRef::new(p,f),key:Some("same".into()),other:None,remote:None,
             states:vec![State{check:Check::File,outcome:Outcome::Pass,duration_ms:Some(1.5),location:None,summary:None,fingerprint:None},
                 State{check:Check::Test("case".into()),outcome,duration_ms:Some(3.25),location:None,summary:Some("original".into()),fingerprint:Some("fp".into())}],
-            failures:HashMap::new(),transitions:vec![]}],
+            failures:if outcome==Outcome::Fail {HashMap::from([(Check::Test("case".into()), squeal_engine::outcomes::Failure {text:std::sync::Arc::new(squeal_keys::failure::failure_text(Some(&"original".into()), &[]).unwrap()), location:None})])} else {HashMap::new()},transitions:vec![]}],
         not_run:None,unresolved:vec![],keys:(0,vec![])
     }
 }

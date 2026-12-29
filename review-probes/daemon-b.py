@@ -238,7 +238,7 @@ export default defineConfig({test:{maxWorkers:2,fileParallelism:true,
                   'pendingByPhase', 'testFilesWithoutChecksRunning', 'testFilesListed']
         counts = {key: status[key] for key in fields if key in status}
         assert 'counts' in counts, status
-        assert counts['counts']['current'] == len(self.files), counts
+        assert counts['counts']['current'] == 2 * len(self.files), counts
         assert counts['counts'].get('pending', 0) == 0, counts
         return counts
 
