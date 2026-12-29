@@ -20,10 +20,11 @@ RUST
 RUST
 }
 case "$1" in
-repair)
+repair|stream-complete)
  restore "$head"
  timeout 1200 cargo test --manifest-path rust/Cargo.toml --locked -j 6 -p squeal-daemon --features dev-harness --lib review_handover_ -- --nocapture --test-threads=1 > "$out/repair-head.log" 2>&1
  echo "repair head exit=$?"; tail -n 35 "$out/repair-head.log"
+ [ "$1" = stream-complete ] && export REVIEW_REPAIR_MUTATION=stream-complete
  python3 scripts/review-1118/repair-mutations.py "$out" | tee "$out/repair-mutations.txt"
  ;;
 

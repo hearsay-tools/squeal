@@ -4,7 +4,7 @@ files=['inventory/handover.rs','inventory/mod.rs','inventory/withheld.rs','resul
 original={n:root.joinpath(n).read_text() for n in files}
 cases={
  'decoded-graph':('inventory/walks.rs','prior[..written] == raw','{ let _ = written; true }'),
- 'stream-complete':('inventory/walks.rs','status == TINFLStatus::Done','{ let _ = status; true }'),
+ 'stream-complete':('inventory/walks.rs','status == TINFLStatus::Done','({ let _ = (status,TINFLStatus::Done); true })'),
  'stream-consumed':('inventory/walks.rs','read == stored.len()','{ let _ = read; true }'),
  'walk-environment':('inventory/walks.rs','r.get_ref(0)?.as_str()? == env','{ let _ = env; true }'),
  'successor-key':('inventory/handover.rs','WHERE key=?1 AND project=?2 AND path=?3','WHERE (?1 IS NULL OR 1) AND project=?2 AND path=?3'),
@@ -26,6 +26,7 @@ cases={
  'cleaner-route':('service/cleaner/removal.rs','handover.finish(tx)?;','let _ = handover;'),
 }
 for name,(file,old,new) in cases.items():
+ if __import__('os').environ.get('REVIEW_REPAIR_MUTATION') and name!=__import__('os').environ['REVIEW_REPAIR_MUTATION']: continue
  assert old in original[file],(name,old)
  root.joinpath(file).write_text(original[file].replace(old,new,1))
  with out.joinpath('repair-mutation-'+name+'.log').open('w') as log:
