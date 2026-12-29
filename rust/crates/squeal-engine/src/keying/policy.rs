@@ -1,5 +1,6 @@
 //! Read only the settled policy. An ignored path in the ledger because one
 //! file observed it must not become a declared input of a different file.
+mod unmatched;
 use super::{Observation, invalid, names::Name};
 use crate::{listing::Listing, paths::PathId, revision::Ledger};
 use squeal_json::{JsString, Value};
@@ -10,6 +11,7 @@ use std::{
     io,
     sync::Arc,
 };
+use unmatched::Hit;
 
 /// The rules that select each git name. It depends on the globs and the name
 /// alone, so a pass matches only new names: all 12,000 take 0.9 s (032-548).
@@ -18,7 +20,7 @@ pub(super) struct Selection {
     inputs: Option<Value>,
     /// Where each rule looks for files that git ignores.
     pub(super) reach: Arc<Vec<InputReach>>,
-    rules: HashMap<String, Box<[usize]>>,
+    rules: HashMap<String, Box<[Hit]>>,
     /// The git names of the last key step, if a rule selects from them.
     listed: Option<(Vec<u8>, usize)>,
     #[cfg(test)]
@@ -31,6 +33,8 @@ const IGNORED: usize = 10_000;
 
 pub(super) struct Rule {
     tests: Option<InputMatcher>,
+    test_seen: bool,
+    glob_seen: Vec<bool>,
     inputs: InputMatcher,
     reach: InputReach,
 }
@@ -102,6 +106,8 @@ impl<'a> Policy<'a> {
         if let Some(map) = inputs.as_object() {
             for (name, globs) in map.iter() {
                 rules.push(Rule {
+                    test_seen: false,
+                    glob_seen: vec![false; list(globs)?.len()],
                     tests: Some(InputMatcher::new([name]).map_err(|_| bad())?),
                     inputs: matcher(globs)?,
                     reach: reach(globs)?,
@@ -109,6 +115,8 @@ impl<'a> Policy<'a> {
             }
         } else if !list(inputs)?.is_empty() {
             rules.push(Rule {
+                test_seen: false,
+                glob_seen: vec![false; list(inputs)?.len()],
                 tests: None,
                 inputs: matcher(inputs)?,
                 reach: reach(inputs)?,
@@ -161,10 +169,16 @@ impl<'a> Policy<'a> {
                     {
                         known.matched += 1;
                     }
-                    let hits = rules.iter().enumerate().filter(|(_, r)| r.matches(name));
-                    (name.to_owned(), hits.map(|(i, _)| i).collect())
+                    (name.to_owned(), unmatched::hits(&rules, name))
                 });
-                for &rule in &hits {
+                for hit in &hits {
+                    let rule = match *hit {
+                        Hit::Rule(i) => i,
+                        Hit::Glob(i, g) => {
+                            rules[i].glob_seen[g] = true;
+                            continue;
+                        }
+                    };
                     selected[rule].push(name.clone());
                     extra[rule] += usize::from(ignored);
                     if extra[rule] > IGNORED {
@@ -228,12 +242,17 @@ impl<'a> Policy<'a> {
         let rule = |paths: &Vec<String>| paths.iter().map(|p| add(p)).collect();
         self.selected.iter().map(rule).collect()
     }
-    pub fn declared(&self, test: &str, selected: &[Vec<Name>]) -> impl Iterator<Item = Name> {
+    pub fn declared(&mut self, test: &str, selected: &[Vec<Name>]) -> impl Iterator<Item = Name> {
         self.rules
-            .iter()
+            .iter_mut()
             .zip(selected)
-            .filter(move |(r, _)| r.applies(test))
-            .flat_map(|(_, names)| names.iter().copied())
+            .filter_map(move |(rule, names)| {
+                let applies = rule.applies(test);
+                rule.test_seen |= applies;
+                applies.then_some(names)
+            })
+            .flatten()
+            .copied()
     }
     /// Why this test has not all of the inputs that it is to have.
     pub fn short(&self, test: &str) -> Option<String> {

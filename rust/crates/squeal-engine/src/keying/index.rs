@@ -230,6 +230,7 @@ pub struct Index {
     /// The files whose key has the names in the worktree itself.
     tops: Vec<u32>,
     pub(super) declared: Vec<super::policy::Rule>,
+    pub(crate) unmatched: Vec<String>,
     /// `.git` is a directory. The ledger does not hold it.
     git: Option<bool>,
     /// Inputs that are known to be there, though the ledger has them absent.
@@ -251,6 +252,7 @@ impl Index {
             live,
             epoch,
             declared,
+            unmatched: vec![],
             git: None,
             beyond: HashSet::new(),
             projects: HashMap::new(),

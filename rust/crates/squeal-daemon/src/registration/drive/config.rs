@@ -1,4 +1,5 @@
 //! Notes about the configuration the engine actually uses, not another disk read.
+mod inputs;
 use super::*;
 use crate::journal::queue::Request;
 use squeal_policy::LoadedPolicy;
@@ -8,10 +9,12 @@ use std::collections::HashSet;
 pub(super) struct Notes {
     current: Option<Arc<LoadedPolicy>>,
     prepared: HashSet<String>,
+    inputs: inputs::Notes,
 }
 
 impl Notes {
     pub fn tick(&mut self, owner: &Owner, engine: &WorktreeEngine) -> io::Result<()> {
+        self.inputs.tick(owner, engine)?;
         let loaded = engine.status_view().policy();
         if self
             .current
@@ -79,7 +82,7 @@ impl Notes {
                 .iter()
                 .rev()
                 .filter_map(|row| row["text"].as_str())
-                .find(|text| text.starts_with(POLICY_FILE));
+                .find(|text| text.starts_with(POLICY_FILE) && !inputs::hint(text));
             if last == Some(line.as_str()) {
                 return Ok(());
             }

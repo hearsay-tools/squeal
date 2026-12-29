@@ -60,6 +60,24 @@ fn js_text(value: Option<&Value>) -> Option<&JsString> {
     value.and_then(Value::as_js_str)
 }
 
+/// Worktree-relative directories whose test globs must not be diagnosed
+/// while no test in the directory is listed (`unlistedProjectDirs`).
+pub fn project_dirs(policy: &Object) -> impl Iterator<Item = String> {
+    crate::runners::LISTED
+        .into_iter()
+        .flat_map(|kind| kind.projects(policy))
+        .filter_map(|project| {
+            let cwd = project.get("cwd").and_then(Value::as_str).or_else(|| {
+                let config = project.get("config")?.as_str()?;
+                Some(config.rsplit_once('/')?.0)
+            })?;
+            let dir = crate::path::normalize(&cwd.encode_utf16().collect::<Vec<_>>());
+            let dir = String::from_utf16_lossy(&dir);
+            let dir = dir.trim_end_matches('/');
+            (!dir.is_empty() && dir != ".").then(|| dir.to_owned())
+        })
+}
+
 impl PolicyFacts {
     /// The facts of `loaded` at `root`. A glob that does not compile is the error TypeScript
     /// throws; the loader has left every such glob out, so a settled policy never gives one.
