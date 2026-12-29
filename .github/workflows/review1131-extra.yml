@@ -1,0 +1,16 @@
+name: Review 1131 guard mutations
+on:
+  push:
+    branches: [cez/60735288-rev-1131]
+    paths: [review1131/mutations.py, .github/workflows/review1131-extra.yml]
+permissions:
+  contents: read
+jobs:
+  mutations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 review1131/mutations.py

@@ -2,6 +2,7 @@ name: Review 1131 probes
 on:
   push:
     branches: [cez/60735288-rev-1131]
+    paths: [review1131/probe.py, review1131/archive_tests.rs, review1131/cleaner_tests.rs ]
 permissions:
   contents: read
 env:
