@@ -1,4 +1,4 @@
-//! The list of paths of each test file. The last worktree to publish wins.
+//! The list of paths of each test file. Keep the actual writer of a reused list.
 use super::{File, TestFileRef};
 use rusqlite::{Result, Statement, Transaction, params};
 

@@ -6,7 +6,7 @@ use super::{
     mirror::{Mirror, Shared, Walk},
     walks,
 };
-use rusqlite::{Result, Transaction};
+use rusqlite::{Result, Statement, Transaction};
 use std::sync::Arc;
 
 pub(super) struct Rows<'a> {
@@ -14,6 +14,7 @@ pub(super) struct Rows<'a> {
     lists: Lists<'a>,
     walks: walks::Writer<'a>,
     by: Arc<str>,
+    owner: Statement<'a>,
 }
 
 impl<'a> Rows<'a> {
@@ -23,6 +24,9 @@ impl<'a> Rows<'a> {
             lists: Lists::new(tx, inventory.at, &inventory.worktree)?,
             walks: walks::Writer::new(tx)?,
             by: inventory.worktree.as_str().into(),
+            owner: tx.prepare(
+                "SELECT 1 FROM test_file_keys WHERE worktree_id=? AND project=? AND path=? AND key=?",
+            )?,
         })
     }
 
@@ -64,6 +68,21 @@ impl<'a> Rows<'a> {
             return Ok(());
         }
         let same = old.is_some_and(|s| s.list == shared.list);
+        // The mirror proves the list and its exact walk, not the producer's
+        // current key. Withdrawal and removal change keys without touching
+        // lists. Leave the actual writer and time only while readers can
+        // still use that write. A missing walk proves no key at all.
+        if same
+            && let Some(old) = old
+            && old.bound == shared.bound
+            && old.walk == shared.walk
+            && let (Some(by), Some(walk)) = (&old.by, &old.walk)
+            && self
+                .owner
+                .exists([by.as_ref(), &file.project, &file.path, &walk.key])?
+        {
+            return Ok(());
+        }
         if !(same && self.lists.claim(file)?) {
             self.lists.publish(file, row)?;
         }
