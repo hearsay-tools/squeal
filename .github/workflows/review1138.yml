@@ -61,6 +61,7 @@ jobs:
         run: cargo test --locked -j 2 -p squeal-cli --test cli status_wait::merge:: -- --nocapture --test-threads=1
   series:
     needs: build
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     strategy:
@@ -81,6 +82,11 @@ jobs:
           name: bin-ubuntu-24.04-head
           path: probe-bin
       - run: chmod +x probe-bin/squeal
+      - name: Exact stable checkout and dependencies
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/stable" squeal--v0.1.812
+          cd "$RUNNER_TEMP/stable"
+          pnpm install --frozen-lockfile
       - name: Random series, same seeds on head and stable
         env:
           SHARD: ${{ matrix.shard }}
@@ -89,9 +95,7 @@ jobs:
           set -o pipefail
           bin=$(realpath probe-bin/squeal)
           node=$(command -v node)
-          stable=$(realpath plugins/claude-code/dist/cli/squeal.mjs)
-          # Candidate has no TypeScript or plugin changes relative to stable.
-          git diff --quiet squeal--v0.1.812 -- src plugins package.json pnpm-lock.yaml
+          stable="$RUNNER_TEMP/stable/plugins/claude-code/dist/cli/squeal.mjs"
           python3 .github/review1138/probe.py --version head --bin "[\"$bin\"]" --start "$((SHARD*50))" --count 50 | tee head.jsonl
           python3 .github/review1138/probe.py --version stable --bin "[\"$node\",\"$stable\"]" --start "$((SHARD*50))" --count 50 | tee stable.jsonl
       - uses: actions/upload-artifact@v4
@@ -101,6 +105,7 @@ jobs:
           path: '*.jsonl'
   cases:
     needs: build
+    if: always()
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     strategy:
@@ -117,6 +122,12 @@ jobs:
         with:
           node-version-file: .node-version
       - run: pnpm install --frozen-lockfile
+      - name: Exact stable checkout and dependencies
+        if: matrix.version == 'stable'
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/stable" squeal--v0.1.812
+          cd "$RUNNER_TEMP/stable"
+          pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
         if: matrix.version != 'stable'
         with:
@@ -129,8 +140,7 @@ jobs:
         run: |
           set -o pipefail
           if [ "$VERSION" = stable ]; then
-            git diff --quiet squeal--v0.1.812 -- src plugins package.json pnpm-lock.yaml
-            cli="[\"$(command -v node)\",\"$(realpath plugins/claude-code/dist/cli/squeal.mjs)\"]"
+            cli="[\"$(command -v node)\",\"$RUNNER_TEMP/stable/plugins/claude-code/dist/cli/squeal.mjs\"]"
           else
             chmod +x probe-bin/squeal
             cli="[\"$(realpath probe-bin/squeal)\"]"
