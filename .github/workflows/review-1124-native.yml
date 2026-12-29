@@ -1,5 +1,5 @@
 name: Review 1124 native R3
-# Finish secondary-store evidence and untouched full-disk cases; retain all prior outcomes.
+# Full-disk comparison and explicit recovery command. All prior results retained.
 on:
   push:
     branches: [cez/60735288-rev-1124]
@@ -20,6 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         node: ['22.19.0', '26.13.0']
+        candidate: ['r3','r2']
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,6 +30,12 @@ jobs:
           name: r3-bins
           path: ${{ runner.temp }}/bins
           run-id: 52594497153
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: r2-bins
+          path: ${{ runner.temp }}/baseline-bins
+          run-id: 52584221399
           github-token: ${{ github.token }}
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
@@ -41,11 +48,22 @@ jobs:
           chmod +x ${{ runner.temp }}/bins/head
           mkdir -p ${{ runner.temp }}/review-out
           git worktree add --detach "$RUNNER_TEMP/product" 34fd4063fc97c2b345a0be0af47a47bb8aed7cef
+          git worktree add --detach "$RUNNER_TEMP/baseline" 7397a1f12bfc5b40e5679aef505cd0d5cf3f1327
           git worktree add --detach "$RUNNER_TEMP/stable" squeal--v0.1.812
           ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/stable/node_modules"
           gcc -Wall -Wextra -O2 scripts/review1124/capture.c -o ${{ runner.temp }}/bins/capture
           node --version
-          NATIVE_TRACE=${{ runner.temp }}/bins/capture NATIVE_BIN=${{ runner.temp }}/bins/head NATIVE_BUNDLE="$RUNNER_TEMP/product/plugins/claude-code/dist/cli/squeal.mjs" PROBE_STABLE="$RUNNER_TEMP/stable/plugins/claude-code/dist/cli/squeal.mjs" python3 -u scripts/review1124/nondamage.py | tee ${{ runner.temp }}/review-out/rows.jsonl
+          export PROBE_CANDIDATE='${{ matrix.candidate }}'
+          if [ "$PROBE_CANDIDATE" = r2 ]; then
+            export PROBE_FREE_KIB=0
+            cp "$RUNNER_TEMP/baseline-bins/head" "$RUNNER_TEMP/bins/head"
+            product_dir="$RUNNER_TEMP/baseline"
+          else
+            export PROBE_FREE_KIB=8,400,0
+            product_dir="$RUNNER_TEMP/product"
+          fi
+          chmod +x "$RUNNER_TEMP/bins/head"
+          NATIVE_TRACE=${{ runner.temp }}/bins/capture NATIVE_BIN=${{ runner.temp }}/bins/head NATIVE_BUNDLE="$product_dir/plugins/claude-code/dist/cli/squeal.mjs" PROBE_STABLE="$RUNNER_TEMP/stable/plugins/claude-code/dist/cli/squeal.mjs" python3 -u scripts/review1124/nondamage.py | tee ${{ runner.temp }}/review-out/rows.jsonl
         shell: bash --noprofile --norc -eo pipefail {0}
       - name: Remove private test data
         if: always()
@@ -53,5 +71,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r3-errors-${{ matrix.node }}
+          name: r3-full-${{ matrix.candidate }}-${{ matrix.node }}
           path: ${{ runner.temp }}/review-out
