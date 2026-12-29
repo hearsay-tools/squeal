@@ -67,6 +67,11 @@ jobs:
             echo "BASE_PROBE_EXIT=$?" >> .review-1119/live-base.log
             timeout 480 python3 .review-1119/live.py rust/target/debug/squeal-dev head > .review-1119/live-head.log 2>&1
             echo "HEAD_PROBE_EXIT=$?" >> .review-1119/live-head.log
+          elif [ "$CASE" = recheck ]; then
+            rm rust/crates/squeal-daemon/src/bin/review-1119.rs
+            cat .review-1119/recheck.rs >> rust/crates/squeal-daemon/tests/service/cleaner/aging.rs
+            (cd rust && timeout 600 cargo test --locked -j 6 -p squeal-daemon --features dev-harness review_1119_rechecks -- --nocapture) > .review-1119/result.log 2>&1
+            echo "PROBE_EXIT=$?" >> .review-1119/result.log
           elif [ "$CASE" = verification ]; then
             rm rust/crates/squeal-daemon/src/bin/review-1119.rs
             pnpm install --frozen-lockfile

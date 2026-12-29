@@ -51,7 +51,8 @@ with tempfile.TemporaryDirectory() as td:
  first=wait_result(0)
  with db() as c:
   fill(c,8871,rows=400000,wtrees=32,history=1024)
-  keys=[r[0] for r in c.execute("SELECT DISTINCT key FROM results WHERE key LIKE 'k%' ORDER BY key LIMIT 25")]
+  all_keys=[r[0] for r in c.execute("SELECT DISTINCT key FROM results WHERE key LIKE 'k%' ORDER BY key")]
+  keys=[all_keys[round((len(all_keys)-1)*(.5+i/60))] for i in range(25)]
   # A separate registered worktree can begin using the exact candidate keys.
   for i,key in enumerate(keys[:8]):
    c.execute("INSERT INTO test_file_keys(worktree_id,project,path,key,revision) VALUES ('w1','p',?,?,1)",(f'use{i}',key))
