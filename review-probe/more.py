@@ -14,6 +14,10 @@ def run(variant, mode, runner='nodeTest'):
     scene = Scene('head' if variant == 'stable' else variant, 3, 1, mixed=False,
                   scope=scope, trigger='manual' if mode == 'manual' else 'edit')
     s = scene
+    for root in s.roots:
+        policy = json.loads((root/'squeal.config.json').read_text())
+        policy['runner']['timeoutMs'] = 30000
+        (root/'squeal.config.json').write_text(json.dumps(policy))
     row = {'variant': variant, 'mode': mode, 'runner': runner}
     try:
         if variant == 'stable':
@@ -68,7 +72,7 @@ def test_one_slot():
                 (root / 'squeal.config.json').write_text(json.dumps(config))
         first = s.roots[0]
         peer = s.roots[2] if mode == 'repository' else s.roots[1]
-        args = ('run', '--all', '--force', '--wait', '60000') if mode == 'all' else ('run', '--slow', '--force', '--wait', '60000') if runner == 'jest' else ('start',)
+        args = ('run', '--all', '--force', '--wait', '60000') if mode == 'all' else ('run', '--slow', '--wait', '60000') if runner == 'jest' else ('start',)
         if mode == 'manual':
             for r in [first, peer]:
                 s.submit(r, 'start')
@@ -84,6 +88,10 @@ def test_one_slot():
         if mode == 'status':
             row['waiting_json'] = s.cli(peer, 'status', '--json')
             row['waiting_text'] = s.cli(peer, 'status')
+            import sqlite3
+            with sqlite3.connect(peer/'.git/squeal/store.sqlite') as db:
+                row['db_keys_before_ps'] = db.execute('select worktree_id,project,path,key,pending from test_file_keys').fetchall()
+                row['db_slots_before_ps'] = db.execute("select key,value from meta where key like '%tier:%'").fetchall()
             row['ps'] = s.cli(peer, 'ps', '--repo', '--full')
             row['ps_json'] = s.cli(peer, 'ps', '--repo', '--json')
             import sqlite3
