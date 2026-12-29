@@ -30,6 +30,7 @@ jobs:
         run: |
           cp rust/crates/squeal-daemon/tests/registration/hosted/review_1130.rs /tmp/review_1130.rs
           cp rust/crates/squeal-scheduler/tests/review_1130.rs /tmp/review_scheduler.rs
+          cp scripts/review-1130-mutations.py /tmp/review-1130-mutations.py
           git fetch origin "$SOURCE" --depth=1
           git checkout --detach "$SOURCE"
           cp /tmp/review_1130.rs rust/crates/squeal-daemon/tests/registration/hosted/review_1130.rs
@@ -66,6 +67,10 @@ jobs:
             cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_recovery_twenty_each -- --ignored --nocapture --test-threads=1
           elif [[ $SHARD == guards ]]; then
             cargo test --locked -j 6 -p squeal-scheduler --test review_1130 -- --nocapture
+          elif [[ $SHARD == mutations-* ]]; then
+            cd ..
+            export MUTATION_SECTION=${SHARD#mutations-}
+            python3 /tmp/review-1130-mutations.py
           elif [[ $SHARD == scale-* ]]; then
             export REVIEW_FILES=${SHARD#scale-}
             cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_scale -- --ignored --nocapture --test-threads=1
