@@ -65,6 +65,15 @@ jobs:
             cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_pytest_owed_same_key -- --ignored --nocapture --test-threads=1
           elif [[ $SHARD == recovery ]]; then
             cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_recovery_twenty_each -- --ignored --nocapture --test-threads=1
+          elif [[ $SHARD == paired-latency ]]; then
+            export REVIEW_SIDE=head
+            cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_edit_latency -- --ignored --nocapture --test-threads=1
+            git fetch origin f76c0b7563bea14a9287e96caa15ca6b89fd16a2 --depth=1
+            git checkout --force --detach f76c0b7563bea14a9287e96caa15ca6b89fd16a2
+            cp /tmp/review_1130.rs crates/squeal-daemon/tests/registration/hosted/review_1130.rs
+            echo 'mod review_1130;' >> crates/squeal-daemon/tests/registration/hosted/mod.rs
+            export REVIEW_SIDE=base
+            cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_edit_latency -- --ignored --nocapture --test-threads=1
           elif [[ $SHARD == guards ]]; then
             cargo test --locked -j 6 -p squeal-scheduler --test review_1130 -- --nocapture
           elif [[ $SHARD == mutations-* ]]; then

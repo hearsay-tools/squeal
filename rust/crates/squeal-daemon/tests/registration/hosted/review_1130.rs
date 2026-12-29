@@ -8,6 +8,16 @@ impl Scratch {fn write(&self,file:&str,body:&str){fs::write(self.0.join("repo").
 #[allow(dead_code)]
 mod python;
 
+impl Hosted {
+    fn wide(repo: Store, label: &str, limit: usize) -> Self {
+        let dir=hp::Runtime::new(label);let config=dir.0.join("config");fs::create_dir(&config).unwrap();
+        let gate=Gate::default();
+        let runtime=Arc::new(Runtime::start(Options{limit:limit.try_into().unwrap(),registrations:16.try_into().unwrap(),origin:Instant::now(),platform:Platform{cpu:CpuSource::Absent,..Platform::current()},pause:squeal_daemon::host_pool::runtime::PAUSE}).unwrap());
+        let owners=Owners::hosted(repo.scratch.clone(),repo.writer.clone(),Host{runtime:runtime.clone(),resolve:resolver(gate.clone(),8),private:None},repo.temp(),Duration::from_secs(30)).unwrap();
+        Self{repo,dir,config,gate,runtime,owners}
+    }
+}
+
 fn code(version: usize, fail: bool, delay: u64) -> String {
     format!(r#"import test from 'node:test';
 import {{appendFileSync}} from 'node:fs';
@@ -36,7 +46,7 @@ fn fixture(files: usize, roots: usize, version: usize, fail: bool, delay: u64) -
     }
     for p in &paths {fs::create_dir(p.join("node_modules")).unwrap();}
     let starts=repo.root.parent().unwrap().join("starts");
-    (Hosted::new(repo,"rev1130",6),paths,starts)
+    (Hosted::wide(repo,"rev1130",6),paths,starts)
 }
 
 fn result(h: &Handle, count: usize) -> Option<Vec<bool>> {
@@ -187,4 +197,21 @@ test('one',async()=>{
             if let Some(a)=owner {let _=retire(&a);}assert!(!retire(&other).failed);drop(other);assert_eq!(h.finish(),Health::Ended);
         }
     }
+}
+
+#[test]
+#[ignore="independent GitHub probe"]
+fn review_edit_latency() {
+    for count in [60,1000] {for pair in 0..3 {
+        let side=std::env::var("REVIEW_SIDE").unwrap_or("head".into());
+        let (h,paths,starts)=fixture(count,10,0,false,if count==60{100}else{5});
+        let handles=paths.iter().map(|p|h.start(p).unwrap()).collect::<Vec<_>>();
+        let target=&handles[9];let mut before=String::new();
+        crate::engine::wait(||{before=target.status(true,end()).ok().and_then(|s|s.detail).and_then(|s|s.files.into_iter().find(|f|f.file.path=="0.test.mjs")).map(|f|f.key).unwrap_or_default();!before.is_empty()});
+        let at=Instant::now();let started=fs::read_to_string(&starts).unwrap_or_default().lines().count();
+        fs::write(paths[9].join("0.test.mjs"),code(1,false,0)).unwrap();
+        crate::engine::wait(||target.status(true,end()).ok().and_then(|s|s.detail).is_some_and(|s|s.files.iter().any(|f|f.file.path=="0.test.mjs"&&f.current&&f.key!=before)));
+        println!("RAW_LATENCY side={side} files={count} roots=10 pair={pair} before_starts={started} edit_ms={}",at.elapsed().as_millis());
+        for a in handles{assert!(!retire(&a).failed);}assert_eq!(h.finish(),Health::Ended);
+    }}
 }
