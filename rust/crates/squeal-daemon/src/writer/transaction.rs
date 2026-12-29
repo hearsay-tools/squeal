@@ -178,6 +178,11 @@ impl Worker<'_> {
                     let (stored, more) = std::mem::take(&mut job.stores);
                     self.queue.stored().post(&job.root, stored, more);
                     let (whole, rows) = (committed - start, db.total_changes() - before);
+                    if rows > 0 {
+                        use std::io::Write as _;
+                        let mut out=std::fs::OpenOptions::new().create(true).append(true).open(env!("PROBE_LOG")).unwrap();
+                        let _ = out.write_all(format!("{} {} {}\n",std::process::id(),(self.store.kind.file_name()=="store.sqlite") as u8,rows).as_bytes());
+                    }
                     self.queue.record(&job, whole, rows, false);
                     if matches!(job.behavior, TransactionBehavior::Immediate) {
                         let held = Held {
