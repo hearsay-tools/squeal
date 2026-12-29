@@ -1,0 +1,74 @@
+name: Independent review 1150
+on:
+  push:
+    branches: [cez/60735288-rev-1150]
+permissions:
+  contents: read
+concurrency:
+  group: review-1150
+  cancel-in-progress: false
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '6'
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Required lint typecheck build; no bundle drift
+        run: |
+          mkdir results
+          pnpm run lint 2>&1 | tee results/lint.log
+          pnpm run typecheck 2>&1 | tee results/typecheck.log
+          pnpm run build 2>&1 | tee results/build.log
+          git diff --exit-code
+      - name: Pin Rust sources and inject independent probes
+        run: python3 bench/review-1150/prepare.py '${{ matrix.side }}'
+      - name: Install exact toolchain
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          rustc --version
+          echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
+      - name: Build once
+        working-directory: rust
+        run: cargo test --locked -j 6 -p squeal-daemon --lib -p squeal-cli --test cli --no-run 2>&1 | tee ../results/rust-build.log
+      - name: A 1024 randomized series with independent SQL oracle
+        run: cargo test --manifest-path rust/Cargo.toml --locked -j 6 -p squeal-daemon --lib review_a_random_oracle -- --test-threads=1 --nocapture 2>&1 | tee results/A.log
+      - name: B 50 real daemon displaced imports and stable before after
+        if: always()
+        run: cargo test --manifest-path rust/Cargo.toml --locked -j 6 -p squeal-cli --test cli review_b_displaced_import_returns_50_rounds -- --test-threads=1 --nocapture 2>&1 | tee results/B.log
+      - name: C three paired 200 edits 10 worktrees 2048 files and day restarts
+        if: always()
+        run: cargo test --manifest-path rust/Cargo.toml --locked -j 6 -p squeal-daemon --lib review_c_ -- --test-threads=1 --nocapture 2>&1 | tee results/C.log
+      - name: D one mutation per guard
+        if: always() && matrix.side == 'head'
+        run: python3 bench/review-1150/mutate.py | tee results/D.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1150-${{ matrix.side }}
+          path: results/
