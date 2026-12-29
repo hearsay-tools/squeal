@@ -446,7 +446,7 @@ impl WorktreeEngine {
         if self.completion_moved(at)? {
             return Ok(());
         }
-        let config = Config::read(&self.reg)?;
+        let config = self.config.reload(&self.reg)?;
         if !self.config.same_settings(&config) {
             self.invalidate_hosts();
             return Ok(());

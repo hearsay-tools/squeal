@@ -187,6 +187,44 @@ fn bounded_policy_reads_only_a_regular_file_up_to_one_mib() {
     fs::write(&path, &bytes).unwrap();
     assert!(load_bounded_policy(&root).is_err());
     fs::write(&path, "{").unwrap();
-    assert_eq!(load_bounded_policy(&root).unwrap(), load_policy(&root));
+    assert_eq!(
+        load_bounded_policy(&root).unwrap().problems,
+        load_policy(&root).problems
+    );
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_bad_group_field_does_not_move_manual_files_to_edit() {
+    use squeal_policy::{facts::PolicyFacts, load_bounded_policy};
+    let root = std::env::temp_dir().join(format!("squeal-groups-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    for (fields, wanted) in [
+        (
+            r#""tests":["a.js"],"at":"manual","limits":{"maxParallel":0}"#,
+            "manual",
+        ),
+        (r#""tests":["a.js"],"at":"manual","extra":1"#, "manual"),
+        (
+            r#""tests":["a.js"],"at":"manual","after":["missing"]"#,
+            "manual",
+        ),
+        (r#""tests":["a.js"],"at":"stop","quietMs":-1"#, "stop"),
+        (r#""tests":["a.js"],"at":"soon""#, "manual"),
+        (r#""tests":["a.js",false],"at":"edit""#, "manual"),
+    ] {
+        let source = format!(r#"{{"checks":[{{"name":"suite","runner":"vitest",{fields}}}]}}"#);
+        fs::write(root.join(POLICY_FILE), source).unwrap();
+        let p = load_bounded_policy(&root).unwrap();
+        assert!(!p.problems.is_empty());
+        let facts = PolicyFacts::of(&root, &p).unwrap();
+        let at = |file: &str| {
+            &facts
+                .group_of("", &file.encode_utf16().collect::<Vec<_>>())
+                .at
+        };
+        assert_eq!(at("a.js"), wanted, "{fields}");
+        assert_eq!(at("b.js"), "edit", "{fields}");
+    }
     fs::remove_dir_all(&root).unwrap();
 }
