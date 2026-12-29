@@ -1,6 +1,8 @@
 //! The runtime files' lines (`runtimeFilesLines`, `src/core/status/runtime-files.ts`, row
 //! 026-105). The read that makes the status (`runtimeFilesStatus`) is `squeal-sections`'.
 
+use std::collections::{HashMap, HashSet};
+
 use squeal_json::{JsString, Value};
 
 use crate::decode::{Decoded, Fields, boolean, list, text, texts};
@@ -60,20 +62,31 @@ pub fn runtime_files_lines(status: Option<&RuntimeFilesStatus>) -> Vec<JsString>
     };
     // The heads in first-seen order, each with its test files by `testFileId` in first-seen
     // order; a later file of the same id replaces the earlier in place, as `Map.set` does.
-    let mut groups: Vec<(JsString, Vec<(JsString, TestFileRef)>)> = Vec::new();
+    struct Group {
+        head: JsString,
+        files: Vec<TestFileRef>,
+        by_id: HashMap<JsString, usize>,
+    }
+    let mut groups: Vec<Group> = Vec::new();
+    let mut by_head = HashMap::new();
     let mut add = |head: JsString, file: &TestFileRef| {
-        let at = groups
-            .iter()
-            .position(|(h, _)| *h == head)
-            .unwrap_or_else(|| {
-                groups.push((head, Vec::new()));
-                groups.len() - 1
+        let at = *by_head.entry(head).or_insert_with_key(|head| {
+            let at = groups.len();
+            groups.push(Group {
+                head: head.clone(),
+                files: Vec::new(),
+                by_id: HashMap::new(),
             });
-        let files = &mut groups[at].1;
+            at
+        });
+        let group = &mut groups[at];
         let id = test_file_id(file);
-        match files.iter_mut().find(|(other, _)| *other == id) {
-            Some(same) => same.1 = file.clone(),
-            None => files.push((id, file.clone())),
+        let next = group.files.len();
+        let at = *group.by_id.entry(id).or_insert(next);
+        if at == next {
+            group.files.push(file.clone());
+        } else if group.files[at] != *file {
+            group.files[at] = file.clone();
         }
     };
     for reader in &status.readers {
@@ -94,10 +107,7 @@ pub fn runtime_files_lines(status: Option<&RuntimeFilesStatus>) -> Vec<JsString>
     if status.pending {
         out.push("Runtime files: pending policy; classification is unverified".into());
     }
-    out.extend(groups.iter().map(|(head, files)| {
-        let files: Vec<TestFileRef> = files.iter().map(|(_, f)| f.clone()).collect();
-        js![head, readers_suffix(&files)]
-    }));
+    out.extend(groups.iter().map(|g| js![g.head, readers_suffix(&g.files)]));
     out.extend(status.notes.iter().cloned());
     out.push("Cached test results do not prove a runtime server is alive.".into());
     out
@@ -115,13 +125,12 @@ fn readers_suffix(files: &[TestFileRef]) -> JsString {
     if let [only] = files {
         return js![" [", only.project, ":", only.path, "]"];
     }
-    let mut projects: Vec<JsString> = Vec::new();
-    for f in files {
-        if !projects.contains(&f.project) {
-            projects.push(f.project.clone());
-        }
-    }
-    projects.retain(|p| !p.is_empty());
+    let unique: HashSet<&JsString> = files
+        .iter()
+        .map(|f| &f.project)
+        .filter(|p| !p.is_empty())
+        .collect();
+    let mut projects: Vec<JsString> = unique.into_iter().cloned().collect();
     projects.sort();
     let named = if projects.is_empty() {
         JsString::new()
