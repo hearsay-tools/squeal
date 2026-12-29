@@ -1,0 +1,67 @@
+name: macOS registration probe
+on:
+  push:
+    branches: [cez/60735288-rev-1114-mac]
+permissions:
+  contents: read
+jobs:
+  registration:
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ['1fc85e09a41d226755d519444d1457b22be47b8d', '454b30744fe1d08edaef264652b4226131200f5e']
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - run: rustup toolchain install && rustc --version
+        working-directory: rust
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Run the single ignored registration test 50 times
+        shell: bash
+        working-directory: rust
+        run: |
+          git rev-parse HEAD
+          export SQUEAL_NODE=$(command -v node) SQUEAL_BIN=$PWD/target/debug/squeal
+          cargo build --locked -p squeal-cli
+          test_name=registration::faults::later::a_result_of_another_content_lists_nothing
+          cmd=(cargo test --locked -j 2 -p squeal-daemon --features dev-harness --lib)
+          "${cmd[@]}" --no-run
+          pass=0
+          fail=0
+          for i in {1..50}; do
+            echo "Probe $i"
+            if "${cmd[@]}" -- --ignored --test-threads=1 --exact "$test_name" | tee "$RUNNER_TEMP/probe.txt"; then
+              grep -F "test $test_name ... ok" "$RUNNER_TEMP/probe.txt"
+              pass=$((pass+1))
+            else
+              grep -F "test $test_name ... FAILED" "$RUNNER_TEMP/probe.txt"
+              fail=$((fail+1))
+            fi
+          done
+          echo "$(git rev-parse HEAD) $pass passed, $fail failed" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$fail" -eq 0
