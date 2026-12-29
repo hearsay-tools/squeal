@@ -130,3 +130,20 @@ fn unsafe_path(path: &Path) -> io::Error {
         format!("unsafe daemon lock {}", path.display()),
     )
 }
+
+/// Stable takes this lock for a recovery, but not during ordinary use. Keep
+/// every existing daemon lock too, including those of linked worktrees.
+pub(crate) fn recovery_locks(common: &Path) -> io::Result<impl Drop> {
+    let take = |id: &str| acquire(common, id, Duration::ZERO, || false);
+    let mut held = vec![take("store-recovery")?];
+    for entry in fs::read_dir(common.join("squeal/locks"))? {
+        let name = entry?.file_name();
+        if let Some(id) = name.to_str().and_then(|s| s.strip_suffix(".sqlite"))
+            && id.len() == 16
+            && id.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            held.push(take(id)?);
+        }
+    }
+    Ok(held)
+}

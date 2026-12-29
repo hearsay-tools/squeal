@@ -493,7 +493,6 @@ fn serve_layout(
     after_bind: &dyn Fn(),
 ) -> io::Result<()> {
     let _panics = crate::panics::watch(&scratch);
-    let mut start = Start::new(&scratch, None);
     let guard = if inherited {
         ServerGuard::inherit(&scratch)?
     } else {
@@ -505,6 +504,8 @@ fn serve_layout(
             "this Squeal installation is no longer selected",
         ));
     }
+    let scratch = crate::writer::recovery::on_launch(scratch, anchor, &guard)?;
+    let mut start = Start::new(&scratch, None);
     let controls = allocator::controls().map_err(|_| io::Error::other("allocator controls"))?;
     if controls.dirty_decay_ms != 1000 || controls.background_thread != cfg!(target_os = "linux") {
         return Err(io::Error::other("allocator settings"));

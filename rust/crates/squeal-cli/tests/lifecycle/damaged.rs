@@ -132,3 +132,96 @@ fn two_starts_preserve_one_copy_of_a_truncated_store() {
     assert_eq!(saved.len(), 1);
     assert_eq!(fs::read(saved[0].path()).unwrap(), before);
 }
+
+/// Stable writes this under locks/store-recovery.sqlite. A mark with
+/// another inode belongs to a previous file at the same path.
+fn mark(r: &Repo, current: bool) {
+    use std::os::unix::fs::MetadataExt;
+    let file = fs::metadata(r.dir.join("store.sqlite")).unwrap();
+    let ino = file.ino() + u64::from(!current);
+    let text = format!(
+        r#"{{"at":1,"problem":"damaged index","found":"full-check","file":{{"dev":{},"ino":{ino}}}}}"#,
+        file.dev()
+    );
+    fs::write(r.dir.join("store.sqlite.check-failed"), text).unwrap();
+}
+
+fn made() -> Repo {
+    let r = Repo::new();
+    fs::create_dir(&r.dir).unwrap();
+    let db = r.db();
+    db.execute_batch("PRAGMA auto_vacuum=incremental; PRAGMA journal_mode=WAL; BEGIN")
+        .unwrap();
+    let sql = include_str!("../../../../../test/contracts/store/schema.sql");
+    db.execute_batch(sql.split("-- database: code.sqlite").next().unwrap())
+        .unwrap();
+    db.execute_batch("INSERT INTO meta VALUES ('kept','yes'); COMMIT")
+        .unwrap();
+    r
+}
+
+fn zero_page(r: &Repo, name: &str) {
+    use std::os::unix::fs::FileExt;
+    let page: u32 = r
+        .db()
+        .query_row(
+            "SELECT rootpage FROM sqlite_schema WHERE name=?",
+            [name],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .open(r.dir.join("store.sqlite"))
+        .unwrap();
+    file.write_all_at(&[0; 4096], u64::from(page - 1) * 4096).unwrap();
+}
+
+#[test]
+fn a_zeroed_meta_page_is_a_failed_open_without_a_full_check() {
+    let r = made();
+    zero_page(&r, "meta");
+    r.run(&["start"], 0);
+    assert!(
+        r.db()
+            .prepare("SELECT 1 FROM meta WHERE key='store.recovered'")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+}
+
+#[test]
+fn a_stable_full_check_mark_recovers_a_damaged_index_but_not_while_an_idle_reader_owns_the_wal() {
+    let r = made();
+    zero_page(&r, "test_file_keys_by_key");
+    mark(&r, true);
+    let reader = r.db();
+    reader.execute_batch("SELECT 1 FROM meta").unwrap();
+    let out = r.run(&["start"], 1);
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("lock"),
+        "{out:?}"
+    );
+    assert!(r.dir.join("store.sqlite.check-failed").is_file());
+    drop(reader);
+    r.run(&["start"], 0);
+    assert!(!r.dir.join("store.sqlite.check-failed").exists());
+    let text = String::from_utf8(r.run(&["status", "--notes"], 0).stdout).unwrap();
+    assert!(text.contains("full integrity check"), "{text}");
+}
+
+#[test]
+fn a_missing_wal_and_a_mark_for_a_previous_file_are_not_damage() {
+    let r = made();
+    assert!(!r.dir.join("store.sqlite-wal").exists());
+    mark(&r, false);
+    r.run(&["start"], 0);
+    assert!(
+        r.db()
+            .prepare("SELECT 1 FROM meta WHERE key='kept'")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+}

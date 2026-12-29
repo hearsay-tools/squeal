@@ -13,6 +13,7 @@ pub(crate) mod notes;
 pub mod projection;
 mod remote;
 mod root_lock;
+pub(crate) use root_lock::recovery_locks;
 mod temp;
 mod threads;
 mod trace;

@@ -15,7 +15,7 @@ use std::{
 
 const SCHEMA: &str = include_str!("../../../../../test/contracts/store/schema.sql");
 
-fn section(kind: StoreKind) -> &'static str {
+pub(super) fn section(kind: StoreKind) -> &'static str {
     SCHEMA
         .split("\n-- database: ")
         .skip(1)
