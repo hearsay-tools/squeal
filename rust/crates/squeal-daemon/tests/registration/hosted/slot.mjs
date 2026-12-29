@@ -1,5 +1,6 @@
 // Use the daemon's actual stable 0.1.812 lock code, not a second implementation.
 import { registerHooks } from "node:module";
+
 registerHooks({
   resolve(specifier, context, next) {
     if (specifier.startsWith(".") && specifier.endsWith(".js")) {

@@ -20,6 +20,7 @@ pub(super) struct Slots {
     take: Option<Box<Take>>,
     pub waits: BTreeMap<u32, (Value, Option<String>)>,
     pub held: Vec<Box<dyn Send>>,
+    refusals: u64,
 }
 
 impl WorktreeEngine {
@@ -42,6 +43,25 @@ impl WorktreeEngine {
                 let group = self.config.facts.groups().get(id as usize)?;
                 Some((group.name.to_string(), activity, problem.as_deref()))
             })
+    }
+
+    /// Read the queue on a new refusal, not on every owner turn.
+    pub fn slot_refusals(&self) -> u64 {
+        self.slots.refusals
+    }
+
+    /// First attempts need not have an inherited `queued` mark in the store.
+    /// A second look, as in `unfinished`, leaves its first result standing.
+    pub fn slot_queue(&self) -> impl Iterator<Item = (TestFileRef, &str)> {
+        self.scheduler.queued().filter_map(|w| {
+            if w.second
+                || !self.scheduler.waits_for_slot(w.group?)
+                || !self.inventory.contains(w.id)
+            {
+                return None;
+            }
+            Some((self.inventory.file(&self.ledger, w.id), w.key.as_str()))
+        })
     }
 
     pub(super) fn plan_with_slots(&mut self, grant: impl FnMut(Ask) -> Option<Grant>) -> Step {
@@ -67,6 +87,7 @@ impl WorktreeEngine {
                         slots.held.len()
                     }
                     GroupSlot::Waiting { activity, problem } => {
+                        slots.refusals += 1;
                         slots.waits.insert(id, (activity, problem));
                         0
                     }

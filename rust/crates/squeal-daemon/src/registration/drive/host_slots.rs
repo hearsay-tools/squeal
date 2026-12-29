@@ -11,11 +11,13 @@ const TOPIC: &str = "capacity:group-slot";
 struct Rows {
     slow: String,
     groups: String,
+    queued: Arc<str>,
     problem: Option<String>,
 }
 
 #[derive(Default)]
 pub(super) struct Slots {
+    refusals: u64,
     wanted: Rows,
     shown: Option<Rows>,
 }
@@ -37,6 +39,26 @@ impl Slots {
         if !groups.is_empty() {
             rows.groups = to_string(&squeal_json::Value::Object(groups));
         }
+        // `pending` in test_file_keys is also restart debt. Do not invent
+        // debt merely to tell ps which files are waiting for a slot.
+        if !rows.slow.is_empty() || !rows.groups.is_empty() {
+            rows.queued = if self.refusals == e.slot_refusals()
+                && self.wanted.slow == rows.slow
+                && self.wanted.groups == rows.groups
+            {
+                self.wanted.queued.clone()
+            } else {
+                let mut queue: Vec<_> = e.slot_queue().collect();
+                queue.sort_unstable_by(|(a, _), (b, _)| {
+                    (&a.project, &a.path).cmp(&(&b.project, &b.path))
+                });
+                let files = queue.into_iter().map(|(f, key)| {
+                    squeal_json::object! {"project"=>f.project,"path"=>f.path,"key"=>key}
+                });
+                to_string(&squeal_json::Value::Array(files.collect())).into()
+            };
+        }
+        self.refusals = e.slot_refusals();
         self.wanted = rows;
     }
 
@@ -59,6 +81,7 @@ impl Slots {
             write(id, move |tx| {
                 notes::set(tx, &format!("slow-tier:{own}"), &rows.slow)?;
                 notes::set(tx, &format!("group-tier:{own}"), &rows.groups)?;
+                notes::set(tx, &format!("slot-queue:{own}"), &rows.queued)?;
                 match &rows.problem {
                     None => notes::clear(tx, &own, TOPIC),
                     Some(text) => {

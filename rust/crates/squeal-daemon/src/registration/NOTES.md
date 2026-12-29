@@ -588,3 +588,8 @@ the live clone. `drive/host_slots.rs` publishes changes to `slow-tier:<id>`
 and `group-tier:<id>` for status and ps. A slot error leaves the group
 waiting with a note, cleared on recovery. Local reservations avoid opening
 another connection for a busy permit held here.
+
+A first queued run has no inherited `test_file_keys.pending` debt. The same
+transaction publishes and clears `slot-queue:<id>` with the waiting groups'
+queued file names and keys. `ps` counts only matching keys with no existing
+queue mark or running claim. This does not create debt on a restart.

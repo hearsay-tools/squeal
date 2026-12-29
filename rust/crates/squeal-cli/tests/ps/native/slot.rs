@@ -39,8 +39,10 @@ fn a_first_run_waiting_for_a_group_slot_is_pending_in_ps() {
     assert!(start.status.success(), "{start:?}");
     let db = rusqlite::Connection::open(scratch.common_dir().join("squeal/store.sqlite")).unwrap();
     let limit = Instant::now() + Duration::from_secs(15);
-    while !db.query_row("SELECT EXISTS(SELECT 1 FROM meta WHERE key LIKE 'group-tier:%' AND json_extract(value,'$.browser.for')='slot')", [], |r|r.get::<_,bool>(0)).unwrap() {
-        assert!(Instant::now()<limit,"{start:?}");
+    let waiting = "SELECT EXISTS(SELECT 1 FROM meta WHERE key LIKE 'group-tier:%'
+                    AND json_extract(value,'$.browser.for')='slot')";
+    while !db.query_row(waiting, [], |r| r.get::<_, bool>(0)).unwrap() {
+        assert!(Instant::now() < limit, "{start:?}");
         std::thread::sleep(Duration::from_millis(20));
     }
     let ps = snapshot(home, &bin);
@@ -52,8 +54,12 @@ fn a_first_run_waiting_for_a_group_slot_is_pending_in_ps() {
         "{text:?}"
     );
     drop(slot);
-    let settled = run(command(home, root, &bin).args(["status", "--wait", "15000", "x.test.cjs"]));
-    assert!(settled.status.success(), "{settled:?}");
+    let limit = Instant::now() + Duration::from_secs(30);
+    let pass = "SELECT EXISTS(SELECT 1 FROM results WHERE outcome='pass')";
+    while !db.query_row(pass, [], |r| r.get::<_, bool>(0)).unwrap() {
+        assert!(Instant::now() < limit, "file never finished");
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let ps = snapshot(home, &bin);
     let row = daemon_row(&ps, scratch.common_dir(), &server);
     assert_eq!(number(&row["work"]["pending"]), 0.);

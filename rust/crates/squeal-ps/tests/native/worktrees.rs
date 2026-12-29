@@ -610,3 +610,30 @@ fn a_published_group_slot_wait_is_shown_only_for_pending_work() {
         assert_eq!(cells(&clone.text(&[])), pair("app", "1 pending"));
     }
 }
+
+#[test]
+fn a_slot_queue_counts_only_current_keys_not_already_marked() {
+    let clone = Clone::new("slot-keys");
+    clone.serve("app", 2, 1);
+    let db = Connection::open(clone.store()).unwrap();
+    db.execute(
+        "UPDATE test_file_keys SET pending=NULL WHERE path='queued-0.test.ts'",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO meta SELECT 'slot-queue:'||id,? FROM worktrees",
+        [r#"[{"project":"p","path":"queued-0.test.ts","key":"k"},
+             {"project":"p","path":"queued-1.test.ts","key":"k"},
+             {"project":"p","path":"running-0.test.ts","key":"k"},
+             {"project":"p","path":"deleted.test.ts","key":"k"}]"#],
+    )
+    .unwrap();
+    assert_eq!(cells(&clone.text(&[])), pair("app", "1 running, 2 pending"));
+    db.execute(
+        "UPDATE test_file_keys SET key='changed' WHERE pending IS NULL",
+        [],
+    )
+    .unwrap();
+    assert_eq!(cells(&clone.text(&[])), pair("app", "1 running, 1 pending"));
+}
