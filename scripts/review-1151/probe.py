@@ -229,6 +229,7 @@ def install_case(base, case, rep, cut=None):
         if cut!='before-reconcile':
             staged=d.op('confirm')
             if cut=='after-commit': d.op('commit')
+        before_kill=read(root) if cut else None
         if cut:
             d.close(kill=True)
             mutate(root,case)
@@ -239,14 +240,14 @@ def install_case(base, case, rep, cut=None):
             d.op('commit');retained=read(root)
         # Direct fresh Node is an independent verdict oracle, before any rerun.
         plain={}
-        for path in ['t1.test.mjs','sub/t7.test.mjs']:
+        for path in ['t'+str(n)+'.test.mjs' for n in range(7)]+['sub/t7.test.mjs']:
             r=subprocess.run([NODE,'--test',path],cwd=root,capture_output=True,text=True)
             plain[path]=r.returncode==0
         after=d.op('settle');final=read(root)
         false_passes=[f['path'] for f in after['files'] if f['current'] and not f['fail'] and plain.get(f['path']) is False]
         # Check the intermediate committed store too, not just its eventual repair.
         intermediate_false=[r for r in retained['states'] if r[1] in plain and not plain[r[1]] and r[2]=='pass' and r[3]=='current']
-        emit(kind='install-change',case=case,rep=rep,cut=cut,before=before,after=after,plain=plain,initial=initial,retained=retained,final=final,false_passes=false_passes,intermediate_false_passes=intermediate_false,runs_added=final['runs']-initial['runs'])
+        emit(kind='install-change',case=case,rep=rep,cut=cut,before_kill=before_kill,before=before,after=after,plain=plain,initial=initial,retained=retained,final=final,false_passes=false_passes,intermediate_false_passes=intermediate_false,runs_added=final['runs']-initial['runs'])
         d=compare(root,d,after,rep,f'{case}-{cut or "live"}',retained)
     finally: d.close()
 

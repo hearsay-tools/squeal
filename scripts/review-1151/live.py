@@ -26,6 +26,14 @@ def run(base,case,cut,rep):
     try:
         daemon=launch()
         names=['t'+str(n)+'.test.mjs' for n in range(7)]+['sub/t7.test.mjs']
+        end=time.monotonic()+60
+        while time.monotonic()<end:
+            try:
+                observed=snapshot(root)
+                if len(observed['states'])==8 and all(s[2:]==['pass','current'] for s in observed['states']): break
+            except (subprocess.CalledProcessError, ValueError): pass
+            if daemon.poll() is not None: raise RuntimeError(f'daemon exited {daemon.returncode}')
+            time.sleep(.1)
         first=command(root,['status','--wait','60000',*names,'--json'],env)
         initial=snapshot(root)
         assert len(initial['states'])==8 and all(s[2:]==['pass','current'] for s in initial['states']), initial
@@ -45,14 +53,18 @@ def run(base,case,cut,rep):
             p.mutate(root,case)
             daemon=launch()
         else: p.mutate(root,case)
+        window_wait=command(root,['status','--wait','60000',*names,'--json'],env)
+        window=snapshot(root)
+        # Preserve the immediate CLI answer separately from the later sample.
+        time.sleep(2)
         final_wait=command(root,['status','--wait','60000',*names,'--json'],env)
         final=snapshot(root)
         plain={}
-        for path in ['t1.test.mjs','sub/t7.test.mjs']:
+        for path in names:
             r=subprocess.run([p.NODE,'--test',path],cwd=root,env=env,capture_output=True,text=True)
             plain[path]=r.returncode==0
         wrong=[s for s in final['states'] if s[1] in plain and not plain[s[1]] and s[2:]==['pass','current']]
-        p.emit(kind='live-control',side=SIDE,case=case,cut=cut,rep=rep,initial=initial,final=final,plain=plain,false_passes=wrong)
+        p.emit(kind='live-control',side=SIDE,case=case,cut=cut,rep=rep,initial=initial,window=window,window_exit=window_wait.returncode,final=final,final_exit=final_wait.returncode,plain=plain,false_passes=wrong)
     finally:
         if daemon is not None and daemon.poll() is None:
             os.killpg(daemon.pid,signal.SIGKILL);daemon.wait(timeout=10)
@@ -60,8 +72,10 @@ def run(base,case,cut,rep):
 
 with tempfile.TemporaryDirectory(prefix='review-live-',dir=os.environ['TMPDIR']) as raw:
     base=pathlib.Path(raw)
-    cases=([(case,None,0) for case in p.CASES] if SIDE=='stable' else
+    cases=([(case,None,n) for case in p.CASES for n in range(5)] if SIDE=='stable' else
         [(case,cut,n) for case in ['link-target','lock-and-install','workspace-content'] for cut in ['before-reconcile','after-commit'] for n in range(5)])
+    if os.environ.get('PROBE_LIVE_KILL'):
+        cases=[(case,cut,n) for case in ['link-target','lock-and-install','workspace-content'] for cut in ['before-reconcile','after-commit'] for n in range(5)]
     for args in cases:
         try: run(base,*args)
         except Exception as error:

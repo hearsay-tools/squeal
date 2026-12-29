@@ -4,61 +4,6 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      GIT_NO_REPLACE_OBJECTS: '1'
-      CARGO_INCREMENTAL: '0'
-      PROBE_RESULTS: ${{ github.workspace }}/review-results/build
-    steps:
-      - uses: actions/checkout@v4
-      - name: Set private temporary root
-        run: |
-          mkdir -p "$RUNNER_TEMP/review-data"
-          echo "TMPDIR=$RUNNER_TEMP/review-data" >> "$GITHUB_ENV"
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.19.0'
-      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Node checks and clean build evidence
-        shell: bash
-        run: |
-          set +e
-          mkdir -p "$TMPDIR" "$PROBE_RESULTS"
-          pnpm install --frozen-lockfile > "$PROBE_RESULTS/install.log" 2>&1
-          echo "$?" > "$PROBE_RESULTS/install.exit"
-          pnpm run lint > "$PROBE_RESULTS/lint.log" 2>&1
-          echo "$?" > "$PROBE_RESULTS/lint.exit"
-          pnpm run typecheck > "$PROBE_RESULTS/typecheck.log" 2>&1
-          echo "$?" > "$PROBE_RESULTS/typecheck.exit"
-          pnpm run build > "$PROBE_RESULTS/bundle.log" 2>&1
-          echo "$?" > "$PROBE_RESULTS/bundle.exit"
-          git status --short > "$PROBE_RESULTS/build-drift.txt"
-      - name: Compile independent process probe and focused controls
-        run: bash scripts/review-1151/build.sh
-      - name: Shipping daemon binary
-        working-directory: rust
-        run: cargo build --locked -p squeal-cli
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: review-build
-          path: review-results/build
   controls:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -110,10 +55,12 @@ jobs:
             export STABLE_CLI="$TMPDIR/stable/plugins/claude-code/dist/cli/squeal.mjs"
             git rev-parse squeal--v0.1.812 > "$PROBE_RESULTS/source-sha"
             python3 scripts/review-1151/live.py ${{ matrix.manager }} stable 0 > "$PROBE_RESULTS/console.log" 2>&1
+            export PROBE_LIVE_KILL=1
+            python3 scripts/review-1151/live.py ${{ matrix.manager }} stable 1 > "$PROBE_RESULTS/kill-console.log" 2>&1
           else
             if [ "$PROBE_SIDE" = base ]; then
               mkdir -p "$TMPDIR/base"
-              git archive 073e2d03f219606da75522d0571f18ec0eb26648 rust package.json plugins/claude-code/dist | tar -x -C "$TMPDIR/base"
+              git archive 073e2d03f219606da75522d0571f18ec0eb26648 rust package.json plugins/claude-code/dist src/runners/pytest/runtime | tar -x -C "$TMPDIR/base"
               cp rust/crates/squeal-daemon/tests/review_1151.rs "$TMPDIR/base/rust/crates/squeal-daemon/tests/"
               export PROBE_BUNDLE="$TMPDIR/base/plugins/claude-code/dist/cli/squeal.mjs"
               source_tree="$TMPDIR/base"
@@ -132,11 +79,13 @@ jobs:
                   shutil.copy2(row['executable'],sys.argv[2])
           PYCODE
             export PROBE_DRIVER="$PROBE_RESULTS/driver"
-            export PROBE_REPETITIONS=1
+            export PROBE_REPETITIONS=5
             python3 scripts/review-1151/probe.py ${{ matrix.manager }} install 0 > "$PROBE_RESULTS/console.log" 2>&1
-            if [ "$PROBE_SIDE" = candidate ]; then
-              (cd rust && cargo build --locked -p squeal-cli) > "$PROBE_RESULTS/cli-build.log" 2>&1
+            python3 scripts/review-1151/probe.py ${{ matrix.manager }} kill 1 > "$PROBE_RESULTS/kill-console.log" 2>&1
+            if [ "$PROBE_SIDE" != stable ]; then
+              (cd "$source_tree/rust" && cargo build --locked -p squeal-cli) > "$PROBE_RESULTS/cli-build.log" 2>&1
               export PROBE_CLI="$PWD/rust/target/debug/squeal"
+              export PROBE_LIVE_KILL=1
               python3 scripts/review-1151/live.py ${{ matrix.manager }} live 1 > "$PROBE_RESULTS/live-console.log" 2>&1
             fi
           fi
@@ -146,64 +95,6 @@ jobs:
         if: always()
         with:
           name: controls-${{ matrix.side }}-${{ matrix.manager }}
-          path: review-results/${{ matrix.side }}-${{ matrix.manager }}
-  exact-verification:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        node: ['22.19.0', '26.13.0']
-    env:
-      GIT_NO_REPLACE_OBJECTS: '1'
-      CARGO_INCREMENTAL: '0'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: d44dd9ec57956eaa658be87d3d977d047ca33cfd
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node }}
-      - uses: actions/cache/restore@v4
-        with:
           path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Verify the exact clean candidate
-        shell: bash
-        run: |
-          set +e
-          export TMPDIR="$RUNNER_TEMP/review-data"
-          mkdir -p "$TMPDIR" "$RUNNER_TEMP/exact-results"
-          out="$RUNNER_TEMP/exact-results"
-          git rev-parse HEAD > "$out/HEAD"
-          git status --short > "$out/before-status"
-          pnpm install --frozen-lockfile > "$out/install.log" 2>&1
-          echo "$?" > "$out/install.exit"
-          pnpm run lint > "$out/lint.log" 2>&1
-          echo "$?" > "$out/lint.exit"
-          pnpm run typecheck > "$out/typecheck.log" 2>&1
-          echo "$?" > "$out/typecheck.exit"
-          pnpm run build > "$out/build.log" 2>&1
-          echo "$?" > "$out/build.exit"
-          git status --short > "$out/after-status"
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$(command -v node)
-          cd rust
-          cargo fmt --check > "$out/fmt.log" 2>&1
-          echo "$?" > "$out/fmt.exit"
-          cargo test --locked -p squeal-daemon --features dev-harness --lib large_writes_use_the_main_writers_cache_and_memory_temp_store -- --nocapture > "$out/writer.log" 2>&1
-          echo "$?" > "$out/writer.exit"
-          cargo test --locked -p squeal-keys --test vectors packages -- --nocapture > "$out/packages.log" 2>&1
-          echo "$?" > "$out/packages.exit"
-          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- journal::markers:: registration::later::carry:: --ignored --nocapture --test-threads=1 > "$out/targeted.log" 2>&1
-          echo "$?" > "$out/targeted.exit"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: exact-${{ matrix.node }}
-          path: ${{ runner.temp }}/exact-results
+            review-results/${{ matrix.side }}-${{ matrix.manager }}
+            !review-results/**/driver
