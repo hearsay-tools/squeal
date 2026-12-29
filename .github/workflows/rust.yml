@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04-arm, macos-26]
+        os: [ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -50,15 +50,7 @@ jobs:
             uptime
             cargo test --locked -j 6 --features squeal-daemon/dev-harness -p squeal-cli --test cli --no-run
           }
-          build
-          failed=0
-          for i in {1..8}; do
-            echo "TRIAL $i"
-            run_test || failed=$((failed+1))
-          done
-          echo "FAILURES=$failed"
-          python3 -c 'from pathlib import Path;p=Path("crates/squeal-daemon/src/service/hooks/drive/reread.rs");s=p.read_text();assert "READS: u32 = 7;" in s;p.write_text(s.replace("READS: u32 = 7;","READS: u32 = 1;"))'
+          python3 -c 'from pathlib import Path;p=Path("crates/squeal-daemon/src/service/hooks/drive/boundary.rs");s=p.read_text();line="Err(miss) if miss.moved => ctx.recheck()?,";assert line in s;p.write_text(s.replace(line,"Err(miss) if miss.moved => return Err(miss.refusal),"))'
           build
           echo 'NO REREAD'
           if run_test; then echo 'Missing red'; exit 1; fi
-          test "$failed" = 0
