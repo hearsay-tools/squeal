@@ -498,12 +498,9 @@ fn a_bad_trigger_holds_only_its_group_and_names_the_line_in_status() {
         "at":"manua"}],"#;
     r.put("squeal.config.json", &config(&format!("{groups}{NODE}")));
     r.put("slow.test.mjs", "throw Error('manual only');");
-    r.put(
-        "other.test.mjs",
-        "import t from 'node:test'; t('ok',()=>{});",
-    );
+    // Repo already has one passing file outside this group.
     r.cli(&["start"], 0);
-    let s = status(&r, &["--wait", "20000", "other.test.mjs"], 0);
+    let s = status(&r, &["--wait", "20000", "x.test.mjs"], 0);
     let why = "squeal.config.json:2: heavy held for manual runs; correct checks[0].at";
     assert_eq!(s["configFallback"], why);
     let text = r.cli(&["status"], 0);
