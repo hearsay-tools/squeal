@@ -18,6 +18,13 @@ const OCCUPIED: &str = "SELECT 1 FROM checks c CROSS JOIN known_states s
     ON s.worktree_id=? AND s.check_id=c.id
     WHERE c.project=? AND c.test_path=? AND c.kind IN ('file','test') LIMIT 1";
 
+// 032-1133. Only a hit that this inventory actually takes counts as
+// use. Do not warm a replacement published since the lookup. Seek by
+// key, not run (which can hold thousands of files). The guard is shared
+// by all worktrees, as in store/repos/results.ts (024 D5).
+const TOUCH: &str = "UPDATE results INDEXED BY results_by_key SET last_used_at=?1
+    WHERE key=?2 AND run_id=?3 AND last_used_at<?4";
+
 enum Own {
     Vacant,
     Older(Known),
@@ -99,6 +106,8 @@ pub(crate) fn adopt(
     let mut keyed = tx.prepare(
         "SELECT 1 FROM test_file_keys WHERE worktree_id=? AND project=? AND path=? AND key=?",
     )?;
+    let mut touch = tx.prepare(TOUCH)?;
+    let before = at.saturating_sub(3_600_000).max(0);
     let mut writer = write::Writer::new(tx)?;
     let roots = TempRoots::new(&["/tmp"]);
     let mut insert=tx.prepare("INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at,commit_sha,
@@ -133,6 +142,7 @@ pub(crate) fn adopt(
             retained.push((f.clone(), None));
             continue;
         }
+        touch.execute(params![at, key, p.run_id, before])?;
         failures.applied(f, &k.states, key, &p.run_id, k.recorded_at);
         answered.insert(f);
         let (mut order, mut ids) = (vec![], vec![]);

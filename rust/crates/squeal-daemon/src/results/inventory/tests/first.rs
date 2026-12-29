@@ -179,3 +179,52 @@ fn a_shared_pass_and_an_import_must_still_have_their_evidence() {
         assert!(states(&tx, ROOT).iter().all(|(_, v, _)| v != "current"));
     }
 }
+
+#[test]
+fn ten_adoptions_touch_each_result_once_after_the_hour_and_only_on_a_hit() {
+    let mut db = database();
+    let tx = db.transaction().unwrap();
+    tx.execute(
+        "INSERT INTO test_file_keys VALUES (?,'app','idle.js',?,3,NULL)",
+        [ROOT, K],
+    )
+    .unwrap();
+    apply(&tx, &late("idle.js")).unwrap();
+    let file = TestFileRef::new("app", "idle.js");
+    let used = || -> (i64, i64, i64) {
+        tx.query_row(
+            "SELECT min(last_used_at),max(last_used_at),max(recorded_at) FROM results",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap()
+    };
+    let hour = 50 + 3_600_000;
+    for i in 0..10 {
+        let peer = format!("tree{i}");
+        let found = dormant::lookup(&tx, &peer, &[(file.clone(), K.into())]).unwrap();
+        assert_eq!(found.len(), 1);
+        // A lookup is not a hit if publication withdrew the key again.
+        assert_eq!(
+            dormant::adopt(&tx, &peer, &found, 4, hour + 100)
+                .unwrap()
+                .0
+                .len(),
+            1
+        );
+        assert_eq!(used().0, if i < 2 { 50 } else { hour + 1 });
+        tx.execute(
+            "INSERT INTO test_file_keys VALUES (?,'app','idle.js',?,3,NULL)",
+            [peer.as_str(), K],
+        )
+        .unwrap();
+        assert!(
+            dormant::adopt(&tx, &peer, &found, 4, hour + i)
+                .unwrap()
+                .0
+                .is_empty()
+        );
+        let expected = if i == 0 { 50 } else { hour + 1 };
+        assert_eq!(used(), (expected, expected, 50));
+    }
+}
