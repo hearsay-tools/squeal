@@ -1,5 +1,6 @@
 mod checkpoint;
 pub(super) mod claims;
+mod config;
 mod failed;
 pub(super) use failed::record_ended;
 mod host_wait;
@@ -37,6 +38,7 @@ struct Driver {
     kept: kept::Requests,
     claims: claims::Claims,
     failed: failed::Record,
+    config: config::Notes,
     host: Option<host_wait::Desk>,
     counters: Counters,
     refresh: Option<Refresh>,
@@ -170,6 +172,7 @@ impl Owner {
                 wake = self.pool.now();
             }
             driver.failed.tick(self, j.engine())?;
+            driver.config.tick(self, j.engine())?;
             failed::note(self, j.engine_mut())?;
             if let Some(host) = &mut driver.host {
                 host.tick(self, self.pool.now(), epoch()?);

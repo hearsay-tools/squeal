@@ -450,3 +450,23 @@ fn a_locked_store_does_not_hold_an_answer_past_its_deadline() {
     let took = start.elapsed();
     assert!(took.as_secs() < 3, "{took:?}");
 }
+
+#[test]
+fn prepared_node_projects_are_skipped_with_one_note_even_across_a_reload() {
+    let r = Repo::new();
+    let prepared =
+        r#"{"name":"prep","include":["p.spec.mjs"],"prepare":{"command":["node","prepare.mjs"]}}"#;
+    r.put("p.spec.mjs", "throw Error('not prepared');");
+    let key = "squeal.config.json";
+    r.put(key, &config(&format!(r#""nodeTest":[{prepared},{APP}],"#)));
+    r.cli(&["run", "--all", "--wait", "20000"], 0);
+    r.put(key, &config(&format!(r#""nodeTest":[{prepared}],"#)));
+    let said = r.cli(&["run", "--all", "--wait", "10000"], 0);
+    assert!(
+        said.contains("0 test files, 0 already current, 0 run now"),
+        "{said}"
+    );
+    let notes = r.cli(&["status", "--notes"], 0);
+    let why = r#"node-test project "prep" has a prepare command, so Squeal does not run its tests in the background; squeal code --base runs the prepare, then them"#;
+    assert_eq!(notes.matches(why).count(), 1, "{notes}");
+}
