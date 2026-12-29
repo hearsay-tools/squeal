@@ -148,26 +148,23 @@ fn object(value: &Value, path: &JsString, rules: &[(&str, KeyRule)]) -> Option<J
     })
 }
 
+pub(crate) mod repair;
+
+const DEFER: &[(&str, KeyRule)] = &[("maxLoadPerCpu", above_zero), ("maxDeferMs", at_least_zero)];
+const LIMITS: &[(&str, KeyRule)] = &[
+    ("maxParallel", positive_integer),
+    ("maxWorkers", positive_integer),
+    ("priority", priority),
+    ("deferUnderLoad", defer_under_load),
+];
+
 fn defer_under_load(v: &Value, p: &JsString) -> Option<JsString> {
-    object(
-        v,
-        p,
-        &[("maxLoadPerCpu", above_zero), ("maxDeferMs", at_least_zero)],
-    )
+    object(v, p, DEFER)
 }
 
 /// D3: every key optional.
 fn limits(v: &Value, p: &JsString) -> Option<JsString> {
-    object(
-        v,
-        p,
-        &[
-            ("maxParallel", positive_integer),
-            ("maxWorkers", positive_integer),
-            ("priority", priority),
-            ("deferUnderLoad", defer_under_load),
-        ],
-    )
+    object(v, p, LIMITS)
 }
 
 const TEST_RULES: [(&str, KeyRule); 9] = [
