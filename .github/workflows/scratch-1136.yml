@@ -41,7 +41,7 @@ jobs:
           python3 - <<'PY'
           import os
           p='rust/crates/squeal-engine/tests/assembly.rs'
-          s=open(p).read().replace('env!("CARGO_MANIFEST_DIR"),\n                "/../../../plugins/claude-code/dist/cli/squeal.mjs"', '"'+os.environ["RUNNER_TEMP"]+'/host/dist/cli/squeal.mjs"')
+          s=open(p).read().replace('env!("CARGO_MANIFEST_DIR"),\n                "/../../../plugins/claude-code/dist/cli/squeal.mjs"', 'env!("RUNNER_TEMP"), "/host/dist/cli/squeal.mjs"')
           open(p,'w').write(s)
           PY
       - name: Lint
@@ -50,7 +50,8 @@ jobs:
       - name: Rust listing tests
         if: always()
         working-directory: rust
-        run: timeout 600 cargo test --locked -j 6 -p squeal-engine --lib -- listing::scratch:: --test-threads=2
+        run: |
+          timeout 600 cargo test --locked -j 6 -p squeal-engine --lib -- listing::scratch:: --test-threads=2
       - name: Node-backed tests
         if: always()
         working-directory: rust
