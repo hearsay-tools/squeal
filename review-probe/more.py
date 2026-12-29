@@ -39,7 +39,7 @@ def run(variant, mode, runner='nodeTest'):
                     config['jest'] = [{'name': 'app', 'cwd': '.', 'config': 'jest.config.cjs', 'slow': True}]
                     (root / 'jest.config.cjs').write_text("module.exports={testMatch:['**/x.test.cjs'],maxWorkers:1};")
                     config['checks'] = []
-                    config['slow'] = {'maxParallel': 1}
+                    config['slow'] = {'maxParallel': 1, 'include': ['**/*.test.cjs']}
                     shutil.rmtree(root / 'node_modules')
                     (root / 'node_modules').symlink_to(SOURCE / '.probe-jest/node_modules', target_is_directory=True)
                     text = (root / 'x.test.mjs').read_text()
@@ -79,6 +79,8 @@ def test_one_slot():
             s.until(lambda: bool(s.starts()), seconds=2)
             row['starts_before_request'] = len(s.starts())
             args = ('run', 'browser', '--wait', '60000')
+        if runner == 'jest':
+            row['starts']=[s.cli(root,'start') for root in [first,peer]]
         s.submit(first, *args)
         if not s.until(lambda: bool(s.starts(first)), seconds=35):
             raise RuntimeError('first test never starts')
@@ -133,13 +135,13 @@ def test_one_slot():
 out = Path('logs/more.jsonl')
 out.parent.mkdir(exist_ok=True)
 for variant in (['head'] if '--ps-only' in sys.argv else ['head', 'base', 'stable']):
-    for mode in (['status'] if ('--runners-only' in sys.argv or '--ps-only' in sys.argv) else ['status', 'all', 'manual', 'repository', 'fair']):
+    for mode in ([] if '--jest-only' in sys.argv else ['status'] if ('--runners-only' in sys.argv or '--ps-only' in sys.argv) else ['status', 'all', 'manual', 'repository', 'fair']):
         row = run(variant, mode)
         text = json.dumps(row)
         with out.open('a') as f:
             f.write(text + '\n')
         print(text, flush=True)
-    for runner in ([] if '--ps-only' in sys.argv else ['vitest', 'jest', 'pytest']):
+    for runner in ([] if '--ps-only' in sys.argv else ['jest'] if '--jest-only' in sys.argv else ['vitest', 'jest', 'pytest']):
         row = run(variant, 'runner', runner)
         text = json.dumps(row)
         with out.open('a') as f:

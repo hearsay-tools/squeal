@@ -34,7 +34,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - run: |
           chmod +x bins/*
-          timeout 1500 python3 review-probe/more.py ${{ contains(github.event.head_commit.message, '[ps-only]') && '--ps-only' || contains(github.event.head_commit.message, '[runners-only]') && '--runners-only' || '' }}
+          timeout 1500 python3 review-probe/more.py ${{ contains(github.event.head_commit.message, '[jest-only]') && '--jest-only' || contains(github.event.head_commit.message, '[ps-only]') && '--ps-only' || contains(github.event.head_commit.message, '[runners-only]') && '--runners-only' || '' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: more, path: logs, retention-days: 7}
