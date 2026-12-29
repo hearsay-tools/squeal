@@ -3,6 +3,7 @@
 //! same lane at that moment makes the run of both.
 use super::*;
 use crate::socket::Kept;
+mod narrow;
 use squeal_remote::pool_router::WalkCut;
 use squeal_store::repos::TestFileRef;
 
@@ -18,6 +19,8 @@ const LEAD_MS: u64 = 15_000;
 #[derive(Default)]
 pub(super) struct Requests {
     kept: Vec<Kept>,
+    tickets: bool,
+    reading: Option<narrow::Reading>,
     /// The lane (`fast`) of each client that will ask for a full run, and when
     /// it is no longer waited for.
     coming: Vec<(bool, Option<u64>)>,
@@ -27,12 +30,12 @@ fn same_kind(a: &Kept, b: &Kept) -> bool {
     match (a, b) {
         (Kept::All { fast: a, .. }, Kept::All { fast: b, .. }) => a == b,
         (Kept::Group(a), Kept::Group(b)) => a == b,
-        _ => false,
+        _ => a == b,
     }
 }
 /// A walk of a stack that does not wait is not dormant either.
 fn bound(e: &WorktreeEngine) -> bool {
-    e.remote().is_some_and(|r| match r.cut() {
+    e.remote().is_none_or(|r| match r.cut() {
         Some(cut) => matches!(cut, WalkCut::Bound),
         None => !r.dormant(),
     })
@@ -48,8 +51,10 @@ fn may_bind(e: &WorktreeEngine) -> bool {
 impl Requests {
     /// Whether it is kept, and whether a pool is bound by now.
     pub fn keep(&mut self, e: &WorktreeEngine, request: &Kept) -> io::Result<squeal_json::Value> {
-        let kept = may_bind(e);
-        Ok(squeal_json::object! {"kept"=>kept && self.add(request), "bound"=>bound(e)})
+        // Remote paths have no local closure to select from (026 D21.4).
+        let kept = may_bind(e) && !(e.remote().is_some() && matches!(request, Kept::Paths { .. }));
+        let id = crate::primitives::random_hex()?;
+        Ok(squeal_json::object! {"kept"=>kept && self.add(request), "bound"=>bound(e), "id"=>id})
     }
     /// Its client has left. A `--force` asked for before still counts.
     fn add(&mut self, request: &Kept) -> bool {
@@ -86,7 +91,7 @@ impl Requests {
             .retain_mut(|c| *c.1.get_or_insert(now.saturating_add(LEAD_MS)) > now);
         self.kept.iter().position(|r| match r {
             Kept::All { fast, .. } => self.coming.iter().all(|c| c.0 != *fast),
-            Kept::Group(_) => true,
+            Kept::Group(_) | Kept::Paths { .. } => true,
         })
     }
     /// When a client is no longer waited for.
@@ -96,7 +101,7 @@ impl Requests {
     }
     /// One waits for the listing only, so the worktree is in use.
     pub fn due(&self, e: &WorktreeEngine) -> bool {
-        !self.kept.is_empty() && bound(e)
+        (!self.kept.is_empty() || self.tickets) && bound(e)
     }
 }
 
@@ -119,19 +124,29 @@ impl Driver {
                 .retain(|r| !matches!(r, Kept::All { fast: f, .. } if *f == fast));
         }
     }
-    pub(super) fn take_kept(&mut self, owner: &Owner, e: &mut WorktreeEngine) {
-        if self.kept.kept.is_empty() && self.kept.coming.is_empty() {
-            return;
-        }
+    pub(super) fn take_kept(
+        &mut self,
+        owner: &Owner,
+        e: &mut WorktreeEngine,
+        analysis: &analysis::Analysis,
+    ) {
         let c = e.control();
         let listed = bound(e) && !c.quiet && c.ready && !c.conflict && !e.tentative_inventory();
+        let (waiting, ready) = owner.mail.release(listed, KINDS - self.kept.kept.len());
+        self.kept.tickets = waiting;
+        for request in ready {
+            self.kept.add(&request);
+        }
+        if self.kept.kept.is_empty() && self.kept.coming.is_empty() && !(waiting && c.quiet) {
+            return;
+        }
         let next = if listed {
             self.kept.next(owner.pool.now())
         } else {
             self.kept.coming.iter_mut().for_each(|c| c.1 = None);
             None
         };
-        if self.kept.kept.is_empty() {
+        if self.kept.kept.is_empty() && !waiting {
             return;
         }
         if !bound(e) {
@@ -148,6 +163,9 @@ impl Driver {
         let Some(next) = next else { return };
         let taken = match &self.kept.kept[next] {
             &Kept::All { fast, force } => self.checkpoint.start_kept(owner, e, fast, force),
+            run @ Kept::Paths { .. } => {
+                narrow::request(owner, e, analysis, run, &mut self.kept.reading)
+            }
             Kept::Group(name) => {
                 let view = e.status_view();
                 let files: Vec<_> = view

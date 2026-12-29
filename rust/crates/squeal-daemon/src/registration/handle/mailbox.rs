@@ -1,7 +1,9 @@
 //! What the owner waits on between two steps.
 use super::*;
+mod tickets;
 use crate::bell::Sleeper;
 use std::{cell::Cell, os::fd::BorrowedFd};
+pub(super) use tickets::Tickets;
 
 pub(super) enum Mail {
     Call(Call),

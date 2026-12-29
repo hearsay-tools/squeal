@@ -3,6 +3,7 @@
 mod cap;
 mod checkpoint;
 mod kept;
+pub(super) use kept::pending;
 #[cfg(test)]
 mod paced;
 use super::*;
