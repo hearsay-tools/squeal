@@ -34,7 +34,12 @@ jobs:
           say() { sed -E 's#[A-Za-z0-9_./-]+\.(test|spec|e2e)\.[a-z]+#<test>#g' | cut -c1-220 | head -"$1"; }
           "$SQ" start 2>&1 | say 8
           printf '{"session_id":"11111111-2222-4333-8444-555555555555","transcript_path":"/dev/null","cwd":"%s","hook_event_name":"SessionStart","source":"startup"}' "$PWD" | "$SQ" hook claude-code session-start 2>&1 | say 20
-          for i in 1 2 3 4 5 6; do echo "== status $i $(date +%T)"; timeout 100 "$SQ" status --wait 60000 > st.txt 2>&1; echo "exit $?"; say 14 < st.txt; sleep 25; done
+          for i in 1 2; do echo "== status $i $(date +%T)"; timeout 100 "$SQ" status --wait 60000 > st.txt 2>&1; echo "exit $?"; say 14 < st.txt; sleep 25; done
+          R=refs/squeal/04c3936bf2e016a70a2df65c26cabc63192b42b8
+          git fetch -q --depth 1 https://github.com/hearsay-tools/squawk.git "$R"; git ls-tree -r -l FETCH_HEAD | say 5
+          F=$(git ls-tree -r --name-only FETCH_HEAD | head -1); git cat-file blob "FETCH_HEAD:$F" > "$RUNNER_TEMP/export.bin"; ls -l "$RUNNER_TEMP/export.bin"
+          echo "== import"; "$SQ" import "$RUNNER_TEMP/export.bin" --dry-run 2>&1 | say 25; "$SQ" import "$RUNNER_TEMP/export.bin" 2>&1 | say 25
+          for i in 1 2 3; do sleep 25; echo "== after import $i"; timeout 100 "$SQ" status --wait 60000 2>&1 | say 9; done
           echo "== ps"; "$SQ" ps 2>&1 | say 14
           LOG=$(git rev-parse --git-common-dir)/squeal/logs
           echo "== log"; cat "$LOG"/*.log 2>/dev/null | grep -i -E 'import|remote result|shared result|refs/squeal|match' | say 25
