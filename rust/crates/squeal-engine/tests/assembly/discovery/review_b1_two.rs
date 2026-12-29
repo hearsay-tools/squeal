@@ -90,7 +90,7 @@ it('leaf',{timeout:20000},async()=>{
     assert!(e.control().executing && e.active_tiers().any(|r| r.id == old));
     fs::write(t.0.join("held-end"), "").unwrap();
     fs::write(t.0.join("edit-gate"), "").unwrap();
-    if matches!(mode.as_str(), "again_before"|"timeout") {
+    if matches!(mode, "again_before"|"timeout") {
         if mode == "timeout" { e.request(std::slice::from_ref(&b), now()+1).unwrap(); } else { e.request_again(std::slice::from_ref(&b), false).unwrap(); }
     }
     if mode == "background_join_before" {
