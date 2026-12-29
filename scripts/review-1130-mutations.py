@@ -17,6 +17,7 @@ cases = [
  ('share-deadline',scheduler,'e.claim.until.is_none_or(|end| now < end)','true'),
  ('wait-deadline',scheduler,'_ if e.explicit || now >= end','_ if e.explicit'),
 ] if section == 'scheduler' else [
+ ('lookup-source',engine,'self.remote.lookup.results.is_some()','true'),
  ('row-key',engine,'row.key == key','true'),
  ('tentative',engine,'!self.tentative_inventory()','true'),
  ('saves-key',engine,'self.inventory.saving(id, row, false).keeps_key()','true'),
@@ -27,6 +28,8 @@ cases = [
  ('checked-result',daemon,'Some(&run) != checked.as_ref()','true'),
  ('stable-heartbeat',daemon,'row.get::<_, bool>(1)?','false'),
 ]
+if os.environ.get('MUTATION_GUARD'):
+    cases=[case for case in cases if case[0]==os.environ['MUTATION_GUARD']]
 command = ['cargo','test','--locked','-j','6','-p',
  'squeal-scheduler' if section=='scheduler' else 'squeal-daemon','--test',
  'deferred' if section=='scheduler' else 'registration_hosted']

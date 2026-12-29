@@ -106,6 +106,10 @@ jobs:
             cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_edit_latency -- --ignored --nocapture --test-threads=1
           elif [[ $SHARD == guards ]]; then
             cargo test --locked -j 6 -p squeal-scheduler --test review_1130 -- --nocapture
+          elif [[ $SHARD == lookup-guard ]]; then
+            cd ..
+            export MUTATION_SECTION=engine MUTATION_GUARD=lookup-source
+            python3 /tmp/review-1130-mutations.py
           elif [[ $SHARD == mutations-* ]]; then
             cd ..
             export MUTATION_SECTION=${SHARD#mutations-}
