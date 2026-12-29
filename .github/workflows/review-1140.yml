@@ -1,4 +1,4 @@
-name: Review 1140
+name: Review 1140 round 2
 on:
   push:
     branches: [cez/60735288-rev-1140]
@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: [stable, base, head, hold, ask, counts, phases, baseline, awaits, current, failures, snapshot]
+        version: [stable, base, head, floor, dueask, commitdue, pausedue, stage, selecthead, pendingwire, refreshfloor, turnerror, phase, epochwire]
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       VERSION: ${{ matrix.version }}
@@ -22,7 +22,7 @@ jobs:
           path: probe
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.version == 'stable' && 'squeal--v0.1.812' || matrix.version == 'base' && '6796f59aad1fc9f308dda0ad05ae9aca11b1967b' || '5322c219a9e33b9860b492b29328666d936197b1' }}
+          ref: ${{ matrix.version == 'stable' && 'squeal--v0.1.812' || matrix.version == 'base' && '05ef2a2189edd0603e2dcd7cfe7750667b24ea10' || '2a65fe71305991bed03b035014105a591f7d1830' }}
           path: source
       - uses: actions/setup-node@v4
         with:
@@ -37,7 +37,7 @@ jobs:
           pnpm install --frozen-lockfile
           echo "SOURCE=$PWD" >> "$GITHUB_ENV"
       - name: Mutation
-        run: python3 probe/.review-1140/mutate.py
+        run: python3 probe/.review-1140/round2-mutate.py
       - name: Toolchain
         if: matrix.version != 'stable'
         working-directory: source/rust
@@ -54,24 +54,26 @@ jobs:
         if: matrix.version != 'stable'
         working-directory: source/rust
         run: cargo build --locked -j 6 -p squeal-cli
-      - name: Focused native tests
-        if: matrix.version == 'base' || matrix.version == 'head'
+      - name: Focused native tests and stale-page probe
+        if: matrix.version != 'stable' && matrix.version != 'base'
         working-directory: source/rust
         run: |
-          timeout 300 cargo test --locked -j 6 -p squeal-cli --test cli status_wait:: -- --test-threads=2
-      - name: Ignored rests and moment-reader tests
-        if: matrix.version == 'head'
-        working-directory: source/rust
-        env:
-          SQUEAL_NODE: /opt/hostedtoolcache/node/26.15.1/x64/bin/node
-        run: |
-          mkdir -p target/tmp
-          timeout 300 cargo test --locked -j 6 -p squeal-cli --test cli -- run::rests:: status_wait::readers:: status_wait::move_up:: --ignored --test-threads=2
+          set +e
+          timeout 300 cargo test --locked -j 6 -p squeal-cli --test cli status_wait::moments:: -- --test-threads=1 --nocapture > ../../native.log 2>&1
+          result=$?
+          cat ../../native.log
+          echo "$result" > ../../native.exit
+          exit 0
       - name: Raw state and random rows
         if: always()
-        run: timeout 3600 python3 -u probe/.review-1140/probe.py | tee rows.jsonl
+        run: |
+          set -o pipefail
+          timeout 4500 python3 -u probe/.review-1140/round2.py | tee rows.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: review-1140-${{ matrix.version }}
-          path: rows.jsonl
+          name: review-1140-r2-${{ matrix.version }}
+          path: |
+            rows.jsonl
+            native.log
+            native.exit

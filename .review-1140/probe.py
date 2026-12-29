@@ -110,7 +110,7 @@ def matrix():
             if r: r.close()
 
 def random_series():
-    if VERSION not in ['base','head']: return
+    if VERSION not in ['stable','base','head']: return
     r=Repo('commit','pass',True)
     other=r.home/'sibling'
     r.git('worktree','add','-qb','sibling',str(other))
@@ -142,5 +142,6 @@ def random_series():
     finally:
         r.call('stop','--until-start',root=other); r.close()
 
-matrix()
-random_series()
+if __name__ == '__main__':
+    matrix()
+    random_series()
