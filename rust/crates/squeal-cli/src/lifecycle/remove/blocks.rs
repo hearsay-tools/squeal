@@ -43,7 +43,10 @@ fn nested(repo: &Repo) -> io::Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-pub(super) fn remove(repo: &Repo, removed: &mut Vec<String>, failures: &mut Vec<String>) {
+/// As in stable, a refused write is an error (exit 1), not just an
+/// unterminated block (exit 3). Still finish the other files.
+pub(super) fn remove(repo: &Repo, removed: &mut Vec<String>, failures: &mut Vec<String>) -> bool {
+    let mut write_denied = false;
     let root = &repo.root;
     let files = nested(repo).unwrap_or_else(|e| {
         failures.push(format!(
@@ -70,18 +73,19 @@ pub(super) fn remove(repo: &Repo, removed: &mut Vec<String>, failures: &mut Vec<
         if !seen.insert(full.clone()) {
             continue;
         }
-        match edit(&parent, name) {
+        match edit(&parent, name, &mut write_denied) {
             Ok(Some(message)) => removed.push(format!("{}{message}", full.display())),
             Ok(None) => (),
             Err(e) => failures.push(format!("{}: {e}", full.display())),
         }
     }
+    write_denied
 }
 
-const READ: OFlags = OFlags::RDONLY
-    .union(OFlags::CLOEXEC)
+const PIN: OFlags = OFlags::CLOEXEC
     .union(OFlags::NOFOLLOW)
     .union(OFlags::NONBLOCK);
+const READ: OFlags = PIN.union(OFlags::RDONLY);
 
 /// Expand each link ourselves, never letting the kernel follow one. Restart
 /// inside the root for each expansion. Keep the final directory open through
@@ -132,7 +136,7 @@ fn resolve(root: &Path, mut path: PathBuf) -> io::Result<(File, PathBuf)> {
     Err(io::Error::other("too many links in instruction path"))
 }
 
-fn edit(parent: &File, name: &OsStr) -> io::Result<Option<&'static str>> {
+fn edit(parent: &File, name: &OsStr, write_denied: &mut bool) -> io::Result<Option<&'static str>> {
     let mut file = File::from(openat(parent, name, READ, Mode::empty())?);
     let meta = file.metadata()?;
     if !meta.is_file() || meta.nlink() != 1 {
@@ -148,8 +152,16 @@ fn edit(parent: &File, name: &OsStr) -> io::Result<Option<&'static str>> {
     else {
         return Ok(None);
     };
-    let unchanged = || -> io::Result<()> {
-        let current = File::from(openat(parent, name, READ, Mode::empty())?).metadata()?;
+    let mut unchanged = |access| -> io::Result<()> {
+        // Rename only needs directory access. Require the same write access
+        // as editing this file in place, without truncating it. Unlink does not.
+        let fd = openat(parent, name, PIN | access, Mode::empty())
+            .map_err(io::Error::from)
+            .inspect_err(|e| {
+                *write_denied |=
+                    access == OFlags::WRONLY && e.kind() == io::ErrorKind::PermissionDenied;
+            })?;
+        let current = File::from(fd).metadata()?;
         let identity =
             |m: &std::fs::Metadata| (m.dev(), m.ino(), m.len(), m.ctime(), m.ctime_nsec());
         if identity(&current) != identity(&meta) {
@@ -158,7 +170,7 @@ fn edit(parent: &File, name: &OsStr) -> io::Result<Option<&'static str>> {
         Ok(())
     };
     if rest.is_empty() {
-        unchanged()?;
+        unchanged(OFlags::RDONLY)?;
         unlinkat(parent, name, AtFlags::empty())?;
         return Ok(Some(
             " (it held only the Squeal block: the deletion is a change to commit)",
@@ -174,7 +186,7 @@ fn edit(parent: &File, name: &OsStr) -> io::Result<Option<&'static str>> {
     let mut replace = || -> io::Result<()> {
         out.write_all(rest.as_bytes())?;
         out.set_permissions(meta.permissions())?;
-        unchanged()?;
+        unchanged(OFlags::WRONLY)?;
         Ok(renameat(parent, &tmp, parent, name)?)
     };
     replace().inspect_err(|_| {

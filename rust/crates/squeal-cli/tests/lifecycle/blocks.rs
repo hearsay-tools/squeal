@@ -106,3 +106,45 @@ fn a_link_to_a_shared_in_tree_instruction_file_follows_the_real_target() {
     assert_eq!(fs::read_to_string(target).unwrap(), "original\n");
     assert!(docs.join("AGENTS.md").is_symlink());
 }
+
+#[test]
+fn a_writable_directory_does_not_authorize_rewriting_a_read_only_file() {
+    for mixed in [false, true] {
+        let r = Repo::new();
+        let docs = r.root.join("docs");
+        fs::create_dir(&docs).unwrap();
+        let path = docs.join("AGENTS.md");
+        let original = format!("keep\n\n{BLOCK}");
+        fs::write(&path, &original).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+        // A privileged account can still open this for writing, as can stable.
+        if fs::OpenOptions::new().write(true).open(&path).is_ok() {
+            return;
+        }
+        let writable = docs.join("CLAUDE.md");
+        if mixed {
+            fs::write(&writable, format!("other\n\n{BLOCK}")).unwrap();
+        }
+        let text = String::from_utf8(r.run(&["remove"], 1).stdout).unwrap();
+        let (_, left) = text.split_once("Still there:\n").unwrap();
+        assert!(left.contains("docs/AGENTS.md:"), "{text}");
+        assert_eq!(fs::read_to_string(path).unwrap(), original);
+        if mixed {
+            assert_eq!(fs::read_to_string(writable).unwrap(), "other\n");
+        }
+    }
+}
+
+#[test]
+fn a_read_only_file_with_just_the_block_is_deleted_like_stable() {
+    let r = Repo::new();
+    let path = r.root.join("AGENTS.md");
+    fs::write(&path, BLOCK).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+    let text = String::from_utf8(r.run(&["remove"], 0).stdout).unwrap();
+    assert!(
+        text.contains("AGENTS.md (it held only the Squeal block"),
+        "{text}"
+    );
+    assert!(!path.exists());
+}
