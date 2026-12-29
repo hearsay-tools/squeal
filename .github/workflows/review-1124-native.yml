@@ -1,0 +1,106 @@
+name: Review 1124 native R2
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_BUILD_JOBS: '6'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7397a1f12bfc5b40e5679aef505cd0d5cf3f1327
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: review-1124-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: Linux-X64-cargo-
+      - run: |
+          test "$(git rev-parse HEAD)" = 7397a1f12bfc5b40e5679aef505cd0d5cf3f1327
+          cd rust
+          rustup toolchain install
+          cargo build --locked -j 6 -p squeal-cli
+          mkdir -p "$RUNNER_TEMP/bins"
+          cp target/debug/squeal "$RUNNER_TEMP/bins/head"
+          strip "$RUNNER_TEMP/bins/head"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r2-bins
+          path: ${{ runner.temp }}/bins
+      - uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: review-1124-r2-${{ hashFiles('rust/Cargo.lock') }}
+  control:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: r2-bins
+          path: /tmp/review1124-bins
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          chmod +x /tmp/review1124-bins/head
+          mkdir -p /tmp/review1124-out
+          git worktree add --detach "$RUNNER_TEMP/product" 7397a1f12bfc5b40e5679aef505cd0d5cf3f1327
+          NATIVE_BIN=/tmp/review1124-bins/head NATIVE_BUNDLE="$RUNNER_TEMP/product/plugins/claude-code/dist/cli/squeal.mjs" PROBE_STABLE="$GITHUB_WORKSPACE/plugins/claude-code/dist/cli/squeal.mjs" python3 -u scripts/review1124/native.py control | tee /tmp/review1124-out/rows.jsonl
+        shell: bash --noprofile --norc -eo pipefail {0}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-control
+          path: /tmp/review1124-out
+  matrix:
+    needs: control
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.19.0', '26.13.0']
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: r2-bins
+          path: /tmp/review1124-bins
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          chmod +x /tmp/review1124-bins/head
+          mkdir -p /tmp/review1124-out
+          git worktree add --detach "$RUNNER_TEMP/product" 7397a1f12bfc5b40e5679aef505cd0d5cf3f1327
+          git worktree add --detach "$RUNNER_TEMP/stable" squeal--v0.1.812
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/stable/node_modules"
+          node --version
+          NATIVE_BIN=/tmp/review1124-bins/head NATIVE_BUNDLE="$RUNNER_TEMP/product/plugins/claude-code/dist/cli/squeal.mjs" PROBE_STABLE="$RUNNER_TEMP/stable/plugins/claude-code/dist/cli/squeal.mjs" python3 -u scripts/review1124/native.py '${{ matrix.shard }}' | tee /tmp/review1124-out/rows.jsonl
+        shell: bash --noprofile --norc -eo pipefail {0}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-native-${{ matrix.node }}-${{ matrix.shard }}
+          path: /tmp/review1124-out
