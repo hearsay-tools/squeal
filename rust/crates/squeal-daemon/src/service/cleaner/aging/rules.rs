@@ -5,6 +5,9 @@ use squeal_json::{Value, to_string};
 use squeal_store::StoreKind::{self, Code, Lint, Main};
 use std::time::Instant;
 
+mod imports;
+pub(super) use imports::IMPORTS;
+
 /// Keys of one read.
 pub(in super::super) const PAGE: usize = 512;
 
@@ -14,8 +17,8 @@ pub(super) struct Rule {
     pub kind: StoreKind,
     pub table: &'static str,
     key: &'static str,
-    /// Of one key, by searches only. ?1 is the cutoff, ?2 lists the worktrees
-    /// that the states of this store name, the key starts at ?3.
+    /// Of one key, by searches only. ?1 is the cutoff, ?2 lists the newest
+    /// imports or the worktrees named by states. The key starts at ?3.
     pub due: &'static str,
     /// In this order. One with a LIMIT comes again until it finds nothing.
     pub delete: &'static [&'static str],
@@ -105,34 +108,6 @@ pub(super) const CHECKS: Rule = Rule {
         AND ?3<(SELECT max(id) FROM checks)",
     delete: &["DELETE FROM checks WHERE id=?3"],
 };
-/// An import with its further identities, when nothing took a result from it
-/// and it is not among the newest 5 (`src/core/store/prune-imports.ts`).
-pub(super) const IMPORTS: Rule = Rule {
-    kind: Main,
-    table: "imports",
-    key: "id",
-    due: "WITH p(id) AS (SELECT coalesce((SELECT import_id FROM import_identities WHERE id=?3),?3)),
-        g(id) AS (SELECT id FROM p UNION SELECT i.id FROM p JOIN import_identities i ON i.import_id=p.id)
-        SELECT EXISTS (SELECT 1 FROM p JOIN imports i ON i.id=p.id AND i.imported_at<?1)
-        AND (SELECT id FROM p) NOT IN (SELECT id FROM imports
-            WHERE id NOT IN (SELECT id FROM import_identities) ORDER BY imported_at DESC,id LIMIT 5)
-        AND NOT EXISTS (SELECT 1 FROM p JOIN meta m ON m.key='importing:'||p.id
-            WHERE CAST(m.value AS INTEGER)>=?1)
-        AND NOT EXISTS (SELECT 1 FROM g JOIN results r ON r.worktree_id='import:'||g.id)
-        AND NOT EXISTS (SELECT 1 FROM g JOIN known_states k ON k.origin_worktree='import:'||g.id
-            WHERE k.origin_worktree GLOB 'import:*' AND k.worktree_id IN (SELECT id FROM worktrees))
-        AND NOT EXISTS (SELECT 1 FROM g CROSS JOIN worktrees w JOIN import_rekeys r
-            ON r.worktree_id=w.id AND r.import_id=g.id)",
-    delete: &[
-        "DELETE FROM import_files WHERE import_id=?3 AND (project,path) IN
-            (SELECT project,path FROM import_files WHERE import_id=?3 LIMIT 256)",
-        "DELETE FROM import_exported_files WHERE import_id=?3 AND (project,path) IN
-            (SELECT project,path FROM import_exported_files WHERE import_id=?3 LIMIT 256)",
-        "DELETE FROM import_identities WHERE import_id=?3",
-        "DELETE FROM meta WHERE key='importing:'||?3",
-        "DELETE FROM imports WHERE id=?3",
-    ],
-};
 pub(super) const COUNTS: Rule = Rule {
     kind: Code,
     table: "counts",
@@ -214,7 +189,12 @@ fn worktrees(tx: &Transaction<'_>, kind: StoreKind) -> Result<Cell> {
 
 impl Rule {
     fn binds(&self, tx: &Transaction<'_>, cutoff: i64) -> Result<Vec<Cell>> {
-        Ok(vec![cutoff.into(), worktrees(tx, self.kind)?])
+        let ids = if self.table == IMPORTS.table {
+            imports::newest(tx)?
+        } else {
+            worktrees(tx, self.kind)?
+        };
+        Ok(vec![cutoff.into(), ids])
     }
 
     pub fn page(
@@ -255,22 +235,30 @@ impl Rule {
         most: usize,
     ) -> Result<(usize, Vec<String>)> {
         let mut logs = Vec::new();
-        let binds = self.binds(tx, cutoff)?;
+        // Charge the import scan to the same budget as the first due check.
+        let start = (self.table == IMPORTS.table).then(Instant::now);
+        let mut binds = self.binds(tx, cutoff)?;
         let mut ask = tx.prepare(&format!("SELECT ({})", self.due))?;
         let mut delete = (self.delete.iter())
             .map(|sql| tx.prepare(sql))
             .collect::<Result<Vec<_>>>()?;
-        let (end, mut rows) = (Instant::now() + HOLD, 0);
+        let mut merge = start.map(|_| tx.prepare(imports::PROMOTE)).transpose()?;
+        let end = start.unwrap_or_else(Instant::now) + HOLD;
+        let mut rows = 0;
         for (i, key) in keys.iter().enumerate() {
             if i > 0 && (rows >= most || Instant::now() >= end) {
                 return Ok((i, logs));
             }
-            let binds: Vec<_> = binds.iter().chain(key).collect();
-            if !ask.query_row(params_from_iter(&binds), |r| r.get(0))? {
+            if !ask.query_row(params_from_iter(binds.iter().chain(key)), |r| r.get(0))? {
                 continue;
             }
             for (sql, delete) in self.delete.iter().zip(&mut delete) {
-                let all = binds.iter().take(delete.parameter_count());
+                if let Some(merge) = &mut merge
+                    && *sql == imports::UNLINK
+                {
+                    imports::promote(merge, &mut binds[1], &key[0])?;
+                }
+                let all = binds.iter().chain(key).take(delete.parameter_count());
                 let n = delete.execute(params_from_iter(all))?;
                 rows += n;
                 if n != 0

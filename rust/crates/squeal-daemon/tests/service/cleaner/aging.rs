@@ -210,7 +210,7 @@ fn a_step_ends_after_256_rows() {
 /// Whatever a store holds, the rule of one key reads a large table by searches.
 #[test]
 fn no_rule_reads_a_whole_table_for_one_key() {
-    const SMALL: [&str; 9] = [
+    const SMALL: [&str; 8] = [
         "CONSTANT",
         "3",
         "p",
@@ -218,7 +218,6 @@ fn no_rule_reads_a_whole_table_for_one_key() {
         "w",
         "o",
         "worktrees",
-        "imports",
         "import_identities",
     ];
     let (f, _) = filled();
@@ -295,3 +294,5 @@ fn a_run_keeps_its_log_until_the_write_that_actually_takes_it() {
 
 #[path = "aging/cap.rs"]
 mod cap;
+#[path = "aging/imports.rs"]
+mod imports;
