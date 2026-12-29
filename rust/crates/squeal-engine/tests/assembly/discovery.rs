@@ -449,3 +449,6 @@ await import(bundle);
 
 #[path = "discovery/review_one.rs"]
 mod review_one;
+
+#[path = "discovery/review_manual.rs"]
+mod review_manual;

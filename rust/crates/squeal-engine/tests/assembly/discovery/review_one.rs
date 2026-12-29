@@ -32,7 +32,7 @@ fn review_a_sixty_files() {
   e.request_backlog(&files).unwrap();
   assert!(wait(&mut e,35,|e|e.status().files.iter().all(|f|f.current)));
   fs::write(t.0.join("armed"),"").unwrap();
-  e.request_backlog(&files).unwrap();
+  e.request_live_forced(&files).unwrap();
   assert!(wait(&mut e,25,|_|t.0.join("entered").exists()));
   // Start a listing beside the run, as an ordinary irrelevant edit does.
   let rev=e.control().revision;t.write("notes.txt","listing beside run");
