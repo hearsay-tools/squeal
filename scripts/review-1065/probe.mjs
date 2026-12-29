@@ -77,6 +77,8 @@ async function trial(sideName, round) {
     rec.pids=pids;
     const heldRun=db.prepare('SELECT id FROM runs WHERE end_state IS NULL ORDER BY started_at DESC LIMIT 1').get()?.id;
     rec.heldRun=heldRun;
+    rec.beforeEditRevision=db.prepare('SELECT max(number) n FROM revisions').get().n;
+    const editTxStart=txs().at(-1)?.id??0;
     const expectedPass=!(group==='A'&&['second-break','other','undo'].includes(scenario));
     const changeContainer=()=>{
       rec.containerChangeAt=Date.now();
@@ -108,20 +110,23 @@ async function trial(sideName, round) {
       // Passive hook reads preserve the edit's autonomous scheduling. The final
       // status wait is issued only after its message arrived, except named.
       const target=group==='A'&&scenario==='rename'?(runner==='pytest'?'test_renamed.py':'renamed.test.js'):(group==='A'&&scenario==='other'?other:file);
+      const deliveryKind=(group==='A'&&['delete','rename'].includes(scenario))?'RESOLVED':expectedPass?'PASS':'FAIL';
+      const deliveryPath=(group==='A'&&['delete','rename'].includes(scenario))?file:target;
+      const delivered=()=>rec.messages.some(m=>m.at>=rec.editAt
+        &&m.text.split('\n').some(l=>l.startsWith(deliveryKind+'  [app] '+deliveryPath+' >'))
+        &&(expectedPass||deliveryKind==='RESOLVED'||m.text.includes('final-'+token)));
       await until(async()=>{
         await hook();
+        // Observe the hook every 10 ms until it tells this edit. A current
+        // old outcome alone cannot send the loop into a blocking status call.
+        if(!(group==='A'&&scenario==='undo')&&!delivered())return false;
         const keys=db.prepare('SELECT path,key,pending FROM test_file_keys').all();
         if(group==='A'&&scenario==='delete')return !keys.some(k=>k.path===file);
         const k=known().find(k=>k.path===target);
         if(!k||k.outcome!==(expectedPass?'pass':'fail')||k.validity!=='current')return false;
-        if(group==='A'&&scenario==='second-break'){
-          // The old failure is still current until this edit is observed.
-          // Keep polling hooks for the new fingerprint before issuing status.
-          if(!rec.messages.some(m=>m.at>=rec.editAt&&m.text.includes('final-'+token)&&m.text.split('\n').some(l=>l.startsWith('FAIL  [app] '+target+' >'))))return false;
-        }
-        if(group==='A'&&scenario==='undo')return true;
-        if(group==='A'&&scenario==='rename')return true;
-        return txs().some(t=>t.id>txStart&&t.path===target&&t.to_outcome===(expectedPass?'pass':'fail')&&t.revision>0);
+        if(group==='A'&&scenario==='second-break')return txs().some(t=>t.id>editTxStart&&t.path===target&&t.kind==='fail-changed'&&t.revision>rec.beforeEditRevision);
+        if(group==='A'&&['undo','rename'].includes(scenario))return true;
+        return txs().some(t=>t.id>editTxStart&&t.path===target&&t.to_outcome===(expectedPass?'pass':'fail')&&t.revision>rec.beforeEditRevision);
       });
       rec.currentAt=Date.now();
       rec.final=await side.status(root,['--wait','30000',target]);
@@ -215,5 +220,12 @@ if(group==='B'&&rounds>1){
   // Scheduling noise below 100 ms is not a clearly longer wait. Retain every
   // raw pair, as required; never rerun a cell that crosses this bound.
   assert(head<=base+100,`cleanup regressed by ${head-base} ms`);
+}
+if(group==='A'&&scenario==='second-break'&&rounds===30){
+  const upper=xs=>xs.sort((a,b)=>a-b)[Math.floor(xs.length/2)];
+  const base=upper(records.filter(r=>r.side==='base').map(r=>r.ms));
+  const head=upper(records.filter(r=>r.side==='head').map(r=>r.ms));
+  console.log('SECOND_BREAK_TIMING',JSON.stringify({runner,base,head,delta:head-base}));
+  assert(head<=base+40,`normal-use second-break regressed by ${head-base} ms`);
 }
 console.log(`test result: ok. ${records.length} passed; 0 failed;`);

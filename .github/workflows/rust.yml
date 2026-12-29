@@ -4,7 +4,7 @@ on:
     inputs:
       phase:
         type: choice
-        options: [smoke, counted, verify, mutations, timing]
+        options: [smoke, counted, verify, mutations, timing, fine]
         default: smoke
 permissions:
   contents: read
@@ -18,7 +18,7 @@ env:
   CARGO_TERM_COLOR: never
 jobs:
   probe:
-    if: inputs.phase == 'smoke' || inputs.phase == 'counted' || inputs.phase == 'timing'
+    if: inputs.phase == 'smoke' || inputs.phase == 'counted' || inputs.phase == 'timing' || inputs.phase == 'fine'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -60,6 +60,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ $PHASE == smoke ]]; then export ROUNDS=2; fi
+          if [[ $PHASE == fine && $CELL == A/second-break ]]; then export ROUNDS=30; fi
           export COUNTED=$(printf '/%s/%s/%s/%s' home user results hits.txt)
           mkdir -p evidence
           node scripts/review-1065/probe.mjs "${CELL%/*}" "$RUNNER" "${CELL#*/}" 2>&1 | tee evidence/measure.log
