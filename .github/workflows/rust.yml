@@ -254,6 +254,15 @@ jobs:
               (pnpm install --frozen-lockfile && pnpm run lint && pnpm run typecheck && pnpm run build && git diff --exit-code && cd rust && cargo fmt --check) > "$RUNNER_TEMP/result.log" 2>&1
               code=$?
               ;;
+            compression)
+              git worktree add --detach "$RUNNER_TEMP/stable-1117" squeal--v0.1.812
+              export REVIEW_STABLE_ROOT="$RUNNER_TEMP/stable-1117"
+              export REVIEW_NODE_SCRIPT="$PWD/review-probes/1117/stable.mjs"
+              cat review-probes/1117/compression.rs >> rust/crates/squeal-daemon/src/inventory/walks.rs
+              cat review-probes/1117/compression-store.rs >> rust/crates/squeal-daemon/src/inventory/tests/walks.rs
+              (cd rust && timeout 600 cargo test --locked -j 6 -p squeal-daemon --lib review_compression -- --nocapture --test-threads=1) > "$RUNNER_TEMP/result.log" 2>&1
+              code=$?
+              ;;
             order)
               python3 review-probes/1117/inject.py equality
               python3 review-probes/1117/order-proof.py > "$RUNNER_TEMP/result.log" 2>&1
