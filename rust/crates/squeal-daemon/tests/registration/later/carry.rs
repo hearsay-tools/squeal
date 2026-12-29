@@ -71,3 +71,51 @@ fn matching_key_arrives_first() {
 fn matching_key_arrives_last() {
     sibling_posts(false);
 }
+
+// Review-only independent assertions: inspect the adopted key and producer,
+// retain both notifications in one call, then repeat in the opposite order.
+#[test]
+#[ignore = "review probe with paired Node executables"]
+fn review_batch_both_orders() {
+    for matching_first in [true, false] {
+        let batch = Arc::new(std::sync::Mutex::new(None::<Vec<(TestFileRef, String)>>));
+        let incoming = batch.clone();
+        let (two, release) = Two::paused(PASS, three, move |_, _, j| {
+            if let Some(rows) = incoming.lock().unwrap().take() {
+                j.engine_mut().stored_elsewhere(1000, Some(&rows), false);
+            }
+        });
+        let third = two.peer.with_file_name("third");
+        crate::common::git(&two.repo.root,
+            &["worktree", "add", "-q", "--detach", "../third"]);
+        fs::create_dir(third.join("node_modules")).unwrap();
+        fs::write(third.join(X), format!("{PASS}// different-key")).unwrap();
+        let other = two.pool.start(settings(&third)).unwrap();
+        ready(&other);
+        for donor in [&two.there, &other] { run(donor, X); }
+        let matching = file(&two.there, X);
+        let wrong = file(&other, X);
+        assert_ne!(matching.key, wrong.key);
+        let rows = if matching_first {
+            vec![(TestFileRef::new("app", X), matching.key.clone()),
+                 (TestFileRef::new("app", X), wrong.key.clone())]
+        } else {
+            vec![(TestFileRef::new("app", X), wrong.key.clone()),
+                 (TestFileRef::new("app", X), matching.key.clone())]
+        };
+        *batch.lock().unwrap() = Some(rows.clone());
+        // The real broadcast path has already delivered the donor saves while
+        // this recipient's first inventory is held before publication.
+        release.send(()).unwrap();
+        ready(&two.here);
+        wait(|| file(&two.here, X).current);
+        let actual = file(&two.here, X);
+        assert_eq!(actual.key, matching.key);
+        assert_eq!(from(&actual), id(&two.repo.root));
+        assert_eq!(two.runs_here(), 0);
+        println!("REVIEW_SIBLING matching_first={matching_first} keys={} adopted={} rejected={} donor={}",
+            rows.len(), actual.key, wrong.key, from(&actual));
+        assert!(!other.retire(end()).unwrap().failed);
+        two.end();
+    }
+}
