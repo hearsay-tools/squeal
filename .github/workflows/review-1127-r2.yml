@@ -1,0 +1,176 @@
+name: Review 1127 round two
+on:
+  push:
+    branches: [cez/60735288-rev-1127]
+    paths: [.github/workflows/review-1127-r2.yml, review-probe/round2.py, review-probe/round2_audit.py, review-probe/mutate2.py]
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_BUILD_JOBS: '6'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: 39523df7664552e11bde0207a6390e53bed22e06}
+      - run: |
+          git fetch origin "$GITHUB_SHA"
+          git checkout "$GITHUB_SHA" -- review-probe
+          git fetch --depth 1 origin tag squeal--v0.1.812
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - uses: actions/download-artifact@v4
+        with: {name: binaries, path: bins, run-id: 52556441964, github-token: '${{ secrets.GITHUB_TOKEN }}'}
+      - run: |
+          pnpm install --frozen-lockfile
+          mkdir -p logs rust/target/tmp
+          mv bins/head bins/old
+          (cd rust && rustup toolchain install && timeout 600 cargo build --locked -j 6 -p squeal-cli)
+          cp rust/target/debug/squeal bins/head
+          chmod +x bins/*
+          sha256sum bins/* > logs/digests
+      - name: First live probe
+        run: |
+          mkdir stable
+          git archive squeal--v0.1.812 | tar -x -C stable
+          ln -s "$PWD/node_modules" stable/node_modules
+          python3 review-probe/round2.py --variant head --case passed --series 1 --out logs/smoke.jsonl
+      - name: Exact head checks
+        if: always()
+        run: |
+          set +e
+          pnpm run lint > logs/lint 2>&1
+          echo "lint=$?" >> logs/check-exits
+          pnpm run typecheck > logs/typecheck 2>&1
+          echo "typecheck=$?" >> logs/check-exits
+          pnpm run build > logs/build 2>&1
+          echo "build=$?" >> logs/check-exits
+          git diff --exit-code > logs/drift 2>&1
+          echo "drift=$?" >> logs/check-exits
+          (cd rust && timeout 300 cargo test --locked -j 6 -p squeal-cli --test cli -- ps::native::slot:: --nocapture) > logs/cli-test 2>&1
+          echo "cli=$?" >> logs/check-exits
+          (cd rust && timeout 120 cargo test --locked -j 6 -p squeal-ps --test native -- slot --nocapture) > logs/reader-test 2>&1
+          echo "reader=$?" >> logs/check-exits
+          (cd rust && PATH="$(dirname "$SQUEAL_PEER_NODE"):$PATH" timeout 300 cargo test --locked -j 6 -p squeal-cli --test cli -- ps::native::slot:: --nocapture) > logs/cli-floor 2>&1
+          echo "cli_floor=$?" >> logs/check-exits
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: r2-binaries, path: bins, retention-days: 7}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: r2-build, path: logs, retention-days: 7}
+  readers:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [base, old, head, stable]
+        case: [passed, cancel, stop, kill, edit, undo]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: |
+          pnpm install --frozen-lockfile
+          git fetch --depth 1 origin tag squeal--v0.1.812
+          mkdir stable logs
+          git archive squeal--v0.1.812 | tar -x -C stable
+          ln -s "$PWD/node_modules" stable/node_modules
+      - uses: actions/download-artifact@v4
+        with: {name: r2-binaries, path: bins}
+      - run: |
+          chmod +x bins/*
+          timeout 2000 python3 review-probe/round2.py --variant ${{ matrix.variant }} --case ${{ matrix.case }} --series 20
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'r2-reader-${{ matrix.variant }}-${{ matrix.case }}', path: logs, retention-days: 7}
+  random:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: {shard: [0,1,2,3,4,5,6,7,8,9]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: |
+          pnpm install --frozen-lockfile
+          git fetch --depth 1 origin tag squeal--v0.1.812
+          mkdir stable logs
+          git archive squeal--v0.1.812 | tar -x -C stable
+          ln -s "$PWD/node_modules" stable/node_modules
+      - uses: actions/download-artifact@v4
+        with: {name: r2-binaries, path: bins}
+      - run: |
+          chmod +x bins/*
+          REVIEW1127_ROUND2=1 timeout 2200 python3 review-probe/probe.py --variant head --series 20 --seed ${{ matrix.shard }} --out logs/random.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'r2-random-${{ matrix.shard }}', path: logs, retention-days: 7}
+  mutations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        guard: [publication, clear-empty, clear-stop, exact-key, already-marked, distinct, second-look, slot-filter, inventory, refusal-refresh, queue-cache]
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: 39523df7664552e11bde0207a6390e53bed22e06}
+      - run: |
+          git fetch origin "$GITHUB_SHA"
+          git checkout "$GITHUB_SHA" -- review-probe
+          git fetch --depth 1 origin tag squeal--v0.1.812
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - run: |
+          pnpm install --frozen-lockfile
+          mkdir -p bins stable logs rust/target/tmp
+          git archive squeal--v0.1.812 | tar -x -C stable
+          ln -s "$PWD/node_modules" stable/node_modules
+          cd rust && rustup toolchain install
+      - run: python3 review-probe/mutate2.py ${{ matrix.guard }} | tee logs/mutation.json
+      - run: |
+          (cd rust && timeout 600 cargo build --locked -j 6 -p squeal-cli)
+          cp rust/target/debug/squeal bins/mutant
+      - run: |
+          set +e
+          (cd rust && timeout 300 cargo test --locked -j 6 -p squeal-cli --test cli -- ps::native::slot:: --nocapture) > logs/cli-test 2>&1
+          echo "cli=$?" > logs/exits
+          (cd rust && timeout 120 cargo test --locked -j 6 -p squeal-ps --test native -- slot --nocapture) > logs/reader-test 2>&1
+          echo "reader=$?" >> logs/exits
+          timeout 160 python3 review-probe/round2.py --variant mutant --case edit --series 1 --out logs/live.jsonl
+          echo "live=$?" >> logs/exits
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'r2-guard-${{ matrix.guard }}', path: logs, retention-days: 7}

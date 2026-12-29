@@ -284,6 +284,10 @@ def exercise(variant, seed, fault=None):
                 os.kill(s.starts(first)[0]['pid'], signal.SIGKILL)
                 row['killed_test'] = s.starts(first)[0]['pid']
         s.release()
+        if os.environ.get('REVIEW1127_ROUND2') and row.get('killed_daemon'):
+            row['owner_restarts']=True
+            for root in s.roots:
+                s.submit(root,'start')
         complete = s.until(lambda: all(s.starts(r) for r in rest) and not s.active, seconds=100)
         s.poll()
         # Also compare completed intervals by timestamps. A blocking CLI call
@@ -302,6 +306,9 @@ def exercise(variant, seed, fault=None):
         row['events'] = s.events
         row['longest_wait_ms'] = max((e['at'] - s.requested[e['root']]
                                       for e in s.starts()), default=0)
+        if os.environ.get('REVIEW1127_ROUND2') and complete:
+            from round2_audit import audit
+            row['audit']=audit(s)
         row['edit_seen'] = (not waiting or any(e['root'] == waiting[-1].name and e['version'] == 1
                                               for e in s.starts()))
         if s.roots[-1].exists():
