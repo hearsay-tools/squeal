@@ -95,6 +95,9 @@ impl Scheduler {
     }
 
     pub(super) fn asked(&self, now: u64) -> Asked {
+        if self.files.indexed() || self.groups.is_empty() {
+            return Asked(BTreeSet::new());
+        }
         let groups: BTreeSet<_> = (self.pending().filter(|e| e.requested && !e.lost()))
             .filter_map(|e| e.work.group)
             .collect();

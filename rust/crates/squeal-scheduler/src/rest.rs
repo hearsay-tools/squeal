@@ -285,7 +285,7 @@ impl Scheduler {
 
     /// A step's first act. One wake time, no polling.
     pub(super) fn end_rests(&mut self, now: u64, wake: &mut Wake) {
-        for (id, entry) in &mut self.files {
+        for (id, entry) in &mut *self.files {
             let Some(rest) = entry.rest else { continue };
             if self.flights.values().any(|f| f.selected.contains_key(id)) {
                 continue; // `finish` is an event of its own

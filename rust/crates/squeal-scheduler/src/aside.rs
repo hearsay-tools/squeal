@@ -36,7 +36,7 @@ impl Scheduler {
     /// their wait and their rest there. An open run of one of them counts for
     /// nothing here, so the file waits for its next run, as it waited for this.
     pub fn set_aside(&mut self, stays: impl Fn(FileId) -> bool) -> Aside {
-        let (mut aside, files) = std::mem::take(&mut self.files)
+        let (mut aside, files) = std::mem::take(&mut *self.files)
             .into_iter()
             .partition::<BTreeMap<_, _>, _>(|(id, _)| !stays(*id));
         for entry in aside.values_mut() {
@@ -44,7 +44,7 @@ impl Scheduler {
                 entry.phase = Phase::Queued;
             }
         }
-        self.files = files;
+        *self.files = files;
         for entry in self.files.values_mut() {
             if matches!(entry.phase, Phase::Running(run) if self.waiting.contains_key(&run)) {
                 entry.phase = Phase::Queued;

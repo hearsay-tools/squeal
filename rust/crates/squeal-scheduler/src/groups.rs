@@ -264,7 +264,7 @@ impl Scheduler {
             if self.flights.values().any(|f| f.group() == Some(id)) {
                 continue;
             }
-            let none = !self.pending().any(|e| e.work.group == Some(id));
+            let none = self.files.indexed() || !self.pending().any(|e| e.work.group == Some(id));
             if none {
                 self.groups.get_mut(&id).unwrap().slot_retry = None;
             } else if let Some(at) = self.groups[&id].slot_retry

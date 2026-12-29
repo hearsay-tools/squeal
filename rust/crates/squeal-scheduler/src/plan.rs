@@ -14,7 +14,7 @@ impl Entry {
     }
 
     /// Only looks again at a new failure, and no named wait moved it up.
-    fn looks(&self) -> bool {
+    pub(super) fn looks(&self) -> bool {
         self.work.second && self.batch.is_none()
     }
 
@@ -171,6 +171,9 @@ impl<'a> Busy<'a> {
                 held.tier = true;
             }
         }
+        if scheduler.files.indexed() {
+            return Self { scheduler, lanes }; // no first-group work
+        }
         for e in scheduler.due(now) {
             if e.work.slot.is_some()
                 && e.first()
@@ -242,6 +245,11 @@ impl Scheduler {
     /// More files wait for a slot, so runs go on to end for a while, and no
     /// edit is due, nor a named file that has no slot to wait for.
     pub fn slots_go_on(&self, now: u64) -> bool {
+        if let Some(mut heads) = self.files.heads(now) {
+            return !self.dormant
+                && self.hold.is_none_or(|end| end <= now)
+                && heads.next().is_some();
+        }
         let mut more = false;
         !self.dormant
             && self.hold.is_none_or(|end| end <= now)
@@ -254,7 +262,7 @@ impl Scheduler {
 
     /// A file waits that an edit changed or reached closely, or a named one.
     pub fn edit_is_due(&self, now: u64) -> bool {
-        self.due(now).any(|e| e.first() && !e.work.many)
+        !self.files.indexed() && self.due(now).any(|e| e.first() && !e.work.many)
     }
 
     /// Whether this run has a file that an edit changed or reached.
@@ -302,7 +310,9 @@ impl Scheduler {
     ) -> Step {
         let mut wake = Wake::default();
         self.quiet.expire(now);
-        self.end_rests(now, &mut wake);
+        if !self.files.indexed() {
+            self.end_rests(now, &mut wake);
+        }
         self.waits.retain(|_, (_, end)| *end > now);
         for group in self.groups.values_mut() {
             group.charge(now);
@@ -318,8 +328,15 @@ impl Scheduler {
             wake.at(end);
             return Step::Idle(wake.0);
         }
-        for entry in self.pending().filter(|e| e.ready_at > now) {
-            wake.at(entry.ready_at);
+        self.prepare_slots(now);
+        if self.files.indexed() {
+            if let Some(at) = self.deferred_slot() {
+                wake.at(at);
+            }
+        } else {
+            for entry in self.pending().filter(|e| e.ready_at > now) {
+                wake.at(entry.ready_at);
+            }
         }
         // The pool's first answer is on its way: nothing behind may pass, and
         // a slow file that needs no grant would run first. Behind a refused
@@ -389,15 +406,20 @@ impl Scheduler {
         beside: Option<&Tier>,
     ) -> Option<Candidate> {
         let busy = Busy::new(self, now);
-        let asked = self.asked(now);
-        let mut queue: Vec<_> = self
-            .due(now)
-            .filter(|e| !asked.holds(e))
-            .filter(|e| match beside {
-                None => !busy.holds(e),
-                Some(tier) => e.work.lane == tier.lane && !tier.files.contains(&e.work.id),
-            })
-            .collect();
+        let mut queue: Vec<_> = if beside.is_none()
+            && let Some(heads) = self.files.heads(now)
+        {
+            heads.filter(|e| !busy.holds(e)).collect()
+        } else {
+            let asked = self.asked(now);
+            self.due(now)
+                .filter(|e| !asked.holds(e))
+                .filter(|e| match beside {
+                    None => !busy.holds(e),
+                    Some(tier) => e.work.lane == tier.lane && !tier.files.contains(&e.work.id),
+                })
+                .collect()
+        };
         if queue.is_empty() {
             return None;
         }
@@ -524,7 +546,7 @@ impl Scheduler {
         };
         let mut selected = BTreeMap::new();
         for file in &tier.files {
-            let entry = self.files.get_mut(file).unwrap();
+            let entry = self.files.starting(file);
             selected.insert(*file, entry.work.clone());
             entry.phase = Phase::Running(id);
             if matches!(next.kind, Kind::Backlog | Kind::Turn) {
@@ -537,10 +559,11 @@ impl Scheduler {
             if tier.many || next.kind == Kind::Edit {
                 self.turns.many = if tier.many { tier.files.len() } else { 0 };
             }
-            let waiting = self
-                .pending()
-                .any(|e| e.work.group.is_none() && e.behind(lead));
-            if !waiting || next.took_turn {
+            let waiting = !next.took_turn
+                && self
+                    .pending()
+                    .any(|e| e.work.group.is_none() && e.behind(lead));
+            if !waiting {
                 self.turns.batch_turn = false;
                 self.turns.recent_tiers = 0;
                 if next.took_turn {

@@ -11,6 +11,10 @@ pub(super) struct Quiet {
 }
 
 impl Quiet {
+    pub fn is_empty(&self) -> bool {
+        self.backlog.is_empty() && self.catch_up.is_empty()
+    }
+
     pub fn expire(&mut self, now: u64) {
         self.backlog.retain(|_, end| *end > now);
         self.catch_up.retain(|_, end| *end > now);

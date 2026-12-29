@@ -20,6 +20,7 @@ pub use rest::Resting;
 mod repeated;
 pub use repeated::{RestCause, Retry};
 mod runs;
+mod slots;
 pub use runs::{Cancel, End, Report};
 mod width;
 
@@ -364,7 +365,7 @@ struct Turns {
 pub struct Scheduler {
     policy: Policy,
     seq: u64,
-    files: BTreeMap<FileId, Entry>,
+    files: slots::Files,
     flights: BTreeMap<RunId, Flight>,
     /// Those that have ended and wait for another listing (`aside.rs`).
     waiting: BTreeMap<RunId, Flight>,
@@ -392,7 +393,7 @@ impl Scheduler {
         Self {
             policy,
             seq: 0,
-            files: BTreeMap::new(),
+            files: slots::Files::default(),
             names: Default::default(),
             flights: BTreeMap::new(),
             waiting: BTreeMap::new(),

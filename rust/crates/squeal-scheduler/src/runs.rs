@@ -226,6 +226,10 @@ impl Scheduler {
     /// How long the longest file of a run took, said before `finish`. Files that
     /// wait beside very many others and have no time of their own count as this.
     pub fn took(&mut self, run: RunId, ms: u64) {
+        if self.files.no_many() {
+            self.shown.clear();
+            return;
+        }
         let many = |e: &Entry| e.work.many.then_some(e.work.lane);
         let waiting: BTreeSet<_> = self.pending().filter_map(many).collect();
         self.shown.retain(|lane, _| waiting.contains(lane));
@@ -278,17 +282,17 @@ impl Scheduler {
         for &id in &f.tier.files {
             let asked = (self.files.get(&id)).is_some_and(|e| self.asked_only(&e.work));
             let names = (self.files.get(&id)).and_then(|e| self.names_moved(&f, &e.work));
-            let Some(entry) = self.files.get_mut(&id) else {
+            let report = results.get(&id);
+            let accepted = end != End::NotStarted && report == Some(&Report::Accepted);
+            let Some(entry) = self.files.finishing(&id, run, accepted) else {
                 continue;
             };
             let runs = entry.phase == Phase::Running(run);
-            let refused = matches!(
-                results.get(&id),
-                Some(Report::Unstable | Report::Refused(_))
-            ) && end != End::NotStarted;
+            let refused = matches!(report, Some(Report::Unstable | Report::Refused(_)))
+                && end != End::NotStarted;
             if runs && refused {
                 let cut = f.cancelled == Some(Cancel::Backlog);
-                let cause = match results.get(&id) {
+                let cause = match report {
                     Some(&Report::Refused(cause)) => Some(cause),
                     _ => None,
                 };
@@ -304,7 +308,7 @@ impl Scheduler {
             if !runs {
                 continue;
             }
-            entry.phase = match results.get(&id) {
+            entry.phase = match report {
                 _ if end == End::NotStarted => Phase::Queued,
                 Some(Report::Accepted) => Phase::Settled,
                 Some(Report::Unstable | Report::Refused(_)) => entry.phase,
@@ -323,7 +327,7 @@ impl Scheduler {
                 // What hung would hang in the run of the edit that cut it too.
                 entry.cut |= f.cancelled == Some(Cancel::Yield) || f.hung;
                 entry.work.here |= end == End::Returned;
-                if !results.contains_key(&id) && f.rotates(end, entry) {
+                if report.is_none() && f.rotates(end, entry) {
                     self.files.get_mut(&id).unwrap().seq = self.sequence();
                 }
             }
