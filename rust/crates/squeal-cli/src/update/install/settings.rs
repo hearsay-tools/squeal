@@ -6,16 +6,8 @@ use super::{Node, Node::*, Paths, Plan, Result, Target, history::Originals};
 use squeal_json::{Object, Value, parse, to_string, to_string_pretty};
 use std::path::{Path, PathBuf};
 
-fn document(node: &Node) -> Result<Object> {
-    match node {
-        Missing => Ok(Object::new()),
-        File(bytes, _) => parse(std::str::from_utf8(bytes)?)?
-            .as_object()
-            .cloned()
-            .ok_or_else(|| "expected an object".into()),
-        Link(_) => Err("refusing to replace config symlink".into()),
-    }
-}
+mod document;
+use document::document;
 
 fn write(doc: Object, now: &Node) -> Node {
     let (pretty, newline, mode) = match now {
@@ -177,18 +169,17 @@ fn subtract(doc: &mut Object, edit: &Value) -> Result<()> {
         return Ok(());
     };
     let mut next = items.to_vec();
-    // The shell pins a versioned Pi path instead of `current`. Its options
-    // can change while the path still identifies the installed package.
+    // Pi packages and OpenCode tuples (also in secondary documents)
+    // are identified by their source, not by their editable options.
+    let pi = key == "packages";
+    let registration = pi || key == "plugin";
     let mut package = None;
     for v in edit["added"].as_array().ok_or("invalid settings record")? {
         if let Some(i) = next.iter().position(|x| {
-            x == v
-                || (key == "packages"
-                    && source(v, true).is_some()
-                    && source(v, true) == source(x, true))
+            x == v || (registration && source(v, pi).is_some() && source(v, pi) == source(x, pi))
         }) {
             let item = next.remove(i);
-            if key == "packages" && item != *v {
+            if registration && item != *v {
                 package = Some(item);
             }
         }
@@ -202,7 +193,7 @@ fn subtract(doc: &mut Object, edit: &Value) -> Result<()> {
     {
         let i = pair[0].as_i64().ok_or("invalid settings record")? as usize;
         let mut restored = pair[1].clone();
-        if let (Some(mut item), Some(path)) = (package.take(), source(&restored, true)) {
+        if let (Some(mut item), Some(path)) = (package.take(), source(&restored, pi)) {
             point(&mut item, path);
             restored = item;
         }
