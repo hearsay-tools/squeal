@@ -1,76 +1,17 @@
-name: Rust join review 253
+name: Rust join review 253 controls
 on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: join-review-253-${{ github.ref }}
-  cancel-in-progress: false
+  actions: read
 jobs:
-  prepare:
+  controls:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      GIT_NO_REPLACE_OBJECTS: '1'
-      CARGO_INCREMENTAL: '0'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 10
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            rust/target
-          key: review-253-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Pinned product and immutable stable bundles
-        run: |
-          git diff --exit-code b144239dbabde455cccf648231870fe4e91054be -- rust src plugins
-          git fetch --depth=1 origin tag squeal--v0.1.812
-          mkdir -p review-install/stable review-install/candidate
-          git archive squeal--v0.1.812 plugins/claude-code | tar -x -C review-install/stable --strip-components=2
-          pnpm install --frozen-lockfile
-          pnpm run lint
-          pnpm run typecheck
-          pnpm run build
-          git diff --exit-code -- plugins
-          cp -a plugins/claude-code/dist review-install/candidate/dist
-          printf '%s\n' b144239dbabde455cccf648231870fe4e91054be > review-install/candidate/product-head
-          git rev-parse squeal--v0.1.812 > review-install/stable/tag-head
-      - name: Build once for black-box probes
-        working-directory: rust
-        run: |
-          cargo fmt --check
-          cargo build --locked -j 6 -p squeal-cli
-          cp target/debug/squeal ../review-install/candidate/squeal
-      - uses: actions/upload-artifact@v4
-        with:
-          name: review-install-253
-          path: review-install
-          retention-days: 7
-  probes:
-    needs: prepare
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {case: A-head-0, mode: A, version: head, shard: 0, count: 50}
-          - {case: A-head-1, mode: A, version: head, shard: 1, count: 50}
-          - {case: A-head-2, mode: A, version: head, shard: 2, count: 50}
-          - {case: A-head-3, mode: A, version: head, shard: 3, count: 50}
-          - {case: A-stable-0, mode: A, version: stable, shard: 0, count: 50}
-          - {case: A-stable-1, mode: A, version: stable, shard: 1, count: 50}
-          - {case: A-stable-2, mode: A, version: stable, shard: 2, count: 50}
-          - {case: A-stable-3, mode: A, version: stable, shard: 3, count: 50}
-          - {case: B-head-0, mode: B, version: head, shard: 4, count: 50}
+        version: [head, stable]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
@@ -78,55 +19,27 @@ jobs:
         with:
           node-version-file: .node-version
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
-        with:
-          name: review-install-253
-          path: review-install
-      - name: Restore installed executable and optional native watcher
+      - name: The real beta package and the stable tag bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          chmod +x review-install/candidate/squeal
+          mkdir -p review-install/candidate review-install/stable "$RUNNER_TEMP/package" "$RUNNER_TEMP/series-data"
+          gh run download 52587510170 --name squeal-linux-x64 --dir "$RUNNER_TEMP/package"
+          cd "$RUNNER_TEMP/package"
+          echo 'c4d8fb6cb68a546012ded2bb46c848a5b88a81567224e38bae67d7033114c0ee  squeal-linux-x64.tar.gz' | sha256sum --check
+          cd "$GITHUB_WORKSPACE"
+          tar xzf "$RUNNER_TEMP/package/squeal-linux-x64.tar.gz" -C review-install/candidate
+          git fetch --depth=1 origin tag squeal--v0.1.812
+          git archive squeal--v0.1.812 plugins/claude-code | tar -x -C review-install/stable --strip-components=2
           ln -s "$PWD/node_modules" review-install/candidate/node_modules
           ln -s "$PWD/node_modules" review-install/stable/node_modules
           echo "REVIEW_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - name: Independent random series and direct verdict judge
-        run: python3 review-probes/253/series.py '${{ matrix.mode }}' '${{ matrix.version }}' '${{ matrix.shard }}' '${{ matrix.count }}'
+          echo "TMPDIR=$RUNNER_TEMP/series-data" >> "$GITHUB_ENV"
+      - name: One real pass-failure-recovery series before wider runs
+        run: python3 review-probes/253/series.py control '${{ matrix.version }}' 10 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rows-${{ matrix.case }}
+          name: rows-control-${{ matrix.version }}
           path: review-rows
-          retention-days: 14
-  mutations:
-    needs: prepare
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      GIT_NO_REPLACE_OBJECTS: '1'
-      CARGO_INCREMENTAL: '0'
-    strategy:
-      fail-fast: false
-      matrix:
-        case: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            rust/target
-          key: review-253-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
-      - run: pnpm install --frozen-lockfile
-      - run: echo "REVIEW_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - name: Baseline and single parent-side restoration
-        run: python3 review-probes/253/mutations.py '${{ matrix.case }}'
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: rows-C-${{ matrix.case }}
-          path: review-rows
-          retention-days: 14
+          retention-days: 30

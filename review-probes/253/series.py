@@ -4,8 +4,8 @@ import collections, hashlib, json, os, pathlib, random, sqlite3, subprocess, sys
 ROOT=pathlib.Path.cwd(); OUT=ROOT/'review-rows'; OUT.mkdir(exist_ok=True)
 MODE=sys.argv[1]; VERSION=sys.argv[2]; SHARD=int(sys.argv[3]); COUNT=int(sys.argv[4])
 NODE=os.environ['REVIEW_NODE']; INSTALL=ROOT/'review-install'
-CLI=[str(INSTALL/'candidate'/'squeal')] if VERSION=='head' else [NODE,str(INSTALL/'stable'/'dist/cli/squeal.mjs')]
-BASE=pathlib.Path(os.environ['RUNNER_TEMP'])/f'join-{MODE}-{VERSION}-{SHARD}'
+CLI=[str(INSTALL/'candidate'/'bin'/'squeal')] if VERSION=='head' else [NODE,str(INSTALL/'stable'/'dist/cli/squeal.mjs')]
+BASE=pathlib.Path(os.environ['TMPDIR'])/f'join-{MODE}-{VERSION}-{SHARD}'
 BASE.mkdir(mode=0o700); HOME=BASE/'home'; HOME.mkdir(mode=0o700)
 ENV={'PATH':os.environ['PATH'],'HOME':str(HOME),'TMPDIR':str(BASE),'XDG_RUNTIME_DIR':str(HOME),'GIT_NO_REPLACE_OBJECTS':'1','CLAUDE_CODE_SESSION_ID':'review'}
 ROWS=(OUT/f'{MODE}-{VERSION}-{SHARD}.jsonl').open('w',buffering=1)
@@ -34,6 +34,7 @@ def hook(w,name,event,paths=()):
     payload={'cwd':str(w),'session_id':'review','hook_event_name':event,'source':'startup','prompt':'continue','tool_name':'Write','tool_input':{'file_path':str(w/paths[0]) if paths else str(w/'lib.mjs')},'tool_response':{'success':True}}
     cmd=CLI+['hook','claude-code',name] if VERSION=='head' else [NODE,str(INSTALL/'stable'/'dist'/f'{name}.mjs')]
     p=call(cmd,w,json.dumps(payload))
+    assert p.returncode==0,(name,p.stderr)
     row('hook',worktree=w.name,name=name,payload=payload,code=p.returncode,stdout=p.stdout,stderr=p.stderr)
 
 FILES=['fast','slow','manual','commit','stop']
@@ -67,7 +68,8 @@ for i in [1,2]:
     w=BASE/f'wt{i}'; git(repo,'worktree','add','-qb',f'w{i}',str(w)); worktrees.append(w)
 for w in worktrees:
     (w/'node_modules').mkdir(); (w/'node_modules'/'eslint').symlink_to(ROOT/'node_modules'/'eslint')
-    cli(w,'start'); hook(w,'session-start','SessionStart')
+    started=cli(w,'start'); assert started.returncode==0,started.stderr
+    hook(w,'session-start','SessionStart')
     cli(w,'run','--all','--wait','15000'); cli(w,'run','lint','--wait','15000')
 
 counters=collections.Counter(); rng=random.Random(253000+SHARD)
@@ -84,14 +86,14 @@ def inspect(w,series,phase):
     v=status(w,'.'); selection=v.get('selection',v.get('named',{})); seen={f['path']:f for f in selection.get('testFiles',[])}
     for name in FILES:
         f=seen.get(name+'.test.mjs'); expected=judge(w,name); verdict=f.get('verdict') if f else None
-        current=bool(f and f.get('state')=='current')
-        # Both CLIs put the source evidence on each selected file. Retain the full row.
-        if f and f.get('state')=='done': current=True
+        recorded=bool(f and f.get('state')=='current')
+        current=recorded and selection.get('complete',False) and v.get('daemon',{}).get('state')=='alive'
+        # A recorded snapshot while stopped is explicitly not a live verdict.
         missing=not current or verdict not in ('pass','fail')
         wrong=current and verdict=='pass' and expected=='fail'
         mismatch=current and verdict in ('pass','fail') and verdict!=expected
         counters['judged']+=1; counters['missing']+=missing; counters['wrongPasses']+=wrong; counters['mismatches']+=mismatch
-        row('judged',series=series,phase=phase,worktree=w.name,file=name,oracle=expected,verdict=verdict,current=current,missing=missing,wrongPass=wrong,mismatch=mismatch,evidence=f)
+        row('judged',series=series,phase=phase,worktree=w.name,file=name,oracle=expected,verdict=verdict,current=current,recordedCurrent=recorded,missing=missing,wrongPass=wrong,mismatch=mismatch,evidence=f)
     return v
 
 def store_snapshot():
@@ -109,6 +111,19 @@ def close():
     for w in worktrees: cli(w,'stop','--until-start')
 
 try:
+    # One deterministic control series: real pass, edit to fail, edit to pass.
+    for w in worktrees[:2]:
+        for step,fail in enumerate([False,True,False]):
+            put(w,'fast.test.mjs',test_text('fast',90000+step,fail))
+            hook(w,'post-tool-batch','PostToolUse',['fast.test.mjs'])
+            v=status(w,'--wait=15000','fast.test.mjs')
+            expected='fail' if fail else 'pass'
+            f=v.get('selection',{}).get('testFiles',[])
+            row('control',worktree=w.name,step=step,expected=expected,status=v)
+            assert v.get('testFilesListed') and v.get('selection',{}).get('result')==expected,(step,v)
+            assert len(f)==1 and f[0]['state']=='current' and f[0]['verdict']==expected,(step,f)
+            assert judge(w,'fast')==expected
+    if MODE=='control':COUNT=0
     for series in range(COUNT):
         active=worktrees[:2+(series%2)]; before=starts(); actions=[]
         for w in active:
@@ -119,7 +134,6 @@ try:
             if rng.randrange(3)==0: put(w,'lib.mjs',f'export const value = {rng.choice([1,-1])}; // {series}\n'); actions.append('dependency')
             if rng.randrange(4)==0: put(w,'declared.txt',str(series)+'\n'); actions.append('input')
             put(w,'lint.mjs','debugger;\n' if series%2 else 'export const lint = 1;\n')
-            hook(w,'post-tool-use','PostToolUse',[chosen[0]+'.test.mjs'])
             hook(w,'post-tool-batch','PostToolUse')
             if rng.randrange(3)==0:
                 git(w,'add','.'); git(w,'commit','-qm',f'edit {series}'); actions.append('commit')
@@ -174,5 +188,9 @@ try:
     row('summary',totalStarts=starts(),**counters)
     assert counters['wrongPasses']==0 and counters['mismatches']==0,dict(counters)
 finally:
+    # Synthetic diagnostics only, before final stop can replace an exit record.
+    for f in BASE.rglob('*.log'):
+        if f.is_file() and f.name!='test-starts.log':
+            row('diagnostic',path=str(f.relative_to(BASE)),tail=f.read_text(errors='replace')[-10000:])
     close()
     ROWS.close()
