@@ -50,8 +50,48 @@ const NATIVE_UPDATE_HELP = `  squeal update [--yes] [--version <tag>] [--prerele
                                 --check reports only; scripts must pass --yes.
 `;
 
+// 032-1134: the native runner runs whole files only. Pin both stanzas so
+// no other change to the TypeScript or native help slips through.
+const TYPESCRIPT_WAIT_HELP = `                                --check shows the focused outcome of the named test
+                                files' checks whose name holds the text, and asks for
+                                nothing
+  squeal status --wait <ms> [--full] [--json]
+                                Wait up to <ms> until nothing is pending at the current
+                                revision or a check changed, then print status (--full:
+                                in full) and last the line saying why it returned
+  squeal status --wait <ms> <path>... [--check <text>]... [--full] [--json]
+                                Wait up to <ms> for the test files the paths select,
+                                then give their verdict as status <path>... does,
+                                --json in selection.testFiles too; --check runs first,
+                                alone, the checks of each test file named by its own
+                                path whose name holds the text, and returns with their
+                                outcome, not the file's verdict: exit 1 when one
+                                failed, else 3 (--json: selection.focused)
+`;
+const NATIVE_WAIT_HELP = `                                --check filters current stored results of test files
+                                named by path. It requests no run.
+  squeal status --wait <ms> [--full] [--json]
+                                Wait up to <ms> for the test files affected by your
+                                edits, not the rest of the worktree. Return early if
+                                one of their checks changes. Print status (--full:
+                                in full), then the reason for returning (--json: wait).
+  squeal status --wait <ms> <path>... [--check <text>]... [--full] [--json]
+                                Wait up to <ms> for the test files the paths select,
+                                then give their verdict as status <path>... does,
+                                --json in selection.testFiles too. --check filters
+                                results, not runs: if needed, Squeal runs the whole
+                                file. For each test file named by path, show stored
+                                checks whose names contain the text and any file-load
+                                failures. Exit 1 for a reported failure, else 3
+                                (--json: selection.focused).
+`;
+
 function expectNativeHelp(expected: Ran): Ran {
-  const text = expected.stdout.toString("utf8");
+  const source = expected.stdout.toString("utf8");
+  if (!source.includes(TYPESCRIPT_WAIT_HELP)) {
+    throw new Error("expected TypeScript help to contain the status --wait stanza");
+  }
+  const text = source.replace(TYPESCRIPT_WAIT_HELP, NATIVE_WAIT_HELP);
   const start = text.indexOf("  squeal update ");
   const end = text.indexOf("  squeal codex-runtime ensure ");
   if (start < 0 || end <= start) {
