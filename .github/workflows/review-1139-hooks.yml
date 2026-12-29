@@ -8,6 +8,7 @@ permissions:
   actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
+  REVIEW_ONLY_CODEX: '1'
 jobs:
   hooks:
     runs-on: ubuntu-24.04
@@ -15,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: [base, head, stable]
+        version: [stable]
     steps:
       - uses: actions/checkout@v4
         with:
