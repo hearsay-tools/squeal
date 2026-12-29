@@ -54,7 +54,7 @@ jobs:
           if [ "$CASE" = same-rows ]; then
             timeout 900 python3 .review-1119/corpus.py > .review-1119/result.log 2>&1
             echo "PROBE_EXIT=$?" >> .review-1119/result.log
-          elif [ "$CASE" = at-work ]; then
+          elif [ "$CASE" = at-work ] || [ "$CASE" = at-work-reverse ]; then
             pnpm install --frozen-lockfile
             timeout 180 pnpm run build > .review-1119/build.log 2>&1
             cp rust/crates/squeal-daemon/src/service/cleaner/aging/rules.rs .review-1119/head-rules.rs
@@ -63,10 +63,17 @@ jobs:
             cp rust/target/debug/squeal-dev .review-1119/base-daemon
             cp .review-1119/head-rules.rs rust/crates/squeal-daemon/src/service/cleaner/aging/rules.rs
             (cd rust && timeout 600 cargo build --locked -j 6 -p squeal-daemon --features dev-harness --bin squeal-dev) > .review-1119/build-head.log 2>&1
-            timeout 480 python3 .review-1119/live.py .review-1119/base-daemon base > .review-1119/live-base.log 2>&1
-            echo "BASE_PROBE_EXIT=$?" >> .review-1119/live-base.log
-            timeout 480 python3 .review-1119/live.py rust/target/debug/squeal-dev head > .review-1119/live-head.log 2>&1
-            echo "HEAD_PROBE_EXIT=$?" >> .review-1119/live-head.log
+            if [ "$CASE" = at-work-reverse ]; then
+              timeout 480 python3 .review-1119/live.py rust/target/debug/squeal-dev head > .review-1119/live-head.log 2>&1
+              echo "HEAD_PROBE_EXIT=$?" >> .review-1119/live-head.log
+              timeout 480 python3 .review-1119/live.py .review-1119/base-daemon base > .review-1119/live-base.log 2>&1
+              echo "BASE_PROBE_EXIT=$?" >> .review-1119/live-base.log
+            else
+              timeout 480 python3 .review-1119/live.py .review-1119/base-daemon base > .review-1119/live-base.log 2>&1
+              echo "BASE_PROBE_EXIT=$?" >> .review-1119/live-base.log
+              timeout 480 python3 .review-1119/live.py rust/target/debug/squeal-dev head > .review-1119/live-head.log 2>&1
+              echo "HEAD_PROBE_EXIT=$?" >> .review-1119/live-head.log
+            fi
           elif [ "$CASE" = recheck ]; then
             rm rust/crates/squeal-daemon/src/bin/review-1119.rs
             cat .review-1119/recheck.rs >> rust/crates/squeal-daemon/tests/service/cleaner/aging.rs
