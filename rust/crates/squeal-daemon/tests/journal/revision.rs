@@ -15,9 +15,15 @@ fn reader(repo: &Repo, id: &str, old: &str, expected: &str) {
     repo.reader("journal/read.mjs", &[id, old, expected]);
 }
 
+// A real I/O error. Unfinished JSON now leaves the last policy in force.
+fn unreadable(config: &std::path::Path) {
+    fs::remove_file(config).unwrap();
+    fs::create_dir(config).unwrap();
+}
+
 #[test]
 #[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
-fn broken_config_cannot_keep_a_pass_current_without_inventory() {
+fn unreadable_config_cannot_keep_a_pass_current_without_inventory() {
     let repo = Repo::live(PASS, true);
     let config = repo.root.join("squeal.config.json");
     let good = fs::read(&config).unwrap();
@@ -31,7 +37,7 @@ fn broken_config_cannot_keep_a_pass_current_without_inventory() {
     assert_eq!(peer.engine().status().files[0].key, *old);
     reader(&repo, &id, old, "pass");
     fs::write(repo.root.join("x.test.mjs"), "throw Error('broken');").unwrap();
-    fs::write(&config, "{").unwrap();
+    unreadable(&config);
     j.engine_mut().reconcile();
     j.engine_mut().step(1, 1000).unwrap();
     let (_, Write::Revision(stage)) = j.engine().pending().unwrap() else {
@@ -54,6 +60,7 @@ fn broken_config_cannot_keep_a_pass_current_without_inventory() {
     reader(&repo, peer.engine().worktree(), old, "pass");
     peer.retire().unwrap();
 
+    fs::remove_dir(&config).unwrap();
     fs::write(config, good).unwrap();
     let mut repaired = repo.start("repaired");
     ready(&mut repaired);
@@ -541,12 +548,13 @@ fn install_and_edit(install: Install, confirm: bool, break_discovery: bool) {
         // Discovery cannot repair a stale Revision if the next config read fails.
         let config = repo.root.join("squeal.config.json");
         let good = fs::read(&config).unwrap();
-        fs::write(&config, "{").unwrap();
+        unreadable(&config);
         j.engine_mut().step(1, 1000).unwrap();
         assert!(j.engine().control().problem.is_some());
         assert_eq!(durable(), (0, None, 0));
         j.retire().unwrap();
         assert_eq!(durable(), (0, None, 0));
+        fs::remove_dir(&config).unwrap();
         fs::write(config, good).unwrap();
         j = repo.start("retry");
     }
