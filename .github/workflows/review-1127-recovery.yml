@@ -1,0 +1,31 @@
+name: Review 1127 killed clone recovery
+on:
+  push:
+    branches: [cez/60735288-rev-1127]
+    paths: [review-probe/recovery.py, .github/workflows/review-1127-recovery.yml]
+permissions:
+  contents: read
+jobs:
+  probes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: |
+          pnpm install --frozen-lockfile
+          mkdir -p logs
+      - uses: actions/download-artifact@v4
+        with:
+          name: binaries
+          path: bins
+          run-id: 52556441964
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - run: |
+          chmod +x bins/*
+          timeout 1100 python3 review-probe/recovery.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: recovery, path: logs, retention-days: 7}
