@@ -1,4 +1,13 @@
-import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { driver } from "./bridge.mjs";
 import { idOf, integrity, read, stores } from "./evidence.mjs";
@@ -113,6 +122,19 @@ export async function offlineImpact(ctx, revisions, invoke = timedPeak) {
     throw Error("impact unavailable, stale or incomplete");
   cell.phases.impact.files = report.suite.testFiles;
 }
+/**
+ * What a late answer is explained from: the daemon's log, and with six worktrees the closed
+ * stores. After the stop, so the copy costs the measurement nothing.
+ */
+function keep({ o, cell, dir }) {
+  // The TS leg's logs are copied when they are read.
+  if (o.backend === "rust" && existsSync(join(dir, "logs")))
+    cpSync(join(dir, "logs"), join(o.out, "logs"), { recursive: true });
+  if (cell.worktrees < 6) return;
+  mkdirSync(join(o.out, "stores"));
+  for (const file of readdirSync(dir).filter((f) => /\.sqlite(-wal|-shm)?$/.test(f)))
+    copyFileSync(join(dir, file), join(o.out, "stores", file));
+}
 async function measure(ctx) {
   const { o, roots, env, cell, meter } = ctx;
   if (o["make-used"]) return makeUsed(ctx, o["make-used"], o.used, !o["no-odd-names"]);
@@ -170,6 +192,7 @@ async function measure(ctx) {
       clearInterval(sampler);
     }
   }
+  keep(ctx);
   await offlineImpact(ctx, revisions);
 }
 export async function pairedCell(o, cell, roots, work, env) {

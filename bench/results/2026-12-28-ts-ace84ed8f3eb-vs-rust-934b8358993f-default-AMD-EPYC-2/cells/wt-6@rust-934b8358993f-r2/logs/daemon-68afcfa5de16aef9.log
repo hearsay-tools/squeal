@@ -1,0 +1,7 @@
+2026-12-27T23:21:36.783Z [121227] squeal daemon: long write: code.sqlite write lock held 661 ms, 661 of them for the commit, by reconcile; 32 rows written
+2026-12-27T23:21:37.058Z [121227] squeal daemon: long clean-up: 309 ms to empty the write-ahead log of store.sqlite
+2026-12-27T23:21:37.742Z [121227] squeal daemon: long write: code.sqlite write lock held 426 ms, 401 of them for the commit, by reconcile; 5505 rows written
+2026-12-27T23:23:45.230Z [121227] squeal daemon: slow hook, session start, 196 ms: 136 before the daemon, HEAD 0, turn 0, reads 32, engine 24, stored 0, other 3
+2026-12-27T23:24:27.774Z [121227] squeal daemon: slow hook, after a tool, 521 ms: 11 before the daemon, HEAD 0, turn 0, reads 93 (CPU 50, 0 KB from the disk), engine 414, stored 0, other 1
+2026-12-27T23:26:29.095Z [121227] squeal daemon: slow hook, after a tool, 264 ms: 11 before the daemon, HEAD 0, turn 0, reads 68 (CPU 47, 0 KB from the disk), engine 171, stored 0, other 12
+2026-12-27T23:31:28.947Z [121227] squeal daemon: slow hook, stop, 169 ms: 7 before the daemon, HEAD 0, turn 2, reads 119 (CPU 91, 0 KB from the disk), engine 32, stored 3, other 5

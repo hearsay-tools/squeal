@@ -1,0 +1,91 @@
+{
+  "name": "used-store-made",
+  "files": 2550,
+  "worktrees": 1,
+  "load": 0,
+  "ageRounds": 0,
+  "ageLists": "none",
+  "ff": null,
+  "churn": false,
+  "cli": "bin/squeal",
+  "phases": {
+    "runAll": {
+      "ms": 540795.0656730001,
+      "code": 0,
+      "killed": false,
+      "stdout": "Checkpoint f5cfa401-b901-411b-9c66-4b7388a28bbf completed at revision 0: no known failures; 2550 test files, 0 already current, 2550 run now\nCheckpoint f5cfa401-b901-411b-9c66-4b7388a28bbf started at revision 0: 2550 test files to run, 0 already current\n\nRevision: 0\nKnown failures: 0; all 2550 test files current\nAffected checks: 45900 passed (43350 tests, 2550 test files loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 1466 files wait for test runs, which squeal run --all makes; 126 files wait for coverage records; 1 file unknown (1 because no test Squeal runs loads them); squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 3 notes\n",
+      "stderr": ""
+    },
+    "analysisSettleMs": 99973.37179,
+    "baselineSettledMs": 641583.2364899999
+  },
+  "format": "squeal-pair/1",
+  "profile": "default",
+  "backend": "ts",
+  "errors": [],
+  "clone": "b9e6a129b616042f",
+  "cases": 17,
+  "functions": 0,
+  "sampleMs": 500,
+  "startup": [
+    {
+      "spawn": 5011.110144,
+      "ready": 5825.620531,
+      "returned": 5825.630481,
+      "status": {
+        "code": 0,
+        "revision": 0,
+        "files": {
+          "current": 2550,
+          "pending": 0,
+          "stale": 0,
+          "unknown": 0
+        },
+        "codeFiles": 6234,
+        "coverage": {
+          "v": 1,
+          "threshold": 30,
+          "crap": 0,
+          "uncovered": 1116,
+          "files": 6234,
+          "waitingForRuns": 0,
+          "waitingForRecords": 0,
+          "unknown": {
+            "no-loader": 1
+          }
+        }
+      },
+      "settled": 646594.346634,
+      "publication": [
+        5011.110144,
+        646610.622157
+      ],
+      "firstResult": [
+        5011.110144,
+        646610.622157
+      ],
+      "lastPoll": 646594.593211
+    }
+  ],
+  "baseline": [
+    {
+      "revision": 0,
+      "files": 2550,
+      "executed": 13,
+      "current": 2550,
+      "checks": 45900,
+      "inherited": 0,
+      "counts": 2551,
+      "complexity": 2551,
+      "crap": 2551,
+      "uncovered": 2551,
+      "manifests": 2550,
+      "parts": 581298,
+      "statusRevision": 0,
+      "sources": 2551,
+      "lint": null,
+      "keysHash": "1cd27ffb238c1422d210230980d180b13ab1ada214fad7dae45a1d069fccd1df",
+      "id": "6c4da1202b732c4b"
+    }
+  ]
+}

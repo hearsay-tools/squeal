@@ -1,0 +1,9 @@
+file:///home/user/bench/paired-cell.mjs:259
+  if (cell.errors.length) throw Error(cell.errors.join("; "));
+                                ^
+
+Error: start-up proof: keys differ from the made store's; wt0: wrong or late broad 23; wt1: wrong or late broad 23; final proof: stale or missing result e85277b3352d2f70/m0 revision 19
+    at pairedCell (file:///home/user/bench/paired-cell.mjs:259:33)
+    at async file:///home/user/bench/run-cell.mjs:156:3
+
+Node.js v26.13.0

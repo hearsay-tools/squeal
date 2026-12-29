@@ -1,0 +1,53 @@
+CASE red unknown: {"verdict":"not comparable","reason":"needs missing.ts"}
+squeal proof (case source): base aaaaaaaaa, HEAD bbbbbbbbb
+Red: the test at bbbbbbbbb over the code at aaaaaaaaa. Green: the test and code at bbbbbbbbb; checkouts: red 0.0 s, green 0.0 s.
+sample.test.ts: not comparable (needs missing.ts)
+  red: unknown (needs missing.ts)
+  green: not run (red has no usable result)
+0 proven, 0 not red, 0 red for another reason, 0 not green, 1 not comparable; 0 runs (0.0 s of the 600 s budget)
+
+CASE green unknown: {"verdict":"not comparable","reason":"green side: environment differs"}
+squeal proof (case source): base aaaaaaaaa, HEAD bbbbbbbbb
+Red: the test at bbbbbbbbb over the code at aaaaaaaaa. Green: the test and code at bbbbbbbbb; checkouts: red 0.0 s, green 0.0 s.
+sample.test.ts: not comparable (green side: environment differs)
+  red: fail
+  new assertion [assertion]
+            AssertionError: expected 2, received 1
+            - 2
+            + 1
+  red is the test at bbbbbbbbb over the code at aaaaaaaaa, not the file's own result at aaaaaaaaa; that is `squeal status --at aaaaaaaaa sample.test.ts --run`.
+  green: unknown (environment differs)
+0 proven, 0 not red, 0 red for another reason, 0 not green, 1 not comparable; 0 runs (0.0 s of the 600 s budget)
+
+CASE red budget: {"verdict":"not comparable","reason":"budget"}
+squeal proof (case source): base aaaaaaaaa, HEAD bbbbbbbbb
+Red: the test at bbbbbbbbb over the code at aaaaaaaaa. Green: the test and code at bbbbbbbbb; checkouts: red 0.0 s, green 0.0 s.
+sample.test.ts: not comparable (budget)
+  red: not run (budget)
+  green: not run (red has no usable result)
+0 proven, 0 not red, 0 red for another reason, 0 not green, 1 not comparable; 0 runs (0.0 s of the 600 s budget)
+
+CASE green budget: {"verdict":"not comparable","reason":"budget"}
+squeal proof (case source): base aaaaaaaaa, HEAD bbbbbbbbb
+Red: the test at bbbbbbbbb over the code at aaaaaaaaa. Green: the test and code at bbbbbbbbb; checkouts: red 0.0 s, green 0.0 s.
+sample.test.ts: not comparable (budget)
+  red: fail
+  new assertion [assertion]
+            AssertionError: expected 2, received 1
+            - 2
+            + 1
+  red is the test at bbbbbbbbb over the code at aaaaaaaaa, not the file's own result at aaaaaaaaa; that is `squeal status --at aaaaaaaaa sample.test.ts --run`.
+  green: not run (budget)
+0 proven, 0 not red, 0 red for another reason, 0 not green, 1 not comparable; 0 runs (0.0 s of the 600 s budget)
+
+CASE engine failure: {"verdict":"red for another reason","reason":"a test threw an engine error, or an error outside its body"}
+squeal proof (case source): base aaaaaaaaa, HEAD bbbbbbbbb
+Red: the test at bbbbbbbbb over the code at aaaaaaaaa. Green: the test and code at bbbbbbbbb; checkouts: red 0.0 s, green 0.0 s.
+sample.test.ts: red for another reason (a test threw an engine error, or an error outside its body)
+  red: fail
+  compared assertion [error]
+            TypeError: cannot read missing property
+  red is the test at bbbbbbbbb over the code at aaaaaaaaa, not the file's own result at aaaaaaaaa; that is `squeal status --at aaaaaaaaa sample.test.ts --run`.
+  green: not run. Red failed for another reason, so this proof shows neither that the test catches the change nor its result at HEAD; `squeal status sample.test.ts` gives its result now.
+0 proven, 0 not red, 1 red for another reason, 0 not green, 0 not comparable; 0 runs (0.0 s of the 600 s budget)
+

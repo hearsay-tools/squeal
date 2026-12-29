@@ -1,0 +1,13 @@
+2026-12-28T01:36:02.752Z [45314] store process: serving /home/user/results-pair-FoGnKI/leg/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results-pair-FoGnKI/leg/run/squeal-code-ce97325957b6902b.sock
+2026-12-28T01:37:02.755Z [45314] store process: last minute: edit: 119 written, 0 failed, queue wait p50 0 ms max 85 ms, busy 495 ms; record: 74 written, 0 failed, queue wait p50 0 ms max 42 ms, busy 633 ms
+2026-12-28T01:38:02.756Z [45314] store process: last minute: record: 12 written, 0 failed, queue wait p50 0 ms max 32 ms, busy 238 ms
+2026-12-28T01:39:02.756Z [45314] store process: last minute: edit: 42 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 228 ms; record: 117 written, 0 failed, queue wait p50 0 ms max 12 ms, busy 412 ms
+2026-12-28T01:40:02.756Z [45314] store process: last minute: edit: 42 written, 0 failed, queue wait p50 0 ms max 19 ms, busy 214 ms; record: 193 written, 0 failed, queue wait p50 0 ms max 7 ms, busy 1136 ms
+2026-12-28T01:41:02.757Z [45314] store process: last minute: edit: 51 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 241 ms; record: 189 written, 0 failed, queue wait p50 0 ms max 4 ms, busy 1052 ms
+2026-12-28T01:42:02.757Z [45314] store process: last minute: edit: 36 written, 0 failed, queue wait p50 0 ms max 4 ms, busy 200 ms; record: 88 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 466 ms
+2026-12-28T01:43:02.760Z [45314] store process: last minute: record: 44 written, 0 failed, queue wait p50 0 ms max 4 ms, busy 410 ms
+2026-12-28T01:44:02.760Z [45314] store process: last minute: record: 42 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 311 ms
+2026-12-28T01:45:02.761Z [45314] store process: last minute: record: 62 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 405 ms
+2026-12-28T01:46:02.771Z [45314] store process: last minute: record: 12 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 91 ms
+2026-12-28T01:52:07.481Z [45314] store process: stopping (stopped): no batches since the last line
+2026-12-28T01:52:07.512Z [45314] store process: ended (stopped)
