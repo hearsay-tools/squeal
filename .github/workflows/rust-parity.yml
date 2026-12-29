@@ -37,6 +37,7 @@ jobs:
           cp scripts/review-1130-rejected.rs /tmp/review-1130-rejected.rs
           cp scripts/review-1130-rejected-scheduler.rs /tmp/review-1130-rejected-scheduler.rs
           cp scripts/review-1130-hooks.py /tmp/review-1130-hooks.py
+          cp scripts/review-1130-round3-mutations.py /tmp/review-1130-round3-mutations.py
           git fetch origin "$SOURCE" --depth=1
           git checkout --detach "$SOURCE"
           cp /tmp/review_1130.rs rust/crates/squeal-daemon/tests/registration/hosted/review_1130.rs
@@ -85,6 +86,10 @@ jobs:
             cargo build --locked -j 6 -p squeal-cli
             cargo test --locked -j 6 -p squeal-cli --test cli --no-run
             python3 /tmp/review-1130-hooks.py 2>&1 | tee /tmp/review-round2-raw.log
+          elif [[ $SHARD == latest-mutants ]]; then
+            cp /tmp/review-1130-rejected-scheduler.rs crates/squeal-scheduler/tests/review_rejected.rs
+            cd ..
+            python3 /tmp/review-1130-round3-mutations.py 2>&1 | tee /tmp/review-round2-raw.log
           elif [[ $SHARD == repair-mutants ]]; then
             cd ..
             python3 /tmp/review-1130-round2-mutations.py
