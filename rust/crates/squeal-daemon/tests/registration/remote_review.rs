@@ -141,20 +141,52 @@ fn review_concurrent() {
         let wid = squeal_store::layout::worktree_id_of_real_path(roots[i].to_str().unwrap());
         sql(&repo, format!("UPDATE test_file_keys SET pending='queued' WHERE worktree_id='{wid}';"));
     }
-    let settings = roots.iter().enumerate().map(|(i,r)| remote(&repo, r, &format!("home-{i}"), false)).collect::<Vec<_>>();
+    let mut settings=vec![];
+    let mut homes=vec![];
+    let mut pools=squeal_json::Object::new();
+    let mut repositories=squeal_json::Object::new();
+    for (i,root) in roots.iter().enumerate() {
+        let mut s=listing(&repo,true,false);
+        s.root=root.clone();
+        let name=format!("guest-{i}");
+        let home=s.home.join(format!("home-{i}"));
+        fs::create_dir_all(&home).unwrap();
+        let provider=home.join("provider");
+        fs::write(&provider,format!(r#"#!/bin/sh
++echo "$1" >> "$HOME/home-{i}/operations"
++if [ "$1" = acquire ]; then echo '{{"v":1,"id":"tree-{i}","destination":"fake","sleepOnIdle":true}}'; fi
++"#).replace("\n+","\n")).unwrap();
+        fs::set_permissions(&provider,fs::Permissions::from_mode(0o755)).unwrap();
+        let hook=|op:&str|array![provider.to_str().unwrap(),op];
+        pools.insert(name.as_str(),object!{"provider"=>"command","providerConfig"=>object!{
+            "acquire"=>hook("acquire"),"wake"=>hook("wake"),"sleep"=>hook("sleep"),"release"=>hook("release")},
+            "idleSleepMinutes"=>0.1,"maxLeases"=>1,"runners"=>"all","lanes"=>"all",
+            "planning"=>"remote","environmentMode"=>"match-local","whenLost"=>"not-run","diskCheck"=>object!{"enabled"=>false}});
+        repositories.insert(root.to_str().unwrap(),object!{"stack"=>array![name],"start"=>"on-demand","whenFull"=>"wait","listWhenDormant"=>true});
+        fs::write(s.home.join("exec"),"").unwrap();
+        fs::write(s.home.join("release"),"").unwrap();
+        settings.push(s); homes.push(home);
+    }
+    let config=object!{"pools"=>squeal_json::Value::Object(pools),"repositories"=>squeal_json::Value::Object(repositories)};
+    fs::write(settings[0].home.join(".config/squeal/pools.json"),to_string(&config)).unwrap();
+    for s in &settings {
+        let env=squeal_worktree::WorktreeEnv::new(s.root.clone(),s.home.clone(),s.home.clone(),s.git.clone(),Some(s.node.clone()),s.env.clone()).unwrap();
+        let remote=squeal_remote::settings::load_remote_settings(&env);
+        assert!(remote.stack_for(&s.root,&repo.root.join(".git")).is_some(),"configuration failed: {:?}",remote.problems);
+    }
     let handles = settings.iter().map(|s| owners.start(s.clone()).unwrap()).collect::<Vec<_>>();
     let until=Instant::now()+Duration::from_secs(45);
-    while Instant::now()<until && !settings.iter().enumerate().all(|(i,s)| ![1,4,8].contains(&i) || ops(&s.home,"sleep")>0) {
+    while Instant::now()<until && !settings.iter().enumerate().all(|(i,s)| ![1,4,8].contains(&i) || ops(&homes[i],"sleep")>0) {
         std::thread::sleep(Duration::from_millis(100));
     }
     for (i,s) in settings.iter().enumerate() {
         let wid=squeal_store::layout::worktree_id_of_real_path(roots[i].to_str().unwrap());
-        println!("CONCURRENT-DIAG,{i},acquire={},wake={},sleep={},summary={:?}",ops(&s.home,"acquire"),ops(&s.home,"wake"),ops(&s.home,"sleep"),read(&repo,&format!("remote-summary:{wid}")));
+        println!("CONCURRENT-DIAG,{i},acquire={},wake={},sleep={},summary={:?}",ops(&homes[i],"acquire"),ops(&homes[i],"wake"),ops(&homes[i],"sleep"),read(&repo,&format!("remote-summary:{wid}")));
     }
     let mut n = 0;
     for (i,(h,s)) in handles.iter().zip(&settings).enumerate() {
-        let a = ops(&s.home,"acquire");
-        let sleep = ops(&s.home,"sleep");
+        let a = ops(&homes[i],"acquire");
+        let sleep = ops(&homes[i],"sleep");
         let wid = squeal_store::layout::worktree_id_of_real_path(roots[i].to_str().unwrap());
         let runs: i64 = repo.read(|tx|tx.query_row("SELECT count(*) FROM runs WHERE worktree_id=?", [&wid], |r|r.get(0)));
         println!("CONCURRENT,{i},{a},{runs},{sleep}");

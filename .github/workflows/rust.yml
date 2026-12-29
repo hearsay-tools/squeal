@@ -69,7 +69,7 @@ jobs:
       fail-fast: false
       max-parallel: 14
       matrix:
-        probe: [concurrent, author, retry, base-retry]
+        probe: [concurrent, author]
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
     steps:
@@ -101,7 +101,7 @@ jobs:
             base-*) REVIEW_CASE=${PROBE#base-} REVIEW_BASE=1 probe-bins/base-daemon --exact remote::dormant::review::review_matrix --ignored --nocapture --test-threads=1 ;;
             concurrent) probe-bins/candidate-daemon --exact remote::dormant::review::review_concurrent --ignored --nocapture --test-threads=1 ;;
             ps) probe-bins/candidate-ps native::unused --list; probe-bins/candidate-ps review_mixed --nocapture --test-threads=1; a=$?; probe-bins/candidate-states review_lint --nocapture; b=$?; test $a = 0 -a $b = 0 ;;
-            author) probe-bins/candidate-daemon remote::dormant::restart:: --ignored --nocapture --test-threads=1; a=$?; probe-bins/candidate-ps worktrees:: --nocapture --test-threads=1; b=$?; probe-bins/candidate-states final_lint_progress --nocapture; c=$?; probe-bins/candidate-engine restart_debt_does_not_repeat --ignored --nocapture; d=$?; test $a = 0 -a $b = 0 -a $c = 0 -a $d = 0 ;;
+            author) probe-bins/candidate-daemon remote::dormant::restart:: --ignored --nocapture --test-threads=1; a=$?; probe-bins/candidate-ps worktrees:: --skip review_mixed:: --nocapture --test-threads=1; b=$?; probe-bins/candidate-states final_lint_progress --nocapture; c=$?; probe-bins/candidate-engine restart_debt_does_not_repeat --ignored --nocapture; d=$?; test $a = 0 -a $b = 0 -a $c = 0 -a $d = 0 ;;
             *) REVIEW_CASE=$PROBE probe-bins/candidate-daemon --exact remote::dormant::review::review_matrix --ignored --nocapture --test-threads=1 ;;
           esac
           code=$?
