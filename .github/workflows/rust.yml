@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   cargo:
+    if: github.ref != 'refs/heads/cez/60735288-rev-1117'
     name: Cargo (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -72,6 +73,7 @@ jobs:
   # All tests on macOS, also those that rust-parity.yml runs on Linux only. A
   # job of their own, so that a lint does not hide them, in parts side by side.
   macos:
+    if: github.ref != 'refs/heads/cez/60735288-rev-1117'
     name: Tests on macOS (${{ matrix.part }})
     runs-on: macos-26
     timeout-minutes: 90
@@ -198,7 +200,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [equality, memory-head, memory-base, e2e-head, e2e-base, mutation-0, mutation-1, mutation-2, mutation-3, mutation-4, mutation-5]
+        case: [equality, edges, memory-head, memory-base, e2e-head, e2e-base, mutation-0, mutation-1, mutation-2, mutation-3, mutation-4, mutation-5]
     env:
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: '0'
@@ -225,13 +227,14 @@ jobs:
           set +e
           mkdir -p "$RUNNER_TEMP/probes-1117" rust/target/tmp
           cp review-probes/1117/* "$RUNNER_TEMP/probes-1117/"
+          git checkout edfc369ce3ba4572e7901eb4e0588bd9b6547f5b -- rust
           case '${{ matrix.case }}' in
             *-base) git checkout faf18dc85631dd564f48307eed5e327fcfb63220 -- rust/crates/squeal-engine/src/keying ;;
           esac
           export SQUEAL_NODE="$(command -v node)"
           export SQUEAL_PEER_NODE="$SQUEAL_NODE"
           case '${{ matrix.case }}' in
-            equality|memory-*)
+            equality|edges|memory-*)
               python3 review-probes/1117/inject.py equality
               if [[ '${{ matrix.case }}' == 'memory-base' ]]; then
                 python3 - <<'PY'
@@ -244,7 +247,7 @@ jobs:
           p.write_text(t)
           PY
               fi
-              if [[ '${{ matrix.case }}' == equality ]]; then filter=review_random_equality; else filter=review_memory_and_work; fi
+              if [[ '${{ matrix.case }}' == equality ]]; then filter=review_random_equality; elif [[ '${{ matrix.case }}' == edges ]]; then filter=review_listing_edges; else filter=review_memory_and_work; fi
               (cd rust && timeout 3600 cargo test --locked -j 6 -p squeal-engine --lib "$filter" -- --nocapture --test-threads=1) > "$RUNNER_TEMP/result.log" 2>&1
               code=$?
               ;;

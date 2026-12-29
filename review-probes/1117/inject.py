@@ -5,7 +5,8 @@ root = Path('rust/crates/squeal-engine/src/keying')
 if kind == 'equality':
     source = Path('review-probes/1117/equality.rs').read_text()
     (root/'reads/differential/review.rs').write_text(source)
-    with (root/'reads/differential.rs').open('a') as f: f.write('\nmod review;\n')
+    (root/'reads/differential/review_edges.rs').write_text(Path('review-probes/1117/edges.rs').read_text())
+    with (root/'reads/differential.rs').open('a') as f: f.write('\nmod review;\nmod review_edges;\n')
     with (root/'reads.rs').open('a') as f: f.write('\n#[cfg(test)] static REVIEW_HITS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);\n')
     p = root/'reads/memo.rs'
     p.write_text(p.read_text().replace('let key = saved.key.clone();', 'super::REVIEW_HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);\n            let key = saved.key.clone();'))

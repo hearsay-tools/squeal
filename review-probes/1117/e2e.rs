@@ -73,7 +73,7 @@ fn review_wrong_pass_200() {
                     let files = tree.j.engine().status().files;
                     if tree.j.engine().control().ready && files.len() == FILES && files.iter().all(|f| f.current) {
                         let (state, validity): (String, String) = repo.read(|tx| tx.query_row(
-                            "SELECT s.state,s.validity FROM known_states s JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=?1 AND c.test_path=?2 LIMIT 1",
+                            "SELECT s.outcome,s.validity FROM known_states s JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=?1 AND c.test_path=?2 LIMIT 1",
                             [tree.id(), path.to_owned()], |r| Ok((r.get(0)?, r.get(1)?))));
                         assert_eq!(validity, "current");
                         assert_eq!(state == "pass", plain.status.success(), "wrong saved pass round={round} case={case} state={state}");

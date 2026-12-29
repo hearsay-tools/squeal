@@ -17,7 +17,7 @@ fn closure(project: &str, path: &str, target: &str, root: &Path) -> Closure {
         })]), globs: None, own_walk: true, packages: None,
     }
 }
-fn refresh(keys: &mut Keying, listing: &mut Listing, ledger: &mut Ledger, watch: &mut Watch,
+pub(super) fn refresh(keys: &mut Keying, listing: &mut Listing, ledger: &mut Ledger, watch: &mut Watch,
     read: &Observation<'_>, whole: bool) -> io::Result<Index> {
     for _ in 0..12 {
         let pass = listing.stage(ledger, watch, &Batch { paths: vec![], lost: None, reconcile: true }, 100, 1000)?;
