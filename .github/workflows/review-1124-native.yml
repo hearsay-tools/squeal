@@ -13,137 +13,23 @@ env:
   CARGO_BUILD_JOBS: '6'
   CARGO_INCREMENTAL: '0'
 jobs:
-  build:
+  non_damage:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.19.0', '26.13.0']
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - run: |
-          git worktree add --detach "$RUNNER_TEMP/product" 34fd4063fc97c2b345a0be0af47a47bb8aed7cef
-          mkdir -m 700 "$RUNNER_TEMP/review-data"
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ${{ runner.temp }}/product/rust/target
-          key: review-1124-r3
-          restore-keys: review-1124-r2-
       - uses: actions/download-artifact@v4
         with:
           name: r3-bins
           path: ${{ runner.temp }}/bins
           run-id: 52594497153
           github-token: ${{ github.token }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: r3-bins
-          path: ${{ runner.temp }}/bins
-      - name: Probe actual non-damage SQLite errors at the observer
-        run: |
-          cat scripts/review1124/observe_test.rs >> "$RUNNER_TEMP/product/rust/crates/squeal-daemon/src/writer/recovery.rs"
-          cd "$RUNNER_TEMP/product/rust"
-          rustup toolchain install
-          TMPDIR="$RUNNER_TEMP/review-data" cargo test --locked -j 6 -p squeal-daemon --features dev-harness --lib review_r3_non_damage -- --nocapture
-      - name: Remove private test data
-        if: always()
-        run: python3 -c 'import os,shutil;shutil.rmtree(os.path.join(os.environ["RUNNER_TEMP"],"review-data"),ignore_errors=True)'
-  control:
-    needs: build
-    if: always() && needs.build.result != 'cancelled'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/download-artifact@v4
-        with:
-          name: r3-bins
-          path: ${{ runner.temp }}/bins
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '26.13.0'
-      - run: pnpm install --frozen-lockfile
-      - run: |
-          mkdir -m 700 "$RUNNER_TEMP/review-data"
-          export TMPDIR="$RUNNER_TEMP/review-data"
-          chmod +x ${{ runner.temp }}/bins/head
-          mkdir -p ${{ runner.temp }}/review-out
-          git worktree add --detach "$RUNNER_TEMP/product" 34fd4063fc97c2b345a0be0af47a47bb8aed7cef
-          NATIVE_TRACE=${{ runner.temp }}/bins/capture NATIVE_BIN=${{ runner.temp }}/bins/head NATIVE_BUNDLE="$RUNNER_TEMP/product/plugins/claude-code/dist/cli/squeal.mjs" PROBE_STABLE="$GITHUB_WORKSPACE/plugins/claude-code/dist/cli/squeal.mjs" python3 -u scripts/review1124/native.py control | tee ${{ runner.temp }}/review-out/rows.jsonl
-        shell: bash --noprofile --norc -eo pipefail {0}
-      - name: Remove private test data
-        if: always()
-        run: python3 -c 'import os,shutil;shutil.rmtree(os.path.join(os.environ["RUNNER_TEMP"],"review-data"),ignore_errors=True)'
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: r3-control
-          path: ${{ runner.temp }}/review-out
-  matrix:
-    needs: control
-    if: always() && needs.control.result == 'success'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        node: ['22.19.0', '26.13.0']
-        shard: [0, 1, 2, 3]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/download-artifact@v4
-        with:
-          name: r3-bins
-          path: ${{ runner.temp }}/bins
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node }}
-      - run: pnpm install --frozen-lockfile
-      - run: |
-          mkdir -m 700 "$RUNNER_TEMP/review-data"
-          export TMPDIR="$RUNNER_TEMP/review-data"
-          chmod +x ${{ runner.temp }}/bins/head
-          mkdir -p ${{ runner.temp }}/review-out
-          git worktree add --detach "$RUNNER_TEMP/product" 34fd4063fc97c2b345a0be0af47a47bb8aed7cef
-          git worktree add --detach "$RUNNER_TEMP/stable" squeal--v0.1.812
-          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/stable/node_modules"
-          gcc -Wall -Wextra -O2 scripts/review1124/capture.c -o ${{ runner.temp }}/bins/capture
-          node --version
-          NATIVE_TRACE=${{ runner.temp }}/bins/capture NATIVE_BIN=${{ runner.temp }}/bins/head NATIVE_BUNDLE="$RUNNER_TEMP/product/plugins/claude-code/dist/cli/squeal.mjs" PROBE_STABLE="$RUNNER_TEMP/stable/plugins/claude-code/dist/cli/squeal.mjs" python3 -u scripts/review1124/compare.py '${{ matrix.shard }}' | tee ${{ runner.temp }}/review-out/rows.jsonl
-        shell: bash --noprofile --norc -eo pipefail {0}
-      - name: Remove private test data
-        if: always()
-        run: python3 -c 'import os,shutil;shutil.rmtree(os.path.join(os.environ["RUNNER_TEMP"],"review-data"),ignore_errors=True)'
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: r3-native-${{ matrix.node }}-${{ matrix.shard }}
-          path: ${{ runner.temp }}/review-out
-  non_damage:
-    needs: control
-    if: always() && needs.control.result == 'success'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        node: ['22.19.0', '26.13.0']
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/download-artifact@v4
-        with:
-          name: r3-bins
-          path: ${{ runner.temp }}/bins
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:

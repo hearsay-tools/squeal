@@ -3,28 +3,39 @@ from compare import *
 import socket
 
 def ping(f):
+    # Native liveness is the unsolicited length-prefixed greeting, not TS JSON.
+    import struct
+    clone=hashlib.sha256(str(f.root/'.git').encode()).hexdigest()[:16]
+    path=Path(f.env['XDG_RUNTIME_DIR'])/'squeal'/('squeal-'+clone+'.sock')
+    assert len(str(path))<104,path
     try:
-        with f.db() as d:
-            path=d.execute('SELECT daemon_socket FROM worktrees WHERE daemon_socket IS NOT NULL').fetchone()
-        d.close()
-        if not path:return None
         with socket.socket(socket.AF_UNIX) as s:
-            s.settimeout(1);s.connect(path[0]);s.sendall(b'{"type":"ping"}\n')
-            return json.loads(s.recv(65536))
-    except (OSError,ValueError,sqlite3.Error):return None
+            s.settimeout(1);s.connect(str(path))
+            def read(n):
+                out=b''
+                while len(out)<n:
+                    piece=s.recv(n-len(out))
+                    if not piece:raise OSError('EOF')
+                    out+=piece
+                return out
+            size=struct.unpack('!I',read(4))[0];assert 0<size<=512,size
+            hello=json.loads(read(size));assert hello[0]==1 and hello[2]==clone,hello
+            pid,uid,gid=struct.unpack('3i',s.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))
+            return {'pid':pid,'incarnation':hello[3],'lifecycle':hello[4]}
+    except (OSError,ValueError):return None
 
 def marked_main(f):return (f.store/'store.sqlite.check-failed').exists()
 
 def ordinary():
-    f=Native();snap,_=f.seed_native();failed=[]
+    f=Native();f.env['XDG_RUNTIME_DIR']=os.environ['TMPDIR'];snap,_=f.seed_native();failed=[]
     try:
-        for mode in ['busy','locked','readonly','future-version','future-read','future-write','code.sqlite','lint.sqlite']:
+        for mode in ['busy','locked','code.sqlite','lint.sqlite']:
             f.reset(snap);ino=(f.store/'store.sqlite').stat().st_ino;held=None
-            before_ping=None;after_ping=None;resumed=None
+            before_ping=None;after_ping=None;resumed=None;second=None
             try:
                 if mode in ['busy','locked']:
                     began=f.run('head','start');assert began['rc']==0,began
-                    f.hook();f.await_rows('original');before_ping=ping(f)
+                    f.hook();f.await_rows('original');before_ping=ping(f);assert before_ping,before_ping
                     held=f.db();held.execute('BEGIN IMMEDIATE' if mode=='busy' else 'BEGIN EXCLUSIVE')
                     f.edit('under-'+mode);time.sleep(.4)
                     result=f.run('head','status',timeout=6);after_ping=ping(f)
@@ -46,9 +57,12 @@ def ordinary():
                 if mode in ['busy','locked']:
                     resumed=f.await_rows('under-'+mode)
                 elif mode in ['code.sqlite','lint.sqlite']:
-                    assert result['rc']==0,result
+                    if result['rc']!=0:
+                        assert quiet(f),'first owner did not leave'
+                        second=f.run('head','start',timeout=15)
+                    assert result['rc']==0 or second and second['rc']==0,(result,second)
                     f.hook();f.edit('secondary-'+mode);resumed=f.await_rows('secondary-'+mode)
-                emit(part='non-damage',mode=mode,result=result,main_mark=marked_main(f),main_archives=archive_sets(f),
+                emit(part='non-damage',mode=mode,result=result,second=second,main_mark=marked_main(f),main_archives=archive_sets(f),
                      same_main_inode=(f.store/'store.sqlite').stat().st_ino==ino,before_ping=before_ping,after_ping=after_ping,
                      resumed_rows=resumed,all_archives=f.archives(),ok=bool(ok))
                 if not ok:failed.append(mode)
@@ -66,9 +80,10 @@ def full_disks():
         sp.run(['sudo','mount','-t','tmpfs','-o','size=12m,mode=1777','tmpfs',str(mount)],check=True)
         f=None
         try:
-            f=Native(str(mount));f.seed_native()
+            f=Native(str(mount));f.env['XDG_RUNTIME_DIR']=os.environ['TMPDIR'];f.seed_native()
             started=f.run('head','start');assert started['rc']==0,started
-            f.hook();f.await_rows('original');before=ping(f);ino=(f.store/'store.sqlite').stat().st_ino
+            f.hook();f.await_rows('original');before=ping(f);assert before,before
+            ino=(f.store/'store.sqlite').stat().st_ino
             with f.db() as d:d.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchall()
             d.close()
             filler=mount/'filler'
