@@ -2,6 +2,7 @@ name: Independent review 1139 1141
 on:
   push:
     branches: [cez/60735288-rev-1139]
+    paths: [review-probe/probe.py]
 permissions:
   contents: read
 env:

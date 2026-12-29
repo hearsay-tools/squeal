@@ -1,0 +1,50 @@
+name: Independent review 1139 mutations
+on:
+  push:
+    branches: [cez/60735288-rev-1139]
+    paths: [review-probe/mutations.py]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  mutations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: probe
+      - uses: actions/checkout@v4
+        with:
+          ref: bd07977630ef914fb132eb2b91d3ffe0d5e6c442
+          path: source
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: source/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: source/.node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            source/rust/target
+          key: review-1139-mutations-${{ github.sha }}
+          restore-keys: Linux-X64-cargo-
+      - name: Dependencies and exact-head bundle
+        run: |
+          pnpm --dir source install --frozen-lockfile
+          pnpm --dir source run build
+          cd source/rust
+          rustup toolchain install
+          cargo build --locked -j 6 -p squeal-cli
+      - name: One mutation per selected guard
+        run: python3 probe/review-probe/mutations.py | tee mutations.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutations
+          path: mutations.jsonl
+          retention-days: 7
