@@ -14,7 +14,10 @@ fn lists_asked(t: &Scratch) -> usize {
 pub(super) fn assert_true(t: &Scratch, mut e: WorktreeEngine) {
     let keys = |e: &WorktreeEngine| -> Vec<_> {
         let files = e.status().files;
-        files.into_iter().map(|f| (f.file.path, f.key)).collect()
+        // A renamed test gets a later id here than in a fresh engine.
+        let mut keys: Vec<_> = files.into_iter().map(|f| (f.file.path, f.key)).collect();
+        keys.sort();
+        keys
     };
     let kept = keys(&e);
     e.shutdown().unwrap();
