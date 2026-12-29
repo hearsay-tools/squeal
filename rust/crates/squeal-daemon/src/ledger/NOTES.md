@@ -43,7 +43,9 @@ never writes it.
 `meta` keys `dev.ledger.<id>.*` are private to scratch. `stamp` holds a fresh
 128-bit SQLite nonce and a digest of HEAD, dirty and raw merge state. The first
 pass, a changed head state, a stat or hash delta, or a revision rotates the
-stamp and deletes `exact` atomically with the writes. A no-op, including
+stamp and invalidates `exact` atomically with the writes. Even after a crash,
+its old proof cannot match the new stamp. Keeping the row lets SQLite reuse
+unchanged pages of names at the next inventory (032-1151). A no-op, including
 re-reading the same racy record, preserves both: quiet periodic passes need
 not lead to another inventory. A path that nothing was known of and that is
 absent is a no-op too (032-672): it has no row, and `exact` goes on naming the
