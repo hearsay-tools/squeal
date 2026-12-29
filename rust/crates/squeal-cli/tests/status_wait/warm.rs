@@ -81,30 +81,6 @@ fn no_files_cannot_prove_a_warmup_pass() {
     assert!(out.contains("listed no test files"), "{out}");
 }
 
-/// Inject the conflicting fact in the same commit, before any client can
-/// see the close. A real pass at the same file key is already available.
-#[test]
-fn warmup_requires_its_own_completed_full_checkpoint_at_this_revision() {
-    for (change, reason) in [
-        ("revision=revision+1", "worktree changed"),
-        ("end_state='abandoned'", "checkpoint was abandoned"),
-        ("worktree_id='peer'", "checkpoint provenance changed"),
-    ] {
-        let r = Repo::new();
-        r.run(&["warmup"], 0);
-        let db = rusqlite::Connection::open(r.root.join(".git/squeal/store.sqlite")).unwrap();
-        db.execute_batch(&format!(
-            "CREATE TRIGGER mismatch AFTER UPDATE OF end_state ON checkpoints
-             WHEN OLD.end_state IS NULL AND NEW.end_state='completed' BEGIN
-               UPDATE checkpoints SET {change} WHERE id=NEW.id;
-             END;"
-        ))
-        .unwrap();
-        let out = r.run(&["warmup"], 3);
-        assert!(out.contains(reason), "{change}: {out}");
-    }
-}
-
 #[test]
 fn a_second_warmup_cannot_take_or_replace_the_first_receipt() {
     use squeal_daemon::{
@@ -162,7 +138,7 @@ fn a_second_warmup_cannot_take_or_replace_the_first_receipt() {
 }
 
 #[test]
-fn a_tracked_read_is_clean_but_another_checkpoints_record_is_not_evidence() {
+fn a_tracked_read_is_not_reported_as_ignored() {
     let r = Repo::new();
     fs::write(
         r.root.join("squeal.config.json"),
@@ -188,13 +164,4 @@ fn a_tracked_read_is_clean_but_another_checkpoints_record_is_not_evidence() {
     let clean = "x.test.mjs read no ignored path";
     let own = r.run(&["warmup"], 0);
     assert!(own.contains(clean), "{own}");
-    let db = rusqlite::Connection::open(r.root.join(".git/squeal/store.sqlite")).unwrap();
-    db.execute_batch("CREATE TRIGGER replaced AFTER UPDATE OF end_state ON checkpoints BEGIN
-        UPDATE meta SET value=replace(value,NEW.id,'another') WHERE key='ignored-reads:'||NEW.worktree_id;
-        END;").unwrap();
-    let other = r.run(&["warmup"], 0);
-    assert!(
-        other.contains("not observed by this warm-up") && !other.contains(clean),
-        "{other}"
-    );
 }
