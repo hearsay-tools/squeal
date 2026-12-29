@@ -1,0 +1,180 @@
+name: Review 1138 independent probes
+on:
+  push:
+    branches: [cez/60735288-rev-1138]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+        version: [head, base]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Pin product source
+        env:
+          VERSION: ${{ matrix.version }}
+        run: |
+          if [ "$VERSION" = head ]; then ref=f5fe9e58ead814cdfb097945212722c3c6190f93; else ref=f76c0b7563bea14a9287e96caa15ca6b89fd16a2; fi
+          git checkout "$ref" -- rust
+          echo "Product $VERSION $ref" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - name: Lint, typecheck and bundle drift
+        if: matrix.version == 'head' && runner.os == 'Linux'
+        run: |
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git diff --exit-code -- plugins
+      - name: Build once
+        working-directory: rust
+        run: cargo build --locked -j 2 -p squeal-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.os }}-${{ matrix.version }}
+          path: rust/target/debug/squeal
+      - name: Author focused tests
+        if: matrix.version == 'head'
+        working-directory: rust
+        run: cargo test --locked -j 2 -p squeal-cli --test cli status_wait::merge:: -- --nocapture --test-threads=1
+  series:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: bin-ubuntu-24.04-head
+          path: probe-bin
+      - run: chmod +x probe-bin/squeal
+      - name: Random series, same seeds on head and stable
+        env:
+          SHARD: ${{ matrix.shard }}
+        shell: bash
+        run: |
+          set -o pipefail
+          bin=$(realpath probe-bin/squeal)
+          node=$(command -v node)
+          stable=$(realpath plugins/claude-code/dist/cli/squeal.mjs)
+          # Candidate has no TypeScript or plugin changes relative to stable.
+          git diff --quiet squeal--v0.1.812 -- src plugins package.json pnpm-lock.yaml
+          python3 .github/review1138/probe.py --version head --bin "[\"$bin\"]" --start "$((SHARD*50))" --count 50 | tee head.jsonl
+          python3 .github/review1138/probe.py --version stable --bin "[\"$node\",\"$stable\"]" --start "$((SHARD*50))" --count 50 | tee stable.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: series-${{ matrix.shard }}
+          path: '*.jsonl'
+  cases:
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+        version: [head, base, stable]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        if: matrix.version != 'stable'
+        with:
+          name: bin-${{ matrix.os }}-${{ matrix.version }}
+          path: probe-bin
+      - name: Isolated cases, raw rows
+        env:
+          VERSION: ${{ matrix.version }}
+        shell: bash
+        run: |
+          set -o pipefail
+          if [ "$VERSION" = stable ]; then
+            git diff --quiet squeal--v0.1.812 -- src plugins package.json pnpm-lock.yaml
+            cli="[\"$(command -v node)\",\"$(realpath plugins/claude-code/dist/cli/squeal.mjs)\"]"
+          else
+            chmod +x probe-bin/squeal
+            cli="[\"$(realpath probe-bin/squeal)\"]"
+          fi
+          python3 .github/review1138/probe.py --version "$VERSION" --bin "$cli" --cases | tee cases.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cases-${{ matrix.os }}-${{ matrix.version }}
+          path: cases.jsonl
+  mutations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        guard: [publish, clear, identity, noop, poll, index, refresh, hook, live, wait, revision, holds, unchanged]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - name: Remove one guard
+        run: python3 .github/review1138/mutate.py '${{ matrix.guard }}'
+      - name: Author tests against mutation
+        working-directory: rust
+        shell: bash
+        env:
+          GUARD: ${{ matrix.guard }}
+        run: |
+          set +e
+          cargo test --locked -j 2 -p squeal-cli --test cli status_wait::merge:: -- --nocapture --test-threads=1 > "$RUNNER_TEMP/mutation.txt" 2>&1
+          result=$?
+          cat "$RUNNER_TEMP/mutation.txt"
+          echo "MUTATION guard=$GUARD exit=$result"
+          if [ "$result" = 0 ]; then echo "SURVIVED $GUARD"; elif grep -q 'test result: FAILED' "$RUNNER_TEMP/mutation.txt"; then echo "KILLED $GUARD"; else echo "UNVERIFIED $GUARD"; fi
