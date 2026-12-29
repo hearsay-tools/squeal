@@ -47,6 +47,10 @@ const MOCKS: Readonly<Record<string, string>> = {
     '  randomUUID: () => "mocked",',
     "}));",
     'test("runs with stubbed built-ins", () => {',
+    // The provider is evaluated again with this spy still installed (032-1116).
+    "  const { stringify } = JSON;",
+    '  vi.spyOn(JSON, "stringify").mockImplementation((value, ...args) =>',
+    '    Array.isArray(value?.result) ? "{}" : stringify(value, ...args));',
     "  expect(clamp(-1, 0, 10)).toBe(0);",
     "});",
     "",

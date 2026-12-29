@@ -436,6 +436,16 @@ export const NODE_TEST_RUNS: readonly Case[] = [
   },
   {
     kind: "adapter:node-test",
+    name: "the reporter runs in the test process on Node 22 too (032-1116)",
+    why: "Node 22.19 accepts only the experimental spelling. With isolation off, the reporter shares the test's globals and its lines count in V8 coverage. Capturing JSON at load leaves ordinary events unchanged.",
+    input: {
+      files: COVERED,
+      argv: ["--experimental-test-isolation=none"],
+      runs: [{ files: ["test/area.test.mjs"] }],
+    },
+  },
+  {
+    kind: "adapter:node-test",
     name: "a --require preload's ERR_INVALID_PACKAGE_CONFIG, under the recorder in NODE_OPTIONS, stores alike (row 018-36)",
     why: "001 D11 Fidelity (task 001-390): a failure with a recorder's signature says so in its summary, never in its fingerprint; since 018-36 Node 26's cut stack carries it too, beside a --require option. With the project's own --require the recorder is in NODE_OPTIONS, so each failure is read for the signature, and each run stores what the last release stored: Node 24's stack was named there already, Node 26's only in the summary's wording",
     input: {
