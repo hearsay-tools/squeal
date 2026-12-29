@@ -39,6 +39,7 @@ jobs:
           cp scripts/review-1130-hooks.py /tmp/review-1130-hooks.py
           cp scripts/review-1130-cli-observer.py /tmp/review-1130-cli-observer.py
           cp scripts/review-1130-interleave.py /tmp/review-1130-interleave.py
+          cp scripts/review-1130-settlement.py /tmp/review-1130-settlement.py
           cp scripts/review-1130-round3-mutations.py /tmp/review-1130-round3-mutations.py
           git fetch origin "$SOURCE" --depth=1
           git checkout --detach "$SOURCE"
@@ -54,7 +55,7 @@ jobs:
           node-version: '22.19.0'
       - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v6.1.0
-        if: matrix.shard == 'stable' || startsWith(matrix.shard, 'owed-') || startsWith(matrix.shard, 'hooks-') || startsWith(matrix.shard, 'interleave-')
+        if: matrix.shard == 'stable' || matrix.shard == 'settlement' || startsWith(matrix.shard, 'owed-') || startsWith(matrix.shard, 'hooks-') || startsWith(matrix.shard, 'interleave-')
       - name: Dependencies for Vitest owed-run controls
         if: startsWith(matrix.shard, 'owed-') || startsWith(matrix.shard, 'hooks-') || startsWith(matrix.shard, 'interleave-')
         run: pnpm install --frozen-lockfile
@@ -83,6 +84,14 @@ jobs:
             cp /tmp/review-1130-rejected-scheduler.rs crates/squeal-scheduler/tests/review_rejected.rs
             cargo test --locked -j 6 -p squeal-scheduler --test review_rejected -- --nocapture 2>&1 | tee /tmp/review-round2-raw.log
             cargo test --locked -j 6 -p squeal-engine --test assembly review_rejected_ -- --ignored --nocapture --test-threads=1 2>&1 | tee -a /tmp/review-round2-raw.log
+          elif [[ $SHARD == settlement ]]; then
+            cargo build --locked -j 6 -p squeal-cli
+            export SQUEAL_BIN=$PWD/target/debug/squeal
+            git fetch origin tag squeal--v0.1.812 --depth=1
+            git worktree add --detach /tmp/review-stable squeal--v0.1.812
+            cd /tmp/review-stable
+            pnpm install --frozen-lockfile
+            python3 /tmp/review-1130-settlement.py 2>&1 | tee /tmp/review-round2-raw.log
           elif [[ $SHARD == interleave-* ]]; then
             export REVIEW_NODE_SIDE=$(echo "$SHARD" | cut -d- -f2)
             export REVIEW_PAIR_SHARD=$(echo "$SHARD" | cut -d- -f3)
