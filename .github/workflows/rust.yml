@@ -254,6 +254,12 @@ jobs:
               (pnpm install --frozen-lockfile && pnpm run lint && pnpm run typecheck && pnpm run build && git diff --exit-code && cd rust && cargo fmt --check) > "$RUNNER_TEMP/result.log" 2>&1
               code=$?
               ;;
+            focused)
+              (cd rust && timeout 600 cargo test --locked -j 6 -p squeal-engine --lib -- keying:: listing:: revision:: install::root_tests:: --test-threads=1) > "$RUNNER_TEMP/result.log" 2>&1
+              code=$?
+              (cd rust && timeout 600 cargo test --locked -j 6 -p squeal-daemon --lib inventory::tests::walks -- --nocapture --test-threads=1) >> "$RUNNER_TEMP/result.log" 2>&1
+              ((code+=$?))
+              ;;
             compression)
               git worktree add --detach "$RUNNER_TEMP/stable-1117" squeal--v0.1.812
               export REVIEW_STABLE_ROOT="$RUNNER_TEMP/stable-1117"
