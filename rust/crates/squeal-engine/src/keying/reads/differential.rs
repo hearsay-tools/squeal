@@ -9,11 +9,19 @@ use squeal_wire::runner::{Closure, Environment};
 use squeal_worktree::WorktreeEnv;
 use std::{fs, io, os::unix::fs::DirBuilderExt, process::Command, sync::Arc, time::Duration};
 
-#[test]
-fn completion_rebuilds_remote_and_gitfile_keys_after_release() -> io::Result<()> {
+fn fixture(
+    name: &str,
+    run: impl FnOnce(
+        &std::path::Path,
+        &mut Listing,
+        &mut Ledger,
+        &mut Watch,
+        Observation<'_>,
+    ) -> io::Result<()>,
+) -> io::Result<()> {
     let tmp = std::env::temp_dir()
         .canonicalize()?
-        .join(format!("squeal-keying-{}", std::process::id()));
+        .join(format!("squeal-keying-{name}-{}", std::process::id()));
     let root = tmp.join("root");
     fs::DirBuilder::new().mode(0o700).create(&tmp)?;
     fs::DirBuilder::new().mode(0o700).create(&root)?;
@@ -39,16 +47,8 @@ fn completion_rebuilds_remote_and_gitfile_keys_after_release() -> io::Result<()>
     let mut watch = Watch::start(&root, listing.watch_spec(&ledger)?, 0)?;
     let file = TestFileRef::new("app", "t");
     let defaults = squeal_policy::LoadedPolicy::defaults().policy;
-    let [some, none] = ["t*", "other*"].map(|glob| {
-        let mut policy = defaults.clone();
-        policy.insert(
-            "inputs",
-            squeal_json::object! {glob => squeal_json::array!["t"]},
-        );
-        policy
-    });
-    let mut read = Observation {
-        policy: &some,
+    let read = Observation {
+        policy: &defaults,
         producers: &[(
             "app".into(),
             Producer {
@@ -84,104 +84,129 @@ fn completion_rebuilds_remote_and_gitfile_keys_after_release() -> io::Result<()>
             packages: None,
         }],
     };
-    let mut keying = Keying::default();
-    let mut prior = None;
-    let mut previous_remote = None;
-    for (step, version) in [None, None, Some("v22.19.0"), Some("v26.13.0"), None, None]
-        .into_iter()
-        .enumerate()
-    {
-        if step == 5 {
-            fs::rename(root.join(".git"), tmp.join("metadata"))?;
-            fs::write(root.join(".git"), "gitdir: ../metadata\n")?;
-        }
-        if step == 4 {
-            read.policy = &none;
-        }
-        if step == 1 {
-            use squeal_json::{array, object};
-            let row = object! {
-                "testFile" => object! {"project" => "app", "path" => "t"},
-                "paths" => array!["t"], "directories" => array![]
+    let result = run(&root, &mut listing, &mut ledger, &mut watch, read);
+    drop(watch);
+    fs::remove_dir_all(tmp)?;
+    result
+}
+
+#[test]
+fn completion_rebuilds_remote_and_gitfile_keys_after_release() -> io::Result<()> {
+    fixture("remote", |root, listing, ledger, watch, read| {
+        let file = read.closures[0].test_file.clone();
+        let defaults = read.policy;
+        let [some, none] = ["t*", "other*"].map(|glob| {
+            let mut policy = defaults.clone();
+            policy.insert(
+                "inputs",
+                squeal_json::object! {glob => squeal_json::array!["t"]},
+            );
+            policy
+        });
+        let mut read = Observation {
+            policy: &some,
+            ..read
+        };
+        let mut keying = Keying::default();
+        let mut prior = None;
+        let mut previous_remote = None;
+        for (step, version) in [None, None, Some("v22.19.0"), Some("v26.13.0"), None, None]
+            .into_iter()
+            .enumerate()
+        {
+            if step == 5 {
+                fs::rename(root.join(".git"), root.parent().unwrap().join("metadata"))?;
+                fs::write(root.join(".git"), "gitdir: ../metadata\n")?;
+            }
+            if step == 4 {
+                read.policy = &none;
+            }
+            if step == 1 {
+                use squeal_json::{array, object};
+                let row = object! {
+                    "testFile" => object! {"project" => "app", "path" => "t"},
+                    "paths" => array!["t"], "directories" => array![]
+                };
+                let report = object! {"observed" => array![row]};
+                let growth =
+                    keying.merge_shared(ledger, |_| true, |_, _| false, Some(&report), &[])?;
+                assert_eq!(growth.files.len(), 1);
+            }
+            let mut refresh = |keys: &mut Keying| -> io::Result<_> {
+                let mut other = Others::new();
+                if let Some(v) = version {
+                    let core = Identity::container(v, "linux", "arm64")?.core("none", vec![]);
+                    other.insert(
+                        file.clone(),
+                        OtherMachine {
+                            actual: (&core).into(),
+                            key: None,
+                        },
+                    );
+                }
+                for _ in 0..4 {
+                    let pass = listing.stage(
+                        ledger,
+                        watch,
+                        &Batch {
+                            paths: vec![],
+                            lost: None,
+                            reconcile: true,
+                        },
+                        100,
+                        1000,
+                    )?;
+                    listing.accept(ledger, pass)?;
+                    if let Some(mut index) =
+                        keys.refresh_for(ledger, listing, &read, &mut [&mut other], true)?
+                    {
+                        let key = index.get(ledger, &file).unwrap().clone();
+                        let walk = index.projects["app"].walk_files(ledger)?;
+                        assert_eq!(key.closure_paths(ledger)?, ["t"]);
+                        index.release_closures();
+                        keys.invalidate();
+                        return Ok((key, walk, other.remove(&file).map(|v| v.key.unwrap())));
+                    }
+                }
+                panic!("registration did not settle")
             };
-            let report = object! {"observed" => array![row]};
-            let growth =
-                keying.merge_shared(&mut ledger, |_| true, |_, _| false, Some(&report), &[])?;
-            assert_eq!(growth.files.len(), 1);
-        }
-        let mut refresh = |keys: &mut Keying| -> io::Result<_> {
-            let mut other = Others::new();
-            if let Some(v) = version {
-                let core = Identity::container(v, "linux", "arm64")?.core("none", vec![]);
-                other.insert(
-                    file.clone(),
-                    OtherMachine {
-                        actual: (&core).into(),
-                        key: None,
-                    },
+            use crate::keying::policy::TEST_MATCHES;
+            TEST_MATCHES.set(0);
+            let warm = refresh(&mut keying)?;
+            assert_eq!(warm.0.declared.len(), usize::from(step < 4));
+            if step == 1 {
+                assert_eq!(
+                    TEST_MATCHES.get(),
+                    0,
+                    "same test and rules after a peer update"
                 );
             }
-            for _ in 0..4 {
-                let pass = listing.stage(
-                    &mut ledger,
-                    &mut watch,
-                    &Batch {
-                        paths: vec![],
-                        lost: None,
-                        reconcile: true,
-                    },
-                    100,
-                    1000,
-                )?;
-                listing.accept(&mut ledger, pass)?;
-                if let Some(mut index) =
-                    keys.refresh_for(&mut ledger, &mut listing, &read, &mut [&mut other], true)?
-                {
-                    let key = index.get(&ledger, &file).unwrap().clone();
-                    let walk = index.projects["app"].walk_files(&ledger)?;
-                    assert_eq!(key.closure_paths(&ledger)?, ["t"]);
-                    index.release_closures();
-                    keys.invalidate();
-                    return Ok((key, walk, other.remove(&file).map(|v| v.key.unwrap())));
-                }
+            assert_eq!(warm, refresh(&mut Keying::default())?);
+            assert_eq!(keying.memo.hits, usize::from(step == 1));
+            // Neither the rules nor the graph again for what is known (032-548).
+            assert_eq!(keying.selection.matched, 1 + usize::from(step >= 4));
+            let packed = warm.0.pack.get(|| {
+                assert_eq!(step, 0, "the graph never moved (032-559)");
+                Ok(crate::keying::Packed {
+                    hash: String::new(),
+                    bytes: vec![],
+                })
+            })?;
+            drop(packed);
+            assert_eq!(warm.1, [".git"]);
+            if let Some(remote) = warm.2 {
+                assert_ne!(previous_remote.replace(remote.clone()), Some(remote));
             }
-            panic!("registration did not settle")
-        };
-        use crate::keying::policy::TEST_MATCHES;
-        TEST_MATCHES.set(0);
-        let warm = refresh(&mut keying)?;
-        assert_eq!(warm.0.declared.len(), usize::from(step < 4));
-        if step == 1 {
-            assert_eq!(
-                TEST_MATCHES.get(),
-                0,
-                "same test and rules after a peer update"
-            );
+            if step == 5 {
+                assert_ne!(prior.as_ref(), Some(&warm.0.key));
+            }
+            prior = Some(warm.0.key);
         }
-        assert_eq!(warm, refresh(&mut Keying::default())?);
-        assert_eq!(keying.memo.hits, usize::from(step == 1));
-        // Neither the rules nor the graph again for what is known (032-548).
-        assert_eq!(keying.selection.matched, 1 + usize::from(step >= 4));
-        let packed = warm.0.pack.get(|| {
-            assert_eq!(step, 0, "the graph never moved (032-559)");
-            Ok(crate::keying::Packed {
-                hash: String::new(),
-                bytes: vec![],
-            })
-        })?;
-        drop(packed);
-        assert_eq!(warm.1, [".git"]);
-        if let Some(remote) = warm.2 {
-            assert_ne!(previous_remote.replace(remote.clone()), Some(remote));
-        }
-        if step == 5 {
-            assert_ne!(prior.as_ref(), Some(&warm.0.key));
-        }
-        prior = Some(warm.0.key);
-    }
-    drop(watch);
-    fs::remove_dir_all(tmp)
+        Ok(())
+    })
 }
+
+mod partial;
 
 /// `.git` can change while keys are made. A key and the comparison after the
 /// run must then speak of the same moment (032-559).

@@ -240,6 +240,11 @@ impl Keying {
                 return Err(invalid(format!("no observation of {}", path(ledger, id)?)));
             }
         }
+        // A first part can leave thousands of files out. Keep the last
+        // whole memo intact: in particular never pair its files with the
+        // partial listing's project inputs. The next whole pass compares
+        // all of those inputs, file facts and graphs as usual (032-1117).
+        let mut part = reads::Memo::default();
         reads::build(
             ledger,
             listing,
@@ -247,7 +252,7 @@ impl Keying {
             Arc::downgrade(&self.live),
             others,
             &self.names,
-            &mut self.memo,
+            if whole { &mut self.memo } else { &mut part },
         )
         .map(Some)
     }
