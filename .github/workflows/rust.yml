@@ -25,7 +25,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/cez/60735288-rev-1117') && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -240,7 +240,7 @@ jobs:
           cp review-probes/1117/* "$RUNNER_TEMP/probes-1117/"
           git checkout edfc369ce3ba4572e7901eb4e0588bd9b6547f5b -- rust
           case '${{ matrix.case }}' in
-            *-base) git checkout faf18dc85631dd564f48307eed5e327fcfb63220 -- rust/crates/squeal-engine/src/keying ;;
+            *-base) git checkout faf18dc85631dd564f48307eed5e327fcfb63220 -- rust ;;
           esac
           export SQUEAL_NODE="$(command -v node)"
           export SQUEAL_PEER_NODE="$SQUEAL_NODE"

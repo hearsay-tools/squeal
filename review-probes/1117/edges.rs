@@ -7,8 +7,7 @@ fn review_listing_edges() -> io::Result<()> {
     fixture("review-edges", |root, listing, ledger, watch, initial| {
         fs::write(root.join("a"), "one")?;
         let mut keys = Keying::default();
-        let mut c = initial.closures[0].clone();
-        c.paths = vec!["a".into()]; c.imports = Some(vec![]);
+        let c = Closure {test_file: initial.closures[0].test_file.clone(),paths:vec!["a".into()],imports:Some(vec![]),globs:None,own_walk:true,packages:None};
         let read = Observation {closures: std::slice::from_ref(&c), ..initial};
         let mut hashes = vec![];
         for step in 0..7 {

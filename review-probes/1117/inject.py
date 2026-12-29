@@ -4,6 +4,9 @@ kind = sys.argv[1]
 root = Path('rust/crates/squeal-engine/src/keying')
 if kind == 'equality':
     source = Path('review-probes/1117/equality.rs').read_text()
+    if 'fn fixture(' not in (root/'reads/differential.rs').read_text():
+        (root/'reads/differential/review_fixture.rs').write_text(Path('review-probes/1117/fixture.rs').read_text())
+        with (root/'reads/differential.rs').open('a') as f: f.write('\ninclude!("differential/review_fixture.rs");\n')
     (root/'reads/differential/review.rs').write_text(source)
     (root/'reads/differential/review_edges.rs').write_text(Path('review-probes/1117/edges.rs').read_text())
     with (root/'reads/differential.rs').open('a') as f: f.write('\nmod review;\nmod review_edges;\n')
