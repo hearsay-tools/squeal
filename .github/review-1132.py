@@ -2,7 +2,7 @@ import os, sys, json, time, random, tempfile, subprocess, pathlib, threading, tr
 
 BASE = pathlib.Path(os.environ['GITHUB_WORKSPACE'])
 MODE = os.environ.get('PROBE_MODE', 'candidate')
-BIN = [str(BASE / 'review-bin/squeal')] if MODE != 'stable' else ['node', str(BASE / 'plugins/claude-code/dist/cli/squeal.mjs')]
+BIN = [str(BASE / 'review-bin/squeal')] if MODE != 'stable' else ['node', str(pathlib.Path(os.environ['RUNNER_TEMP']) / 'stable/plugins/claude-code/dist/cli/squeal.mjs')]
 rows = []
 
 def emit(**v):

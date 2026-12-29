@@ -30,7 +30,8 @@ jobs:
           path: rust/target/debug/squeal
       - name: Author focused tests
         working-directory: rust
-        run: timeout 180 cargo test --locked -j 6 -p squeal-cli --test cli status_wait::edit:: -- --test-threads=1
+        run: |
+          timeout 180 cargo test --locked -j 6 -p squeal-cli --test cli status_wait::edit:: -- --test-threads=1
   probes:
     needs: build
     runs-on: ubuntu-24.04
@@ -50,6 +51,11 @@ jobs:
           name: review-bin
           path: review-bin
       - run: chmod +x review-bin/squeal
+      - name: Extract exact stable tag
+        run: |
+          git fetch --depth=1 origin tag squeal--v0.1.812
+          mkdir -p "$RUNNER_TEMP/stable"
+          git archive squeal--v0.1.812 plugins/claude-code/dist | tar -x -C "$RUNNER_TEMP/stable"
       - name: Cases and 300 seeded edits, raw rows
         env:
           PROBE_MODE: ${{ matrix.mode }}
