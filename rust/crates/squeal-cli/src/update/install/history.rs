@@ -1,6 +1,6 @@
 //! previous.json stores byte-exact originals and fingerprints. The shell's
 //! installed file also tracks trees, config edits and non-native installs.
-use super::{Change, Node, Node::*, Result};
+use super::{Change, Node, Node::*, Paths, Result, settings};
 use squeal_json::{Value, object, parse, to_string};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -143,14 +143,15 @@ pub(super) fn recognized(path: &Path, node: &Node) -> bool {
     }
 }
 
-type Originals = BTreeMap<PathBuf, Node>;
+// Pair the rollback value with the live snapshot it was computed from.
+pub(super) type Originals = BTreeMap<PathBuf, (Node, Node)>;
 
 pub(super) fn record(originals: Originals, changes: &[Change], version: &str) -> Result<Node> {
     let mut records = vec![];
-    for (path, value) in originals {
+    for (path, (value, now)) in originals {
         let installed = match changes.iter().find(|c| c.path == path) {
             Some(c) => c.after.fingerprint(),
-            None => Node::read(&path)?.fingerprint(),
+            None => now.fingerprint(),
         };
         records.push(object!{"path"=>path.to_str().ok_or("invalid install path")?,"original"=>value.encode(),"installed"=>installed});
     }
@@ -217,6 +218,7 @@ fn verify(path: &Path, matches: bool) -> Result<()> {
 }
 
 pub(super) fn originals(
+    paths: &Paths,
     previous: &Node,
     owned: &Node,
     current: &Path,
@@ -225,6 +227,16 @@ pub(super) fn originals(
     let mut originals = Originals::new();
     if !active {
         return Ok(originals);
+    }
+    let mut edits = BTreeMap::new();
+    for json in text(owned)?
+        .lines()
+        .filter_map(|line| line.strip_prefix("native "))
+    {
+        let entry = parse(json)?;
+        if entry.get("edits").is_some() {
+            edits.insert(path(&entry)?, entry);
+        }
     }
     if let File(bytes, _) = previous {
         let record = parse(std::str::from_utf8(bytes)?)?;
@@ -244,12 +256,21 @@ pub(super) fn originals(
             }
             let now = Node::read(&path)?;
             let original = Node::decode(entry.get("original").ok_or("missing original")?)?;
-            verify(
-                &path,
-                entry["installed"] == now.fingerprint().as_str()
-                    || reinstalled(&path, &original, &now),
-            )?;
-            originals.insert(path, original);
+            let original = if entry["installed"] == now.fingerprint().as_str()
+                || reinstalled(&path, &original, &now)
+            {
+                original
+            } else {
+                settings::undo(paths, &path, &now, &original, edits.get(&path))
+                    .map_err(|e| format!("{}: {e}", path.display()))?
+                    .ok_or_else(|| {
+                        format!(
+                            "{} changed since installation; refusing overwrite",
+                            path.display()
+                        )
+                    })?
+            };
+            originals.insert(path, (original, now));
         }
     } else if previous != &Missing {
         return Err("unsafe rollback state".into());
@@ -272,7 +293,18 @@ pub(super) fn originals(
                 &path,
                 now == snapshot(value)? || reinstalled(&path, &original, &now),
             )?;
-            originals.insert(path, original);
+            originals.insert(path, (original, now));
+        }
+    }
+    // Before previous.json the shell stored just the edits.
+    for (path, record) in edits {
+        if let std::collections::btree_map::Entry::Vacant(slot) = originals.entry(path) {
+            let path = slot.key();
+            let now = Node::read(path)?;
+            let original = settings::undo(paths, path, &now, &Missing, Some(&record))
+                .map_err(|e| format!("{}: {e}", path.display()))?
+                .ok_or("invalid settings record")?;
+            slot.insert((original, now));
         }
     }
     Ok(originals)
