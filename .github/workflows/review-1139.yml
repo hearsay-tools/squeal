@@ -1,0 +1,112 @@
+name: Independent review 1139 1141
+on:
+  push:
+    branches: [cez/60735288-rev-1139]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_BUILD_JOBS: '6'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [base, head, stable]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: probe
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.version == 'base' && 'f76c0b7563bea14a9287e96caa15ca6b89fd16a2' || matrix.version == 'head' && 'bd07977630ef914fb132eb2b91d3ffe0d5e6c442' || 'squeal--v0.1.812' }}
+          path: source
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: source/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: source/.node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            source/rust/target
+          key: review-1139-${{ matrix.version }}-${{ github.sha }}
+          restore-keys: Linux-X64-cargo-
+      - name: Pinned inputs and JavaScript checks
+        working-directory: source
+        run: |
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          git diff --exit-code
+      - name: Build once
+        if: matrix.version != 'stable'
+        working-directory: source/rust
+        run: |
+          rustup toolchain install
+          cargo build --locked -j 6 -p squeal-cli
+      - name: Focused regression tests
+        if: matrix.version == 'head'
+        working-directory: source/rust
+        run: |
+          cargo test --locked -j 6 -p squeal-cli --test cli run::until_start:: -- --test-threads=1
+          cargo test --locked -j 6 -p squeal-cli --test cli run::kept:: -- --ignored --test-threads=1
+          cargo fmt --check
+      - name: Pack exact binaries and runner bundle
+        run: |
+          mkdir -p artifact
+          cp -a source/plugins/claude-code/dist artifact/dist
+          if [ '${{ matrix.version }}' != stable ]; then cp source/rust/target/debug/squeal artifact/squeal; fi
+          git -C source rev-parse HEAD > artifact/commit
+          tar -C artifact -czf ${{ runner.temp }}/review-${{ matrix.version }}.tgz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.version }}
+          path: ${{ runner.temp }}/review-${{ matrix.version }}.tgz
+          retention-days: 7
+  probe:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [base, head, stable]
+        part: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          package_json_file: source/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: source/.node-version
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-${{ matrix.version }}
+          path: downloaded
+      - name: Restore installed runtime
+        run: |
+          pnpm --dir source install --frozen-lockfile
+          mkdir artifact
+          tar -C artifact -xzf downloaded/review-${{ matrix.version }}.tgz
+          ln -s "$PWD/source/node_modules" artifact/node_modules
+          chmod +x artifact/squeal 2>/dev/null || true
+      - name: Raw lifecycle table and 300 seeded series
+        run: python3 source/review-probe/probe.py '${{ matrix.version }}' '${{ matrix.part }}' | tee raw.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: raw-${{ matrix.version }}-${{ matrix.part }}
+          path: raw.jsonl
+          retention-days: 7
