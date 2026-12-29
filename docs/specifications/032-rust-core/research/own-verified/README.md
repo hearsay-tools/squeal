@@ -85,3 +85,21 @@ Three 15-minute windows per version with six edits per window, all 54 edits matc
 | Stable | 1,883 | 1,720 | 163 | 22.803 |
 | beta.247 | 1,838 | 1,534 | 304 | 30.501 |
 | Isolated | 1,829 | 1,538 | 291 | 30.345 |
+
+## What is left
+
+Two warm fixes above 1.3 times stable. Seconds, 10 rounds per case, independent medians of intervals (they need not add to the total). Only the existing traces above.
+
+| Interval | One stable | One isolated | 67 stable | 67 isolated |
+|---|---:|---:|---:|---:|
+| Write to cut | .488 | .079 | .499 | .064 |
+| Cut to Vitest done | .486 | 1.043 | 1.093 | .432 |
+| Done to owner back | .111 | .560 | .153 | .203 |
+| Owner back to next request | .145 | 1.653 | 1.739 | 2.507 |
+| Dispatch | .061 | .003 | .059 | .010 |
+| Vitest | .404 | .183 | .872 | 1.258 |
+| Save | .107 | .532 | .071 | .696 |
+| Saved to hook | .948 | .456 | .782 | .386 |
+| Write to hook | 3.039 | 4.061 | 4.457 | 5.850 |
+
+For one, stable had published before the owner returned in 7/10, isolated in 0/10. After return, isolated had a 459 ms intermediate tree observation and a 391 ms fence observation. For 67, isolated got the owner back sooner but spent more time testing and saving. File work was 1.675 vs 3.280 seconds, with `turns.test.ts` the longest in 9/10 isolated runs. The post-run tree observations took 456 ms on isolated and 736–753 ms in rounds 3, 7 and 9. Both the intermediate and fence observations stay.
