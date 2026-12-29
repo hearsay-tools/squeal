@@ -70,7 +70,8 @@ const replace = (target, name, make) => {
  * recordable `p`, or `null`; `record(kind, abs)` with kind `f` read, `s` asked
  * whether it is there or of what kind (an `f` that did not see the content),
  * `l` listed, `r` listed with `recursive: true` (also `l`), `w` written, `n` a
- * folder with a name that the system made up (also `w`).
+ * folder with a name that the system made up (also `w`). `proof`, when
+ * present, records a candidate call and may return a success observer.
  */
 function wrapFs(api) {
   const { lstatSync } = fs;
@@ -102,7 +103,13 @@ function wrapFs(api) {
         function (...args) {
           const done = record(kind, args[index], proof);
           const result = original.apply(this, args);
-          if (done) done(args, result);
+          if (done) {
+            try {
+              done(args, result);
+            } catch {
+              // A recorder failure cannot turn a successful call into a throw.
+            }
+          }
           return result;
         },
     );

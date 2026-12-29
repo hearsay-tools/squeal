@@ -46,6 +46,12 @@ it("a successful first write and matching read in a written folder", () => {
   expect(row('write(); fs.readFileSync("cache/../" + f, "utf8");')).toBeUndefined();
   expect(row('fs.readdirSync("cache/nested"); write(); read();')).toBeUndefined();
   expect(row('fs.appendFileSync(f, "mine"); read();')).toBeUndefined();
+  // No second in-scope writer, just another set of bytes between write and read.
+  expect(
+    row(
+      'write(); fs.mkdirSync("node_modules"); fs.linkSync(f,"node_modules/link"); fs.writeFileSync("node_modules/link","other"); read();',
+    ),
+  ).toBeUndefined();
 });
 
 describe("proof of a read under mkdtemp", { timeout: 60_000 }, () => {
@@ -67,6 +73,7 @@ describe("proof of a read under mkdtemp", { timeout: 60_000 }, () => {
     "write();read();fs.readdirSync(d);",
     'write();execFileSync("/bin/sh",["-c",\'printf other > "$1"\',"sh",f]);read();',
     'write();read();fs.writeFileSync(f,"extra",{flag:"a"});read();',
+    'write();read();execFileSync(process.execPath,["-e","0"],{env:{SQUEAL_OBSERVE:JSON.stringify({out:""})}});',
     'write();read();execFileSync(process.execPath,["-e","require(\'fs\').readFileSync(process.argv[1])",f]);',
   ])("not %s", (body) => {
     expect(observed(body).proof).toBeUndefined();
