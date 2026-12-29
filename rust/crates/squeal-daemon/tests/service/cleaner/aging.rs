@@ -292,3 +292,6 @@ fn a_run_keeps_its_log_until_the_write_that_actually_takes_it() {
     assert!(runs.path().join(names[0]).is_dir());
     assert!(!runs.path().join(names[1]).exists());
 }
+
+#[path = "aging/cap.rs"]
+mod cap;
