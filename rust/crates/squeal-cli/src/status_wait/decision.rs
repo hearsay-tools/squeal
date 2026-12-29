@@ -35,7 +35,7 @@ impl<'a> Decision<'a> {
     pub fn classify(a: &'a Answer) -> Self {
         let sel = &a.selected;
         let mut counts = [0; 4];
-        for f in &sel.files {
+        for f in sel.files.iter().filter(|f| !f.left()) {
             counts[f.state.index()] += 1;
         }
         let unlisted = yes(&a.status["runnerPartPending"])
@@ -47,7 +47,8 @@ impl<'a> Decision<'a> {
                 let c = &failure["check"];
                 failure["validity"] == "current"
                     && sel.files.iter().any(|f| {
-                        c["project"] == f.row.test_file.project.as_str()
+                        !f.left()
+                            && c["project"] == f.row.test_file.project.as_str()
                             && (c["kind"] == "setup"
                                 || c["testPath"] == f.row.test_file.path.as_str())
                     })
@@ -73,6 +74,7 @@ impl<'a> Decision<'a> {
             _ if !a.synced => Verdict::None(look::REASON),
             _ if unlisted => Verdict::None("unlisted"),
             _ if sel.files.is_empty() => Verdict::None(unmatched),
+            _ if counts == [0; 4] => Verdict::None("paused"),
             _ if counts[1] > 0 => Verdict::None("pending"),
             _ if counts[2] + counts[3] > 0 => Verdict::None("not-current"),
             _ if focused == Some(false) => Verdict::None("focused"),
@@ -83,7 +85,9 @@ impl<'a> Decision<'a> {
             _ if focused.is_some() || !failures.is_empty() => Verdict::Fail,
             _ => Verdict::Pass,
         };
-        let outcome = if focused.is_some() && a.outcome == "settled" {
+        let outcome = if matches!(verdict, Verdict::None("paused")) {
+            "slow"
+        } else if focused.is_some() && a.outcome == "settled" {
             "focused"
         } else {
             a.outcome

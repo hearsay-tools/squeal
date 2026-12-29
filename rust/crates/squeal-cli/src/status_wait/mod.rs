@@ -33,6 +33,7 @@ mod edit;
 mod focus;
 pub(crate) mod live;
 pub(crate) mod look;
+mod moments;
 mod move_up;
 mod named;
 mod pace;
@@ -211,7 +212,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         // a result without advancing the workspace revision.
         let mut selection = store.read(&readers, live.is_none(), &mut asks);
         // Live phase pages carry the edit window. A named wait needs them
-        // only for files neither current nor stored as pending. A refused
+        // only for possible queue entries, including a stored queue. A refused
         // cut is no proof either way, and no reason to hold a call that does not wait (032-688).
         let mut pages = 0;
         let mut phase_gap = false;
@@ -229,7 +230,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     if window.is_some() {
                         edits = Some(p);
                     } else {
-                        sel.overlay(&p);
+                        sel.overlay(&p, named_wait);
                     }
                 }
                 Err(_) => phase_gap = named_wait || window.is_some(),

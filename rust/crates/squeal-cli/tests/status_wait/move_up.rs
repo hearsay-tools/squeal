@@ -225,11 +225,10 @@ fn a_wait_with_both_questions_repeats_only_the_one_refused() {
     });
 }
 
-// A manual group's file runs only when it is asked for. Without the question
-// nothing holds the wait: it ended at once, without a result.
+// 019 D6: a named wait never asks to open the manual group.
 #[test]
 #[ignore = "requires pnpm install"]
-fn a_wait_for_a_manual_file_holds_until_a_busy_daemon_took_the_question() {
+fn a_wait_for_a_manual_file_asks_no_question() {
     let r = Repo::new();
     let config = r#"{"coverage":{"enabled":false},"nodeTest":[{"name":"app","include":["*.node.mjs"]}],"checks":[{"name":"suite","runner":"nodeTest","at":"manual"}]}"#;
     let body = "import test from 'node:test';import {x} from './lib.mjs';test('m',()=>{if(x!==1)throw Error('x')});\n";
@@ -239,8 +238,15 @@ fn a_wait_for_a_manual_file_holds_until_a_busy_daemon_took_the_question() {
     r.status(&["--wait=60000", "lib.test.mjs"], 0);
     let relay = Relay::answering(&r, |_, n| if n < 2 { BUSY } else { None });
     let end = wait(&r, &relay, 30_000, &["m.node.mjs"]);
-    end.passed(1);
-    assert_eq!(relay.asked().len(), 3, "{}", end.why);
+    assert!(relay.asked().is_empty(), "{}", end.why);
+    assert_eq!(end.code, Some(3));
+    assert_eq!(end.v["wait"]["outcome"], "slow");
+    assert_eq!(end.v["wait"]["leftForPause"][0]["path"], "m.node.mjs");
+    assert!(
+        end.stderr.contains("run suite m.node.mjs --wait 60000"),
+        "{}",
+        end.why
+    );
 }
 
 // A new edit takes the readers to new inputs and back into the queue. The

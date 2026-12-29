@@ -30,6 +30,14 @@ pub(super) struct File {
     /// The clone's live phase at this row's key and revision (`phases`).
     pub live: Option<phases::Phase>,
 }
+impl File {
+    /// A named wait leaves this file for its group (019 D6). It stays
+    /// pending in the selection, but cannot hold or decide the verdict.
+    pub fn left(&self) -> bool {
+        self.live == Some(phases::Phase::Awaits)
+    }
+}
+
 /// The stored rows that put a worktree on hold (`squeal_states::read_holds`).
 pub(super) type Holds = [Option<String>; 2];
 
@@ -92,23 +100,26 @@ impl Selection {
         yes(&obs["failedRetrying"])
             && (!self.unexplained().is_empty() || self.files.iter().any(|f| f.row.key.is_none()))
     }
-    /// A non-current file the store cannot show as pending may be queued in
-    /// the clone's memory. Ask for its live phase only then.
+    /// A stored queue does not say whether its group is open. Only a
+    /// current file or a running one needs no live phase.
     pub fn needs_phases(&self) -> bool {
-        self.files
-            .iter()
-            .any(|f| !matches!(f.state, Validity::Current | Validity::Pending))
+        self.files.iter().any(|f| {
+            f.state != Validity::Current
+                && f.row.pending != Some(squeal_store::repos::PendingPhase::Running)
+        })
     }
     /// Hold a queued or running file. Never touches a current file or its
-    /// verdict. A file awaiting its group's moment keeps its stale or
-    /// unknown class: the wait neither holds it nor reports it current.
-    pub fn overlay(&mut self, phases: &phases::Phases) {
+    /// verdict. Only a wait names files it leaves for their group's moment.
+    pub fn overlay(&mut self, phases: &phases::Phases, wait: bool) {
         for f in &mut self.files {
             if f.state == Validity::Current {
                 continue;
             }
             f.live = phases.of(&f.row);
-            if matches!(f.live, Some(phases::Phase::Queued | phases::Phase::Running)) {
+            if !wait && f.left() {
+                f.live = None;
+            }
+            if f.live.is_some() {
                 f.state = Validity::Pending;
                 f.verdict = None;
             }

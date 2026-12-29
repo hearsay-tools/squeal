@@ -175,8 +175,10 @@ fn a_source_wait_neither_runs_nor_holds_a_manual_group_reader() {
     let v = squeal_json::parse(&String::from_utf8(out.stdout).unwrap()).unwrap();
     let sel = &v["selection"];
     assert!(!marker.exists(), "the wait ran the manual reader: {sel}");
-    assert_ne!(sel["result"], "pass", "{sel}");
-    assert_ne!(out.status.code(), Some(0), "{sel}");
+    assert_eq!(sel["result"], "pass", "{sel}");
+    assert_eq!(out.status.code(), Some(0), "{sel}");
+    assert_eq!(sel["verdict"]["testFiles"], 9, "{sel}");
+    assert_eq!(sel["leftForPause"][0]["path"], "m.node.mjs");
     assert_eq!(sel["outcome"], "settled", "{sel}");
     assert!(
         took.as_secs() < 45,
@@ -186,7 +188,7 @@ fn a_source_wait_neither_runs_nor_holds_a_manual_group_reader() {
     assert_eq!(files.len(), 10, "{sel}");
     for f in files {
         if f["path"] == "m.node.mjs" {
-            assert_ne!(f["state"], "current", "{f}");
+            assert_eq!(f["state"], "pending", "{f}");
         } else {
             assert_eq!(f["state"], "current", "{f}");
             assert_eq!(f["verdict"], "pass", "{f}");

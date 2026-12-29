@@ -123,7 +123,14 @@ pub(super) fn unsaved(files: &[selection::File], status: &Value, lines: &mut Vec
 /// Pending files that wait alike share a line, as in stable (032-688).
 /// `running`: how many test files of the worktree run now.
 fn waits(group: &[&Value], running: i64, lines: &mut Vec<String>) {
-    for reason in ["running", "queued", "pending"] {
+    let mut reasons = vec!["running", "queued", "pending"];
+    for f in group {
+        let reason = s(&f["reason"]);
+        if !reasons.contains(&reason) {
+            reasons.push(reason);
+        }
+    }
+    for reason in reasons {
         let alike = group.iter().filter(|f| f["reason"] == reason);
         let paths: Vec<_> = alike.map(|f| label(f)).collect();
         let count = paths.len();
@@ -142,7 +149,7 @@ fn waits(group: &[&Value], running: i64, lines: &mut Vec<String>) {
     }
 }
 
-fn label(f: &Value) -> String {
+pub(super) fn label(f: &Value) -> String {
     let path = s(&f["path"]);
     match s(&f["project"]) {
         "" => path.into(),

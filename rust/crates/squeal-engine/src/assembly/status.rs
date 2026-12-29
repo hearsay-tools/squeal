@@ -273,7 +273,8 @@ pub struct FileView<'a> {
     pub current: bool,
     pub known: Option<&'a Known>,
     pub phase: Option<Phase>,
-    /// Queued for a group's moment that no request opened (`awaits_moment`).
+    /// Waiting for a group's moment that no request opened. Phase pages
+    /// include files not yet queued, not just `scheduler.awaits_moment`.
     pub awaits_moment: bool,
     /// Its runs were refused again and again, so it waits for its next one
     /// (032-585). `known` says why.
@@ -336,6 +337,12 @@ impl<'a> StatusView<'a> {
     pub fn edit_files(&self) -> impl Iterator<Item = FileView<'a>> {
         let e = self.engine;
         self.rows().map(move |(id, _, _, mut file)| {
+            // The first listing may leave a file off the queue altogether.
+            // Its group still owns its moment: a named wait cannot convert
+            // that baseline miss (or a resting non-edit file) into a retry.
+            if !file.current && matches!(file.phase, None | Some(Phase::Unknown)) {
+                file.awaits_moment = e.config.facts.groups()[e.inventory.owner(id)].at != "edit";
+            }
             file.edit = e
                 .edit_moves
                 .files

@@ -133,7 +133,7 @@ pub(super) fn print(
             ms,
             opts,
             &command.to_string_lossy(),
-            rev,
+            &io.cwd,
             &after,
         );
         let code = n(&payload["code"]) as u8;
