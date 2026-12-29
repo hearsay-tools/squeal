@@ -52,7 +52,7 @@ cli/run-slow exits 1 without a daemon|rejects --slow
 cli/run-slow-unchanged prints the same usage errors
 cli/status-at exits 2 on a usage error through main
 cli/status-check-args with no path, or no text
-cli/status-wait rejects |returns without a daemon when|names the outcome in a JSON field|returns on timeout with|waits the settle time before quiet|waits while the runner part
+cli/status-wait rejects |returns without a daemon when|names the outcome in a JSON field|returns on timeout with|waits the settle time before quiet|waits while the runner part|returns on quiet once nothing|returns on news when|returns once the runner part|reports an unavailable status at once|waits as usual for a daemon
 cli/status-wait-paths prints the revision, the selection|prints the worktree.s status before|names --full.s and --notes|lists a selected failure in full|exits 3 with D2.s text
 cli/warmup takes none|exits 1 outside a git worktree
 cli/remote shows how long each detached|times an older detached|names no prune when every|exits 1 naming a file|names the template|names no prune for a shareable|names no keep cap|exits 2 on an unknown|has its own help|names pools in the top-level|stays quiet with --json|has squeal pools. help
@@ -65,3 +65,8 @@ status/imports-detail squeal status --json carries no import
 cli/status-wait-reasons in JSON: every wait.testFiles entry
 cli/wait-locked with the lock free, names|returns at once without a daemon
 cli/codex-runtime exits 1 and says what to run when no runtime|refuses bad arguments
+cli/failures-active marks a deleted file|judges each row by its own worktree
+cli/status-paths answers gh-42|gives no verdict when the daemon.s socket is gone
+status/dormant-listed an unknown file says|squeal retry of a listed file
+cli/status-wait-paths-slow says so in JSON
+cli/status-ignored-config only known keys: no field

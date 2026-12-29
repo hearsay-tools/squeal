@@ -70,3 +70,17 @@ patch('test/e2e/harness.ts',needle,needle+'''
     if(this.lastRecord!==record){
       process.getBuiltinModule('fs').appendFileSync(process.env.PROBE_LOG,JSON.stringify([['status','--json'],run.code,record,run.stderr.slice(0,500)])+'\\n'); this.lastRecord=record;
     }''')
+# Two wait fixtures schedule their test's next writer on this same event loop.
+needle="    const p = process.getBuiltinModule('child_process').spawnSync(process.env.SQUEAL_BIN, argv, {"
+patch('src/cli/main.ts',needle,'''    if(process.env.PROBE_ASYNC==='1') return new Promise((resolve,reject) => {
+      const p=process.getBuiltinModule('child_process').execFile(process.env.SQUEAL_BIN,argv,{
+        cwd:io.cwd,env,encoding:'utf8',timeout:45000,maxBuffer:16*1024*1024,
+      },(error,stdout,stderr)=>{
+        if(error && typeof error.code!=='number'){reject(error);return;}
+        const code=error?.code ?? 0;
+        process.getBuiltinModule('fs').appendFileSync(process.env.PROBE_LOG, JSON.stringify([argv,code,stdout.slice(0,3500),stderr.slice(0,1500)])+'\\n');
+        io.stdout(stdout); io.stderr(stderr); resolve(code);
+      });
+      p.stdin.end();
+    });
+'''+needle)
