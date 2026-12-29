@@ -31,7 +31,7 @@ jobs:
           timeout 940 cargo build --release --features squeal-daemon/dev-harness --locked -j 4 -p squeal-cli 2>&1 | tee ../out/build
           test -f target/release/squeal
       - uses: actions/cache/save@v4
-        if: success()
+        if: always()
         with:
           path: |
             ~/.cargo/registry/index

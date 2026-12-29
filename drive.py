@@ -8,13 +8,27 @@ cmd=R/'rust/target/release/squeal'; target='x.test.mjs'; trace=P('/tmp/trace1153
 def git(*args):sp.run(['git',*args],cwd=repo,env=env,check=True)
 git('init','-q');(repo/'.gitignore').write_text('node_modules\n');(repo/'package.json').write_text('{"type":"module"}');(repo/'squeal.config.json').write_text(json.dumps({'coverage':{'enabled':False},'complexity':{'enabled':False},'baseline':{'onStart':'lookup-only'}}));(repo/'vitest.config.mjs').write_text("export default {test:{cache:false,include:['*.test.mjs']}};")
 for j in range(28): (repo/f'm{j}.mjs').write_text(f'export default {j};')
-for j in range(12): (repo/f'd{j}.txt').write_text(str(j))
+for j in range(10): (repo/f'm{28+j}.mjs').write_text(f"import fs from 'node:fs';export default Number(fs.readFileSync('d{4+j}.txt','utf8'))+16;")
+for j in range(14): (repo/f'd{j}.txt').write_text(str(j))
 for i in range(2499):
  (repo/f'u{i}.test.mjs').write_text("import {test} from 'vitest'; test('known',()=>{});\n"+''.join(f"import './m{(i+j)%16}.mjs';\n" for j in range(8)))
 (repo/target).write_text("import {test,expect} from 'vitest';import fs from 'node:fs';test('target',()=>{});\n")
+(repo/'helper.mjs').write_text('export const answer = 0;\n')
+(repo/target).write_text((repo/target).read_text()+"import {answer} from './helper.mjs';test('indirect',()=>expect(Number.isFinite(answer)).toBe(true));\n")
+ver=json.loads((R/'node_modules/vitest/package.json').read_text())['version']
+pkgs={f'p{j}':'1.0.0' for j in range(180)}|{'vitest':ver}
+lock=f"lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      vitest:\n        specifier: {ver}\n        version: {ver}\npackages:\n"+''.join(f'  {k}@{v}:\n    resolution: {{integrity: sha512-YQ==}}\n' for k,v in pkgs.items())+'snapshots:\n'+''.join(f'  {k}@{v}: {{}}\n' for k,v in pkgs.items())
+(repo/'pnpm-lock.yaml').write_text(lock)
 git('add','.');git('-c','user.name=T','-c','user.email=t@example.org','commit','-qm','seed')
 for w in works:
  git('worktree','add','-q','--detach',str(w),'HEAD');(w/'node_modules').mkdir();(w/'node_modules/vitest').symlink_to((R/'node_modules/vitest').resolve())
+ store=w/'node_modules/.pnpm';store.mkdir()
+ for k,v in pkgs.items():
+  folder=store/f'{k}@{v}/node_modules/{k}';folder.parent.mkdir(parents=True)
+  if k=='vitest':folder.symlink_to((R/'node_modules/vitest').resolve())
+  else:folder.mkdir()
+ (w/'node_modules/.modules.yaml').write_text(json.dumps(dict(nodeLinker='isolated',virtualStoreDir='.pnpm')))
+ (store/'lock.yaml').write_text(lock)
 ids=[hashlib.sha256(str(w).encode()).hexdigest()[:16] for w in works];note('ids',*ids)
 def call(i,*args,data=None):
  x=sp.run([cmd,*args],cwd=works[i],env=env,input=data,stdout=sp.PIPE,stderr=sp.PIPE,timeout=45); note('call',i,args,x.returncode,x.stderr[:300],x.stdout[:120]);return x.returncode
@@ -51,12 +65,17 @@ try:
  phase('snapshot',0);call(0,'status','--json');quiet(3,10,3)
  phase('wait',0);call(0,'status',target,'--wait=15000','--json');quiet(3,10,3)
  phase('idle',-1);quiet(2,38,34)
- for kind,count in [('comment',2),('static',6),('read',4)]:
+ for kind,count in [('comment',2),('static',6),('read',4),('growth',10)]:
   for n in range(count):
    i=n%2;f=works[i]/target
-   text={'comment':f'// byte {n}', 'static':f"import n{n} from './m{16+n}.mjs';test('growth{n}',()=>expect(n{n}).toBe({16+n}));", 'read':f"test('new-read{n}',()=>expect(fs.readFileSync('d{n}.txt','utf8')).toBe('{n}'));"}[kind]
-   before=len(runs());phase(kind,i);f.write_text(f.read_text()+text+'\n');quiet(4,35,8);stats();note('finished',runs()[before:]);
+   text={'growth':'','comment':f'// byte {n}', 'static':f"import n{n} from './m{16+n}.mjs';test('growth{n}',()=>expect(n{n}).toBe({16+n}));", 'read':f"test('new-read{n}',()=>expect(fs.readFileSync('d{n}.txt','utf8')).toBe('{n}'));"}[kind]
+   if kind=='growth':
+    f=works[i]/'helper.mjs';text=''.join(f"import g{x} from './m{28+x}.mjs';\n" for x in range(i,n+1,2))+'export const answer = '+'+'.join(f'g{x}' for x in range(i,n+1,2))+';'
+   else:text=f.read_text()+text
+   before=len(runs());phase(kind,i);f.write_text(text+'\n');quiet(4,35,8);stats();note('finished',runs()[before:]);
  phase('end',-1);note('all',runs());db.close()
+except Exception:
+ traceback.print_exc(file=log);raise
 finally:
  try:
   for i in reversed(range(10)):call(i,'stop','--until-start')
