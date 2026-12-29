@@ -209,3 +209,6 @@ fn a_stop_drains_the_cut_and_a_restart_has_no_pick() {
     assert!(!e.partial_inventory() && !file(&e, LEAF).current);
     finish(&t, e);
 }
+
+#[path = "waiter.rs"]
+mod waiter;
