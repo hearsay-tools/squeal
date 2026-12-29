@@ -56,4 +56,5 @@ jobs:
         run: timeout 1500 /tmp/review-python/bin/python review1131/series.py '${{ matrix.part }}'
       - name: Named lint behavior
         if: matrix.part == 'node'
-        run: timeout 180 review-bins/cli status_wait::lint:: --include-ignored --nocapture --test-threads=1
+        run: |
+          timeout 180 review-bins/cli status_wait::lint:: --include-ignored --nocapture --test-threads=1
