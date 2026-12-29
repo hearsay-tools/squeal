@@ -161,3 +161,57 @@ fn a_guest_run_that_an_edit_overtook_starts_again_at_once() {
         e.shutdown().unwrap();
     }
 }
+
+// 032-1160: a browser group creates a runtime file on the guest. The
+// worktree has none, including when a later pass reads the same file.
+fn browser(read: &str, rewritten: bool) -> (Scratch, WorktreeEngine) {
+    let t = Scratch::new("browser");
+    t.write(
+        "squeal.config.json",
+        r#"{
+        "checks":[{"name":"browser","runner":"vitest","at":"edit","maxParallel":1,"maxWorkers":1}],
+        "runtimeFiles":[{"project":"","tests":["a.test.mjs"],"paths":["made"],"createdByRun":true}],
+        "baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}
+    }"#,
+    );
+    if rewritten {
+        fs::write(
+            t.0.join("reads"),
+            r#"{"a.test.mjs":{"rewritten":["made"]}}"#,
+        )
+        .unwrap();
+    }
+    let peer = object! {"files"=>array!["a.test.mjs"],"made"=>true,"read"=>read};
+    let mut e = setup(&t, lane("box", "not-run"), peer);
+    e.wake_remote(true).unwrap();
+    (t, e)
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_runtime_file_read_on_the_guest_is_proved_there() {
+    for (path, rewritten) in [("made", false), ("", true)] {
+        let (_t, mut e) = browser(path, rewritten);
+        let b = result(&mut e, 0);
+        assert_eq!(b.files[0].decision, Decision::Accepted, "{path} {b:?}");
+        assert_eq!(b.files[0].remote.as_deref(), Some("box"));
+        assert!(e.status().files[0].current);
+        e.shutdown().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_unrelated_guest_only_read_keeps_its_refusal_instead_of_running_again() {
+    let (_t, mut e) = browser("unrelated", false);
+    let b = result(&mut e, 0);
+    assert_eq!(b.files[0].decision, Decision::Unknown, "{b:?}");
+    assert_eq!(e.status().files[0].phase, Some(Phase::Unknown));
+    assert!(!e.status().files[0].current);
+    let reason = b.files[0].states[0].summary.as_ref().unwrap().to_string();
+    assert!(
+        reason.contains("unrelated exists only on the remote"),
+        "{reason}"
+    );
+    e.shutdown().unwrap();
+}
