@@ -166,6 +166,8 @@ pub fn states_sections(
         retries: &retries,
         load: &load,
         queue_known: inputs.queue.known(header.revision),
+        queue: inputs.queue,
+        revision: header.revision,
     };
     let outstanding = outstanding::OutstandingReads {
         reads: &reads,

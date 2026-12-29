@@ -62,7 +62,10 @@ impl Scheduler {
                 e.claim.owner = None;
             }
             _ if e.explicit || now >= end => return false,
-            Some(Peer::Running(owner)) => e.claim.owner = Some(owner),
+            Some(Peer::Running(owner)) => {
+                self.peer_waits.insert(id);
+                e.claim.owner = Some(owner);
+            }
             None => e.claim.owner = None,
         }
         self.defer(id, key, end.min(now.saturating_add(1000)))
@@ -80,5 +83,25 @@ impl Scheduler {
         } else {
             false
         }
+    }
+}
+
+impl Scheduler {
+    /// A named wait, a replacement key or an expired delay no longer counts.
+    pub fn waiting_for(&self, id: FileId, now: u64) -> Option<&str> {
+        let e = self.files.get(&id)?;
+        (e.phase == Phase::Queued && e.ready_at > now).then_some(e.claim.owner.as_deref())?
+    }
+
+    /// For ps, sampled once a second. Only visit files that have waited.
+    pub fn peer_wait(&mut self, now: u64) -> Option<(usize, String)> {
+        if self.peer_waits.is_empty() {
+            return None;
+        }
+        let mut ids = std::mem::take(&mut self.peer_waits);
+        ids.retain(|&id| self.waiting_for(id, now).is_some());
+        self.peer_waits = ids;
+        let owner = self.waiting_for(*self.peer_waits.first()?, now)?;
+        Some((self.peer_waits.len(), owner.to_owned()))
     }
 }

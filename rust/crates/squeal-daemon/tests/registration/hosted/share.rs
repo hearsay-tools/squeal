@@ -229,3 +229,35 @@ fn a_killed_daemons_running_row_is_not_a_live_claim() {
     assert!(!retire(&other).failed);
     assert_eq!(h.finish(), Health::Ended);
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn status_gets_the_wait_only_for_the_queued_key_and_ps_gets_one_count() {
+    let (h, peer, starts) = pair("claim-status", BLOCK);
+    let owner = h.start(&h.repo.root).unwrap();
+    wait(|| starts.exists());
+    let other = h.start(&peer).unwrap();
+    let row = || {
+        h.repo.read(|tx| {
+            tx.query_row(
+                "SELECT value FROM meta WHERE key=?",
+                [format!("claim-wait:{}", id(&peer))],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+        })
+    };
+    wait(|| row() == Some(format!("1:{}", id(&h.repo.root))));
+    let status = other
+        .checkpoint(crate::daemon::socket::Checkpoint::report(), end())
+        .unwrap();
+    assert_eq!(
+        status["queue"]["claims"]["0"].as_str(),
+        Some(id(&h.repo.root).as_str())
+    );
+    assert!(!retire(&owner).failed);
+    wait(|| current(&other));
+    wait(|| row().is_none());
+    assert!(!retire(&other).failed);
+    assert_eq!(h.finish(), Health::Ended);
+}

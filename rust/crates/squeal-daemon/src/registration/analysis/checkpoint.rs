@@ -62,20 +62,47 @@ const MAX_QUEUE: usize = MAX_REPLY / 2;
 
 /// What the scheduler holds, by key: the store has it only after a stop
 /// (032-575). `null` when it does not fit: a cut list would read as whole.
-fn queue<'a>(files: impl Iterator<Item = (&'a str, Phase)>, whole: bool, mut left: usize) -> Value {
+fn queue<'a>(
+    files: impl Iterator<Item = (&'a str, Phase, Option<&'a str>)>,
+    whole: bool,
+    mut left: usize,
+) -> Value {
     let (mut queued, mut running) = (Vec::new(), Vec::new());
-    for (key, phase) in files {
+    // Optional hints index the queued array. Never displace queue keys
+    // when the bounded response has no room for a reason.
+    let mut hints = Vec::new();
+    for (key, phase, owner) in files {
         // Its quotes and comma.
         let Some(rest) = left.checked_sub(key.len() + 3) else {
             return Value::Null;
         };
         left = rest;
         match phase {
-            Phase::Queued => queued.push(Value::from(key)),
+            Phase::Queued => {
+                if let Some(owner) = owner {
+                    hints.push((queued.len(), owner));
+                }
+                queued.push(Value::from(key));
+            }
             _ => running.push(Value::from(key)),
         }
     }
-    object! {"whole"=>whole,"queued"=>queued,"running"=>running}
+    let mut reply = object! {"whole"=>whole,"queued"=>queued,"running"=>running};
+    if !hints.is_empty()
+        && let Value::Object(o) = &mut reply
+    {
+        let mut claims = squeal_json::Object::new();
+        for (i, id) in hints {
+            // Hex worktree ids; index, punctuation and quotes fit in 32 bytes.
+            if id.len() + 32 > left {
+                break;
+            }
+            claims.insert(i.to_string(), id);
+            left -= id.len() + 32;
+        }
+        o.insert("claims", claims);
+    }
+    reply
 }
 
 #[derive(Default)]
@@ -320,7 +347,7 @@ impl Analysis {
         if q.queue
             && let Value::Object(o) = &mut reply
         {
-            o.insert("queue", queue(e.unfinished(), whole, MAX_QUEUE));
+            o.insert("queue", queue(e.queue_status(), whole, MAX_QUEUE));
         }
         Ok(reply)
     }
@@ -329,7 +356,7 @@ impl Analysis {
 #[test]
 fn a_queue_that_does_not_fit_is_not_told_at_all() {
     let keys: Vec<_> = (0..100).map(|i| format!("{i:064}")).collect();
-    let files = || keys.iter().map(|k| (k.as_str(), Phase::Queued));
+    let files = || keys.iter().map(|k| (k.as_str(), Phase::Queued, None));
     let all = queue(files(), true, 100 * 67);
     assert_eq!(all["queued"].as_array().unwrap().len(), 100);
     assert!(squeal_json::to_string(&all["queued"]).len() <= 100 * 67 + 2);
