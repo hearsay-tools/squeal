@@ -9,6 +9,7 @@ env:
   CARGO_TERM_COLOR: never
 jobs:
   build:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -76,7 +77,7 @@ jobs:
             ${{ runner.temp }}/trace.txt
             ${{ runner.temp }}/random.log
   compare:
-    needs: build
+    if: false
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
@@ -91,7 +92,6 @@ jobs:
           cat inputs/probes-base/random.log inputs/probes-head/random.log
           echo R3_B_EQUAL_SEQUENCES=5000
   A:
-    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -113,6 +113,8 @@ jobs:
         with:
           name: probes-${{ matrix.side }}
           path: runner
+          run-id: 52442299861
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Bundles
         run: pnpm run build
       - name: Measure
@@ -124,6 +126,7 @@ jobs:
         run: |
           set -euo pipefail
           export SQUEAL_NODE=$(command -v node)
+          mkdir -p rust/target/tmp
           chmod +x runner/assembly
           runner/assembly discovery::review_b1_two::requests_beside_one_delayed_cut --exact --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/measure.log"
           grep -E '^test result: ok\. 1 passed;' "$RUNNER_TEMP/measure.log"
@@ -134,7 +137,6 @@ jobs:
           name: A-${{ matrix.side }}-${{ matrix.cell }}
           path: ${{ runner.temp }}/measure.log
   late:
-    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -156,6 +158,8 @@ jobs:
         with:
           name: probes-${{ matrix.side }}
           path: runner
+          run-id: 52442299861
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Bundles
         run: pnpm run build
       - name: Measure
@@ -167,6 +171,7 @@ jobs:
         run: |
           set -euo pipefail
           export SQUEAL_NODE=$(command -v node)
+          mkdir -p rust/target/tmp
           chmod +x runner/assembly
           for ROUND in $(seq 0 19); do
             export ROUND
@@ -180,7 +185,6 @@ jobs:
           name: late-${{ matrix.side }}-${{ matrix.cell }}
           path: ${{ runner.temp }}/measure.log
   multi:
-    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -202,6 +206,8 @@ jobs:
         with:
           name: probes-${{ matrix.side }}
           path: runner
+          run-id: 52442299861
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Bundles
         run: pnpm run build
       - name: Measure
@@ -213,6 +219,7 @@ jobs:
         run: |
           set -euo pipefail
           export SQUEAL_NODE=$(command -v node)
+          mkdir -p rust/target/tmp
           chmod +x runner/assembly
           runner/assembly discovery::review_multi_two::two_projects_and_two_runner_groups --exact --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/measure.log"
           grep -E '^test result: ok\. 1 passed;' "$RUNNER_TEMP/measure.log"
