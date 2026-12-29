@@ -13,6 +13,7 @@ mod moments;
 mod move_up;
 mod movement;
 mod no_result;
+mod partial;
 mod pace;
 mod pruned;
 mod queue;
