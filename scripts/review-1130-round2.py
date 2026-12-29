@@ -78,7 +78,14 @@ appendFileSync('../ends',JSON.stringify(row)+'\\n');}});
             cli(roots[stop],'stop','--until-start');totals['stops']+=1
             assert wait(lambda:bool(pending())), 'no claim remains at kill'
             owners=daemons(repo/'.git');assert len(owners)==1,owners
-            oldpid=owners[0];killed_rows=len(pending());assert killed_rows>0, 'claim expired between observation and kill'
+            oldpid=owners[0]
+            # The edit can cancel a tier during the /proc scan. Observe its replacement
+            # after that scan, and signal immediately after the positive SQL snapshot.
+            claim_deadline=time.monotonic()+15
+            killed_rows=len(pending())
+            while not killed_rows and time.monotonic()<claim_deadline:
+                time.sleep(.02);killed_rows=len(pending())
+            assert killed_rows>0, 'no claim after edit cancellation settled'
             os.kill(oldpid,signal.SIGKILL);assert wait(lambda:not live(oldpid)), 'daemon survived SIGKILL';totals['kills']+=1
             # Stop the fixture's now-orphaned test children; never signal an unrecorded pid.
             for row in rows(home/'starts'):
