@@ -1,0 +1,64 @@
+name: Review 1137 file preservation
+on:
+  push:
+    branches: [cez/60735288-rev-1137]
+permissions:
+  contents: read
+jobs:
+  files:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.1'
+      - name: Toolchain
+        working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Build each version once
+        shell: bash
+        run: |
+          mkdir bins
+          cd rust
+          cargo build --locked -j 6 -p squeal-cli --bin squeal
+          cp target/debug/squeal ../bins/head
+          git diff --exit-code
+          git checkout f76c0b7563bea14a9287e96caa15ca6b89fd16a2 -- crates/squeal-cli/src/lifecycle/remove.rs crates/squeal-cli/src/setup/block.rs crates/squeal-cli/src/setup/mod.rs crates/squeal-cli/Cargo.toml Cargo.lock
+          cargo build --locked -j 6 -p squeal-cli --bin squeal
+          cp target/debug/squeal ../bins/base
+          git restore --source fb797647cd05d64527475802ded5cfab3a6e707d --staged --worktree .
+          cd ..
+          git show squeal--v0.1.812:plugins/claude-code/dist/cli/squeal.mjs > stable.mjs
+          if [ "$RUNNER_OS" = Linux ]; then cc -shared -fPIC fault.c -ldl -o fault.so; fi
+      - name: Generated files and individual controls, raw rows
+        run: python3 -u review1137.py
+      - name: Mutation per removal guard
+        if: runner.os == 'Linux'
+        run: python3 -u mutations1137.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1137-${{ runner.os }}
+          path: |
+            raw.json
+            baseline.json
+            mutations.json
