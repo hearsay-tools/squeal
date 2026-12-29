@@ -202,3 +202,59 @@ fn a_place_overrides_only_what_differs() {
         check(at, facts.startup_reads, |r| r.startup_reads);
     }
 }
+
+#[test]
+fn prepared_node_projects_never_get_a_background_host() {
+    for at in everywhere()
+        .into_iter()
+        .filter(|at| at.runner == Some(Kind::NodeTest))
+    {
+        let home = Home::new();
+        home.configure(at, "");
+        let path = home.0.join("repo/squeal.config.json");
+        let text = fs::read_to_string(&path).unwrap().replace(
+            r#""name":"p""#,
+            r#""name":"p","prepare":{"command":["node","prepare.mjs"]}"#,
+        );
+        fs::write(path, text).unwrap();
+        let config = Config::read(&home.registration(at, true)).unwrap();
+        assert_eq!(config.facts.runner_kind("p"), Kind::NodeTest);
+        assert!(config.hosts.is_empty(), "{at:?}");
+    }
+}
+
+#[test]
+fn invalid_settings_preserve_key_inputs_and_broken_json_keeps_the_whole_policy() {
+    let at = At { runner: Some(Kind::NodeTest), place: Place::JsHere };
+    for (key, valid, invalid) in [
+        ("inputs", r#"["data"]"#, "false"),
+        ("runtimeFiles", r#"[{"project":"p","tests":["*.js"],"paths":["data"]}]"#, "[{}]"),
+        ("env", r#"{"allowlist":["CI"]}"#, r#"{"allowlist":123}"#),
+        ("remote", r#"{"allowed":false}"#, r#"{"allowed":1}"#),
+    ] {
+        let home = Home::new();
+        let good = format!(r#""{key}":{valid},"checks":[{{"name":"suite","runner":"nodeTest","at":"manual"}}],"#);
+        let (reg, config) = read(&home, at, &good, true);
+        let mut engine = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+        let before = config.loaded;
+        for (text, unparsed) in [("{", true), ("[]", true), (invalid, false)] {
+            if unparsed { home.write("repo/squeal.config.json", text); } else {
+                home.configure(at, &format!(r#""{key}":{text},"runner":{{"tierSize":2}},"#));
+            }
+            assert!(Config::read(&engine.reg).is_err());
+            engine.reconcile();
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while engine.status_view().policy().problems.is_empty() || engine.status_view().policy().unparsed != unparsed {
+                engine.step(0, 1000).unwrap();
+                assert!(engine.control().problem.is_none(), "{key}: {:?}",engine.control());
+                assert!(std::time::Instant::now() < end);
+            }
+            let after = engine.status_view().policy();
+            assert_eq!(after.policy.get(key), before.policy.get(key), "{key}");
+            if unparsed { assert_eq!(after.policy, before.policy); } else {
+                assert_eq!(after.policy.get("runner").unwrap()["tierSize"], 2);
+            }
+        }
+        engine.shutdown().unwrap();
+    }
+}
