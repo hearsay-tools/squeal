@@ -10,6 +10,29 @@ import type { Case } from "../../case.js";
 export const OBSERVED_WRITTEN: readonly Case[] = [
   {
     kind: "observe",
+    name: "a recorder error after a successful write and a noncanonical path",
+    why: "032-1136: optional evidence can fail or be refused without changing a test's own calls or the recorded inputs",
+    input: {
+      files: { "test/scratch.js": "" },
+      testFile: "test/scratch.js",
+      script: [
+        'const fs = require("node:fs");',
+        'fs.mkdirSync("cache/dir", { recursive: true });',
+        "const split = String.prototype.split;",
+        "String.prototype.split = function(...args) {",
+        '  if (String(this) === "cache/dir/out") throw Error("test spy");',
+        "  return split.apply(this, args);",
+        "};",
+        'fs.writeFileSync("cache/dir/out", "mine");',
+        "String.prototype.split = split;",
+        'fs.readFileSync("cache/dir/out", "utf8");',
+        'fs.writeFileSync("cache/dir/../dir/other", "mine");',
+        'fs.readFileSync("cache/dir/other", "utf8");',
+      ].join("\n"),
+    },
+  },
+  {
+    kind: "observe",
     name: "an incomplete recording beside a fixed rewrite",
     why: "032-1136: a missing stream can veto only the new ownership evidence",
     input: {
