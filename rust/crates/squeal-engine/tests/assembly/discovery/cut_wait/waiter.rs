@@ -90,3 +90,25 @@ fn waiting_for_the_cut_result_without_a_promotion() {
     e.await_files(&[(other.file, other.key)]);
     answer(&t, e);
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn again_before_the_edit_joins_the_running_file() {
+    let t = Scratch::new("late-again-before");
+    let mut reg = wrapped(&t);
+    reg.long_listing = 0;
+    let mut e = busy(&t, reg);
+    gate(&t);
+    busy::backlog(&t, &mut e);
+    listed_beside(&t, &mut e);
+    let other = file(&e, OTHER);
+    assert!(matches!(
+        other.phase,
+        Some(squeal_scheduler::Phase::Running(_))
+    ));
+    e.request_again(&[other.file], false).unwrap();
+    edit(&t, &mut e, "leaf.mjs", "export default 2;");
+    assert_eq!(lists(&mut e, |e| e.control().ready), 1);
+    assert!(e.control().executing && !e.partial_inventory());
+    answer(&t, e);
+}
