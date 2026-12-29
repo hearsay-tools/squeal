@@ -61,8 +61,10 @@ fn even_of_a_tie(x: f64, digits: &str, n: i32) -> Option<String> {
         return None;
     }
     let k = digits.len();
-    // A cheap filter first: rounded to k + 1 digits, the last must be a 5.
-    if !decimal(x, k).0.ends_with('5') {
+    // An exact tie has k + 1 significant digits ending in 5, so rounding to that
+    // precision preserves them. Shorter decimals such as 1.5 cannot be a tie.
+    let (rounded, _) = decimal(x, k);
+    if rounded.len() != k + 1 || !rounded.ends_with('5') {
         return None;
     }
     // Every double's exact decimal value has at most 767 significant digits.
@@ -135,5 +137,21 @@ mod tests {
         assert_eq!(number(f64::NAN), "NaN");
         assert_eq!(number(f64::INFINITY), "Infinity");
         assert_eq!(number(f64::NEG_INFINITY), "-Infinity");
+    }
+
+    #[test]
+    fn short_dyadics_ending_in_five_keep_their_digits() {
+        for (x, expected) in [
+            (1.5, "1.5"),
+            (12.5, "12.5"),
+            (0.125, "0.125"),
+            (1.25, "1.25"),
+            (2.75, "2.75"),
+            (1.5e20, "150000000000000000000"),
+            (1.5e21, "1.5e+21"),
+        ] {
+            assert_eq!(number(x), expected);
+            assert_eq!(number(-x), format!("-{expected}"));
+        }
     }
 }
