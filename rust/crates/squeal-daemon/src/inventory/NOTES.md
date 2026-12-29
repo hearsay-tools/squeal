@@ -139,7 +139,12 @@ value are, inside the transaction, as after the last job here. Any commit of
 another process, a new connection, a failed or ambiguous write or a restart
 loses it, and the next publication looks at every row.
 
-- A file with everything in place is left as it is.
+- A file with everything in place is left as it is. After a foreign commit,
+  `prepare` still compares the full list and stored walk. It can recover the
+  producer only for the matching binding (writer, times, key and walk hash),
+  method and completeness, without a package or own proof. `last` checks
+  the peer key again, even if it lost that key between parts. The closure
+  marker alone says nothing about changes to the walks and bindings.
 - Another publisher leaves a list with its writer and time only for the same
   list digest, exact stored walk (key, environment and hash) and binding state,
   while that producer still holds the key in this transaction (032-1118).

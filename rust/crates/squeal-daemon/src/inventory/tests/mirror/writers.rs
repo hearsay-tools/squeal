@@ -82,22 +82,76 @@ fn a_peer_repairs_only_lists_whose_producer_lost_its_key() {
     }
 }
 
+fn prepare(store: &mut Store, inv: &Inventory) {
+    let tx = store.db.transaction().unwrap();
+    inv.prepare(&tx, 0, parts::far()).unwrap();
+    tx.commit().unwrap();
+}
+
 #[test]
-fn an_older_binding_is_not_proof_after_an_external_write() {
+fn a_foreign_commit_costs_a_full_read_not_a_rewrite() {
     let mut store = Store::new();
-    let (a, mut b) = (listing("a", 1), listing("b", 1));
+    let (a, mut b) = (listing("a", 8), listing("b", 8));
     store.publish(&a);
+    store.publish(&b);
     store
         .other
-        .execute("UPDATE test_files SET updated_at=778", [])
+        .execute("INSERT INTO meta VALUES('foreign','y')", [])
         .unwrap();
-    b.at = 779;
+    b.at += 1;
+    TEXTS.take();
+    let before = store.db.total_changes();
+    prepare(&mut store, &b);
     store.publish(&b);
-    assert_eq!(
-        store.count(
+    assert_eq!(TEXTS.take(), 8);
+    assert_eq!(store.db.total_changes() - before, 0);
+}
+
+#[test]
+fn only_the_exact_bound_write_survives_a_cold_read() {
+    for damage in [
+        "UPDATE test_files SET updated_at=778",
+        "UPDATE test_files SET complete=1",
+        "UPDATE test_files SET method='other'",
+        "UPDATE test_files SET closure_paths='[]'",
+        "UPDATE test_file_list_walks SET list_updated_at=1",
+        "UPDATE test_file_list_walks SET list_updated_by='other'",
+        "UPDATE test_file_list_walks SET recorded_at=0",
+        "UPDATE test_file_list_walks SET key='other'",
+        "UPDATE test_file_list_walks SET walk_hash='other'",
+        "DELETE FROM test_file_list_walks",
+        "INSERT INTO test_file_list_package_views VALUES ('app','t0','[]','old')",
+        "INSERT INTO test_file_own_walks VALUES ('a','app','t0','k0','old',777)",
+    ] {
+        let mut store = Store::new();
+        let (a, mut b) = (listing("a", 1), listing("b", 1));
+        store.publish(&a);
+        store.other.execute(damage, []).unwrap();
+        b.at = 779;
+        prepare(&mut store, &b);
+        store.publish(&b);
+        let repaired =
             "SELECT count(*) FROM test_files JOIN test_file_list_walks USING(project,path)
-        WHERE updated_by='b' AND list_updated_by='b' AND updated_at=779 AND list_updated_at=779"
-        ),
-        1
-    );
+            WHERE updated_by='b' AND list_updated_by='b' AND updated_at=779 AND list_updated_at=779
+            AND recorded_at=779 AND complete=0 AND key='k0'";
+        assert_eq!(store.count(repaired), 1, "{damage}");
+        assert_eq!(
+            store.count("SELECT count(*) FROM test_file_list_package_views"),
+            0
+        );
+    }
+}
+
+#[test]
+fn a_key_lost_between_parts_ends_the_cold_proof() {
+    let mut store = Store::new();
+    let (a, b) = (listing("a", 1), listing("b", 1));
+    store.publish(&a);
+    forget();
+    prepare(&mut store, &b);
+    let tx = store.db.transaction().unwrap();
+    results::invalidate(&tx, "a", None).unwrap();
+    tx.commit().unwrap();
+    store.publish(&b);
+    assert_eq!(trusted(&store, "b"), 1);
 }

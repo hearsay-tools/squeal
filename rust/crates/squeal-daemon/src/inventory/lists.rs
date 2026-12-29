@@ -1,9 +1,10 @@
 //! The list of paths of each test file. Keep the actual writer of a reused list.
-use super::{File, TestFileRef};
-use rusqlite::{Result, Statement, Transaction, params};
+use super::{File, TestFileRef, mirror::Walk};
+use rusqlite::{OptionalExtension, Result, Statement, Transaction, params};
 
 pub(super) struct Lists<'a> {
     put: Statement<'a>,
+    producer: Statement<'a>,
     claim: Statement<'a>,
     package: Statement<'a>,
     unpack: Statement<'a>,
@@ -24,6 +25,16 @@ impl<'a> Lists<'a> {
                     complete=0,method=excluded.method,updated_at=excluded.updated_at,updated_by=excluded.updated_by
                  WHERE (?6 AND (updated_at<>excluded.updated_at OR updated_by<>excluded.updated_by
                     OR complete<>0 OR method<>excluded.method)) OR closure_paths<>excluded.closure_paths",
+            )?,
+            producer: tx.prepare(
+                "SELECT t.updated_by FROM test_files t JOIN test_file_list_walks w USING(project,path)
+                 JOIN test_file_keys k ON k.worktree_id=t.updated_by AND k.project=t.project AND k.path=t.path
+                 WHERE t.project=?1 AND t.path=?2 AND t.complete=0 AND t.method='static imports plus declared inputs'
+                   AND w.key=?3 AND k.key=w.key AND w.walk_hash=?4 AND w.list_updated_by=t.updated_by
+                   AND w.list_updated_at=t.updated_at AND w.recorded_at=t.updated_at
+                   AND NOT EXISTS (SELECT 1 FROM test_file_list_package_views WHERE project=?1 AND path=?2)
+                   AND NOT EXISTS (SELECT 1 FROM test_file_own_walks
+                       WHERE worktree_id=t.updated_by AND project=?1 AND path=?2)",
             )?,
             claim: tx.prepare(
                 "UPDATE test_files SET complete=0,method='static imports plus declared inputs',
@@ -48,14 +59,25 @@ impl<'a> Lists<'a> {
         self.unpack(file)
     }
 
-    /// Nobody is the producer, so no reader trusts it.
-    pub fn ahead(&mut self, file: &TestFileRef, row: &File) -> Result<()> {
+    /// A changed list has no producer until publication. If the full text
+    /// matched instead, recover the writer only for the exact bound walk.
+    pub fn ahead(
+        &mut self,
+        file: &TestFileRef,
+        row: &File,
+        walk: Option<&Walk>,
+    ) -> Result<Option<String>> {
         // The same length: a page that only holds paths stays as it is later.
         let nobody = "-".repeat(self.by.len());
         if self.put(file, row, &nobody, false)? {
             self.unpack(file)?;
+            return Ok(None);
         }
-        Ok(())
+        let Some(walk) = walk.filter(|_| row.has_view) else {
+            return Ok(None);
+        };
+        let id = params![file.project, file.path, walk.key, walk.hash];
+        self.producer.query_row(id, |r| r.get(0)).optional()
     }
 
     /// Become the producer of the stored list, without its text. False if the

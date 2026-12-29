@@ -39,14 +39,16 @@ impl<'a> Rows<'a> {
         if same && old.is_some_and(|s| s.walk == walk) {
             return Ok(());
         }
-        if !same {
-            self.lists.ahead(file, row)?;
-        }
+        let by = if same {
+            None
+        } else {
+            self.lists.ahead(file, row, walk.as_ref())?
+        };
         let shared = Shared {
             list,
-            by: None,
+            bound: by.is_some(),
+            by: by.map(Arc::from),
             walk,
-            bound: false,
         };
         mirror.files.insert(file.clone(), shared);
         Ok(())
