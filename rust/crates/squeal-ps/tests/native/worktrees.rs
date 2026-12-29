@@ -439,3 +439,77 @@ fn a_lock_line_with_another_device_is_still_served() {
     let text = clone.text(&[]);
     assert_eq!(cells(&text), pair("2 worktrees", "17 pending"));
 }
+
+#[test]
+fn on_request_is_not_pending_in_the_tree_or_total() {
+    let clone = Clone::new("on-request");
+    clone.serve("app", 3, 1);
+    clone.serve("trees/other", 2, 0);
+    fs::write(clone.base().join("app/squeal.config.json"),
+        r#"{"vitest":[{"name":"p"}],"checks":[{"name":"browser","runner":"vitest","at":"manual","tests":["queued-[01].test.ts","running-0.test.ts"]}]}"#).unwrap();
+    let db = Connection::open(clone.store()).unwrap();
+    db.execute(
+        "UPDATE test_file_keys SET key=NULL WHERE path='queued-0.test.ts'",
+        [],
+    )
+    .unwrap();
+    let text = clone.text(&["--full"]);
+    assert_eq!(
+        cells(&text),
+        pair(
+            "2 worktrees",
+            "1 running, 3 pending, 2 on request (squeal run browser)"
+        )
+    );
+    assert!(
+        lines(&text)[1].ends_with("1 running, 1 pending, 2 on request (squeal run browser)"),
+        "{text}"
+    );
+    assert!(lines(&text)[2].ends_with("2 pending"));
+    let row = clone.json();
+    assert_eq!(row["work"]["running"], 1);
+    assert_eq!(row["work"]["pending"], 3);
+    assert_eq!(row["work"]["onRequest"], 2);
+    assert_eq!(row["worktrees"][0]["onRequest"], 2);
+    assert_eq!(row["worktrees"][1]["onRequest"], 0);
+}
+
+#[test]
+fn a_remote_wait_is_named_only_for_matching_pending_work() {
+    let clone = Clone::new("remote-wait");
+    clone.serve("app", 1, 0);
+    let db = Connection::open(clone.store()).unwrap();
+    db.execute("INSERT INTO meta(key,value) SELECT 'remote-summary:'||id,'stack dormant: starts on first code edit or squeal run (test)' FROM worktrees", []).unwrap();
+    assert_eq!(
+        cells(&clone.text(&[])),
+        pair("app", "1 pending (remote dormant)")
+    );
+    clone.serve("trees/other", 2, 0);
+    let text = clone.text(&["--full"]);
+    assert_eq!(cells(&text), pair("2 worktrees", "3 pending"));
+    assert!(lines(&text)[1].ends_with("1 pending (remote dormant)"));
+    assert!(lines(&text)[2].ends_with("2 pending"));
+}
+
+#[test]
+fn a_checkpoint_only_asks_for_its_own_manual_files() {
+    let clone = Clone::new("checkpoint-selection");
+    clone.serve("app", 2, 0);
+    fs::write(clone.base().join("app/squeal.config.json"),
+        r#"{"vitest":[{"name":"p"}],"checks":[{"name":"browser","runner":"vitest","at":"manual"}]}"#).unwrap();
+    let db = Connection::open(clone.store()).unwrap();
+    db.execute(r#"INSERT INTO checkpoints(id,worktree_id,revision,kind,test_files,started_at)
+        SELECT 'one',id,1,'run-all','[{"project":"p","path":"queued-0.test.ts"}]',1 FROM worktrees"#, []).unwrap();
+    db.execute(
+        "INSERT INTO meta(key,value) SELECT 'remote-summary:'||id,'box: connecting' FROM worktrees",
+        [],
+    )
+    .unwrap();
+    assert_eq!(
+        cells(&clone.text(&[])),
+        pair(
+            "app",
+            "1 pending (remote starting), 1 on request (squeal run browser)"
+        )
+    );
+}

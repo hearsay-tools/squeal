@@ -3,18 +3,22 @@
 //! until it has closed it (`squeal-daemon`'s `root_lock.rs`), so the locks of its open files say
 //! what is open now. The store cannot: a row and its `serving` time outlive the close.
 
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::io::ErrorKind::{NotADirectory, NotFound};
 use std::path::Path;
 
 use rusqlite::Connection;
+use squeal_remote::summary::{RemoteState, summary_facts};
+use squeal_store::repos::TestFileRef;
 
 use crate::PsSource;
 use crate::model::discover::{FoundDaemon, lock_file_parts};
 use crate::model::pids::PidMap;
 use crate::model::sql::{all, get};
 use crate::model::types::PsUnknown;
-use crate::model::work::{PENDING, open_store};
+use crate::model::work::open_store;
+use squeal_policy::{facts::PolicyFacts, load_bounded_policy};
 
 /// One worktree a native daemon serves. Without a readable store only its id is known.
 #[derive(Debug, Clone, PartialEq)]
@@ -24,6 +28,11 @@ pub struct ServedWorktree {
     /// Test files that wait, and that run.
     pub pending: Option<f64>,
     pub running: Option<f64>,
+    /// Manual test files apart from pending, with their configured names.
+    pub on_request: Option<f64>,
+    pub request_groups: BTreeSet<String>,
+    /// Only a published remote state. Not inferred from the number of runners.
+    pub wait: Option<&'static str>,
 }
 
 /// By daemon pid; a daemon whose open files cannot be read has no entry.
@@ -92,6 +101,9 @@ fn bare(id: &str) -> ServedWorktree {
         root: None,
         pending: None,
         running: None,
+        on_request: None,
+        request_groups: BTreeSet::new(),
+        wait: None,
     }
 }
 
@@ -108,27 +120,104 @@ fn read_store(path: &str, ids: &[String]) -> Result<Vec<ServedWorktree>, String>
             "its store {path} changed while it was read without its WAL"
         ));
     }
-    rows.map_err(|e| format!("its store {path} cannot be read: {e}"))
+    let rows = rows.map_err(|e| format!("its store {path} cannot be read: {e}"))?;
+    // Never hold the read transaction while opening worktree policy files.
+    Ok(rows.into_iter().map(Reading::classify).collect())
 }
 
-fn read_one(db: &Connection, id: &str) -> Result<ServedWorktree, String> {
+struct Reading {
+    work: ServedWorktree,
+    queued: Vec<TestFileRef>,
+}
+
+impl Reading {
+    fn classify(self) -> ServedWorktree {
+        let mut work = self.work;
+        let Some(root) = work.root.as_deref().filter(|_| !self.queued.is_empty()) else {
+            return work;
+        };
+        let root = Path::new(root);
+        // If policy can't be read, keep the store's counts. A missing key or
+        // a familiar file suffix does not identify a manual group.
+        let Ok(policy) = load_bounded_policy(root) else {
+            return work;
+        };
+        let Ok(facts) = PolicyFacts::of(root, &policy) else {
+            return work;
+        };
+        if !facts.checks() {
+            return work;
+        }
+        let mut requested = 0;
+        for TestFileRef { project, path } in self.queued {
+            let group = facts.group_of(&project, &path.encode_utf16().collect::<Vec<_>>());
+            if group.at == "manual" {
+                work.request_groups
+                    .insert(group.name.to_string_lossy().into_owned());
+                requested += 1;
+            }
+        }
+        work.pending = work.pending.map(|n| n - f64::from(requested));
+        work.on_request = Some(f64::from(requested));
+        work
+    }
+}
+
+fn read_one(db: &Connection, id: &str) -> Result<Reading, String> {
+    let mut work = bare(id);
+    let mut queued = vec![];
     let Some(row) = get(db, "SELECT root FROM worktrees WHERE id = ?", [id])? else {
-        return Ok(bare(id));
+        return Ok(Reading { work, queued });
     };
-    let (mut pending, mut running) = (0.0, 0.0);
-    for r in all(db, PENDING, [id])? {
+    work.root = Some(row.text("root")?);
+    let mut running = 0.0;
+    let sql = "SELECT project,path,pending FROM test_file_keys
+               WHERE worktree_id=? AND pending IS NOT NULL";
+    for r in all(db, sql, [id])? {
         match r.text("pending")?.as_str() {
-            "queued" => pending = r.num("n")?,
-            "running" => running = r.num("n")?,
+            "queued" => queued.push(TestFileRef::new(r.text("project")?, r.text("path")?)),
+            "running" => running += 1.0,
             _ => {}
         }
     }
-    Ok(ServedWorktree {
-        id: id.to_owned(),
-        root: Some(row.text("root")?),
-        pending: Some(pending),
-        running: Some(running),
-    })
+    work.running = Some(running);
+    work.pending = Some(queued.len() as f64);
+    work.on_request = Some(0.0);
+    if !queued.is_empty() {
+        let meta = "SELECT value FROM meta WHERE key=?";
+        if let Some(row) = get(db, meta, [format!("remote-summary:{id}")])? {
+            work.wait = remote_wait(&row.text("value")?);
+        }
+        // A fast checkpoint need not ask for a manual group. Use the actual selection.
+        let open = "SELECT test_files FROM checkpoints WHERE worktree_id=?
+                    AND kind='run-all' AND end_state IS NULL";
+        let mut asked = HashSet::new();
+        for row in all(db, open, [id])? {
+            let files = row.text("test_files")?;
+            if let Ok(squeal_json::Value::Array(files)) = squeal_json::parse(&files) {
+                asked.extend(files.iter().filter_map(TestFileRef::from_json));
+            }
+        }
+        queued.retain(|file| !asked.contains(file));
+    }
+    Ok(Reading { work, queued })
+}
+
+fn remote_wait(line: &str) -> Option<&'static str> {
+    let summary = summary_facts(line);
+    if summary.lease_wait.is_some() {
+        Some("waiting for lease")
+    } else if summary.dormant {
+        Some("remote dormant")
+    } else if line.starts_with("stack: finding a free pool of ") {
+        Some("finding pool")
+    } else {
+        match summary.state {
+            Some(RemoteState::Connecting) => Some("remote starting"),
+            Some(RemoteState::Sleeping) => Some("remote asleep"),
+            _ => None,
+        }
+    }
 }
 
 /// The daemon holds the lock of a deleted worktree until it notices.

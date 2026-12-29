@@ -123,6 +123,7 @@ pub struct PsDaemon {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PsWork {
     pub pending: Option<f64>,
+    pub on_request: Option<f64>,
     pub running: Option<f64>,
     pub tiers: Vec<PsTier>,
     pub checkpoints: Vec<PsCheckpoint>,

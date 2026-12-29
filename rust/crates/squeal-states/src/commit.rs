@@ -62,6 +62,7 @@ enum Report {
         unanswered: i64,
         files: Vec<Value>,
         lint: Option<Lint>,
+        updated: bool,
     },
 }
 
@@ -98,6 +99,7 @@ fn parse(raw: &Value) -> Option<Report> {
     Some(Report::Done {
         commit,
         tests,
+        updated: raw["updated"].as_bool() == Some(true),
         untracked: positive("untracked"),
         unanswered: positive("unanswered"),
         files: not_determined(tests_raw.get("notDeterminedFiles")),
@@ -218,6 +220,7 @@ fn report_text(report: &Report) -> JsString {
         untracked,
         unanswered,
         lint,
+        updated,
         ..
     } = report
     else {
@@ -226,7 +229,14 @@ fn report_text(report: &Report) -> JsString {
     let [_, failures, not_determined, running, unknown] = *tests;
     let mut parts = vec![JsString::from(plural(failures, "known failure").as_str())];
     if let Some(lint) = lint {
-        parts.extend(lint_parts(lint));
+        // The one update is final. A residual count says what was pending
+        // when this report was made, not what the lint lane is doing now.
+        let phase = if *updated {
+            "pending at report time"
+        } else {
+            "still running"
+        };
+        parts.extend(lint_parts(lint, phase));
     }
     let untracked = (*untracked).min(not_determined);
     let unanswered = (*unanswered).min(not_determined - untracked);
@@ -261,7 +271,7 @@ fn report_text(report: &Report) -> JsString {
     text
 }
 
-fn lint_parts(lint: &Lint) -> Vec<JsString> {
+fn lint_parts(lint: &Lint, phase: &str) -> Vec<JsString> {
     let Some(tools) = &lint.tools else {
         let mut more = vec![format!("lint {}", plural(lint.findings, "finding"))];
         if lint.not_determined > 0 {
@@ -271,7 +281,7 @@ fn lint_parts(lint: &Lint) -> Vec<JsString> {
             ));
         }
         if lint.running > 0 {
-            more.push(format!("{} still running", plural(lint.running, "file")));
+            more.push(format!("{} {phase}", plural(lint.running, "file")));
         }
         return vec![JsString::from(more.join(", ").as_str())];
     };
@@ -282,10 +292,10 @@ fn lint_parts(lint: &Lint) -> Vec<JsString> {
             .unwrap_or_else(|| JsString::from("no tool checked a file"));
         return vec![around("lint not run (", &reason, ")")];
     }
-    tools.iter().map(tool_part).collect()
+    tools.iter().map(|t| tool_part(t, phase)).collect()
 }
 
-fn tool_part(t: &Tool) -> JsString {
+fn tool_part(t: &Tool, phase: &str) -> JsString {
     let listed = if t.unlisted > 0 {
         "listed file"
     } else {
@@ -314,7 +324,7 @@ fn tool_part(t: &Tool) -> JsString {
         ));
     }
     if t.running > 0 {
-        open.push(format!("{} {of} still running", t.running));
+        open.push(format!("{} {of} {phase}", t.running));
     }
     if t.not_determined > 0 {
         let of = if t.running > 0 {
@@ -333,4 +343,24 @@ fn tool_part(t: &Tool) -> JsString {
         open.push(format!("{} in {at}", plural(t.findings, "finding")));
     }
     tail(open.join(", "))
+}
+
+#[test]
+fn final_lint_progress_is_a_snapshot_not_live_activity() {
+    for (tools, expected) in [
+        ("", "87 files pending at report time"),
+        (
+            r#", "tools":[{"tool":"lint","files":151,"findings":0,"notDetermined":0,"running":87}]"#,
+            "87 of 151 files pending at report time",
+        ),
+    ] {
+        let raw = squeal_json::parse(&format!(
+            r#"{{"commit":"abc","revision":1,"at":10,"updated":true,
+          "tests":{{"files":0,"failures":0,"notDetermined":0,"running":0,"unknown":0}},
+          "lint":{{"findings":0,"notDetermined":0,"running":87{tools}}}}}"#
+        ))
+        .unwrap();
+        let line = line(&parse(&raw).unwrap());
+        assert!(line["text"].as_str().unwrap().contains(expected), "{line}");
+    }
 }

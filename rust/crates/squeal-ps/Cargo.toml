@@ -21,6 +21,8 @@ squeal-keys = { path = "../squeal-keys" }
 # The settled policy a daemon's settings come from, `keying_deferred` for its exits, and V8's
 # `JSON.parse` messages (`json_parse_error`).
 squeal-policy = { path = "../squeal-policy" }
+# Reuse the remote lane's published summary reader for the WORK column, without probing a host.
+squeal-remote = { path = "../squeal-remote" }
 # A store row's values as SQLite stores them; the connection is `squeal-store`'s `read_only`.
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
 # Read-only access to a daemon's store and the layout of a worktree (`worktreeIdFor`,

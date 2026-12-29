@@ -104,6 +104,7 @@ fn worktree(w: &ServedWorktree) -> Value {
     obj([
         ("worktreeId", text(&w.id)),
         ("root", opt_text(w.root.as_ref())),
+        ("onRequest", w.on_request.into()),
         ("pending", w.pending.into()),
         ("running", w.running.into()),
     ])
@@ -121,7 +122,13 @@ fn daemon(d: &PsDaemon) -> Value {
     o.insert("startedAt", d.started_at);
     insert_cost(&mut o, &d.cost);
     o.insert("permits", d.permits);
-    o.insert("work", work(&d.work));
+    let mut shown = work(&d.work);
+    if d.worktrees.is_some()
+        && let Value::Object(fields) = &mut shown
+    {
+        fields.insert("onRequest", d.work.on_request);
+    }
+    o.insert("work", shown);
     let consumers = list(&d.consumers, |c| {
         obj([
             ("harnessPid", c.harness_pid.into()),

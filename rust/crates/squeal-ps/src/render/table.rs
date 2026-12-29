@@ -126,20 +126,46 @@ fn worktrees(lines: &mut Vec<String>, served: &[ServedWorktree]) {
             "{}{}  {}",
             " ".repeat(STATE_WIDTH + 11),
             pad(name, width),
-            waiting(w.running, w.pending)
+            waiting(w.running, w.pending, std::slice::from_ref(w))
         );
         lines.push(line.trim_end().to_owned());
     }
 }
 
 /// Empty when nothing waits.
-fn waiting(running: Option<f64>, pending: Option<f64>) -> String {
+fn waiting(running: Option<f64>, pending: Option<f64>, trees: &[ServedWorktree]) -> String {
     let (Some(running), Some(pending)) = (running, pending) else {
         return "work unknown".into();
     };
-    let parts = [(running, "running"), (pending, "pending")];
-    let parts = parts.iter().filter(|(n, _)| *n > 0.0);
-    let parts: Vec<String> = parts.map(|(n, w)| format!("{} {w}", number(*n))).collect();
+    let mut parts = vec![];
+    if running > 0.0 {
+        parts.push(format!("{} running", number(running)));
+    }
+    if pending > 0.0 {
+        let mut waits = trees
+            .iter()
+            .filter(|w| w.pending > Some(0.0))
+            .map(|w| w.wait);
+        let mut label = format!("{} pending", number(pending));
+        if let Some(Some(reason)) = waits.next()
+            && waits.all(|w| w == Some(reason))
+        {
+            label.push_str(&format!(" ({reason})"));
+        }
+        parts.push(label);
+    }
+    let requested = trees.iter().filter_map(|w| w.on_request).sum::<f64>();
+    if requested > 0.0 {
+        let mut groups = trees.iter().flat_map(|w| &w.request_groups);
+        let mut label = format!("{} on request", number(requested));
+        if let Some(name) = groups.next()
+            && groups.all(|g| g == name)
+        {
+            let word = squeal_text::words::shell_word(&JsString::from(name.as_str()));
+            label.push_str(&format!(" (squeal run {})", word.to_string_lossy()));
+        }
+        parts.push(label);
+    }
     parts.join(", ")
 }
 
@@ -294,8 +320,12 @@ fn work(d: &PsDaemon, at: f64) -> String {
     if d.phase == "waiting" {
         return "waits for its lock".into();
     }
-    if d.worktrees.is_some() {
-        return waiting(d.work.running, d.work.pending);
+    if let Some(trees) = &d.worktrees {
+        return waiting(
+            d.work.running,
+            d.work.pending,
+            trees.as_deref().unwrap_or_default(),
+        );
     }
     let w = &d.work;
     let mut parts: Vec<_> = w

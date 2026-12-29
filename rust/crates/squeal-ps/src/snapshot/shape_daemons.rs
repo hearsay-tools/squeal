@@ -126,6 +126,7 @@ impl<P: Fn(&FoundDaemon, Option<&DaemonWork>, f64) -> Phase> Daemons<'_, '_, P> 
         let mut shown = work_of(work, findings.drain_left_ms.get(pid).copied());
         if let Some(served) = served {
             shown.pending = sum(served, |w| w.pending);
+            shown.on_request = sum(served, |w| w.on_request);
             shown.running = sum(served, |w| w.running);
         }
         PsDaemon {
@@ -195,6 +196,7 @@ fn sum(served: &[ServedWorktree], of: fn(&ServedWorktree) -> Option<f64>) -> Opt
 fn work_of(work: Option<&DaemonWork>, drain_left_ms: Option<f64>) -> PsWork {
     PsWork {
         pending: work.map(|w| w.pending),
+        on_request: None,
         running: work.map(|w| w.running),
         tiers: work.map_or_else(Vec::new, |w| w.tiers.clone()),
         checkpoints: work.map_or_else(Vec::new, |w| w.checkpoints.clone()),
