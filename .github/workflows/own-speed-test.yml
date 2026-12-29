@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 6401f0493b086abf314aa05bd320f0412bc0db0a
+          ref: 72b904956e3d18f5bca644909f1d2c56ed2f832c
           persist-credentials: false
       - run: cd rust && rustup toolchain install
       - uses: actions/cache@v4
@@ -43,32 +43,31 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      - name: Compare to unchanged beta.248 sources
-        uses: actions/checkout@v4
-        with:
-          ref: a58efe197f109949032062a27017e76e77d1c553
-          path: base
-          sparse-checkout: rust/crates/squeal-engine/src/assembly/
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-      - name: Named wait before part 3
+      - name: 28 explicit asks before and during a cut
+        working-directory: rust
         run: |
-          file=rust/crates/squeal-engine/src/assembly/first.rs
-          cp "base/$file" "$file"
-          cp "base/${file%/*}/groups.rs" "${file%/*}/groups.rs"
-          cd rust
-          export SQUEAL_NODE=$(command -v node)
-          trap 'grep -E "^test |^error|^assertion.*failed|^ *(left|right):|^a named wait|^late cut:|^still waiting|^thread .*panicked at [a-z]+/" base.log' EXIT
-          cargo test --locked -j 4 -p squeal-engine --test assembly -- --include-ignored --test-threads=2 discovery::cut_wait::late::waiter::again_before >base.log 2>&1
-          grep -q '^test result: ok. 1 passed' base.log
-          cd .. && git restore -- "$file" "${file%/*}/groups.rs" && cd rust
-      - name: Named wait on the branch
+          trap 'grep -EA5 "^test result:|^error|^assertion.*failed|^ *(left|right):|^expected a start|^thread .*panicked at [a-z]+/|^.*before=(true|false)" table.log | sed -E "s@/home/[^/]+/@~/@g" | head -65' EXIT
+          cargo test --locked -j 4 -p squeal-engine --lib explicit_demand_survives_the_cut >table.log 2>&1
+          grep -q '^test result: ok. 1 passed' table.log
+      - name: End-to-end waits, late cuts, edits and controls
         if: always()
         working-directory: rust
         run: |
-          git restore -- crates/squeal-engine/src/assembly/
           export SQUEAL_NODE=$(command -v node)
-          trap 'grep -E "^test |^error|^assertion.*failed|^ *(left|right):|^a named wait|^late cut:|^still waiting|^thread .*panicked at [a-z]+/" branch.log' EXIT
-          if cargo test --locked -j 4 -p squeal-engine --test assembly -- --include-ignored --test-threads=2 discovery::cut_wait::late::waiter::again_before >branch.log 2>&1; then exit 1; fi
-          grep -q '^a named wait was set aside' branch.log
-          grep -q '^test .*again_before_the_edit_joins_the_running_file .*FAILED' branch.log
+          trap 'grep -E "^test |^error|^assertion.*failed|^ *(left|right):|^a named wait|^late cut:|^still waiting|^the cut was saved|^thread .*panicked at [a-z]+/" branch.log | cut -c1-300' EXIT
+          cargo test --locked -j 4 -p squeal-engine --test assembly -- --include-ignored --test-threads=2 discovery::cut_wait:: discovery::cut_aside:: discovery::early_cut:: discovery::busy_yield:: >branch.log 2>&1
+          grep -q '^test .*again_before_the_edit_joins_the_running_file .*ok' branch.log
+          grep -q '^test .*a_late_cut_still_gives_the_edit_its_first_part .*ok' branch.log
+      - name: Scheduler withdrawal, promotion, rests and requeue
+        if: always()
+        working-directory: rust
+        run: |
+          trap 'grep -E "^test result:|^error|^test .*FAILED|^test .*a_join_survives|^thread .*panicked at [a-z]+/" scheduler.log' EXIT
+          cargo test --locked -j 4 -p squeal-scheduler --test early --test promoted --test move_up --test requested_group --test cut_rests --test backlog_cancellation --test aside --test second --test kept_edits --test runs >scheduler.log 2>&1
+      - name: fmt and clippy
+        if: always() && matrix.node == '26.13.0'
+        working-directory: rust
+        run: |
+          cargo fmt --all -- --check > fmt.log 2>&1 || { grep -E '^[-+]' fmt.log | head -30; exit 1; }
+          cargo clippy --locked -j 4 -p squeal-scheduler -p squeal-engine --all-targets -- -D warnings > clippy.log 2>&1 || { grep -A6 '^error' clippy.log | sed -E 's@/home/[^/]+/@~/@g'; exit 1; }
+          grep Finished clippy.log
