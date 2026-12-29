@@ -22,7 +22,7 @@ jobs:
           path: probe
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.version == 'stable' && 'squeal--v0.1.812' || matrix.version == 'base' && '6796f59aad1fc9f308dda0ad05ae9aca11b1967b' || '05ef2a2189edd0603e2dcd7cfe7750667b24ea10' }}
+          ref: ${{ matrix.version == 'stable' && 'squeal--v0.1.812' || matrix.version == 'base' && '6796f59aad1fc9f308dda0ad05ae9aca11b1967b' || '5322c219a9e33b9860b492b29328666d936197b1' }}
           path: source
       - uses: actions/setup-node@v4
         with:
@@ -59,6 +59,14 @@ jobs:
         working-directory: source/rust
         run: |
           timeout 300 cargo test --locked -j 6 -p squeal-cli --test cli status_wait:: -- --test-threads=2
+      - name: Ignored rests and moment-reader tests
+        if: matrix.version == 'head'
+        working-directory: source/rust
+        env:
+          SQUEAL_NODE: /opt/hostedtoolcache/node/26.15.1/x64/bin/node
+        run: |
+          mkdir -p target/tmp
+          timeout 300 cargo test --locked -j 6 -p squeal-cli --test cli -- run::rests:: status_wait::readers:: status_wait::move_up:: --ignored --test-threads=2
       - name: Raw state and random rows
         if: always()
         run: timeout 3600 python3 -u probe/.review-1140/probe.py | tee rows.jsonl

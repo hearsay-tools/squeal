@@ -8,7 +8,7 @@ POOL = cf.ThreadPoolExecutor(4)
 
 def clean(v):
     if isinstance(v, dict):
-        volatile={'waitedMs','observedAt','startedAt','finishedAt','at','durationMs','pid','revision','id','key','worktreeRoot','askedAt','since','elapsedMs','heartbeatAt','updatedAt'}
+        volatile={'waitedMs','observedAt','startedAt','finishedAt','durationMs','pid','revision','id','key','worktreeRoot','askedAt','since','elapsedMs','heartbeatAt','updatedAt','lastHeartbeatAt','recordedAt','currentAt','dirtyObservedAt','worktreeId','head'}
         return {k: clean(x) for k,x in v.items() if k not in volatile}
     if isinstance(v,list): return [clean(x) for x in v]
     return v
@@ -40,7 +40,12 @@ class Repo:
         self.call('start')
         if active: self.hook('session-start','SessionStart'); self.hook('user-prompt-submit','UserPromptSubmit')
         self.call('status','--wait=15000','fast.test.mjs','--json')
-        if earlier!='none': self.call('run','left.test.mjs','--wait=15000')
+        self.seed_result=None
+        if earlier!='none':
+            self.seed_result=self.run_file('left')
+            expected=1 if earlier in ['fail','currentfail'] else 0
+            assert self.seed_result['code']==expected, ('seed-run',tier,earlier,self.seed_result)
+            assert self.counts().get('repo-left.starts',0)>0, ('seed-did-not-run',tier,earlier)
         if earlier!='currentfail': self.write('left',False,1)
         # A synchronized read must observe the edit before measuring the wait.
         self.call('status','left.test.mjs','--json')
@@ -59,6 +64,10 @@ class Repo:
         except sp.TimeoutExpired as e: return dict(code=124,text=str(e),stderr='',json=None)
     def hook(self,name,event,root=None):
         return self.call('hook','claude-code',name,root=root,payload=json.dumps({'cwd':str(root or self.root),'session_id':'review','hook_event_name':event,'source':'startup','prompt':'continue'}))
+    def run_file(self,name,root=None):
+        if name=='left' and self.tier=='idle': return self.call('run','--slow','--wait','20000',root=root)
+        group='suite' if name=='left' else ('other' if (self.root/'squeal.config.json').read_text().find('"other"')>=0 else 'tests')
+        return self.call('run',group,name+'.test.mjs','--wait','20000',root=root)
     def write(self,name,fail,n,root=None):
         # Starts and gate are outside the project. They cannot invalidate the key.
         root=root or self.root
@@ -82,9 +91,11 @@ def matrix():
             if action=='running':
                 (r.home/'gate').touch()
                 before=r.counts()
-                f=POOL.submit(r.call,'run','left.test.mjs','--wait=20000')
+                r.write('left',earlier=='currentfail',2)
+                f=POOL.submit(r.run_file,'left')
                 end=time.monotonic()+10
-                while r.counts()==before and time.monotonic()<end: time.sleep(.02)
+                while r.counts().get('repo-left.starts',0)==before.get('repo-left.starts',0) and time.monotonic()<end: time.sleep(.02)
+                assert r.counts().get('repo-left.starts',0)>before.get('repo-left.starts',0), ('run-did-not-start',tier,earlier,f.result() if f.done() else 'pending')
                 threading.Timer(.3,lambda:(r.home/'gate').unlink(missing_ok=True)).start()
             elif action=='moment':
                 if tier=='commit': r.commit('moment')
@@ -93,8 +104,7 @@ def matrix():
             paths=['left.test.mjs','fast.test.mjs'] if multi else ['left.test.mjs']
             out=r.call('status','--wait=8000',*paths,'--json')
             human=r.call('status','--wait=1000',*paths)
-            emit('matrix',index=i,tier=tier,earlier=earlier,active=active,multi=multi,action=action,overlap=i%5==0,before=before,after=r.counts(),code=out['code'],json=clean(out['json']),text=human['text'].replace(str(r.home),'<fixture>'),humanCode=human['code'],stderr=out['stderr'])
-            if f: f.result()
+            emit('matrix',index=i,tier=tier,earlier=earlier,active=active,multi=multi,action=action,overlap=i%5==0,before=before,after=r.counts(),code=out['code'],json=clean(out['json']),text=human['text'].replace(str(r.home),'<fixture>'),humanCode=human['code'],stderr=out['stderr'],seedCode=None if r.seed_result is None else r.seed_result['code'],runResult=None if f is None else f.result())
         except Exception as e: emit('matrix-error',index=i,error=repr(e))
         finally:
             if r: r.close()
@@ -119,7 +129,7 @@ def random_series():
                 elif op=='commit': r.commit(str(seed)+'-'+str(step),root=root)
                 elif op=='pause': jobs.append(POOL.submit(r.hook,'stop','Stop',root=root))
                 elif op=='resume': jobs.append(POOL.submit(r.hook,'user-prompt-submit','UserPromptSubmit',root=root))
-                elif op=='run': jobs.append(POOL.submit(r.call,'run','fast.test.mjs','--wait=10000',root=root))
+                elif op=='run': jobs.append(POOL.submit(r.run_file,rng.choice(['fast','left']),root=root))
                 else: jobs.append(POOL.submit(r.call,'status','--wait=10000','fast.test.mjs','--json',root=root))
             for j in jobs: j.result()
             # The final edits are owed work in both worktrees, with no explicit run.
