@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 8183f319444ce43cdc55e3e6b3793d6aed528e8d
+          ref: d193d39a8d6b9c9e243666a9e94df647d79726fd
           persist-credentials: false
       - run: cd rust && rustup toolchain install
       - uses: actions/cache@v4
@@ -43,38 +43,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      - name: Compare to unchanged beta.247 sources
-        uses: actions/checkout@v4
-        with:
-          ref: acb98be80cde3c0bfd7cff693e629c79e04c4b87
-          path: base
-          sparse-checkout: rust/crates/squeal-engine/src/assembly
-          sparse-checkout-cone-mode: true
-          persist-credentials: false
-      - name: Named wait before part 3
-        run: |
-          files="rust/crates/squeal-engine/src/assembly/first.rs rust/crates/squeal-engine/src/assembly/groups.rs"
-          for file in $files; do cp "base/$file" "$file"; done
-          cd rust
-          export SQUEAL_NODE=$(command -v node)
-          trap 'grep -E "^test |^error|^assertion.*failed|^ *(left|right):|^a named wait|^late cut:|^still waiting|^thread .*panicked at [a-z]+/" base.log' EXIT
-          cargo test --locked -j 4 -p squeal-engine --test assembly -- --include-ignored --test-threads=2 discovery::cut_wait::late::waiter:: >base.log 2>&1
-          grep -q '^test result: ok. 4 passed' base.log
-          cd .. && git restore -- $files && cd rust
-      - name: Named wait on the branch
-        if: always()
+      - name: First inventory on unchanged sources counts all twelve
         working-directory: rust
         run: |
-          git restore -- crates/squeal-engine/src/assembly/{first,groups}.rs
-          export SQUEAL_NODE=$(command -v node)
-          trap 'grep -E "^test |^error|^assertion.*failed|^ *(left|right):|^a named wait|^late cut:|^still waiting|^thread .*panicked at [a-z]+/" branch.log' EXIT
-          cargo test --locked -j 4 -p squeal-engine --test assembly -- --include-ignored --test-threads=2 discovery::cut_wait:: discovery::cut_aside:: discovery::early_cut:: discovery::busy_yield:: >branch.log 2>&1
-          grep -q '^test .*named_while_the_cut_is_ending .*ok' branch.log
-          grep -q '^test .*named_and_queued_before_the_edit .*ok' branch.log
-      - name: fmt and clippy
-        if: always() && matrix.node == '26.13.0'
-        working-directory: rust
-        run: |
-          cargo fmt --all -- --check > fmt.log 2>&1 || { grep -E '^[-+]' fmt.log | head -30; exit 1; }
-          cargo clippy --locked -j 4 -p squeal-scheduler -p squeal-engine --all-targets -- -D warnings > clippy.log 2>&1 || { grep -A6 '^error' clippy.log | sed -E 's@/home/[^/]+/@~/@g'; exit 1; }
-          grep Finished clippy.log
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$(command -v node)
+          trap 'grep -E "^test |^error|^assertion.*failed|^ *(left|right):|^thread .*panicked at [a-z]+/" red.log' EXIT
+          if cargo test --locked -j 4 -p squeal-daemon --features dev-harness --test store_and_engine -- --include-ignored --test-threads=2 journal::growth::first:: >red.log 2>&1; then exit 1; fi
+          grep -q 'files checked after withdrawal' red.log
+          grep -q 'left: 12' red.log
