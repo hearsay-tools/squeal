@@ -247,7 +247,7 @@ impl Keying {
             Arc::downgrade(&self.live),
             others,
             &self.names,
-            &mut self.memo,
+            (&mut self.memo, whole),
         )
         .map(Some)
     }

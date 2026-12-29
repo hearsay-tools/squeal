@@ -22,14 +22,21 @@ pub(super) struct Graphs(HashMap<TestFileRef, Graph>);
 type Graph = (Option<Arc<[Arc<Imports>]>>, Pack);
 
 impl Graphs {
-    pub fn keep(&mut self, old: &mut Self, test: &TestFileRef, key: &mut FileKey) {
-        if let Some((imports, pack)) = old.0.remove(test)
+    pub fn keep(&mut self, old: &mut Self, test: &TestFileRef, key: &mut FileKey, whole: bool) {
+        let prior = if whole {
+            old.0.remove(test)
+        } else {
+            old.0.get(test).cloned()
+        };
+        if let Some((imports, pack)) = prior
             && imports == key.imports
         {
             (key.imports, key.pack) = (imports, pack);
         }
-        let graph = (key.imports.clone(), key.pack.clone());
-        self.0.insert(test.clone(), graph);
+        if whole {
+            let graph = (key.imports.clone(), key.pack.clone());
+            self.0.insert(test.clone(), graph);
+        }
     }
 }
 
@@ -56,7 +63,7 @@ struct Saved {
 
 pub(super) struct Attempt<'a> {
     old: Option<&'a mut Memo>,
-    pub next: &'a mut Memo,
+    next: Option<&'a mut Memo>,
 }
 impl Memo {
     pub(super) fn project<'a>(
@@ -65,6 +72,7 @@ impl Memo {
         project: &ProjectKey,
         shared: &[PathId],
         inputs: &Inputs<'_>,
+        whole: bool,
     ) -> io::Result<Attempt<'a>> {
         let name = &project.environment.descriptor.project;
         let common = Common {
@@ -81,7 +89,7 @@ impl Memo {
         self.projects.insert(name.clone(), common);
         Ok(Attempt {
             old: same.then_some(old),
-            next: self,
+            next: whole.then_some(self),
         })
     }
 }
@@ -132,7 +140,16 @@ impl Inputs<'_> {
             .map(|(p, &create)| Ok((self.id(p)?, create, self.hash(p)?)))
             .collect::<io::Result<Vec<_>>>()?;
         let missing = self.missing(&file)?;
-        let saved = attempt.old.as_mut().and_then(|m| m.files.remove(test));
+        // Drain the old rows as a whole listing goes, even on a miss. A
+        // first part only borrows them, and keeps no second set.
+        let taken;
+        let saved = if attempt.next.is_some() {
+            taken = attempt.old.as_mut().and_then(|m| m.files.remove(test));
+            taken.as_ref()
+        } else {
+            taken = None;
+            attempt.old.as_ref().and_then(|m| m.files.get(test))
+        };
         if let Some(saved) = saved
             && saved.key.dependencies == dependencies
             && saved.key.imports == imports
@@ -162,18 +179,23 @@ impl Inputs<'_> {
             for name in file.runtime.keys() {
                 self.verify_runtime(source, name)?;
             }
-            #[cfg(test)]
-            {
-                attempt.next.hits += 1;
-            }
             let key = saved.key.clone();
-            attempt.next.files.insert(test.clone(), saved);
+            if let (Some(next), Some(row)) = (&mut attempt.next, taken) {
+                #[cfg(test)]
+                {
+                    next.hits += 1;
+                }
+                next.files.insert(test.clone(), row);
+            }
             return Ok(key);
         }
+        let Some(next) = &mut attempt.next else {
+            return self.file(source, file, project, shared, dependencies, imports);
+        };
         let (paths, partial) = (file.paths.clone(), file.partial);
         let (refused, aliases) = (file.refused.clone(), file.aliases.clone());
         let key = self.file(source, file, project, shared, dependencies, imports)?;
-        attempt.next.files.insert(
+        next.files.insert(
             test.clone(),
             Saved {
                 paths,

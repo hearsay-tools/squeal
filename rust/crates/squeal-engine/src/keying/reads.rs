@@ -35,6 +35,11 @@ use std::{
 };
 use sums::Sums;
 
+#[cfg(test)]
+thread_local! {
+    static VIEWS: Cell<usize> = const { Cell::new(0) };
+}
+
 struct Inputs<'a> {
     ledger: &'a Ledger,
     listing: &'a Listing,
@@ -302,6 +307,8 @@ impl Inputs<'_> {
         } else {
             let paths = file.paths.iter().map(text).collect::<Vec<_>>();
             let mut names = file.paths.iter();
+            #[cfg(test)]
+            VIEWS.set(VIEWS.get() + 1);
             walk_view(env, &project.installed, &paths, |_| {
                 names.next().map_or(ViewRead::Unknown, |&n| self.view_of(n))
             })
