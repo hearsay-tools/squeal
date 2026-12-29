@@ -76,6 +76,22 @@ pub(super) fn add_missing(
         }
         finish(tx)?;
     }
+    // These maps are clone-wide. No observed entry can also mean a run
+    // observed nothing. An import must not move that run's key (032-1120),
+    // even when it was a failure, or made in a different worktree.
+    let mut current = db.prepare(
+        "SELECT DISTINCT c.project,c.test_path FROM known_states s
+         JOIN checks c ON c.id=s.check_id WHERE s.validity='current'",
+    )?;
+    let mut protected = HashMap::<String, HashSet<String>>::new();
+    let mut rows = current.query([])?;
+    while let Some(row) = rows.next()? {
+        protected
+            .entry(row.get(0)?)
+            .or_default()
+            .insert(row.get(1)?);
+    }
+    drop(rows);
     for (project, files) in groups {
         let tx = slice(db)?;
         for name in MAPS {
@@ -83,6 +99,12 @@ pub(super) fn add_missing(
             let mut stored = read(db, &key)?;
             let before = stored.len();
             for f in files.iter().rev() {
+                if protected
+                    .get(project)
+                    .is_some_and(|paths| paths.contains(text(&f["path"])))
+                {
+                    continue;
+                }
                 if let Some(paths) = f["observed"].get(name) {
                     stored
                         .entry(text(&f["path"]).into())
@@ -110,7 +132,7 @@ pub(super) fn add_missing(
     let tx = slice(db)?;
     for s in startup_lists {
         let project = text(&s["project"]);
-        if startup(db, project)?.is_none() {
+        if !protected.contains_key(project) && startup(db, project)?.is_none() {
             save(
                 db,
                 &format!("observedStartup.{project}"),
