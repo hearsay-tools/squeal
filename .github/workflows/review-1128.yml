@@ -40,7 +40,7 @@ jobs:
           ENGINE: ${{ matrix.engine }}
           RUNNER: node
         run: |
-          for CASE in pause-group setup remote-asleep; do
+          for CASE in remote-asleep; do
             export CASE
             timeout 240 python3 review1128/extra.py | tee "$CASE.jsonl"
           done

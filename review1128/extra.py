@@ -11,6 +11,7 @@ try:
   f.start();row(phase='before',result=f.calls(['warmup']),marks=f.marks());(f.root/'flag.dat').write_text('1')
   row(phase='setup',result=f.calls(['setup','--yes','--harness','none','--block','none','--slow','none']),marks=f.marks())
  elif case=='remote-asleep':
+  (f.root/'node_modules').unlink()
   # Execute remote SSH commands in a different HOME. Provider lifecycle is real;
   # this isolates remote planning and sleep/wake without provisioning a machine.
   bin=f.home/'bin';bin.mkdir();ssh=bin/'ssh'
