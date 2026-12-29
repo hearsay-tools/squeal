@@ -234,3 +234,60 @@ fn relisting_only_reproves_changed_lists() {
     r.stop();
     assert!(child.wait().unwrap().success());
 }
+
+#[test]
+fn damage_first_seen_writing_import_rekeys_stops_the_daemon_and_recovers() {
+    use std::{os::unix::fs::FileExt, time::SystemTime};
+    let (from, remote, file) = ready("");
+    let r = clone(&remote);
+    let mut child = r.start();
+    r.has_none("before publication");
+    r.stop();
+    assert!(child.wait().unwrap().success());
+
+    // No earlier import to reuse, and no daily check to discover this page.
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    r.store()
+        .execute(
+            "INSERT OR REPLACE INTO meta VALUES ('store.full-check',?)",
+            [now.to_string()],
+        )
+        .unwrap();
+    let page = r.count("SELECT rootpage FROM sqlite_schema WHERE name='import_rekeys'");
+    let path = r.root.join(".git/squeal/store.sqlite");
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .write_all_at(&[0; 4096], 4096 * (page as u64 - 1))
+        .unwrap();
+    from.run(&["ci", "publish", file.to_str().unwrap()], 0);
+    let mut child = r
+        .cmd(env!("CARGO_BIN_EXE_squeal"))
+        .args(["daemon", "."])
+        .spawn()
+        .unwrap();
+    let mark = path.with_extension("sqlite.check-failed");
+    let refused = "SELECT count(*) FROM meta WHERE key LIKE 'notes.%'
+                   AND value LIKE '%refused refs/squeal/%'";
+    until(|| mark.exists() || r.count(refused) != 0);
+    let pending = "SELECT count(*) FROM meta WHERE key LIKE 'importing:%'";
+    assert_eq!(r.count(pending), 1);
+    assert!(mark.exists(), "import refused but store damage not marked");
+    assert!(fs::read_to_string(&mark).unwrap().contains("daemon"));
+    until(|| child.try_wait().unwrap().is_some());
+
+    let mut child = r.start();
+    current(&r);
+    assert!(!mark.exists());
+    assert_eq!(
+        r.count("SELECT count(*) FROM meta WHERE key='store.recovered'"),
+        1
+    );
+    assert_eq!(r.count(pending), 0);
+    r.stop();
+    assert!(child.wait().unwrap().success());
+}

@@ -19,8 +19,12 @@ use std::{collections::HashSet, fs};
 // Over three times the largest observed export (137,034,938 bytes).
 const UNPACKED_LIMIT: usize = 512 * 1024 * 1024;
 
-fn sql(e: impl ToString) -> rusqlite::Error {
-    rusqlite::Error::ToSqlConversionFailure(io::Error::other(e.to_string()).into())
+// The store needs the original SQLite code to distinguish damage from contention.
+fn sql(e: Box<dyn std::error::Error>) -> rusqlite::Error {
+    match e.downcast::<rusqlite::Error>() {
+        Ok(error) => *error,
+        Err(other) => rusqlite::Error::ToSqlConversionFailure(bad(other).into()),
+    }
 }
 fn bad(e: impl ToString) -> io::Error {
     io::Error::other(e.to_string())
@@ -266,4 +270,17 @@ impl Work<'_> {
         self.served(id);
         Ok(())
     }
+}
+
+#[test]
+fn a_busy_import_is_still_lock_contention() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.sqlite");
+    let owner = rusqlite::Connection::open(&path).unwrap();
+    owner.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let other = rusqlite::Connection::open(path).unwrap();
+    other.busy_timeout(Duration::ZERO).unwrap();
+    let error = other.execute_batch("BEGIN IMMEDIATE").unwrap_err();
+    let boxed: Box<dyn std::error::Error> = Box::new(error);
+    assert!(writer::busy(&io::Error::other(sql(boxed))));
 }
