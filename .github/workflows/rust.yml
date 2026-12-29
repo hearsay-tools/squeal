@@ -1,20 +1,20 @@
 name: Rust
 on:
   push:
-    branches: ["cez/60735288-cap-probe"]
+    branches: [cez/60735288-cap-probe]
 permissions:
   contents: read
 jobs:
-  probe:
+  disk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      CARGO_INCREMENTAL: 0
-      CARGO_BUILD_JOBS: 6
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
         with:
-          fetch-depth: 15
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
       - uses: actions/cache/restore@v4
         with:
           path: |
@@ -23,14 +23,14 @@ jobs:
             ~/.cargo/git/db
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - run: |
-          cd rust
-          mkdir -p target/tmp
-          uptime
-          timeout 820 cargo test --locked -j 6 --features dev-harness -p squeal-daemon --lib -- results::inventory:: service::cleaner::
-          timeout 820 cargo clippy --locked -j 6 --features dev-harness -p squeal-daemon --all-targets -- -D warnings
-          cd ..
-          python3 seed.py
-          cat measure.rs >> rust/crates/squeal-daemon/src/results/dormant.rs
-          cd rust
-          timeout 1100 cargo test --locked -j 6 --features dev-harness -p squeal-daemon --lib probe_touch -- --ignored --nocapture
+      - run: cd rust && uptime && timeout 780 cargo build -p squeal-cli --locked -j 6
+      - name: A full disk confined to this fixture
+        run: |
+          mkdir -p /tmp/review1131-disk
+          result=0
+          for side in same cross-fail cross-ok; do
+            sudo mount -t tmpfs -o size=64m,mode=0700,uid=$(id -u),gid=$(id -g) tmpfs /tmp/review1131-disk
+            timeout 90 python3 full_disk.py "$side" || result=1
+            sudo umount /tmp/review1131-disk
+          done
+          exit $result
