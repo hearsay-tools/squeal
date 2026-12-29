@@ -39,13 +39,18 @@ pub(super) struct Root {
 /// is not there: the steps then find out which.
 #[cfg(target_os = "linux")]
 pub(super) fn straight(from: &OwnedFd, rest: &[OsString], flags: OFlags) -> Option<OwnedFd> {
-    use rustix::fs::{ResolveFlags, openat2};
     let plain = |name: &OsString| !matches!(name.as_bytes(), b"" | b"." | b"..");
     let (_, folders) = rest.split_first()?;
     if folders.len() < 2 || !rest.iter().all(plain) {
         return None;
     }
     let path: PathBuf = folders.iter().rev().collect();
+    folder(from, &path, flags)
+}
+
+#[cfg(target_os = "linux")]
+fn folder(from: &OwnedFd, path: &Path, flags: OFlags) -> Option<OwnedFd> {
+    use rustix::fs::{ResolveFlags, openat2};
     // The call refuses a flag that says nothing for a folder.
     let flags = flags.difference(OFlags::NONBLOCK);
     openat2(from, path, flags, Mode::empty(), ResolveFlags::NO_SYMLINKS).ok()
@@ -53,6 +58,14 @@ pub(super) fn straight(from: &OwnedFd, rest: &[OsString], flags: OFlags) -> Opti
 #[cfg(not(target_os = "linux"))]
 fn straight(_: &OwnedFd, _: &[OsString], _: OFlags) -> Option<OwnedFd> {
     None
+}
+
+fn direct(dir: &OwnedFd, leaf: &OsStr, follow: bool) -> Option<Stat> {
+    let stat = statat(dir, leaf, AtFlags::SYMLINK_NOFOLLOW).ok()?;
+    if follow && FileType::from_raw_mode(stat.st_mode) == FileType::Symlink {
+        return None;
+    }
+    Some(stat)
 }
 
 #[derive(Debug)]
@@ -100,7 +113,14 @@ fn absent(
     error.into()
 }
 
+#[cfg(all(test, target_os = "linux"))]
+thread_local! {
+    pub(super) static SPLITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn parts(path: &Path) -> impl Iterator<Item = OsString> + '_ {
+    #[cfg(all(test, target_os = "linux"))]
+    SPLITS.set(SPLITS.get() + 1);
     path.as_os_str()
         .as_bytes()
         .rsplit(|b| *b == b'/')
@@ -178,17 +198,29 @@ impl Root {
         if !path.is_empty() {
             crate::paths::validate(path.as_bytes())?;
         }
+        let jumps = trace.is_none();
+        #[cfg(test)]
+        let jumps = jumps && !self.stepwise;
+        // The validated initial name already has the exact bytes that
+        // `straight` would reassemble from its parts. Borrow them until a
+        // link or a failed lookup actually needs the component stack.
+        #[cfg(target_os = "linux")]
+        if jumps
+            && let Some((parent, name)) = path.rsplit_once('/')
+            && parent.contains('/')
+            && let Some(dir) = folder(&self.fd, Path::new(parent), self.search(false))
+            && let Some(stat) = direct(&dir, OsStr::new(name), follow)
+        {
+            return action(&dir, OsStr::new(name), stat);
+        }
         let mut pending: Vec<_> = parts(Path::new(path)).collect();
         let mut dirs = Vec::new();
         let mut hops: u8 = 40;
         let mut modules = false;
         // `/`, once a link has led out of the worktree.
         let mut outside = None;
-        // Again after each link, from where it leads to.
-        let jumps = trace.is_none();
-        #[cfg(test)]
-        let jumps = jumps && !self.stepwise;
-        let mut jump = jumps;
+        // Try again after each link, from where it leads to.
+        let mut jump = false;
         while let Some(name) = pending.pop() {
             match name.as_bytes() {
                 b"" | b"." => continue,
@@ -210,8 +242,7 @@ impl Root {
                 let dir = straight(parent, &pending, self.search(outside.is_some()));
                 let leaf = &pending[0];
                 if let Some(dir) = dir
-                    && let Ok(stat) = statat(&dir, leaf, AtFlags::SYMLINK_NOFOLLOW)
-                    && !(follow && FileType::from_raw_mode(stat.st_mode) == FileType::Symlink)
+                    && let Some(stat) = direct(&dir, leaf, follow)
                 {
                     return action(&dir, leaf, stat);
                 }
