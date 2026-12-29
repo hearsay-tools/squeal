@@ -42,6 +42,8 @@ it("a successful first write and matching read in a written folder", () => {
   expect(row("write(); read();")).toEqual(["cache/nested/out"]);
   expect(row("read(); write(); read();")).toBeUndefined();
   expect(row("write(); read(); read();")).toBeUndefined();
+  expect(row("write(); write(); read();")).toBeUndefined();
+  expect(row('write(); fs.readFileSync("cache/../" + f, "utf8");')).toBeUndefined();
   expect(row('fs.readdirSync("cache/nested"); write(); read();')).toBeUndefined();
   expect(row('fs.appendFileSync(f, "mine"); read();')).toBeUndefined();
 });

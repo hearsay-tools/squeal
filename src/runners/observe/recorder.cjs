@@ -50,6 +50,8 @@
 // main thread's port message, nor a thread's message to a Worker it started:
 // neither stops the sender, and tsx's esbuild posts one per module (001-147).
 //
+// `v` marks a matching write and read, and a fresh folder removed around
+// them (032-1136). `x` revokes a `v`, even in a line already flushed.
 // Not in Node's internal threads: a synchronous resolve hook in an async
 // loader's hooks thread kills the process on Node 22 (003-30).
 "use strict";
@@ -220,6 +222,13 @@ function install(settings) {
       };
       seen.set(file, known);
     }
+    // A second observation disproves a single matching read, even through
+    // a symlink or after a flush. Another write disqualifies a pending one.
+    if (kind !== "v" && kind !== "x") {
+      if (known.v.has(abs)) add(file, "x", abs);
+      if (known.matched === abs) known.matched = null;
+      if (kind === "w" && known.last?.abs === abs) known.last = null;
+    }
     if (known[kind].has(abs)) return false;
     known[kind].add(abs);
     let sets = pending.get(file);
@@ -258,10 +267,6 @@ function install(settings) {
       const abs = scoped(p);
       if (abs === null) return;
       if (abs === gitEntry && !asked) usesGit();
-      const prior = seen.get(file);
-      // A second observation disproves a single matching read, even after a flush.
-      if (prior?.v.has(abs)) add(file, "x", abs);
-      if (prior?.matched === abs) prior.matched = null;
       const added = [];
       for (const kind of kinds) if (add(file, kind, abs)) added.push(kind);
       if (added.length === 0) return;
@@ -316,6 +321,7 @@ function install(settings) {
       if (known?.fresh !== abs || known.f.has(abs) || known.l.has(abs) || branched.has(file))
         return;
       const matched = known.matched;
+      known.fresh = null;
       if (!matched || path.dirname(matched) !== abs) return;
       return () => {
         add(file, "v", abs);
@@ -339,8 +345,14 @@ function install(settings) {
     }
     const dir = path.dirname(abs);
     if (dir !== known.fresh && dir !== known.folder) return;
+    if (kind === "read" && known.last?.abs !== abs) return;
     return (args, value) => {
-      if (typeof args[0] !== "string" || resolveOnce(realpath, abs)() !== abs) return;
+      if (
+        typeof args[0] !== "string" ||
+        args[0].split(path.sep).includes("..") ||
+        resolveOnce(realpath, abs)() !== abs
+      )
+        return;
       if (kind === "write") {
         const data = args[1];
         if (

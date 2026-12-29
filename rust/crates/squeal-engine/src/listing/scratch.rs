@@ -28,8 +28,8 @@ pub(crate) struct Own {
     /// Its topmost part that was missing at launch: the directory `tmp` of
     /// `tmp/f` must be gone too, or the next run differs.
     pub top: PathBuf,
-    /// A verified ignored output. It does not need to be removed (032-1136).
-    pub verified: bool,
+    /// A verified regular file may stay. A removed folder must stay gone.
+    pub may_stay: bool,
     /// What is an input for this name, if the next run can ask for it again and
     /// nothing says that this run made it (032-784): the folder that it would
     /// be in, which nothing has now either, or else the name itself. For a
@@ -117,7 +117,8 @@ impl Listing {
         names.flat_map(|n| n.members.ids.iter().copied())
     }
 
-    /// The reported paths that did not exist at launch and that the stable
+    /// The verified local rewrites (032-1136), plus the reported paths
+    /// that did not exist at launch and that the stable
     /// leaves out: (B) one the run both read and wrote (`rewritten`), or
     /// (A) one git ignores below a directory the run wrote (`written`). A name
     /// two files of this report claim is no file's own. Also those that no load
@@ -248,7 +249,8 @@ impl Listing {
                 input.extend_from_slice(p.as_bytes());
                 input.push(0);
             }
-            own.push((claim, top, verified));
+            let may_stay = verified && matches!(entry, Entry::File(..));
+            own.push((claim, top, verified, may_stay));
         }
         let mut absent = vec![];
         for (file, p) in asked {
@@ -269,7 +271,7 @@ impl Listing {
             .filter_map(|name| name.strip_prefix(b"./"))
             .collect();
         let mut files = HashMap::<_, HashMap<_, _>>::new();
-        for ((file, p, kind), top, verified) in own {
+        for ((file, p, kind), top, verified, may_stay) in own {
             let missed = matches!(kind, Kind::Missed { .. });
             let (ask, again) = match kind {
                 Kind::Rewritten { .. } => (false, None),
@@ -291,7 +293,7 @@ impl Listing {
                 let asked = missed && other[&file].contains(&fold(&top));
                 let own = Own {
                     top,
-                    verified,
+                    may_stay: may_stay && ignored,
                     input,
                     missed,
                     asked,

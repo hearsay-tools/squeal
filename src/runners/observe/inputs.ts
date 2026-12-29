@@ -25,6 +25,8 @@ import type { RecordedFile } from "./read.js";
  * also wrote, which `paths` leaves out, whatever stands there after the run,
  * for the core to key the ones git tracks as files (row 023-47), `unlisted`
  * the directories of them whose names the run did not ask for (032-784).
+ * `verifiedScratch` narrows `rewritten` to a matching read after a write
+ * below a written folder, or the removed `mkdtemp` folder around one (032-1136).
  * `absent` names the kept paths that were not there when a load looked for them, and that
  * nothing else asked for (032-886).
  * `outside` names the modules loaded from outside the worktree (032-880).
@@ -88,7 +90,8 @@ export function observedInputs(
         return (
           entry.verified?.has(abs) &&
           entry.written.has(dir) &&
-          (entry.verified.has(dir) || (!entry.paths.has(dir) && !entry.listed.has(dir))) &&
+          (entry.verified.has(dir) ||
+            (!entry.temporary.has(dir) && !entry.paths.has(dir) && !entry.listed.has(dir))) &&
           !entry.paths.has(dirname(dir)) &&
           !entry.missed.has(abs) &&
           !entry.modules.has(abs) &&
@@ -130,7 +133,7 @@ export function observedInputs(
 /**
  * Row 023-47: the project paths a run both `read` and wrote, created or
  * removed, worktree-relative and sorted. Whether the read came before the
- * write is not recorded, nor what kind the path was when read: a file the
+ * write is not in this field, nor what kind the path was when read: a file the
  * run read, removed and replaced with a directory is a directory now (review
  * 0.1.598 B1), so what stands there after the run decides nothing. The core
  * keys the ones git tracks as files; a directory the run stat'ed and wrote

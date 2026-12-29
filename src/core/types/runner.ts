@@ -566,8 +566,9 @@ export interface ObservedInputs {
    * Absent: none, or the runner records no writes.
    */
   readonly rewritten?: readonly RelativePath[];
-  /** Rewritten files in a directory this run wrote whose only read matched
-   * this process's preceding write (032-1136). Not a proof of cleanup or scope. */
+  /** Of `rewritten` in a written directory: files whose only read matched
+   * this process's preceding write, and a fresh folder it removed around
+   * them (032-1136). Not a proof of Git scope or what stands there now. */
   readonly verifiedScratch?: readonly RelativePath[];
   /**
    * Of `rewritten`, the directories that the run did not list: `mkdir -p` and a

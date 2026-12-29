@@ -18,6 +18,8 @@ export const OBSERVED_WRITTEN: readonly Case[] = [
       script: [
         'const fs = require("node:fs");',
         'fs.mkdirSync("cache/dir", { recursive: true });',
+        'fs.writeFileSync("cache/dir/other", "mine");',
+        'fs.writeFileSync("cache/dir/other", "mine");',
         'fs.writeFileSync("cache/dir/out", "mine");',
         'fs.readFileSync("cache/dir/out", "utf8");',
         'require("node:child_process").execFileSync(process.execPath, ["-e", "0"]);',

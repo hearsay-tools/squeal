@@ -117,7 +117,7 @@ pub struct Selection {
     /// It can keep no result, and its own file need not be in the ledger.
     pub(super) outside: bool,
     pub(super) listings: Listings,
-    /// Reported paths the run made itself, and has removed, or did not find.
+    /// Reported paths the run made and removed, verified or did not find.
     pub(super) scratch: HashSet<String>,
     /// What is an input for them (`Own::input`).
     folders: HashSet<String>,
@@ -143,7 +143,7 @@ impl Selection {
             if own.asked && self.remote.is_some() && !own.input.as_ref().is_none_or(held) {
                 continue;
             }
-            if own.verified || crate::listing::gone(root, &own.top) {
+            if own.may_stay || crate::listing::gone(root, &own.top) {
                 self.folders.extend(own.input.filter(|_| !own.asked));
                 self.scratch.insert(path);
             } else {

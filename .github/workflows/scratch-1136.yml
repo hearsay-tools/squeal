@@ -1,4 +1,4 @@
-name: Nested scratch (032-1136, branch only)
+name: Verified scratch (032-1136, branch only)
 on:
   push:
     branches: [cez/60735288-proven-scratch-b]
@@ -7,11 +7,12 @@ permissions:
 jobs:
   suite:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        ref: ["427d6abb49b338e7a54dec1d10c6f4d55969e9c1", "${{ github.sha }}"]
+        ref: ["${{ github.sha }}"]
+        part: [files, remote, rest]
     env:
       CARGO_INCREMENTAL: '0'
       GIT_NO_REPLACE_OBJECTS: '1'
@@ -44,79 +45,58 @@ jobs:
       - name: Build temporary runner host (branch only)
         run: |
           timeout 90 pnpm exec node --import tsx --input-type=module -e 'import {buildDist} from "./src/harness/build.ts"; import {CLAUDE_CODE_PLUGIN} from "./src/harness/claude-code/build.ts"; await buildDist(CLAUDE_CODE_PLUGIN, process.cwd() + "/plugins/claude-code/dist");'
-      - name: Observe 14 real files
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: '0.12.2'
+      - run: uv python install 3.10 3.13
+      - name: Build CLI
+        working-directory: rust
+        run: mkdir -p target/tmp && cargo build --locked -j 6 -p squeal-cli
+      - name: Rust lint
+        if: matrix.part == 'remote'
+        working-directory: rust
+        run: timeout 360 cargo clippy --locked -j 6 -p squeal-engine --all-targets -- -D warnings
+      - name: Test scheduler and engine
+        if: matrix.part == 'files'
+        working-directory: rust
+        run: timeout 600 cargo test --locked -j 6 -p squeal-scheduler -p squeal-engine --no-fail-fast -- --test-threads=2
+      - name: Node 22 scratch
+        if: matrix.part == 'files'
+        working-directory: rust
+        run: SQUEAL_NODE="$SQUEAL_PEER_NODE" timeout 350 cargo test --locked -j 6 -p squeal-engine --test assembly -- --ignored --test-threads=2 --nocapture scratch::nested an_ignored_file_from_before_the_run_still_keys_it
+      - name: Node-backed tests
+        if: success() || failure()
+        working-directory: rust
+        run: timeout 1800 node ../scripts/check-rust-shards.mjs engine --run '${{ matrix.part }}'
+  keys:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.19.0', '26.13.0']
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: '0.12.2'
+      - run: uv python install 3.10 3.13
+      - name: Lint
+        if: matrix.node == '26.13.0'
+        run: timeout 120 pnpm run lint
+      - name: Typecheck
+        if: always() && matrix.node == '26.13.0'
+        run: timeout 180 pnpm run typecheck
+      - name: Keys and observers
         if: always()
-        run: |
-          cat > examples <<'EOF'
-          test/harness/test-command-listing.test.ts
-          test/integration/key-stability.test.ts
-          test/runners/vitest/affected.test.ts
-          test/runners/vitest/cancel-grace.test.ts
-          test/runners/vitest/child-env.test.ts
-          test/runners/vitest/closed-unreachable.test.ts
-          test/runners/vitest/closure-cache.test.ts
-          test/runners/vitest/crash-cancel.test.ts
-          test/runners/vitest/exclude-files.test.ts
-          test/runners/vitest/exclude-projects-filter.test.ts
-          test/runners/vitest/exclude-projects.test.ts
-          test/runners/vitest/imports.test.ts
-          test/runners/vitest/related.test.ts
-          test/runners/vitest/structural-fallback.test.ts
-          EOF
-          cat > real.rs <<'EOF'
-          
-          #[test]
-          #[ignore]
-          fn real_14() {
-              let t=Scratch::new("real");
-              let node=PathBuf::from(std::env::var_os("SQUEAL_NODE").unwrap());
-              let path=squeal_worktree::path_first(&node,std::env::var_os("PATH").as_deref()).unwrap();
-              let root=PathBuf::from(std::env::var_os("GITHUB_WORKSPACE").unwrap());
-              let cli=root.join("plugins/claude-code/dist/cli/squeal.mjs");
-              let env=WorktreeEnv::new(root,t.0.join("tmp"),t.0.clone(),"/usr/bin/git".into(),Some(node),[("PATH".into(),path)].into()).unwrap();
-              let reg=Registration::new(env,cli,"test".into());
-              let mut e=WorktreeEngine::start(reg,Seed::default(),0).unwrap();
-              let mut starts=std::collections::BTreeMap::new();
-              let began=Instant::now();
-              loop {
-                  if let Some(b)=pump(&mut e,0){for f in b.files {
-                      *starts.entry(f.file.path.clone()).or_insert(0)+=1;
-                      println!("CASE {} {:?} {:?} {:?}",f.file.path, f.decision, f.states.first().map(|s|s.outcome), f.states.first().and_then(|s|s.summary.as_ref()).map(|s|s.to_string_lossy()));
-                  }}
-                  let st=e.status();
-                  assert!(st.problem.is_none(),"{:?}",st.problem);
-                  if starts.len()==14 {break}
-                  if began.elapsed() > Duration::from_secs(360) {println!("TIMED OUT {} {:?}",st.files.len(), starts);break}
-                  std::thread::sleep(Duration::from_millis(10));
-              }
-              let st=e.status();
-              for f in &st.files {println!("FINAL {} current={} starts={:?}",f.file.path,f.current,starts.get(&f.file.path));}
-              println!("TOTAL current={} of {}",st.files.iter().filter(|f|f.current).count(),st.files.len());
-              e.shutdown().unwrap();
-              assert_eq!(st.files.len(),14);
-          }
-          EOF
-          cat > real.py <<'EOF'
-          import json,pathlib
-          root=pathlib.Path('.')
-          p=root/'rust/crates/squeal-engine/tests/assembly.rs'
-          p.write_text(p.read_text()+'\n'+(root/'real.rs').read_text())
-          p=root/'rust/crates/squeal-engine/src/assembly/learn.rs'
-          p.write_text(p.read_text().replace('launch.watched(&self.ledger, rows, &mut self.watch);','''launch.watched(&self.ledger, rows, &mut self.watch);
-                      for row in rows {
-                          for field in ["paths", "written", "temporary", "verifiedScratch", "rewritten", "unlisted", "directories"] {
-                              let names:Vec<_> = row[field].as_array().into_iter().flatten().filter_map(|s|s.as_str()).filter(|s|s.contains("fixtures/vitest/.tmp")).collect();
-                              if !names.is_empty() {println!("OBS {} {} {} {:?}",row["testFile"]["path"].as_str().unwrap(),field,names.len(), &names[..names.len().min(5)]);}
-                          }
-                      }'''))
-          p=root/'squeal.config.json'
-          p.write_text(json.dumps({'baseline':{'onStart':'lookup-then-run-missing'},'coverage':{'enabled':False},'runner':{'timeoutMs':180000,'tierSize':2,'backlogTierSize':2},'inputs':{'test/runners/vitest/**/*.test.ts':['test/fixtures/vitest/**']}}))
-          p=root/'vitest.config.ts'
-          p.write_text(p.read_text().split('    projects: [')[0]+'    include: '+json.dumps((root/'examples').read_text().splitlines())+',\n  },\n});\n')
-          p=root/'rust/crates/squeal-engine/src/outcomes/report.rs'
-          p.write_text(p.read_text().replace('self.end = End::NotStarted;', 'println!("NOT_STARTED {:?} {:?} {:?}", v.get("notRun"),v.get("startupFailure"), v.get("failure")); self.end = End::NotStarted;'))
-          EOF
-          python3 real.py
-          cd rust
-          mkdir -p target/tmp
-          timeout 660 cargo test -j 6 --locked -p squeal-engine --test assembly -- --ignored --nocapture --test-threads=1 real_14
+        run: timeout 1200 pnpm exec vitest run --maxWorkers=3 test/keys/ test/runners/observe/ test/runners/vitest/ci-evidence.test.ts
