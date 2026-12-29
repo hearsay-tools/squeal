@@ -5,28 +5,6 @@ use squeal_text::{
     detail::checks::{NotCurrentHeader, failure_count_text, not_current_text},
     words::plural,
 };
-use std::collections::HashMap;
-
-pub(super) fn failures(status: &Value) -> HashMap<String, String> {
-    list(&status["knownFailures"])
-        .iter()
-        .filter(|f| f["validity"] == "current")
-        .map(|f| {
-            (
-                squeal_json::to_string(&f["check"]),
-                s(&f["fingerprint"]).to_owned(),
-            )
-        })
-        .collect()
-}
-// A changed fingerprint is one transition, not both a recovery and a break.
-pub(super) fn changes(first: &HashMap<String, String>, now: &HashMap<String, String>) -> i64 {
-    (first
-        .iter()
-        .filter(|(k, v)| now.get(*k) != Some(*v))
-        .count()
-        + now.keys().filter(|k| !first.contains_key(*k)).count()) as i64
-}
 fn write(io: &mut Io<'_>, status: &Value) {
     let _ = writeln!(io.stdout, "{}", squeal_json::to_string_pretty(status));
 }
@@ -109,19 +87,8 @@ pub(super) fn print(
     let rev = n(&status["revision"]);
     let after = format!("after {:.1} s", ms as f64 / 1000.);
     let (code, lines) = if opts.paths.is_empty() {
-        let line = match a.outcome {
-            "quiet" => match n(&status["testFilesByPhase"]["onRequest"]) {
-                0 => format!("Returned on quiet: nothing pending at revision {rev} {after}"),
-                waits => format!(
-                    "Returned on quiet: nothing more runs by itself at revision {rev} {after}; {} {} for a request",
-                    plural(waits as f64, "test file"),
-                    if waits == 1 { "waits" } else { "wait" }
-                ),
-            },
-            "news" => format!(
-                "Returned on news: {} since the wait started, at revision {rev} {after}",
-                plural(a.transitions as f64, "transition")
-            ),
+        let mut payload = object! {"outcome"=>a.outcome,"waitedMs"=>ms,"transitions"=>a.edit.as_ref().map_or(0, |e| e.transitions)};
+        let mut line = match a.outcome {
             "no-daemon" => format!(
                 "Returned without a daemon: {}; results are as of revision {rev}",
                 no_daemon(status)
@@ -130,18 +97,33 @@ pub(super) fn print(
             "on-hold" => format!("Returned on hold at revision {rev} {after}"),
             _ => format!("Returned on timeout {after}: {}", left(status, rev)),
         };
-        insert(
-            &mut json,
-            "wait",
-            object! {"outcome"=>a.outcome,"waitedMs"=>ms,"transitions"=>a.transitions},
-        );
+        if let Some(edit) = &a.edit {
+            insert(&mut payload, "edit", edit.payload());
+            if a.outcome != "on-hold" {
+                line = edit.line(status, a.outcome, &after);
+            }
+        }
+        line += &worktree(status);
+        if a.outcome == "quiet" && edit::nothing_runs(status) {
+            insert(&mut payload, "nothingRunsByItself", true);
+            line += ". Nothing left runs by itself; waiting again changes nothing.";
+            if let Some(edit) = &a.edit {
+                for name in &edit.groups {
+                    line += &format!(
+                        " `{command} run {name} --wait` runs the affected test files of group {name}.",
+                        command = command.to_string_lossy()
+                    );
+                }
+            }
+        }
+        insert(&mut json, "wait", payload);
         (
             if matches!(a.outcome, "on-hold" | "runner-failed") {
                 3
             } else {
                 0
             },
-            vec![line + &worktree(status)],
+            vec![line],
         )
     } else {
         let decision = decision.unwrap_or_else(|| Decision::classify(&a));

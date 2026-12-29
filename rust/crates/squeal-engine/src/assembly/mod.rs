@@ -7,6 +7,8 @@ mod drive;
 mod earlier;
 mod early;
 mod edit;
+mod edit_moves;
+pub use edit_moves::Move as EditMove;
 mod executable;
 mod first;
 mod first_look;
@@ -278,6 +280,7 @@ pub struct WorktreeEngine {
     carried: bool,
     earlier: earlier::Earlier,
     moves: earlier::Moves,
+    edit_moves: edit_moves::Moves,
     first: first::First,
     times: times::Times,
     affected: HashSet<FileId>,
@@ -453,6 +456,7 @@ impl WorktreeEngine {
             carried: false,
             earlier: Default::default(),
             moves: Default::default(),
+            edit_moves: Default::default(),
             first: Default::default(),
             times: Default::default(),
             affected: HashSet::new(),

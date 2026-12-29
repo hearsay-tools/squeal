@@ -29,6 +29,7 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
 mod ask;
 mod decision;
 mod details;
+mod edit;
 mod focus;
 pub(crate) mod live;
 pub(crate) mod look;
@@ -112,7 +113,7 @@ struct Answer {
     selected: Selection,
     outcome: &'static str,
     start: Instant,
-    transitions: i64,
+    edit: Option<edit::Report>,
     synced: bool,
     asked: Vec<ask::Ask>,
 }
@@ -161,15 +162,16 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             _ => short_probe = true,
         }
     }
-    let mut initial = if opts.paths.is_empty() {
-        let first = snapshot::read(io, opts, &unasked);
-        yes(&first["available"]).then(|| report::failures(&first))
-    } else {
-        None
-    };
+    let mut window = None;
     let mut unanswered = None;
     loop {
         let pass = Instant::now();
+        if opts.paths.is_empty()
+            && window.is_none()
+            && let Some(l) = &live
+        {
+            window = edit::Window::begin(&store, io, l, end);
+        }
         // Reserve time to recheck dormancy once at startup. A routed Refresh
         // starts discovery over, so repeating the short probe (or the normal
         // poll cap) can prevent even a healthy listing from ever finishing.
@@ -185,7 +187,11 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         // Why this pass has no report of a daemon that served this worktree.
         let mut lost = None;
         let mut heard = |reply: std::io::Result<Value>| reply.map_err(|e| lost = Some(e)).ok();
-        let observation = live.as_ref().and_then(|l| heard(l.status(!refreshed, by)));
+        // Do not consume the one Refresh before the edit start read.
+        let observation = live
+            .as_ref()
+            .filter(|_| !opts.paths.is_empty() || window.is_some())
+            .and_then(|l| heard(l.status(!refreshed, by)));
         let call = pass.elapsed();
         refreshed |= observation.is_some();
         if probing && refreshed {
@@ -193,6 +199,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             by = end;
         }
         let obs = observation.as_ref().unwrap_or(&Value::Null);
+        if let Some(window) = &mut window {
+            window.capture(obs);
+        }
         let readers = live
             .as_ref()
             .filter(|_| refreshed)
@@ -201,26 +210,29 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         // Bracket status with the inventory/state marker: publication can change
         // a result without advancing the workspace revision.
         let mut selection = store.read(&readers, live.is_none(), &mut asks);
-        // Queued work lives in the clone's memory, not the stored row. Page
-        // the live phases only when a selected file is neither current nor
-        // stored as pending. A refused cut is no proof either way, and no
-        // reason to hold a call that does not wait (032-688).
+        // Live phase pages carry the edit window. A named wait needs them
+        // only for files neither current nor stored as pending. A refused
+        // cut is no proof either way, and no reason to hold a call that does not wait (032-688).
         let mut pages = 0;
         let mut phase_gap = false;
-        if !opts.paths.is_empty()
-            && refreshed
+        let mut edits = None;
+        if refreshed
             && yes(&obs["ready"])
             && !yes(&obs["quiet"])
             && !yes(&obs["conflict"])
             && let (Ok(sel), Some(l)) = (&mut selection, &live)
-            && sel.needs_phases()
+            && (window.is_some() || sel.needs_phases())
         {
             match l.phases(obs, by) {
                 Ok(p) => {
                     pages = ((n(&obs["fileCount"]).max(1) + 1023) / 1024) as u32;
-                    sel.overlay(&p);
+                    if window.is_some() {
+                        edits = Some(p);
+                    } else {
+                        sel.overlay(&p);
+                    }
                 }
-                Err(_) => phase_gap = named_wait,
+                Err(_) => phase_gap = named_wait || window.is_some(),
             }
         }
         let before = live
@@ -318,12 +330,18 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         {
             asks.move_up_unproven(l, &store, &selected, by);
         }
-        let transitions = if opts.paths.is_empty() {
-            let failures = report::failures(&status);
-            let first = initial.get_or_insert_with(|| failures.clone());
-            report::changes(first, &failures)
+        let edit = if synced
+            && yes(&status["testFilesListed"])
+            && !yes(&status["runnerPartPending"])
+            && !yes(&status[QUEUE_UNKNOWN])
+            && !yes(&obs["failedRetrying"])
+        {
+            window
+                .as_mut()
+                .zip(edits.as_ref())
+                .and_then(|(w, p)| w.report(p, &store, &selected))
         } else {
-            0
+            None
         };
         let no_daemon = live.is_none() && status["daemon"]["state"] != "alive";
         if !no_daemon {
@@ -343,23 +361,19 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         } else if refreshed && crate::failed_runner::alone(obs) {
             outcome = Some("runner-failed");
         } else if synced {
-            if yes(&obs["held"]) || !list(&status["holds"]).is_empty() {
-                outcome = Some("on-hold");
-            } else if opts.paths.is_empty() {
-                if transitions > 0 {
-                    outcome = Some("news");
-                } else if !yes(&obs["pending"])
-                    && !yes(&obs["running"])
-                    && !yes(&status["runnerPartPending"])
-                    && yes(&status["testFilesListed"])
-                    // An unknown queue is not an empty one.
-                    && !yes(&status[QUEUE_UNKNOWN])
-                    // A group's file that waits for a request holds no wait.
-                    && n(&status["testFilesByPhase"]["running"]) == 0
-                    && n(&status["testFilesByPhase"]["queued"]) == 0
-                {
-                    outcome = Some("quiet");
+            let held = yes(&obs["held"]) || !list(&status["holds"]).is_empty();
+            if opts.paths.is_empty() {
+                if let Some(report) = &edit {
+                    if report.transitions > 0 {
+                        outcome = Some("news");
+                    } else if report.pending == 0 {
+                        outcome = Some("quiet");
+                    } else if held {
+                        outcome = Some("on-hold");
+                    }
                 }
+            } else if held {
+                outcome = Some("on-hold");
             } else if opts.wait.is_some() && selected.awaits_runner(obs) {
                 // The deadline still ends a retry that hangs.
             } else if selected.failed && !yes(&status["testFilesListed"]) {
@@ -449,7 +463,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     selected,
                     outcome: outcome.unwrap_or("timeout"),
                     start,
-                    transitions,
+                    edit,
                     synced,
                     asked: asks.committed,
                 },

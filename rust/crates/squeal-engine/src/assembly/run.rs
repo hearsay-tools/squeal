@@ -252,7 +252,7 @@ impl WorktreeEngine {
         let reports = batch
             .files
             .iter()
-            .zip(f.tier.files)
+            .zip(f.tier.files.iter().copied())
             .filter_map(|(file, id)| Some((id, self.heard(id, file.decision)?)))
             .collect::<Vec<_>>();
         let ran = batch.files.iter();
@@ -273,6 +273,9 @@ impl WorktreeEngine {
         }
         self.outcomes.ack(batch.seq)?;
         self.run_again(outdated, f.tier.kind, f.tier.many);
+        for id in f.tier.files {
+            self.edit_moves.settle(id, &self.scheduler);
+        }
         if let Some((lane, _)) = &self.parked_beside
             && !self.scheduler.has_batch(*lane)
             && let Err(e) = self.close_beside()

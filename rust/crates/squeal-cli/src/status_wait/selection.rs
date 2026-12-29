@@ -44,7 +44,7 @@ pub(super) struct Selection {
     pub unmatched: Vec<String>,
     /// Files that `vitest.exclude` leaves out. Their readers' verdict is not theirs.
     pub not_run: Vec<String>,
-    marker: Option<String>,
+    pub(super) marker: Option<String>,
     pub holds: Holds,
     listed: i64,
     /// A runner that failed may own a path that no listed file holds (003-52).
@@ -165,7 +165,7 @@ impl Store {
         let globs = list(&policy["vitest"]["exclude"]);
         InputMatcher::new(globs.iter().filter_map(Value::as_js_str)).ok()
     }
-    fn marker(&self, db: &Snapshot<'_>) -> Result<Option<String>, StoreError> {
+    pub(super) fn marker(&self, db: &Snapshot<'_>) -> Result<Option<String>, StoreError> {
         db.meta(&format!("states-marker.{}", self.id))
     }
     fn held(&self, db: &Snapshot<'_>) -> Result<Holds, StoreError> {

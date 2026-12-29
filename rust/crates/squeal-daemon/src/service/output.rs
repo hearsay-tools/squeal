@@ -21,6 +21,11 @@ pub(super) fn observation(o: Observation) -> Value {
         "coverage"=>object!{"helpers"=>o.coverage.helpers as i64,"pending"=>o.coverage.pending,"commits"=>o.coverage.commits as i64,"drops"=>o.coverage.drops as i64},
         "code"=>o.analysis[0].projection(),"lint"=>o.analysis[1].projection(),
     };
+    if o.edit_seq > 0
+        && let Value::Object(r) = &mut row
+    {
+        r.insert("editSeq", o.edit_seq);
+    }
     // Only when set (003-52): prior clients and frame sizes stay as they were.
     if o.failed_runners > 0
         && let Value::Object(row) = &mut row
@@ -57,6 +62,14 @@ fn file(f: File) -> Value {
     let unconfirmed = f.unconfirmed;
     let mut row = object! {"project"=>f.project,"path"=>f.path,"key"=>f.key,"current"=>f.current,"phase"=>phase,"known"=>f.known.map(known)};
     // Only when set: prior clients and frame sizes stay as they were.
+    if let Some((edit, lane, request)) = f.edit
+        && let Value::Object(o) = &mut row
+    {
+        o.insert(
+            "edit",
+            squeal_json::array![edit.first, edit.last, edit.closed, lane, request],
+        );
+    }
     if awaits && let Value::Object(o) = &mut row {
         o.insert("awaitsMoment", true);
     }
@@ -192,6 +205,7 @@ mod tests {
             .collect(),
         };
         let row = FileView {
+            edit: None,
             project: "app",
             path: "é\".mjs",
             key: "new",
@@ -209,6 +223,7 @@ mod tests {
             r#"{"project":"app","path":"é\".mjs","key":"new","current":false,"phase":"unknown","known":{"runId":"run","revision":3,"recordedAt":4,"pass":1,"fail":2,"skip":1,"unknown":1},"rests":true}"#
         );
         let waiting = File {
+            edit: None,
             project: "app".into(),
             path: "m.mjs".into(),
             key: "k".into(),
@@ -229,6 +244,7 @@ mod tests {
     #[test]
     fn compact_quiet_and_refusal_are_distinct() {
         let observation = Observation {
+            edit_seq: 0,
             at_ms: 10,
             revision: 5,
             ready: true,

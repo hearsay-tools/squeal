@@ -59,10 +59,24 @@ over all files, within 30 s.
   is `source: "stored"` (or null), **not** a focused run. It gives exit 1 for
   a matching failure and 3 otherwise. In particular TypeScript's node:test
   fallback can instead return a whole-file verdict for an unrelated failure.
-- The clone does not publish the TypeScript daemon's rekey-move window. The
-  edit wait uses the all-work fallback (news from changes in current failures,
-  quiet when nothing is pending), not a guessed `wait.edit`. The legacy daemon
-  row is also absent. A pinned checkpoint supplies the heartbeat before
+- The pathless wait (032-1132) takes `editSeq` on the pinned registration
+  before its first states and `revision-told:` read. Refresh fixes the last
+  revision. The engine names a file at the key change, before it assigns a
+  lane or priority. Its phase page carries `[first, last, closed, lane, request]` for the
+  latest stretch without a result: two revisions and the sequence number of
+  resolution, null while open. The last two fields mark a group lane and
+  name a request-only group, from that same inventory. A move closed since the first read counts
+  for news but a new run at that key does not hold the wait. Only the
+  `tests` lane holds it. An unresolved fast edit still counts when a hook
+  already told its revision. Named requests and background runs do not
+  themselves open moves. A replacement registration cannot answer for
+  this one. Unlike stable's hour of resolved moves, the engine keeps one
+  record per moved file until removal. A wait keeps the files it saw even
+  when a later edit starts a new stretch. A missing page, an unlisted
+  revision or an unknown queue cannot prove quiet. The CLI compares actual
+  check outcomes from the first read using the hook transition rules. It
+  counts other files' changes separately, never as the wait's news.
+- The legacy daemon row is absent. A pinned checkpoint supplies the heartbeat before
   snapshot assembly. Plain pathless status probes once without refreshing,
   waking or registering; absent a checkpoint it uses the legacy presence
   view. Checkpoint history and revision provenance can

@@ -36,6 +36,7 @@ pub struct Detail {
 }
 #[derive(Debug)]
 pub struct File {
+    pub edit: Option<(squeal_engine::assembly::EditMove, bool, Option<String>)>,
     pub project: String,
     pub path: String,
     pub key: String,
@@ -95,14 +96,18 @@ pub(super) fn detail(view: &StatusView<'_>) -> Result<Detail, Refusal> {
 }
 
 fn bytes(f: &FileView<'_>) -> usize {
-    f.project.len() + f.path.len() + f.key.len() + f.known.map_or(0, |k| k.run.run_id.len())
+    f.project.len()
+        + f.path.len()
+        + f.key.len()
+        + f.known.map_or(0, |k| k.run.run_id.len())
+        + f.edit.map_or(0, |(_, g)| g.name.to_string_lossy().len())
 }
 
 /// Even worst-case JSON escaping (six bytes per input byte) leaves room
 /// for the per-row fields and envelope inside the 2 MiB response frame.
 pub(super) fn page(view: &StatusView<'_>, offset: usize) -> Result<Detail, Refusal> {
     let mut remaining = 192 * 1024usize;
-    let rows = view.files().skip(offset).take(1024).take_while(|f| {
+    let rows = view.edit_files().skip(offset).take(1024).take_while(|f| {
         let Some(left) = remaining.checked_sub(bytes(f)) else {
             return false;
         };
@@ -137,6 +142,10 @@ where
     let files = admitted
         .into_iter()
         .map(|f| File {
+            edit: f.edit.map(|(m, g)| {
+                let requested = g.index.is_some() && (g.at == "commit" || g.at == "manual");
+                (m, g.name != "tests", requested.then(|| g.name.to_string()))
+            }),
             project: f.project.to_owned(),
             path: f.path.to_owned(),
             key: f.key.to_owned(),
@@ -173,6 +182,7 @@ fn inclusive_row_and_host_limits() {
     for n in [0, 2048] {
         let rows = || {
             (0..n).map(|_| FileView {
+                edit: None,
                 project: "p",
                 path: "test",
                 key: "k",
@@ -222,6 +232,7 @@ fn byte_budget_is_shared_across_files_and_counts_utf8_and_run_ids_only() {
             0,
             || {
                 (0..2).map(|i| FileView {
+                    edit: None,
                     project: "é",
                     path: &path,
                     key: "k",

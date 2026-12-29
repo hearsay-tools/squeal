@@ -289,6 +289,7 @@ impl WorktreeEngine {
                     kept.push((file.project, self.ledger.intern(file.path.as_bytes())?));
                 } else {
                     self.scheduler.forget(id);
+                    self.edit_moves.files.remove(&id);
                     self.outcomes.forget(&self.ledger, &file)?;
                 }
             }
@@ -329,8 +330,17 @@ impl WorktreeEngine {
             let moved = scheduled.or_else(|| last.map(|k| &k.key)) != Some(&key.key);
             let decided = scheduled.is_some() && !moved;
             let mut work = self.work(&next, id, &file);
+            // Name a move here, before a settings change can send its miss
+            // to the backlog. A partial listing can publish it first.
+            let by_edit =
+                !baseline && (moved || changed_selection) && (!changed.is_empty() || back);
+            if by_edit && !self.tentative_inventory() {
+                self.edit_moves.open(id, self.ledger.number());
+            }
             if self.hit(&next, id, &file, key) {
-                self.scheduler.cached(work);
+                if self.scheduler.cached(work) {
+                    self.edit_moves.settle(id, &self.scheduler);
+                }
                 continue;
             }
             // Handed over by a predecessor: a proven miss runs once (011 C4, 011-33).
@@ -354,6 +364,11 @@ impl WorktreeEngine {
                     .filter(|p| changed.contains(p) && self.earlier.is_reason(p, owed, ran));
                 let edits_of: Vec<PathId> = edits_of.copied().collect();
                 let edited = !edits_of.is_empty();
+                // Pending work handed over at startup might be an earlier
+                // edit. Do not lose it, even if a peer owns the run.
+                if !by_edit && (edited || owed || self.scheduler.waits_unlisted(id)) {
+                    self.edit_moves.open(id, self.ledger.number());
+                }
                 let index = next.index.as_ref().unwrap();
                 let is_code = |&p: &PathId| {
                     !self.first.told(&p) && self.keying.is_code(&self.ledger, &file, index, p)

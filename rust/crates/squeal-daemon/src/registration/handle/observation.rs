@@ -4,6 +4,7 @@ use squeal_scheduler::Ask;
 /// Last observed control data. Readiness is not a verdict or a freshness claim.
 #[derive(Clone, Copy, Debug)]
 pub struct Observation {
+    pub edit_seq: i64,
     pub at_ms: u64,
     pub revision: i64,
     pub ready: bool,
@@ -45,6 +46,7 @@ pub(in crate::registration) struct Counters {
 impl Counters {
     pub fn observe(&self, c: Control<'_>, at_ms: u64) -> Observation {
         Observation {
+            edit_seq: c.edit_seq,
             at_ms,
             revision: c.revision,
             ready: c.ready,
