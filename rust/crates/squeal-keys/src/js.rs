@@ -17,6 +17,22 @@ pub fn compare_utf16(a: &str, b: &str) -> Ordering {
 /// `values` sorted as JavaScript's `.sort()` and `.sort(compare)` sort strings: stable, by
 /// [`compare_utf16`].
 pub fn sort_utf16<S: AsRef<str>>(values: &mut [S]) {
+    if values.len() < 2 {
+        return;
+    }
+    // ASCII bytes are their UTF-16 code units. Check once per string rather than
+    // decoding the common path prefixes in every comparison. Keep the stable
+    // sort for generic elements that carry distinct data beside equal strings.
+    if values.iter().all(|value| value.as_ref().is_ascii()) {
+        values.sort_by(|a, b| a.as_ref().cmp(b.as_ref()));
+    } else {
+        sort_unicode(values);
+    }
+}
+
+// Keep the Unicode sort's inlining budget independent of the ASCII dispatch.
+#[inline(never)]
+fn sort_unicode<S: AsRef<str>>(values: &mut [S]) {
     values.sort_by(|a, b| compare_utf16(a.as_ref(), b.as_ref()));
 }
 
@@ -98,6 +114,87 @@ mod tests {
         let mut names = vec![fullwidth, private, astral, "a", ""];
         sort_utf16(&mut names);
         assert_eq!(names, ["", "a", astral, private, fullwidth]);
+    }
+
+    #[test]
+    fn sorts_stably_for_ascii_and_mixed_unicode() {
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        struct Entry(&'static str, usize);
+        impl AsRef<str> for Entry {
+            fn as_ref(&self) -> &str {
+                self.0
+            }
+        }
+        for alphabet in [
+            vec!["", "a", "a/b", "a\0", "z", "\u{7f}"],
+            vec![
+                "",
+                "a",
+                "é",
+                "中",
+                "\u{10000}",
+                "😀",
+                "\u{E000}",
+                "\u{FFFF}",
+            ],
+        ] {
+            // More than the small-sort cutoff, with distinct identities for equal strings.
+            let mut values: Vec<_> = (0..128)
+                .map(|i| Entry(alphabet[(i * 13 + i / 7) % alphabet.len()], i))
+                .collect();
+            let mut expected = values.clone();
+            expected.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
+            sort_utf16(&mut values);
+            assert_eq!(values, expected);
+        }
+    }
+
+    #[test]
+    fn sort_matches_utf16_for_arbitrary_scalar_strings() {
+        let mut values = vec!["src/a".to_owned(); 64];
+        let edges = [
+            0, 0x7f, 0x80, 0x7ff, 0x800, 0xd7ff, 0xe000, 0xffff, 0x10000, 0x10ffff,
+        ];
+        let mut state = 0x1234_5678_u32;
+        for i in 0..1024 {
+            let mut path = String::from("src/");
+            for unit in 0..4 {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let scalar = if unit == 0 && i < edges.len() {
+                    edges[i]
+                } else {
+                    state % 0x11_0000
+                };
+                path.push(char::from_u32(scalar).unwrap_or('a'));
+            }
+            values.push(path);
+        }
+        let mut expected = values.clone();
+        expected.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+        sort_utf16(&mut values);
+        assert_eq!(values, expected);
+    }
+
+    #[test]
+    fn tiny_slices_and_sorted_unique_keep_their_contents() {
+        let mut empty: [&str; 0] = [];
+        sort_utf16(&mut empty);
+        for value in ["", "a", "😀", "\u{E000}"] {
+            let mut one = [value];
+            sort_utf16(&mut one);
+            assert_eq!(one, [value]);
+        }
+        assert!(sorted_unique(empty).is_empty());
+        assert_eq!(sorted_unique(["a", "", "a", "b", ""]), ["", "a", "b"]);
+        assert_eq!(
+            sorted_unique(["\u{E000}", "😀", "a", "😀", "\u{10000}", "\u{E000}"]),
+            ["a", "\u{10000}", "😀", "\u{E000}"]
+        );
+        // A non-ASCII value after a large ASCII prefix must still select UTF-16 order.
+        let mut late = vec!["a"; 100];
+        late.extend(["\u{E000}", "😀"]);
+        sort_utf16(&mut late);
+        assert_eq!(&late[100..], ["😀", "\u{E000}"]);
     }
 
     #[test]
