@@ -70,9 +70,11 @@ over all files, within 30 s.
   `tests` lane holds it. An unresolved fast edit still counts when a hook
   already told its revision. Named requests and background runs do not
   themselves open moves. A replacement registration cannot answer for
-  this one. Unlike stable's hour of resolved moves, the engine keeps one
-  record per moved file until removal. A wait keeps the files it saw even
-  when a later edit starts a new stretch. A missing page, an unlisted
+  this one. On reopening, append to `edit` the last evicted sequence (0
+  before eviction) and up to eight `[first, last, closed]` stretches. This
+  bounds the page even when a file changes repeatedly. A wait keeps the
+  files it saw. If an unseen stretch closed since the wait began and was
+  evicted before a complete page, refuse quiet. A missing page, an unlisted
   revision or an unknown queue cannot prove quiet. The CLI compares actual
   check outcomes from the first read using the hook transition rules. It
   counts other files' changes separately, never as the wait's news.

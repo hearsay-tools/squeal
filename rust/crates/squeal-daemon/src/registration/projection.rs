@@ -100,7 +100,10 @@ fn bytes(f: &FileView<'_>) -> usize {
         + f.path.len()
         + f.key.len()
         + f.known.map_or(0, |k| k.run.run_id.len())
-        + f.edit.map_or(0, |(_, g)| g.name.to_string_lossy().len())
+        + f.edit.as_ref().map_or(0, |(m, g)| {
+            // Three decimal counters and separators per retained stretch.
+            g.name.to_string_lossy().len() + m.prior.as_ref().map_or(0, |p| 24 + 64 * p.spans.len())
+        })
 }
 
 /// Even worst-case JSON escaping (six bytes per input byte) leaves room

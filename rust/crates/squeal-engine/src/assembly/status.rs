@@ -340,7 +340,7 @@ impl<'a> StatusView<'a> {
                 .edit_moves
                 .files
                 .get(&id)
-                .map(|m| (*m, &e.config.facts.groups()[e.inventory.owner(id)]));
+                .map(|m| (m.clone(), &e.config.facts.groups()[e.inventory.owner(id)]));
             file
         })
     }
