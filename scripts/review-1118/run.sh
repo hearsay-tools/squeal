@@ -1,0 +1,45 @@
+#!/bin/bash
+set +e
+set -u
+mkdir -p "$RUNNER_TEMP/review" rust/target/tmp
+out="$RUNNER_TEMP/review"
+base=faf18dc85631dd564f48307eed5e327fcfb63220
+head=0076b3915f6919f6caada9d79777a48f4a9298ba
+restore() {
+  for f in lists rows; do git show "$1:rust/crates/squeal-daemon/src/inventory/$f.rs" > "rust/crates/squeal-daemon/src/inventory/$f.rs"; done
+}
+case "$1" in
+random)
+  for side in base head; do
+    rev=$head; [ "$side" = base ] && rev=$base
+    restore "$rev"
+    REVIEW_TRACE="$out/$side.tsv" timeout 1200 cargo test --manifest-path rust/Cargo.toml --locked -j 6 -p squeal-daemon --features dev-harness --lib review_random_1000 -- --nocapture --test-threads=1 > "$out/random-$side.log" 2>&1
+    echo "random $side exit=$?"
+    tail -n 10 "$out/random-$side.log"
+  done
+  python3 scripts/review-1118/compare.py "$out" | tee "$out/compare.txt"
+  ;;
+guards)
+  restore "$head"
+  timeout 1200 cargo test --manifest-path rust/Cargo.toml --locked -j 6 -p squeal-daemon --features dev-harness --lib review_guards -- --nocapture --test-threads=1 > "$out/guards-head.log" 2>&1
+  echo "guards head exit=$?"; tail -n 22 "$out/guards-head.log"
+  python3 scripts/review-1118/mutations.py "$out" | tee "$out/mutations.txt"
+  ;;
+e2e)
+  for side in base head; do
+    rev=$head; [ "$side" = base ] && rev=$base
+    restore "$rev"
+    timeout 1200 cargo build --manifest-path rust/Cargo.toml --locked -j 6 -p squeal-cli > "$out/build-$side.log" 2>&1
+    echo "build $side exit=$?"; tail -n 4 "$out/build-$side.log"
+    cp rust/target/debug/squeal "$out/squeal-$side"
+  done
+  mkdir -p "$out/stable"
+  git archive squeal--v0.1.812 plugins/claude-code | tar -x -C "$out/stable"
+  ln -s "$PWD/node_modules" "$out/stable/plugins/claude-code/node_modules"
+  for side in base head; do
+    timeout 1800 node scripts/review-1118/e2e.mjs "$out/squeal-$side" "$out/stable/plugins/claude-code" "$out" "$side" > "$out/e2e-$side.log" 2>&1
+    echo "e2e $side exit=$?"; tail -n 22 "$out/e2e-$side.log"
+  done
+  ;;
+esac
+exit 0

@@ -291,3 +291,5 @@ fn the_mirror_outlives_a_pause_of_the_writer_and_not_a_rollback() {
     assert_eq!(job(false).unwrap(), 5);
     writers.close().unwrap();
 }
+
+mod review_1118;

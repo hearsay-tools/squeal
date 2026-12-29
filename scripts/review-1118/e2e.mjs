@@ -1,0 +1,40 @@
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,appendFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
+const [bin,stable,out,side]=process.argv.slice(2), plugin=resolve('plugins/claude-code');
+const temp=mkdtempSync(join(tmpdir(),'review1118-')), root=join(temp,'a');mkdirSync(root);
+const env={...process.env,HOME:join(temp,'home'),XDG_RUNTIME_DIR:join(temp,'run'),XDG_CACHE_HOME:join(temp,'cache'),XDG_DATA_HOME:join(temp,'data'),XDG_CONFIG_HOME:join(temp,'config'),SQUEAL_RUNNER_HOST:join(plugin,'dist/cli/squeal.mjs'),SQUEAL_DISABLE_UPDATE:'1'};
+for(const key of ['HOME','XDG_RUNTIME_DIR','XDG_CACHE_HOME','XDG_DATA_HOME','XDG_CONFIG_HOME'])mkdirSync(env[key],{recursive:true,mode:0o700});
+const roots=[root,join(temp,'b'),join(temp,'c')];let active=roots.slice(), leg='rust';
+const id=r=>createHash('sha256').update(r).digest('hex').slice(0,16);
+function cmd(exe,args,cwd=root,input){const r=spawnSync(exe,args,{cwd,env,input,encoding:'utf8',timeout:45000,maxBuffer:8*1024*1024});if(r.error)throw r.error;return r;}
+function git(args,cwd=root){const r=cmd('git',args,cwd);if(r.status)throw Error(r.stderr);return r.stdout;}
+const text=(bad,n)=>`import test from 'node:test';import assert from 'node:assert/strict';test('independent-case',()=>{assert.equal(${bad?0:1},1)});// ${n}\n`;
+writeFileSync(join(root,'x.test.mjs'),text(false,0));writeFileSync(join(root,'package.json'),'{}');
+writeFileSync(join(root,'.gitignore'),'node_modules/\n');
+writeFileSync(join(root,'squeal.config.json'),JSON.stringify({vitest:false,nodeTest:[{name:'app',node:process.execPath,include:['**/*.test.mjs']}],baseline:{onStart:'lookup-then-run-missing'},coverage:{enabled:false},complexity:{enabled:false},lint:{enabled:false}}));
+git(['init','-q']);git(['config','user.email','probe@example.invalid']);git(['config','user.name','Probe']);git(['add','x.test.mjs','package.json','.gitignore','squeal.config.json']);git(['commit','-qm','fixture']);
+for(const r of roots.slice(1))git(['worktree','add','-q','--detach',r]);for(const r of roots)mkdirSync(join(r,'node_modules'));
+const dbpath=join(root,'.git/squeal/store.sqlite');
+function sql(q,args=[]){if(!existsSync(dbpath))return [];const db=new DatabaseSync(dbpath,{readOnly:true});try{return db.prepare(q).all(...args)}catch(e){if(/no such table|locked/.test(e.message))return [];throw e}finally{db.close()}}
+function hook(r,name,event,extra={}){const data={cwd:r,session_id:'review-'+id(r),hook_event_name:event,...extra};const p=leg==='rust'?plugin:stable;const [exe,...args]=leg==='rust'?[bin,'hook','claude-code',name]:[join(p,'hooks/run'),process.execPath,'--disable-warning=ExperimentalWarning',join(p,'dist',name+'.mjs')];const henv={CLAUDE_PLUGIN_ROOT:p,CLAUDE_PROJECT_DIR:r};const old={};for(const [k,v]of Object.entries(henv)){old[k]=env[k];env[k]=v;}const result=cmd(exe,args,r,JSON.stringify(data));for(const [k,v]of Object.entries(old))v===undefined?delete env[k]:env[k]=v;
+appendFileSync(join(out,`hooks-${side}.jsonl`),JSON.stringify({leg,root:roots.indexOf(r),event,status:result.status,stdout:result.stdout,stderr:result.stderr})+'\n');if(result.status)throw Error(`hook ${event} ${result.status}: ${result.stderr}`);return result.stdout;}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function current(r){return sql(`SELECT k.key,k.revision,k.pending,s.outcome,s.validity,r.run_id,r.recorded_at FROM test_file_keys k JOIN checks c ON c.project=k.project AND c.test_path=k.path AND c.kind='file' JOIN known_states s ON s.worktree_id=k.worktree_id AND s.check_id=c.id JOIN results r ON r.check_id=c.id AND r.key=k.key AND r.outcome=s.outcome WHERE k.worktree_id=? AND k.path='x.test.mjs' AND s.validity='current' AND k.pending IS NULL`,[id(r)]);}
+async function until(f,label,ms=90000){const end=Date.now()+ms;while(Date.now()<end){const v=f();if(v)return v;await sleep(100)}throw Error('TIMEOUT '+label+' '+JSON.stringify(sql('SELECT * FROM test_file_keys')));}
+function batch(r,edit){return hook(r,'post-tool-batch','PostToolBatch',{tool_calls:[{tool_name:edit?'Edit':'Read',tool_use_id:'review',tool_input:edit??{file_path:join(r,'x.test.mjs')}}]});}
+async function start(){for(const r of active)hook(r,'session-start','SessionStart',{source:'startup'});for(const r of active)await until(()=>current(r).some(x=>x.outcome==='pass'),'initial current');for(const r of active)batch(r);}
+async function stop(){for(const r of active){const q=leg==='rust'?cmd(bin,['stop'],r):cmd(process.execPath,['--disable-warning=ExperimentalWarning',join(stable,'dist/cli/squeal.mjs'),'stop'],r);if(q.status)throw Error('stop '+q.stderr);}await sleep(1000);}
+function rows(label){const tables={};for(const t of ['test_files','test_file_keys','test_file_list_walks','transitions'])tables[t]=sql('SELECT * FROM '+t);appendFileSync(join(out,`rows-${side}.jsonl`),JSON.stringify({label,leg,...tables})+'\n');}
+async function phase(bad,n,remove=false){const want=bad?'fail':'pass', marker=bad?'PASS -> FAIL':'FAIL -> PASS';const before=new Map(active.map(r=>[r,current(r)[0]?.key]));const heard=new Map(active.map(r=>[r,0]));
+for(const r of active){const edit={file_path:join(r,'x.test.mjs'),old_string:readFileSync(join(r,'x.test.mjs'),'utf8'),new_string:text(bad,n)};hook(r,'pre-tool-use','PreToolUse',{tool_name:'Edit',tool_input:edit});writeFileSync(edit.file_path,edit.new_string);const h=batch(r,edit);if(h.includes(marker))heard.set(r,heard.get(r)+1);}
+if(remove){const gone=active.pop();const s=cmd(bin,['stop'],gone);if(s.status)throw Error(s.stderr);git(['worktree','remove','--force',gone]);console.log('REMOVED while edits open',roots.indexOf(gone));}
+for(const r of active){await until(()=>{const q=current(r)[0];return q&&q.key!==before.get(r)&&q.outcome===want},'edit '+n+' '+roots.indexOf(r));const plain=cmd(process.execPath,['--test','x.test.mjs'],r);if((plain.status===0)!==!bad)throw Error('plain mismatch');}
+for(let poll=0;poll<20;poll++){for(const r of active){const h=batch(r);if(h.includes(marker))heard.set(r,heard.get(r)+1);}if(active.every(r=>heard.get(r)>=1)&&poll>=2)break;await sleep(200);}
+for(const r of active)if(heard.get(r)!==1)throw Error(`delivery ${want} round=${n} root=${roots.indexOf(r)} count=${heard.get(r)}`);
+for(let poll=0;poll<2;poll++)for(const r of active){const h=batch(r);if(h.includes('PASS -> FAIL')||h.includes('FAIL -> PASS'))throw Error('duplicate delivery');}
+console.log(JSON.stringify({leg,n,want,roots:active.length,heard:[...heard.values()],current:active.map(current)}));rows(`${leg}-${n}-${want}`);}
+try{await start();for(let n=1;n<=50;n++){await phase(true,n*2,n===25);await phase(false,n*2+1);}await stop();leg='stable';delete env.SQUEAL_RUNNER_HOST;await start();await phase(true,1001);await phase(false,1002);await stop();leg='rust';env.SQUEAL_RUNNER_HOST=join(plugin,'dist/cli/squeal.mjs');await start();await phase(true,1003);await phase(false,1004);rows('final');console.log('INTEGRITY',sql('PRAGMA integrity_check'));console.log('E2E COMPLETE',side,'50 rounds each; stable takeover; head return');await stop();}catch(e){console.error(e.stack);rows('ERROR');try{await stop()}catch{}process.exitCode=1;}
