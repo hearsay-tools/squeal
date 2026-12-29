@@ -8,7 +8,7 @@ use squeal_store::StoreKind;
 use std::{
     fs::{File, OpenOptions},
     io,
-    os::unix::fs::{FileExt, OpenOptionsExt},
+    os::unix::fs::{FileExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -61,9 +61,18 @@ pub(super) fn replace(
         }
     }
     let note = to_string(&note);
-    fresh(&save, kind, &note)?;
+    // SQLite can fail after creating sidecars. Keep only this attempt's new
+    // files in the private folder. No old inode ever enters its cleanup.
+    let stage = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in(path.parent().unwrap())?;
+    let new = stage.path().join(kind.file_name());
+    fresh(&new, kind, &note).map_err(|e| {
+        io::Error::other(format!("replacement failed, original left in place: {e}"))
+    })?;
     layout.database(kind)?;
-    let mut moved = vec![];
+    renameat_with(CWD, &new, CWD, &save, RenameFlags::NOREPLACE)?;
+    let mut moved = vec![(new, save.clone())];
     let mut publish = || -> io::Result<()> {
         for suffix in ["-journal", "-shm", "-wal", ".check-failed"] {
             if suffix == ".check-failed" && fault.found == "start" {
@@ -131,6 +140,16 @@ fn fresh(path: &Path, kind: StoreKind, note: &str) -> io::Result<()> {
     )
     .map_err(io::Error::other)?;
     db.execute_batch("COMMIT").map_err(io::Error::other)?;
+    // A successful WAL commit is not enough. Closing the last connection
+    // does not report a failed automatic checkpoint (e.g. disk full).
+    let checkpoint: (i64, i64, i64) = db
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
+        .map_err(io::Error::other)?;
+    if checkpoint != (0, 0, 0) {
+        return Err(io::Error::other("replacement WAL not fully checkpointed"));
+    }
     db.close().map_err(|(_, e)| io::Error::other(e))?;
     file.sync_all()
 }

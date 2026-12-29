@@ -319,3 +319,35 @@ fn a_refused_secondary_lock_leaves_every_damaged_store_in_place() {
         assert_eq!(fs::metadata(&file).unwrap().len(), 500, "{name}");
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_failed_rebuild_does_not_make_an_archive() {
+    let r = damaged();
+    // Limit only the child's files. The schema alone needs more than 128 KiB.
+    let out = r
+        .cmd("sh")
+        .args([
+            "-c",
+            "ulimit -f 128 || exit 2; trap '' XFSZ; exec \"$0\" start",
+            env!("CARGO_BIN_EXE_squeal"),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("could not recover"),
+        "{out:?}"
+    );
+    for suffix in ["", "-wal", "-shm"] {
+        assert_eq!(
+            fs::read(r.dir.join(format!("store.sqlite{suffix}"))).unwrap(),
+            [42; 500]
+        );
+    }
+    for entry in fs::read_dir(&r.dir).unwrap() {
+        let name = entry.unwrap().file_name();
+        assert!(!name.to_string_lossy().contains(".corrupt-"), "{name:?}");
+    }
+    r.run(&["start"], 0);
+}

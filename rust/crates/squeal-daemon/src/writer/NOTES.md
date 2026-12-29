@@ -163,8 +163,11 @@ before SQLite's first lock is not detectable. Never close another descriptor
 of that inode in this process while locked: that would drop the lock.
 `Scratch::database` revalidates the live layout by stat only.
 
-Build a complete replacement first. Move the sidecars beside the archive,
-then atomically exchange the database with the replacement. No removal.
+Build in a private directory on the same filesystem. Require a successful
+commit and TRUNCATE checkpoint before moving anything: SQLite close can
+hide a failed checkpoint on a full disk. A failure discards only this
+attempt's new files. Move the sidecars beside the archive, then atomically
+exchange the database with the replacement. No old data is removed.
 This is not one transaction across files: a crash can leave separated
 sidecars or a staged replacement. Main's `store.recovered` gives the status
 note. Stable reports corrupt code and lint stores without moving them. Native
