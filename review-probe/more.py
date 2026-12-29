@@ -25,16 +25,17 @@ def run(variant, mode, runner='nodeTest'):
                 config.pop('nodeTest')
                 config['checks'][0]['runner'] = runner
                 if runner == 'vitest':
-                    config['vitest'] = {'include': ['**/x.test.mjs']}
+                    config['vitest'] = {}
                     shutil.rmtree(root / 'node_modules')
                     (root / 'node_modules').symlink_to(SOURCE / 'node_modules', target_is_directory=True)
                     text = (root / 'x.test.mjs').read_text().replace("import test from 'node:test';", "import {test} from 'vitest';")
                     (root / 'x.test.mjs').write_text(text)
                     (root / 'package.json').write_text('{"type":"module","devDependencies":{"vitest":"5.0.3"}}')
                 elif runner == 'jest':
-                    config['jest'] = [{'name': 'app', 'cwd': '.', 'config': 'jest.config.cjs'}]
+                    config['jest'] = [{'name': 'app', 'cwd': '.', 'config': 'jest.config.cjs', 'slow': True}]
                     (root / 'jest.config.cjs').write_text("module.exports={testMatch:['**/x.test.cjs'],maxWorkers:1};")
-                    config['checks'][0]['tests'] = ['**/x.test.cjs']
+                    config['checks'] = []
+                    config['slow'] = {'maxParallel': 1}
                     shutil.rmtree(root / 'node_modules')
                     (root / 'node_modules').symlink_to(SOURCE / '.probe-jest/node_modules', target_is_directory=True)
                     text = (root / 'x.test.mjs').read_text()
@@ -67,7 +68,7 @@ def test_one_slot():
                 (root / 'squeal.config.json').write_text(json.dumps(config))
         first = s.roots[0]
         peer = s.roots[2] if mode == 'repository' else s.roots[1]
-        args = ('run', '--all', '--force', '--wait', '60000') if mode == 'all' else ('start',)
+        args = ('run', '--all', '--force', '--wait', '60000') if mode == 'all' else ('run', '--slow', '--force', '--wait', '60000') if runner == 'jest' else ('start',)
         if mode == 'manual':
             for r in [first, peer]:
                 s.submit(r, 'start')
@@ -83,7 +84,13 @@ def test_one_slot():
         if mode == 'status':
             row['waiting_json'] = s.cli(peer, 'status', '--json')
             row['waiting_text'] = s.cli(peer, 'status')
-            row['ps'] = s.cli(peer, 'ps', '--repo')
+            row['ps'] = s.cli(peer, 'ps', '--repo', '--full')
+            row['ps_json'] = s.cli(peer, 'ps', '--repo', '--json')
+            import sqlite3
+            dbpath=peer/'.git/squeal/code.sqlite'
+            with sqlite3.connect(dbpath) as db:
+                row['db_keys'] = db.execute('select worktree_id,project,path,key,pending from test_file_keys').fetchall()
+                row['db_slots'] = db.execute("select key,value from meta where key like '%tier:%'").fetchall()
             row['wait_while_held'] = s.cli(peer, 'status', '--wait', '200', 'x.test.mjs', '--json')
         if mode == 'fair':
             s.submit(s.roots[2], 'start')
@@ -106,6 +113,9 @@ def test_one_slot():
         row['longest_wait_ms'] = max((e['at'] - s.requested[e['root']] for e in s.starts()), default=0)
     except Exception:
         row['probe_error'] = traceback.format_exc()
+        row['setup'] = s.cli(s.roots[0], 'setup', '--check', '--json')
+        row['status_error'] = s.cli(s.roots[0], 'status', '--full', '--json')
+        row['start_outputs'] = [dict(root=r.name,args=args,result=f.result()) for r,args,f in s.futures if f.done()]
     finally:
         s.close()
         row['command_errors'] = s.errors
@@ -115,7 +125,7 @@ def test_one_slot():
 out = Path('logs/more.jsonl')
 out.parent.mkdir(exist_ok=True)
 for variant in ['head', 'base', 'stable']:
-    for mode in ([] if '--runners-only' in sys.argv else ['status', 'all', 'manual', 'repository', 'fair']):
+    for mode in (['status'] if '--runners-only' in sys.argv else ['status', 'all', 'manual', 'repository', 'fair']):
         row = run(variant, mode)
         text = json.dumps(row)
         with out.open('a') as f:
