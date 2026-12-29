@@ -1,0 +1,17 @@
+side,edit,inventory,files,visited,classify_ms,rows,writes,ms
+small-base,1,edit,1,1,0,0,45,2
+small-base,1,growth,1,1,0,0,17,2
+small-base,2,edit,1,1,0,0,46,2
+small-base,2,growth,1,1,0,0,17,3
+small-base,3,edit,1,1,0,0,46,2
+small-base,3,growth,1,1,0,0,17,2
+small-base,4,edit,1,1,1,0,46,3
+small-base,4,growth,1,1,1,0,17,3
+small-head,1,edit,1,1,0,0,45,2
+small-head,1,growth,1,1,0,0,17,3
+small-head,2,edit,1,1,0,0,46,3
+small-head,2,growth,1,1,1,0,17,3
+small-head,3,edit,1,1,0,0,46,3
+small-head,3,growth,1,1,1,0,17,2
+small-head,4,edit,1,1,1,0,46,3
+small-head,4,growth,1,1,0,0,17,3

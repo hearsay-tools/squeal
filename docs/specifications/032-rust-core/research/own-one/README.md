@@ -83,3 +83,7 @@ Every delayed pair hit the long cut. Every base relist published 2,956 entries a
 | Repair fix | 12 | 779.5 | 38 | 2 | 1 | 56 | 678 | 224 | 3 | 0 | 1 |
 
 At `rust/crates/squeal-daemon/src/journal/batch.rs:154–169`, this means a full `results::reclassify`, not `reclassify_files`. Every one visited 2,956 files (`results/inventory.rs:216–231`). The median share of the inventory-to-publication interval was **88.8%**, including `evidence.verified` (`:184–189`). Only 1 of 12 delayed repaired cases took this path: 11 had the narrow path with zero dirty files on their second inventory. No writer change here.
+
+## Repeat with the first request guard (not a release candidate)
+
+[Repeat rows](repeat.csv), `8183f31944`, build 52426626220, run 52427170530. This was an **unpaired** repeat of the 12 delayed fixes only. All 12 returned through the first part before saving the old group; 2,900 ms injected on each. Median hook 7.822 s (6.001–11.878); all 48 edits, including the preceding natural edits, agreed with plain Vitest. This timing did not establish safety: the second review found a request joining a running file before an edit could still be held behind the edit (52428024935). The replay and first request guard are excluded from the isolated inventory comparison.
