@@ -34,6 +34,9 @@ jobs:
           cp scripts/review-1130-stable.py /tmp/review-1130-stable.py
           cp scripts/review-1130-round2.py /tmp/review-1130-round2.py
           cp scripts/review-1130-round2-mutations.py /tmp/review-1130-round2-mutations.py
+          cp scripts/review-1130-rejected.rs /tmp/review-1130-rejected.rs
+          cp scripts/review-1130-rejected-scheduler.rs /tmp/review-1130-rejected-scheduler.rs
+          cp scripts/review-1130-hooks.py /tmp/review-1130-hooks.py
           git fetch origin "$SOURCE" --depth=1
           git checkout --detach "$SOURCE"
           cp /tmp/review_1130.rs rust/crates/squeal-daemon/tests/registration/hosted/review_1130.rs
@@ -48,9 +51,9 @@ jobs:
           node-version: '22.19.0'
       - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v6.1.0
-        if: matrix.shard == 'stable' || startsWith(matrix.shard, 'owed-')
+        if: matrix.shard == 'stable' || startsWith(matrix.shard, 'owed-') || startsWith(matrix.shard, 'hooks-')
       - name: Dependencies for Vitest owed-run controls
-        if: startsWith(matrix.shard, 'owed-')
+        if: startsWith(matrix.shard, 'owed-') || startsWith(matrix.shard, 'hooks-')
         run: pnpm install --frozen-lockfile
       - uses: actions/cache@v4
         with:
@@ -72,6 +75,16 @@ jobs:
           if [[ $SHARD == owed-* ]]; then
             export REVIEW_RUNNER=${SHARD#owed-}
             cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_round2_owed -- --ignored --nocapture --test-threads=1 2>&1 | tee /tmp/review-round2-raw.log
+          elif [[ $SHARD == rejected ]]; then
+            cat /tmp/review-1130-rejected.rs >> crates/squeal-engine/tests/assembly/walks_again/asked.rs
+            cp /tmp/review-1130-rejected-scheduler.rs crates/squeal-scheduler/tests/review_rejected.rs
+            cargo test --locked -j 6 -p squeal-scheduler --test review_rejected -- --nocapture 2>&1 | tee /tmp/review-round2-raw.log
+            cargo test --locked -j 6 -p squeal-engine --test assembly review_rejected_ -- --ignored --nocapture --test-threads=1 2>&1 | tee -a /tmp/review-round2-raw.log
+          elif [[ $SHARD == hooks-* ]]; then
+            export REVIEW_SIDE=${SHARD#hooks-} SQUEAL_BIN=$PWD/target/debug/squeal
+            cargo build --locked -j 6 -p squeal-cli
+            cargo test --locked -j 6 -p squeal-cli --test cli --no-run
+            python3 /tmp/review-1130-hooks.py 2>&1 | tee /tmp/review-round2-raw.log
           elif [[ $SHARD == repair-mutants ]]; then
             cd ..
             python3 /tmp/review-1130-round2-mutations.py
