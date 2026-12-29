@@ -195,6 +195,14 @@ impl Analysis {
         self.walks.acknowledge();
         self.refresh = true;
     }
+    /// Acknowledged paths of this exact key, for a kept narrow request.
+    pub(super) fn walks(
+        &self,
+        file: &TestFileRef,
+        key: &str,
+    ) -> Option<impl Iterator<Item = &str>> {
+        self.walks.paths(file, key)
+    }
     /// How often the code lane was given an input.
     pub fn passes(&self) -> u64 {
         self.passes

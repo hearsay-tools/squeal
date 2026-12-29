@@ -128,6 +128,7 @@ enum Rest {
 }
 
 struct Shared {
+    tickets: Mutex<mailbox::Tickets>,
     rest: Mutex<Rest>,
     bell: Arc<Bell>,
     seen: Arc<Published>,
@@ -198,6 +199,7 @@ impl Handle {
         let (bell, sleeper) = Bell::new()?;
         let shared = Arc::new(Shared {
             bell,
+            tickets: Default::default(),
             rest: Default::default(),
             seen: Default::default(),
             unwatched: AtomicBool::new(false),
@@ -451,6 +453,24 @@ impl Handle {
         action: crate::socket::Explicit,
         deadline: Instant,
     ) -> io::Result<squeal_json::Value> {
+        use crate::socket::Explicit;
+        if matches!(action, Explicit::Reserve(_) | Explicit::Claim(_)) {
+            remaining(deadline)?;
+            self.live()?;
+            let mut tickets = self.0.shared.tickets.lock().unwrap();
+            if let Explicit::Claim(id) = action {
+                return Ok(tickets.claim(&id));
+            }
+            let Explicit::Reserve(run) = action else {
+                unreachable!()
+            };
+            if self.last().is_ok_and(|o| o.ready && !o.quiet) || tickets.remote {
+                return Ok(squeal_json::object! {});
+            }
+            let reply = tickets.reserve(run)?;
+            self.0.shared.bell.knock();
+            return Ok(reply);
+        }
         match self.send(Command::Explicit(action), deadline, false)? {
             Response::Full(_) => Ok(squeal_json::object! {}),
             Response::Checkpoint(row) => Ok(row),

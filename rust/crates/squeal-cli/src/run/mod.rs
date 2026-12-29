@@ -132,7 +132,9 @@ impl Plan {
             .checked_add(self.args.wait.unwrap_or(Duration::from_secs(10)))
             .unwrap_or_else(|| io.origin + Duration::from_secs(315_360_000));
         if Instant::now() >= end {
-            return Err(io::ErrorKind::TimedOut.into());
+            return Err(io::Error::other(
+                "the deadline passed before the request was sent; nothing was kept",
+            ));
         }
         let listed = |live: &Live| {
             failed_runner::listed(
@@ -144,9 +146,10 @@ impl Plan {
         };
         let full = matches!(self.args.mode, Mode::All | Mode::Fast);
         let full = full.then_some(self.args.mode == Mode::Fast);
-        let (live, mut first) = serving::opened(&self.root, end, || {
+        let (live, mut first, ticket) = serving::opened(&self.root, end, || {
             let live = Live::connect(&self.root, end, true)?;
-            let first = live.wake(full).and_then(|()| {
+            let ticket = live.reserve(self, io)?;
+            let first = live.wake(full.filter(|_| ticket.is_none())).and_then(|()| {
                 if self.lint.is_some() {
                     live.snapshot(true, false)
                 } else {
@@ -154,22 +157,35 @@ impl Plan {
                 }
             });
             match first {
-                Ok(first) => Ok((live, first)),
-                Err(e) => Err(live.kept(self, e)),
+                Ok(first) => Ok((live, first, ticket)),
+                Err(e) => Err(live.kept(self, ticket.as_deref(), e)),
             }
         })?;
         if let Some(lint) = &self.lint {
             return lint.run(self, io, &live, &first);
         }
         if failed_runner::alone(&first["observation"]) {
+            if let Some(id) = &ticket {
+                live.claim(self, id)?;
+            }
             let why = failed_runner::why(&self.root, &first["observation"]);
             return Err(io::Error::other(why.unwrap_or_default()));
         }
-        let mut selection = selection::Selection::new(self, &live, &first)?;
-        // What another worktree passed since the last listing needs no run here.
-        if !self.args.force && !selection.owed().is_empty() && live.take_stored()? {
-            first = listed(&live)?;
-            selection = selection::Selection::new(self, &live, &first)?;
+        let select = || -> io::Result<_> {
+            let mut selection = selection::Selection::new(self, &live, &first)?;
+            // What another worktree passed since the last listing needs no run here.
+            if !self.args.force && !selection.owed().is_empty() && live.take_stored()? {
+                first = listed(&live)?;
+                selection = selection::Selection::new(self, &live, &first)?;
+            }
+            Ok((first, selection))
+        };
+        let (mut first, mut selection) = select().map_err(|e| match &ticket {
+            Some(id) => live.kept(self, Some(id), e),
+            None => e,
+        })?;
+        if let Some(id) = &ticket {
+            live.claim(self, id)?;
         }
         if matches!(self.args.mode, Mode::All | Mode::Fast) {
             let receipt = loop {
@@ -231,8 +247,20 @@ pub(crate) fn command(args: &[String], io: &mut Io<'_>) -> u8 {
     match plan.execute(io) {
         Ok(code) => code,
         Err(e) => {
-            let code = if plan.args.wait.is_some() { 3 } else { 1 };
-            let why = if e.kind() == io::ErrorKind::TimedOut && !serving::is_busy(&e) {
+            let pending = live::pending(&e);
+            let stopped = e.get_ref().is_some_and(|e| e.is::<live::Stopped>());
+            let code = if stopped && plan.args.mode == Mode::Slow {
+                1
+            } else if plan.args.wait.is_some() {
+                3
+            } else if pending && matches!(plan.args.mode, Mode::Group | Mode::Slow) {
+                0
+            } else {
+                1
+            };
+            let why = if pending || stopped {
+                e.to_string()
+            } else if e.kind() == io::ErrorKind::TimedOut && !serving::is_busy(&e) {
                 "the deadline passed before the daemon answered the request; it may still take it once its current work allows".into()
             } else {
                 let e = e.to_string();
@@ -249,6 +277,8 @@ pub(crate) fn command(args: &[String], io: &mut Io<'_>) -> u8 {
                     o.insert("note", plan.lint_note());
                 }
                 plan.json(io, fields);
+            } else if code == 0 {
+                let _ = writeln!(io.stdout, "{why}");
             } else if code == 1 {
                 let _ = writeln!(io.stderr, "squeal: {why}");
             } else {

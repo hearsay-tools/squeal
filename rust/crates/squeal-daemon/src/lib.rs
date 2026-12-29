@@ -13,6 +13,7 @@ pub mod inventory;
 pub mod journal;
 pub mod launch;
 pub mod ledger;
+pub mod narrow;
 pub mod registration;
 pub mod scratch;
 pub mod socket;

@@ -65,6 +65,9 @@ pub(super) fn encode(action: &Explicit) -> io::Result<Value> {
         Explicit::Wake(Some(fast)) => array!["wake", *fast],
         Explicit::Keep(Kept::All { fast, force }) => array!["keep", *fast, *force],
         Explicit::Keep(Kept::Group(name)) => array!["keep-group", name],
+        Explicit::Keep(Kept::Paths { group, paths }) => array!["keep-paths", group, paths.clone()],
+        Explicit::Reserve(request) => array!["reserve", encode(&Explicit::Keep(request.clone()))?],
+        Explicit::Claim(id) => array!["claim", id],
         Explicit::Page { revision, offset } => array!["page", *revision, i64::from(*offset)],
         Explicit::Warmup(revision) => array!["warmup", *revision],
         Explicit::Checkpoint {
@@ -117,6 +120,20 @@ pub(super) fn decode(value: &Value) -> io::Result<Explicit> {
             force: super::flag(force)?,
         })),
         [op, name] if *op == "keep-group" => Ok(Explicit::Keep(Kept::Group(group(name)?))),
+        [op, value] if *op == "reserve" => {
+            // No recursive envelope.
+            if !matches!(
+                args(value)?.first().and_then(Value::as_str),
+                Some("keep" | "keep-group" | "keep-paths")
+            ) {
+                return Err(invalid());
+            }
+            let Explicit::Keep(request) = decode(value)? else {
+                return Err(invalid());
+            };
+            Ok(Explicit::Reserve(request))
+        }
+        [op, id] if *op == "claim" => Ok(Explicit::Claim(group(id)?)),
         [op, rev, offset] if *op == "page" => Ok(Explicit::Page {
             revision: rev.as_i64().filter(|n| *n >= 0).ok_or_else(invalid)?,
             offset: offset
@@ -161,7 +178,7 @@ pub(super) fn decode(value: &Value) -> io::Result<Explicit> {
             }
             Ok(Explicit::Holding { revision, files })
         }
-        [op, group, files] if *op == "lint" => {
+        [op, group, files] if *op == "lint" || *op == "keep-paths" => {
             let group = self::group(group)?;
             let mut paths = Vec::new();
             for path in args(files)? {
@@ -171,7 +188,13 @@ pub(super) fn decode(value: &Value) -> io::Result<Explicit> {
                 }
                 paths.push(name.to_owned());
             }
-            Ok(Explicit::Lint { group, paths })
+            if *op == "lint" {
+                Ok(Explicit::Lint { group, paths })
+            } else if paths.is_empty() || paths.len() > 1024 {
+                Err(invalid())
+            } else {
+                Ok(Explicit::Keep(Kept::Paths { group, paths }))
+            }
         }
         _ => Err(invalid()),
     }

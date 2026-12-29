@@ -112,6 +112,7 @@ impl Owner {
             driver.checkpoint.load(self)?;
         }
         driver.remote.exiting = j.engine().remote().cloned();
+        self.mail.remote(driver.remote.exiting.is_some());
         let mut later = later::Later::new(&self.pool);
         let mut delay = Duration::ZERO;
         let mut changed = true;
@@ -158,7 +159,7 @@ impl Owner {
             }
             driver.remote.tick(self, j.engine_mut())?;
             driver.retries.tick(self, j.engine_mut());
-            driver.take_kept(self, j.engine_mut());
+            driver.take_kept(self, j.engine_mut(), &analysis);
             driver.checkpoint.tick(self, j.engine_mut())?;
             driver.claims.tick(&self.pool, j.engine_mut())?;
             // A store-only hook sent no command. Give it the same time for
@@ -575,6 +576,8 @@ impl Driver {
                 | Explicit::Warmup(_)
                 | Explicit::Checkpoint { .. }
                 | Explicit::Keep(_)
+                | Explicit::Claim(_)
+                | Explicit::Reserve(_)
                 | Explicit::Holding { .. }
                 | Explicit::Stored => unreachable!(),
                 // Admission only: the walk's outcome reaches the client's own

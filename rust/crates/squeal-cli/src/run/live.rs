@@ -3,6 +3,7 @@
 mod cap;
 mod checkpoint;
 mod kept;
+pub(super) use kept::pending;
 #[cfg(test)]
 mod paced;
 use super::*;
@@ -70,10 +71,28 @@ fn ask(
         }
     })
 }
+#[derive(Debug)]
+pub(super) struct Stopped;
+impl std::fmt::Display for Stopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("the daemon is stopped for this worktree; squeal start resumes it")
+    }
+}
+impl std::error::Error for Stopped {}
+
 impl Live {
     pub(crate) fn connect(root: &Path, end: Instant, start: bool) -> io::Result<Self> {
+        let allowed = |layout: &Scratch| -> io::Result<()> {
+            if crate::lifecycle::until_start(layout, root, end)
+                .map_err(|e| io::Error::other(e.to_string()))?
+            {
+                return Err(io::Error::other(Stopped));
+            }
+            Ok(())
+        };
         let (layout, owner) = if start {
             let layout = Scratch::ensure_live(root)?;
+            allowed(&layout)?;
             let owner = launch::ensure_live(&layout, end)?;
             (layout, owner)
         } else {
@@ -92,6 +111,8 @@ impl Live {
             Some(id) => id,
             None if start => {
                 let settings = crate::daemon::settings(root)?;
+                // A stop could have landed during launch.
+                allowed(&layout)?;
                 let reply = call(&Request::Register {
                     settings,
                     replace: None,

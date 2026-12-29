@@ -115,6 +115,7 @@ impl Checkpoint {
 pub enum Kept {
     All { fast: bool, force: bool },
     Group(String),
+    Paths { group: String, paths: Vec<String> },
 }
 
 /// Explicit CLI actions that a benchmark checkpoint cannot express.
@@ -127,6 +128,10 @@ pub enum Explicit {
     /// A run was refused while no pool was free. It starts once one is (026
     /// D21.4). The reply's `kept` says whether it will.
     Keep(Kept),
+    /// A local run before the first listing. Claim hands it back to the
+    /// waiting client; without that handoff the daemon runs it itself.
+    Reserve(Kept),
+    Claim(String),
     /// A bounded slice of the ordered inventory at this exact revision.
     Page {
         revision: i64,

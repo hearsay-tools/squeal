@@ -33,6 +33,7 @@ fn rejects_conflicting_options_before_daemon_access() {
 
 mod failed_runner;
 mod ignored_inputs;
+mod kept;
 mod link_away;
 mod linked_outside;
 mod lint_verdict;
@@ -55,6 +56,7 @@ mod shared_walks;
 mod stopped;
 mod unmatched;
 mod unresolved;
+mod until_start;
 use repo::Repo;
 use squeal_json::Value;
 use std::time::{Duration, Instant};
