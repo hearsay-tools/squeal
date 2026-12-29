@@ -33,7 +33,7 @@ def start(cli,run,test,dest,index,stamp):
 
 def logs(dest,git,start):
     # The only non-fixed fields of the extra lines are integer counts and times.
-    raw=clock.read_text().splitlines(); valid=[r for r in raw if re.fullmatch(r'\d+ [a-z_]+ \d+',r)]
+    raw=clock.read_text().splitlines(); valid=[r for r in raw if re.fullmatch(r'\d+ (?:[a-z_]+|write_[a-z_]+:\d+_[a-z]+_[a-z0-9]+_\d+_\d+) \d+',r)]
     (Path(dest)/'clocks.txt').write_text('\n'.join(valid)+'\n')
     timings=[]
     for p in (git/'logs').glob('daemon-*.log'):

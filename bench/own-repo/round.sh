@@ -21,10 +21,8 @@ clean() {
     PATH="$d/home/.local/bin:$root/n/bin:/usr/bin:/bin" UV_PYTHON_INSTALL_DIR="$root/python" npm_config_store_dir="$root/pstore" \
     GIT_NO_REPLACE_OBJECTS=1 "$@"
 }
-order='new line247'
-if (( round % 2 )); then order='line247 new'; fi
 rc=0
-for side in $order; do
+for side in new; do
   s=B; [[ $side != stable ]] || s=S
   d=$root/$s
   mkdir -p "$d"/{home,run,tmp,bundle} "$out/$side"; chmod 700 "$d/run"; chmod 1777 "$d/tmp"
