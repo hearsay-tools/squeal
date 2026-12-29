@@ -85,36 +85,45 @@ impl Window {
         let mut since = self.heard.saturating_add(1);
         let mut files = HashSet::new();
         for (file, m) in &phases.moves {
-            if m.first > through
-                && let Some(&first) = self.seen.get(file)
-            {
+            if let Some(&first) = self.seen.get(file) {
                 files.insert(file);
                 since = since.min(first);
+            } else if m.dropped_through > self.seq {
+                return None;
             }
-            if m.first > through || m.closed.is_some_and(|seq| seq <= self.seq) {
-                continue;
-            }
-            if !m.lane {
-                unseen.insert(m.first);
-                if m.last <= through {
-                    unseen.insert(m.last);
+            // Resolution after we started still counts as our news, even
+            // when a later move overtook the very first page. Only the open
+            // stretch can hold the wait, never a later run after resolution.
+            let prior = m
+                .prior
+                .iter()
+                .map(|&[first, last, seq]| (first, last, Some(seq)));
+            for (first, last, closed) in prior.chain([(m.first, m.last, m.closed)]) {
+                if first > through || closed.is_some_and(|seq| seq <= self.seq) {
+                    continue;
                 }
+                if !m.lane {
+                    unseen.insert(first);
+                    if last <= through {
+                        unseen.insert(last);
+                    }
+                }
+                moves.push((file, m, [first, last], closed.is_none()));
             }
-            moves.push((file, m));
         }
         let mut pending = 0;
         let mut groups = BTreeSet::new();
-        for (file, m) in moves {
-            let Some(first) = [m.first, m.last]
+        for (file, m, revisions, open) in moves {
+            let Some(first) = revisions
                 .into_iter()
                 .find(|r| *r <= through && (*r > self.heard || unseen.contains(r)))
             else {
                 continue;
             };
             since = since.min(first);
-            self.seen.insert(file.clone(), first);
+            self.seen.entry(file.clone()).or_insert(first);
             files.insert(file);
-            if m.closed.is_none() {
+            if open {
                 if !m.lane && m.pending {
                     pending += 1;
                 }

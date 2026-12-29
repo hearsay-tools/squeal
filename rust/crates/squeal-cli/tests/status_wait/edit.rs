@@ -126,3 +126,55 @@ fn told_sessions_have_distinct_starts_but_both_hold_an_unresolved_edit() {
     assert_eq!(a["wait"]["edit"]["since"], step["revision"]);
     assert_eq!(b["wait"]["edit"]["since"], b["revision"]);
 }
+
+#[test]
+fn a_move_can_close_and_reopen_before_the_first_page() {
+    use super::relay::Relay;
+    use std::{process::Stdio, sync::mpsc};
+    let r = pace::ready();
+    super::queue::hook(&r, "a", "session-start", "SessionStart");
+    pace::blocked(&r, "x.test.mjs", "throw Error('first');");
+    let first = r.status(&["--wait=500", "x.test.mjs"], 3);
+    assert_eq!(first["selection"]["reason"], "pending");
+    let (page, arrived) = mpsc::channel();
+    let resume = r.home.join("resume");
+    let relay = Relay::replying(&r, move |call, before| {
+        if call.body.contains("[\"page\",") && !before.iter().any(|c| c.body.contains("[\"page\","))
+        {
+            page.send(()).unwrap();
+            let end = Instant::now() + Duration::from_secs(8);
+            while !resume.exists() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        None
+    });
+    let wait = r
+        .cmd(env!("CARGO_BIN_EXE_squeal"))
+        .env("XDG_RUNTIME_DIR", relay.runtime())
+        .env("CLAUDE_CODE_SESSION_ID", "a")
+        .args(["status", "--json", "--wait=15000"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    arrived.recv_timeout(Duration::from_secs(8)).unwrap();
+    pace::release(&r);
+    let failed = r.status(&["--wait=5000", "x.test.mjs"], 1);
+    assert_eq!(failed["revision"], first["revision"]);
+    pace::blocked_on(&r, "x.test.mjs", "", "second");
+    let later = r.status(&["--wait=500", "x.test.mjs"], 3);
+    assert_ne!(later["revision"], first["revision"]);
+    assert_eq!(later["selection"]["reason"], "pending");
+    fs::write(r.home.join("resume"), "").unwrap();
+    let (code, v, line) = pace::finish(wait);
+    fs::write(r.home.join("second"), "").unwrap();
+    relay.drain();
+    assert_eq!(code, Some(0));
+    let wait = &v["wait"];
+    assert_eq!(wait["outcome"], "news", "{wait} {line}");
+    assert_eq!(wait["transitions"], Value::Int(1));
+    assert_eq!(wait["edit"]["otherTransitions"], Value::Int(0));
+    assert_eq!(wait["edit"]["testFiles"], Value::Int(1));
+    assert_eq!(wait["edit"]["pending"], Value::Int(0));
+}
