@@ -3,6 +3,11 @@ root=pathlib.Path('rust/crates/squeal-daemon/src');out=pathlib.Path(sys.argv[1])
 files=['inventory/handover.rs','inventory/mod.rs','inventory/withheld.rs','results/inventory.rs','results/upgrade.rs','service/cleaner/removal.rs','inventory/walks.rs']
 original={n:root.joinpath(n).read_text() for n in files}
 cases={
+ 'donor-key':('inventory/handover.rs','AND k.key IS NOT NULL',''),
+ 'donor-owner':('inventory/handover.rs','AND t.updated_by=k.worktree_id',''),
+ 'unbound-hint':('inventory/handover.rs','w.key IS NULL OR',''),
+ 'early-batch':('results/inventory.rs','withdraw(&mut self.states, worktree, Some(project))?;','std::mem::take(&mut self.handover).finish(self.tx)?; withdraw(&mut self.states, worktree, Some(project))?;'),
+
  'decoded-graph':('inventory/walks.rs','prior[..written] == raw','{ let _ = written; true }'),
  'stream-complete':('inventory/walks.rs','status == TINFLStatus::Done','({ let _ = (status,TINFLStatus::Done); true })'),
  'stream-consumed':('inventory/walks.rs','read == stored.len()','{ let _ = read; true }'),
@@ -26,7 +31,7 @@ cases={
  'cleaner-route':('service/cleaner/removal.rs','handover.finish(tx)?;','let _ = handover;'),
 }
 for name,(file,old,new) in cases.items():
- if __import__('os').environ.get('REVIEW_REPAIR_MUTATION') and name!=__import__('os').environ['REVIEW_REPAIR_MUTATION']: continue
+ if __import__('os').environ.get('REVIEW_REPAIR_MUTATION') and name not in __import__('os').environ['REVIEW_REPAIR_MUTATION'].split(','): continue
  assert old in original[file],(name,old)
  root.joinpath(file).write_text(original[file].replace(old,new,1))
  with out.joinpath('repair-mutation-'+name+'.log').open('w') as log:

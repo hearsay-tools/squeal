@@ -100,3 +100,16 @@ fn review_handover_encodings() {
   eprintln!("ENCODING {mode} bound={}",i64::from(valid));
  }
 }
+#[test]
+fn review_handover_ownership_guards() {
+ // A NULL key with no binding is never a donor and never an SQL error.
+ let (mut s,_,_)=setup(1);s.other.execute_batch("DELETE FROM test_file_list_walks; UPDATE test_file_keys SET key=NULL WHERE worktree_id='a'").unwrap();let before=raw(&s);
+ {let tx=s.db.transaction().unwrap();results::invalidate(&tx,"a",None).unwrap();tx.commit().unwrap();}assert_eq!(raw(&s),before);
+ // With a real donor key, a missing binding does not remove existing hint trust.
+ let (mut s,_,_)=setup(1);s.other.execute_batch("DELETE FROM test_file_list_walks").unwrap();
+ {let tx=s.db.transaction().unwrap();results::invalidate(&tx,"a",None).unwrap();tx.commit().unwrap();}assert_eq!(trust(&s,"b"),1);assert_eq!(s.count("SELECT count(*) FROM test_files WHERE updated_by='b'"),1);assert_eq!(s.count("SELECT count(*) FROM test_file_list_walks"),0);
+ // Withdrawing a non-owner must not re-mark the current owner's unchanged list.
+ let (mut s,_,_)=setup(1);s.other.execute_batch("UPDATE test_files SET updated_by='b'; UPDATE test_file_list_walks SET list_updated_by='b'").unwrap();
+ s.db.execute_batch("CREATE TEMP TABLE review_nonowner_writes(n); CREATE TEMP TRIGGER review_nonowner AFTER UPDATE ON main.test_files BEGIN INSERT INTO review_nonowner_writes VALUES(1); END").unwrap();
+ {let tx=s.db.transaction().unwrap();results::invalidate(&tx,"a",None).unwrap();tx.commit().unwrap();}assert_eq!(s.count("SELECT count(*) FROM review_nonowner_writes"),0);
+}
