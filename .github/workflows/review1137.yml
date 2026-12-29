@@ -1,4 +1,4 @@
-name: Review 1137 readonly documentation and clean corpus
+name: Review 1137 round 2 readonly repair
 on:
   push:
     branches: [cez/60735288-rev-1137]
@@ -34,26 +34,22 @@ jobs:
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Build each version once
+      - name: Build the repaired candidate once
         shell: bash
         run: |
+          git diff --exit-code b5adab66be70857da1efca27be70c512857f443e -- rust
           mkdir bins
           cd rust
           cargo build --locked -j 6 -p squeal-cli --bin squeal
           cp target/debug/squeal ../bins/head
           git diff --exit-code
-          git checkout f76c0b7563bea14a9287e96caa15ca6b89fd16a2 -- crates/squeal-cli/src/lifecycle/remove.rs crates/squeal-cli/src/setup/block.rs crates/squeal-cli/src/setup/mod.rs crates/squeal-cli/Cargo.toml Cargo.lock
-          cargo build --locked -j 6 -p squeal-cli --bin squeal
-          cp target/debug/squeal ../bins/base
-          git restore --source fb797647cd05d64527475802ded5cfab3a6e707d --staged --worktree .
           cd ..
           git show squeal--v0.1.812:plugins/claude-code/dist/cli/squeal.mjs > stable.mjs
-          if [ "$RUNNER_OS" = Linux ]; then cc -shared -fPIC fault.c -ldl -o fault.so; fi
       - name: Generated files and individual controls, raw rows
-        run: python3 -u followup1137.py
+        run: python3 -u round2_1137.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: review-1137-${{ runner.os }}
           path: |
-            followup.json
+            round2.json
