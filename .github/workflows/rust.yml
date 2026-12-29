@@ -43,6 +43,7 @@ jobs:
           node -e "console.log('Vitest', require('./node_modules/vitest/package.json').version)"
       - name: Run A
         run: |
+          set -o pipefail
           export SQUEAL_NODE=$(command -v node)
           cd rust
           cargo test --locked -j 4 -p squeal-engine --test assembly discovery::review_one::review_a_sixty_files -- --ignored --nocapture --test-threads=1 2>&1 | tee ../review-A.log
@@ -83,12 +84,14 @@ jobs:
           if [ "$SIDE" = base ]; then git show acb98be80cde3c0bfd7cff693e629c79e04c4b87:rust/crates/squeal-engine/src/assembly/first.rs > rust/crates/squeal-engine/src/assembly/first.rs; fi
       - name: Named request probe
         run: |
+          set -o pipefail
           export SQUEAL_NODE=$(command -v node)
           cd rust
           cargo test --locked -j 4 -p squeal-engine --test assembly discovery::review_manual:: -- --ignored --nocapture --test-threads=1 2>&1 | tee ../review-manual.log
       - name: Candidate focused tests
         if: matrix.side == 'head'
         run: |
+          set -o pipefail
           export SQUEAL_NODE=$(command -v node)
           cd rust
           cargo test --locked -j 4 -p squeal-engine --test assembly discovery::cut_wait::late:: -- --ignored --nocapture --test-threads=1
@@ -131,6 +134,7 @@ jobs:
       - name: Discriminating tests
         shell: bash
         run: |
+          set -o pipefail
           export SQUEAL_NODE=$(command -v node)
           cd rust
           case "$MUTANT" in
@@ -143,7 +147,7 @@ jobs:
           result=$?
           cat ../mutation.log
           echo "REVIEW_MUTATION mutant=$MUTANT exit=$result"
-          if [ "$MUTANT" = control ]; then test "$result" = 0; else test "$result" != 0; fi
+          if [ "$MUTANT" = control ]; then test "$result" = 0; else test "$result" != 0 && grep -F "test result: FAILED" ../mutation.log; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -61,13 +61,13 @@ fn review_a_sixty_files() {
   });
   let duration=start.elapsed().as_millis();
   // Compare every final file with a separate, plain Vitest run.
+  let status=e.status();
   e.shutdown().unwrap();
   let node=std::env::var("SQUEAL_NODE").unwrap();
   let vitest=concat!(env!("CARGO_MANIFEST_DIR"),"/../../../node_modules/vitest/vitest.mjs");
   let plain=Command::new(node).args([vitest,"run","--reporter=json","--outputFile=../plain.json"]).current_dir(t.0.join("repo")).output().unwrap();
   let value:squeal_json::Value=squeal_json::parse(&fs::read_to_string(t.0.join("plain.json")).unwrap()).unwrap();
   let mut mismatches=Vec::new();
-  let status=e.status();
   for r in value["testResults"].as_array().unwrap() {
    let name=std::path::Path::new(r["name"].as_str().unwrap()).file_name().unwrap().to_str().unwrap();
    let got=status.files.iter().find(|f|f.file.path==name);
