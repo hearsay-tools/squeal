@@ -20,12 +20,7 @@ fn held(t: &Scratch, prepare: impl FnOnce(&Scratch)) -> WorktreeEngine {
         t.0.join("entered").exists()
     });
     listed_beside(t, &mut e);
-    let source = if t.0.join("repo/near.js").exists() {
-        "export {default} from './near.js';"
-    } else {
-        "export default 2;"
-    };
-    edit(t, &mut e, "leaf.mjs", source);
+    edit(t, &mut e, "leaf.mjs", "export default 2;");
     assert_eq!(lists(&mut e, |e| e.control().ready), 1);
     assert!(!e.partial_inventory() && e.control().executing);
     e
@@ -135,22 +130,38 @@ fn a_picked_file_that_went_away_is_not_run() {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_branch_switch_is_not_a_reason_to_force_a_pick() {
-    let t = Scratch::new("late-switch");
-    let mut e = held(&t, hint_cut::branch);
-    let rev = e.control().revision;
-    crate::scratch::git(&t, &["switch", "broken"]);
-    lists(&mut e, |e| e.control().revision > rev);
-    release(&t);
-    until_in(35, || {
-        pump(&mut e, now());
-        assert!(!e.partial_inventory());
-        e.control().ready && file(&e, LEAF).current
-    });
-    assert_eq!(
-        file(&e, LEAF).known.unwrap().states[0].outcome,
-        Outcome::Fail
-    );
-    finish(&t, e);
+    for reads in [false, true] {
+        let t = Scratch::new("late-switch");
+        let mut e = held(&t, |t| {
+            hint_cut::branch(t);
+            if reads {
+                // The first edit alone passes. The switch breaks the test.
+                t.write(
+                    LEAF,
+                    "import {it,expect} from 'vitest';import n from './leaf.mjs';\
+                     import x from './near.js';it('leaf',()=>expect(n+x).toBe(3));",
+                );
+            }
+        });
+        let rev = e.control().revision;
+        crate::scratch::git(&t, &["switch", "broken"]);
+        lists(&mut e, |e| e.control().revision > rev);
+        release(&t);
+        until_in(35, || {
+            pump(&mut e, now());
+            // An unrelated switch must not replay the earlier pick. A
+            // change to an import can earn a fresh one in its own right.
+            if !reads {
+                assert!(!e.partial_inventory());
+            }
+            e.control().ready && file(&e, LEAF).current
+        });
+        assert_eq!(
+            file(&e, LEAF).known.unwrap().states[0].outcome,
+            Outcome::Fail
+        );
+        finish(&t, e);
+    }
 }
 
 #[test]
