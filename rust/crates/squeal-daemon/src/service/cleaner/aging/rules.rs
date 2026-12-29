@@ -22,6 +22,9 @@ pub(super) struct Rule {
 }
 
 /// A set of results goes as a whole: a cut one reads as a pass.
+/// Test main membership before looking for a successor. With a join SQLite
+/// searched every later result of the check, even for a non-main candidate.
+/// The second IN seeks directly into results_by_worktree for each main id.
 pub(super) const RESULTS: Rule = Rule {
     kind: Main,
     table: "results",
@@ -29,9 +32,11 @@ pub(super) const RESULTS: Rule = Rule {
     due: "NOT EXISTS (SELECT 1 FROM results WHERE key=?3 AND recorded_at>=?1)
         AND NOT EXISTS (SELECT 1 FROM test_file_keys k JOIN worktrees w ON w.id=k.worktree_id
             WHERE k.key=?3)
-        AND NOT EXISTS (SELECT 1 FROM results r JOIN worktrees m ON m.id=r.worktree_id AND m.is_main=1
-            WHERE r.key=?3 AND NOT EXISTS (SELECT 1 FROM worktrees o JOIN results n ON n.worktree_id=o.id
-                WHERE o.is_main=1 AND n.check_id=r.check_id
+        AND NOT EXISTS (SELECT 1 FROM results r WHERE r.key=?3
+            AND r.worktree_id IN (SELECT id FROM worktrees WHERE is_main=1)
+            AND NOT EXISTS (SELECT 1 FROM results n
+                WHERE n.worktree_id IN (SELECT id FROM worktrees WHERE is_main=1)
+                    AND n.check_id=r.check_id
                     AND (n.recorded_at,n.rowid)>(r.recorded_at,r.rowid)))",
     delete: &["DELETE FROM results WHERE key=?3"],
 };
