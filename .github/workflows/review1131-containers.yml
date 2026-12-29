@@ -1,0 +1,67 @@
+name: Review 1131 container sequences
+on:
+  push:
+    branches: [cez/60735288-rev-1131]
+    paths: [.github/workflows/review1131-containers.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  containers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [node, jest, pytest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: squeal--v0.1.812
+          path: stable
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - name: Await the single product build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for attempt in $(seq 1 50); do
+            count=$(gh api repos/hearsay-tools/squeal/actions/runs/52560431247/artifacts --jq '.artifacts | length')
+            if [ "$count" -gt 0 ]; then exit 0; fi
+            sleep 15
+          done
+          exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-bins
+          path: review-bins
+          run-id: 52560431247
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Prepare isolated fixtures
+        run: |
+          chmod +x review-bins/*
+          mkdir -p rust/target/debug stable/node_modules/@parcel /tmp/review-jest
+          cp review-bins/squeal rust/target/debug/squeal
+          ln -s "$PWD/node_modules/@parcel/watcher" stable/node_modules/@parcel/watcher
+          echo '{"name":"review-jest","private":true}' > /tmp/review-jest/package.json
+          (cd /tmp/review-jest && pnpm add jest@30.2.0)
+          docker build -q -t review1131:1 - <<'IMAGE'
+          FROM node:26-bookworm-slim
+          RUN apt-get update -qq && apt-get install -yqq python3 python3-venv git >/dev/null
+          RUN python3 -m venv /opt/venv && /opt/venv/bin/pip install -q pytest==9.2.0
+          IMAGE
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('review1131/probe.py');s=p.read_text()
+          s=s.replace("(root/'node_modules').symlink_to(ROOT/'node_modules',target_is_directory=True)","shutil.copytree('/tmp/review-jest/node_modules',root/'node_modules',symlinks=True) if KIND=='jest' else (root/'node_modules').mkdir()")
+          s=s.replace("(peer/'node_modules').symlink_to(ROOT/'node_modules',target_is_directory=True)","shutil.copytree(root/'node_modules',peer/'node_modules',symlinks=True)")
+          s=s.replace("(root/'squeal.config.json').write_text(json.dumps(cfg))", "cfg['containers']={'api':{'image':'review1131:1','keyMode':'image-id'}};cfg[{'node':'nodeTest','jest':'jest','pytest':'pytest'}[KIND]][0]['container']='api';cfg['pytest'][0].update(python='/opt/venv/bin/python') if KIND=='pytest' else None;subprocess.run(['git','remote','add','origin','https://example.invalid/review.git'],cwd=root,check=True);perms=home/'.config/squeal';perms.mkdir(parents=True);(perms/'containers.json').write_text(json.dumps({'allow':{'https://example.invalid/review.git':{'enabled':True,'targets':['api']}}}));(root/'squeal.config.json').write_text(json.dumps(cfg))")
+          s=s.replace('time.sleep(8); end()', 'time.sleep(70); end()')
+          p.write_text(s)
+          PY
+      - name: Random sequences on a real Docker runner
+        run: timeout 1800 python3 review1131/probe.py '${{ matrix.part }}'
