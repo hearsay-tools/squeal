@@ -1,0 +1,62 @@
+name: Review 1123 independent probes
+on:
+  push:
+    branches: [cez/60735288-rev-1123]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: '0'
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Exact candidate lint typecheck and bundle drift
+        run: |
+          git worktree add "$RUNNER_TEMP/exact" ac31fea3a541d8df871b25d06dbb9b5fd489ac14
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/exact/node_modules"
+          cd "$RUNNER_TEMP/exact"
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git diff --exit-code
+      - run: rustup toolchain install
+        working-directory: rust
+      - name: Build once
+        working-directory: rust
+        run: |
+          mkdir -p target/tmp
+          cargo build --locked -j 6 -p squeal-cli -p squeal-policy --example review1123
+          cargo build --locked -j 6 -p squeal-cli
+          cargo test --locked -j 6 -p squeal-daemon --features dev-harness --test hook_process --no-run
+      - name: Random settings and partial selector
+        run: timeout 180 pnpm exec tsx review-probes/random.mjs | tee random.jsonl
+      - name: Existing hook probes
+        working-directory: rust
+        run: timeout 300 cargo test --locked -j 6 -p squeal-daemon --features dev-harness --test hook_process -- native::settings:: --ignored --nocapture --test-threads=1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review1123-raw
+          path: random.jsonl
