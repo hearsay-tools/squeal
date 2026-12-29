@@ -47,12 +47,27 @@ impl Paths {
     /// Every plugin directory whose hooks and launchers the switch replaces,
     /// with its harness. The loaded-writer scan (032-446) reads the same list.
     pub(super) fn plugin_dirs(&self, io: &Io<'_>) -> Result<Vec<(PathBuf, &'static str)>> {
+        self.plugin_paths(io, &mut vec![])
+    }
+
+    // Only the plugins root may be a shared link. Operate on real directories
+    // once, but check running commands under every spelling (032-446).
+    pub(super) fn plugin_paths(
+        &self,
+        io: &Io<'_>,
+        aliases: &mut Vec<PathBuf>,
+    ) -> Result<Vec<(PathBuf, &'static str)>> {
         let mut all = vec![];
         for (harness, key, default) in [
             ("claude-code", "CLAUDE_CONFIG_DIR", ".claude"),
             ("codex", "CODEX_HOME", ".codex"),
         ] {
-            let plugins = config(io, key, &self.home, default)?.join("plugins");
+            let named = config(io, key, &self.home, default)?.join("plugins");
+            let plugins = if harness == "claude-code" && named.try_exists()? {
+                named.canonicalize()?
+            } else {
+                named.clone()
+            };
             let data = plugins.join("data/squeal-hearsay");
             let mut dirs = children(&plugins.join("cache/hearsay/squeal"))?;
             dirs.extend(children(&data.join("versions"))?);
@@ -65,17 +80,24 @@ impl Paths {
                     .into_iter()
                     .flatten()
                 {
-                    if let Some(path) = entry["installPath"].as_str().map(PathBuf::from) {
-                        if !path.starts_with(&plugins) {
-                            return Err(format!(
-                                "unexpected Claude plugin path: {}",
-                                path.display()
-                            )
-                            .into());
+                    if let Some(path) = entry["installPath"].as_str().map(PathBuf::from)
+                        && path.is_absolute()
+                        && path.try_exists()?
+                    {
+                        let real = path.canonicalize()?;
+                        if real != plugins && real.starts_with(&plugins) {
+                            aliases.push(path);
+                            dirs.push(real);
                         }
-                        dirs.push(path);
                     }
                 }
+            }
+            dirs.sort();
+            dirs.dedup();
+            if named != plugins {
+                aliases.extend(dirs.iter().filter_map(|dir| {
+                    dir.strip_prefix(&plugins).ok().map(|tail| named.join(tail))
+                }));
             }
             all.extend(dirs.into_iter().map(|dir| (dir, harness)));
         }
