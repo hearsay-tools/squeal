@@ -1,0 +1,6 @@
+Independent risks recorded before reading branch tests:
+1. SQL partition could miss an outcome or pending combination, touch a non-test check, change provenance, or fire a trigger for a no-op. Full visit might repair/delete history or set shared witness state, skipped by the short path. Compare every table including trigger effects.
+2. Verified may be a permission for future narrow saves. A skipped NULL-key file might retain damaged evidence; later matching keys or a second writer may promote it without renewed verification. Follow the epoch/data-version fence and NULL-to-key transition.
+3. partial/known are about inventory membership, not freshness: existing keyed rows may belong to another project, group or runner, or have a damaged witness. Retained/removed rows and bootstrap must fall back. Non-test states and states lacking inventory membership must be left alone.
+4. A missing worktree predicate could change siblings sharing check ids. A second connection could break a cached proof between transactions. Compare sibling rows and writer-fenced followup saves.
+5. A changed row must fire known-state notification/marker triggers once, and an unchanged row zero times. Compare trace tables, durable markers and timestamps with the full implementation.
