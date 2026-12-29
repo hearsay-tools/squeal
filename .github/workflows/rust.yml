@@ -35,31 +35,3 @@ jobs:
         with:
           name: B2-${{ matrix.case }}
           path: out
-  settlement:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.19.0'
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52601500901
-          name: line254-bundles
-      - name: Re-observe every head series through passive settlement
-        run: |
-          mkdir -p "$RUNNER_TEMP/rv" out
-          tar -xzf bundles.tgz
-          chmod +x bundles/head/bin/squeal
-          TMPDIR="$RUNNER_TEMP/rv" python3 review254/settled.py --bundles bundles --out out --shard '${{ matrix.shard }}' --shards 15
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: A2-${{ matrix.shard }}
-          path: out
