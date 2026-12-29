@@ -240,7 +240,7 @@ def exercise(variant, seed, fault=None):
             lockdir = s.runtime / 'squeal'
             if fault == 'permission':
                 lockdir.chmod(0)
-                time.sleep(.3)
+                s.until(lambda: False, seconds=2.3)
                 lockdir.chmod(0o700)
             else:
                 # Fill the filesystem that already owns the live lock inodes.
@@ -250,7 +250,7 @@ def exercise(variant, seed, fault=None):
                             f.write(bytes(65536))
                 except OSError:
                     pass
-                time.sleep(.4)
+                s.until(lambda: False, seconds=2.4)
                 (lockdir / 'filler').unlink()
         if fault == 'crash':
             os.kill(s.starts(first)[0]['pid'], signal.SIGKILL)
