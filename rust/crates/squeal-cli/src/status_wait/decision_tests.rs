@@ -40,7 +40,7 @@ fn current(fail: bool) -> Answer {
         selected,
         outcome: "settled",
         start: Instant::now(),
-        transitions: 0,
+        edit: None,
         synced: true,
         asked: vec![],
     }

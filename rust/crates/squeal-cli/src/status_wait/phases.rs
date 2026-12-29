@@ -6,6 +6,7 @@
 use super::{n, s};
 use squeal_json::Value;
 use squeal_states::model::KeyRow;
+use squeal_store::repos::TestFileRef;
 use std::{collections::HashMap, io};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,10 +19,20 @@ pub(super) enum Phase {
     Awaits,
 }
 
+pub(super) struct EditMove {
+    pub first: i64,
+    pub last: i64,
+    pub closed: Option<i64>,
+    pub lane: bool,
+    pub request: Option<String>,
+    pub pending: bool,
+}
+
 /// Queued and running files at one revision, keyed by project and path.
 #[derive(Default)]
 pub(super) struct Phases {
     revision: i64,
+    pub moves: Vec<(TestFileRef, EditMove)>,
     files: HashMap<(String, String), (String, Phase)>,
 }
 
@@ -45,6 +56,7 @@ pub(super) fn collect(
     let changed = || io::Error::other("the inventory changed between phase pages");
     let mut phases = Phases {
         revision,
+        moves: vec![],
         files: HashMap::new(),
     };
     let mut seen = 0u32;
@@ -61,8 +73,8 @@ pub(super) fn collect(
         if obs["revision"] != revision
             || n(&obs["fileCount"]) != i64::from(total)
             || fence
-                .replace(withdrawals)
-                .is_some_and(|prior| prior != withdrawals)
+                .replace((withdrawals, n(&obs["editSeq"])))
+                .is_some_and(|prior| prior != (withdrawals, n(&obs["editSeq"])))
             || rows.is_empty()
             || rows.len() > (total - seen) as usize
         {
@@ -70,11 +82,31 @@ pub(super) fn collect(
         }
         for row in rows {
             let phase = match s(&row["phase"]) {
-                "queued" if row["awaitsMoment"].as_bool() == Some(true) => Phase::Awaits,
-                "queued" => Phase::Queued,
-                "running" => Phase::Running,
-                _ => continue,
+                "queued" if row["awaitsMoment"].as_bool() == Some(true) => Some(Phase::Awaits),
+                "queued" => Some(Phase::Queued),
+                "running" => Some(Phase::Running),
+                _ => None,
             };
+            if let Some(m) = row.get("edit") {
+                let bad = io::ErrorKind::InvalidData;
+                let first = m[0].as_i64().ok_or(bad)?;
+                let last = m[1].as_i64().ok_or(bad)?;
+                if first > last || last > revision {
+                    return Err(changed());
+                }
+                phases.moves.push((
+                    TestFileRef::from_json(row).ok_or(bad)?,
+                    EditMove {
+                        first,
+                        last,
+                        closed: m[2].as_i64(),
+                        lane: m[3].as_bool().ok_or(bad)?,
+                        request: m[4].as_str().map(str::to_owned),
+                        pending: matches!(phase, Some(Phase::Queued | Phase::Running)),
+                    },
+                ));
+            }
+            let Some(phase) = phase else { continue };
             let key = row["key"].as_str().ok_or(io::ErrorKind::InvalidData)?;
             phases.files.insert(
                 (s(&row["project"]).into(), s(&row["path"]).into()),

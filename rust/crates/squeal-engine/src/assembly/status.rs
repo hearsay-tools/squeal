@@ -3,6 +3,7 @@ use super::{standing::Standing, *};
 /// Last observation for an owner loop. No per-file walk, history copy or I/O.
 #[derive(Clone, Copy, Debug)]
 pub struct Control<'a> {
+    pub edit_seq: i64,
     pub revision: i64,
     /// A named request can use this inventory. Not a currentness claim.
     pub ready: bool,
@@ -186,6 +187,7 @@ impl WorktreeEngine {
         let pending = self.pending().is_some();
         let (failed_runners, retrying) = self.gap_counts();
         Control {
+            edit_seq: self.edit_moves.seq,
             revision: self.ledger.number(),
             ready: self.published() && !self.inventory.partial && !self.asks_a_machine(),
             standing: self.standing(),
@@ -264,6 +266,7 @@ pub struct StatusView<'a> {
 }
 
 pub struct FileView<'a> {
+    pub edit: Option<(EditMove, &'a squeal_policy::ResolvedGroup)>,
     pub project: &'a str,
     pub path: &'a str,
     pub key: &'a str,
@@ -327,6 +330,19 @@ impl<'a> StatusView<'a> {
     /// Allocates one ordered list of borrowed rows. No file visits until this call.
     pub fn files(&self) -> impl Iterator<Item = FileView<'a>> {
         self.rows().map(|(_, _, _, file)| file)
+    }
+    /// Only the bounded phase pages need edit provenance. Plain snapshots,
+    /// hooks and checkpoints need no second lookup per file.
+    pub fn edit_files(&self) -> impl Iterator<Item = FileView<'a>> {
+        let e = self.engine;
+        self.rows().map(move |(id, _, _, mut file)| {
+            file.edit = e
+                .edit_moves
+                .files
+                .get(&id)
+                .map(|m| (*m, &e.config.facts.groups()[e.inventory.owner(id)]));
+            file
+        })
     }
     pub fn worktree(&self) -> &'a str {
         self.engine.worktree()
@@ -450,6 +466,7 @@ impl<'a> StatusView<'a> {
                 key,
                 keyed,
                 FileView {
+                    edit: None,
                     project: &name.0,
                     path,
                     key: &key.key,

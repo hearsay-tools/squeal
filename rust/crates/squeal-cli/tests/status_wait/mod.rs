@@ -2,6 +2,7 @@ mod alive;
 mod boundary;
 mod busy;
 mod crowd;
+mod edit;
 mod guard;
 mod imported;
 mod left_out;

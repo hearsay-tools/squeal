@@ -1,0 +1,138 @@
+//! 032-1132: a pathless wait is about edit moves, not every active key.
+use super::{Repo, pace};
+use squeal_json::Value;
+use std::{
+    fs,
+    time::{Duration, Instant},
+};
+
+#[test]
+fn a_requested_baseline_file_does_not_hold_an_edit() {
+    let r = Repo::new();
+    pace::blocked(&r, "other.test.mjs", "");
+    r.run(&["start"], 0);
+    r.status(&["--wait=10000", "x.test.mjs"], 0);
+    let held = r.status(&["--wait=600", "other.test.mjs"], 3);
+    assert_eq!(held["selection"]["reason"], "pending", "{held}");
+    fs::write(
+        r.root.join("x.test.mjs"),
+        "import test from 'node:test';test('edit',()=>{});",
+    )
+    .unwrap();
+    let v = r.status(&["--wait=3000"], 0);
+    pace::release(&r);
+    assert_eq!(v["wait"]["outcome"], "quiet", "{}", v["wait"]);
+    assert_eq!(v["wait"]["edit"]["pending"], Value::Int(0));
+    assert_eq!(v["testFileCounts"]["pending"], Value::Int(1));
+}
+
+#[test]
+fn a_new_file_is_never_an_empty_window_before_listing() {
+    let r = pace::ready();
+    pace::blocked(&r, "new.test.mjs", "throw Error('new failure');");
+    let (child, start) = pace::spawn(&r, &["--wait=10000"]);
+    let end = Instant::now() + Duration::from_secs(8);
+    loop {
+        let v = r.status(&[], 0);
+        if v["testFileCounts"]["pending"] == Value::Int(1) {
+            break;
+        }
+        assert!(Instant::now() < end, "{v}");
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    let timed = r.status(&["--wait=500"], 0);
+    pace::release(&r);
+    let (code, v, line) = pace::finish(child);
+    assert_eq!(timed["wait"]["outcome"], "timeout");
+    assert_eq!(timed["wait"]["edit"]["pending"], Value::Int(1));
+    assert_eq!(code, Some(0));
+    assert_eq!(v["wait"]["outcome"], "news", "{line} {:?}", start.elapsed());
+    assert_eq!(v["wait"]["edit"]["testFiles"], Value::Int(1));
+    assert_eq!(v["wait"]["transitions"], Value::Int(1));
+}
+
+#[test]
+fn a_failure_outside_the_window_is_counted_but_does_not_end_the_wait() {
+    use super::relay::{REFRESH, Relay};
+    let r = Repo::new();
+    pace::blocked_on(&r, "other.test.mjs", "throw Error('unrelated');", "other");
+    r.run(&["start"], 0);
+    r.status(&["--wait=10000", "x.test.mjs"], 0);
+    let none = r.status(&["--wait=5000"], 0);
+    assert_eq!(none["wait"]["edit"]["testFiles"], Value::Int(0));
+    assert_eq!(none["wait"]["nothingRunsByItself"], Value::Bool(true));
+    r.status(&["--wait=600", "other.test.mjs"], 3);
+    pace::blocked(&r, "x.test.mjs", "");
+    let gate = r.home.join("other");
+    let relay = Relay::new(&r, move |seen| {
+        if seen.tag == REFRESH {
+            fs::write(&gate, "").unwrap();
+        }
+        false
+    });
+    let out = r
+        .cmd(env!("CARGO_BIN_EXE_squeal"))
+        .env("XDG_RUNTIME_DIR", relay.runtime())
+        .args(["status", "--json", "--wait=3000"])
+        .output()
+        .unwrap();
+    pace::release(&r);
+    relay.drain();
+    assert_eq!(out.status.code(), Some(0));
+    let v = squeal_json::parse(&String::from_utf8(out.stdout).unwrap()).unwrap();
+    let wait = &v["wait"];
+    assert_eq!(wait["outcome"], "timeout", "{wait}");
+    assert_eq!(wait["transitions"], Value::Int(0));
+    assert_eq!(wait["edit"]["pending"], Value::Int(1), "{v}");
+    assert_eq!(wait["edit"]["otherTransitions"], Value::Int(1), "{v}");
+    assert!(
+        String::from_utf8(out.stderr)
+            .unwrap()
+            .contains("1 transition of other checks")
+    );
+}
+
+#[test]
+fn told_sessions_have_distinct_starts_but_both_hold_an_unresolved_edit() {
+    use std::{io::Write, process::Stdio};
+    let r = pace::ready();
+    let register = |name: &str| {
+        let mut cmd = r
+            .cmd(env!("CARGO_BIN_EXE_squeal"))
+            .args(["hook", "claude-code", "session-start"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let event = squeal_json::object! {"session_id"=>name, "cwd"=>r.root.to_str().unwrap(), "hook_event_name"=>"SessionStart", "source"=>"startup"};
+        writeln!(cmd.stdin.take().unwrap(), "{event}").unwrap();
+        let out = cmd.wait_with_output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    register("a");
+    fs::write(
+        r.root.join("x.test.mjs"),
+        "import test from 'node:test';test('step',()=>{});",
+    )
+    .unwrap();
+    let step = r.status(&["--wait=10000", "x.test.mjs"], 0);
+    pace::armed(&r);
+    register("b");
+    let wait = |session: &str| {
+        let out = r
+            .cmd(env!("CARGO_BIN_EXE_squeal"))
+            .env("CLAUDE_CODE_SESSION_ID", session)
+            .args(["status", "--json", "--wait=750"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0));
+        let v = squeal_json::parse(&String::from_utf8(out.stdout).unwrap()).unwrap();
+        assert_eq!(v["wait"]["outcome"], "timeout", "{v}");
+        assert_eq!(v["wait"]["edit"]["pending"], Value::Int(1), "{v}");
+        v
+    };
+    let (a, b) = (wait("a"), wait("b"));
+    pace::release(&r);
+    assert_eq!(a["wait"]["edit"]["since"], step["revision"]);
+    assert_eq!(b["wait"]["edit"]["since"], b["revision"]);
+}
