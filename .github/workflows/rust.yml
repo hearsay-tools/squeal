@@ -62,6 +62,7 @@ jobs:
             timeout 480 python3 .review-1119/live.py rust/target/debug/squeal-dev head > .review-1119/live-head.log 2>&1
             echo "HEAD_PROBE_EXIT=$?" >> .review-1119/live-head.log
           elif [ "$CASE" = verification ]; then
+            rm rust/crates/squeal-daemon/src/bin/review-1119.rs
             pnpm install --frozen-lockfile
             timeout 180 pnpm run lint > .review-1119/lint.log 2>&1
             echo "LINT_EXIT=$?" >> .review-1119/lint.log
@@ -69,7 +70,7 @@ jobs:
             echo "TYPECHECK_EXIT=$?" >> .review-1119/typecheck.log
             timeout 180 pnpm run build > .review-1119/build.log 2>&1
             echo "BUILD_EXIT=$?" >> .review-1119/build.log
-            git diff --stat > .review-1119/build-drift.log
+            git diff 3cdaba7611a7710e1aeb5da43a439e4478480341 -- plugins > .review-1119/build-drift.log
             (cd rust && timeout 60 cargo fmt --check) > .review-1119/fmt.log 2>&1
             echo "FMT_EXIT=$?" >> .review-1119/fmt.log
             (cd rust && timeout 900 cargo test --locked -j 6 -p squeal-daemon --features dev-harness service::cleaner -- --nocapture) > .review-1119/tests.log 2>&1

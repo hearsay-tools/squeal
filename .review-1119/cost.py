@@ -14,6 +14,8 @@ if stats=='stale':
  fill(db,12,rows=800,wtrees=2,history=8)
  db.execute('ANALYZE');db.execute('DELETE FROM results');db.execute('DELETE FROM checks');db.execute('DELETE FROM runs');db.execute('DELETE FROM imports');db.execute('DELETE FROM failure_texts');db.execute('DELETE FROM worktrees');db.commit()
 fill(db,17,rows=400000,wtrees=w,history=h,mode=mode)
+if mode=='many-main':
+ db.execute("UPDATE results SET key=key||':'||check_id");db.commit()
 if stats=='fresh': db.execute('ANALYZE')
 keys=[k for k, in db.execute('SELECT DISTINCT key FROM results ORDER BY key')]
 # Equal fixed sample of keys, includes oldest/newest rows and intervening history.
