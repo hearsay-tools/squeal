@@ -291,7 +291,7 @@ fn review_round2_owed() {
             let vitest=Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../node_modules/vitest");
             std::os::unix::fs::symlink(vitest.canonicalize().unwrap(),paths[0].join("node_modules/vitest")).unwrap();
         }
-        crate::common::git(&paths[0],&["add","."]);crate::common::git(&paths[0],&["commit","-qm","owed fixture"]);
+        crate::common::git(&paths[0],&["add","."]);crate::common::git(&paths[0],&["commit","--allow-empty","-qm","owed fixture"]);
         let first=h.start(&paths[0]).unwrap();assert_eq!(settle(&first,1),[false]);
         let old=first.status(true,end()).unwrap().detail.unwrap().files.remove(0).known.unwrap().run.run_id;
         assert!(!retire(&first).failed);drop(first);

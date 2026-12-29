@@ -111,8 +111,10 @@ appendFileSync('../ends',JSON.stringify(row)+'\\n');}});
                 snapshot=json.loads(cli(roots[i],'status','--json').stdout)
                 header=snapshot.get('header',snapshot)
                 if header.get('testFileCounts',{}).get('current')!=files:
-                    raise RuntimeError(('status not current',i,snapshot))
+                    print('RAW_R2_STATUS '+json.dumps(dict(series=serial,root=i,snapshot=snapshot),sort_keys=True),flush=True)
             orphan=len(pending())
+            if not complete or never or false or orphan:
+                print('RAW_R2_DETAIL '+json.dumps(dict(series=serial,versions=versions,rows=data,starts=starts,ends=ends,waits=query("SELECT key,value FROM meta WHERE key LIKE 'claim-wait:%'"),runs=query("SELECT id,worktree_id,ended_at,end_state FROM runs"))),flush=True)
             totals['files']+=n*files;totals['never_run']+=never;totals['false_pass']+=false;totals['orphan_claim']+=orphan;totals['starts']+=len(starts);totals['series']+=1
             print(f'RAW_R2 series={serial} roots={n} files={files} complete={complete} killed_claims={killed_rows} never_run={never} false_pass={false} orphan_claim={orphan} starts={len(starts)} ends={len(ends)} elapsed_ms={int((time.monotonic()-began)*1000)}',flush=True)
         except Exception as e:

@@ -71,7 +71,7 @@ jobs:
         run: |
           if [[ $SHARD == owed-* ]]; then
             export REVIEW_RUNNER=${SHARD#owed-}
-            cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_round2_owed -- --ignored --nocapture --test-threads=1
+            cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_round2_owed -- --ignored --nocapture --test-threads=1 2>&1 | tee /tmp/review-round2-raw.log
           elif [[ $SHARD == repair-mutants ]]; then
             cd ..
             python3 /tmp/review-1130-round2-mutations.py
@@ -80,7 +80,7 @@ jobs:
             export REVIEW_COUNT=50
             if [[ $SHARD == r2-pilot ]]; then export REVIEW_SHARD=0 REVIEW_COUNT=3; fi
             cargo build --locked -j 6 -p squeal-cli
-            python3 /tmp/review-1130-round2.py
+            python3 /tmp/review-1130-round2.py 2>&1 | tee /tmp/review-round2-raw.log
           elif [[ $SHARD == extra ]]; then
             cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_pytest_owed_same_key -- --ignored --nocapture --test-threads=1
           elif [[ $SHARD == recovery ]]; then
@@ -138,3 +138,9 @@ jobs:
             export REVIEW_SHARD=$SHARD
             cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_random_series -- --ignored --nocapture --test-threads=1
           fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: raw-${{ matrix.shard }}
+          path: /tmp/review-round2-raw.log
+          if-no-files-found: ignore
