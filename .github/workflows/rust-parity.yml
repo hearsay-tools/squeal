@@ -23,14 +23,13 @@ jobs:
         working-directory: rust
         run: |
           rustup toolchain install
-          cargo build --locked -j 6 -p squeal-cli
           cargo test --locked -j 6 -p squeal-ci --test review_1120_protection --no-run
+          mkdir -p ../review-harness
+          find target/debug -type f -name 'review_1120_protection-*' -executable -exec cp {} ../review-harness/protection \;
       - uses: actions/upload-artifact@v4
         with:
-          name: review-binaries
-          path: |
-            rust/target/debug/squeal
-            rust/target/debug/deps/review_1120_protection-*
+          name: review-harness
+          path: review-harness/protection
   probes:
     needs: build
     runs-on: ubuntu-24.04
@@ -47,6 +46,12 @@ jobs:
         with:
           name: review-binaries
           path: rust/target/debug
+          run-id: 52563538254
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-harness
+          path: review-harness
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
@@ -58,7 +63,7 @@ jobs:
           git archive squeal--v0.1.812 | tar -x -C review-stable
           ln -s "$PWD/node_modules" review-stable/node_modules
           chmod +x rust/target/debug/squeal
-          find rust/target/debug/deps -name 'review_1120_protection-*' ! -name '*.d' -exec chmod +x {} +
+          chmod +x review-harness/protection
           sudo apt-get update -qq
           sudo apt-get install -y -qq strace
       - name: Independent probes with raw rows
@@ -67,8 +72,7 @@ jobs:
         run: |
           set -o pipefail
           if test "$PROBE" = protection; then
-            harness=$(find rust/target/debug/deps -name 'review_1120_protection-*' ! -name '*.d' | head -1)
-            timeout 30 "$harness" --nocapture 2>&1 | tee "$RUNNER_TEMP/protection.log"
+            timeout 30 review-harness/protection --nocapture 2>&1 | tee "$RUNNER_TEMP/protection.log"
           else
             timeout 2400 python3 scripts/review-1120.py "$PROBE" 2>&1 | tee "$RUNNER_TEMP/$PROBE.log"
           fi

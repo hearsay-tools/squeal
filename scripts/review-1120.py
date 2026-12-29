@@ -101,7 +101,8 @@ def donor(files=1,names=1,baseline='lookup-only'):
 def assert_truth(r,expected,label):
     s=r.status(); c=s.get('testFileCounts',{})
     fail=s.get('knownFailureCounts',{}).get('current',0)
-    if c.get('current',0): assert bool(fail)==bool(expected), (label,s,expected)
+    assert c.get('current',0)==1, (label,'current result hidden',s)
+    assert bool(fail)==bool(expected), (label,s,expected)
     return s
 def probe_a(shard):
     rng=random.Random(112000+shard)
