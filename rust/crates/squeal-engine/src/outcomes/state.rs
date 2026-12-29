@@ -103,6 +103,7 @@ pub enum Next {
 /// A file whose next run waits if this one is refused.
 #[derive(Debug, Clone)]
 pub struct Rest {
+    pub previous: squeal_scheduler::Retry,
     /// Refused runs in a row, with this one.
     pub runs: u32,
     pub next: Next,
@@ -174,6 +175,7 @@ pub struct FileOutcome {
     /// Write results under it ONLY for Accepted.
     pub key: String,
     pub decision: Decision,
+    pub(crate) cause: Option<squeal_scheduler::RestCause>,
     /// A proved result for a different machine. Never publish it as current.
     pub other: Option<(String, Vec<State>)>,
     pub remote: Option<String>,
@@ -199,6 +201,7 @@ impl FileOutcome {
             path,
             key: s.key.clone(),
             decision: Decision::Stale,
+            cause: None,
             other: None,
             remote: None,
             states: vec![],

@@ -231,3 +231,48 @@ const name='./n.cjs';test('works',async()=>{{createRequire(import.meta.url)(name
     t.write("helper.py", "n = 100\n");
     edited_during_every_run(&t, "helper.py", |n| format!("n = {n}\n"));
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn unchanged_refusal_waits_for_an_edit_or_request_after_one_settling_run() {
+    let t = Scratch::new("unchanged");
+    let body =
+        "read('.tmp/old','old');fs.writeFileSync('.tmp/old','old');throw Error('refused failure');";
+    let mut e = start(&t, ".tmp/\n", &[], &[".tmp/old"], body);
+    let now = rests(&mut e, 0) + 30_000;
+    assert!(refused(&mut e, now));
+    let why = reason(&e);
+    assert!(why.contains("4 runs in a row (.tmp/old)"), "{why}");
+    assert!(why.contains("one last try in an hour"), "{why}");
+    quiet(&mut e, now + 3_599_999);
+    let now = now + 3_600_000;
+    assert!(refused(&mut e, now));
+    let why = reason(&e);
+    assert!(why.contains("5 runs in a row (.tmp/old)"), "{why}");
+    assert!(why.contains("squeal retry"), "{why}");
+    assert!(
+        why.contains("after an edit, a settings change or a request"),
+        "{why}"
+    );
+    t.write("other.txt", "x");
+    e.reconcile();
+    let now = now + 3_600_000;
+    quiet(&mut e, now);
+    assert_eq!(reason(&e), why);
+    let file = e.status().files[0].file.clone();
+    e.request(&[file], now + 60_000).unwrap();
+    let now = rests(&mut e, now) + 30_000;
+    assert!(refused(&mut e, now));
+    let config = fs::read_to_string(t.0.join("repo/squeal.config.json")).unwrap();
+    let more = config.replacen('{', "{\"runner\":{\"tierSize\":1},", 1);
+    t.write("squeal.config.json", &more);
+    e.reconcile();
+    let now = rests(&mut e, now + HOLD) + 30_000;
+    assert!(refused(&mut e, now));
+    super::scratch::spec(&t, "a.test.mjs", "throw Error('real failure');");
+    e.reconcile();
+    let out = result(&mut e, now + HOLD).files.remove(0);
+    assert_eq!(out.decision, Decision::Accepted);
+    assert!(out.states.iter().any(|s| s.outcome == Outcome::Fail));
+    e.shutdown().unwrap();
+}

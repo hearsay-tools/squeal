@@ -28,6 +28,8 @@ pub enum Report {
     /// A validated outcome, including a failure. Never means "pass" by itself.
     Accepted,
     Unstable,
+    /// Like Unstable, with the cause of the timed rest at the selected key.
+    Refused(RestCause),
     Unknown,
 }
 
@@ -280,10 +282,17 @@ impl Scheduler {
                 continue;
             };
             let runs = entry.phase == Phase::Running(run);
-            let refused = results.get(&id) == Some(&Report::Unstable) && end != End::NotStarted;
+            let refused = matches!(
+                results.get(&id),
+                Some(Report::Unstable | Report::Refused(_))
+            ) && end != End::NotStarted;
             if runs && refused {
                 let cut = f.cancelled == Some(Cancel::Backlog);
-                entry.refuse(run, (asked, cut), names.as_ref());
+                let cause = match results.get(&id) {
+                    Some(&Report::Refused(cause)) => Some(cause),
+                    _ => None,
+                };
+                entry.refuse(run, (asked, cut), names.as_ref(), cause);
             }
             // It had no turn, or needs another: no edit has cut that run. Its key
             // can have moved already, and an edit given it a better place.
@@ -298,7 +307,7 @@ impl Scheduler {
             entry.phase = match results.get(&id) {
                 _ if end == End::NotStarted => Phase::Queued,
                 Some(Report::Accepted) => Phase::Settled,
-                Some(Report::Unstable) => entry.phase,
+                Some(Report::Unstable | Report::Refused(_)) => entry.phase,
                 None if silent == Silent::Split => {
                     entry.cap = (incomplete / 2).max(1);
                     Phase::Queued

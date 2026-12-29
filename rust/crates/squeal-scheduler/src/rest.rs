@@ -1,7 +1,7 @@
 //! 032-585. A test whose runs are refused again and again, for example since
 //! it writes a file it reads. Nobody can tell such a write from an edit made
-//! during the same run, so the file is never given up: its next run waits,
-//! each time longer. That can delay an edit, but not lose it.
+//! during the same run. Keep trying when the key moves. At an unchanged key,
+//! one settling run after the first rest can confirm the same cause (032-1136).
 use super::*;
 use queue::Wake;
 use std::sync::Arc;
@@ -35,6 +35,8 @@ pub(super) enum Rest {
 /// What a refused run of a resting file must tell.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Resting {
+    /// How the last timed rest at this key ended.
+    pub previous: Retry,
     /// Refused runs in a row, with this one.
     pub runs: u32,
     /// From the end of this run to the start of the next. None in a manual or
@@ -60,7 +62,9 @@ impl Entry {
         run: RunId,
         (asked, cut): (bool, bool),
         names: Option<&Arc<str>>,
+        cause: Option<RestCause>,
     ) {
+        let previous = std::mem::take(&mut self.retry);
         self.by_names = names.is_some();
         if cut && self.can_spare() {
             self.spared += 1;
@@ -74,7 +78,13 @@ impl Entry {
         }
         if self.refused >= AT_ONCE {
             self.phase = Phase::Unknown;
-            self.rest = Some(if asked { Rest::Asked } else { Rest::Due });
+            self.retry = previous.after(cause);
+            let stop = self.retry == Retry::OnRequest;
+            self.rest = Some(if asked || stop {
+                Rest::Asked
+            } else {
+                Rest::Due
+            });
             self.batch = None;
         } else {
             self.phase = Phase::Queued;
@@ -125,10 +135,14 @@ impl Entry {
     }
 
     fn forgive(&mut self) {
+        self.retry = Retry::Ordinary;
         (self.refused, self.spared, self.counted) = (0, 0, None);
     }
 
     pub(super) fn count_on(&mut self, old: &Entry) {
+        if self.work.key == old.work.key {
+            self.retry = old.retry;
+        }
         self.refused = old.refused;
         (self.spared, self.counted) = (old.spared, old.counted);
         self.by_names = old.by_names;
@@ -148,7 +162,7 @@ impl Entry {
         self.count_on(old);
         self.rest = old.rest;
         match old.phase {
-            Phase::Running(run) => self.refuse(run, (asked, cut), names),
+            Phase::Running(run) => self.refuse(run, (asked, cut), names, None),
             Phase::Settled => self.forgive(),
             Phase::Unknown if old.rest.is_some() => self.phase = Phase::Unknown,
             _ => (),
@@ -243,6 +257,7 @@ impl Scheduler {
             return None;
         }
         (runs >= AT_ONCE).then(|| Resting {
+            previous: entry.retry,
             runs,
             names,
             wait_ms: (!self.asked_only(&entry.work)).then(|| wait_ms(runs)),
@@ -253,6 +268,7 @@ impl Scheduler {
     /// run shows that, after the shortest rest.
     pub fn rest_briefly(&mut self, id: FileId) {
         if let Some(entry) = self.files.get_mut(&id).filter(|e| e.rest.is_some()) {
+            entry.retry = Retry::Ordinary;
             entry.refused = AT_ONCE;
         }
     }
@@ -280,6 +296,9 @@ impl Scheduler {
                 continue; // `finish` is an event of its own
             }
             let until = match rest {
+                Rest::Due if matches!(entry.retry, Retry::InAnHour(_)) => {
+                    now.saturating_add(3_600_000)
+                }
                 Rest::Due => now.saturating_add(wait_ms(entry.refused)),
                 Rest::Until(at) => at,
                 Rest::Asked => continue,

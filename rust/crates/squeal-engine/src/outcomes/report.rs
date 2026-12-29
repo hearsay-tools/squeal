@@ -2,6 +2,7 @@
 //! result (or a file-ended event), is the adapter's completion certificate.
 use super::*;
 use squeal_json::JsString;
+use squeal_scheduler::{RestCause, Retry};
 use std::collections::BTreeSet;
 
 pub(super) struct Report<'a> {
@@ -261,8 +262,9 @@ impl<'a> Report<'a> {
         epoch: u64,
         rest: &Rest,
         words: &Words,
-    ) -> String {
-        let row = self.files.get(&s.file).and_then(|row| row.observed);
+    ) -> (String, Option<RestCause>) {
+        let evidence = self.files.get(&s.file);
+        let row = evidence.and_then(|row| row.observed);
         let reported = |field| {
             let paths = row.and_then(|row| row.get(field)?.as_array());
             let paths = paths.into_iter().flatten().filter_map(Value::as_str);
@@ -289,15 +291,28 @@ impl<'a> Report<'a> {
                     && id.is_none_or(|id| !s.inputs.contains(&id))
             })
             .collect();
-        let (reason, paths) = if changed.is_empty() && unread.is_empty() && !s.left.is_empty() {
-            let left = s.left.values();
-            let left = left.map(|own| own.top.to_string_lossy().into_owned());
-            ("left files behind that they had made", left.collect())
-        } else if changed.is_empty() && !unread.is_empty() {
-            ("read paths no earlier run had read", unread)
-        } else {
-            ("", changed.into_iter().chain(listed).collect())
-        };
+        let (cause, reason, paths) =
+            if changed.is_empty() && unread.is_empty() && !s.left.is_empty() {
+                let left = s.left.values();
+                let left = left.map(|own| own.top.to_string_lossy().into_owned());
+                (
+                    RestCause::LeftFiles,
+                    "left files behind that they had made",
+                    left.collect(),
+                )
+            } else if changed.is_empty() && !unread.is_empty() {
+                (
+                    RestCause::NewReads,
+                    "read paths no earlier run had read",
+                    unread,
+                )
+            } else {
+                (
+                    RestCause::ChangedInputs,
+                    "",
+                    changed.into_iter().chain(listed).collect(),
+                )
+            };
         let reason = match (rest.runs, reason) {
             (runs, _) if rest.names => format!(
                 "files or folders came or went in the worktree's root, which this test lists, during {runs} runs in a row"
@@ -325,7 +340,19 @@ impl<'a> Report<'a> {
             0 => format!(" ({})", shown.join(", ")),
             more => format!(" ({} and {more} more)", shown.join(", ")),
         };
+        // Lost runs, a moving key and linked folders can settle on their own.
+        let cause = (self.end == End::Completed
+            && evidence.is_some_and(|e| e.completed)
+            && !words.starved
+            && words.loss.is_none()
+            && rest.outside.is_empty()
+            && matches!(rest.next, Next::At(_)))
+        .then_some(cause);
         let next = match &rest.next {
+            Next::At(_) if matches!(rest.previous.after(cause), Retry::InAnHour(_)) =>
+                "one last try in an hour; `squeal retry <test file>` runs it now".to_owned(),
+            Next::At(_) if rest.previous.after(cause) == Retry::OnRequest =>
+                "automatic retries stopped; it runs again after an edit, a settings change or a request (`squeal retry <test file>`)".to_owned(),
             Next::At(until) => {
                 let s = until.div_euclid(1000).rem_euclid(86_400);
                 let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
@@ -342,7 +369,7 @@ impl<'a> Report<'a> {
                 format!("it runs again only {moment}when you ask (`squeal run {name}`)")
             }
         };
-        format!("{reason}{named}; {next}")
+        (format!("{reason}{named}; {next}"), cause)
     }
 
     /// The guest proves its files, not its listings. In both cases the run

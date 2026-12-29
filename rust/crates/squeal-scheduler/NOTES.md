@@ -107,11 +107,22 @@ a cut it waits the 20 s of the backlog.
 ## 032-585: rests
 
 Nothing tells a test's own change of its inputs from an edit made during the
-same run. So no row of refused runs ends the runs of a file, whichever paths
-moved and whoever wrote them. After three in a row the next run waits 30 s,
+same run. While the key moves, keep trying. After three in a row the next run waits 30 s,
 then twice as long each time, at most 10 minutes (`rest.rs`). An edit that
 cannot be told apart is run after that rest at the latest.
 
+- At an unchanged key (032-1136), a completed run can name the cause of a
+  timed rest: changed inputs, new reads or files left behind. If the run after
+  that rest names the same cause, try once more an hour later. A build may
+  have finished meanwhile, even on a path the watcher misses. Only the same
+  cause again stops the timer. The names can be different
+  each time, as with `mkdtemp`. Status keeps the unknown result and says what
+  starts it again. A new key, changed settings or a request starts a new row.
+  A loss, memory pressure or a linked folder settling is not such a cause.
+- Like stable's refusal count, this lives in memory, per worktree and file.
+  A restart hands over the owed run, not the count. One-second refusals start
+  at 0, 1, 2, 33 and 3,634 seconds in each active worktree. A peer can share
+  a saved result, not a refusal.
 - A refused run that gave way to an edit (`Cancel::Backlog`) does not count: the
   edit moved the inputs (032-1079). It can be cut before or after the key moves.
   Six such runs at most, until the row starts again, for what a test writes looks

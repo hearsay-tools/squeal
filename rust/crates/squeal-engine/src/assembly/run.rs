@@ -78,6 +78,7 @@ impl WorktreeEngine {
             let rest = self.scheduler.rests_if_refused(f.tier.id, id)?;
             let key = inv.index.as_ref().and_then(|i| i.get(&self.ledger, file));
             let rest = Rest {
+                previous: rest.previous,
                 runs: rest.runs,
                 next: match rest.wait_ms {
                     Some(_) if f.env.contains_key(&id) && !f.barred.contains(&id) && !f.bar_all => {
@@ -252,7 +253,7 @@ impl WorktreeEngine {
             .files
             .iter()
             .zip(f.tier.files)
-            .filter_map(|(file, id)| Some((id, self.heard(id, file.decision)?)))
+            .filter_map(|(file, id)| Some((id, self.heard(id, file)?)))
             .collect::<Vec<_>>();
         let ran = batch.files.iter();
         if let Some(ms) = ran.filter_map(|f| plan::took(&f.states)).max() {
