@@ -1,0 +1,207 @@
+name: Review 1136B independent proof
+on:
+  push:
+    branches: [cez/60735288-rev-1136b]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Save independent probes and select exact source
+        run: |
+          cp -a review-probes/1136b "$RUNNER_TEMP/probes"
+          if [ '${{ matrix.side }}' = head ]; then ref=4256ea57325df8d893556fbf4cd2396c55f5c711; else ref=427d6abb49b338e7a54dec1d10c6f4d55969e9c1; fi
+          git checkout --detach "$ref"
+          git rev-parse HEAD
+          git status --short
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm run lint
+      - name: Typecheck
+        run: pnpm run typecheck
+      - name: Build once and record generated bundle changes
+        run: |
+          pnpm run build
+          git diff --stat
+      - name: Pinned Rust toolchain
+        working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Attach independent test only; compile each binary once
+        run: |
+          cp "$RUNNER_TEMP/probes/oracle.rs" rust/crates/squeal-engine/tests/review_1136b.rs
+          printf '\n#[path = "review_1136b.rs"] mod review_1136b;\n' >> rust/crates/squeal-engine/tests/assembly.rs
+          cd rust
+          cargo build --locked -j 6 -p squeal-cli
+          cargo test --locked -j 6 -p squeal-engine --test assembly --no-run --message-format=json > "$RUNNER_TEMP/executable.jsonl"
+          cd ..
+          mkdir review-art
+          python3 -c 'import json,shutil,os; rows=[json.loads(l) for l in open(os.environ["RUNNER_TEMP"]+"/executable.jsonl")]; [shutil.copy2(r["executable"],"review-art/assembly") for r in rows if r.get("executable")]'
+          cp rust/target/debug/squeal review-art/squeal
+          cc -shared -fPIC "$RUNNER_TEMP/probes/addon.c" -o review-art/addon.node
+          SQUEAL_NODE=$(command -v node) review-art/assembly scratch:: --ignored --nocapture --test-threads=1
+          tar -czf review-art.tgz review-art plugins/claude-code/dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.side }}
+          path: review-art.tgz
+  oracle:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        side: [base, head]
+        shard: [0,1,2,3,4,5,6,7,8,9]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-${{ matrix.side }}
+      - name: 60 generated fixtures, mutate disk, compare with cold Vitest
+        env:
+          ORACLE_SHARD: ${{ matrix.shard }}
+        run: |
+          tar -xzf review-art.tgz
+          mkdir -p rust/target/tmp
+          SQUEAL_NODE=$(command -v node) ORACLE_ADDON="$PWD/review-art/addon.node" review-art/assembly review_1136b::oracle_review_1136b --ignored --nocapture --test-threads=1 | tee oracle-${{ matrix.side }}-${{ matrix.shard }}.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oracle-${{ matrix.side }}-${{ matrix.shard }}
+          path: oracle-*.log
+  daemon:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head, stable]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        if: matrix.side != 'stable'
+        with:
+          name: build-${{ matrix.side }}
+      - name: Select built source or exact stable bundle
+        run: |
+          if [ '${{ matrix.side }}' = stable ]; then
+            git fetch --no-tags origin tag squeal--v0.1.812
+            git archive squeal--v0.1.812 plugins/claude-code/dist | tar -xf -
+          else tar -xzf review-art.tgz; fi
+      - name: Real daemon and Vitest, both illustrations
+        run: |
+          python3 review-probes/1136b/fidelity.py '${{ matrix.side }}' | tee fidelity-${{ matrix.side }}.log
+          python3 review-probes/1136b/daemon.py '${{ matrix.side }}' | tee daemon-${{ matrix.side }}.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: daemon-${{ matrix.side }}
+          path: |
+            daemon-*.log
+            fidelity-*.log
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.19.0','26.15.1']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Exact head
+        run: git checkout --detach 4256ea57325df8d893556fbf4cd2396c55f5c711
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Keys and observer regressions
+        run: |
+          node --version
+          pnpm exec vitest run test/keys/ test/runners/observe/ --maxWorkers=2 | tee focused.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: focused-${{ matrix.node }}
+          path: focused.log
+  mutations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [js,rust]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Pinned toolchain
+        if: matrix.kind == 'rust'
+        working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        if: matrix.kind == 'rust'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: One mutation per enumerated guard
+        run: python3 review-probes/1136b/mutate.py '${{ matrix.kind }}' | tee mutations-${{ matrix.kind }}.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutations-${{ matrix.kind }}
+          path: mutations-*.log
