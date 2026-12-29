@@ -29,7 +29,7 @@ fn review_1113_wrong_pass_200_rounds() {
   assert_eq!(count(&repo.root),1,"baseline physically ran T");
   let old=b.engine().status().files[0].key.clone();
   match mode {
-   0=>{b.engine_mut().reconcile();b.engine_mut().step(2,1001).unwrap();assert!(matches!(b.engine().pending(),Some((_,Write::Revision(_)))));},
+   0=>{b.engine_mut().reconcile();b.engine_mut().step(1,1001).unwrap();assert!(matches!(b.engine().pending(),Some((_,Write::Revision(_)))));},
    1=>{b.engine_mut().reconcile();inventory_cut(&mut b);},
    2=>{b.engine_mut().reconcile();inventory_cut(&mut b);repo.rollback(&mut b);},
    3=>{assert!(b.engine_mut().quiet().unwrap());},
@@ -45,6 +45,7 @@ fn review_1113_wrong_pass_200_rounds() {
   let n=count(&repo.root);
   if b.engine().pending().is_some(){commit(&mut b);}
   if b.engine().pending().is_none(){b.refresh_shared().unwrap();b.engine_mut().confirm_inputs(1002).unwrap();}
+  if mode==3 {assert!(b.engine_mut().look_after_rest());}
   settle(&mut b);
   let ran=count(&repo.root)-n;
   assert!(ran>0,"kept old pass: round {round} mode {mode}");

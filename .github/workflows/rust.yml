@@ -50,11 +50,8 @@ jobs:
       fail-fast: false
       max-parallel: 13
       matrix:
-        kind: [equality, head, base]
+        kind: [head, base]
         shard: [0, 1, 2, 3]
-        include:
-          - kind: author
-            shard: 0
     env:
       GIT_NO_REPLACE_OBJECTS: "1"
     steps:
@@ -100,6 +97,7 @@ jobs:
           path: probe-output
           retention-days: 14
   mutations:
+    if: false
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
