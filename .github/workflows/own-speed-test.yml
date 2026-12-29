@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2303738a5a96550b51ca3543e689a24feff3685c
+          ref: fdd9427aede2b18f5d3b257c505cb30ea1789598
           persist-credentials: false
       - run: cd rust && rustup toolchain install
       - uses: actions/cache@v4
