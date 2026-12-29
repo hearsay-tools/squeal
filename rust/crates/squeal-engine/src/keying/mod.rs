@@ -56,6 +56,8 @@ pub struct Keying {
     modules: modules::Modules,
     declared: BTreeSet<PathId>,
     extras: BTreeSet<PathId>,
+    /// Listing has registered more than `extras` ahead of the plan (032-1153).
+    early: bool,
     waiting: Option<u64>,
     /// An environment or a walk names a listing that `waiting` asked for.
     answered: bool,
@@ -225,17 +227,24 @@ impl Keying {
             extras.extend(&self.extras);
             extras.extend(ledger.unverified());
         }
-        if extras != self.extras || declared != self.declared || unobserved {
-            listing.set_extras(&extras.iter().copied().collect::<Vec<_>>());
+        // An early registration must match even if the plan went back to
+        // the old set. Otherwise restore exactly the plan and look again.
+        let register = if std::mem::take(&mut self.early) {
+            !listing.observed_extras(&extras)
+        } else {
+            extras != self.extras
+        };
+        self.extras = extras;
+        if register || declared != self.declared || unobserved {
+            listing.set_extras(&self.extras.iter().copied().collect::<Vec<_>>());
             self.declared = declared;
-            self.extras = extras;
             self.waiting = Some(ledger.epoch());
             self.answered = answered;
             return Ok(None);
         }
         self.waiting = None;
         self.steps += 1;
-        for &id in &extras {
+        for &id in &self.extras {
             if ledger.hash(id) == Content::Unknown {
                 return Err(invalid(format!("no observation of {}", path(ledger, id)?)));
             }

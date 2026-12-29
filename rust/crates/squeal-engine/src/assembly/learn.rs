@@ -161,6 +161,10 @@ impl WorktreeEngine {
         if ids.is_empty() {
             return Ok(false); // This worktree does not list them.
         }
+        if self.settled_inventory() {
+            self.keying
+                .register_reads(&self.ledger, &mut self.listing, &growth);
+        }
         self.grow_files(ids)?;
         Ok(true)
     }
@@ -390,6 +394,10 @@ impl WorktreeEngine {
             Some(&learned),
             &[],
         )?;
+        if !known && self.settled_inventory() {
+            self.keying
+                .register_reads(&self.ledger, &mut self.listing, &growth);
+        }
         let shared = growth.shared;
         let growth = growth.any() && !known;
         if growth {

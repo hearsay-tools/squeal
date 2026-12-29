@@ -49,6 +49,42 @@ impl Synced {
 }
 
 impl Listing {
+    /// Only advance ordinary files that the accepted Git listing already
+    /// covers. No speculative look through links or into ignored directories.
+    pub(crate) fn register_reads(
+        &mut self,
+        ledger: &Ledger,
+        prior: &BTreeSet<PathId>,
+        mut added: Vec<PathId>,
+    ) -> bool {
+        let Some(members) = &self.membership else {
+            return false;
+        };
+        if added.is_empty()
+            || !self.observed_extras(prior)
+            || !added.iter().all(|&id| {
+                members.ids.binary_search(&id).is_ok()
+                    && matches!(ledger.hash(id), Content::Present(_))
+                    && !self.rules.leading.contains(&id)
+                    && !self.rules.links.contains_key(&id)
+                    && !self.rules.held.contains(&id)
+                    && !self.rules.outside.contains(&id)
+                    && !self.rules.nested.contains(&id)
+            })
+        {
+            return false;
+        }
+        added.extend(prior);
+        self.set_extras(&added);
+        true
+    }
+
+    /// `set_extras` forces a full pass. Only `accept` of the same registration
+    /// clears that requirement. Watch reattachment still requests another look.
+    pub(crate) fn observed_extras(&self, extras: &BTreeSet<PathId>) -> bool {
+        !self.full && self.extras.as_ref() == Some(extras)
+    }
+
     /// WorktreeEngine owns the same private Watch throughout this registration.
     /// Public stage callers may supply a different watch, so always update there.
     pub(crate) fn stage_attached(

@@ -635,6 +635,8 @@ fn missing_lazy_scan_cannot_certify_an_unchanged_opaque_segment() {
     assert!(e.pending_withdrawal().is_none());
     e.shutdown().unwrap();
 }
+#[path = "assembly/early_inputs.rs"]
+mod early_inputs;
 #[path = "assembly/lazy_imports.rs"]
 mod lazy_imports;
 #[path = "assembly/package_readings.rs"]
