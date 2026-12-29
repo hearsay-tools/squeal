@@ -349,5 +349,10 @@ fn explicit_edited_forced_and_second_work_does_not_wait_for_a_peer() {
             "{mode}"
         );
         assert_eq!(start(&mut s, 3).files, [id]);
+        // The writer probes after selection. A forced checkpoint or retry
+        // must not even ask about a stored result, let alone wait for it.
+        if matches!(mode, "force" | "second" | "edit") {
+            assert_eq!(s.share(id, "k0", 3), None, "{mode}");
+        }
     }
 }

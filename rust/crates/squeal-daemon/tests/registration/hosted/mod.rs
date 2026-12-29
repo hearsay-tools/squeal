@@ -8,6 +8,7 @@ mod gate;
 #[path = "joined.rs"]
 mod joined;
 mod share;
+mod share_owed;
 #[path = "startup.rs"]
 mod startup;
 #[path = "tail.rs"]

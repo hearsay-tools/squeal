@@ -43,6 +43,15 @@ impl WorktreeEngine {
     fn no_whole_inventory(&self) -> bool {
         self.inventory.index.is_none() || self.inventory.partial && self.first.is_cold()
     }
+    /// Claims must not wait for a lookup the listing will skip. In particular,
+    /// if a run is owed despite an own result at this key, it must run here.
+    pub(super) fn may_lookup(&self, file: &TestFileRef, key: &str) -> bool {
+        !self.forced(file)
+            && self
+                .outcomes
+                .known(&self.ledger, file)
+                .is_none_or(|k| !self.tentative_inventory() && k.key.as_deref() != Some(key))
+    }
     /// What the store has for the keys that this listing moved: our own earlier
     /// result (032-655), or another worktree's. A result of our own stays at
     /// its key and gives way at any other (032-649). The human ruled on
@@ -75,15 +84,13 @@ impl WorktreeEngine {
             let here = self.phase(f);
             let runs = matches!(here, Some(Phase::Running(_)));
             let first = returning || !runs && self.later.wants(f);
-            let own = self.outcomes.known(&self.ledger, f);
-            if own.is_some_and(|k| self.tentative_inventory() || k.key.as_ref() == Some(&key.key))
+            if !self.may_lookup(f, &key.key)
                 || !first
                     && !self.look.contains(f)
                     && before
                         .and_then(|i| i.get(&self.ledger, f))
                         .is_some_and(|b| b.key == key.key)
                 || self.scan.incomplete.contains_key(f)
-                || self.forced(f)
             {
                 continue;
             }

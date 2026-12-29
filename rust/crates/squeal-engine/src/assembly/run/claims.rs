@@ -41,7 +41,9 @@ impl WorktreeEngine {
         let row = index.get(&self.ledger, file)?;
         let part = self.inventory.part(id);
         (self.remote.lookup.results.is_some()
+            && !key.is_empty()
             && row.key == key
+            && self.may_lookup(file, key)
             && !self.tentative_inventory()
             && self.inventory.saving(id, row, false).keeps_key()
             && self.inventory.gap(id).is_none()
