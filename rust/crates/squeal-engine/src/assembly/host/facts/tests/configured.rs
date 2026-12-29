@@ -202,3 +202,20 @@ fn a_place_overrides_only_what_differs() {
         check(at, facts.startup_reads, |r| r.startup_reads);
     }
 }
+
+#[test]
+fn prepared_node_projects_never_get_a_background_host() {
+    for at in everywhere().into_iter().filter(|at| at.runner == Some(Kind::NodeTest)) {
+        let home = Home::new();
+        home.configure(at, "");
+        let path = home.0.join("repo/squeal.config.json");
+        let text = fs::read_to_string(&path).unwrap().replace(
+            r#""name":"p""#,
+            r#""name":"p","prepare":{"command":["node","prepare.mjs"]}"#,
+        );
+        fs::write(path, text).unwrap();
+        let config = Config::read(&home.registration(at, true)).unwrap();
+        assert_eq!(config.facts.runner_kind("p"), Kind::NodeTest);
+        assert!(config.hosts.is_empty(), "{at:?}");
+    }
+}
