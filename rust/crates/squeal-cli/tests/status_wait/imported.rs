@@ -5,6 +5,7 @@ use super::*;
 use std::path::Path;
 
 mod python;
+mod observations;
 
 /// Two names come from outside the repository, as does the failure.
 const TEST: &str = "import {test} from 'node:test'; import fs from 'node:fs';

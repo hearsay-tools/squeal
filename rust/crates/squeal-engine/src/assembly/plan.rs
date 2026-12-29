@@ -365,7 +365,20 @@ impl WorktreeEngine {
                 let follows = self.inventory.partial && moved && self.scheduler.state(id).is_some();
                 // Its runner failed, or the settings changed, before its result.
                 let waited = self.scheduler.waits_unlisted(id);
-                if baseline && !warm && !edited && !owed && !follows && !waited {
+                // An import can enlarge the inputs of a whole project. A miss at
+                // the new key is still a baseline miss. Preserve outstanding work,
+                // and never let this exception survive an edit or a new selection.
+                let lookup = self.import_at == Some(self.ledger.number())
+                    && self.changed.is_empty()
+                    && last.is_some()
+                    && !changed_selection
+                    && !work.outside
+                    && !self.reschedule.contains_key(&id)
+                    && !matches!(
+                        self.scheduler.state(id),
+                        Some((_, Phase::Queued | Phase::Running(_)))
+                    );
+                if (baseline || lookup) && !warm && !edited && !owed && !follows && !waited {
                     continue;
                 }
                 if back && changed.contains(&entry.path) {
@@ -429,6 +442,7 @@ impl WorktreeEngine {
             if next.partial {
                 self.hold_first(&next);
             } else {
+                self.import_at = None;
                 self.first.listed();
                 self.changed.clear();
                 self.earlier.clear();

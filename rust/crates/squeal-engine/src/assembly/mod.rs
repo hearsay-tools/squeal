@@ -253,6 +253,8 @@ pub struct WorktreeEngine {
     second: Vec<(TestFileRef, String)>,
     /// To look up in the store with the next keys, moved or not (`learn.rs`).
     look: HashSet<TestFileRef>,
+    /// A listing to take imported observations, not an edit (032-1120).
+    import_at: Option<i64>,
     /// The same, for what other worktrees stored meanwhile (`later.rs`).
     later: later::Later,
     scheduler: Scheduler,
@@ -432,6 +434,7 @@ impl WorktreeEngine {
             owed: HashMap::new(),
             second: vec![],
             look: HashSet::new(),
+            import_at: None,
             later: Default::default(),
             scheduler,
             yields: vec![],
