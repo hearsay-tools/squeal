@@ -42,14 +42,14 @@ def normal_session(c,damage_at):
  return result
 
 def main():
- p=argparse.ArgumentParser();p.add_argument('--bundles',type=P,required=True);p.add_argument('--out',type=P,required=True);p.add_argument('--case',type=int,required=True);a=p.parse_args();a.out.mkdir(parents=True,exist_ok=True);n=a.case;phase=['import','sharing','edit'][(n//4)%3];target='test_file_keys';c=Diagnostic(a.bundles.resolve(),n,a.out,'session');c.expected_verdict='fail' if phase=='edit' else 'pass';row={'case':n,'phase':phase,'target':target,'versions':{}}
+ p=argparse.ArgumentParser();p.add_argument('--bundles',type=P,required=True);p.add_argument('--out',type=P,required=True);p.add_argument('--case',type=int,required=True);p.add_argument('--versions',nargs='+',choices=['head','standalone','stable'],default=['head','standalone','stable']);a=p.parse_args();a.out.mkdir(parents=True,exist_ok=True);n=a.case;phase=['import','sharing','edit'][(n//4)%3];target='test_file_keys';c=Diagnostic(a.bundles.resolve(),n,a.out,'session');c.expected_verdict='fail' if phase=='edit' else 'pass';row={'case':n,'phase':phase,'target':target,'versions':{}}
  try:
   c.setup(phase);row['phase_observed']=c.activate(phase);ids=c.freeze();row['owner_proof']=c.owner_proof;row['holders_at_freeze']=c.holders_at_freeze;row['phase_at_freeze']=c.sql_details(c.active_sql(phase));row['oracle_before']=c.oracle(target);damage_at=time.monotonic();row['injection']=c.raw('inject',page=c.pages[target],variant=n%4,noop=False);row['oracle_frozen_after']=c.oracle(target);row['crash']=c.crash(ids);row['oracle_reopen_after']=c.oracle(target);row['input']=c.raw('snapshot',snapshot=str(c.base/'snapshots/input'))
   assert row['phase_observed'] and row['phase_at_freeze'].get('rows',[[0]])[0][0]
   assert row['oracle_before']['ok'] and all(proven_damage(row[k]) for k in ['oracle_frozen_after','oracle_reopen_after'])
   assert row['crash']['no_fixture_holders'] and not row['crash']['remaining_inode_holders']
   if phase=='sharing':c.publish()
-  for version in ['head','standalone','stable']:
+  for version in a.versions:
    c.version=version
    if version!='head':
     c.raw('restore',snapshot=str(c.base/'snapshots/input'));oracle=c.oracle(target);restored=c.raw('restore',snapshot=str(c.base/'snapshots/input'));assert restored['hashes']==row['input']['hashes'];damage_at=time.monotonic()

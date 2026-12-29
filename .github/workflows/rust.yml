@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [4, 8]
+        case: [0, 1, 2, 3, 5, 6, 7, 9, 10, 11]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,23 +24,15 @@ jobs:
           github-token: ${{ github.token }}
           run-id: 52601500901
           name: line254-bundles
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52594497153
-          name: r3-bins
-          path: r3-bins
       - name: Send next normal hook and start at endpoint, then again40seconds later
         run: |
           mkdir -p "$RUNNER_TEMP/rv" out
           tar -xzf bundles.tgz
-          cp -a bundles/head bundles/standalone
-          cp r3-bins/head bundles/standalone/bin/squeal
-          chmod +x bundles/head/bin/squeal bundles/standalone/bin/squeal
-          sha256sum bundles/head/bin/squeal bundles/standalone/bin/squeal > out/binary-digests.txt
-          TMPDIR="$RUNNER_TEMP/rv" python3 review254/damage_session.py --bundles bundles --out out --case '${{ matrix.case }}'
+          chmod +x bundles/head/bin/squeal
+          sha256sum bundles/head/bin/squeal > out/binary-digests.txt
+          TMPDIR="$RUNNER_TEMP/rv" python3 review254/damage_session.py --bundles bundles --out out --case '${{ matrix.case }}' --versions head
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: B5-${{ matrix.case }}
+          name: B6-${{ matrix.case }}
           path: out
