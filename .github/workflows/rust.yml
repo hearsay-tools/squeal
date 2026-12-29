@@ -1,4 +1,4 @@
-name: Container repeat red and Python cost
+name: Container repeat safety
 on: workflow_dispatch
 permissions:
   contents: read
@@ -10,35 +10,48 @@ defaults:
   run:
     shell: bash
 jobs:
-  red:
+  safety:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2872310d52af1ab0dbe89cd81c63e751972b9c82
-          persist-credentials: false
-      - name: Test held repeat
+          ref: 1ed7e0d6b823edba48184c2744b533874dbc3457
+          fetch-depth: 5
+      - name: Format patch
         working-directory: rust
         run: |
           set -euo pipefail
           rustup toolchain install
-          cargo test --locked -p squeal-engine --test assembly container::second:: -- --nocapture | tee /tmp/red
-          grep '^test result:' /tmp/red
-  python:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: A hundred pairs of starts in one container
+          cargo fmt
+          git diff > ../format.patch
+          cat ../format.patch
+      - name: Engine
+        working-directory: rust
         run: |
           set -euo pipefail
-          sed -n '/^FROM node:26-bookworm-slim$/,/^IMAGE$/p' bench/runners/sandbox.sh | sed '$d' | docker build -q -t squeal-bench-runners:1 -
-          mkdir in
-          cp bench/runners/{project.mjs,python-cost.py} rust/crates/squeal-engine/src/assembly/host/container/probe.py in/
-          docker run --rm -v "$PWD/in:/in:ro" -w /project squeal-bench-runners:1 sh -ec 'node --input-type=module -e "import {project} from \"/in/project.mjs\"; project(\"pytest\",30,true).write(\".\");"; /opt/venv/bin/python -I /in/python-cost.py' | tee costs.txt
+          cargo test --locked -p squeal-engine --test assembly -- container::second:: container::beside::a_partly_barred --nocapture 2>&1 | tee ../engine.txt
+          grep '^test result:' ../engine.txt
+      - name: Writer
+        if: always()
+        working-directory: rust
+        run: |
+          set -euo pipefail
+          cargo test --locked --features squeal-daemon/dev-harness -p squeal-daemon --test store_and_engine -- registration::other_runners::second:: --nocapture 2>&1 | tee ../writer.txt
+          grep '^test result:' ../writer.txt
+      - name: Cleanup baseline with test overlay
+        working-directory: rust
+        if: always()
+        run: |
+          set -euo pipefail
+          git restore --source=a58efe197f109949032062a27017e76e77d1c553 -- crates/squeal-engine/src/assembly/{drive,second}.rs
+          cargo test --locked -p squeal-engine --test assembly container::second::a_repeat_that_ignores -- --nocapture 2>&1 | tee ../cleanup.txt
+          grep '^test result:' ../cleanup.txt
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: costs
-          path: costs.txt
+          name: safety
+          path: |
+            format.patch
+            engine.txt
+            writer.txt
+            cleanup.txt
