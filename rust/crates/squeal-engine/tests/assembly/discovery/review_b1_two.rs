@@ -51,12 +51,16 @@ await import(bundle);
 "#)).unwrap();
     reg.whole_listing = 2;
     reg.long_listing = 0;
-    let config = if mode == "group" {
-        r#"{"coverage":{"enabled":false},"checks":[{"name":"suite","runner":"vitest","tests":["**/other.test.mjs"],"at":"manual"}]}"#
+    let config = if mode == "before" {
+        r#"{"runner":{"backlogTierSize":2},"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#
+    } else if mode == "group" {
+        r#"{"runner":{"backlogTierSize":4},"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"checks":[{"name":"suite","runner":"vitest","tests":["**/other.test.mjs"],"at":"manual"}]}"#
     } else {
-        r#"{"coverage":{"enabled":false}}"#
+        r#"{"runner":{"backlogTierSize":4},"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#
     };
     let mut e = busy_with(&t, reg, config);
+    e.hold_until(Some(u64::MAX));
+    e.clone_times(|files| Ok(files.iter().map(|f| (f.clone(), if f.path=="other.test.mjs" {9} else {1})).collect()));
     t.write("extra.test.mjs", "import {it} from 'vitest';it('extra',()=>{});");
     t.write("leaf.test.mjs", r#"
 import {it,expect} from 'vitest';
@@ -74,11 +78,11 @@ it('leaf',{timeout:20000},async()=>{
     let c = files.iter().find(|f| f.path == "extra.test.mjs").unwrap().clone();
     if mode == "answered" {
         e.request(std::slice::from_ref(&b), now() + 30000).unwrap();
-        wait(&mut e, 10, |e| current(e, "other.test.mjs") && !e.control().executing);
+        
     }
-    let own: Vec<_> = files.iter().filter(|f| !matches!(mode,"before"|"answered"|"group") || f.path != b.path).cloned().collect();
-    e.request_backlog(&own).unwrap();
+    e.hold_until(None);
     wait(&mut e, 10, |_| t.0.join("entered").exists());
+    if mode == "answered" { wait(&mut e,10,|e|current(e,"other.test.mjs")); }
     let old = e.active_tier().unwrap().id;
     let before = e.control().revision;
     t.write("notes.txt", "list beside the original run");

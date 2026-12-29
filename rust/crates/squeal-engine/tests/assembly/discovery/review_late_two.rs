@@ -29,7 +29,7 @@ fn identified_late_cut(){
  let mode:usize=std::env::var("CASE").unwrap().parse().unwrap();
  let hold_ms=if round%2==0{3000}else{6000};
  let t=Scratch::new(&format!("r2-late-{mode}-{round}"));
- let mut e=busy::busy_with(&t,reg(&t),r#"{"coverage":{"enabled":false},"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+ let mut e=busy::busy_with(&t,reg(&t),r#"{"runner":{"backlogTierSize":60},"coverage":{"enabled":false},"baseline":{"onStart":"lookup-then-run-missing"}}"#);
  // The first pass has not run yet; all sixty files are in the initial listing.
  for i in 0..57{t.write(&format!("extra{i:02}.test.mjs"),"import {it} from 'vitest';it('extra',()=>{});");}
  if mode==5{
@@ -38,7 +38,7 @@ fn identified_late_cut(){
  }
  assert!(wait(&mut e,25,|e|e.control().ready));
  let files:Vec<_>=e.status().files.into_iter().map(|f|f.file).collect();assert_eq!(files.len(),60);
- e.request_backlog(&files).unwrap();assert!(wait(&mut e,25,|_|t.0.join("entered").exists()));
+ assert!(wait(&mut e,25,|_|t.0.join("entered").exists()));
  let flight=e.active_tier().unwrap().id;
  let before=e.control().revision;t.write("notes.txt","list beside background");
  assert!(wait(&mut e,20,|e|e.control().ready&&e.control().revision>before));

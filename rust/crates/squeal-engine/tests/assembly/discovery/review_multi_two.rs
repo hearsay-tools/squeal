@@ -24,9 +24,9 @@ fn setup(t: &Scratch, mixed: bool) -> Registration {
     install(t);
     fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
     let settings = if mixed {
-        r#"{"coverage":{"enabled":false},"baseline":{"onStart":"lookup-only"},"nodeTest":[{"name":"node","include":["b*.test.mjs"]}],"checks":[{"name":"v","runner":"vitest","at":"edit"},{"name":"n","runner":"nodeTest","at":"edit"}]}"#
+        r#"{"coverage":{"enabled":false},"runner":{"backlogTierSize":60},"baseline":{"onStart":"lookup-then-run-missing"},"nodeTest":[{"name":"node","include":["b*.test.mjs"]}],"checks":[{"name":"v","runner":"vitest","at":"edit"},{"name":"n","runner":"nodeTest","at":"edit"}]}"#
     } else {
-        r#"{"coverage":{"enabled":false},"baseline":{"onStart":"lookup-only"}}"#
+        r#"{"coverage":{"enabled":false},"runner":{"backlogTierSize":60},"baseline":{"onStart":"lookup-then-run-missing"}}"#
     };
     t.write("squeal.config.json", settings);
     t.write("notes.txt", "before");
@@ -66,7 +66,7 @@ import {{existsSync,writeFileSync}} from 'node:fs';
 const write=process.stdout.write.bind(process.stdout);
 process.stdout.write=(chunk,...rest)=>{{const line=String(chunk);
 if(line.startsWith(prefix)&&JSON.parse(line.slice(prefix.length)).r?.completedFiles&&existsSync('../held-end')){{
-writeFileSync('../frame-held','');const timer=setInterval(()=>{{if(existsSync('../held-end'))return;clearInterval(timer);write(chunk,...rest);}},5);return true;}}
+if(JSON.parse(line.slice(prefix.length)).r.completedFiles.some(f=>f.path.startsWith('b0.')))writeFileSync('../frame-held','');const timer=setInterval(()=>{{if(existsSync('../held-end'))return;clearInterval(timer);write(chunk,...rest);}},5);return true;}}
 return write(chunk,...rest);}};await import(bundle);"#)).unwrap();
     reg.whole_listing = 2;
     reg.long_listing = 0;
@@ -102,9 +102,9 @@ fn two_projects_and_two_runner_groups() {
                         .cloned()
                         .collect();
                     fs::write(t.0.join("gate"), "").unwrap();
-                    e.request_backlog(&b).unwrap();
+
                     wait(&mut e, 20, |_| t.0.join("entered").exists());
-                    let old = e.active_tiers().next().unwrap().id;
+                    let old = e.status().files.into_iter().find(|f|f.file.path.starts_with("b0.")).and_then(|f|match f.phase {Some(squeal_scheduler::Phase::Running(id))=>Some(id),_=>None}).expect("B flight must be running");
                     let before = e.control().revision;
                     t.write("notes.txt", "listing beside original run");
                     wait(&mut e, 20, |e| {

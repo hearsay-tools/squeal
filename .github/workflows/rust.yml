@@ -173,7 +173,7 @@ jobs:
             runner/assembly discovery::review_late_two::identified_late_cut --exact --ignored --nocapture --test-threads=1 2>&1 | tee -a "$RUNNER_TEMP/measure.log"
           done
           test "$(grep -c '^test result: ok\. 1 passed;' "$RUNNER_TEMP/measure.log")" = 20
-          test "$(grep -c '^R2_LATE ' "$RUNNER_TEMP/measure.log")" = 20
+          test "$(grep -c 'R2_LATE ' "$RUNNER_TEMP/measure.log")" = 20
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -216,7 +216,7 @@ jobs:
           chmod +x runner/assembly
           runner/assembly discovery::review_multi_two::two_projects_and_two_runner_groups --exact --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/measure.log"
           grep -E '^test result: ok\. 1 passed;' "$RUNNER_TEMP/measure.log"
-          test "$(grep -c '^REVIEW_MULTI ' "$RUNNER_TEMP/measure.log")" = 12
+          test "$(grep -c 'REVIEW_MULTI ' "$RUNNER_TEMP/measure.log")" = 12
       - uses: actions/upload-artifact@v4
         if: always()
         with:
