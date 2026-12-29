@@ -1,7 +1,9 @@
-import pathlib,subprocess,json
+import pathlib,subprocess,json,sys
 root=pathlib.Path('.');report=root/'rust/crates/squeal-engine/src/outcomes/report.rs';retry=root/'rust/crates/squeal-scheduler/src/repeated.rs';rest=root/'rust/crates/squeal-scheduler/src/rest.rs'
 original={p:p.read_text() for p in (report,retry,rest)}
 mutants=[('completed_end',report,'self.end == End::Completed\n            && evidence','true\n            && evidence'),('file_completed',report,'evidence.is_some_and(|e| e.completed)','true'),('memory_pressure',report,'!words.starved\n            && words','true\n            && words'),('lost_run',report,'words.loss.is_none()','true'),('outside_folder',report,'rest.outside.is_empty()','true'),('timed_rest',report,'matches!(rest.next, Next::At(_))','true'),('same_key',rest,'if self.work.key == old.work.key {','if true {'),('same_cause',retry,'if before == now','if true')]
+if '--cause' in sys.argv:
+ mutants=[('same_cause_first',retry,'(Self::First(before), Some(now)) if before == now','(Self::First(before), Some(now)) if true'),('same_cause_second',retry,'(Self::InAnHour(before), Some(now)) if before == now','(Self::InAnHour(before), Some(now)) if true')]
 rows=[]
 for name,path,before,after in mutants:
  for p,s in original.items():p.write_text(s)

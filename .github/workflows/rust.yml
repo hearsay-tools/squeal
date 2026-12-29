@@ -13,7 +13,7 @@ env:
   CARGO_INCREMENTAL: '0'
 jobs:
   build:
-    if: github.event.inputs.only != 'mutation'
+    if: github.event.inputs.only == 'all'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -88,7 +88,7 @@ jobs:
             source/*.log
   real:
     needs: build
-    if: always() && github.event.inputs.only != 'mutation'
+    if: always() && github.event.inputs.only == 'all'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -129,7 +129,7 @@ jobs:
             source/real*.json
             source/real.log
   mutation:
-    if: github.event.inputs.only == 'mutation'
+    if: startsWith(github.event.inputs.only, 'mutation')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -149,7 +149,7 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-review1136-mutation
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
       - name: Eight guard mutations, raw rows
-        run: python3 review1136/mutate.py | tee mutation.log
+        run: python3 review1136/mutate.py ${{ github.event.inputs.only == 'mutation-cause' && '--cause' || '' }} | tee mutation.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
