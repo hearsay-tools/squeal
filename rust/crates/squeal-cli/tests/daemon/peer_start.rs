@@ -94,9 +94,12 @@ fn a_real_start_beside_a_publishing_peer_prints_one_message() {
 
     let file = |suffix: &str| repo.runtime.join(format!("bin/git{suffix}"));
     let db = Connection::open(repo.root.join(".git/squeal/store.sqlite")).unwrap();
+    // A withdrawal can hand the same list to the other worktree at the
+    // same key (032-1118). That changes the owner, not the evidence. Wait
+    // for the new key that makes this list foreign to the start.
     let published = || {
         db.query_row(
-            "SELECT t.updated_by||k.key FROM test_files t JOIN test_file_keys k
+            "SELECT k.key FROM test_files t JOIN test_file_keys k
              ON k.worktree_id=t.updated_by AND k.project=t.project AND k.path=t.path",
             [],
             |r| r.get::<_, String>(0),

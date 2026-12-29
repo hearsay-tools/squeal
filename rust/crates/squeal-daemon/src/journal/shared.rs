@@ -167,6 +167,7 @@ pub(super) fn publish(
             }
         }
     }
+    invalidate.finish()?;
     Ok((growth, taken, added.step(growth)))
 }
 

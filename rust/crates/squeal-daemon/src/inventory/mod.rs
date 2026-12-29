@@ -1,5 +1,7 @@
 //! Capture the pending engine view before entering the main-store writer.
 mod capture;
+mod handover;
+pub(crate) use handover::Handover;
 mod lists;
 pub(crate) mod made;
 mod mirror;
@@ -77,7 +79,9 @@ impl Inventory {
         let mut dirty = Vec::new();
         let removed = self.membership(tx, &files, &mut dirty, &mut mirror)?;
         if !self.partial {
-            let withheld = self.failed.apply(tx, &self.worktree, self.revision)?;
+            let withheld =
+                self.failed
+                    .apply_into(tx, &self.worktree, self.revision, &mut mirror)?;
             mirror.loosen(&withheld);
             dirty.extend(withheld);
         }
@@ -153,6 +157,7 @@ impl Inventory {
         let mut rows = current.query([&self.worktree])?;
         let mut removed = Vec::new();
         let mut changed = Vec::new();
+        let mut handover = Handover::default();
         let mut next = files.iter().copied().peekable();
         while let Some(row) = rows.next()? {
             let project = row.get_ref(0)?.as_str()?;
@@ -177,6 +182,9 @@ impl Inventory {
             let old = row.get_ref(2)?.as_str_or_null()?;
             if row.get_ref(4)?.as_str_or_null()? != entry.pending || old != entry.key.as_deref() {
                 if old != entry.key.as_deref() {
+                    if self.tentative && old.is_some() {
+                        handover.file(tx, &self.worktree, project, path)?;
+                    }
                     mirror.moved(file, old, entry.key.as_deref());
                 }
                 dirty.push(file.clone());
@@ -193,6 +201,7 @@ impl Inventory {
         let mut delete =
             tx.prepare("DELETE FROM test_file_keys WHERE worktree_id=? AND project=? AND path=?")?;
         for file in &removed {
+            handover.file(tx, &self.worktree, &file.project, &file.path)?;
             delete.execute([&self.worktree, &file.project, &file.path])?;
         }
         let mut upsert = tx.prepare(
@@ -211,6 +220,7 @@ impl Inventory {
                 row.pending
             ])?;
         }
+        handover.finish_into(tx, mirror)?;
         Ok(removed)
     }
 

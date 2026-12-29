@@ -256,14 +256,11 @@ fn new_graphs_use_level_three_without_changing_the_walk_hash() {
 #[test]
 fn an_old_encoding_keeps_the_binding_only_for_one_exact_graph_and_environment() {
     use miniz_oxide::deflate::compress_to_vec;
-    let mut db = database();
-    let tx = db.transaction().unwrap();
     let a = view("a", "same", "a");
-    a.replace(&tx).unwrap();
     let raw = br#"[["t",["a"],["t"]],["a",[],[]]]"#;
     let old = compress_to_vec(raw, 0);
     assert_ne!(a.files[&file()].walk.as_ref().unwrap().bytes, old);
-    let bound = "SELECT count(*) FROM test_file_list_walks WHERE list_updated_by='b'";
+    let bound = "SELECT count(*) FROM test_file_list_walks";
     for (bytes, env, expected) in [
         (old.clone(), "env", 1),
         (old.clone(), "another", 0),
@@ -272,6 +269,11 @@ fn an_old_encoding_keeps_the_binding_only_for_one_exact_graph_and_environment() 
         (compress_to_vec(&raw.repeat(100), 0), "env", 0),
         (vec![255; 10], "env", 0),
     ] {
+        // Each bad blob must dislodge a real pre-existing binding.
+        let mut db = database();
+        let tx = db.transaction().unwrap();
+        a.replace(&tx).unwrap();
+        assert_eq!(count(&tx, bound), 1);
         tx.execute(
             "UPDATE test_file_imports SET imports=?,environment=?",
             rusqlite::params![bytes, env],
@@ -280,6 +282,15 @@ fn an_old_encoding_keeps_the_binding_only_for_one_exact_graph_and_environment() 
         forget(); // A restart has no in-memory proof of the prior bytes.
         view("b", "same", "a").replace(&tx).unwrap();
         assert_eq!(count(&tx, bound), expected);
+        assert_eq!(
+            count(
+                &tx,
+                "SELECT count(*) FROM test_file_list_walks
+            JOIN test_files USING(project,path) WHERE updated_by='a' AND list_updated_by='a'
+            AND updated_at=list_updated_at AND recorded_at=updated_at"
+            ),
+            expected
+        );
         let stored: Vec<u8> = tx
             .query_row("SELECT imports FROM test_file_imports", [], |r| r.get(0))
             .unwrap();
