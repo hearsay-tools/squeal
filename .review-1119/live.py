@@ -26,7 +26,11 @@ with tempfile.TemporaryDirectory() as td:
   server=subprocess.Popen([str(BIN),'serve',str(root)],env=env,stdout=log,stderr=log)
   deadline=time.monotonic()+25
   while True:
-   try: inc=cli('ping')['server'];break
+   try:
+    ping=cli('ping')
+    if ping['lifecycle']=='ready':inc=ping['server'];break
+    if server.poll() is not None:raise Exception(('daemon ended before ready',server.returncode))
+    if time.monotonic()>deadline:raise Exception(('daemon not ready',ping))
    except Exception:
     if time.monotonic()>deadline:raise
     time.sleep(.1)
