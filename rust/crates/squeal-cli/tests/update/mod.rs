@@ -3,6 +3,7 @@ mod fixture;
 mod launchers;
 mod live;
 mod loaded;
+mod refusal;
 mod removed;
 mod rollback;
 mod tamper;

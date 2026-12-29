@@ -17,7 +17,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-fn config(io: &Io<'_>, key: &str, home: &Path, default: &str) -> Result<PathBuf> {
+pub(super) fn config(io: &Io<'_>, key: &str, home: &Path, default: &str) -> Result<PathBuf> {
     let path = variable(io, key).map_or_else(
         || home.join(default),
         |s| match s.strip_prefix("~/") {
@@ -47,12 +47,27 @@ impl Paths {
     /// Every plugin directory whose hooks and launchers the switch replaces,
     /// with its harness. The loaded-writer scan (032-446) reads the same list.
     pub(super) fn plugin_dirs(&self, io: &Io<'_>) -> Result<Vec<(PathBuf, &'static str)>> {
+        self.plugin_paths(io, &mut vec![])
+    }
+
+    // Only the plugins root may be a shared link. Operate on real directories
+    // once, but check running commands under every spelling (032-446).
+    pub(super) fn plugin_paths(
+        &self,
+        io: &Io<'_>,
+        aliases: &mut Vec<PathBuf>,
+    ) -> Result<Vec<(PathBuf, &'static str)>> {
         let mut all = vec![];
         for (harness, key, default) in [
             ("claude-code", "CLAUDE_CONFIG_DIR", ".claude"),
             ("codex", "CODEX_HOME", ".codex"),
         ] {
-            let plugins = config(io, key, &self.home, default)?.join("plugins");
+            let named = config(io, key, &self.home, default)?.join("plugins");
+            let plugins = if harness == "claude-code" && named.try_exists()? {
+                named.canonicalize()?
+            } else {
+                named.clone()
+            };
             let data = plugins.join("data/squeal-hearsay");
             let mut dirs = children(&plugins.join("cache/hearsay/squeal"))?;
             dirs.extend(children(&data.join("versions"))?);
@@ -65,17 +80,24 @@ impl Paths {
                     .into_iter()
                     .flatten()
                 {
-                    if let Some(path) = entry["installPath"].as_str().map(PathBuf::from) {
-                        if !path.starts_with(&plugins) {
-                            return Err(format!(
-                                "unexpected Claude plugin path: {}",
-                                path.display()
-                            )
-                            .into());
+                    if let Some(path) = entry["installPath"].as_str().map(PathBuf::from)
+                        && path.is_absolute()
+                        && path.try_exists()?
+                    {
+                        let real = path.canonicalize()?;
+                        if real != plugins && real.starts_with(&plugins) {
+                            aliases.push(path);
+                            dirs.push(real);
                         }
-                        dirs.push(path);
                     }
                 }
+            }
+            dirs.sort();
+            dirs.dedup();
+            if named != plugins {
+                aliases.extend(dirs.iter().filter_map(|dir| {
+                    dir.strip_prefix(&plugins).ok().map(|tail| named.join(tail))
+                }));
             }
             all.extend(dirs.into_iter().map(|dir| (dir, harness)));
         }
@@ -128,13 +150,6 @@ impl Paths {
                 base.join("current"),
                 Write(Link(bundle.version.clone().into())),
             );
-            if name == "pi" {
-                let agent = config(io, "PI_CODING_AGENT_DIR", &self.home, ".pi/agent")?;
-                register(&mut plan, &agent.join("settings.json"), &base, true)?;
-            } else {
-                let xdg = config(io, "XDG_CONFIG_HOME", &self.home, ".config")?;
-                register(&mut plan, &xdg.join("opencode/opencode.json"), &base, false)?;
-            }
         }
         Ok(plan)
     }
@@ -195,75 +210,6 @@ esac
         }
         Ok(())
     }
-}
-
-// Pi records paths relative to its agent dir (including {source, ...});
-// OpenCode uses file: specs, optionally in [spec, options] tuples.
-fn register(plan: &mut Plan, path: &Path, base: &Path, pi: bool) -> Result<()> {
-    let field = if pi { "packages" } else { "plugin" };
-    if pi && !path.try_exists()? {
-        return Ok(());
-    }
-    let config = if path.try_exists()? {
-        parse(&fs::read_to_string(path)?)?
-    } else {
-        object! {}
-    };
-    let mut obj = config.as_object().ok_or("expected config object")?.clone();
-    let items = match obj.get(field) {
-        None => vec![],
-        Some(v) => v.as_array().ok_or("expected plugin array")?.to_vec(),
-    };
-    let target = format!(
-        "{}{}/current",
-        if pi { "" } else { "file:" },
-        base.display()
-    );
-    let mut next = vec![];
-    let mut found = false;
-    for mut item in items.clone() {
-        let source = item.as_str().or_else(|| {
-            if pi {
-                item["source"].as_str()
-            } else {
-                item[0].as_str()
-            }
-        });
-        let installed = source.is_some_and(|s| {
-            if pi {
-                let dir = path.parent().unwrap().join(s);
-                dir.parent().and_then(|d| d.canonicalize().ok()).as_deref() == Some(base)
-            } else {
-                s.strip_prefix("file:").and_then(|p| Path::new(p).parent()) == Some(base)
-            }
-        });
-        if installed {
-            if found {
-                continue;
-            }
-            found = true;
-            match &mut item {
-                Value::Object(o) => o.insert("source", target.clone()),
-                Value::Array(a) => a[0] = target.clone().into(),
-                _ => item = target.clone().into(),
-            }
-        }
-        next.push(item);
-    }
-    if !found && !pi {
-        next.push(target.into());
-    }
-    if items != next {
-        obj.insert(field, next);
-        plan.insert(
-            path.to_owned(),
-            Write(File(
-                format!("{}\n", to_string_pretty(&Value::Object(obj))).into_bytes(),
-                0o600,
-            )),
-        );
-    }
-    Ok(())
 }
 
 // Keep the verified bundle's factories untouched. Only the installed package

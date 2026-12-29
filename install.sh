@@ -1588,40 +1588,38 @@ async function stop(processes,scan=discover) {
   for (const item of fresh) check(processes.some(p=>same(p,item)), 'daemon list changed; retry');
   const running = p => alive(p.pid);
   for (const p of processes) check(fresh.some(item=>same(p,item)) || !running(p), 'daemon list changed; retry');
+  // The checked shutdown and all replacements share one minute. Like
+  // update/stop.rs, allow no changes in the first confirmed census.
+  const deadline = Date.now()+60000;
   // Let the worktree writers finish before closing their shared code writer.
   for (const stores of [false,true]) {
-    const group = fresh.filter(p=>(p.kind==='TS store-process')===stores);
-    // One budget for a group's native requests and every exit in it.
-    const native = group.some(p=>p.kind==='Rust clone daemon');
-    // A native daemon may still have a large store to merge or a remote machine
-    // to let go. `squeal update` gives it as long.
-    let end = Date.now()+(native ? 60000 : 15000);
-    const long = native && setTimeout(()=>console.log("Waiting for Squeal's daemon to end: "+
-      'it saves its results and lets go of remote machines. This can take up to a minute.'),5000);
-    try {
-      for (const p of group) {
-        if (!running(p)) continue;
-        const step = {sent:false,reached:false};
-        try {
-          check(same(await probe(p.pid,p.args),p),'daemon changed: '+p.pid);
-          if (p.kind==='Rust clone daemon') await shutdownNative(p,end,step);
-          else process.kill(p.pid,'SIGTERM');
-        } catch(e) {
-          // Only a daemon that exited before its endpoint answered was not ours to stop.
-          if (step.sent || step.reached || running(p)) throw e;
-        }
+    await stopGroup(fresh.filter(p=>(p.kind==='TS store-process')===stores),deadline);
+  }
+  // Unlike the native updater, Node cannot hold daemon-launch.lock. An
+  // open session can therefore restart a confirmed native clone. Stop it
+  // again only at the same executable, version and confirmed worktrees.
+  const native = processes.filter(p=>p.kind==='Rust clone daemon');
+  const previous = stat(exe) ? fs.realpathSync.native(exe) : undefined;
+  async function recheck(switched) {
+    for (;;) {
+      let next = await scan();
+      if (switched) {
+        // A newly selected installation is entitled to start. Only an old
+        // executable can still owe a shutdown here.
+        const selected = stat(exe) ? fs.realpathSync.native(exe) : undefined;
+        next = next.filter(p=>p.kind==='Rust clone daemon' && p.exe!==selected &&
+          ((previous && p.exe===previous) || native.some(old=>p.exe===old.exe)));
       }
-      // TS writers keep their window from the signals.
-      if (!native) end = Date.now()+15000;
-      while (group.some(running)) {
-        check(Date.now()<end,'timed out stopping '+group.filter(running).map(p=>p.pid));
-        await new Promise(done=>setTimeout(done,50));
+      if (!next.length) return;
+      for (const p of next) {
+        check(Date.now()<deadline && p.kind==='Rust clone daemon' && p.box===undefined &&
+          native.some(old=>p.common===old.common && p.exe===old.exe && p.version===old.version &&
+            p.roots.every(root=>old.roots.includes(root))), 'new Squeal daemon started; retry');
       }
-    } finally {
-      clearTimeout(long);
+      await stopGroup(next,deadline);
     }
   }
-  check(!(await scan()).length, 'new Squeal daemon started; retry');
+  await recheck(false);
   for (const common of new Set(processes.map(p=>p.common))) {
     for (const name of ['store.sqlite','code.sqlite','lint.sqlite']) {
       const file = join(common,'squeal',name);
@@ -1634,6 +1632,39 @@ async function stop(processes,scan=discover) {
         check(db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get().busy===0,'busy store: '+file);
       } finally { db.close(); }
     }
+  }
+  if (previous || native.length) return ()=>recheck(true);
+}
+async function stopGroup(group,deadline) {
+  const running = p => alive(p.pid);
+  // One budget for a group's native requests and every exit in it.
+  const native = group.some(p=>p.kind==='Rust clone daemon');
+  // A native daemon may still have a large store to merge or a remote machine
+  // to let go. `squeal update` gives it as long.
+  let end = native ? deadline : Date.now()+15000;
+  const long = native && setTimeout(()=>console.log("Waiting for Squeal's daemon to end: "+
+    'it saves its results and lets go of remote machines. This can take up to a minute.'),5000);
+  try {
+    for (const p of group) {
+      if (!running(p)) continue;
+      const step = {sent:false,reached:false};
+      try {
+        check(same(await probe(p.pid,p.args),p),'daemon changed: '+p.pid);
+        if (p.kind==='Rust clone daemon') await shutdownNative(p,end,step);
+        else process.kill(p.pid,'SIGTERM');
+      } catch(e) {
+        // Only a daemon that exited before its endpoint answered was not ours to stop.
+        if (step.sent || step.reached || running(p)) throw e;
+      }
+    }
+    // TS writers keep their window from the signals.
+    if (!native) end = Date.now()+15000;
+    while (group.some(running)) {
+      check(Date.now()<end,'timed out stopping '+group.filter(running).map(p=>p.pid));
+      await new Promise(done=>setTimeout(done,50));
+    }
+  } finally {
+    clearTimeout(long);
   }
 }
 
@@ -1944,7 +1975,7 @@ function replace(path,before,next) {
     check(same(snapshot(path),before), 'changed during install: '+path);
     undo.push(prune(path));
     write(path,next);
-    undo.push(()=>write(path,before));
+    undo.push(()=>{ if (same(snapshot(path),next)) write(path,before); });
   });
 }
 function validOriginal(node) {
@@ -1960,7 +1991,7 @@ function validOriginal(node) {
 // Mirrors update/install/history.rs.
 const reinstalled = (path,original,value) =>
   inPlugin(path) && !!original?.file && original.file===value?.file;
-function loadHistory(before,uninstall) {
+function loadHistory(before) {
   const active = snapshot(current);
   if (!before) {
     // Rust rollback restores the files and removes both shared markers.
@@ -1982,12 +2013,15 @@ function loadHistory(before,uninstall) {
       !seen.has(path) && !old?.files && validOriginal(original),'invalid rollback record: '+path);
     seen.add(path);
     const value = snapshot(path);
-    // Uninstall can subtract just our own settings even after a user edit.
-    // Never use a whole-file backup to overwrite such edits.
-    if (uninstall && old?.edits && fingerprint(value)!==installed) continue;
     if (removed(path)) { records.delete(path); continue; }
-    check(fingerprint(value)===installed || reinstalled(path,original,value),'modified since installation: '+path);
-    records.set(path,{...old,path,original,value});
+    const shared = settingsRecord(path,original,value,old);
+    if (shared) {
+      const restored = fingerprint(value)===installed ? original : subtract(path,value,shared);
+      records.set(path,{...shared,path,original:restored,value});
+    } else {
+      check(fingerprint(value)===installed || reinstalled(path,original,value),'modified since installation: '+path);
+      records.set(path,{...old,path,original,value});
+    }
   }
   check(seen.has(launcher),'missing launcher in rollback state');
   for (const [path,r] of records) {
@@ -2170,7 +2204,7 @@ function removeTree(record,matched) {
 }
 // A gate, when given, runs before the change at that index: after the
 // switched files are sealed, before native becomes usable (032-446).
-async function commit(gate) {
+async function commit(gate,afterSwitch) {
   const output = [...stable,...Array.from(records.values(),r=>{
     // Whole-config backups belong only to the shared, mode-0600 history.
     const owned = r.edits ? {...r,value:undefined,original:undefined} : r;
@@ -2185,6 +2219,7 @@ async function commit(gate) {
       apply();
     }
     if (gate>=changes.length) await drain(false);
+    if (afterSwitch) await afterSwitch();
   }
   catch (e) {
     for (const restore of undo.reverse()) {
@@ -2199,43 +2234,104 @@ async function commit(gate) {
 
 // Config files belong to the user. Record just the array elements we
 // supplied (and the Pi sources we displaced), not a copy of their settings.
+function document(path,node) {
+  check(!node?.link, 'refusing to replace config symlink: '+path);
+  let doc;
+  try { doc = node ? JSON.parse(content(node)) : {}; }
+  catch { throw Error('invalid JSON: '+path); }
+  check(doc && typeof doc==='object' && !Array.isArray(doc),'invalid config: '+path);
+  return doc;
+}
+function settingsFile(doc,before) {
+  const raw = before ? content(before) : '{\n}\n';
+  const indent = raw.trimEnd().includes('\n') ? 2 : undefined;
+  return regular(JSON.stringify(doc,null,indent)+(raw.endsWith('\n')?'\n':''),before?.mode ?? 0o600);
+}
+// Older Rust installers only recorded the original document. Their entries
+// point at current, including after a Rust upgrade of a shell installation.
+function settingsRecord(path,original,value,old) {
+  const pi = path===join((env.PI_CODING_AGENT_DIR || join(HOME,'.pi/agent')).replace(/^~(?=\/|$)/,()=>HOME),'settings.json');
+  if (!pi && path!==join(env.XDG_CONFIG_HOME || join(HOME,'.config'),'opencode/opencode.json')) return old?.edits && old;
+  const key = pi?'packages':'plugin';
+  const base = pi?PI_HOME:OPENCODE_HOME;
+  const target = (pi?'':'file:')+join(base,'current');
+  const source = item => typeof item==='string'?item:pi?item?.source:item?.[0];
+  const items = document(path,value)[key];
+  // A shell installation names the versioned Pi tree. Keep the options
+  // the user added to that registration, just as for Rust's current link.
+  const added = old?.edits?.find(e=>e.key===key)?.added ?? [];
+  const item = Array.isArray(items) && (items.find(x=>source(x)===target) ||
+    items.find(x=>source(x) && added.some(a=>source(x)===source(a))));
+  if (!item) return old?.edits ? old : {edits:[],created:!original};
+  const prior = document(path,original)[key];
+  const removed = Array.from((prior??[]).entries()).filter(([,v])=>{
+    const src = source(v);
+    return typeof src==='string' && (pi ? dirname(resolve(dirname(path),src))===base : src.startsWith('file:') && dirname(src.slice(5))===base);
+  });
+  if (removed.length) {
+    const src = source(removed[0][1]);
+    removed[0][1] = typeof item==='string'?src:pi?{...item,source:src}:[src,...item.slice(1)];
+  }
+  return {edits:[{group:null,key,created:!prior,added:[item],removed}],created:!original};
+}
 function unregister(doc,record) {
+  const present = new Map();
   for (const {group,key,added,removed,created} of record.edits) {
     const parent = group ? doc[group] : doc;
     if (!parent || !Array.isArray(parent[key])) continue;
     const items = parent[key];
     for (const item of added) {
       const at = items.findIndex(x=>same(x,item));
-      if (at>=0) items.splice(at,1);
+      if (at>=0) {
+        items.splice(at,1);
+        if (!present.has(key)) present.set(key,[]);
+        present.get(key).push(item);
+      }
     }
+    if (!present.has(key)) continue;
     for (const [index,item] of removed) if (!items.some(x=>same(x,item))) items.splice(index,0,item);
     if (created && !items.length) delete parent[key];
     if (group && record.newGroup && !Object.keys(parent).length) delete doc[group];
   }
+  return present;
+}
+function subtract(path,before,record) {
+  const doc = document(path,before);
+  if (!unregister(doc,record).size) return before;
+  return record.created && !Object.keys(doc).length ? null : settingsFile(doc,before);
 }
 function config(path,group,fill) {
   const before = snapshot(path);
-  check(!before?.link, 'refusing to replace config symlink: '+path);
-  const doc = before ? JSON.parse(content(before)) : {};
+  const doc = document(path,before);
   const old = records.get(path);
-  if (old?.edits) unregister(doc,old);
+  if (old && Object.hasOwn(old,'value')) check(same(old.value,before),'changed during install: '+path);
+  const present = old?.edits && unregister(doc,old);
+  if (present && !present.size) return;
   const edits = [];
   const newGroup = group && !Object.hasOwn(doc,group);
   if (newGroup) doc[group] = {};
   const parent = group ? doc[group] : doc;
   check(parent && typeof parent==='object' && !Array.isArray(parent),'invalid config: '+path);
   fill((key,values,remove=()=>false,match=same)=>{
+    if (present && !present.has(key)) return;
+    // Several commands can share one hook event. Do not revive a single
+    // deleted command just because another is still present.
+    if (present && group) values = values.filter(item=>present.get(key).some(x=>match(x,item)));
     const created = !Object.hasOwn(parent,key);
     const items = created ? [] : parent[key];
     check(Array.isArray(items),'expected array '+key+' in '+path);
     const removed = Array.from(items.entries()).filter(([,item])=>remove(item));
+    if (key==='packages') {
+      const prior = present?.get(key)?.[0] ?? removed[0]?.[1];
+      if (prior?.source) values = values.map(source=>({...prior,source}));
+    }
     const added = values.filter(item=>!items.some(x=>match(x,item)));
     if (!added.length && !removed.length) return;
     parent[key] = [...items.filter(x=>!remove(x)),...added];
     edits.push({group,key,created,removed,added});
   });
   if (!edits.length) return;
-  const value = regular(json(doc),before?.mode ?? 0o600);
+  const value = settingsFile(doc,before);
   const original = old && Object.hasOwn(old,'original') ? old.original : before;
   records.set(path,{path,edits,newGroup,created:old?.created ?? !before,original,value});
   replace(path,before,value);
@@ -2567,7 +2663,8 @@ function hooks(name,version) {
   const root = claude ? env.CLAUDE_CONFIG_DIR || join(HOME,'.claude') : env.CODEX_HOME || join(HOME,'.codex');
   // An installed TS plugin must not register alongside the native hooks.
   // Switch only Squeal's own declarations, restoring them on rollback.
-  const plugins = join(root,'plugins');
+  const named = join(root,'plugins');
+  const plugins = claude && stat(named) ? fs.realpathSync(named) : named;
   const cache = children(join(plugins,'cache/hearsay/squeal'));
   const data = join(plugins,'data/squeal-hearsay');
   if (!claude) for (const dir of cache) codexSeed(dir,data);
@@ -2575,13 +2672,16 @@ function hooks(name,version) {
   const registry = join(plugins,'installed_plugins.json');
   if (claude && stat(registry)) {
     for (const {installPath} of JSON.parse(text(registry)).plugins?.['squeal@hearsay'] ?? []) {
-      if (typeof installPath==='string' && resolve(installPath).startsWith(plugins+'/')) dirs.add(resolve(installPath));
+      if (typeof installPath!=='string' || !isAbsolute(installPath) || !stat(installPath)) continue;
+      const real = fs.realpathSync(installPath);
+      if (real.startsWith(plugins+'/')) { stableTree(installPath); dirs.add(real); }
     }
   }
   const selected = claude ? new Map() : new Map(cache.map(dir=>[dir,codexSelected(dir,data)]).filter(([,root])=>root));
   const native = selected.size>0 && codexRuntimes(data,[...selected.values()][0]);
   for (const dir of dirs) {
     stableTree(dir);
+    if (named!==plugins) stableTree(named+dir.slice(plugins.length));
     if (selected.has(dir)) { codexPlugin(dir,actions,native); continue; }
     pluginLaunchers(dir,claude ? launcherScript : codexLauncher);
     if (claude) claudeRunner(dir);
@@ -2656,7 +2756,7 @@ async function run() {
     'choose just one of install, rollback or uninstall');
   if (v.recover || v.rollback && recovered && !stat(current)) return;
   const before = snapshot(history);
-  loadHistory(before,v.uninstall);
+  loadHistory(before);
   const previous = records.get(launcher);
   const active = records.has(current);
   if (v.rollback || v.uninstall) {
@@ -2665,11 +2765,7 @@ async function run() {
       if (r.files) continue;
       const actual = snapshot(path);
       if (r.edits && !Object.hasOwn(r,'value')) {
-        if (actual) {
-          const doc = JSON.parse(content(actual));
-          unregister(doc,r);
-          replace(path,actual,r.created && !Object.keys(doc).length ? null : regular(json(doc),actual.mode));
-        }
+        if (actual) replace(path,actual,subtract(path,actual,r));
         records.delete(path);
         continue;
       }
@@ -2686,14 +2782,15 @@ async function run() {
         records.delete(path);
       }
     }
+    let afterSwitch;
     if (active) {
       // Removing this installation must not stop unrelated TS installations.
       const scan = v.uninstall ? async () => (await discover()).filter(p=>(p.exe || p.args).startsWith(home+'/versions/')) : discover;
       const processes = await scan();
       confirm(processes,v.yes || v.uninstall, v.rollback?'roll back to TypeScript':'uninstall native Squeal');
-      await stop(processes,scan);
+      afterSwitch = await stop(processes,scan);
     }
-    await commit();
+    await commit(undefined,afterSwitch);
     return;
   }
   const pinned = validVersion.test(env.SQUEAL_VERSION) && env.SQUEAL_VERSION.includes('-')
@@ -2713,8 +2810,8 @@ async function run() {
     const processes = await discover();
     await drain(true,processes);
     confirm(processes,v.yes,'switch to native '+version);
-    await stop(processes);
-    await commit(usable);
+    const afterSwitch = await stop(processes);
+    await commit(usable,afterSwitch);
     console.log('Installed native Squeal '+version+'. Restart open harness sessions.');
     if (codexApproval) console.log(approveCodex);
   } finally { fs.rmSync(tmp,{recursive:true,force:true}); }

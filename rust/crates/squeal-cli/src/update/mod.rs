@@ -84,6 +84,8 @@ struct Paths {
     native: PathBuf,
     launcher: PathBuf,
     owned: PathBuf,
+    pi: PathBuf,
+    open: PathBuf,
 }
 impl Paths {
     fn new(io: &Io<'_>) -> Result<Self> {
@@ -99,7 +101,13 @@ impl Paths {
         {
             return Err("expected absolute installation paths".into());
         }
+        let pi =
+            harness::config(io, "PI_CODING_AGENT_DIR", &home, ".pi/agent")?.join("settings.json");
+        let open = harness::config(io, "XDG_CONFIG_HOME", &home, ".config")?
+            .join("opencode/opencode.json");
         Ok(Self {
+            pi,
+            open,
             home,
             data,
             native,
@@ -172,9 +180,12 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
     }
     // 032-446: a forward switch refuses while stable code still runs. A check
     // names those processes on stderr and leaves its stdout as it was.
-    let stable = (!options.rollback).then(|| paths.stable(io));
+    let stable = (!options.rollback).then(|| paths.stable(io)).transpose()?;
     if options.check {
-        if let Some(Ok(stable)) = &stable {
+        if let Err(e) = paths.check_install(io, options.rollback) {
+            writeln!(io.stderr, "squeal update: {e}")?;
+        }
+        if let Some(stable) = &stable {
             let found = host.loaded(stable, &list)?;
             if !found.is_empty() {
                 writeln!(io.stderr, "{}", loaded::refusal(&found, true))?;
@@ -182,7 +193,6 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
         }
         return Ok(());
     }
-    let stable = stable.transpose()?;
     if let Some(stable) = &stable {
         host.drain(stable, &list, true)?;
     }

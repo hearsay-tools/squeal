@@ -30,7 +30,7 @@ impl Paths {
     pub fn stable(&self, io: &Io<'_>) -> Result<Stable> {
         let mut plan = Plan::new();
         let mut trees = vec![];
-        for (dir, harness) in self.plugin_dirs(io)? {
+        for (dir, harness) in self.plugin_paths(io, &mut trees)? {
             self.wrappers(&mut plan, &dir, harness)?;
             trees.push(dir);
         }
