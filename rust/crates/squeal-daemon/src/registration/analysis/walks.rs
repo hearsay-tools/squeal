@@ -39,7 +39,7 @@ type Lists = HashMap<TestFileRef, (String, Arc<List>)>;
 
 #[derive(Default)]
 pub(super) struct Walks {
-    lists: Lists,
+    lists: Arc<Lists>,
     staged: Option<Lists>,
     names: Arc<Names>,
     /// Names resolved so far.
@@ -66,7 +66,7 @@ impl Walks {
             }
             lists.insert(file, (key.key.clone(), Arc::new(list)));
         }
-        let moved = lists != self.lists;
+        let moved = lists != *self.lists;
         self.staged = Some(lists);
         Ok(moved)
     }
@@ -83,7 +83,7 @@ impl Walks {
     }
     pub fn acknowledge(&mut self) {
         if let Some(lists) = self.staged.take() {
-            self.lists = lists;
+            self.lists = Arc::new(lists);
         }
     }
     pub fn names(&self) -> Arc<Names> {
@@ -104,3 +104,30 @@ impl Walks {
 #[cfg(test)]
 #[path = "../../../tests/registration/walks.rs"]
 mod tests;
+
+/// The reader, not the owner, expands names on demand.
+#[derive(Clone)]
+pub(in crate::registration) struct ListsView(Arc<Lists>, Arc<Names>);
+impl Walks {
+    pub fn view(&self) -> ListsView {
+        ListsView(self.lists.clone(), self.names())
+    }
+}
+impl ListsView {
+    /// A content edit can move a key while leaving its import list unchanged.
+    pub fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+            || (self.0.len() == other.0.len()
+                && self.0.iter().all(|(f, (_, list))| {
+                    other.0.get(f).is_some_and(|(_, old)| list.own == old.own)
+                }))
+    }
+
+    pub fn paths(&self, file: &TestFileRef) -> Option<Vec<String>> {
+        let (_, list) = self.0.get(file)?;
+        list.own
+            .slots()
+            .map(|slot| self.1.get(slot).map(str::to_owned))
+            .collect()
+    }
+}

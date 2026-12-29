@@ -31,6 +31,7 @@ use std::{
     thread,
     time::Duration,
 };
+pub(super) use walks::ListsView;
 
 #[derive(Clone, PartialEq, Eq)]
 struct Test {
@@ -188,6 +189,9 @@ impl Analysis {
             Write::Results(_) => self.pace.result(e.pending_hurries()),
         }
         Ok(())
+    }
+    pub(super) fn lists(&self) -> ListsView {
+        self.walks.view()
     }
     pub fn committed(&mut self) {
         self.reports.acknowledge();

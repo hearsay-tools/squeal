@@ -54,6 +54,25 @@ pub(crate) fn bounded_git(
     args: &[&str],
     limit: usize,
 ) -> Option<(i32, Vec<u8>)> {
+    let mut command = git_command(scratch, env)?;
+    command.args(args);
+    if Instant::now() >= end {
+        return None;
+    }
+    let (send, receive) = mpsc::sync_channel(1);
+    thread::Builder::new()
+        .name("stop-git".into())
+        .spawn(move || {
+            let _ = send.send(output(command, end, limit, || false));
+        })
+        .ok()?;
+    let bytes = receive
+        .recv_timeout(end.saturating_duration_since(Instant::now()))
+        .ok()??;
+    (Instant::now() < end).then_some(bytes)
+}
+
+pub(crate) fn git_command(scratch: &Scratch, env: &WorktreeEnv) -> Option<Command> {
     scratch.validate_root(env.root()).ok()?;
     let mut command = env.command(Path::new("/bin/sh")).ok()?;
     for key in [
@@ -72,37 +91,30 @@ pub(crate) fn bounded_git(
         .env("GIT_OPTIONAL_LOCKS", "0")
         .args(["-c", "umask 077; exec \"$@\"", "stop-git"])
         .arg(env.git())
-        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .process_group(0);
-    if Instant::now() >= end {
-        return None;
-    }
-    let (send, receive) = mpsc::sync_channel(1);
-    thread::Builder::new()
-        .name("stop-git".into())
-        .spawn(move || {
-            let _ = send.send(output(command, end, limit));
-        })
-        .ok()?;
-    let bytes = receive
-        .recv_timeout(end.saturating_duration_since(Instant::now()))
-        .ok()??;
-    (Instant::now() < end).then_some(bytes)
+    Some(command)
 }
-
-fn output(mut command: Command, end: Instant, limit: usize) -> Option<(i32, Vec<u8>)> {
-    if Instant::now() >= end {
+pub(crate) fn output(
+    mut command: Command,
+    end: Instant,
+    limit: usize,
+    stopped: impl Fn() -> bool,
+) -> Option<(i32, Vec<u8>)> {
+    if stopped() || Instant::now() >= end {
         return None;
     }
     let mut child = command.spawn().ok()?;
     let mut pipe = child.stdout.take().unwrap();
-    let mut buf = vec![0; limit + 1];
+    let mut buf = vec![0; (limit + 1).min(65536)];
     let mut len = 0;
     if fcntl_setfl(&pipe, OFlags::NONBLOCK).is_ok() {
-        while Instant::now() < end {
+        while !stopped() && Instant::now() < end {
+            if len == buf.len() {
+                buf.resize((limit + 1).min(len * 2), 0);
+            }
             match pipe.read(&mut buf[len..]) {
                 Ok(0) => match child.try_wait() {
                     Ok(Some(status)) => {

@@ -58,7 +58,7 @@ impl Repo {
     }
 
     /// Another worktree of the clone, on the same daemon.
-    fn peer(&self) -> Self {
+    pub(super) fn peer(&self) -> Self {
         let root = self.home.join("peer");
         self.git(&["worktree", "add", "-q", "--detach", root.to_str().unwrap()]);
         let modules = self.root.join("node_modules").canonicalize().unwrap();

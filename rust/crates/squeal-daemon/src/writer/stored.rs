@@ -25,6 +25,7 @@ pub(crate) struct Post {
 pub(crate) struct Board {
     /// How many posts there were.
     count: AtomicU64,
+    pub imports: Arc<AtomicU64>,
     posts: Mutex<VecDeque<Arc<Post>>>,
 }
 

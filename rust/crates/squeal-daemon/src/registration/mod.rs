@@ -13,6 +13,7 @@ pub(crate) mod notes;
 pub mod projection;
 mod remote;
 mod root_lock;
+mod shared;
 mod temp;
 mod threads;
 mod trace;
@@ -52,6 +53,7 @@ pub(crate) use temp::{LIMIT, clean_abandoned};
 #[derive(Clone)]
 pub struct Owners(Arc<Pool>);
 struct Pool {
+    shared: shared::Reader,
     prune: remote::Prune,
     scratch: Scratch,
     writer: Writer,
@@ -99,6 +101,7 @@ impl Owners {
     ) -> io::Result<Self> {
         temp::validate(&temp_parent)?;
         Ok(Self(Arc::new(Pool {
+            shared: Default::default(),
             prune: Default::default(),
             coverage_generation: Arc::default(),
             scratch,
