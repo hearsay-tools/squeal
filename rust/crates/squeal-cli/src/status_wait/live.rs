@@ -221,7 +221,38 @@ impl Live {
             let _ = writeln!(io.stderr, "squeal status: remote wake not confirmed: {e}");
         }
     }
-    pub(super) fn explicit(&self, action: Explicit, end: Instant) -> io::Result<()> {
+    pub(crate) fn warmup(&self, revision: i64, end: Instant) -> io::Result<String> {
+        let receipt = self.call(end, |root, registration| Request::Explicit {
+            root,
+            registration,
+            action: Explicit::Warmup(revision),
+        })?;
+        receipt["id"]
+            .as_str()
+            .filter(|id| !id.is_empty() && receipt["revision"] == revision)
+            .map(str::to_owned)
+            .ok_or_else(|| io::ErrorKind::InvalidData.into())
+    }
+
+    /// Neither an old green lookup nor another run's completion can finish this warm-up.
+    pub(crate) fn warmup_end(&self, id: &str) -> io::Result<Option<(i64, bool)>> {
+        let (row, owner) = squeal_store::read(&self.database()?, StoreKind::Main, |db| {
+            squeal_states::reads::checkpoint_by_id(db, id)
+        })
+        .map_err(io::Error::other)?
+        .ok_or(io::ErrorKind::NotFound)?;
+        if owner != worktree_id_for(&self.root)? || row.lane.is_some() {
+            return Err(io::Error::other("warm-up checkpoint provenance changed"));
+        }
+        Ok(row.end.map(|state| {
+            (
+                row.revision,
+                state == "completed" && row.completed_at.is_some(),
+            )
+        }))
+    }
+
+    pub(crate) fn explicit(&self, action: Explicit, end: Instant) -> io::Result<()> {
         self.call(end, |root, registration| Request::Explicit {
             root,
             registration,

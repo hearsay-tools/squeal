@@ -23,6 +23,7 @@ pub(super) fn open(owner: &Owner, active: &Active) -> io::Result<Request<()>> {
     let id = active.id.clone();
     let revision = active.revision;
     let fast = active.fast;
+    let reads = active.warmup.as_ref().map(|r| r.record(active));
     let files = to_string(&Value::Array(
         active.queue.iter().map(|f| f.json()).collect(),
     ));
@@ -35,6 +36,9 @@ pub(super) fn open(owner: &Owner, active: &Active) -> io::Result<Request<()>> {
                  VALUES (?,?,?,'run-all',?,?)",
                 (&id, &worktree, revision, &files, at),
             )?;
+            if let Some(raw) = &reads {
+                super::warmup::store(tx, &worktree, raw)?;
+            }
             if fast {
                 let written = tx.execute(
                     "INSERT INTO meta(key,value) VALUES (?,json_object(?,'fast'))
@@ -64,6 +68,7 @@ pub(super) fn finish(
     ids.push(active.id.clone());
     let confirmed = (end == "completed").then_some(active.revision);
     let wt = worktree.to_owned();
+    let reads = active.warmup.as_ref().map(|r| r.record(active));
     Ok(Request::new(Job::new(
         wt.clone(),
         Priority::Ledger,
@@ -77,6 +82,9 @@ pub(super) fn finish(
                 if latest != revision {
                     return Ok(false);
                 }
+            }
+            if let Some(raw) = &reads {
+                super::warmup::store(tx, &wt, raw)?;
             }
             close(tx, &wt, &ids, at, end, confirmed)?;
             Ok(true)
