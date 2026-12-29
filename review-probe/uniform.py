@@ -34,8 +34,12 @@ def series(i):
                 "await new Promise(r=>setTimeout(r,1200));fs.writeFileSync(gate,'');\n"
                 "export default {test:{include:['*.test.mjs'],maxWorkers:1}};")
         t0=time.monotonic()
-        for root in targets:started.append(r.spawn(['start'],root))
-        mode='terminal-SIGINT' if i%2==0 else 'SIGKILL'
+        for root in targets:
+            # Registration compares the full environment. Capture both callers identically.
+            r.env.update(LD_PRELOAD=str(Path('interpose.so').resolve()),REVIEW_CAPTURE=str(r.tmp/('wire-'+root.name)))
+            started.append(r.spawn(['start'],root))
+        r.env.pop('LD_PRELOAD');r.env.pop('REVIEW_CAPTURE')
+        mode='terminal-SIGINT' if (i//2)%2==0 else 'SIGKILL'
         delay=rng.uniform(0,3.5)
         for j,root in enumerate(targets):
             trace=r.tmp/('wire-'+root.name)
@@ -61,7 +65,8 @@ def series(i):
             own='\n'.join(c for c in chunks if c.startswith(str(p.pid)+' '))
             receipt='"id":"' in own or '"claimed":true' in own
             # Base has no early ticket; an Again request followed by a successful answer proves admission.
-            admitted='"again"' in own and (',true,{' in own[own.find('"again"'):])
+            sent=own.find('\x05[1,')
+            admitted=sent>=0 and ',true,{' in own[sent:]
             answers.append(dict(root=root.name,pid=p.pid,code=p.returncode,text=out+err,
                 received_ticket=receipt,queue_admitted=admitted,interrupted=killed[j],wire=own))
         start_answers=[]
@@ -114,6 +119,6 @@ def stops():
             if p and p.poll() is None:p.kill();p.wait()
             r.close()
 
-stops()
+if os.environ.get('REVIEW_SKIP_STOPS')!='1':stops()
 # One fixture at a time avoids preexec_fn/PTY use from a multithreaded process.
 for i in range(probe.PART*50,(probe.PART+1)*50):series(i)

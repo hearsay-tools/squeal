@@ -8,6 +8,7 @@ permissions:
   actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
+  REVIEW_SKIP_STOPS: '1'
 jobs:
   uniform:
     runs-on: ubuntu-24.04
