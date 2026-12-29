@@ -1,5 +1,5 @@
 """Shipping native daemon, private disposable clone, explicit SIGKILL and restart."""
-import hashlib,json,os,pathlib,random,signal,sqlite3,subprocess,tempfile,time
+import hashlib,json,os,pathlib,random,signal,sqlite3,subprocess,tempfile,time,traceback
 binary=os.environ['SQUEAL_BIN'];node=os.environ['SQUEAL_PEER_NODE']
 shard=int(os.environ.get('REVIEW_SHARD','0'));count=int(os.environ.get('REVIEW_COUNT','50'))
 rng=random.Random(0x113002+shard)
@@ -61,7 +61,7 @@ appendFileSync('../ends',JSON.stringify(row)+'\\n');}});
         try:
             git('init','-q')
             (repo/'.gitignore').write_text('node_modules/\n')
-            config={'baseline':{'onStart':'lookup-then-run-missing'},'coverage':{'enabled':False},'runner':{'timeoutMs':5000},'nodeTest':[{'name':'app','node':node,'include':['*.test.mjs']}]}
+            config={'baseline':{'onStart':'lookup-then-run-missing'},'coverage':{'enabled':False},'runner':{'timeoutMs':60000},'nodeTest':[{'name':'app','node':node,'include':['*.test.mjs']}]}
             (repo/'squeal.config.json').write_text(json.dumps(config))
             for f in range(files):(repo/f'{f}.test.mjs').write_text(bodies[f])
             git('add','.');git('commit','-qm','files')
@@ -78,7 +78,7 @@ appendFileSync('../ends',JSON.stringify(row)+'\\n');}});
             cli(roots[stop],'stop','--until-start');totals['stops']+=1
             assert wait(lambda:bool(pending())), 'no claim remains at kill'
             owners=daemons(repo/'.git');assert len(owners)==1,owners
-            oldpid=owners[0];killed_rows=len(pending());assert killed_rows>0
+            oldpid=owners[0];killed_rows=len(pending());assert killed_rows>0, 'claim expired between observation and kill'
             os.kill(oldpid,signal.SIGKILL);assert wait(lambda:not live(oldpid)), 'daemon survived SIGKILL';totals['kills']+=1
             # Stop the fixture's now-orphaned test children; never signal an unrecorded pid.
             for row in rows(home/'starts'):
@@ -120,7 +120,7 @@ appendFileSync('../ends',JSON.stringify(row)+'\\n');}});
             totals['files']+=n*files;totals['never_run']+=never;totals['unsettled']+=unsettled;totals['false_pass']+=false;totals['orphan_claim']+=orphan;totals['starts']+=len(starts);totals['series']+=1
             print(f'RAW_R2 series={serial} roots={n} files={files} complete={complete} killed_claims={killed_rows} never_run={never} unsettled={unsettled} false_pass={false} orphan_claim={orphan} starts={len(starts)} ends={len(ends)} elapsed_ms={int((time.monotonic()-began)*1000)}',flush=True)
         except Exception as e:
-            totals['harness']+=1;fault=repr(e)
+            totals['harness']+=1;fault=repr(e);print(traceback.format_exc(),flush=True)
             print(f'RAW_R2_ERROR series={serial} error={fault}',flush=True)
         finally:
             for root in roots:

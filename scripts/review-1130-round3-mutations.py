@@ -16,13 +16,14 @@ cases=[
 ]
 def test(label,path):
     cmd=['cargo','test','--locked','-j','6','-p']
-    if path==dormant:cmd+=['squeal-daemon','--lib','results::inventory::tests::adopt::']
+    if path==dormant:cmd+=['squeal-daemon','--features','dev-harness','--lib','results::inventory::tests::adopt::']
     else:cmd+=['squeal-scheduler','--test','review_rejected']
     cmd+=['--','--nocapture','--test-threads=1']
     at=time.monotonic();p=subprocess.run(cmd,cwd=root,capture_output=True,text=True,timeout=240);text=p.stdout+p.stderr
     state='compile-error' if 'could not compile' in text else ('survived' if p.returncode==0 else 'killed')
     print(f'RAW_R3_MUTATION guard={label} state={state} exit={p.returncode} elapsed_ms={int((time.monotonic()-at)*1000)}',flush=True)
     print('\n'.join(text.splitlines()[-12:]),flush=True)
+    if state=='compile-error':print('\n'.join(l for l in text.splitlines() if 'error' in l),flush=True)
     return state
 assert test('baseline-adopt',dormant)=='survived'
 assert test('baseline-reject',claims)=='survived'
