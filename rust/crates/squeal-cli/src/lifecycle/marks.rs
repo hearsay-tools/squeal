@@ -95,6 +95,20 @@ fn edit(
     tmp.persist(path)?;
     Ok(until)
 }
+/// `run` may launch a daemon without a prior store, but it does not
+/// override a hard stop, even if a sibling's clone daemon is alive.
+pub(crate) fn until_start(scratch: &Scratch, root: &std::path::Path, end: Instant) -> Result<bool> {
+    if let Some(until) = hook_presence::file_until_start(scratch, root)? {
+        return Ok(until);
+    }
+    let repo = Repo::resolve(root.into())?;
+    let busy = end.saturating_duration_since(Instant::now()).min(SOCKET);
+    let Some(db) = repo.db_within(busy)? else {
+        return Ok(false);
+    };
+    let stop = store::json(&db, &repo.key("daemon-stopped"))?;
+    Ok(stop["at"].as_i64().is_some() && stop["untilStart"].as_bool() == Some(true))
+}
 fn legacy_until(repo: &Repo) -> bool {
     repo.db()
         .ok()

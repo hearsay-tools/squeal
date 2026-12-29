@@ -25,6 +25,13 @@ pub enum Decision {
     Stopped { until_start: bool },
 }
 
+/// Whether a private file mark holds until start. With no file, the caller
+/// must consult the legacy stop in the worktree's store.
+pub fn file_until_start(scratch: &Scratch, root: &Path) -> io::Result<Option<bool>> {
+    let id = squeal_store::layout::worktree_id_for(root)?;
+    Ok(file::Slot::new(scratch, &id).read()?.map(|f| f.mark.until))
+}
+
 /// Unlike a hook, a status call never lifts a stop, even after an edit.
 #[cfg(feature = "daemon-allocator")]
 pub(crate) fn resumable(

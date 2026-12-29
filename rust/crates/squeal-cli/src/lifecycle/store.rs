@@ -82,7 +82,7 @@ impl Repo {
     pub(super) fn db(&self) -> Result<Option<Connection>> {
         self.db_within(Duration::from_secs(10))
     }
-    fn db_within(&self, busy: Duration) -> Result<Option<Connection>> {
+    pub(super) fn db_within(&self, busy: Duration) -> Result<Option<Connection>> {
         let path = self.dir.join("store.sqlite");
         if stat(&path)?.is_none_or(|m| m.is_file() && m.len() == 0) {
             return Ok(None);

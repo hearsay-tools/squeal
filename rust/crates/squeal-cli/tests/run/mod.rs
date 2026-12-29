@@ -54,6 +54,7 @@ mod second_worktree;
 mod shared_walks;
 mod stopped;
 mod unresolved;
+mod until_start;
 use repo::Repo;
 use squeal_json::Value;
 use std::time::{Duration, Instant};
