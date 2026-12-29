@@ -291,3 +291,4 @@ fn foreground_clone_server_without_listener_table() {
     assert_eq!(row["harness"], "native");
     assert_eq!(row["worktreeId"], Value::Null);
 }
+mod slot;
