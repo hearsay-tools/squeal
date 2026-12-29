@@ -14,7 +14,7 @@ impl Entry {
     }
 
     /// Only looks again at a new failure, and no named wait moved it up.
-    pub(super) fn looks(&self) -> bool {
+    fn looks(&self) -> bool {
         self.work.second && self.batch.is_none()
     }
 
@@ -245,10 +245,10 @@ impl Scheduler {
     /// More files wait for a slot, so runs go on to end for a while, and no
     /// edit is due, nor a named file that has no slot to wait for.
     pub fn slots_go_on(&self, now: u64) -> bool {
-        if let Some(mut heads) = self.files.heads(now) {
+        if self.files.indexed() {
             return !self.dormant
                 && self.hold.is_none_or(|end| end <= now)
-                && heads.next().is_some();
+                && self.files.head().is_some();
         }
         let mut more = false;
         !self.dormant
@@ -328,12 +328,8 @@ impl Scheduler {
             wake.at(end);
             return Step::Idle(wake.0);
         }
-        self.prepare_slots(now);
-        if self.files.indexed() {
-            if let Some(at) = self.deferred_slot() {
-                wake.at(at);
-            }
-        } else {
+        self.prepare_slots();
+        if !self.files.indexed() {
             for entry in self.pending().filter(|e| e.ready_at > now) {
                 wake.at(entry.ready_at);
             }
@@ -406,10 +402,12 @@ impl Scheduler {
         beside: Option<&Tier>,
     ) -> Option<Candidate> {
         let busy = Busy::new(self, now);
-        let mut queue: Vec<_> = if beside.is_none()
-            && let Some(heads) = self.files.heads(now)
-        {
-            heads.filter(|e| !busy.holds(e)).collect()
+        let mut queue: Vec<_> = if beside.is_none() && self.files.indexed() {
+            self.files
+                .head()
+                .filter(|e| !busy.holds(e))
+                .into_iter()
+                .collect()
         } else {
             let asked = self.asked(now);
             self.due(now)
@@ -546,12 +544,7 @@ impl Scheduler {
         };
         let mut selected = BTreeMap::new();
         for file in &tier.files {
-            let entry = self.files.starting(file);
-            selected.insert(*file, entry.work.clone());
-            entry.phase = Phase::Running(id);
-            if matches!(next.kind, Kind::Backlog | Kind::Turn) {
-                entry.takes_its_turn();
-            }
+            selected.insert(*file, self.files.start(file, id, next.kind));
         }
         if !(beside && next.kind == Kind::Edit) && next.kind != Kind::Slow {
             self.before_start = Some((id, self.turns));

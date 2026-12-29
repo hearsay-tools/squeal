@@ -36,13 +36,32 @@ fn drive(seed: u32, mut s: Scheduler) -> Vec<String> {
     let mut trace = Vec::new();
     let mut now = 0;
     let mut open = Vec::<Tier>::new();
+    // Start half the traces inside a drain. Later mutations must switch
+    // back to the full planner before they can affect any offer or wake.
+    let plain = seed.is_multiple_of(2);
     for i in 0..96 {
         let origin = if draw() % 3 == 0 {
             Origin::CatchUp
         } else {
             Origin::Backlog
         };
-        s.enqueue(0, file(i, 0, draw()), origin);
+        let mut work = file(i, 0, draw());
+        if plain {
+            work.lane = Lane(0);
+            work.many = false;
+            s.enqueue(0, work, Origin::Backlog);
+            if draw() % 3 == 0 {
+                s.request(
+                    FileId {
+                        project: i % 2,
+                        path: i,
+                    },
+                    &format!("0-{i}"),
+                );
+            }
+        } else {
+            s.enqueue(0, work, origin);
+        }
     }
     for tick in 1..=240 {
         now += u64::from(draw() % 6);
@@ -83,6 +102,16 @@ fn drive(seed: u32, mut s: Scheduler) -> Vec<String> {
                 11 => {
                     let ids = s.queued().map(|w| w.id).collect::<Vec<_>>();
                     s.promote(now, &ids, now + 10);
+                }
+                12 if !open.is_empty() => {
+                    let mut moved = file(open[0].files[0].path, tick, draw());
+                    moved.priority = Priority::Failing;
+                    s.enqueue(now, moved, Origin::Backlog);
+                }
+                13 => {
+                    let mut other = w;
+                    other.slot = None;
+                    s.enqueue(now, other, Origin::Backlog);
                 }
                 _ => (),
             }
@@ -142,8 +171,8 @@ fn drive(seed: u32, mut s: Scheduler) -> Vec<String> {
 
 #[test]
 fn randomized() {
-    for seed in 0..64 {
-        let policy = Policy::new(1 + seed as usize % 4, 64, Some(40));
+    for seed in 0..128 {
+        let policy = Policy::new(1 + (seed as usize / 2) % 4, 64, Some(40));
         // Unused lane: its 20 s quiet period disables indexing but holds
         // none of the files. The trace advances at most 1,200 ms.
         let mut reference = Scheduler::new(policy);
@@ -176,9 +205,9 @@ fn denied_heads_survive_another_lanes_start_and_a_deferred_file_wins_on_time() {
     assert_eq!(offers, [Lane(0), Lane(1)]);
     assert_eq!(t.files, [ids[2]]);
     s.finish(t.id, End::Completed, [(ids[2], Report::Accepted)]);
-    assert!(s.files.indexed());
+    assert!(!s.files.indexed());
     assert_eq!(s.step(9, |_| None), Step::Idle(Some(10)));
-    assert_eq!(s.files.order.as_ref().unwrap().since, 1);
+    assert!(!s.files.indexed());
     for id in [ids[0], ids[1], ids[3]] {
         let Step::Start(t) = s.step(10, |_| Some(Grant::local(1))) else {
             panic!()
@@ -191,6 +220,11 @@ fn denied_heads_survive_another_lanes_start_and_a_deferred_file_wins_on_time() {
 
 #[test]
 fn equal_ranks_from_another_scheduler_keep_the_full_planners_tie_order() {
+    check_tie(Lane(0)); // equal ranks across two lanes
+    check_tie(Lane(1)); // only the duplicate rank prevents reuse
+}
+
+fn check_tie(other: Lane) {
     let policy = Policy::new(4, 64, None);
     let mut old = Scheduler::new(policy);
     let mut first = file(0, 0, 5);
@@ -201,7 +235,7 @@ fn equal_ranks_from_another_scheduler_keep_the_full_planners_tie_order() {
 
     let mut fresh = Scheduler::new(policy);
     let mut second = file(1, 0, 5);
-    second.lane = Lane(0);
+    second.lane = other;
     fresh.enqueue(0, second, Origin::Backlog);
     fresh.number_after(&old);
     fresh.take_back(aside);
@@ -212,4 +246,49 @@ fn equal_ranks_from_another_scheduler_keep_the_full_planners_tie_order() {
         panic!()
     };
     assert_eq!(t.files, [id]);
+    assert!(!fresh.files.indexed());
+}
+
+#[test]
+fn only_an_uninterrupted_local_backlog_keeps_its_order() {
+    let mut s = Scheduler::new(Policy::new(4, 64, None));
+    let [a, b, c] = [0, 3, 6].map(|i| file(i, 0, 8));
+    let ids = [a.id, b.id, c.id];
+    for w in [a, b, c] {
+        s.enqueue(0, w, Origin::Backlog);
+    }
+    let start = |s: &mut Scheduler| {
+        let Step::Start(t) = s.step(1, |_| Some(Grant::local(1))) else {
+            panic!()
+        };
+        t
+    };
+    assert_eq!(s.step(0, |_| None), Step::Idle(Some(2000)));
+    assert!(s.files.indexed());
+    let old = start(&mut s);
+    assert_eq!(old.files, [ids[0]]);
+    assert!(s.files.indexed());
+    // Rekey the head while it is still running. A late acceptance of
+    // the old key must neither settle nor admit the replacement early.
+    let mut replacement = file(0, 1, 5);
+    replacement.priority = Priority::Failing;
+    s.enqueue(1, replacement, Origin::Backlog);
+    assert!(!s.files.indexed());
+    let next = start(&mut s);
+    assert_eq!(next.files, [ids[1]]);
+    assert!(!s.files.indexed());
+    s.finish(old.id, End::Completed, [(ids[0], Report::Accepted)]);
+    s.finish(next.id, End::Completed, [(ids[1], Report::Accepted)]);
+    let fresh = start(&mut s);
+    assert_eq!(fresh.files, [ids[0]]);
+    assert_eq!(s.selected(fresh.id, ids[0]).unwrap().key, "1-0");
+    assert!(s.files.indexed());
+    s.finish(fresh.id, End::NotStarted, []);
+    assert!(!s.files.indexed());
+    assert_eq!(s.step(1, |_| None), Step::Idle(Some(2001)));
+    assert!(s.files.indexed());
+    s.refresh_routes(|_| (Placement::Remote(Some(1)), Placement::Local));
+    assert!(!s.files.indexed());
+    assert_eq!(start(&mut s).allocation, Allocation::Remote(Some(1)));
+    assert!(!s.files.indexed());
 }

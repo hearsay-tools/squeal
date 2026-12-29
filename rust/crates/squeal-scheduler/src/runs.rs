@@ -226,7 +226,7 @@ impl Scheduler {
     /// How long the longest file of a run took, said before `finish`. Files that
     /// wait beside very many others and have no time of their own count as this.
     pub fn took(&mut self, run: RunId, ms: u64) {
-        if self.files.no_many() {
+        if self.files.indexed() {
             self.shown.clear();
             return;
         }
@@ -280,11 +280,14 @@ impl Scheduler {
         let silent = f.silent(end);
         let whole = f.cancelled.is_none() && end != End::Cancelled;
         for &id in &f.tier.files {
+            let report = results.get(&id);
+            if end != End::NotStarted && report == Some(&Report::Accepted) {
+                self.files.accept(&id, run);
+                continue;
+            }
             let asked = (self.files.get(&id)).is_some_and(|e| self.asked_only(&e.work));
             let names = (self.files.get(&id)).and_then(|e| self.names_moved(&f, &e.work));
-            let report = results.get(&id);
-            let accepted = end != End::NotStarted && report == Some(&Report::Accepted);
-            let Some(entry) = self.files.finishing(&id, run, accepted) else {
+            let Some(entry) = self.files.get_mut(&id) else {
                 continue;
             };
             let runs = entry.phase == Phase::Running(run);
@@ -310,7 +313,6 @@ impl Scheduler {
             }
             entry.phase = match report {
                 _ if end == End::NotStarted => Phase::Queued,
-                Some(Report::Accepted) => Phase::Settled,
                 Some(Report::Unstable | Report::Refused(_)) => entry.phase,
                 None if silent == Silent::Split => {
                     entry.cap = (incomplete / 2).max(1);
