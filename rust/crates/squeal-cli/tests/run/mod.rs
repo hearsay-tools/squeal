@@ -52,6 +52,7 @@ mod runs_again;
 mod second_worktree;
 mod shared_walks;
 mod stopped;
+mod unmatched;
 mod unresolved;
 use repo::Repo;
 use squeal_json::Value;
