@@ -1,5 +1,5 @@
 name: Review 1124 native R3
-# Fix stable front-desk endpoint discovery; retained native quiescent outcomes are green.
+# Parent-requested ten warm-layout native/stable400 trials perNode; archive-set integrity.
 on:
   push:
     branches: [cez/60735288-rev-1124]
@@ -20,6 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         node: ['22.19.0', '26.13.0']
+        shard: [0,1]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,7 +56,7 @@ jobs:
           chmod +x "$RUNNER_TEMP/baseline-bins/head"
           export R2_BIN="$RUNNER_TEMP/baseline-bins/head"
           export R2_BUNDLE="$RUNNER_TEMP/baseline/plugins/claude-code/dist/cli/squeal.mjs"
-          NATIVE_TRACE=${{ runner.temp }}/bins/capture NATIVE_BIN=${{ runner.temp }}/bins/head NATIVE_BUNDLE="$RUNNER_TEMP/product/plugins/claude-code/dist/cli/squeal.mjs" PROBE_STABLE="$RUNNER_TEMP/stable/plugins/claude-code/dist/cli/squeal.mjs" python3 -u scripts/review1124/disk_snapshot.py | tee ${{ runner.temp }}/review-out/rows.jsonl
+          NATIVE_TRACE=${{ runner.temp }}/bins/capture NATIVE_BIN=${{ runner.temp }}/bins/head NATIVE_BUNDLE="$RUNNER_TEMP/product/plugins/claude-code/dist/cli/squeal.mjs" PROBE_STABLE="$RUNNER_TEMP/stable/plugins/claude-code/dist/cli/squeal.mjs" python3 -u scripts/review1124/frequency400.py '${{ matrix.shard }}' | tee ${{ runner.temp }}/review-out/rows.jsonl
         shell: bash --noprofile --norc -eo pipefail {0}
       - name: Remove private test data
         if: always()
@@ -63,5 +64,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r3-quiescent-${{ matrix.node }}
+          name: r3-frequency-${{ matrix.node }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/review-out
