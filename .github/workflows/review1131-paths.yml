@@ -1,0 +1,21 @@
+name: Review 1131 deletion paths
+on:
+  push:
+    branches: [cez/60735288-rev-1131]
+    paths: [review1131/static_paths.py, .github/workflows/review1131-paths.yml]
+permissions:
+  contents: read
+jobs:
+  paths:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: squeal--v0.1.812
+          path: stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: python3 review1131/static_paths.py
