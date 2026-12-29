@@ -43,8 +43,10 @@ jobs:
             git restore --source="$sha" --worktree -- .
             echo "VARIANT=$sha"; uptime
             cargo test --locked -j 6 -p squeal-engine --test assembly --no-run
+            cargo test --locked -j 6 --features dev-harness -p squeal-daemon --test hooks_and_settlement --no-run
             for i in {1..10}; do
               echo "CASE $sha $i"
               python3 -c 'import subprocess,sys;sys.exit(subprocess.run(sys.argv[1:],timeout=100).returncode)' cargo test --locked -j 6 -p squeal-engine --test assembly -- --test-threads=1 --ignored --exact moving_folder::only_the_test_that_lists_a_moving_folder_waits || echo "FAILED $sha $i"
+              python3 -c 'import subprocess,sys;sys.exit(subprocess.run(sys.argv[1:],timeout=100).returncode)' cargo test --locked -j 6 -p squeal-daemon --features dev-harness --test hooks_and_settlement -- --test-threads=1 a_foreign_main_writer_cannot_settle_even_an_identical_legacy_row || echo "FAILED LEGACY $sha $i"
             done
           done
