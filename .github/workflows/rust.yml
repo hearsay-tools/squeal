@@ -1,62 +1,44 @@
-name: Container edit study (032-1065, probe only)
+name: Container repeat red and Python cost
 on: workflow_dispatch
 permissions:
   contents: read
-  actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
-  BASE: a58efe197f109949032062a27017e76e77d1c553
-  TARGET: x86_64-unknown-linux-musl
   CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
 defaults:
   run:
     shell: bash
 jobs:
-  edits:
+  red:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        leg: [docker-node-test, docker-jest, docker-pytest]
-        pause: [0, 1500]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2872310d52af1ab0dbe89cd81c63e751972b9c82
+          persist-credentials: false
+      - name: Test held repeat
+        working-directory: rust
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          cargo test --locked -p squeal-engine --test assembly container::second:: -- --nocapture | tee /tmp/red
+          grep '^test result:' /tmp/red
+  python:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
-          path: stable-checkout
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: container-base
-          run-id: '52442191441'
-          github-token: ${{ github.token }}
-      - name: Set up the 52138658251 fixture
+      - name: A hundred pairs of starts in one container
         run: |
           set -euo pipefail
-          sha256sum -c beta.sha256
-          tar xzOf beta.tar.gz --wildcards '*bundle.json' | grep "$BASE"
-          sudo mkdir -p /home/user
-          sudo chown "$USER" /home/user
-          mkdir -p /home/user/in /home/user/shim
-          cp bench/runners/*.mjs bench/runners/*.sh /home/user/in/
-          gcc -D_GNU_SOURCE -O2 -o /home/user/shim/docker bench/runners/docker-shim.c
-          ln /home/user/shim/docker /home/user/shim/git
-          test "$(command -v docker)" = /usr/bin/docker
-          git -C stable-checkout archive --format=tar.gz HEAD plugins/claude-code > /home/user/in/stable.tgz
-          cp beta.tar.gz /home/user/in/
-          HOME=/home/user MEASURE=0 bash /home/user/in/sandbox.sh 100 ${{ matrix.leg }}
-      - name: Alternate controls and instrumented measurements
-        run: |
-          set -euo pipefail
-          HOME=/home/user bash /home/user/in/edits.sh ${{ matrix.leg }} ${{ matrix.pause }} | tee /home/user/results/edits.txt
+          sed -n '/^FROM node:26-bookworm-slim$/,/^IMAGE$/p' bench/runners/sandbox.sh | sed '$d' | docker build -q -t squeal-bench-runners:1 -
+          mkdir in
+          cp bench/runners/{project.mjs,python-cost.py} rust/crates/squeal-engine/src/assembly/host/container/probe.py in/
+          docker run --rm -v "$PWD/in:/in:ro" -w /project squeal-bench-runners:1 sh -ec 'node --input-type=module -e "import {project} from \"/in/project.mjs\"; project(\"pytest\",30,true).write(\".\");"; /opt/venv/bin/python -I /in/python-cost.py' | tee costs.txt
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: edits-${{ matrix.leg }}-${{ matrix.pause }}
-          path: /home/user/results
-          if-no-files-found: error
+          name: costs
+          path: costs.txt
