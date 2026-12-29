@@ -5,8 +5,7 @@
 use super::*;
 use std::sync::Arc;
 
-/// An on-demand remote that cannot start: listing stays dormant and
-/// tentative until an explicit wake falls back to local planning.
+/// An on-demand remote that cannot start: a wake falls back to local planning.
 fn dormant(t: &Scratch, seed: Seed) -> WorktreeEngine {
     fs::create_dir_all(t.0.join(".config/squeal")).unwrap();
     let settings = object! {"repositories"=>object!{t.0.join("repo").to_str().unwrap()=>object!{
@@ -76,6 +75,11 @@ fn tentative(e: &mut WorktreeEngine, key: &str) {
 #[ignore = "requires SQUEAL_NODE"]
 fn tentative_starts_keep_debt_through_a_second_interruption_to_the_real_baseline() {
     let t = lookup_only();
+    // 032-1114: only a manual miss waits for a request before waking.
+    t.write(
+        "squeal.config.json",
+        r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"checks":[{"name":"browser","runner":"nodeTest","at":"manual"}],"coverage":{"enabled":false}}"#,
+    );
     commit(&t);
     let (seed, key) = snapshot(&t);
     let mut e = dormant(&t, seed.clone());
@@ -85,6 +89,23 @@ fn tentative_starts_keep_debt_through_a_second_interruption_to_the_real_baseline
     let mut e = dormant(&t, seed);
     tentative(&mut e, &key);
     e.wake_remote(true).unwrap();
+    first_inventory_owes(&mut e, &key);
+    idle(&mut e);
+    assert!(e.owes(&a(), Some(&key)));
+    e.request(&[a()], 0).unwrap();
+    runs_once(&mut e, &key);
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_automatic_miss_wakes_and_runs_once_even_on_local_fallback() {
+    let t = lookup_only();
+    commit(&t);
+    let (seed, key) = snapshot(&t);
+    let mut e = dormant(&t, seed);
+    first_inventory_owes(&mut e, &key);
+    assert!(!e.tentative_inventory());
     runs_once(&mut e, &key);
     e.shutdown().unwrap();
 }
