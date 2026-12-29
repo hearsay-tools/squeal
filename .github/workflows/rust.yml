@@ -28,3 +28,4 @@ jobs:
           mkdir -p target/tmp
           uptime
           timeout 820 cargo test --locked -j 6 --features dev-harness -p squeal-daemon --lib service::cleaner::aging::
+          timeout 820 cargo clippy --locked -j 6 --features dev-harness -p squeal-daemon --all-targets -- -D warnings
