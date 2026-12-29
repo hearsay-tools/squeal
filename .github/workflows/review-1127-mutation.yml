@@ -52,7 +52,7 @@ jobs:
           set +e
           (cd rust && timeout 300 cargo test --locked -j 6 -p squeal-scheduler --test requested_group -- --nocapture) > logs/scheduler 2>&1
           echo "scheduler_exit=$?" | tee logs/exits
-          (cd rust && timeout 300 cargo test --locked -j 6 -p squeal-daemon --features dev-harness --test store_and_engine -- registration::hosted::groups:: --ignored --test-threads=1 --nocapture) > logs/groups 2>&1
+          (cd rust && timeout 300 cargo test --locked -j 6 -p squeal-daemon --features dev-harness --test registration_hosted -- hosted::groups:: --ignored --test-threads=1 --nocapture) > logs/groups 2>&1
           echo "groups_exit=$?" | tee -a logs/exits
           timeout 160 python3 review-probe/probe.py --variant mutant --series 1 --out logs/probe.jsonl
           echo "probe_exit=$?" | tee -a logs/exits
@@ -74,4 +74,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run lint
       - run: pnpm run typecheck
+        if: always()
       - run: pnpm run build && git diff --exit-code
+        if: always()
