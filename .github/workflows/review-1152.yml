@@ -1,0 +1,53 @@
+name: Review 1152 probes
+on:
+  push:
+    branches: [cez/60735288-rev-1152]
+permissions:
+  contents: read
+jobs:
+  review:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: review-1152-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+      - name: Prepare exact source trees
+        run: |
+          git worktree add "$RUNNER_TEMP/base" f76c0b7563bea14a9287e96caa15ca6b89fd16a2
+          git worktree add "$RUNNER_TEMP/head" 4176aa231108c4a6cbf5c895db9cca949a9e9895
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/target" >> "$GITHUB_ENV"
+      - name: Build once per source tree; named tests and probes
+        shell: bash
+        run: |
+          python3 scripts/review-1152-ci.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-1152-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/rows-*.jsonl
+            ${{ runner.temp }}/review-*.log
