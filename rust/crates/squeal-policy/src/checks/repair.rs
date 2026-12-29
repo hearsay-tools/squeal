@@ -37,21 +37,10 @@ pub(crate) fn groups(entries: &[Value]) -> Option<(Vec<Value>, Vec<Held>)> {
             if raw.get("project").is_some() && group.get("project").is_none() {
                 problem = Some("project");
             }
-            if let Some(files) = raw.get("tests")
-                && group.get("tests").is_none()
-            {
+            // No selector is a catch-all. Never shrink it to a readable
+            // subset: the missing members would run on edit.
+            if raw.get("tests").is_some() && group.get("tests").is_none() {
                 problem = Some("tests");
-                let readable: Vec<_> = files
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_js_str)
-                    .filter(|s| compiles([*s]).is_none())
-                    .cloned()
-                    .collect();
-                if !readable.is_empty() {
-                    group.insert("tests", readable);
-                }
             }
         }
         if let Some(field) = problem {

@@ -225,7 +225,7 @@ impl External {
     /// exact fallback the engine used, before reading any policy-dependent
     /// facts. The caller still compares the complete result to that cut.
     pub(crate) fn retain_previous(&mut self, last: &LoadedPolicy) -> io::Result<()> {
-        if self.loaded.needs_previous() {
+        if self.loaded.needs_previous() || self.loaded.held_groups().is_some() {
             self.loaded.retain_previous(last);
             self.policy = PolicyFacts::of(Path::new(&self.root), &self.loaded)
                 .map_err(|_| io::ErrorKind::InvalidData)?;
