@@ -1,57 +1,231 @@
-name: Container repeat safety
+name: Container repeat validation (032-1065)
 on: workflow_dispatch
 permissions:
   contents: read
+  actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
+  HEAD_SHA: 109402171c2912ac02af4cdb435df2ff30d4a064
+  BASE: a58efe197f109949032062a27017e76e77d1c553
+  TARGET: x86_64-unknown-linux-musl
   CARGO_INCREMENTAL: '0'
-  CARGO_PROFILE_TEST_DEBUG: '0'
 defaults:
   run:
     shell: bash
 jobs:
-  safety:
+  build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        kind: [head, counted]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1ed7e0d6b823edba48184c2744b533874dbc3457
-          fetch-depth: 5
-      - name: Format patch
+          ref: ${{ env.HEAD_SHA }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Package head and separate hit probe
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          pnpm install --frozen-lockfile
+          sudo apt-get update -qq
+          sudo apt-get install -yqq musl-tools
+          if [[ ${{ matrix.kind }} == counted ]]; then
+            sed -i '/if retire {/a\                if self.barred_repeat() { use std::io::Write; writeln!(std::fs::OpenOptions::new().append(true).open("/home/user/results/hits.txt").unwrap(), "{}", self.ledger.number()).unwrap(); }' rust/crates/squeal-engine/src/assembly/drive.rs
+            git diff
+          fi
+          (cd rust && rustup toolchain install && rustup target add "$TARGET" && cargo build --locked --release --target "$TARGET" -p squeal-cli)
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" \
+            --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$HEAD_SHA"
+          mv bundles/squeal-linux-x64.tar.gz ${{ matrix.kind }}.tar.gz
+          sha256sum ${{ matrix.kind }}.tar.gz | tee ${{ matrix.kind }}.sha256
+          tar xzOf ${{ matrix.kind }}.tar.gz --wildcards '*bundle.json' | grep "$HEAD_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: container-${{ matrix.kind }}
+          path: |
+            ${{ matrix.kind }}.tar.gz
+            ${{ matrix.kind }}.sha256
+          if-no-files-found: error
+  cargo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        product: [BASE, HEAD_SHA]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env[matrix.product] }}
+          persist-credentials: false
+      - name: Rust tools
+        working-directory: rust
+        run: rustup toolchain install
+      - name: Formatting and clippy
+        working-directory: rust
+        if: matrix.product == 'HEAD_SHA'
+        run: |
+          set -euo pipefail
+          cargo fmt --check
+          cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
+      - name: Workspace
+        working-directory: rust
+        if: always()
+        run: |
+          set -euo pipefail
+          cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness 2>&1 | tee ../workspace.txt
+          grep '^test result:' ../workspace.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workspace-${{ matrix.product }}
+          path: workspace.txt
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        primary: ['22.19.0', '26.13.0']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.HEAD_SHA }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "FLOOR=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - name: Both Nodes, all container tests
         working-directory: rust
         run: |
           set -euo pipefail
           rustup toolchain install
-          cargo fmt
-          git diff > ../format.patch
-          cat ../format.patch
-      - name: Engine
-        working-directory: rust
-        run: |
-          set -euo pipefail
-          cargo test --locked -p squeal-engine --test assembly -- container::second:: container::beside::a_partly_barred --nocapture 2>&1 | tee ../engine.txt
-          grep '^test result:' ../engine.txt
-      - name: Writer
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR
+          if [[ ${{ matrix.primary }} == 22.19.0 ]]; then
+            export SQUEAL_PEER_NODE=$SQUEAL_NODE SQUEAL_NODE=$FLOOR
+          fi
+          export PATH="${SQUEAL_NODE%/*}:$PATH"
+          node -v
+          "$SQUEAL_PEER_NODE" -v
+          cargo build --locked -p squeal-cli
+          export SQUEAL_BIN="$PWD/target/debug/squeal"
+          {
+            cargo test --locked -p squeal-hosts container:: -- --include-ignored
+            cargo test --locked -p squeal-engine --test assembly container:: -- --include-ignored --test-threads=2 --nocapture
+            cargo test --locked -p squeal-daemon --features squeal-daemon/dev-harness --test store_and_engine registration::other_runners:: -- --include-ignored --test-threads=2
+          } 2>&1 | tee ../focused.txt
+          grep '^test result:' ../focused.txt
+      - uses: actions/upload-artifact@v4
         if: always()
+        with:
+          name: focused-${{ matrix.primary }}
+          path: focused.txt
+  forced-cleanup:
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.HEAD_SHA }}
+          fetch-depth: 8
+          persist-credentials: false
+      - name: Same test binary fixture on base versus head, serialized, AB/BA/AB
         working-directory: rust
         run: |
           set -euo pipefail
-          cargo test --locked --features squeal-daemon/dev-harness -p squeal-daemon --test store_and_engine -- registration::other_runners::second:: --nocapture 2>&1 | tee ../writer.txt
-          grep '^test result:' ../writer.txt
-      - name: Cleanup baseline with test overlay
-        working-directory: rust
-        if: always()
-        run: |
-          set -euo pipefail
-          git restore --source=a58efe197f109949032062a27017e76e77d1c553 -- crates/squeal-engine/src/assembly/{drive,second}.rs
-          cargo test --locked -p squeal-engine --test assembly container::second::a_repeat_that_ignores -- --nocapture 2>&1 | tee ../cleanup.txt
+          rustup toolchain install
+          for f in head beta; do
+            if [[ $f == beta ]]; then
+              git restore --source="$BASE" -- crates/squeal-engine/src/assembly/{drive,second}.rs
+            fi
+            file=$(cargo test --locked -p squeal-engine --test assembly --no-run --message-format=json | jq -r 'select(.target.name=="assembly" and .executable!=null)|.executable')
+            cp "$file" "target/$f"
+          done
+          for f in beta head head beta beta head; do
+            echo "$f" | tee -a ../cleanup.txt
+            "target/$f" container::second::a_repeat_that_ignores --nocapture 2>&1 | tee -a ../cleanup.txt
+          done
           grep '^test result:' ../cleanup.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: safety
-          path: |
-            format.patch
-            engine.txt
-            writer.txt
-            cleanup.txt
+          name: cleanup
+          path: cleanup.txt
+  edits:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [docker-node-test, docker-jest, docker-pytest]
+        pause: [0, 1500]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          path: stable-checkout
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: container-base
+          run-id: '52442191441'
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: container-head
+      - uses: actions/download-artifact@v4
+        with:
+          name: container-counted
+      - name: Set up the 52138658251 fixture
+        run: |
+          set -euo pipefail
+          sha256sum -c beta.sha256
+          for f in head counted; do
+            sha256sum -c "$f.sha256"
+            tar xzOf "$f.tar.gz" --wildcards '*bundle.json' | grep "$HEAD_SHA"
+          done
+          tar xzOf beta.tar.gz --wildcards '*bundle.json' | grep "$BASE"
+          sudo mkdir -p /home/user
+          sudo chown "$USER" /home/user
+          mkdir -p /home/user/in /home/user/shim
+          cp bench/runners/*.mjs bench/runners/*.sh /home/user/in/
+          for f in head counted; do
+            mkdir /home/user/"$f"
+            tar xzf "$f.tar.gz" -C /home/user/"$f"
+          done
+          test "$(command -v docker)" = /usr/bin/docker
+          git -C stable-checkout archive --format=tar.gz HEAD plugins/claude-code > /home/user/in/stable.tgz
+          cp beta.tar.gz /home/user/in/
+          HOME=/home/user MEASURE=0 bash /home/user/in/sandbox.sh 100 ${{ matrix.leg }}
+      - name: Untraced stable, base, head, then independent counter check
+        run: |
+          set -euo pipefail
+          HOME=/home/user bash /home/user/in/edits.sh ${{ matrix.leg }} ${{ matrix.pause }} | tee /home/user/results/edits.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edits-${{ matrix.leg }}-${{ matrix.pause }}
+          path: /home/user/results
+          if-no-files-found: error
