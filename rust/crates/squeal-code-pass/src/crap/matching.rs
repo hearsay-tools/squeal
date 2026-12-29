@@ -1,7 +1,10 @@
 //! Match counted spans to V8, first by the closest end, then by unambiguous
 //! starts. No entry may stand for both a wrapper and its nested function.
 use crate::count::CodeRange;
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+};
 
 type Point = (i64, i64);
 #[derive(Copy, Clone, PartialEq, Eq, Hash)]
@@ -21,10 +24,39 @@ impl Span {
     pub fn contains(self, b: Self) -> bool {
         self.start <= b.start && b.end <= self.end
     }
-    fn foreign(self, spans: &[Span], outer: Self) -> bool {
-        spans.iter().any(|&s| {
-            !self.contains(s) && (outer.contains(s) || s.start > outer.start && s.contains(self))
-        })
+    fn foreign(self, spans: &Spans, outer: Self) -> bool {
+        // If outer is inside self, it cannot contain a foreign function or
+        // start before a function holding self. Otherwise either witness
+        // starts in outer, or between outer's start and ours.
+        if self.contains(outer) {
+            return false;
+        }
+        spans
+            .starting_in(outer.start, outer.end.max(self.start))
+            .any(|i| {
+                let s = spans.all[i];
+                !self.contains(s)
+                    && (outer.contains(s) || s.start > outer.start && s.contains(self))
+            })
+    }
+}
+
+/// Tree traversal emits functions in start order. Keep the original indexes
+/// (especially for coincident ranges), falling back to a scan for other inputs.
+pub(super) struct Spans<'a> {
+    pub all: &'a [Span],
+    ordered: bool,
+}
+impl<'a> Spans<'a> {
+    pub fn new(all: &'a [Span]) -> Self {
+        let ordered = all.is_sorted_by_key(|s| s.start) && all.iter().all(|s| s.start <= s.end);
+        Self { all, ordered }
+    }
+    pub fn starting_in(&self, lo: Point, hi: Point) -> Range<usize> {
+        if !self.ordered {
+            return 0..self.all.len();
+        }
+        self.all.partition_point(|s| s.start < lo)..self.all.partition_point(|s| s.start <= hi)
     }
 }
 #[derive(Clone, Copy)]
@@ -43,18 +75,38 @@ impl From<&[i64; 5]> for Hit {
         }
     }
 }
-pub(super) fn matched(spans: &[Span], entries: &[Hit]) -> Vec<Option<Hit>> {
-    let mut by_end = HashMap::<i64, Vec<usize>>::new();
-    for (j, h) in entries.iter().enumerate() {
-        by_end.entry(h.span.end.0).or_default().push(j);
+pub(super) struct Matches {
+    pub joined: Vec<Option<Hit>>,
+    pub conflicts: HashSet<Span>,
+}
+
+pub(super) fn matched(spans: &Spans, entries: &[Hit]) -> Matches {
+    // Index positions, not hits: tie breaks and enclosing-hit fallback both
+    // depend on input order. Equal spans are adjacent, even on one long line.
+    let mut by_end: Vec<_> = (0..entries.len()).collect();
+    by_end.sort_unstable_by_key(|&j| (entries[j].span.end, entries[j].span.start, j));
+    let mut conflicts = HashSet::new();
+    for pair in by_end.windows(2) {
+        let (a, b) = (entries[pair[0]], entries[pair[1]]);
+        if a.span == b.span && a.ran != b.ran {
+            conflicts.insert(a.span);
+        }
     }
+    let ending_in = |lo, hi| {
+        let from = by_end.partition_point(|&j| entries[j].span.end < lo);
+        by_end[from..]
+            .iter()
+            .copied()
+            .take_while(move |&j| entries[j].span.end <= hi)
+    };
     let mut pairs = Vec::new();
-    for (i, &s) in spans.iter().enumerate() {
-        for &j in by_end.get(&s.end.0).into_iter().flatten() {
+    for (i, &s) in spans.all.iter().enumerate() {
+        let (row, col) = s.end;
+        for j in ending_in((row, col.saturating_sub(2)), (row, col.saturating_add(2))) {
             let e = entries[j].span;
             let end = e.end.1.abs_diff(s.end.1);
             let line = s.start.0 - e.start.0;
-            if end > 2 || !(0..=1).contains(&line) || s.foreign(spans, e) {
+            if !(0..=1).contains(&line) || s.foreign(spans, e) {
                 continue;
             }
             let after = line == 0 && e.start.1 > s.start.1;
@@ -62,10 +114,11 @@ pub(super) fn matched(spans: &[Span], entries: &[Hit]) -> Vec<Option<Hit>> {
         }
     }
     pairs.sort_unstable(); // Function and entry indexes preserve the stable TS tie break.
-    let mut out = vec![None; spans.len()];
-    let mut used = HashSet::new();
+    let mut out = vec![None; spans.all.len()];
+    let mut used = vec![false; entries.len()];
     for (_, i, j) in pairs {
-        if out[i].is_none() && used.insert(j) {
+        if out[i].is_none() && !used[j] {
+            used[j] = true;
             out[i] = Some(entries[j]);
         }
     }
@@ -73,20 +126,26 @@ pub(super) fn matched(spans: &[Span], entries: &[Hit]) -> Vec<Option<Hit>> {
         let taken: HashSet<_> = out.iter().flatten().map(|h| h.span).collect();
         let mut options = Vec::new();
         let mut counts = HashMap::new();
-        for (i, &s) in spans.iter().enumerate().filter(|(i, _)| out[*i].is_none()) {
-            let mut candidates = HashSet::new();
-            for &j in by_end.get(&s.end.0).into_iter().flatten() {
+        for (i, &s) in spans
+            .all
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| out[*i].is_none())
+        {
+            let mut candidates = HashMap::new();
+            let lo = s.start.max((s.end.0, i64::MIN));
+            for j in ending_in(lo, s.end) {
                 let e = entries[j].span;
                 if e.end >= s.end
                     || e.start > s.start
                     || s.start.0 - e.start.0 > 1
-                    || e.end < s.start
                     || taken.contains(&e)
                     || s.foreign(spans, e)
                 {
                     continue;
                 }
-                if spans.iter().enumerate().any(|(k, &other)| {
+                if spans.starting_in(s.start, e.end).any(|k| {
+                    let other = spans.all[k];
                     k != i
                         && out[k].is_none()
                         && s.contains(other)
@@ -95,18 +154,20 @@ pub(super) fn matched(spans: &[Span], entries: &[Hit]) -> Vec<Option<Hit>> {
                 }) {
                     continue;
                 }
-                if candidates.insert(e) {
-                    *counts.entry(e).or_insert(0) += 1;
-                }
+                // Equal spans are visited in original entry order.
+                candidates.entry(e).or_insert(j);
+            }
+            for &e in candidates.keys() {
+                *counts.entry(e).or_insert(0) += 1;
             }
             if candidates.len() == 1 {
-                options.push((i, *candidates.iter().next().unwrap()));
+                options.push((i, *candidates.values().next().unwrap()));
             }
         }
         let mut more = false;
-        for (i, e) in options {
-            if counts[&e] == 1 {
-                out[i] = entries.iter().find(|h| h.span == e).copied();
+        for (i, j) in options {
+            if counts[&entries[j].span] == 1 {
+                out[i] = Some(entries[j]);
                 more = true;
             }
         }
@@ -114,5 +175,8 @@ pub(super) fn matched(spans: &[Span], entries: &[Hit]) -> Vec<Option<Hit>> {
             break;
         }
     }
-    out
+    Matches {
+        joined: out,
+        conflicts,
+    }
 }

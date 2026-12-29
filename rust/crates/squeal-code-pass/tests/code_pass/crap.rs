@@ -1,6 +1,7 @@
 mod boundary;
 mod checks;
 mod cost;
+mod join;
 mod memory;
 mod sequences;
 

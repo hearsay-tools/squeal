@@ -1,6 +1,6 @@
 //! A function owns its lines except the interiors of nested functions. Only
 //! records proving the function ran can contribute covered lines.
-use super::matching::{Hit, Span, matched};
+use super::matching::{Hit, Matches, Span, Spans, matched};
 use crate::{count::FunctionCount, store::CoverageSource};
 use std::collections::HashSet;
 
@@ -21,22 +21,26 @@ fn has(bytes: &[u8], line: i64) -> bool {
 struct Record<'a> {
     source: &'a CoverageSource,
     hits: Vec<Hit>,
-    joined: Vec<Option<Hit>>,
+    matches: Matches,
+    ordered_hits: bool,
 }
 impl Record<'_> {
     fn ran(&self, i: usize, s: Span, lines: &[i64]) -> Option<bool> {
-        if let Some(h) = self.joined[i] {
-            if self
-                .hits
-                .iter()
-                .any(|other| h.span == other.span && h.ran != other.ran)
-            {
+        if let Some(h) = self.matches.joined[i] {
+            if self.matches.conflicts.contains(&h.span) {
                 return None;
             }
             return Some(h.ran);
         }
         let mut inner: Option<Hit> = None;
-        for &h in &self.hits {
+        // Preserve the record's order for crossing spans. Only skip a prefix
+        // or suffix when both endpoints are monotone in that order.
+        let mut hits = self.hits.as_slice();
+        if self.ordered_hits {
+            hits = &hits[hits.partition_point(|h| h.span.end < s.end)..];
+            hits = &hits[..hits.partition_point(|h| h.span.start <= s.start)];
+        }
+        for &h in hits {
             if h.span.contains(s)
                 && inner
                     .is_none_or(|old| old.span.contains(h.span) && (old.span != h.span || h.ran))
@@ -59,9 +63,10 @@ impl Record<'_> {
         ran
     }
 }
-fn own_lines(i: usize, s: Span, spans: &[Span]) -> Vec<i64> {
+fn own_lines(i: usize, s: Span, spans: &Spans) -> Vec<i64> {
     let mut inner = HashSet::new();
-    for (j, &other) in spans.iter().enumerate() {
+    for j in spans.starting_in(s.start, s.end) {
+        let other = spans.all[j];
         if i != j && s.contains(other) && !(other.contains(s) && j < i) {
             inner.extend(other.start.0 + 1..other.end.0);
         }
@@ -77,18 +82,22 @@ pub fn join_coverage(
     bound: bool,
 ) -> Vec<Joined> {
     let spans: Vec<_> = functions.iter().map(|f| Span::from(f.range)).collect();
+    let spans = Spans::new(&spans);
     let records: Vec<_> = sources
         .iter()
         .map(|source| {
             let hits: Vec<_> = source.functions.iter().map(Hit::from).collect();
             Record {
                 source,
-                joined: matched(&spans, &hits),
+                matches: matched(&spans, &hits),
+                ordered_hits: hits
+                    .is_sorted_by(|a, b| a.span.start <= b.span.start && a.span.end <= b.span.end),
                 hits,
             }
         })
         .collect();
     spans
+        .all
         .iter()
         .enumerate()
         .map(|(i, &s)| {
