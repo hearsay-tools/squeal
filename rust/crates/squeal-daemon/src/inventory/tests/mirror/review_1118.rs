@@ -115,3 +115,12 @@ fn review_guards_warm() {
     puball(&mut s,&b);
     assert_eq!(s.count("SELECT count(*) FROM test_file_list_walks"),0,"NULL publisher key cannot bind");
 }
+
+#[test]
+fn review_guards_cold_owner_rekeys() {
+    let mut s=Store::new();let a=listing("a",1);
+    puball(&mut s,&a);
+    s.other.execute_batch("UPDATE test_file_list_walks SET key='changed'; UPDATE test_file_keys SET key='changed' WHERE worktree_id='a'").unwrap();
+    forget();puball(&mut s,&a);
+    assert_eq!(s.count("SELECT count(*) FROM test_file_list_walks WHERE key='k0'"),1,"a returning producer must bind the walk of this publication");
+}

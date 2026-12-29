@@ -17,6 +17,7 @@ cases={
  'writer-binding':('lists','AND w.list_updated_by=t.updated_by',''),
 }
 for name,(file,old,new) in cases.items():
+    if __import__('os').environ.get('REVIEW_MUTATION') and name!=__import__('os').environ['REVIEW_MUTATION']: continue
     assert old in original[file],(name,old)
     mutant=original[file].replace(old,new,1)
     if name=='null-key': mutant=mutant.replace('key: key.clone(),','key: key.to_string(),')

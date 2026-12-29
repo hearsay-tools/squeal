@@ -45,10 +45,11 @@ random)
   done
   python3 scripts/review-1118/compare.py "$out" | tee "$out/compare.txt"
   ;;
-guards)
+guards|cold-key)
   restore "$head"
   timeout 1200 cargo test --manifest-path rust/Cargo.toml --locked -j 6 -p squeal-daemon --features dev-harness --lib review_guards -- --nocapture --test-threads=1 > "$out/guards-head.log" 2>&1
   echo "guards head exit=$?"; tail -n 22 "$out/guards-head.log"
+  [ "$1" = cold-key ] && export REVIEW_MUTATION=cold-key
   python3 scripts/review-1118/mutations.py "$out" | tee "$out/mutations.txt"
   ;;
 e2e|hint)
