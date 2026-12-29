@@ -31,6 +31,7 @@ jobs:
           cp rust/crates/squeal-daemon/tests/registration/hosted/review_1130.rs /tmp/review_1130.rs
           cp rust/crates/squeal-scheduler/tests/review_1130.rs /tmp/review_scheduler.rs
           cp scripts/review-1130-mutations.py /tmp/review-1130-mutations.py
+          cp scripts/review-1130-stable.py /tmp/review-1130-stable.py
           git fetch origin "$SOURCE" --depth=1
           git checkout --detach "$SOURCE"
           cp /tmp/review_1130.rs rust/crates/squeal-daemon/tests/registration/hosted/review_1130.rs
@@ -70,6 +71,16 @@ jobs:
             cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_recovery_twenty_each -- --ignored --nocapture --test-threads=1
           elif [[ $SHARD == expiry ]]; then
             cargo test --locked -j 6 -p squeal-scheduler --test review_1130 expired_claims -- --nocapture
+          elif [[ $SHARD == idle-1000 ]]; then
+            cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_idle_thousand -- --ignored --nocapture --test-threads=1
+          elif [[ $SHARD == stable ]]; then
+            export SQUEAL_BIN=$PWD/target/debug/squeal
+            cargo build --locked -j 6 -p squeal-cli
+            git fetch origin tag squeal--v0.1.812 --depth=1
+            git worktree add --detach /tmp/review-stable squeal--v0.1.812
+            cd /tmp/review-stable
+            corepack pnpm install --frozen-lockfile
+            python3 /tmp/review-1130-stable.py
           elif [[ $SHARD == running-* ]]; then
             export REVIEW_SHARD=${SHARD#running-}
             cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_running_random_series -- --ignored --nocapture --test-threads=1

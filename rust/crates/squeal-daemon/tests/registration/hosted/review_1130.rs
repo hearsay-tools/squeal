@@ -258,3 +258,15 @@ fn review_running_random_series() {
     }
     println!("RAW_RUNNING_TOTAL shard={shard} series=125 faults={faults}");assert_eq!(faults,0);
 }
+
+#[test]
+#[ignore="independent GitHub probe"]
+fn review_idle_thousand() {
+    let (h,paths,starts)=fixture(1000,10,0,false,5);
+    for p in &paths {let cfg=fs::read_to_string(p.join("squeal.config.json")).unwrap().replace("lookup-then-run-missing","lookup-only");fs::write(p.join("squeal.config.json"),cfg).unwrap();}
+    let handles=paths.iter().map(|p|h.start(p).unwrap()).collect::<Vec<_>>();let by=Instant::now()+Duration::from_secs(90);
+    while !handles.iter().all(|a|a.last().is_ok_and(|s|s.quiet)){assert!(Instant::now()<by,"did not become idle");std::thread::sleep(Duration::from_millis(100));}
+    fn ticks()->u64 {let s=fs::read_to_string("/proc/self/stat").unwrap();let f=s.rsplit_once(')').unwrap().1.split_whitespace().collect::<Vec<_>>();f[11].parse::<u64>().unwrap()+f[12].parse::<u64>().unwrap()}
+    let cpu=ticks();let at=Instant::now();std::thread::sleep(Duration::from_secs(10));println!("RAW_IDLE files=1000 roots=10 policy=lookup-only wall_ms={} cpu_ticks={} starts={}",at.elapsed().as_millis(),ticks()-cpu,fs::read_to_string(starts).unwrap_or_default().lines().count());
+    for a in handles{assert!(!retire(&a).failed);}assert_eq!(h.finish(),Health::Ended);
+}
