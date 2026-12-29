@@ -192,3 +192,42 @@ jobs:
           path: |
             source/real*.json
             source/real.log
+  focused:
+    if: github.event.inputs.only == 'focused'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cfd44030e63aa89aafc78c52b94f52e35fbd78ea
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - name: Toolchain
+        working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-review1136-focused
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Candidate focused checks without instrumentation
+        working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          cargo test --locked -j 6 -p squeal-scheduler > ../focused-scheduler.log 2>&1
+          tail -10 ../focused-scheduler.log
+          cargo test --locked -j 6 -p squeal-engine --test outcomes > ../focused-outcomes.log 2>&1
+          tail -6 ../focused-outcomes.log
+          cargo test --locked -j 6 -p squeal-engine --test assembly -- rests:: --ignored --test-threads=1 > ../focused-rests.log 2>&1
+          cat ../focused-rests.log
+          git status --short --untracked-files=no
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: focused
+          path: focused*.log
