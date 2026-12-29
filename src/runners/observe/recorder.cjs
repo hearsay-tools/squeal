@@ -260,6 +260,7 @@ function install(settings) {
       const prior = seen.get(file);
       // A second observation disproves a single matching read, even after a flush.
       if (prior?.v.has(abs)) add(file, "x", abs);
+      if (prior?.matched === abs) prior.matched = null;
       const added = [];
       for (const kind of kinds) if (add(file, kind, abs)) added.push(kind);
       if (added.length === 0) return;
@@ -304,11 +305,27 @@ function install(settings) {
   // No bytes in the report: v means the only read got exactly this value.
   // An unsupported call still records the normal f or w and cannot prove it.
   const proof = (kind, abs) => {
+    // Node's rmSync stats the folder and, on Node 22, lists it and stats
+    // its entries. Check the evidence *before* cleanup, publish after success.
+    if (kind === "remove") {
+      recordKinds(["w"], abs);
+      const file = current();
+      const known = seen.get(file);
+      if (known?.fresh !== abs || known.f.has(abs) || known.l.has(abs)) return;
+      const matched = known.matched;
+      if (!matched || path.dirname(matched) !== abs) return;
+      return () => {
+        add(file, "v", abs);
+        add(file, "v", matched);
+      };
+    }
     const file = recordKinds([kind === "read" ? "f" : "w"], abs);
     const known = seen.get(file);
     if (!known) return;
     if (kind === "created") {
       known.fresh = abs;
+      known.last = null;
+      known.matched = null;
       return;
     }
     if (path.dirname(abs) !== known.fresh) return;
@@ -321,7 +338,7 @@ function install(settings) {
             known.last = { abs, data };
           }
         } else if (known.last?.abs === abs && args[1] === "utf8" && value === known.last.data) {
-          add(file, "v", abs);
+          known.matched = abs;
         }
       } catch {
         // A disappearing name proves nothing.

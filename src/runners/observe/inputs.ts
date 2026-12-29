@@ -87,11 +87,12 @@ export function observedInputs(
         const dir = dirname(abs);
         return (
           entry.verified?.has(abs) &&
-          !entry.paths.has(dir) &&
+          entry.verified.has(dir) &&
           !entry.paths.has(dirname(dir)) &&
           !entry.missed.has(abs) &&
           !entry.modules.has(abs) &&
-          !entry.listed.has(dir) &&
+          !entry.missed.has(dir) &&
+          !entry.modules.has(dir) &&
           !entry.listed.has(dirname(dir)) &&
           entry.recursive.size === 0
         );

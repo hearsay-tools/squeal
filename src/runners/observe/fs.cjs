@@ -265,7 +265,7 @@ function wrapFs(api) {
       wrap(target, name, "w", 0, name === "writeFileSync" && "write");
     }
     for (const name of ["createWriteStream", "mkdir", "mkdirSync", "rm", "rmSync"]) {
-      wrap(target, name, "w");
+      wrap(target, name, "w", 0, name === "rmSync" && "remove");
     }
     for (const name of ["unlink", "unlinkSync", "rmdir", "rmdirSync", "truncate", "truncateSync"]) {
       wrap(target, name, "w");

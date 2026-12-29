@@ -264,6 +264,25 @@ impl<'a> Stood<'a> {
         None
     }
 
+    /// 032-1136. The recorder proved a read of its own bytes. Only extend
+    /// that proof into a folder we skipped because Git ignored its parent.
+    /// A link, nested checkout, shared or tracked name stays out.
+    pub fn nested(&self, root: &Root, dir: &Path) -> bool {
+        let Some(parent) = dir.parent() else {
+            return false;
+        };
+        let rel = fold(dir);
+        let ignored = rel
+            .ancestors()
+            .skip(2)
+            .any(|p| self.opaque.contains(p) && self.read.contains_key(p));
+        ignored
+            && dir.as_os_str().is_ascii()
+            && !self.claimed(&rel)
+            && matches!(root.inspect(parent), Ok(Entry::Directory(_)))
+            && matches!(root.inspect(dir), Ok(Entry::Missing))
+    }
+
     /// The topmost part of this name that nothing had at launch. Proved by its
     /// directory, which was read to its end and does not have it.
     pub fn missing(&self, name: &Path) -> Option<PathBuf> {
