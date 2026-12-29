@@ -1,0 +1,39 @@
+name: Review 1127 readers and runners
+on:
+  push:
+    branches: [cez/60735288-rev-1127]
+    paths: [review-probe/more.py, .github/workflows/review-1127-more.yml]
+permissions:
+  contents: read
+jobs:
+  probes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: git fetch --depth 1 origin tag squeal--v0.1.812
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: |
+          pnpm install --frozen-lockfile
+          mkdir -p stable .probe-jest logs
+          git archive squeal--v0.1.812 | tar -x -C stable
+          ln -s "$PWD/node_modules" stable/node_modules
+          cp test/fixtures/jest/jest-30/package.json test/fixtures/jest/jest-30/pnpm-lock.yaml .probe-jest/
+          cd .probe-jest && pnpm install --frozen-lockfile --ignore-workspace --ignore-scripts
+      - run: |
+          python3 -m venv .probe-python
+          .probe-python/bin/pip install pytest==9.1.1
+      - uses: actions/download-artifact@v4
+        with:
+          name: binaries
+          path: bins
+          run-id: 52556441964
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - run: |
+          chmod +x bins/*
+          timeout 1500 python3 review-probe/more.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: more, path: logs, retention-days: 7}
