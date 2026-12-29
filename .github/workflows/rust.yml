@@ -1,4 +1,4 @@
-name: Independent 1110 third form smoke
+name: Independent 1110 third form full
 on:
   workflow_dispatch:
 permissions:
@@ -6,19 +6,23 @@ permissions:
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: never
 jobs:
-  smoke:
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        side: [base, head]
+        include:
+          - side: base
+            sha: a58efe197f109949032062a27017e76e77d1c553
+          - side: head
+            sha: 72b904956e3d18f5bca644909f1d2c56ed2f832c
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 72b904956e3d18f5bca644909f1d2c56ed2f832c
-          fetch-depth: 0
+          ref: ${{ matrix.sha }}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
@@ -37,26 +41,301 @@ jobs:
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Pinned input and probes
+      - name: Compile independent probes on pinned input
         shell: bash
         run: |
           set -euo pipefail
-          if [[ '${{ matrix.side }}' == base ]]; then
-            git checkout a58efe197f109949032062a27017e76e77d1c553 -- rust
-          fi
-          cp .probe/rust/crates/squeal-engine/tests/assembly/discovery/review_b1_two.rs rust/crates/squeal-engine/tests/assembly/discovery/
-          printf '\n#[path = "discovery/review_b1_two.rs"]\nmod review_b1_two;\n' >> rust/crates/squeal-engine/tests/assembly/discovery.rs
+          python3 .probe/scripts/review-1110/prepare.py
           pnpm run build
-      - name: First measurements
+          cd rust
+          cargo test --locked -j 4 -p squeal-engine --test assembly --no-run --message-format=json > "$RUNNER_TEMP/assembly.json"
+          cargo test --locked -j 4 -p squeal-engine --lib --no-run --message-format=json > "$RUNNER_TEMP/lib.json"
+          python3 - <<'CODE'
+          import os,json,shutil
+          for part in ['assembly','lib']:
+            entries=[json.loads(l) for l in open(os.environ['RUNNER_TEMP']+'/'+part+'.json')]
+            exes=[r['executable'] for r in entries if r.get('reason')=='compiler-artifact' and r.get('executable') and r.get('profile',{}).get('test')]
+            assert len(exes)==1,exes
+            shutil.copyfile(exes[0],os.environ['RUNNER_TEMP']+'/'+part)
+          CODE
+      - name: B no-edit public-call sequences
+        shell: bash
+        env:
+          TRACE: ${{ runner.temp }}/trace.txt
+        run: |
+          set -euo pipefail
+          chmod +x "$RUNNER_TEMP/lib"
+          "$RUNNER_TEMP/lib" assembly::host::facts::tests::review_random::no_edit_random_public_calls --exact --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/random.log"
+          grep -E '^test result: ok\. 1 passed;' "$RUNNER_TEMP/random.log"
+          test "$(wc -l < "$TRACE")" = 5000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probes-${{ matrix.side }}
+          path: |
+            ${{ runner.temp }}/assembly
+            ${{ runner.temp }}/trace.txt
+            ${{ runner.temp }}/random.log
+  compare:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: probes-*
+          path: inputs
+      - name: Compare all 5000 sequence traces
+        shell: bash
+        run: |
+          set -euo pipefail
+          diff -u inputs/probes-base/trace.txt inputs/probes-head/trace.txt
+          cat inputs/probes-base/random.log inputs/probes-head/random.log
+          echo R3_B_EQUAL_SEQUENCES=5000
+  A:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        side: [base, head]
+        cell: [after, before, again, again_before, forced, all, two, awaited, group, background, background_join, background_join_before, timeout, answered, edited, sessions, second]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 72b904956e3d18f5bca644909f1d2c56ed2f832c
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.13.0"
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: probes-${{ matrix.side }}
+          path: runner
+      - name: Bundles
+        run: pnpm run build
+      - name: Measure
         shell: bash
         env:
           SIDE: ${{ matrix.side }}
+          CASE: ${{ matrix.cell }}
+          SHARD: ${{ matrix.cell }}
         run: |
           set -euo pipefail
           export SQUEAL_NODE=$(command -v node)
-          cd rust
-          for CASE in again_before background answered; do
-            export CASE
-            cargo test --locked -j 4 -p squeal-engine --test assembly discovery::review_b1_two::requests_beside_one_delayed_cut -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/$CASE.log"
-            grep -E '^test result: ok\. 1 passed;' "$RUNNER_TEMP/$CASE.log"
+          chmod +x runner/assembly
+          runner/assembly discovery::review_b1_two::requests_beside_one_delayed_cut --exact --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/measure.log"
+          grep -E '^test result: ok\. 1 passed;' "$RUNNER_TEMP/measure.log"
+          test "$(grep -c '^REVIEW_B1_END ' "$RUNNER_TEMP/measure.log")" = 10
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: A-${{ matrix.side }}-${{ matrix.cell }}
+          path: ${{ runner.temp }}/measure.log
+  late:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        side: [base, head]
+        cell: [0, 1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 72b904956e3d18f5bca644909f1d2c56ed2f832c
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.13.0"
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: probes-${{ matrix.side }}
+          path: runner
+      - name: Bundles
+        run: pnpm run build
+      - name: Measure
+        shell: bash
+        env:
+          SIDE: ${{ matrix.side }}
+          CASE: ${{ matrix.cell }}
+          SHARD: ${{ matrix.cell }}
+        run: |
+          set -euo pipefail
+          export SQUEAL_NODE=$(command -v node)
+          chmod +x runner/assembly
+          for ROUND in $(seq 0 19); do
+            export ROUND
+            runner/assembly discovery::review_late_two::identified_late_cut --exact --ignored --nocapture --test-threads=1 2>&1 | tee -a "$RUNNER_TEMP/measure.log"
           done
+          test "$(grep -c '^test result: ok\. 1 passed;' "$RUNNER_TEMP/measure.log")" = 20
+          test "$(grep -c '^R2_LATE ' "$RUNNER_TEMP/measure.log")" = 20
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: late-${{ matrix.side }}-${{ matrix.cell }}
+          path: ${{ runner.temp }}/measure.log
+  multi:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        side: [base, head]
+        cell: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 72b904956e3d18f5bca644909f1d2c56ed2f832c
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.13.0"
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: probes-${{ matrix.side }}
+          path: runner
+      - name: Bundles
+        run: pnpm run build
+      - name: Measure
+        shell: bash
+        env:
+          SIDE: ${{ matrix.side }}
+          CASE: ${{ matrix.cell }}
+          SHARD: ${{ matrix.cell }}
+        run: |
+          set -euo pipefail
+          export SQUEAL_NODE=$(command -v node)
+          chmod +x runner/assembly
+          runner/assembly discovery::review_multi_two::two_projects_and_two_runner_groups --exact --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/measure.log"
+          grep -E '^test result: ok\. 1 passed;' "$RUNNER_TEMP/measure.log"
+          test "$(grep -c '^REVIEW_MULTI ' "$RUNNER_TEMP/measure.log")" = 12
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: multi-${{ matrix.side }}-${{ matrix.cell }}
+          path: ${{ runner.temp }}/measure.log
+  exact:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22.19.0", "26.13.0"]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 72b904956e3d18f5bca644909f1d2c56ed2f832c
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "${{ matrix.node }}"
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Exact candidate checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          export SQUEAL_NODE=$(command -v node)
+          test "$(git rev-parse HEAD)" = 72b904956e3d18f5bca644909f1d2c56ed2f832c
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          test -z "$(git status --porcelain)"
+          cd rust
+          cargo fmt --check
+          cargo clippy --locked -j 4 -p squeal-engine -p squeal-scheduler --all-targets -- -D warnings
+          cargo test --locked -j 4 -p squeal-scheduler 2>&1 | tee "$RUNNER_TEMP/scheduler.log"
+          grep -E '^test result: ok\.' "$RUNNER_TEMP/scheduler.log"
+          cargo test --locked -j 4 -p squeal-engine --lib assembly::host::facts::tests::demand:: -- --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/demand.log"
+          grep -E '^test result: ok\. 1 passed;' "$RUNNER_TEMP/demand.log"
+          cargo test --locked -j 4 -p squeal-engine --test assembly discovery::cut_wait:: -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/cut.log"
+          grep -E '^test result: ok\.' "$RUNNER_TEMP/cut.log"
+          cargo test --locked -j 4 -p squeal-engine --test assembly discovery::hint_cut:: -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/hint.log"
+          grep -E '^test result: ok\.' "$RUNNER_TEMP/hint.log"
+          cargo test --locked -j 4 -p squeal-engine --test assembly discovery::kept_walks:: -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/kept.log"
+          grep -E '^test result: ok\.' "$RUNNER_TEMP/kept.log"
+          test -z "$(git status --porcelain)"
+  mutations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mutation: [never-set, never-clear, rekey, await-key, replay]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 72b904956e3d18f5bca644909f1d2c56ed2f832c
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          path: .probe
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.13.0"
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Named mutation discriminator
+        shell: bash
+        env:
+          MUTATION: ${{ matrix.mutation }}
+        run: |
+          set -euo pipefail
+          export SQUEAL_NODE=$(command -v node)
+          pnpm run build
+          cp .probe/scripts/review-1110/lifecycle.rs rust/crates/squeal-scheduler/tests/review_lifecycle.rs
+          cd rust
+          if [[ "$MUTATION" == replay ]]; then
+            args=(-p squeal-engine --test assembly discovery::cut_wait::late::waiter::named_and_queued_before_the_edit -- --ignored --nocapture --test-threads=1)
+          else
+            case "$MUTATION" in
+              never-set) name=join_records_live_demand ;;
+              never-clear) name=unknown_result_clears_demand_before_same_key_requeue ;;
+              rekey) name=named_batch_keeps_demand_over_rekey ;;
+              await-key) name=stale_await_key_is_not_demand ;;
+            esac
+            args=(-p squeal-scheduler --test review_lifecycle "$name" -- --exact --nocapture)
+          fi
+          cargo test --locked -j 4 "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/control.log"
+          grep -E '^test result: ok\. 1 passed;' "$RUNNER_TEMP/control.log"
+          cd ..
+          python3 .probe/scripts/review-1110/mutate.py "$MUTATION"
+          cd rust
+          set +e
+          cargo test --locked -j 4 "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/mutant.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          test "$rc" = 101
+          grep -E '^test result: FAILED\. 0 passed; 1 failed;' "$RUNNER_TEMP/mutant.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-${{ matrix.mutation }}
+          path: |
+            ${{ runner.temp }}/control.log
+            ${{ runner.temp }}/mutant.log

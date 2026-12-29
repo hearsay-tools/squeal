@@ -38,7 +38,7 @@ fn setup(t: &Scratch, mixed: bool) -> Registration {
     };
     t.write("vitest.config.mjs", config);
     t.write("a0.spec.mjs", r#"import {it,expect} from 'vitest';import n from './a.mjs';import {existsSync} from 'node:fs';it('a',{timeout:15000},async()=>{if(n===2)while(existsSync('../a-gate'))await new Promise(r=>setTimeout(r,5));expect(n).toBe(1)});"#);
-    for i in 1..6 {
+    for i in 1..30 {
         t.write(
             &format!("a{i}.spec.mjs"),
             "import {it} from 'vitest';it('a',()=>{});",
@@ -51,7 +51,7 @@ fn setup(t: &Scratch, mixed: bool) -> Registration {
         "import {it} from 'vitest';"
     };
     t.write(&format!("b0.{ext}.mjs"), &format!(r#"{import}import {{existsSync,writeFileSync}} from 'node:fs';it('b',async()=>{{if(existsSync('../gate')){{writeFileSync('../entered','');while(existsSync('../gate'))await new Promise(r=>setTimeout(r,5));}}}});"#));
-    for i in 1..6 {
+    for i in 1..30 {
         t.write(
             &format!("b{i}.{ext}.mjs"),
             &format!("{import}it('b',()=>{{}});"),
@@ -95,7 +95,7 @@ fn two_projects_and_two_runner_groups() {
                     let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
                     wait(&mut e, 20, |e| e.control().ready);
                     let all: Vec<_> = e.status().files.into_iter().map(|f| f.file).collect();
-                    assert_eq!(all.len(), 12);
+                    assert_eq!(all.len(), 60);
                     let b: Vec<_> = all
                         .iter()
                         .filter(|f| f.path.starts_with('b'))
