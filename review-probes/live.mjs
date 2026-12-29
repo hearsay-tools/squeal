@@ -13,7 +13,7 @@ const cp=(args,cwd,env,input='')=>{let r=spawnSync(args[0],args.slice(1),{cwd,en
 let seed=11231125;const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
 async function scenario(at,hot,error){
  const label=`${at}-${hot?'hot':'cold'}-${error}`,root=join(rootBase,label),home=join(rootBase,label+'-home');mkdirSync(root);mkdirSync(home);mkdirSync(join(home,'.config/squeal'),{recursive:true});
- const env={PATH:process.env.PATH,HOME:home,XDG_CONFIG_HOME:join(home,'.config'),XDG_RUNTIME_DIR:home,TMPDIR:home,GIT_NO_REPLACE_OBJECTS:'1',GIT_CONFIG_NOSYSTEM:'1',SQUEAL_WAITER_TIMEOUT_MS:'1000'};
+ const env={PATH:process.env.PATH,HOME:home,XDG_CONFIG_HOME:join(home,'.config'),XDG_RUNTIME_DIR:home,TMPDIR:home,GIT_NO_REPLACE_OBJECTS:'1',GIT_CONFIG_NOSYSTEM:'1',SQUEAL_WAITER_TIMEOUT_MS:'1000',SQUEAL_RUNNER_HOST:resolve('runtime/'+(engine==='gate-mutant'?'new':engine)+'/plugins/claude-code/dist/cli/squeal.mjs')};
  const cli=args=>cp(engine==='stable'?[process.execPath,join(bundle,'cli/squeal.mjs'),...args]:[binary,...args],root,env);
  const hook=event=>{const events={'session-start':'SessionStart','user-prompt-submit':'UserPromptSubmit','post-tool-batch':'PostToolBatch'};return cp(engine==='stable'?[process.execPath,join(bundle,event+'.mjs')]:[binary,'hook','claude-code',event],root,env,JSON.stringify({session_id:label,cwd:root,hook_event_name:events[event],source:'startup',prompt:'continue',tool_calls:[{tool_name:'Edit'}]}));};
  const put=(name,text)=>{writeFileSync(join(home,'put'),text);renameSync(join(home,'put'),join(root,name));};
