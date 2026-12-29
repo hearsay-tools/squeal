@@ -17,7 +17,7 @@ fn review_rejected_new_peer_run_is_judged_again() {
     e.repick(seq,keys.into_iter().map(|(f,k)|(f,k,squeal_scheduler::Peer::Stored("peer-2".into()))).collect()).unwrap();
     let mut clock=1;let mut refusals=0;let mut admitted=None;
     until(||{
-        clock+=20;e.step(clock,1000).unwrap();if let Some((id,_))=e.pending(){e.ack(id).unwrap();}
+        clock+=20;e.take_later(clock);e.step(clock,1000).unwrap();if let Some((id,_))=e.pending(){e.ack(id).unwrap();}
         let Some((seq,keys))=e.pending_claim() else {return false};
         if keys.iter().all(|(f,key)|e.share_claim(f,key)==Some((true,Some("peer-2".into())))) {
             admitted=Some((seq,keys));return true;
