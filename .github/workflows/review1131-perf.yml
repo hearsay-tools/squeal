@@ -1,6 +1,9 @@
 name: Review 1131 per-run comparison
 on:
   workflow_dispatch:
+  push:
+    branches: [cez/60735288-rev-1131]
+    paths: [.github/workflows/review1131-perf.yml, review1131/perf.py]
 permissions:
   contents: read
   actions: read
