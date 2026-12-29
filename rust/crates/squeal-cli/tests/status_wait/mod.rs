@@ -17,6 +17,7 @@ mod relay;
 mod remote;
 mod taken_over;
 mod unseen;
+mod warm;
 use std::process::Command;
 
 #[test]
@@ -271,7 +272,7 @@ fn warmup_starts_joins_and_returns_real_verdicts() {
 }
 
 #[test]
-fn setup_runs_live_warmup_and_does_not_invent_ignored_reads() {
+fn setup_warmup_reports_an_observed_file_with_no_ignored_reads() {
     let r = Repo::new();
     let out = r.run(
         &[
@@ -287,7 +288,13 @@ fn setup_runs_live_warmup_and_does_not_invent_ignored_reads() {
         ],
         0,
     );
-    assert!(out.contains("every test file is current") && out.contains("squeal setup: no ignored read recorded for x.test.mjs: not observed by this warm-up"),"{out}");
+    assert!(
+        out.contains("every test file is current")
+            && out.contains(
+                "squeal setup: x.test.mjs read no ignored path outside its declared inputs"
+            ),
+        "{out}"
+    );
     r.status(&["x.test.mjs"], 0);
 }
 

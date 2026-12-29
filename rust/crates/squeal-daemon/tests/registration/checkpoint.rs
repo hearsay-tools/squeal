@@ -56,6 +56,7 @@ impl Rig {
             dirty: true,
             asks: vec![],
             confirms: false,
+            warmup: None,
         };
         let write = store::open(&owner, &active).unwrap();
         let slot = Slot::Opening(active, write, None);

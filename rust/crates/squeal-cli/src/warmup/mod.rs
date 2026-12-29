@@ -5,7 +5,7 @@ use crate::{
     Io, failed_runner, serving,
     status_wait::{live::Live, warmup_text},
 };
-use squeal_daemon::socket::Checkpoint;
+use squeal_daemon::socket::{Checkpoint, Explicit};
 use squeal_json::Value;
 use squeal_policy::{Kind, LoadedPolicy, facts::PolicyFacts, load_policy};
 use squeal_text::words::plural;
@@ -89,6 +89,7 @@ pub(crate) fn setup(root: &Path, io: &mut Io<'_>) -> u8 {
 
 /// What the final line says: a code, and why the checkpoint is not complete.
 struct End {
+    checkpoint: Option<String>,
     code: u8,
     failed: Option<String>,
     /// Test files of which no result can be saved, with all others done.
@@ -132,9 +133,10 @@ fn message(root: &Path, end: &End) -> String {
 }
 
 fn warm(root: &Path, io: &mut Io<'_>, setup: bool) -> u8 {
-    let end = checkpoint(root, io, setup).unwrap_or_else(|e| {
+    let end = checkpoint(root, io).unwrap_or_else(|e| {
         let _ = writeln!(io.stdout, "No verdict: {e}");
         End {
+            checkpoint: None,
             code: 3,
             failed: failed_runner::stored(root),
             unsaved: 0,
@@ -142,7 +144,7 @@ fn warm(root: &Path, io: &mut Io<'_>, setup: bool) -> u8 {
     });
     let _ = writeln!(io.stdout, "\nsqueal warmup: {}", message(root, &end));
     if (end.code != 3 || end.unsaved > 0)
-        && let Err(e) = summary::print(root, io, setup)
+        && let Err(e) = summary::print(root, io, setup, end.checkpoint.as_deref())
     {
         let _ = writeln!(
             io.stderr,
@@ -156,19 +158,7 @@ fn warm(root: &Path, io: &mut Io<'_>, setup: bool) -> u8 {
     end.code
 }
 
-fn dispatch_warmup_files(live: &Live, _setup: bool, end: Instant) -> io::Result<Value> {
-    // Integration: wire 032-339's forced-files request here for setup's full rerun.
-    live.checkpoint(
-        Checkpoint {
-            wait: true,
-            refresh: true,
-            ..Default::default()
-        },
-        end,
-    )
-}
-
-fn checkpoint(root: &Path, io: &mut Io<'_>, setup: bool) -> io::Result<End> {
+fn checkpoint(root: &Path, io: &mut Io<'_>) -> io::Result<End> {
     let start = Instant::now();
     let by = start + Duration::from_secs(30);
     let end = start + Duration::from_secs(600);
@@ -185,19 +175,21 @@ fn checkpoint(root: &Path, io: &mut Io<'_>, setup: bool) -> io::Result<End> {
             let action = if joined { "already running" } else { "spawned" };
             writeln!(io.stdout, "Squeal daemon {action} for {}", root.display())?;
         }
+        live.explicit(Explicit::Wake(None), end)?;
         let refresh = || live.status(true, end);
         let obs = failed_runner::listed(end, |o| o, refresh, || live.status(false, end))?;
         Ok((live, obs))
     })?;
     let mut progress = start;
     let mut last = None;
-    let mut asked = None;
+    let mut asked: Option<String> = None;
     loop {
         if obs["held"].as_bool() == Some(true) {
             return Err(io::Error::other("the worktree is on hold"));
         }
         if failed_runner::alone(&obs) {
             return Ok(End {
+                checkpoint: None,
                 code: 3,
                 failed: failed_runner::why(root, &obs),
                 unsaved: 0,
@@ -214,18 +206,36 @@ fn checkpoint(root: &Path, io: &mut Io<'_>, setup: bool) -> io::Result<End> {
             let total = obs["fileCount"]
                 .as_i64()
                 .ok_or(io::ErrorKind::InvalidData)?;
+            if total == 0 {
+                return Err(io::Error::other("the daemon listed no test files"));
+            }
             let files = plural(total as f64, "test file");
-            let sample = if asked != Some(rev) {
-                writeln!(
-                    io.stdout,
-                    "squeal warmup: checking all {files} at revision {rev}; runs every file without a current result"
-                )?;
-                asked = Some(rev);
-                dispatch_warmup_files(&live, setup, end)?
-            } else {
-                live.checkpoint(Checkpoint::default(), end)?
-            };
-            if sample["revision"] == rev && sample["total"] == total {
+            if asked.is_none() {
+                match live.warmup(rev, end) {
+                    Ok(id) => {
+                        writeln!(
+                            io.stdout,
+                            "squeal warmup: runs all {files}, current ones too, to record the ignored paths each reads"
+                        )?;
+                        asked = Some(id);
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+                    // A concurrent edit can move the revision before admission.
+                    // Do not wait ten minutes on a daemon that lacks this operation.
+                    Err(e) if e.kind() == io::ErrorKind::InvalidInput && Instant::now() < by => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            if let Some(id) = &asked
+                && let Some((at, complete)) = live.warmup_end(id)?
+            {
+                if at != rev && complete {
+                    return Err(io::Error::other("the worktree changed after the warm-up"));
+                }
+                let sample = live.checkpoint(Checkpoint::default(), end)?;
+                if sample["revision"] != rev || sample["total"] != total {
+                    return Err(io::Error::other("the inventory changed after the warm-up"));
+                }
                 let unknown = sample["unknown"]
                     .as_i64()
                     .ok_or(io::ErrorKind::InvalidData)?;
@@ -234,6 +244,9 @@ fn checkpoint(root: &Path, io: &mut Io<'_>, setup: bool) -> io::Result<End> {
                 let unsaved = sample["unsaved"]
                     .as_i64()
                     .filter(|n| *n > 0 && *n == unknown);
+                if !complete && unsaved.is_none() && failed_runner::why(root, &obs).is_none() {
+                    return Err(io::Error::other("the warm-up checkpoint was abandoned"));
+                }
                 if sample["pending"].as_bool() == Some(false) {
                     let code = match sample["result"].as_str() {
                         Some("pass") => 0,
@@ -258,6 +271,7 @@ fn checkpoint(root: &Path, io: &mut Io<'_>, setup: bool) -> io::Result<End> {
                                 "Checkpoint {ended} at revision {rev}: {done} of {files} done\n\n{text}"
                             )?;
                             return Ok(End {
+                                checkpoint: Some(id.clone()),
                                 code,
                                 failed,
                                 unsaved: unsaved.unwrap_or(0),
