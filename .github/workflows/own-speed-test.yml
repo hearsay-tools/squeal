@@ -18,11 +18,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ["26.13.0"]
+        node: ["22.19.0", "26.13.0"]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 98a1d750804d48e71b7cc905c3ff6c7210b4e94e
+          ref: 5f618d7b7f3794107080bc88ba8e7f205408086e
           persist-credentials: false
       - run: cd rust && rustup toolchain install
       - uses: actions/cache@v4
@@ -43,22 +43,31 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      - uses: actions/checkout@v4
+      - name: Compare to unchanged beta.247 sources
+        uses: actions/checkout@v4
         with:
-          path: probe-clock
-          sparse-checkout: bench/own-speed-clocks.py
+          ref: acb98be80cde3c0bfd7cff693e629c79e04c4b87
+          path: base
+          sparse-checkout: rust/crates/squeal-engine/src/assembly/first.rs
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - run: python3 probe-clock/bench/own-speed-clocks.py
-      - name: Small edit
+      - name: Named wait before part 3
+        run: |
+          file=rust/crates/squeal-engine/src/assembly/first.rs
+          cp "base/$file" "$file"
+          cd rust
+          export SQUEAL_NODE=$(command -v node)
+          trap 'grep -E "^test |^error|^assertion.*failed|^ *(left|right):|^a named wait|^late cut:|^still waiting|^thread .*panicked at [a-z]+/" base.log' EXIT
+          cargo test --locked -j 4 -p squeal-engine --test assembly -- --include-ignored --test-threads=2 discovery::cut_wait::late::waiter:: >base.log 2>&1
+          grep -q '^test result: ok. 2 passed' base.log
+          cd .. && git restore -- "$file" && cd rust
+      - name: Named wait on the branch
+        if: always()
         working-directory: rust
         run: |
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$(command -v node)
-          touch /tmp/own-clocks
-          trap 'grep -A6 -E "^error|^test |^thread .*panicked at [a-z]+/" small.log | sed -E "s@/home/[^/]+/@~/@g"' EXIT
-          cargo test --locked -j 4 -p squeal-daemon --features dev-harness --test store_and_engine -- --include-ignored journal::growth::a_run_with_new_reads_has_only_its_own_file_classified >small.log 2>&1
-          grep -q '^test result: ok. 1 passed' small.log
-      - uses: actions/upload-artifact@v4
-        with:
-          name: small
-          path: /tmp/own-clocks
+          git restore -- crates/squeal-engine/src/assembly/first.rs
+          export SQUEAL_NODE=$(command -v node)
+          trap 'grep -E "^test |^error|^assertion.*failed|^ *(left|right):|^a named wait|^late cut:|^still waiting|^thread .*panicked at [a-z]+/" branch.log' EXIT
+          if cargo test --locked -j 4 -p squeal-engine --test assembly -- --include-ignored --test-threads=2 discovery::cut_wait::late::waiter:: >branch.log 2>&1; then exit 1; fi
+          grep -q '^a named wait was set aside' branch.log
+          grep -q '^test .*named_while_the_cut_is_ending .*FAILED' branch.log
