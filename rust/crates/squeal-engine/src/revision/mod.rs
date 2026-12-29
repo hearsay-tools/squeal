@@ -32,6 +32,10 @@ struct Entry {
 }
 
 impl Entry {
+    fn trusted(&self) -> Option<&Record> {
+        self.record.as_ref().filter(|_| self.verified && !self.racy)
+    }
+
     fn restored(record: Option<Record>) -> Self {
         Self {
             record,
@@ -41,6 +45,9 @@ impl Entry {
         }
     }
 }
+
+#[cfg(test)]
+thread_local! {pub(crate) static CANDIDATES: std::cell::Cell<usize> = const {std::cell::Cell::new(0)};}
 
 #[derive(Default)]
 pub struct Ledger {
@@ -160,6 +167,12 @@ impl Ledger {
         self.stage_inspected(source, batch, &HashMap::new())
     }
 
+    /// A unique live candidate can bypass sorting and staging if `observe`
+    /// would return Reused. No shortcut for absent or non-file entries.
+    pub(crate) fn reuses(&self, path: PathId, stat: FileStat) -> bool {
+        observe::reusable(self.entries.get(&path).and_then(Entry::trusted), stat)
+    }
+
     /// Only live leaf stats from this listing pass. Missing and non-file
     /// entries still go through Source::stat; a hint never proves absence.
     pub(crate) fn stage_inspected(
@@ -168,6 +181,8 @@ impl Ledger {
         batch: Batch,
         inspected: &HashMap<PathId, FileStat>,
     ) -> io::Result<Staged> {
+        #[cfg(test)]
+        CANDIDATES.set(CANDIDATES.get() + batch.candidates.len());
         let (mut staged, candidates) = Staged::prepare(self, batch)?;
         for candidate in candidates {
             let path = self.paths.require(candidate.path)?;
@@ -175,9 +190,7 @@ impl Ledger {
             let observation = if candidate.kind == Kind::Absent {
                 Observation::Absent
             } else {
-                let trusted = cached
-                    .filter(|e| e.verified && !e.racy)
-                    .and_then(|e| e.record.as_ref());
+                let trusted = cached.and_then(Entry::trusted);
                 observe(
                     source,
                     path,
