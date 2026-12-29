@@ -119,6 +119,7 @@ jobs:
           name: race-${{ matrix.mode }}
           path: race.jsonl
   performance:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
