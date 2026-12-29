@@ -165,7 +165,8 @@ fn review_pytest_owed_same_key() {
 #[test]
 #[ignore="independent GitHub probe"]
 fn review_recovery_twenty_each() {
-    for mode in ["stop","edit","removed","runner-killed","timeout"] {
+    for mode in ["stop","edit","removed","runner-killed","timeout","refused"] {
+        if std::env::var("REVIEW_RECOVERY_MODE").is_ok_and(|s|s!=mode){continue;}
         for repeat in 0..20 {
             let (h,paths,starts)=fixture(1,2,0,false,0);
             let config=fs::read_to_string(paths[0].join("squeal.config.json")).unwrap().replacen('{',r#"{"runner":{"timeoutMs":1500},"#,1);
@@ -175,20 +176,21 @@ import {appendFileSync,existsSync} from 'node:fs';
 import {setTimeout} from 'node:timers/promises';
 test('one',async()=>{
  const here=import.meta.dirname.split('/').pop();appendFileSync('../starts',here+'\n');
- if(here==='repo') {while(!existsSync('../release')) await setTimeout(10);if(existsSync('../kill'))process.kill(process.pid,'SIGKILL');}
+ if(here==='peer-1') {while(!existsSync('../release')) await setTimeout(10);if(existsSync('../kill'))process.kill(process.pid,'SIGKILL');}
 });"#;
             for p in &paths {fs::write(p.join("0.test.mjs"),body).unwrap();crate::common::git(p,&["add","."]);crate::common::git(p,&["commit","-qm","block"]);}
-            let owner=h.start(&paths[0]).unwrap();
+            let owner=h.start(&paths[1]).unwrap();
             crate::engine::wait(||starts.exists());
-            let other=h.start(&paths[1]).unwrap();
+            let other=h.start(&paths[0]).unwrap();
             // Wait until the second inventory is visible, without promoting it.
             crate::engine::wait(||other.status(true,end()).ok().and_then(|s|s.detail).is_some_and(|s|s.files.len()==1));
             std::thread::sleep(Duration::from_millis(100));
             let before=Instant::now();let mut owner=Some(owner);
             match mode {
                 "stop"=>{let a=owner.take().unwrap();assert!(!retire(&a).failed);},
-                "removed"=>{fs::remove_dir_all(&paths[0]).unwrap();let a=owner.take().unwrap();let _=retire(&a);},
-                "edit"=>{fs::write(paths[0].join("0.test.mjs"),code(1,false,0)).unwrap();},
+                "removed"=>{fs::remove_dir_all(&paths[1]).unwrap();let a=owner.take().unwrap();let _=retire(&a);},
+                "edit"=>{fs::write(paths[1].join("0.test.mjs"),code(1,false,0)).unwrap();},
+                "refused"=>{fs::write(paths[1].join("0.test.mjs"),format!("{body}\n// changed during the run\n")).unwrap();fs::write(paths[0].parent().unwrap().join("release"),"").unwrap();},
                 "runner-killed"=>{fs::write(paths[0].parent().unwrap().join("kill"),"").unwrap();fs::write(paths[0].parent().unwrap().join("release"),"").unwrap();},
                 _=>(),
             }

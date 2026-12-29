@@ -65,6 +65,20 @@ jobs:
             cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_pytest_owed_same_key -- --ignored --nocapture --test-threads=1
           elif [[ $SHARD == recovery ]]; then
             cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_recovery_twenty_each -- --ignored --nocapture --test-threads=1
+          elif [[ $SHARD == recovery-* ]]; then
+            export REVIEW_RECOVERY_MODE=${SHARD#recovery-}
+            cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_recovery_twenty_each -- --ignored --nocapture --test-threads=1
+          elif [[ $SHARD == expiry ]]; then
+            cargo test --locked -j 6 -p squeal-scheduler --test review_1130 expired_claims -- --nocapture
+          elif [[ $SHARD == sigkill ]]; then
+            export SQUEAL_BIN=$PWD/target/debug/squeal
+            cargo build --locked -j 6 -p squeal-cli
+            cargo test --locked -j 6 -p squeal-cli --test cli --no-run
+            for repeat in $(seq 1 20); do
+              began=$(date +%s%3N)
+              timeout 120 cargo test --locked -j 6 -p squeal-cli --test cli a_killed_daemons_running_claim_runs_once_at_the_next_start -- --nocapture --test-threads=1
+              echo "RAW_SIGKILL repeat=$repeat elapsed_ms=$(( $(date +%s%3N) - began ))"
+            done
           elif [[ $SHARD == paired-latency ]]; then
             export REVIEW_SIDE=head
             cargo test --locked -j 6 -p squeal-daemon --test registration_hosted review_edit_latency -- --ignored --nocapture --test-threads=1
