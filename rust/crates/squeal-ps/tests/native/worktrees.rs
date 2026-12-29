@@ -513,3 +513,6 @@ fn a_checkpoint_only_asks_for_its_own_manual_files() {
         )
     );
 }
+
+#[path = "review_mixed.rs"]
+mod review_mixed;

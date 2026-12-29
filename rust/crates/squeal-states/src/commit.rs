@@ -364,3 +364,13 @@ fn final_lint_progress_is_a_snapshot_not_live_activity() {
         assert!(line["text"].as_str().unwrap().contains(expected), "{line}");
     }
 }
+
+#[test]
+fn review_lint_snapshot_and_live_counts() {
+    for (updated,word) in [(true,"pending at report time"),(false,"still running")] {
+        let raw=squeal_json::parse(&format!(r#"{{"commit":"abc","revision":1,"at":10,"updated":{updated},"tests":{{"files":0,"failures":0,"notDetermined":0,"running":0,"unknown":0}},"lint":{{"findings":0,"notDetermined":0,"running":87,"tools":[{{"tool":"lint","files":151,"findings":0,"notDetermined":0,"running":87}}]}}}}"#)).unwrap();
+        let row=line(&parse(&raw).unwrap());
+        println!("LINT,{updated},{row}");
+        assert!(row["text"].as_str().unwrap().contains(&format!("87 of 151 files {word}")));
+    }
+}
