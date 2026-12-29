@@ -24,6 +24,9 @@ use std::sync::Arc;
 pub(super) struct First {
     /// An edit has come that no first part was looked for yet.
     due: bool,
+    /// A cut took longer than the wait for it. Publishing the whole list
+    /// clears the changes, but the edit still has its place (032-1110).
+    after_cut: Option<Pick>,
     open: bool,
     /// A scan since `open` left tests out, so its lists are not whole.
     left_out: bool,
@@ -107,6 +110,7 @@ impl Pick {
 
 impl First {
     pub fn note_edit(&mut self, changes: impl Iterator<Item = PathId>) {
+        self.after_cut = None;
         self.due = true;
         for path in changes {
             self.told.remove(&path);
@@ -115,6 +119,7 @@ impl First {
     /// The runners start anew before the first part has ended. The edit has not
     /// got its place yet (032-952).
     pub fn again(&mut self) {
+        self.after_cut = None;
         self.due |= self.open;
     }
     /// The first part before this publication had this change too, so it is no
@@ -175,6 +180,7 @@ impl WorktreeEngine {
     /// After `begin_scan`: whether that scan is about an edit's own tests.
     pub(super) fn begin_first(&mut self) {
         let due = std::mem::take(&mut self.first.due);
+        let waiting = self.first.after_cut.take();
         let unlisted =
             self.inventory.index.is_none() || self.inventory.partial || self.remote.lookup.baseline;
         if !(due || self.first.open) || self.kit.is_some() || self.reg.commit_tree {
@@ -198,17 +204,34 @@ impl WorktreeEngine {
             .filter_map(|&p| str::from_utf8(self.ledger.paths().resolve(p)?).ok())
             .map(str::to_owned)
             .collect();
-        if paths.is_empty() {
-            return;
-        }
-        let pick = Pick {
-            paths: Arc::new(paths),
-            read: self.read_before(&late).into(),
-            over: self.reg.whole_listing,
-            most: self.config.policy["tierSize"].as_i64().unwrap_or(1) as usize,
+        let pick = if paths.is_empty() {
+            // Names only. The queue came from the whole publication; the
+            // listing after the cut must still find, walk and key the files.
+            let Some(pick) = waiting else { return };
+            if unlisted
+                || self.stopping
+                || self.flights.is_empty()
+                || !self.scheduler.edit_is_due(self.now)
+            {
+                return;
+            }
+            pick
+        } else {
+            Pick {
+                paths: Arc::new(paths),
+                read: self.read_before(&late).into(),
+                over: self.reg.whole_listing,
+                most: self.config.policy["tierSize"].as_i64().unwrap_or(1) as usize,
+            }
         };
-        if !unlisted && (!self.is_worth(&pick) || !self.set_cut_runs_aside(due)) {
-            return;
+        if !unlisted {
+            if !self.is_worth(&pick) {
+                return;
+            }
+            if !self.set_cut_runs_aside(due) {
+                self.first.after_cut = Some(pick);
+                return;
+            }
         }
         if due && self.first.left_out {
             // These lists hold only what the earlier edits named.
