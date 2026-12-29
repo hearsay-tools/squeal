@@ -96,3 +96,21 @@ fn review_guards() {
         else {assert_eq!(s.count("SELECT count(*) FROM test_files t JOIN test_file_list_walks w USING(project,path) WHERE t.updated_by=w.list_updated_by AND t.updated_at=w.list_updated_at AND t.updated_at=w.recorded_at"),1);}
     }
 }
+
+#[test]
+fn review_guards_warm() {
+    for key in [Some("different"),None] {
+        let mut s=Store::new();let a=listing("a",1);let mut b=listing("b",1);b.at=999;
+        puball(&mut s,&a);puball(&mut s,&b);
+        // Same writer connection; closure marker and mirror stay intact.
+        s.db.execute("UPDATE test_file_keys SET key=? WHERE worktree_id='a'",[key]).unwrap();
+        puball(&mut s,&b);
+        let writer:String=s.db.query_row("SELECT updated_by FROM test_files",[],|r|r.get(0)).unwrap();
+        assert_eq!(writer,"b","lost owner key {key:?}");
+    }
+    let mut s=Store::new();let a=listing("a",1);let mut b=listing("b",1);
+    puball(&mut s,&a);puball(&mut s,&b);
+    b.files.get_mut(&file(0)).unwrap().key=None;
+    puball(&mut s,&b);
+    assert_eq!(s.count("SELECT count(*) FROM test_file_list_walks"),0,"NULL publisher key cannot bind");
+}

@@ -1,7 +1,12 @@
 import pathlib, subprocess, sys
 root=pathlib.Path('rust/crates/squeal-daemon/src/inventory'); out=pathlib.Path(sys.argv[1])
-original={n:root.joinpath(n+'.rs').read_text() for n in ('lists','rows')}
+original={n:root.joinpath(n+'.rs').read_text() for n in ('lists','rows','walks')}
 cases={
+ 'list':('lists','OR closure_paths<>excluded.closure_paths','OR 0'),
+ 'walk-bytes':('walks','r.get_ref(1)?.as_blob()? == walk.bytes','{ let _ = &walk.bytes; true }'),
+ 'environment':('walks','r.get_ref(0)?.as_str()? == env','{ let _ = env; true }'),
+ 'null-key':('rows','let (Some(key), Some(packed)) = (&row.key, &row.walk) else {\n            return Ok(None);\n        };','let Some(packed) = &row.walk else {return Ok(None);}; let fallback = old.and_then(|s|s.walk.as_ref()).map(|w|w.key.as_str()).unwrap_or(""); let key = row.key.as_deref().unwrap_or(fallback);'),
+
  'cold-key':('lists','AND w.key=?3','AND (?3 IS NULL OR 1)'),
  'cold-hash':('lists','AND w.walk_hash=?4','AND (?4 IS NULL OR 1)'),
  'owner-key':('rows','AND key=?','AND (? IS NULL OR 1)'),
@@ -13,7 +18,9 @@ cases={
 }
 for name,(file,old,new) in cases.items():
     assert old in original[file],(name,old)
-    root.joinpath(file+'.rs').write_text(original[file].replace(old,new,1))
+    mutant=original[file].replace(old,new,1)
+    if name=='null-key': mutant=mutant.replace('key: key.clone(),','key: key.to_string(),')
+    root.joinpath(file+'.rs').write_text(mutant)
     with out.joinpath('mutation-'+name+'.log').open('w') as log:
         r=subprocess.run(['timeout','600','cargo','test','--manifest-path','rust/Cargo.toml','--locked','-j','6','-p','squeal-daemon','--features','dev-harness','--lib','review_guards','--','--nocapture','--test-threads=1'],stdout=log,stderr=subprocess.STDOUT)
     text=out.joinpath('mutation-'+name+'.log').read_text()

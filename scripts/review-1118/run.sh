@@ -9,6 +9,22 @@ restore() {
   for f in lists rows; do git show "$1:rust/crates/squeal-daemon/src/inventory/$f.rs" > "rust/crates/squeal-daemon/src/inventory/$f.rs"; done
 }
 case "$1" in
+checks)
+  # The exact candidate, without the disposable probe edits.
+  git worktree add --detach "$out/exact" "$head"
+  cd "$out/exact"
+  ln -s "$GITHUB_WORKSPACE/node_modules" node_modules
+  for check in lint typecheck build; do
+    timeout 600 pnpm run "$check" > "$out/$check.log" 2>&1
+    echo "pnpm $check exit=$?"; tail -n 8 "$out/$check.log"
+  done
+  timeout 600 cargo fmt --manifest-path rust/Cargo.toml --check > "$out/fmt.log" 2>&1
+  echo "fmt exit=$?"; tail -n 6 "$out/fmt.log"
+  CARGO_TARGET_DIR="$GITHUB_WORKSPACE/rust/target" timeout 1200 cargo clippy --manifest-path rust/Cargo.toml --locked -j 6 --features squeal-daemon/dev-harness --all-targets -- -D warnings > "$out/clippy.log" 2>&1
+  echo "clippy exit=$?"; tail -n 8 "$out/clippy.log"
+  git status --short
+  ;;
+
 random)
   for side in base head; do
     rev=$head; [ "$side" = base ] && rev=$base
