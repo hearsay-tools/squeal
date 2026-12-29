@@ -307,7 +307,9 @@ fn settings_without_a_runner_are_a_failure_with_and_without_an_engine() {
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
     let at = Instant::now();
     drive(&mut e, at, |e| e.control().ready);
-    t.write("squeal.config.json", r#"{"nodeTest":7}"#);
+    let config = t.0.join("repo/squeal.config.json");
+    fs::remove_file(&config).unwrap();
+    fs::create_dir(&config).unwrap();
     let due = e.listing_failure_due();
     e.reconcile();
     drive(&mut e, at, |e| e.listing_failures() >= due);
@@ -321,6 +323,7 @@ fn settings_without_a_runner_are_a_failure_with_and_without_an_engine() {
         .err()
         .unwrap();
     assert_eq!(NoRunner::of(&error), Some(failed[0].clone()));
+    fs::remove_dir(&config).unwrap();
     t.write("squeal.config.json", &good);
     // Settings that load, with a runner that cannot be described.
     let mut reg = t.reg();

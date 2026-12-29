@@ -33,9 +33,17 @@ impl Config {
             && self.effective.vars() == other.effective.vars()
     }
     pub fn read(reg: &Registration) -> io::Result<Self> {
+        Self::read_after(reg, None)
+    }
+    pub fn reload(&self, reg: &Registration) -> io::Result<Self> {
+        Self::read_after(reg, Some(&self.loaded))
+    }
+    fn read_after(reg: &Registration, last: Option<&LoadedPolicy>) -> io::Result<Self> {
         let env = &reg.env;
-        let loaded = load(env.root())?;
-        if !loaded.problems.is_empty() || loaded.unparsed {
+        let mut loaded = load(env.root())?;
+        if let Some(last) = last {
+            loaded.retain_previous(last);
+        } else if loaded.needs_previous() {
             let problems: Vec<_> = loaded
                 .problems
                 .iter()

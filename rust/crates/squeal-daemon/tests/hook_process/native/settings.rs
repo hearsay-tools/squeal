@@ -8,8 +8,8 @@ const BROKEN: [&str; 2] = [
     "squeal.config.json does not load",
 ];
 const LOADS: [&str; 2] = ["SQUEAL · validating again at", "squeal.config.json loads"];
-/// A text that ends too early, and a runner of the wrong type.
-const BAD: [&str; 2] = [r#"{"nodeTest":"#, r#"{"runner":true}"#];
+/// A text that ends too early, and an unreadable key input.
+const BAD: [&str; 2] = [r#"{"nodeTest":"#, r#"{"inputs":true}"#];
 
 fn file(pair: &Pair<'_>) -> PathBuf {
     pair.roots[0].path.join("squeal.config.json")
@@ -98,7 +98,7 @@ fn the_first_codex_hook_after_the_repair_says_that_the_settings_load() {
 
 #[test]
 #[ignore = "needs both explicit Node pins and Linux subreaper"]
-fn the_hook_after_the_edit_names_why_the_settings_do_not_load() {
+fn the_hook_after_a_bad_edit_never_claims_the_running_engine_is_held() {
     fixture::with_clone(|pair| {
         let d = empty_start(pair);
         let good = fs::read_to_string(file(pair)).unwrap();
@@ -107,10 +107,14 @@ fn the_hook_after_the_edit_names_why_the_settings_do_not_load() {
             host.silent(pair);
         }
         for bad in BAD {
-            for (text, line) in [(bad, BROKEN), (&good, LOADS)] {
+            for text in [bad, &good] {
                 fs::write(file(pair), text).unwrap();
                 for host in [X, C] {
-                    host.told(pair, line);
+                    let message = host.says(pair, false);
+                    assert!(
+                        !message.contains(BROKEN[1]) && !message.contains(LOADS[1]),
+                        "{message}"
+                    );
                 }
             }
         }
