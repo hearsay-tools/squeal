@@ -1,4 +1,4 @@
-name: Review 1132 round 2
+name: Review 1132 round 2 extra
 on:
   push:
     branches: [cez/60735288-rev-1132]
@@ -13,23 +13,45 @@ defaults:
   run:
     shell: bash
 jobs:
-  build:
+  random:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - mode: base
-            ref: 5e5c3626d7429bde2f1f2f456ed5dff7e33dbb37
-          - mode: old
-            ref: 86dd8ccddf7a912d989431e627b5d9433e192fe3
-          - mode: new
-            ref: 6796f59aad1fc9f308dda0ad05ae9aca11b1967b
+        mode: [new, stable]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          ref: ${{ matrix.ref }}
+          node-version: '26.13.0'
+      - name: Fetch once-built exact new binary and stable tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 52564101209 -n r2-bin-new -D review-bin/new
+          chmod +x review-bin/new/squeal
+          git fetch --depth=1 origin tag squeal--v0.1.812
+          mkdir -p "$RUNNER_TEMP/stable"
+          git archive squeal--v0.1.812 plugins/claude-code/dist | tar -x -C "$RUNNER_TEMP/stable"
+      - name: 300 multi-edit waits and raw oracle counters
+        env:
+          PROBE_MODE: ${{ matrix.mode }}
+        run: python3 -u .github/review-1132-r2-random.py | tee random.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-random-${{ matrix.mode }}
+          path: random.jsonl
+  mutations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['0','1','2']
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '26.13.0'
@@ -42,42 +64,14 @@ jobs:
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Build exact cell once
-        working-directory: rust
-        run: timeout 600 cargo build --locked -j 6 -p squeal-cli
-      - uses: actions/upload-artifact@v4
-        with:
-          name: r2-bin-${{ matrix.mode }}
-          path: rust/target/debug/squeal
-  boundary:
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [base, old, new, stable]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '26.13.0'
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: r2-bin-*
-          path: bins
-      - name: Prepare binaries and stable control
-        run: |
-          for mode in base old new; do mkdir -p review-bin/$mode; cp bins/r2-bin-$mode/squeal review-bin/$mode/; chmod +x review-bin/$mode/squeal; done
-          git fetch --depth=1 origin tag squeal--v0.1.812
-          mkdir -p "$RUNNER_TEMP/stable"
-          git archive squeal--v0.1.812 plugins/claude-code/dist | tar -x -C "$RUNNER_TEMP/stable"
-      - name: Twenty B1 repeats with raw rows
+      - name: Mutate repaired lines and round-one survivors independently
         env:
-          PROBE_MODE: ${{ matrix.mode }}
-        run: python3 -u .github/review-1132-r2-repeats.py | tee boundary.jsonl
+          MUTATION_SHARD: ${{ matrix.shard }}
+        run: python3 -u .github/review-1132-r2-mutations.py | tee mutations.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r2-boundary-${{ matrix.mode }}
-          path: boundary.jsonl
+          name: r2-mutations-${{ matrix.shard }}
+          path: |
+            mutations.jsonl
+            mutation-r2-*.log
