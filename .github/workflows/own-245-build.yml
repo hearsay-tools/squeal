@@ -16,7 +16,7 @@ jobs:
       matrix:
         include:
           - { side: line247, version: 0.2.0-beta.247, ref: acb98be80cde3c0bfd7cff693e629c79e04c4b87 }
-          - { side: new, version: 0.2.0-beta.247, ref: e8b599252b9011f0d49460b19f7b0566852b2137 }
+          - { side: new, version: 0.2.0-beta.247, ref: a58efe197f109949032062a27017e76e77d1c553 }
     env:
       TARGET: x86_64-unknown-linux-musl
       CARGO_INCREMENTAL: "0"
