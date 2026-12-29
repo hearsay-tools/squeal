@@ -117,9 +117,10 @@ for(const mode of modes)it(`independent mixed recording ${mode}`,{timeout:480000
  const node=await createNodeTestAdapter(nt,{root,coverage:basicCoverage});
  const jestAdapter=await createJestAdapter(jest,{root,coverage:basicCoverage,cacheDir:temp(),warm:false});
  const reports:any[]=[];
- const capture=(a:any)=>({...a,run:async(f:any,o:any)=>{const r=await a.run(f,o);reports.push(r);return r;}});
+ const capture=(a:any)=>({...a,run:async(f:any,o:any)=>{const r=await a.run(f,{...o,observeIgnored:true});reports.push(r);return r;}});
  const common=join(root,'.git');
  const h=await openHarness(root,openRepoStore(common),common,{observe:true,coverage:{...daemonCoverage(),children:()=>true,collected:(r:any)=>collected.push(r)},adapters:[capture(node),capture(jestAdapter)],policy:{observe:{runtimeInputs:true},baseline:{onStart:'lookup-only'},nodeTest:[nt],jest:[jest]}});
+ const runVitest=h.runner.run.bind(h.runner);h.runner.run=(files,options)=>runVitest(files,{...options,observeIgnored:true});
  await h.scheduler.start();await h.scheduler.requestFullSuite();await h.quiet({limitMs:240000});
  reports.push(...h.runner.runs.map(r=>r.report));
  const failures=reports.flatMap(r=>r.results.filter((x:any)=>x.outcome!=='pass').map((x:any)=>({file:x.check.testPath,errors:x.errors,outcome:x.outcome})));
@@ -127,14 +128,15 @@ for(const mode of modes)it(`independent mixed recording ${mode}`,{timeout:480000
  expect(failures).toEqual([]);
  const observed=reports.flatMap(r=>r.observed??[]);
  console.log('DAEMON-OBSERVED',mode,JSON.stringify(observed));
- evidenceChecks(observed,testFiles.filter(f=>!f.includes('vmThreads')),'daemon');
+ const reads=reports.flatMap(r=>r.reads??r.observed??[]);
+ evidenceChecks(reads,testFiles.filter(f=>!f.includes('vmThreads')),'daemon');
  const {bundle}=exportResults(h.store,worktreeIdFor(root),await headerOf(root));
  console.log('DAEMON-EXPORT',mode,'files',bundle.testFiles.length);
  expect(bundle.testFiles.length).toBeGreaterThanOrEqual(8);
  const records=collected.flatMap(run=>run.files.map((file:any)=>({testFile:file.testFile,sources:buildRecord(file,JSON.parse(readFileSync(file.payload,'utf8')).result,'sha1',new Map()).sources})));
  console.log('DAEMON-RECORDS',mode,records.length);
  expect(records.length).toBeGreaterThanOrEqual(8);
- const daemon={observed,loaded:reports.flatMap(r=>r.loaded??[]),testFiles:bundle.testFiles,coverage:records};
+ const daemon={observed,reads,loaded:reports.flatMap(r=>r.loaded??[]),testFiles:bundle.testFiles,coverage:records};
  const out=join(temp(),'parts');
  const env=settled({...process.env,...unobservedEnv(process.env)});
  const io={cwd:root,env,stdout:(s:string)=>console.log('CI-OUT',s),stderr:(s:string)=>console.log('CI-ERR',s)};
@@ -153,4 +155,15 @@ for(const mode of modes)it(`independent mixed recording ${mode}`,{timeout:480000
  console.log('CI-SUMMARY',mode,'parts',parts.length,'files',parts.flatMap(p=>p.testFiles).length,'exported',exported.testFiles.length);
  const ci={files:parts.flatMap(p=>p.testFiles),evidence:parts.map(p=>p.evidence),exportedFiles:exported.testFiles,coverage:parts.map(p=>p.coverage)};
  mkdirSync(DEST,{recursive:true});writeFileSync(join(DEST,mode+'.json'),JSON.stringify(normalize({daemon,ci},root),null,2));
+});
+
+if(MODE==='plain'&&ROOT==='/tmp/head')it('new isolation-none validity case preserves output',{timeout:240000},async()=>{
+ const {compareTrees}=await import('./keys/validity/compare.js');
+ const {CASES}=await import('./keys/validity/cases/index.js');
+ const cases=CASES.filter(c=>c.name.includes('(032-1116)'));
+ expect(cases).toHaveLength(1);
+ const compared=await compareTrees({baseline:'/tmp/base',candidate:'/tmp/head',cases,work:temp()});
+ console.log('VALIDITY-1116',JSON.stringify(compared.cases));
+ expect(compared.cases).toHaveLength(1);
+ expect(compared.cases[0].keysEqual).toBe(true);expect(compared.cases[0].outputsEqual).toBe(true);
 });
