@@ -86,3 +86,9 @@ daemon_tick('results/inventory.rs','let mut visit = |row:', 'classify')
 p=daemon/'results/inventory.rs'; s=p.read_text().replace('let mut visit = |row:', 'let mut counted=0usize; let mut proof_us=0u128; let mut visit = |row:').replace('let prior = evidence.verified(', 'counted+=1;let clock=std::time::Instant::now();let prior = evidence.verified(').replace('let (validity, phase) = classify(', 'proof_us+=clock.elapsed().as_micros();let (validity, phase) = classify(',1);p.write_text(s)
 daemon_tick('results/inventory.rs','cache.finish();','visited','counted')
 daemon_tick('results/inventory.rs','cache.finish();','proof','(proof_us/1000) as usize')
+# Reclassification SQL rows including trigger effects, and the whole inventory job.
+p=daemon/'journal/batch.rs'; s=p.read_text();
+if 'results::reclassify_partial(' in s:
+ daemon_tick('journal/batch.rs','results::reclassify_partial(tx, &id)?;', 'partial','1')
+s=p.read_text().replace('let known = applied == growth.before;', 'let row_start = tx.total_changes();let known = applied == growth.before;').replace('let cursor = ledger::replace_exact(tx, &exact)?;', 'crate::bench_tick("inv_rows", (tx.total_changes()-row_start) as usize);let cursor = ledger::replace_exact(tx, &exact)?;');p.write_text(s)
+daemon_tick('writer/transaction.rs','let (whole, rows) = (committed - start, db.total_changes() - before);','writes','rows as usize',True)
