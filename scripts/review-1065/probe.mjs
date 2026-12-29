@@ -114,6 +114,11 @@ async function trial(sideName, round) {
         if(group==='A'&&scenario==='delete')return !keys.some(k=>k.path===file);
         const k=known().find(k=>k.path===target);
         if(!k||k.outcome!==(expectedPass?'pass':'fail')||k.validity!=='current')return false;
+        if(group==='A'&&scenario==='second-break'){
+          // The old failure is still current until this edit is observed.
+          // Keep polling hooks for the new fingerprint before issuing status.
+          if(!rec.messages.some(m=>m.at>=rec.editAt&&m.text.includes('final-'+token)&&m.text.split('\n').some(l=>l.startsWith('FAIL  [app] '+target+' >'))))return false;
+        }
         if(group==='A'&&scenario==='undo')return true;
         if(group==='A'&&scenario==='rename')return true;
         return txs().some(t=>t.id>txStart&&t.path===target&&t.to_outcome===(expectedPass?'pass':'fail')&&t.revision>0);

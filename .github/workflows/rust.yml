@@ -4,7 +4,7 @@ on:
     inputs:
       phase:
         type: choice
-        options: [smoke, counted, verify, mutations]
+        options: [smoke, counted, verify, mutations, timing]
         default: smoke
 permissions:
   contents: read
@@ -18,7 +18,7 @@ env:
   CARGO_TERM_COLOR: never
 jobs:
   probe:
-    if: inputs.phase == 'smoke' || inputs.phase == 'counted'
+    if: inputs.phase == 'smoke' || inputs.phase == 'counted' || inputs.phase == 'timing'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -26,7 +26,7 @@ jobs:
       max-parallel: 18
       matrix:
         runner: [pytest, node-test, jest]
-        case: ${{ fromJSON(inputs.phase == 'smoke' && '["A/fix","A/undo","B/fork","C/restarted"]' || '["A/fix","A/second-break","A/undo","A/other","A/rename","A/delete","A/quick","A/named","B/term","B/late","B/fork","B/slow","C/stopped","C/restarted","C/replaced","C/retagged","C/upgraded","C/consent"]') }}
+        case: ${{ fromJSON(inputs.phase == 'timing' && '["A/second-break"]' || inputs.phase == 'smoke' && '["A/fix","A/undo","B/fork","C/restarted"]' || '["A/fix","A/second-break","A/undo","A/other","A/rename","A/delete","A/quick","A/named","B/term","B/late","B/fork","B/slow","C/stopped","C/restarted","C/replaced","C/retagged","C/upgraded","C/consent"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
