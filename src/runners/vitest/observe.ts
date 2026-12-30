@@ -133,6 +133,7 @@ export class VitestObserver {
   take(
     completed: readonly TestFileRef[],
     imported: ReadonlyMap<AbsolutePath, ImportReads> = new Map(),
+    sources?: ReadonlyMap<AbsolutePath, string | undefined>,
   ): ObservedInputs[] | undefined {
     if (this.#out === null) return undefined;
     const recorded = takeRecorded(this.#out);
@@ -158,7 +159,17 @@ export class VitestObserver {
     return observedInputs(recorded, completed, this.paths).map((row) => {
       const late = only.get(this.paths.toAbsolute(row.testFile.path));
       const computedOnly = row.modules?.filter((p) => late?.has(this.paths.toAbsolute(p)));
-      return computedOnly?.length ? { ...row, computedOnly } : row;
+      if (!late) return row;
+      const entries = [...(row.modules ?? []), ...(row.rewritten ?? [])].flatMap((p) => {
+        if (!late.has(this.paths.toAbsolute(p))) return [];
+        const hash = sources?.get(this.paths.toAbsolute(p));
+        return hash ? [[p, hash]] : [];
+      });
+      return {
+        ...row,
+        ...(computedOnly?.length ? { computedOnly } : {}),
+        ...(entries.length ? { moduleSources: Object.fromEntries(entries) } : {}),
+      };
     });
   }
 

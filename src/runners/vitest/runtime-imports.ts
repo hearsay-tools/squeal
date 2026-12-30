@@ -61,15 +61,19 @@ export class RuntimeImports {
   readonly #ours = new WeakSet<Fetcher>();
   readonly #computed = new ComputedImports();
   #looked: Looked[] = [];
+  /** No proof if two fetches disagreed, even if the last one matches disk. */
+  readonly sources = new Map<AbsolutePath, string | undefined>();
 
   constructor(
     private readonly paths: WorktreePaths,
     private readonly outside: OutsideImports,
+    private readonly source?: (env: DevEnvironment, id: string) => string | undefined,
   ) {}
 
   /** Before each run: a project server can come later. A Vitest without this function is left alone. */
   attach(vitest: Vitest): void {
     this.#looked = [];
+    this.sources.clear();
     this.#computed.clear();
     for (const project of vitest.projects) {
       const owner = project as TestProject & { _fetcher?: Fetcher };
@@ -101,8 +105,13 @@ export class RuntimeImports {
       // None for an external module, which Node loads where the recorder sees it, nor for one
       // that the worker holds: this run asked for it before.
       if (importer !== undefined && served.id !== undefined) {
-        if (!this.#computed.note(served.id, importer, environment)) return served;
         const file = fileOfUrl(served.id);
+        if (file && this.paths.isProjectFile(file)) {
+          const hash = this.source?.(environment, served.id);
+          const same = !this.sources.has(file) || this.sources.get(file) === hash;
+          this.sources.set(file, same ? hash : undefined);
+        }
+        if (!this.#computed.note(served.id, importer, environment)) return served;
         const paths = this.#targets(url, root).flatMap((target) =>
           deciding(target, file, extensions),
         );

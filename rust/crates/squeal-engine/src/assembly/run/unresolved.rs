@@ -41,6 +41,7 @@ impl WorktreeEngine {
         match file.decision {
             _ if self.saves(id).and_then(Saving::refusal).is_some() => Some(Report::Unknown),
             Decision::Accepted => Some(Report::Accepted),
+            Decision::Seen if file.cause.is_some() => file.cause.map(Report::Refused),
             Decision::Unstable | Decision::Stale => {
                 Some(file.cause.map_or(Report::Unstable, Report::Refused))
             }
