@@ -314,7 +314,9 @@ impl Current {
     pub(crate) fn with_key(mut self, epoch: u64, environment: &str, key: &FileKey) -> Self {
         self.outside = key.outside.is_some();
         self.inputs = key.inputs.clone();
-        self.unmade.clone_from(&key.unmade);
+        if self.remote.is_none() {
+            self.unmade.clone_from(&key.unmade);
+        }
         self.listings = Listings::of(epoch, key);
         self.facts = facts(environment, key);
         self.runtime = runtime(key);

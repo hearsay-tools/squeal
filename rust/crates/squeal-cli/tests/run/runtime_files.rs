@@ -130,7 +130,13 @@ fn a_rule_in_one_project_does_not_cover_the_other() {
         &config.replace(r#""project":"""#, r#""project":"left""#),
     );
     r.cli(RUN, 3);
-    let status = r.json(&["status", "--json", "a.test.mjs"], 3);
+    let output = r
+        .cmd(env!("CARGO_BIN_EXE_squeal"))
+        .args(["status", "--json", "a.test.mjs"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    let status = squeal_json::parse(std::str::from_utf8(&output.stdout).unwrap()).unwrap();
     let rows = status["selection"]["testFiles"].as_array().unwrap();
     assert_eq!(rows.len(), 2);
     for row in rows {
@@ -167,8 +173,20 @@ fn a_folder_glob_and_a_missing_file_without_created_by_run() {
 #[test]
 fn a_remote_run_makes_the_file_there() {
     let r = repo("data.json", true, WRITE, true);
+    r.put("a.test.mjs", &format!("import {{test}} from 'node:test'; import fs from 'node:fs'; test('makes',()=>{{{WRITE}}});"));
+    git(&r, &r.root, &["commit", "-qam", "without counter"]);
     let home = r.root.parent().unwrap();
     let path = crate::daemon::remote::configure(&r.root, home, "remote");
+    let pools = home.join(".config/squeal/pools.json");
+    let settings = fs::read_to_string(&pools).unwrap();
+    fs::write(
+        &pools,
+        settings.replace(
+            r#""planning":"remote""#,
+            r#""planning":"remote","environmentMode":"remote-key""#,
+        ),
+    )
+    .unwrap();
     let out = r
         .cmd(env!("CARGO_BIN_EXE_squeal"))
         .env("PATH", path)

@@ -446,7 +446,15 @@ impl Index {
                 continue;
             }
             if let Some(readers) = readers {
-                affected.extend(readers);
+                // Keep invalidating the host, but do not bar a run on bytes
+                // this reader excludes. A new name still changes its key
+                // unless this is the file the run itself is meant to make.
+                affected.extend(readers.iter().copied().filter(|&slot| {
+                    let key = &self.files[slot as usize].1;
+                    !key.excluded.contains(&id)
+                        || matches!(kind, Change::Delete)
+                        || (matches!(kind, Change::Add) && !key.created.contains(&id))
+                }));
             }
             if name == "squeal.config.json" || name.ends_with(".gitignore") {
                 affected.extend(self.slots.values());

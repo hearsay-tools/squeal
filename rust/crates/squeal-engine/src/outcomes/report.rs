@@ -445,7 +445,7 @@ impl<'a> Report<'a> {
                 End::Invalid => Decision::Invalid,
             };
         };
-        if now.remote.is_none() && !now.unmade.is_empty() {
+        if !now.unmade.is_empty() {
             out.unmade.clone_from(&now.unmade);
             return Decision::Unknown;
         }

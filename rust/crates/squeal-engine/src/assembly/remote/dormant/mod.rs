@@ -224,21 +224,21 @@ impl WorktreeEngine {
             let key = index
                 .get(&self.ledger, f)
                 .ok_or_else(|| io::Error::other("missing dormant key"))?;
-            let runtime_ok = !index.conflicts.contains_key(f)
-                && key.excluded.iter().all(|id| {
-                    let Some(path) = self
-                        .ledger
-                        .paths()
-                        .resolve(*id)
-                        .and_then(|b| str::from_utf8(b).ok())
-                    else {
-                        return false;
-                    };
-                    match self.reg.env.root().join(path).symlink_metadata() {
-                        Ok(m) => m.is_file(),
-                        Err(e) => e.kind() == io::ErrorKind::NotFound && key.created.contains(id),
-                    }
-                });
+            let runtime_ok = key.excluded.iter().all(|id| {
+                let Some(path) = self
+                    .ledger
+                    .paths()
+                    .resolve(*id)
+                    .and_then(|b| str::from_utf8(b).ok())
+                else {
+                    return false;
+                };
+                match self.reg.env.root().join(path).symlink_metadata() {
+                    Ok(m) => m.is_file(),
+                    Err(e) => e.kind() == io::ErrorKind::NotFound && key.created.contains(id),
+                }
+            });
+            let runtime_ok = runtime_ok && !index.conflicts.contains_key(f);
             let hit = self
                 .outcomes
                 .known(&self.ledger, f)
