@@ -95,6 +95,7 @@ impl Round<'_> {
                 self.unknown_part(&part, why)?;
             } else {
                 keys.key(self, &part);
+                let still = self.still(&part);
                 let files = self.files(&part, keys)?;
                 if let Err(e) = self
                     .prove()
@@ -105,6 +106,7 @@ impl Round<'_> {
                 }
                 let mut results = Default::default();
                 let mut observed = held::Observed::default();
+                let mut kept = HashSet::new();
                 if !files.call.is_empty() {
                     let report = match p.lint(&files.call) {
                         Ok(report) => report,
@@ -124,6 +126,7 @@ impl Round<'_> {
                         self.unavailable(p, e.off)?;
                         return Ok(false);
                     }
+                    kept = still.kept(&self.o.root);
                     results = report.results;
                     observed = self.observe(keys, report.environment, &files.misses);
                     grew = observed.closure || observed.program;
@@ -131,7 +134,7 @@ impl Round<'_> {
                         self.wake(1000);
                     }
                 }
-                retry = self.commit_part(keys, files, observed, results, judged)?;
+                retry = self.commit_part(keys, files, observed, results, &kept, judged)?;
             }
             drop(permit);
             self.report.interrupted = interrupted();
@@ -151,6 +154,20 @@ impl Round<'_> {
             .write_paths(&mut batch, self.paths, "quiet", &self.records.quiet);
         self.store.commit(batch)?;
         Ok(grew)
+    }
+    /// Before `files` and the proofs read the bytes that the call is keyed by.
+    fn still(&self, part: &[Id]) -> still::Still {
+        let snapshot = self.session.snapshot.as_ref().unwrap();
+        let configs = snapshot.declaration.config_files.iter();
+        let shared = configs.chain(&snapshot.environment.closure).cloned();
+        let files = part.iter().map(|&id| self.paths.name(id).to_owned());
+        still::Still::start(
+            &self.o.root,
+            self.o.tool,
+            self.session.loaded,
+            shared.collect(),
+            files.collect(),
+        )
     }
     fn files(&mut self, ids: &[Id], keys: &Keys) -> Result<Part> {
         let mut part = Part::default();
@@ -204,6 +221,7 @@ impl Round<'_> {
         part: Part,
         observed: held::Observed,
         mut results: std::collections::BTreeMap<String, LintFileResult>,
+        kept: &HashSet<String>,
         judged: bool,
     ) -> Result<Set> {
         let moved = |id| observed.closure || observed.program && keys.whole(id);
@@ -257,7 +275,9 @@ impl Round<'_> {
                 LintFileResult::Findings(f) => {
                     let result = self.result_of(id, keys, f);
                     self.judge(&mut changes, id, Some(&result), PassMode::Edit);
-                    changes.batch.put(result, self.source.now);
+                    // A whole-program rule reads files that `still` does not know.
+                    let holds = !keys.whole(id) && kept.contains(self.paths.name(id));
+                    changes.batch.put(result, self.source.now, holds);
                 }
             }
             writes.push(self.states[&id].clone());
