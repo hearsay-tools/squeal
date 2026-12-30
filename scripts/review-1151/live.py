@@ -17,7 +17,7 @@ def snapshot(root):
 def run(base,case,cut,rep):
     root=p.fixture(base,f'{case}-{cut or "live"}-{rep}')
     p.prepare_case(root,case)
-    runtime=base/(root.name+'-runtime');runtime.mkdir(mode=0o700)
+    runtime=pathlib.Path(tempfile.mkdtemp(prefix='r',dir=os.environ['TMPDIR']))
     env=dict(os.environ,HOME=str(runtime),XDG_RUNTIME_DIR=str(runtime),SQUEAL_RUNNER_HOST=os.environ.get('PROBE_BUNDLE',''),SQUEAL_CLI=os.environ.get('STABLE_CLI',''))
     log=(p.OUT/f'{root.name}-daemon.log').open('w')
     daemon=None
