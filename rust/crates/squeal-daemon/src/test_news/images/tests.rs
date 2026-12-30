@@ -85,6 +85,48 @@ fn an_image_that_cannot_stay_goes_before_the_next_whole_read() {
     assert_eq!(left(), "");
 }
 
+/// The hooks of five agents that only read each decoded all checks again, and
+/// took the room from the worktree whose hook came next (032-1245).
+#[test]
+fn a_decode_ahead_of_a_stop_takes_no_room_from_an_agent_at_work() {
+    let (_tmp, _s, _writers, mut db, pin, _) = crate::test_news::parity::fixture();
+    let tx = db.transaction().unwrap();
+    let images = Images::default();
+    let sized = |checks| Arc::new(Base::sized(&tx, &pin, checks).unwrap());
+    let size = TOGETHER / 2 - 1;
+    let decoding = images.begin("a", 1).unwrap();
+    assert!(images.fits("a") && !images.fits("b"), "of unknown size");
+    images.keep("a", 1, &sized(size));
+    drop(decoding);
+    // One that is on its way counts, as large as the largest here.
+    let decoding = images.begin("b", 1).unwrap();
+    assert!(images.fits("b") && !images.missing("b", false));
+    assert!(!images.fits("c") && !images.missing("c", false));
+    assert!(images.missing("c", true), "the counts have room");
+    images.keep("b", 1, &sized(size));
+    drop(decoding);
+    assert!(!images.missing("a", false) && !images.missing("b", false));
+    assert!(!images.missing("c", false));
+    // The Stop of the third decodes, and the one read least recently goes.
+    images.used("a");
+    images.room("c");
+    images.keep("c", 1, &sized(size));
+    assert!(!images.missing("b", false), "not at the next tool call");
+    // `c` had its Stop. A minute later its room is free for one at work.
+    images.older();
+    images.used("a");
+    assert!(images.missing("b", false) && images.fits("b"));
+    images.room("b");
+    images.keep("b", 1, &sized(size));
+    assert!(images.seed("a", 1).is_some() && images.seed("c", 1).is_none());
+    // One larger than all may be: alone, not beside one that is read.
+    images.keep("d", 1, &sized(TOGETHER + 1));
+    images.end(&"d".into(), 2);
+    assert!(images.missing("d", false));
+    images.keep("s", 1, &sized(1));
+    assert!(!images.missing("d", false));
+}
+
 #[test]
 fn an_image_that_does_not_fit_twice_in_a_row_is_dropped() {
     let (_tmp, _s, _writers, mut db, pin, _) = crate::test_news::parity::fixture();

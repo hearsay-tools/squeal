@@ -118,11 +118,42 @@ impl Images {
         Some(Decoding(self, wt, commit))
     }
 
-    /// Whether a decode has work and none runs. `more`: also with an image.
+    /// Whether a decode has work and none runs. `more`: also with an image, or
+    /// without the room for one.
     pub fn missing(&self, wt: &str, more: bool) -> bool {
         let lines = self.0.lock().unwrap();
-        let none = |l: &Line| l.decoding.is_none() && (more || l.image.is_none());
-        lines.get(wt).is_none_or(none)
+        let line = lines.get(wt);
+        line.is_none_or(|l| l.decoding.is_none())
+            && (more || line.is_none_or(|l| l.image.is_none()) && Self::free(&lines, wt))
+    }
+
+    /// Whether an image decoded ahead of its Stop has room beside those that
+    /// hooks still read and those that come. Else the hooks of three worktrees
+    /// would take the room from each other at each tool call (032-1245). The
+    /// Stop itself always decodes, and the image read least recently goes.
+    pub fn fits(&self, wt: &str) -> bool {
+        Self::free(&self.0.lock().unwrap(), wt)
+    }
+
+    fn free(lines: &HashMap<Arc<str>, Line>, wt: &str) -> bool {
+        let used = |l: &Line| {
+            l.decoding.is_some() || l.image().is_some_and(|(read, _)| read.elapsed() <= UNREAD)
+        };
+        let others = (lines.iter()).filter(|(other, line)| &***other != wt && used(line));
+        let taken: Vec<_> = others
+            .map(|(_, line)| Self::size(lines, Some(line)))
+            .collect();
+        // Beside the very first decode no size is known yet: one at a time.
+        let own = Self::size(lines, lines.get(wt));
+        taken.is_empty() || own > 0 && own + taken.iter().sum::<usize>() <= TOGETHER
+    }
+
+    /// The first image of a worktree is taken for as large as the largest here.
+    fn size(lines: &HashMap<Arc<str>, Line>, line: Option<&Line>) -> usize {
+        let largest = || lines.values().map(|l| l.checks).max().unwrap_or(0);
+        line.map(|l| l.checks)
+            .filter(|n| *n > 0)
+            .unwrap_or_else(largest)
     }
 
     /// The image as of `commit`. A file that a later commit touched too is
@@ -151,7 +182,8 @@ impl Images {
         })
     }
 
-    /// A hook read the worktree without the image: its finished read still held.
+    /// A hook of the worktree did not need the image: its finished read still
+    /// held, or it had nothing to tell. The next Stop of its agent needs it.
     pub fn used(&self, wt: &str) {
         if let Some(line) = self.0.lock().unwrap().get_mut(wt)
             && let Some(image) = &mut line.image
@@ -161,17 +193,14 @@ impl Images {
     }
 
     /// Before a whole read: what cannot stay beside its image goes now, so that
-    /// a decode never comes on top of all that may be kept. The first image of a
-    /// worktree is taken for as large as the largest here.
+    /// a decode never comes on top of all that may be kept.
     pub fn room(&self, wt: &str) {
         let mut lines = self.0.lock().unwrap();
         // An image that is newer than this read stays, and so do the others.
         if lines.get(wt).is_some_and(|l| l.image.is_some()) {
             return;
         }
-        let own = lines.get(wt).map_or(0, |l| l.checks);
-        let largest = || lines.values().map(|l| l.checks).max().unwrap_or(0);
-        let coming = if own > 0 { own } else { largest() };
+        let coming = Self::size(&lines, lines.get(wt));
         for wt in Self::excess(&lines, Line::image, coming, TOGETHER) {
             lines.get_mut(&wt).unwrap().image = None;
         }
