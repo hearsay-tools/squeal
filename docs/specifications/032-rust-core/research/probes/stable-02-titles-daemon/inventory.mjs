@@ -13,6 +13,7 @@ if (!ts.createSourceFile) {
 const [stable, output] = process.argv.slice(2);
 const folders = ['daemon','daemon-loop','watcher','state','revision','checkout','commit','commit-side','capacity','ps','shared','code'];
 const rows = [];
+const dynamicRows = [];
 function files(dir) {
   return fs.readdirSync(dir, {withFileTypes:true}).sort((a,b) => a.name.localeCompare(b.name)).flatMap(e => {
     const p = path.join(dir,e.name);
@@ -27,6 +28,9 @@ for (const folder of folders) for (const file of files(path.join(stable,'test',f
       let callee=n.expression;
       while (ts.isCallExpression(callee)) callee=callee.expression;
       const name=callee.getText(sf);
+      if (/^(it|test)(\.|$)/.test(name) && n.arguments[0] && !ts.isStringLiteralLike(n.arguments[0]) && n.arguments.slice(1).some(a => ts.isArrowFunction(a) || ts.isFunctionExpression(a))) {
+        dynamicRows.push({file:path.relative(stable,file),line:sf.getLineAndCharacterOfPosition(n.getStart()).line+1,title:[...parents,n.arguments[0].getText(sf)].join(' > ')});
+      }
       if (/^(describe|it|test)(\.|$)/.test(name) && n.arguments[0] && ts.isStringLiteralLike(n.arguments[0])) {
         const title=n.arguments[0].text;
         if (/^(it|test)(\.|$)/.test(name)) rows.push({file:path.relative(stable,file),line:sf.getLineAndCharacterOfPosition(n.getStart()).line+1,title:[...parents,title].join(' > ')});
@@ -37,6 +41,8 @@ for (const folder of folders) for (const file of files(path.join(stable,'test',f
   }
   walk(sf);
 }
+// Keep literal-title IDs stable; append expression titles found by the second AST path.
+rows.push(...dynamicRows);
 rows.forEach((row,i)=>row.id=i+1);
 fs.writeFileSync(output,rows.map(r=>JSON.stringify(r)).join('\n')+'\n');
 console.log(JSON.stringify({total:rows.length,folders:Object.fromEntries(folders.map(f=>[f,rows.filter(r=>r.file.startsWith('test/'+f+'/')).length]))}));
