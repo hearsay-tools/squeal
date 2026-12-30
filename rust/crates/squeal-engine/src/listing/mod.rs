@@ -520,10 +520,16 @@ impl Listing {
     ) -> io::Result<Vec<(PathId, Scope)>> {
         let roots: HashSet<_> = hints.paths.iter().map(|p| p.as_path()).collect();
         let selected = |id| -> io::Result<bool> {
-            Ok(full
-                || path(ledger.paths().require(id)?)
-                    .ancestors()
-                    .any(|p| roots.contains(p)))
+            if full {
+                return Ok(true);
+            }
+            // A single edit need not hash every ancestor of every extra.
+            let rel = path(ledger.paths().require(id)?);
+            Ok(match hints.paths.as_slice() {
+                [] => false,
+                [only] => rel.starts_with(only),
+                _ => rel.ancestors().any(|p| roots.contains(p)),
+            })
         };
         let mut ids = Vec::with_capacity(members.len());
         for &id in members {
