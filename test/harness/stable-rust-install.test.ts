@@ -1,7 +1,16 @@
 // 032-1170: the installation that a plugin starts by itself has no reader. What
 // refuses or ends it must reach the user, and what it leaves half done must be
 // repaired by the next session or command: this user never ran install.sh.
-import { cpSync, existsSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { type Fixture, fixture, release, version } from "./stable-fixture.js";
@@ -109,8 +118,16 @@ it("a switch killed at any write is finished by the next session or command", {
   await release(f);
   // The 0.1 plugin that open sessions still use, so that the switch seals it.
   const old = join(f.home, ".claude/plugins/cache/hearsay/squeal/0.1.812");
-  for (const dir of ["bin", "dist", "hooks", ".claude-plugin"])
-    cpSync(join("plugins/claude-code", dir), join(old, dir), { recursive: true });
+  // Its files are the tag's: from 0.2.0 on, this repository's own plugin is one
+  // that the switch leaves alone.
+  mkdirSync(old, { recursive: true });
+  const shipped = execFileSync(
+    "git",
+    ["archive", "--format=tar", "squeal--v0.1.812:plugins/claude-code"],
+    { maxBuffer: 64 << 20 },
+  );
+  execFileSync("tar", ["-x", "-C", old], { input: shipped });
+  expect(existsSync(join(old, "dist/native.mjs"))).toBe(false);
   const { native, outcome, start, cli } = paths(f);
   const crash = join(f.home, "crash.cjs");
   const kept = join(f.home, "kept");

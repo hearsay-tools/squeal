@@ -44,6 +44,7 @@ env:
     --pin test/e2e/codex-installer.test.ts:1
     --pin test/e2e/codex-migration.test.ts:1
     --pin test/e2e/run-triggers-control.test.ts:1
+    --pin test/harness/stable-rust-install.test.ts:1
     --exclude test/harness/opencode-dispose.test.ts
     --exclude test/ci-action/fallback-usage.test.ts
     --exclude test/ci-action/record-squeal-fails.test.ts
