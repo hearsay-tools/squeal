@@ -58,7 +58,13 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as d:
             for t in threads:t.join()
         errors=[x.stderr for x in results if x.returncode]
         print('switch',p.returncode,len(results),'hooks',len(errors),'errors',errors[:1],p.stdout[-500:],p.stderr[-500:]);return p.returncode==0 and not errors
+    if os.environ['OLD']=='beta': print(run(*install).stdout)
     smoke()
-    print(run(*install).stdout)
-    smoke()
+    count=0
+    for n in range(10):
+        if not busy(install): break
+        count+=1
+        smoke()
+    print('first try successes',count)
     for w in roots:run(bin,'stop',cwd=w,check=False)
+    assert count==10
