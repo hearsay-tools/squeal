@@ -179,11 +179,20 @@ fn the_installer_leaves_a_folder_whose_original_file_the_update_keeps() {
         assert!(stderr.contains("unowned directory"), "{stderr}");
         assert!(stderr.contains("update --rollback"), "{stderr}");
         assert!(state() == before, "{harness}: something changed");
-        ok(&mut installer(home, &["--rollback", "--yes"]));
-        assert_eq!(
-            fs::read_to_string(&entry).unwrap(),
-            "// mine\n",
-            "{harness}"
-        );
+        // The way out that the text names, step by step.
+        ok(isolated(home, BIN).args(["update", "--rollback", "--yes"]));
+        let mine = || fs::read_to_string(&entry).unwrap();
+        assert_eq!(mine(), "// mine\n", "{harness}");
+        // A folder with any file in it is still somebody's.
+        let out = install(home).output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{harness}: {out:?}");
+        assert_eq!(mine(), "// mine\n", "{harness}");
+        fs::rename(&entry, home.join("mine.mjs")).unwrap();
+        ok(&mut install(home));
+        for harness in HARNESSES {
+            assert!(files(home, harness).len() > 3, "{harness}");
+        }
+        let kept = fs::read_to_string(home.join("mine.mjs")).unwrap();
+        assert_eq!(kept, "// mine\n");
     }
 }

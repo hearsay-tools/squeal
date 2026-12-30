@@ -2256,7 +2256,9 @@ function tree(path,bundle,shim) {
   const modes = Object.fromEntries(parts.map(f=>[f.path,f.mode]));
   const record = {path,files:names,hashes,modes,bundle:!shim};
   checkDirectory(path);
-  if (stat(path)) {
+  // A rollback of `squeal update` leaves the folders without their files.
+  const bare = !old && stat(path) && hollow(path);
+  if (stat(path) && !bare) {
     // `squeal update` writes these folders without a record of ours. Take one
     // over when each file is the verified release's or stands unchanged in the
     // shared history, there also with an older updater's text (032-1238).
@@ -2296,10 +2298,15 @@ function tree(path,bundle,shim) {
         fs.chmodSync(to,f.mode);
       }
       if (!shim) verify(stage,files,identity,desc);
+      if (bare) empty(path);
       fs.renameSync(stage,path);
       undo.push(()=>fs.rmSync(path,{recursive:true,force:true}));
     } catch (e) { fs.rmSync(stage,{recursive:true,force:true}); throw e; }
   });
+}
+// Nothing but folders, however deep.
+function hollow(dir) {
+  return fs.readdirSync(dir,{withFileTypes:true}).every(e=>e.isDirectory() && hollow(join(dir,e.name)));
 }
 // Walk from the root down: lstat of the leaf alone follows intermediate
 // symlinks, including one that redirects back into the installation.
