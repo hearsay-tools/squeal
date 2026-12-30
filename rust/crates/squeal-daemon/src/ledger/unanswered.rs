@@ -88,7 +88,7 @@ mod tests {
             r#"CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT) STRICT;
             CREATE TABLE revisions(worktree_id TEXT, number INTEGER, changes TEXT) STRICT;
             INSERT INTO revisions VALUES ('w',1,'[{"path":"a"}]'),('w',2,'[]'),
-                ('w',3,'[{"path":"b"},{"path":"c"}]'),('other',4,'[{"path":"d"}]')"#,
+                ('w',3,'[{"path":"b"},{"path":"../out.cjs"},{"path":"c"}]'),('other',4,'[{"path":"d"}]')"#,
         )
         .unwrap();
         if let Some(marker) = marker {
