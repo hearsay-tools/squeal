@@ -99,7 +99,7 @@ fn still_missing_at_the_end() {
     assert_eq!(runs(&r), 1);
     full(
         &r,
-        "runtime files declared createdByRun were missing or not regular files when the run ended (data.json)",
+        "a.test.mjs: ran, nothing recorded: runtime files declared createdByRun were missing or not regular files when the run ended (data.json) (paths: data.json)",
     );
 }
 
@@ -168,6 +168,42 @@ fn a_folder_glob_and_a_missing_file_without_created_by_run() {
     );
     r.cli(&["run", "browser", "unit/a.test.mjs", "--wait", "15000"], 0);
     assert_eq!(runs(&r), 2);
+}
+
+#[test]
+fn unmatched_rule_is_not_reported_as_an_applied_exclusion() {
+    let r = repo("data.json", false, "", true);
+    let config = fs::read_to_string(r.root.join("squeal.config.json")).unwrap();
+    r.put(
+        "squeal.config.json",
+        &config.replace("**/a.test.mjs", "unit/*.test.mjs"),
+    );
+    r.cli(RUN, 0);
+    full(
+        &r,
+        r#"runtimeFiles: project "app", tests unit/*.test.mjs: no current reader"#,
+    );
+}
+
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_reader_with_both_kinds_of_input_still_rejects_an_ordinary_write() {
+    let body = format!(
+        "{WRITE} fs.writeFileSync('plain.txt',String(Date.now())); fs.readFileSync('plain.txt');"
+    );
+    let r = repo("data.json", false, &body, false);
+    r.put("plain.txt", "0");
+    r.cli(RUN, 3);
+    assert_eq!(runs(&r), 3);
+    full(&r, "inputs changed during 3 runs in a row");
+}
+
+#[test]
+fn a_rename_over_the_input_is_not_a_new_name() {
+    let body = "fs.writeFileSync('new',String(Date.now()));fs.renameSync('new','data.json');fs.readFileSync('data.json');";
+    let r = repo("data.json", false, body, true);
+    r.cli(RUN, 0);
+    assert_eq!(runs(&r), 1);
 }
 
 #[test]

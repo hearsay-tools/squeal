@@ -549,7 +549,7 @@ impl Evidence<'_> {
                         ledger
                             .paths()
                             .lookup(p.as_bytes())
-                            .is_some_and(|id| selected.runtime.iter().any(|r| r.0 == id))
+                            .is_some_and(|id| selected.runtime.excluded.contains(&id))
                     };
                     v.as_str()
                         .is_some_and(|p| own(p) || folder(p) || excluded(p))

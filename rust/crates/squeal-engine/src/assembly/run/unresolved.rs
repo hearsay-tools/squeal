@@ -12,6 +12,7 @@ pub struct Unresolved {
     pub reason: JsString,
     /// It ended, but its result could not be kept.
     pub ran: bool,
+    pub samples: Vec<String>,
     pub timed_out: bool,
 }
 
@@ -96,13 +97,19 @@ impl WorktreeEngine {
             .map(|(file, &id)| {
                 let timed_out = end == Finish::TimedOut && self.config.timeout.is_some();
                 let refusal = self.saves(id).and_then(Saving::refusal);
+                let mut samples = vec![];
                 let (reason, ran) = match (&batch.failure, refusal) {
                     (Some(failure), _) => (failure.clone(), false),
                     (_, Some(why)) => (why.into(), batch.end == End::Completed),
                     _ if !file.unmade.is_empty() => {
-                        let paths = file.unmade.iter().map(|&id| {
-                            String::from_utf8_lossy(self.ledger.paths().resolve(id).unwrap())
-                        }).collect::<Vec<_>>().join(", ");
+                        samples = file.unmade.iter().take(5).map(|&id| {
+                            String::from_utf8_lossy(self.ledger.paths().resolve(id).unwrap()).into_owned()
+                        }).collect();
+                        let mut paths = samples.join(", ");
+                        if file.unmade.len() > samples.len() {
+                            paths.push_str(&format!(" and {} more", file.unmade.len() - samples.len()));
+                        }
+                        samples.truncate(3);
                         (format!("runtime files declared createdByRun were missing or not regular files when the run ended ({paths})").into(), true)
                     }
                     _ => plain(batch.end, file.decision),
@@ -113,6 +120,7 @@ impl WorktreeEngine {
                     reason,
                     ran,
                     timed_out,
+                    samples,
                 }
             })
             .collect()

@@ -61,6 +61,7 @@ impl Rule {
     }
 }
 struct Runtime<'a> {
+    unmatched: Option<&'a Value>,
     project: &'a str,
     tests: InputMatcher,
     paths: Vec<&'a str>,
@@ -210,6 +211,7 @@ impl<'a> Policy<'a> {
         let mut runtime = vec![];
         for r in list(field("runtimeFiles")?)? {
             runtime.push(Runtime {
+                unmatched: Some(r),
                 project: text(&r["project"])?,
                 tests: matcher(&r["tests"])?,
                 paths: list(&r["paths"])?
@@ -281,10 +283,28 @@ impl<'a> Policy<'a> {
     pub fn short(&self, applicable: &[usize]) -> Option<String> {
         applicable.iter().find_map(|&i| self.short[i].clone())
     }
-    pub fn runtime(&self, file: &TestFileRef) -> BTreeMap<String, bool> {
+    pub fn runtime_notes(&self) -> Vec<String> {
+        self.runtime
+            .iter()
+            .filter_map(|r| r.unmatched)
+            .map(|r| {
+                let project = squeal_json::to_string(&r["project"]);
+                let tests = r["tests"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("runtimeFiles: project {project}, tests {tests}: no current reader")
+            })
+            .collect()
+    }
+    pub fn runtime(&mut self, file: &TestFileRef) -> BTreeMap<String, bool> {
         let mut selected = BTreeMap::new();
-        for r in &self.runtime {
+        for r in &mut self.runtime {
             if r.project == file.project && r.tests.matches(&file.path) {
+                r.unmatched = None;
                 for &path in &r.paths {
                     *selected.entry(path.into()).or_insert(true) &= r.created;
                 }

@@ -241,6 +241,7 @@ impl Keying {
             }
         }
         let unmatched = plan.policy.unmatched(read);
+        let runtime_notes = plan.policy.runtime_notes();
         let mut index = reads::build(
             ledger,
             listing,
@@ -251,6 +252,7 @@ impl Keying {
             (&mut self.memo, whole),
         )?;
         index.unmatched = unmatched;
+        index.runtime_notes = runtime_notes;
         Ok(Some(index))
     }
 }

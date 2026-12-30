@@ -221,6 +221,7 @@ use patch::PatchDelta;
 /// Reverse edges store only a checked file slot and an interned path.
 pub struct Index {
     pub projects: HashMap<String, ProjectKey>,
+    pub runtime_notes: Vec<String>,
     pub conflicts: HashMap<TestFileRef, Vec<(String, &'static str)>>,
     pub(crate) shared: HashSet<PathId>,
     live: Weak<()>,
@@ -258,6 +259,7 @@ impl Index {
             git: None,
             beyond: HashSet::new(),
             projects: HashMap::new(),
+            runtime_notes: vec![],
             conflicts: HashMap::new(),
             shared: HashSet::new(),
             files: vec![],
@@ -453,7 +455,9 @@ impl Index {
                     let key = &self.files[slot as usize].1;
                     !key.excluded.contains(&id)
                         || matches!(kind, Change::Delete)
-                        || (matches!(kind, Change::Add) && !key.created.contains(&id))
+                        || (matches!(kind, Change::Add)
+                            && !key.created.contains(&id)
+                            && ledger.hash(id) == crate::revision::Content::Absent)
                 }));
             }
             if name == "squeal.config.json" || name.ends_with(".gitignore") {

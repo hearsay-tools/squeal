@@ -188,7 +188,7 @@ impl Inventory {
             .map(|_| {
                 to_string(
                     &object! {"signature"=>squeal_status::runtime_signature(&policy),
-                    "readers"=>readers,"notes"=>array![]},
+                    "readers"=>readers,"notes"=>index.runtime_notes.clone()},
                 )
             });
         Ok(Self {
