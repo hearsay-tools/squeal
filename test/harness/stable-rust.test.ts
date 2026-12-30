@@ -86,6 +86,10 @@ it("a refreshed plugin installs once, outside the hook, then both harnesses use 
     binary,
     `#!/bin/sh
 if [ "$1" = --version ]; then echo ${version}; exit; fi
+if [ "$3" = session-start ]; then
+  [ "$SQUEAL_BACKGROUND_REGISTRATION" = 1 ] || exit 1
+  if echo delivered; then exit 1; fi
+fi
 printf '%s\\n' "$*" >> "$HOME/events"
 cat >> "$HOME/events"
 `,
