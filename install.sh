@@ -1830,17 +1830,16 @@ function argvOf(pid) {
   } catch {}
 }
 // A 0.1 daemon or store process whose clone was deleted ends by itself within
-// seconds. It has nothing left to write (032-1224): its lock is an unlinked
-// file, and no store is at that path. macOS does not mark an unlinked file.
+// seconds. It has nothing left to write (032-1224): the whole store folder is
+// gone, and no file that it holds from there, or any SQLite file, still has a
+// name anywhere. macOS does not mark an unlinked file.
 function bereft(pid) {
   if (!linux) return false;
   try {
-    return fs.readdirSync(`/proc/${pid}/fd`).some(fd=>{
-      let path;
-      try { path = fs.readlinkSync(`/proc/${pid}/fd/${fd}`); } catch { return false; }
-      const dir = path.match(/^(\/.*\/squeal)\/locks\/(?:[0-9a-f]{16}|store-code)\.sqlite \(deleted\)$/)?.[1];
-      return dir && !stat(join(dir,'store.sqlite'));
-    });
+    const open = fs.readdirSync(`/proc/${pid}/fd`).map(fd=>`/proc/${pid}/fd/${fd}`).map(at=>[at,fs.readlinkSync(at)]);
+    const dir = open.map(([,path])=>path.match(/^(\/.*\/squeal)\/locks\/(?:[0-9a-f]{16}|store-code)\.sqlite \(deleted\)$/)?.[1]).find(Boolean);
+    return !!dir && !stat(dir) && open.every(([at,path])=>
+      !path.startsWith(dir+'/') && !/\.sqlite(?:-\w+)?(?: \(deleted\))?$/.test(path) || fs.statSync(at).nlink===0);
   } catch { return false; } // Not proven: it counts like any other process.
 }
 // Before the confirmed stop, the stop census owns its daemons and their
