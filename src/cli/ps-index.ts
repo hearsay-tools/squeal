@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import "./claude-native.js";
 import { psCommand } from "./ps.js";
 
 /*

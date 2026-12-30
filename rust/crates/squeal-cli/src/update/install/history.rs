@@ -41,6 +41,7 @@ const DIRECT: &str = r#"exec node --disable-warning=ExperimentalWarning "$(dirna
 const SPLIT: &str = r#"exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/../dist/cli/$cli.mjs" "$@""#;
 // Spec 025 (9a8504f0a4): pin every command, excluding plugin-specific comments.
 const SPEC_025: &str = "e7b31a80ea1ea0a6a58f601b222f75dc631665368494c8e0bba08b6f73fa700d";
+const CLAUDE_GUARD: &str = "a510e5c3292ab01a0c2943aae3da6a20a97c4cec36b107a6f134cc23b0e2f938";
 
 fn wrapper(text: &str) -> bool {
     let mut lines = text.lines();
@@ -62,7 +63,11 @@ fn wrapper(text: &str) -> bool {
     match commands.as_slice() {
         [line] => *line == DIRECT || launcher_line(line),
         ["cli=squeal", r#"[ "${1-}" = ps ] && cli=ps"#, rest @ ..] => {
-            rest == [SPLIT] || super::digest(commands.join("\n").as_bytes()) == SPEC_025
+            rest == [SPLIT]
+                || matches!(
+                    super::digest(commands.join("\n").as_bytes()).as_str(),
+                    SPEC_025 | CLAUDE_GUARD
+                )
         }
         _ => false,
     }

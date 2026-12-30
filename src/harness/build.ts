@@ -200,6 +200,7 @@ export function bundleOptions(
     target: `node${nodeFloor()}`,
     define: {
       __SQUEAL_VERSION__: JSON.stringify(version),
+      __SQUEAL_CLAUDE__: JSON.stringify(plugin.entriesDir === "src/harness/claude-code/entries"),
       // The CLI reaches the OpenCode plugin's host module (`squeal opencode status`).
       __SQUEAL_NODE_FLOOR__: JSON.stringify(nodeFloor()),
     },

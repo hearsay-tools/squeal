@@ -11,10 +11,18 @@ jobs:
       matrix:
         route: [claude, stable-claude]
         version: ['0.1.813', '0.2.0']
+        rollback: [rust]
+        exclude:
+          - {route: stable-claude, version: '0.2.0'}
+        include:
+          - {route: claude, version: '0.1.813', rollback: shell}
+          - {route: claude, version: '0.1.813', rollback: forward}
+          - {route: codex, version: '0.1.813', rollback: rust}
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       STAMP: ${{ matrix.version }}
       ROUTE: ${{ matrix.route }}
+      ROLLBACK: ${{ matrix.rollback }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -138,6 +146,8 @@ jobs:
           check "$entry/bin/squeal-launcher" --version
           check "$src/stable/plugins/claude-code/bin/squeal-launcher" --version
           check node --disable-warning=ExperimentalWarning "$entry/dist/cli/squeal.mjs" --version
+          check "$src/stable/plugins/claude-code/bin/squeal-launcher" ps --repo
+          if [[ -f $HOME/.local/share/squeal/native/previous.json ]]; then head -c 86 "$HOME/.local/share/squeal/native/previous.json"; echo; fi
           for h in $users; do hook "$h" UserPromptSubmit "after-$h"; done
           echo 'import test from "node:test"; test("flip",()=>{throw Error("MARK")});' >a.test.mjs
           sleep 4
@@ -163,10 +173,96 @@ jobs:
           fi
 
           if [[ $ROUTE = claude || $ROUTE = codex ]]; then
-            check squeal update --rollback --yes
+            case "$ROLLBACK" in
+              shell) check sh "$src/beta/install.sh" --rollback --yes ;;
+              forward)
+                check squeal update --source "$w/bundle" --version 0.2.0-beta.255 --yes
+                check sh "$src/install.sh" --native --version 0.2.0-beta.255 --release-source "$w/bundle" --yes
+                check squeal update --rollback --yes ;;
+              rust) check squeal update --rollback --yes ;;
+            esac
             check squeal --version
             snap rollback
             check squeal start
             check squeal ps --repo
             check squeal stop
           fi
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['26.13.0', '22.19.0', rust]
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CELL: ${{ matrix.node }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node == 'rust' && '26.13.0' || matrix.node }}
+      - name: Guard checks
+        run: |
+          set +e
+          set -uo pipefail
+          export TMPDIR=$RUNNER_TEMP/g
+          mkdir "$TMPDIR"; export RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup} CARGO_HOME=${CARGO_HOME:-$HOME/.cargo} HOME=$TMPDIR/home
+          mkdir "$HOME"; trap 'rm -rf -- "$RUNNER_TEMP/g"' EXIT
+          check() { echo "DO $*"; "$@"; echo "RC $?"; }
+          check node --version
+          pnpm install --frozen-lockfile >"$TMPDIR/install.log" 2>&1 || { tail -25 "$TMPDIR/install.log"; exit 1; }
+          if [[ $CELL = 26* ]]; then
+            check pnpm run lint
+            check pnpm run typecheck
+          fi
+          check pnpm run build
+          git diff --stat -- plugins
+          git diff --binary -- plugins >"$RUNNER_TEMP/bundles.patch"
+          git rev-parse HEAD:plugins/codex HEAD:plugins/codex/seed
+          check git diff --exit-code -- plugins/codex
+          # Redirect hard-coded fixture scratch paths on this disposable runner only.
+          sed -i 's|scratchDir("/tmp/sq-")|scratchDir(process.env.TMPDIR + "/sq-")|' test/harness/bundle-helpers.ts
+          sed -i 's|mkdtempSync("/tmp/sq-beta-")|mkdtempSync(process.env.TMPDIR + "/sq-beta-")|' test/cli/install-sh-rust.test.ts
+          if [[ $CELL = rust ]]; then
+            cd rust
+            check rustup toolchain install
+            check cargo fmt --all -- --check
+            sed -i 's|fs::canonicalize("/tmp")|fs::canonicalize(std::env::temp_dir())|' crates/squeal-cli/tests/update/mod.rs
+            export CARGO_PROFILE_TEST_DEBUG=0
+            cargo test --locked -p squeal-cli --test cli -- update::launchers:: --test-threads=1 >"$TMPDIR/cargo.log" 2>&1; echo "cargo RC $?"; tail -48 "$TMPDIR/cargo.log"
+            cd ..
+            check pnpm exec vitest run test/cli/install-sh-claude-cached.test.ts
+            exit 0
+          fi
+          check pnpm exec vitest run test/harness/claude-native.test.ts test/harness/launcher-copy.test.ts test/harness/plugin.test.ts test/harness/fast-path.test.ts test/harness/dropped-args.test.ts test/cli/launcher.test.ts test/cli/launcher-one-node.test.ts test/cli/launcher-antigravity.test.ts test/cli/install-sh-claude-cached.test.ts
+          check pnpm exec vitest run test/cli/install-sh-rust.test.ts -t 'wrappers|harness-local launchers'
+          if [[ $CELL = 26* ]]; then
+            git show HEAD:plugins/claude-code/hooks/run | sed '/^# A marketplace refresh/,/^done$/d' >"$TMPDIR/before"; chmod +x "$TMPDIR/before"
+            sha256sum "$TMPDIR/before" plugins/claude-code/hooks/run
+            mkdir "$TMPDIR/bare"
+            python3 - <<'PY'
+          import os,pathlib,subprocess,statistics,time,json
+          tmp=pathlib.Path(os.environ['TMPDIR']); root=pathlib.Path.cwd()/'plugins/claude-code'; bare=tmp/'bare'
+          for event,action,flags in [('SessionStart','session-start',[]),('PreToolUse','pre-tool-use',['--if-squeal'])]:
+            pairs=[]
+            for i in range(34):
+              pair=[0,0]
+              for idx in [i%2,1-i%2]:
+                cmd=[[tmp/'before',root/'hooks/run'][idx],*flags,'node','--disable-warning=ExperimentalWarning',root/'dist'/(action+'.mjs')]
+                payload=json.dumps(dict(cwd=str(bare),session_id='cost',hook_event_name=event,source='startup')).encode()
+                t=time.perf_counter_ns(); res=subprocess.run(cmd,cwd=bare,input=payload,capture_output=True,timeout=3); pair[idx]=round((time.perf_counter_ns()-t)/1e6,3)
+                assert res.returncode==0 and not res.stderr,(cmd,res)
+              if i>=4: pairs.append(pair)
+            b,a=map(statistics.median,zip(*pairs));print('MEASURE',event,len(pairs),b,a,'delta',round(a-b,3),'paired',statistics.median(y-x for x,y in pairs),pairs)
+          PY
+          fi
+      - uses: actions/upload-artifact@v4
+        if: matrix.node == '26.13.0'
+        with:
+          name: guard-build
+          path: ${{ runner.temp }}/bundles.patch
+          retention-days: 1

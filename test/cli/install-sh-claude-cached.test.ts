@@ -17,6 +17,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 
@@ -28,11 +29,12 @@ const digest = (bytes: string | Buffer) => createHash("sha256").update(bytes).di
 const contents = (path: string) => readFileSync(path, "utf8");
 const mode = (path: string) => statSync(path).mode & 0o777;
 
-// The three shipped bodies of plugins/claude-code/hooks/run, rebuilt from the
-// current one: 0.1.633+ (ffec4231a2), 0.1.630 (9a8504f0a4), 0.1.230 (3bd95a6e60).
+// The shipped bodies of plugins/claude-code/hooks/run, rebuilt from the
+// current one: 0.1.633 to 0.1.812 (ffec4231a2), 0.1.630 (9a8504f0a4), 0.1.230 (3bd95a6e60).
 const current = contents("plugins/claude-code/hooks/run");
 const guard = current.slice(0, current.indexOf("\nfi\n") + 4);
-const v630 = current
+const v812 = current.replace(/# A marketplace refresh.*?\ndone\n/s, "");
+const v630 = v812
   .replace(
     "# The command is node or a path ending in /node; the carry keeps that path.\ncase $1 in node | */node)",
     'if [ "$1" = node ]; then',
@@ -41,7 +43,7 @@ const v630 = current
   .replace('set -- "$node_cmd" --import', "set -- node --import")
   .replace("  ;;\nesac\nexec", "fi\nexec");
 const v230 = `${guard}exec "$@"\n`;
-const shipped = { "0.1.230": v230, "0.1.630": v630, "0.1.812": current };
+const shipped = { "0.1.230": v230, "0.1.630": v630, "0.1.812": v812, guard: current };
 
 function nativeRunner(home: string) {
   const launch = contents(join(home, "bin/squeal")).split("\n").slice(2).join("\n");
@@ -56,7 +58,7 @@ ${launch}`;
 }
 
 function fixture() {
-  const home = realpathSync(mkdtempSync("/tmp/sq-428-"));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "sq-428-")));
   onTestFinished(() => rmSync(home, { recursive: true, force: true }));
   const tools = join(home, "tools");
   const env = {
@@ -154,7 +156,7 @@ function expectOriginals(roots: Map<string, string>) {
   }
 }
 
-it("pins the three shipped runners, which share one guard", () => {
+it("pins the shipped runners, which share one guard", () => {
   const pinned = contents(script).match(/const claudeRunners = new Set\(\[([^\]]+)\]\)/)?.[1];
   const hashes = [...(pinned ?? "").matchAll(/'([0-9a-f]{64})'/g)].map((m) => m[1]);
   expect(hashes).toEqual(Object.values(shipped).map(digest));

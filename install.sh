@@ -2494,7 +2494,9 @@ function recognizedLauncher(bytes) {
     return commands[2]==='exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/../dist/cli/$cli.mjs" "$@"';
   // Spec 025 (9a8504f0a4): the plugins differ only in comments. Pin all
   // commands, including the proxy and compile-cache blocks, not just the exec.
-  return hash(commands.join('\n'))==='e7b31a80ea1ea0a6a58f601b222f75dc631665368494c8e0bba08b6f73fa700d';
+  const digest = hash(commands.join('\n'));
+  return digest==='e7b31a80ea1ea0a6a58f601b222f75dc631665368494c8e0bba08b6f73fa700d' ||
+    digest==='a510e5c3292ab01a0c2943aae3da6a20a97c4cec36b107a6f134cc23b0e2f938'; // Claude's native guard (032-1170)
 }
 function manageLauncher(path,script=launcherScript) {
   const old = snapshot(path);
@@ -2632,11 +2634,12 @@ process.exitCode = spawnSync(${JSON.stringify(exe)}, ['hook','codex','${event}']
 // <plugin>/hooks/run node ... /dist/<event>.mjs, so a new hooks.json alone
 // let an open session start a TS daemon after the switch (032-428). Point
 // the shipped runners at the native hook as update/harness.rs does. Accept
-// only the three shipped bodies (0.1.230, 0.1.630, 0.1.633+), and keep
+// only shipped bodies, including the native guard (032-1170), and keep
 // their shared --if-squeal guard, taken from the shipped original.
 const claudeRunners = new Set(['ae33544332cb950de89c313d3440f496074c4cbf62ff18f574eb2ef4c06df18d',
   'fd29401319da036e0297483cc057a15535cd11b9bb5fa125b89d4b0d044c679f',
-  '19ed6faae136b93a732c92a7dd4a2dfc0e9520f13c93b0471bf7bf060fc1612c']);
+  '19ed6faae136b93a732c92a7dd4a2dfc0e9520f13c93b0471bf7bf060fc1612c',
+  '33cf78b8b0297b9bac337ea176155b42f38dfc3cec699e203eb4dfeb5f4ecea2']);
 function claudeRunner(dir) {
   const path = join(dir,'hooks/run');
   const before = snapshot(path);

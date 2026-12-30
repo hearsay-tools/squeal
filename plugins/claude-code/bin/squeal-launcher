@@ -29,6 +29,39 @@
 # Every plugin ships this same file; `squeal update` re-copies it when the
 # format line above grows.
 set -eu
+# 032-1170: install.sh and the Rust updater share current and previous.json.
+# The versions directory and the shell's ownership list can outlive rollback.
+# An interrupted switch is for the installer to repair, never a reason to run TS.
+repair() {
+  message='SQUEAL · Native Squeal is unavailable or the switch is incomplete. Mount the native installation or rerun install.sh --native --version <installed-version> with the original installation paths.'
+  if [ "${1-}" != hook ]; then printf '%s\n' "$message" >&2; exit 1; fi
+  [ "${3-}" = session-start ] || exit 0
+  if [ ! -t 0 ] && grep -q '"SubagentStart"'; then exit 0; fi
+  printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$message"
+  exit 0
+}
+native=${SQUEAL_NATIVE_HOME:-${XDG_DATA_HOME:-${HOME:-}/.local/share}/squeal/native}
+if [ -e "$native/pending.json" ] || [ -L "$native/pending.json" ]; then repair "$@"; fi
+history=$native/previous.json
+if [ -L "$native/current" ] || [ -e "$native/current" ] || [ -e "$history" ] || [ -L "$history" ]; then
+  case $native in /*) ;; *) repair "$@" ;; esac
+  target=$(readlink "$native/current") || repair "$@"
+  version=${target#versions/}
+  case $version in *[!0-9A-Za-z.-]*) repair "$@" ;; esac
+  [ "$target" = "versions/$version" ] &&
+    printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$' || repair "$@"
+  # Both installers write this compact header before potentially large backups.
+  prefix='{"schemaVersion":1,"version":"'"$version"'","originals":['
+  [ -f "$history" ] && [ ! -L "$history" ] &&
+    [ "$(head -c "${#prefix}" "$history")" = "$prefix" ] || repair "$@"
+  exe=$native/$target/bin/squeal
+  for path in "$native/versions" "$native/$target" "$native/$target/bin" "$exe"; do
+    [ ! -L "$path" ] || repair "$@"
+  done
+  [ -f "$exe" ] && [ -x "$exe" ] &&
+    actual=$("$exe" --version </dev/null 2>/dev/null) && [ "$actual" = "$version" ] || repair "$@"
+  exec "$exe" "$@"
+fi
 # Squeal's Node floor, engines.node in package.json (011-86).
 NODE_FLOOR=22.19
 command -v node >/dev/null 2>&1 || {

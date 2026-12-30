@@ -3,6 +3,12 @@
 # its own bundle, which loads only its code (spec 014 goal 6).
 cli=squeal
 [ "${1-}" = ps ] && cli=ps
+# The terminal and Bash tool must agree, even after a marketplace refresh.
+native=${SQUEAL_NATIVE_HOME:-${XDG_DATA_HOME:-${HOME:-}/.local/share}/squeal/native}
+for marker in current previous.json pending.json; do
+  [ -e "$native/$marker" ] || [ -L "$native/$marker" ] || continue
+  exec "${0%/*}/squeal-launcher" "$@"
+done
 # Spec 025 D7: the commands that start without NODE_USE_ENV_PROXY's proxy setup.
 case ${1-} in
   status | why | failures | checks | ps | start | stop | run | retry | hold | lint | code | impact | reach | --version | -v | --help | -h | help) carry=1 ;;
