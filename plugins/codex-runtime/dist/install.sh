@@ -2148,9 +2148,7 @@ const previousDist = {
   opencode:'f0a4821d43c2ab34c28891989adfe2f6ff708fd39b8151ae2f0679de3732aab0',
   antigravity:'337726a047e7d451d2b4b28bdd4dc0aa3233db9b9a70d9052d01f8a645b7eeb2'
 };
-function retain(dir,name) {
-  const path = join(home,'rollback/0.1.812',name);
-  if (records.has(path)) return true;
+function retain(dir,roles) {
   if (!stat(join(dir,'dist/cli/squeal.mjs'))?.isFile()) return false;
   const files = [];
   function collect(rel) {
@@ -2165,9 +2163,12 @@ function retain(dir,name) {
   }
   collect('dist');
   const parts = files.sort().map(path=>({path,data:fs.readFileSync(join(dir,path)),mode:path.startsWith('dist/cli/')?0o755:0o644}));
-  if (hash(parts.map(f=>`${f.path} ${hash(f.data)}\n`).join(''))!==previousDist[name]) return false;
+  const digest = hash(parts.map(f=>`${f.path} ${hash(f.data)}\n`).join(''));
+  const name = Object.keys(previousDist).find(role=>previousDist[role]===digest);
+  if (!name || roles.has(name)) return;
+  const path = join(home,'rollback/0.1.812',name);
   tree(path,{dir,files:parts,retained:true});
-  return true;
+  roles.add(name);
 }
 function saveTarget(before,version) {
   if (!stableRelease || version.includes('-')) return;
@@ -2185,15 +2186,12 @@ function saveTarget(before,version) {
     check(!recorded || recorded===digest,'previous bundle manifest changed');
     target = from+' '+digest;
   } else {
-    const roles = [];
-    for (const name of Object.keys(previousDist)) {
-      const roots = [join(home,'rollback/0.1.812',name),...stableTrees];
-      if (roots.some(dir=>{
-        if (!dir.endsWith('/0.1.812') && dir!==ANTIGRAVITY_PLUGIN && dir!==roots[0]) return false;
-        return retain(dir,name);
-      })) roles.push(name);
+    const roles = new Set();
+    for (const dir of stableTrees) {
+      if (dir.endsWith('/0.1.812') || dir===ANTIGRAVITY_PLUGIN || dirname(dir)===join(home,'rollback/0.1.812'))
+        retain(dir,roles);
     }
-    target = roles.length ? '0.1.812 '+roles.join(',') : 'none';
+    target = roles.size ? '0.1.812 '+[...roles].join(',') : 'none';
   }
   replace(marker,snapshot(marker),regular(target,0o600));
 }
@@ -3004,6 +3002,11 @@ async function run() {
   loadHistory(before);
   const previous = records.get(launcher);
   const active = records.has(current);
+  if (v.rollback && stableRelease && before && !JSON.parse(content(before)).version.includes('-')) {
+    // The Rust command verifies and selects exactly one previous version.
+    execFileSync(exe,['update','--rollback'],{stdio:'inherit'});
+    return;
+  }
   if (v.rollback || v.uninstall) {
     check(!v.rollback || previous?.original, 'no previous TypeScript installation to restore');
     for (const [path,r] of records) {
@@ -3019,6 +3022,10 @@ async function run() {
       records.delete(path);
     }
     replace(history,before,null);
+    if (v.uninstall) for (const name of ['rollback-pin','rollback-target']) {
+      const marker=join(home,name);
+      replace(marker,snapshot(marker),null);
+    }
     for (const [path,r] of records) {
       const matched = r.files.filter(name=>ownedFile(r,name));
       if (!v.rollback || !r.bundle) {
