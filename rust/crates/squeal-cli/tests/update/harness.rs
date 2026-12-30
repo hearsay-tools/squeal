@@ -106,6 +106,47 @@ fn switches_installed_wrappers_then_restores_original_bytes() {
     );
 }
 
+/// The guard in Antigravity's runner reads the input to find the workspace.
+#[test]
+fn antigravity_hooks_get_their_input_after_the_switch() {
+    let shipped = include_str!("../../../../../plugins/antigravity/hooks/run");
+    let (guard, _) = shipped.split_once("# Spec 025 D7:").unwrap();
+    // As an earlier switch left it, too: the next one repairs it.
+    let silent = format!("{guard}# Native hook\nexit 0\n");
+    for original in [shipped, &silent] {
+        let tmp = temp();
+        let home = tmp.path();
+        let binary = home.join("squeal");
+        fs::write(&binary, fixture::script("0.2.0", "echo native \"$@\"; cat")).unwrap();
+        pack(home, &binary, "0.2.0");
+        fs::write(home.join("bin/squeal"), "# squeal-launcher format 10\n").unwrap();
+        let plugin = home.join(".gemini/config/plugins/squeal");
+        let run = plugin.join("hooks/run");
+        fs::create_dir_all(run.parent().unwrap()).unwrap();
+        fs::write(&run, original).unwrap();
+        ok(isolated(home, BIN).args(["update", "--yes"]));
+        let input = home.join("input.json");
+        let text = "{\"toolCall\":\"caf\u{e9} %s \\n\"}\n\n";
+        fs::write(&input, text).unwrap();
+        for event in ["session-start", "pre-invocation", "pre-tool-use", "stop"] {
+            let mut cmd = isolated(home, "sh");
+            cmd.current_dir(&plugin).arg("./hooks/run");
+            if event != "session-start" {
+                cmd.arg("--if-squeal");
+            }
+            cmd.args(["node", "--disable-warning=ExperimentalWarning"])
+                .arg(format!("./dist/{event}.mjs"))
+                .stdin(fs::File::open(&input).unwrap());
+            assert_eq!(
+                ok(&mut cmd),
+                format!("native hook antigravity {event}\n{text}")
+            );
+        }
+        ok(isolated(home, BIN).args(["update", "--yes", "--rollback"]));
+        assert_eq!(fs::read_to_string(&run).unwrap(), original);
+    }
+}
+
 #[test]
 fn antigravity_session_uses_the_updated_data_launcher_until_rollback() {
     if !has_packer() {
