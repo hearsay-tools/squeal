@@ -1,0 +1,64 @@
+name: Review first copy 1216
+on:
+  push:
+    branches: ['probe/1216-c392-*']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      PIN: 57f2de3b720c694fd3fa52c42a5dc1cac4b3a6bb
+      BETA: a7b6f6c4a71d4ce9e685c44cec2847d64aaf9c03
+      STABLE: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+      BEFORE: d586f9388de660b85e16a24ea261fe8653981b37
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Pin reviewed source
+        run: |
+          set -eu
+          mkdir "$RUNNER_TEMP/fixture"
+          echo "TMPDIR=$RUNNER_TEMP/fixture" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/fixture/target" >> "$GITHUB_ENV"
+          echo "CASE=${GITHUB_REF_NAME##*-}" >> "$GITHUB_ENV"
+          cp -r review-driver "$RUNNER_TEMP/fixture/driver"
+          git checkout --detach "$PIN"
+          test "$(git rev-parse HEAD)" = "$PIN"
+          test "$(git rev-parse HEAD^^)" = "$BEFORE"
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD
+          cd rust && rustup toolchain install && rustc --version
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BETA }}
+          path: beta
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.STABLE }}
+          path: stable
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - name: Verify clients
+        run: |
+          mv beta stable "$TMPDIR/"
+          for pair in beta:$BETA stable:$STABLE; do
+            path="$TMPDIR/${pair%:*}"
+            git -C "$path" rev-parse HEAD
+            test "$(git -C "$path" rev-parse HEAD)" = "${pair#*:}"
+            test -z "$(git -C "$path" status --porcelain)"
+          done
+          node --version
+      - name: Exercise copy
+        if: env.CASE != 'crates'
+        working-directory: rust
+        run: bash "$TMPDIR/driver/run.sh"
