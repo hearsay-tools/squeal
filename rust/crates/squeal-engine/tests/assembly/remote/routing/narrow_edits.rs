@@ -179,7 +179,7 @@ fn a_lost_machine_withholds_every_file_after_the_edit() {
     assert!(w.e.withheld().covers("app") && !w.e.control().ready);
     fs::remove_file(t.0.join("no-ssh")).unwrap();
     fs::write(t.0.join("resolved"), r#"{"alias":"moved"}"#).unwrap();
-    w.e.retry_failed();
+    w.e.remote().unwrap().reach_now();
     w.e.reconcile();
     w.settled();
     assert!(w.e.withheld().is_empty());
