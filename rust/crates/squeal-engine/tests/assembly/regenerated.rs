@@ -153,7 +153,7 @@ fn observed(names: &[&str]) -> Seed {
         "paths"=>array!["gen/built.mjs",format!("__snapshots__/{name}.test.mjs.snap")],"directories"=>array![]
     }).collect::<Vec<_>>();
     Seed {
-        observed: Some(object! {"observed"=>squeal_json::Value::Array(rows.into())}),
+        observed: Some(object! {"observed"=>squeal_json::Value::Array(rows)}),
         ..Seed::default()
     }
 }
