@@ -1,0 +1,45 @@
+name: Rust
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  messages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GIT_NO_REPLACE_OBJECTS: "1"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          path: stable
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+      - name: Build exact stable tag
+        working-directory: stable
+        run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Published beta
+        run: |
+          mkdir -p "$RUNNER_TEMP/s5-beta" "$RUNNER_TEMP/s5-tmp" "$RUNNER_TEMP/s5-out"
+          gh release download squeal--v0.2.0-beta.255 -R hearsay-tools/squeal -p squeal-linux-x64.tar.gz -O "$RUNNER_TEMP/s5-beta.tar.gz"
+          echo 'dcb2e99334222151be859da99049716fbebddfbb3b1baeb7c45c7e85a6adfdce  '"$RUNNER_TEMP/s5-beta.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/s5-beta.tar.gz" -C "$RUNNER_TEMP/s5-beta"
+      - name: Paired normal use
+        run: |
+          set +e
+          export TMPDIR="$RUNNER_TEMP/s5-tmp"
+          python3 -u docs/specifications/032-rust-core/research/probes/stable-02-messages/paired.py "$PWD/stable/plugins/claude-code/dist/cli/squeal.mjs" "$RUNNER_TEMP/s5-beta/bin/squeal" "$RUNNER_TEMP/s5-out" > "$RUNNER_TEMP/s5-out/raw.log" 2>&1
+          code=$?
+          cat "$RUNNER_TEMP/s5-out/raw.log"
+          echo "PROBE_EXIT=$code"
+          exit "$code"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s5-messages
+          path: ${{ runner.temp }}/s5-out

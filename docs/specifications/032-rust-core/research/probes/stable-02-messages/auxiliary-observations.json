@@ -1,0 +1,208 @@
+[
+  {
+    "side": "stable",
+    "label": "start",
+    "args": [
+      "start"
+    ],
+    "code": 0,
+    "stdout": "Squeal daemon spawned for <fixture>/stable/repo\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+    "stderr": ""
+  },
+  {
+    "side": "stable",
+    "label": "smoke",
+    "args": [
+      "run",
+      "--all",
+      "--wait",
+      "12000"
+    ],
+    "code": 0,
+    "stdout": "Checkpoint 8844bdd7-0587-4df3-ae12-7ffccf781aa4 completed at revision 0: no known failures; 1 test file, 0 already current, 1 run now\nCheckpoint 8844bdd7-0587-4df3-ae12-7ffccf781aa4 started at revision 0: 1 test file to run, 0 already current\n\nRevision: 0\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nMore: `squeal status --full` adds the worktree and daemon and 2 notes\n",
+    "stderr": ""
+  },
+  {
+    "side": "stable",
+    "label": "smoke-status",
+    "args": [
+      "status",
+      "--full",
+      "--json"
+    ],
+    "code": 0,
+    "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"0d5425453a93c861\",\n  \"worktreeRoot\": \"<fixture>/stable/repo\",\n  \"revision\": 0,\n  \"counts\": {\n    \"current\": 2,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 1,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 0\n  },\n  \"testFileCounts\": {\n    \"current\": 1,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": true,\n    \"lastCompletedRevision\": 0\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"a9bff5d17f1d69b767f8b6caf9c79abedda3d4f5\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798605963930\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 2,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 1,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 1,\n    \"testFilesWithoutChecks\": 0,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [\n    {\n      \"at\": 1798605964401,\n      \"revision\": 0,\n      \"text\": \"node-test project \\\"unit\\\": 1 test file(s) loaded nothing beyond themselves and a manifest when they ran, so what they reach through a spawned process or a file read enters no key; declare it in the top-level \\\"inputs\\\" of squeal.config.json (a list of globs for every test file, or a map from a test-file glob to globs): x.test.cjs\"\n    }\n  ],\n  \"runsOpen\": 0,\n  \"outstanding\": [],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  }\n}\n",
+    "stderr": ""
+  },
+  {
+    "side": "stable",
+    "label": "feed-before",
+    "args": [
+      "-c",
+      "import json,sqlite3; c=sqlite3.connect('file:.git/squeal/store.sqlite?mode=ro',uri=True); print(json.dumps(c.execute(\"SELECT key,value FROM meta WHERE key LIKE 'feed-delivered:%' OR key LIKE 'edit-timings:%' OR key LIKE 'rekeyed.%' ORDER BY key\").fetchall())); c.close()"
+    ],
+    "code": 0,
+    "stdout": "[[\"feed-delivered:0d5425453a93c861\", \"1798605964278\"]]\n",
+    "stderr": ""
+  },
+  {
+    "side": "stable",
+    "label": "feed-after",
+    "args": [
+      "-c",
+      "import json,sqlite3; c=sqlite3.connect('file:.git/squeal/store.sqlite?mode=ro',uri=True); print(json.dumps(c.execute(\"SELECT key,value FROM meta WHERE key LIKE 'feed-delivered:%' OR key LIKE 'edit-timings:%' OR key LIKE 'rekeyed.%' ORDER BY key\").fetchall())); c.close()"
+    ],
+    "code": 0,
+    "stdout": "[[\"feed-delivered:0d5425453a93c861\", \"1798605964278\"]]\n",
+    "stderr": ""
+  },
+  {
+    "side": "stable",
+    "label": "container-a",
+    "args": [
+      "status",
+      "--full",
+      "--json"
+    ],
+    "code": 0,
+    "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"0d5425453a93c861\",\n  \"worktreeRoot\": \"<fixture>/stable/repo\",\n  \"revision\": 1,\n  \"commit\": {\n    \"head\": \"a9bff5d17f1d69b767f8b6caf9c79abedda3d4f5\",\n    \"sinceHead\": 1,\n    \"dirty\": true\n  },\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 0\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": 0\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 1,\n  \"runnerPartPending\": false,\n  \"head\": \"a9bff5d17f1d69b767f8b6caf9c79abedda3d4f5\",\n  \"dirty\": true,\n  \"dirtyObservedAt\": 1,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798605983938\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 0,\n    \"testFilesWithoutChecks\": 0,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [],\n  \"daemonNotes\": [\n    {\n      \"at\": 1798605964401,\n      \"revision\": 0,\n      \"text\": \"node-test project \\\"unit\\\": 1 test file(s) loaded nothing beyond themselves and a manifest when they ran, so what they reach through a spawned process or a file read enters no key; declare it in the top-level \\\"inputs\\\" of squeal.config.json (a list of globs for every test file, or a map from a test-file glob to globs): x.test.cjs\"\n    },\n    {\n      \"at\": 1798605985688,\n      \"revision\": 1,\n      \"text\": \"squeal.config.json changed; policy reloaded\"\n    },\n    {\n      \"at\": 1798605985691,\n      \"revision\": 1,\n      \"text\": \"project \\\"py\\\" runs in container target \\\"a\\\", which this machine has not allowed: its files stay unknown. Run `squeal setup --allow-container a` to allow it in <stable-home>/.config/squeal/containers.json. Allowing it lets Squeal run docker, and access to the Docker socket is root-equivalent on this host.\",\n      \"topic\": \"container:pytest:py\"\n    }\n  ],\n  \"containers\": \"container a (unconsented, build-content)\",\n  \"runsOpen\": 0,\n  \"outstanding\": [],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  }\n}\n",
+    "stderr": ""
+  },
+  {
+    "side": "stable",
+    "label": "container-b",
+    "args": [
+      "status",
+      "--full",
+      "--json"
+    ],
+    "code": 0,
+    "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"0d5425453a93c861\",\n  \"worktreeRoot\": \"<fixture>/stable/repo\",\n  \"revision\": 2,\n  \"commit\": {\n    \"head\": \"a9bff5d17f1d69b767f8b6caf9c79abedda3d4f5\",\n    \"sinceHead\": 2,\n    \"dirty\": true\n  },\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 0\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": 0\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 2,\n  \"runnerPartPending\": false,\n  \"head\": \"a9bff5d17f1d69b767f8b6caf9c79abedda3d4f5\",\n  \"dirty\": true,\n  \"dirtyObservedAt\": 2,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798605983938\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 0,\n    \"testFilesWithoutChecks\": 0,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [],\n  \"daemonNotes\": [\n    {\n      \"at\": 1798605964401,\n      \"revision\": 0,\n      \"text\": \"node-test project \\\"unit\\\": 1 test file(s) loaded nothing beyond themselves and a manifest when they ran, so what they reach through a spawned process or a file read enters no key; declare it in the top-level \\\"inputs\\\" of squeal.config.json (a list of globs for every test file, or a map from a test-file glob to globs): x.test.cjs\"\n    },\n    {\n      \"at\": 1798605985688,\n      \"revision\": 1,\n      \"text\": \"squeal.config.json changed; policy reloaded\"\n    },\n    {\n      \"at\": 1798605988854,\n      \"revision\": 2,\n      \"text\": \"squeal.config.json changed; policy reloaded\"\n    },\n    {\n      \"at\": 1798605988856,\n      \"revision\": 2,\n      \"text\": \"project \\\"py\\\" runs in container target \\\"b\\\", which this machine has not allowed: its files stay unknown. Run `squeal setup --allow-container b` to allow it in <stable-home>/.config/squeal/containers.json. Allowing it lets Squeal run docker, and access to the Docker socket is root-equivalent on this host.\",\n      \"topic\": \"container:pytest:py\"\n    }\n  ],\n  \"containers\": \"container b (unconsented, build-content)\",\n  \"runsOpen\": 0,\n  \"outstanding\": [],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  }\n}\n",
+    "stderr": ""
+  },
+  {
+    "side": "stable",
+    "label": "container-None",
+    "args": [
+      "status",
+      "--full",
+      "--json"
+    ],
+    "code": 0,
+    "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"0d5425453a93c861\",\n  \"worktreeRoot\": \"<fixture>/stable/repo\",\n  \"revision\": 3,\n  \"commit\": {\n    \"head\": \"a9bff5d17f1d69b767f8b6caf9c79abedda3d4f5\",\n    \"sinceHead\": 3,\n    \"dirty\": true\n  },\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 1\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 1\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": 0\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 3,\n  \"runnerPartPending\": false,\n  \"head\": \"a9bff5d17f1d69b767f8b6caf9c79abedda3d4f5\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"down\",\n    \"since\": 1798605983938,\n    \"heartbeatLate\": {\n      \"ageMs\": 11131\n    }\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 1,\n    \"testFilesWithoutChecks\": 1,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [],\n  \"daemonNotes\": [\n    {\n      \"at\": 1798605964401,\n      \"revision\": 0,\n      \"text\": \"node-test project \\\"unit\\\": 1 test file(s) loaded nothing beyond themselves and a manifest when they ran, so what they reach through a spawned process or a file read enters no key; declare it in the top-level \\\"inputs\\\" of squeal.config.json (a list of globs for every test file, or a map from a test-file glob to globs): x.test.cjs\"\n    },\n    {\n      \"at\": 1798605985688,\n      \"revision\": 1,\n      \"text\": \"squeal.config.json changed; policy reloaded\"\n    },\n    {\n      \"at\": 1798605988854,\n      \"revision\": 2,\n      \"text\": \"squeal.config.json changed; policy reloaded\"\n    },\n    {\n      \"at\": 1798605988856,\n      \"revision\": 2,\n      \"text\": \"project \\\"py\\\" runs in container target \\\"b\\\", which this machine has not allowed: its files stay unknown. Run `squeal setup --allow-container b` to allow it in <stable-home>/.config/squeal/containers.json. Allowing it lets Squeal run docker, and access to the Docker socket is root-equivalent on this host.\",\n      \"topic\": \"container:pytest:py\"\n    },\n    {\n      \"at\": 1798605992023,\n      \"revision\": 3,\n      \"text\": \"squeal.config.json changed; policy reloaded\"\n    },\n    {\n      \"at\": 1798605992217,\n      \"revision\": 3,\n      \"text\": \"pytest project \\\"py\\\": no Python environment (looked at py/.venv, py/.pdm-python), so Squeal runs none of its tests and inherits none of their results. No lockfile or requirements file names an install, so create `.venv` in py with the project's own install (`python -m venv .venv`, then its documented `pip install` into `.venv/bin/pip`): Squeal then inherits the results other worktrees recorded for the same code and environment, and runs the rest.\",\n      \"topic\": \"pytest-environment:py\"\n    }\n  ],\n  \"unknownTestFiles\": {\n    \"total\": 1,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"py\",\n          \"path\": \"py/tests/test_a.py\"\n        },\n        \"ran\": false,\n        \"reason\": \"pytest: pytest project \\\"py\\\": no Python environment (looked at py/.venv, py/.pdm-python), so Squeal runs none of its tests and inherits none of their results. No lockfile or requirements file names an install, so create `.venv` in py with the project's own install (`python -m venv .venv`, then its documented `pip install` into `.venv/bin/pip`): Squeal then inherits the results other worktrees recorded for the same code and environment, and runs the rest.\",\n        \"samples\": []\n      }\n    ]\n  },\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"no-daemon\",\n        \"since\": 1798605983938,\n        \"revision\": 3\n      },\n      \"files\": []\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  }\n}\n",
+    "stderr": ""
+  },
+  {
+    "side": "stable",
+    "label": "stop",
+    "args": [
+      "stop"
+    ],
+    "code": 0,
+    "stdout": "Squeal daemon stopped for <fixture>/stable/repo; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+    "stderr": ""
+  },
+  {
+    "side": "beta",
+    "label": "start",
+    "args": [
+      "start"
+    ],
+    "code": 0,
+    "stdout": "Squeal daemon spawned for <fixture>/beta/repo\n\nRevision: 0 \u00b7 141f0530 + 0, dirty not known\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+    "stderr": ""
+  },
+  {
+    "side": "beta",
+    "label": "smoke",
+    "args": [
+      "run",
+      "--all",
+      "--wait",
+      "12000"
+    ],
+    "code": 0,
+    "stdout": "Checkpoint 1527d951-e005-4d33-bcb8-d91a3131f4fa completed at revision 0: no known failures; 1 test file, 0 already current, 1 run now\nCheckpoint 1527d951-e005-4d33-bcb8-d91a3131f4fa started at revision 0: 1 test file to run, 0 already current\n\nRevision: 0 \u00b7 141f0530 + 0, dirty not known\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nMore: `squeal status --full` adds the worktree and daemon and 2 notes\n\n",
+    "stderr": ""
+  },
+  {
+    "side": "beta",
+    "label": "smoke-status",
+    "args": [
+      "status",
+      "--full",
+      "--json"
+    ],
+    "code": 0,
+    "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"7b3f8c54541c4095\",\n  \"worktreeRoot\": \"<fixture>/beta/repo\",\n  \"revision\": 0,\n  \"commit\": {\n    \"head\": \"141f0530afd55e7efd86b6df1ad2466fb2010957\",\n    \"sinceHead\": 0,\n    \"dirty\": false\n  },\n  \"counts\": {\n    \"current\": 2,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 1,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 0\n  },\n  \"testFileCounts\": {\n    \"current\": 1,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": true,\n    \"lastCompletedRevision\": 0\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"141f0530afd55e7efd86b6df1ad2466fb2010957\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798605995687\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 2,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 1,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 1,\n    \"testFilesWithoutChecks\": 0,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [\n    {\n      \"at\": 1798605995619,\n      \"revision\": 0,\n      \"text\": \"node-test project \\\"unit\\\": 1 test file(s) loaded nothing beyond themselves and a manifest when they ran, so what they reach through a spawned process or a file read enters no key; declare it in the top-level \\\"inputs\\\" of squeal.config.json (a list of globs for every test file, or a map from a test-file glob to globs): x.test.cjs\"\n    }\n  ],\n  \"runsOpen\": 0,\n  \"outstanding\": [],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  }\n}\n",
+    "stderr": ""
+  },
+  {
+    "side": "beta",
+    "label": "feed-before",
+    "args": [
+      "-c",
+      "import json,sqlite3; c=sqlite3.connect('file:.git/squeal/store.sqlite?mode=ro',uri=True); print(json.dumps(c.execute(\"SELECT key,value FROM meta WHERE key LIKE 'feed-delivered:%' OR key LIKE 'edit-timings:%' OR key LIKE 'rekeyed.%' ORDER BY key\").fetchall())); c.close()"
+    ],
+    "code": 0,
+    "stdout": "[]\n",
+    "stderr": ""
+  },
+  {
+    "side": "beta",
+    "label": "feed-after",
+    "args": [
+      "-c",
+      "import json,sqlite3; c=sqlite3.connect('file:.git/squeal/store.sqlite?mode=ro',uri=True); print(json.dumps(c.execute(\"SELECT key,value FROM meta WHERE key LIKE 'feed-delivered:%' OR key LIKE 'edit-timings:%' OR key LIKE 'rekeyed.%' ORDER BY key\").fetchall())); c.close()"
+    ],
+    "code": 0,
+    "stdout": "[]\n",
+    "stderr": ""
+  },
+  {
+    "side": "beta",
+    "label": "container-a",
+    "args": [
+      "status",
+      "--full",
+      "--json"
+    ],
+    "code": 0,
+    "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"7b3f8c54541c4095\",\n  \"worktreeRoot\": \"<fixture>/beta/repo\",\n  \"revision\": 1,\n  \"commit\": {\n    \"head\": \"141f0530afd55e7efd86b6df1ad2466fb2010957\",\n    \"sinceHead\": 1,\n    \"dirty\": true\n  },\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 2,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 1,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 0\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 1\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": 0\n  },\n  \"failedRunners\": [\n    {\n      \"runner\": \"pytest\",\n      \"project\": \"py\",\n      \"reason\": \"Unconsented: project \\\"py\\\" runs in container target \\\"a\\\", which this machine has not allowed: its files stay unknown. Run `squeal setup --allow-container a` to allow it in <beta-home>/.config/squeal/containers.json. Allowing it lets Squeal run docker, and access to the Docker socket is root-equivalent on this host.\",\n      \"message\": \"the pytest runner of project py could not list its test files: Unconsented: project \\\"py\\\" runs in container target \\\"a\\\", which this machine has not allowed: its files stay unknown. Run `squeal setup --allow-container a` to allow it in <beta-home>/.config/squeal/containers.json. Allowing it lets Squeal run docker, and access to the Docker socket is root-equivalent on this host.\"\n    }\n  ],\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": true,\n  \"listingRunners\": [\n    \"pytest\"\n  ],\n  \"queueUnknown\": true,\n  \"head\": \"141f0530afd55e7efd86b6df1ad2466fb2010957\",\n  \"dirty\": true,\n  \"dirtyObservedAt\": 1,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798606018726\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 1,\n    \"testFilesWithoutChecks\": 0,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [],\n  \"daemonNotes\": [\n    {\n      \"at\": 1798605995619,\n      \"revision\": 0,\n      \"text\": \"node-test project \\\"unit\\\": 1 test file(s) loaded nothing beyond themselves and a manifest when they ran, so what they reach through a spawned process or a file read enters no key; declare it in the top-level \\\"inputs\\\" of squeal.config.json (a list of globs for every test file, or a map from a test-file glob to globs): x.test.cjs\"\n    },\n    {\n      \"at\": 1798606015837,\n      \"revision\": 1,\n      \"text\": \"squeal.config.json changed; policy reloaded\"\n    }\n  ],\n  \"unknownTestFiles\": {\n    \"total\": 1,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"unit\",\n          \"path\": \"x.test.cjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked\",\n        \"cause\": \"runner\"\n      }\n    ],\n    \"queueUnknown\": true\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"unlisted\",\n        \"revision\": 1,\n        \"callBoundMs\": 666000,\n        \"runners\": [\n          \"pytest\"\n        ]\n      },\n      \"files\": []\n    },\n    {\n      \"standing\": {\n        \"kind\": \"runner\",\n        \"reason\": \"no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked\"\n      },\n      \"files\": [\n        {\n          \"project\": \"unit\",\n          \"path\": \"x.test.cjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  }\n}\n",
+    "stderr": ""
+  },
+  {
+    "side": "beta",
+    "label": "container-b",
+    "args": [
+      "status",
+      "--full",
+      "--json"
+    ],
+    "code": 0,
+    "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"7b3f8c54541c4095\",\n  \"worktreeRoot\": \"<fixture>/beta/repo\",\n  \"revision\": 2,\n  \"commit\": {\n    \"head\": \"141f0530afd55e7efd86b6df1ad2466fb2010957\",\n    \"sinceHead\": 2,\n    \"dirty\": true\n  },\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 2,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 1,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 0\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 1\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": 0\n  },\n  \"failedRunners\": [\n    {\n      \"runner\": \"pytest\",\n      \"project\": \"py\",\n      \"reason\": \"Unconsented: project \\\"py\\\" runs in container target \\\"b\\\", which this machine has not allowed: its files stay unknown. Run `squeal setup --allow-container b` to allow it in <beta-home>/.config/squeal/containers.json. Allowing it lets Squeal run docker, and access to the Docker socket is root-equivalent on this host.\",\n      \"message\": \"the pytest runner of project py could not list its test files: Unconsented: project \\\"py\\\" runs in container target \\\"b\\\", which this machine has not allowed: its files stay unknown. Run `squeal setup --allow-container b` to allow it in <beta-home>/.config/squeal/containers.json. Allowing it lets Squeal run docker, and access to the Docker socket is root-equivalent on this host.\"\n    }\n  ],\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": true,\n  \"listingRunners\": [\n    \"pytest\"\n  ],\n  \"queueUnknown\": true,\n  \"head\": \"141f0530afd55e7efd86b6df1ad2466fb2010957\",\n  \"dirty\": true,\n  \"dirtyObservedAt\": 2,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798606021725\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 1,\n    \"testFilesWithoutChecks\": 0,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [],\n  \"daemonNotes\": [\n    {\n      \"at\": 1798605995619,\n      \"revision\": 0,\n      \"text\": \"node-test project \\\"unit\\\": 1 test file(s) loaded nothing beyond themselves and a manifest when they ran, so what they reach through a spawned process or a file read enters no key; declare it in the top-level \\\"inputs\\\" of squeal.config.json (a list of globs for every test file, or a map from a test-file glob to globs): x.test.cjs\"\n    },\n    {\n      \"at\": 1798606015837,\n      \"revision\": 1,\n      \"text\": \"squeal.config.json changed; policy reloaded\"\n    },\n    {\n      \"at\": 1798606018880,\n      \"revision\": 2,\n      \"text\": \"squeal.config.json changed; policy reloaded\"\n    }\n  ],\n  \"unknownTestFiles\": {\n    \"total\": 1,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"unit\",\n          \"path\": \"x.test.cjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked\",\n        \"cause\": \"runner\"\n      }\n    ],\n    \"queueUnknown\": true\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"unlisted\",\n        \"revision\": 2,\n        \"callBoundMs\": 666000,\n        \"runners\": [\n          \"pytest\"\n        ]\n      },\n      \"files\": []\n    },\n    {\n      \"standing\": {\n        \"kind\": \"runner\",\n        \"reason\": \"no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked\"\n      },\n      \"files\": [\n        {\n          \"project\": \"unit\",\n          \"path\": \"x.test.cjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  }\n}\n",
+    "stderr": ""
+  },
+  {
+    "side": "beta",
+    "label": "container-None",
+    "args": [
+      "status",
+      "--full",
+      "--json"
+    ],
+    "code": 0,
+    "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"7b3f8c54541c4095\",\n  \"worktreeRoot\": \"<fixture>/beta/repo\",\n  \"revision\": 3,\n  \"commit\": {\n    \"head\": \"141f0530afd55e7efd86b6df1ad2466fb2010957\",\n    \"sinceHead\": 3,\n    \"dirty\": true\n  },\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 2,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 1,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 0\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 1\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": 0\n  },\n  \"failedRunners\": [\n    {\n      \"runner\": \"pytest\",\n      \"project\": \"py\",\n      \"reason\": \"pytest project \\\"py\\\": no Python environment at <fixture>/beta/repo/py/.venv. Run `python -m venv .venv` in <fixture>/beta/repo/py\",\n      \"message\": \"the pytest runner of project py could not list its test files: pytest project \\\"py\\\": no Python environment at <fixture>/beta/repo/py/.venv. Run `python -m venv .venv` in <fixture>/beta/repo/py\"\n    }\n  ],\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": true,\n  \"listingRunners\": [\n    \"pytest\"\n  ],\n  \"queueUnknown\": true,\n  \"head\": \"141f0530afd55e7efd86b6df1ad2466fb2010957\",\n  \"dirty\": true,\n  \"dirtyObservedAt\": 3,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798606024743\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 1,\n    \"testFilesWithoutChecks\": 0,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [],\n  \"daemonNotes\": [\n    {\n      \"at\": 1798605995619,\n      \"revision\": 0,\n      \"text\": \"node-test project \\\"unit\\\": 1 test file(s) loaded nothing beyond themselves and a manifest when they ran, so what they reach through a spawned process or a file read enters no key; declare it in the top-level \\\"inputs\\\" of squeal.config.json (a list of globs for every test file, or a map from a test-file glob to globs): x.test.cjs\"\n    },\n    {\n      \"at\": 1798606015837,\n      \"revision\": 1,\n      \"text\": \"squeal.config.json changed; policy reloaded\"\n    },\n    {\n      \"at\": 1798606018880,\n      \"revision\": 2,\n      \"text\": \"squeal.config.json changed; policy reloaded\"\n    },\n    {\n      \"at\": 1798606021878,\n      \"revision\": 3,\n      \"text\": \"squeal.config.json changed; policy reloaded\"\n    }\n  ],\n  \"unknownTestFiles\": {\n    \"total\": 1,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"unit\",\n          \"path\": \"x.test.cjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked\",\n        \"cause\": \"runner\"\n      }\n    ],\n    \"queueUnknown\": true\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"unlisted\",\n        \"revision\": 3,\n        \"callBoundMs\": 666000,\n        \"runners\": [\n          \"pytest\"\n        ]\n      },\n      \"files\": []\n    },\n    {\n      \"standing\": {\n        \"kind\": \"runner\",\n        \"reason\": \"no key: its project's environment or closure is not known (a runner call failed), or a closure path is untracked\"\n      },\n      \"files\": [\n        {\n          \"project\": \"unit\",\n          \"path\": \"x.test.cjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  }\n}\n",
+    "stderr": ""
+  },
+  {
+    "side": "beta",
+    "label": "stop",
+    "args": [
+      "stop"
+    ],
+    "code": 0,
+    "stdout": "Squeal daemon stopped for <fixture>/beta/repo; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+    "stderr": ""
+  }
+]
