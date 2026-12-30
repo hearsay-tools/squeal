@@ -10,6 +10,7 @@ use crate::{
     serving::{AGAIN, FULL, when_free},
 };
 use squeal_daemon::{
+    consumers::Look,
     invocation::{
         Admission, Entry, Prepared, Provider,
         native::{self, Target},
@@ -75,6 +76,8 @@ pub(super) struct Client<'a> {
     /// settings, when this start is the one that says so.
     pub differs: Option<String>,
     pub tried: Tried,
+    /// What stood when this start began, whatever its tries met since.
+    pub since: Option<Look>,
     /// The turn that a slow Stop waits for.
     pub slow: Option<Stamp>,
 }
@@ -387,11 +390,23 @@ impl Session {
         Ok(Some((g, kept)))
     }
 
-    fn prepare(mut self, request: Admission<'_>, tried: &mut Tried) -> Result<Option<Prepared>> {
+    /// `since`: a start opens nothing for a session that has ended since then.
+    fn prepare(
+        mut self,
+        request: Admission<'_>,
+        tried: &mut Tried,
+        since: Option<&Look>,
+    ) -> Result<Option<Prepared>> {
         let mut paired = None;
         let (eligible, prior) = match plan::plan(&self.scratch, &self.settings, &request, true)? {
             None => return Ok(None),
             Some(Plan::Open(origin, Some(prior))) => {
+                // An end after this one makes the daemon refuse the prior.
+                if let Some(since) = since
+                    && plan::ended(&self.scratch, request.call(), since)?
+                {
+                    return Err(GONE);
+                }
                 // To open again would bring a session back that has ended.
                 if let Tried::Opened(mine) = tried
                     && !matches!(&prior, OpenPrior::Present(now) if now.generation == *mine)
@@ -416,7 +431,7 @@ impl Session {
                 paired = self.open(&request, origin, prior.clone(), tried)?;
                 if paired.is_none() {
                     self.refused = Some(prior);
-                    return self.prepare(request, tried);
+                    return self.prepare(request, tried, since);
                 }
                 (eligible, Prior::Paired)
             }
@@ -497,7 +512,12 @@ impl Client<'_> {
             let step = match self.slow.clone() {
                 // Only the turn that it waits for.
                 Some(stamp) => handoff::admit(request, session, stamp, None).map(Some),
-                None => session.prepare(request, &mut self.tried),
+                None => {
+                    if start {
+                        self.look(&session.scratch, &request);
+                    }
+                    session.prepare(request, &mut self.tried, self.since.as_ref())
+                }
             };
             match step {
                 Err(e) if (!self.engine || start) && ![FULL, GONE.0].contains(&e.0) => why = e,
@@ -507,7 +527,15 @@ impl Client<'_> {
         Err(why)
     }
 
+    /// Before the first question to the daemon, or as soon as there is a store.
+    fn look(&mut self, scratch: &Scratch, request: &Admission<'_>) {
+        if self.since.is_none() {
+            self.since = plan::look(scratch, request.call()).ok();
+        }
+    }
+
     fn start(&mut self, request: Admission<'_>, layout: Scratch) -> Result<Option<Prepared>> {
+        self.look(&layout, &request);
         let session = Session::start(
             layout,
             &request,
@@ -525,7 +553,8 @@ impl Client<'_> {
         if self.other.is_some() {
             return Err(MISS);
         }
-        session.prepare(request, &mut self.tried)
+        self.look(&session.scratch, &request);
+        session.prepare(request, &mut self.tried, self.since.as_ref())
     }
 
     fn enter(&mut self, request: Admission<'_>, layout: Scratch) -> Result<Option<Prepared>> {
@@ -550,7 +579,7 @@ impl Client<'_> {
             Event::Start { .. } => {
                 let again = request.clone();
                 return self.start(request, layout).or_else(|why| {
-                    if why.0 == FULL || self.other.is_some() || self.known {
+                    if [FULL, GONE.0].contains(&why.0) || self.other.is_some() || self.known {
                         return Err(why);
                     }
                     // Nothing was printed, so all of it starts again, unless
@@ -570,12 +599,12 @@ impl Client<'_> {
                     return Err(MISS);
                 }
                 let again = (!self.engine).then(|| request.clone());
-                return session
-                    .prepare(request, &mut self.tried)
-                    .or_else(|why| match again {
+                return session.prepare(request, &mut self.tried, None).or_else(
+                    |why| match again {
                         Some(request) if why.0 != FULL => self.follow(request, why),
                         _ => Err(why),
-                    });
+                    },
+                );
             }
         };
         let until = request.by().min(Instant::now() + wait);
