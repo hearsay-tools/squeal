@@ -1,6 +1,6 @@
 """The generated project: 256 test files with 20 tests each, a linter whose plugin imports files of the repository,
 a remote with CI results, and a second home folder that stands for the machine that runs the tests."""
-import json, subprocess as sp, time
+import contextlib, json, sqlite3, subprocess as sp, time
 
 FILES, TESTS, MODULES, SHARED = 256, 20, 32, 20
 CHECKS = FILES * TESTS
@@ -84,16 +84,26 @@ class Project:
         for path, text in files.items():
             (root / path).write_text(text)
 
+    def listed(self, store):
+        try:
+            with contextlib.closing(sqlite3.connect(f'file:{store}?mode=ro', uri=True, timeout=5)) as db:
+                return db.execute('select count(key) from test_file_keys').fetchone()[0]
+        except sqlite3.OperationalError:
+            return 0
+
     def ci(self, out):
         """All tests at the donor's commit, as the results a CI job shares."""
-        for _ in range(3):                      # a run asked for while the files are still being listed covers none of them
-            self.sq(self.donor, 'status', '--wait', '60000', ok=False)
-            said = self.sq(self.donor, 'run', '--all', '--wait', '180000', ok=False)
+        # A full run that starts before the test files are listed covers none of them and is given up.
+        store, end = self.donor / '.git/squeal/store.sqlite', time.monotonic() + 120
+        while time.monotonic() < end:
+            time.sleep(2)
+            if self.listed(store) < FILES:
+                continue
+            said = self.sq(self.donor, 'run', '--all', '--wait', '100000', ok=False)
             if f'{FILES} test files,' in said and 'completed' in said:
                 break
-            time.sleep(1)
         else:
-            raise RuntimeError('the CI job has no complete run: ' + said[-900:])
+            raise RuntimeError(f'the CI job has no complete run, {self.listed(store)} files listed: {self.sq(self.donor, "status", "--full", ok=False)[-1500:]}')
         return self.sq(self.donor, 'export', '--out', out)
 
     def make(self):
@@ -109,6 +119,7 @@ class Project:
         g(d, 'fetch', '-q', 'origin')
         g(d, 'remote', 'set-head', 'origin', '--auto')
         said = []
+        time.sleep(3)                           # files written in the last two seconds count as still changing
         try:
             self.sq(d, 'start')
             said.append(self.ci(self.base / 'first.json.gz'))

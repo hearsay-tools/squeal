@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,6 +38,11 @@ function start(env: Record<string, string>, ...options: string[]) {
   for (const dir of ["bin", "home", "package", "tmp"]) mkdirSync(join(top, dir));
   writeFileSync(join(top, "bin/boat"), BOAT, { mode: 0o755 });
   writeFileSync(join(top, "bin/sleep"), "#!/bin/sh\nexec /bin/sleep 0.05\n", { mode: 0o755 });
+  writeFileSync(
+    join(top, "bin/load-check"),
+    '#!/bin/sh\necho "$1" >"$TOP/load"\nexit ${LOAD_EXITS:-0}\n',
+    { mode: 0o755 },
+  );
   writeFileSync(join(top, "package/squeal-linux-x64.tar.gz"), "the package");
   writeFileSync(join(top, "package/squeal-linux-x64.sha256.json"), "{}");
   writeFileSync(join(top, "package/private"), "");
@@ -58,6 +63,8 @@ function start(env: Record<string, string>, ...options: string[]) {
         PATH: `${join(top, "bin")}:${process.env.PATH}`,
         TMPDIR: join(top, "tmp"),
         TOP: top,
+        // Never the real one: it starts a run on GitHub.
+        LOAD_CHECK: join(top, "bin/load-check"),
         ...env,
       },
     },
@@ -79,9 +86,19 @@ it("brings the result back, exits with the check's code and deletes its sandbox"
   expect(readFileSync(join(run.top, "calls"), "utf8")).toMatch(/^new .*--no-env/);
 });
 
+it("fails a passed check when the load check beside it is red or has no verdict", async () => {
+  const red = start({ CHECK: "0", LOAD_EXITS: "1" });
+  expect(await red.ended).toBe(1);
+  expect(readFileSync(join(red.top, "load"), "utf8").trim()).toBe("a".repeat(40));
+  expect(red.alive()).toBe(false);
+  expect(await start({ CHECK: "0", LOAD_EXITS: "2" }).ended).toBe(2);
+  expect(await start({ CHECK: "0" }).ended).toBe(0);
+});
+
 it("starts from the snapshot and checks with its store, without a snapshot of its own", async () => {
   const run = start({ CHECK: "0" }, "--snapshot", "a-store");
   expect(await run.ended).toBe(0);
+  expect(existsSync(join(run.top, "load"))).toBe(false);
   const calls = readFileSync(join(run.top, "calls"), "utf8");
   expect(calls).toMatch(/^new --from a-store .*--no-env --no-snapshots/);
   expect(calls).toMatch(/boat-sandbox\.sh a{40} [0-9a-f]{64} [0-9.]+ store /);
@@ -106,4 +123,11 @@ it("says so when a passed check leaves its sandbox behind", async () => {
   const run = start({ CHECK: "0", STUCK: "1" });
   expect(await run.ended).toBe(4);
   expect(run.alive()).toBe(true);
+});
+
+it("counts rows and processes and judges the recorded runs as the load check must", () => {
+  const script = resolve("bench/beta-check/load/test_load.py");
+  const run = spawnSync("python3", ["-B", script], { encoding: "utf8" });
+  expect(run.stderr).toMatch(/\nOK\s*$/);
+  expect(run.status).toBe(0);
 });
