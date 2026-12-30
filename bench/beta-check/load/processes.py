@@ -14,7 +14,7 @@ tracepoint:sched:sched_process_exec {
   printf("E %llu %d 0 %d %r\\n", $t, pid, $n, buf(uptr($a), 200));
   if ($n > 200) { printf("E %llu %d 1 %d %r\\n", $t, pid, $n, buf(uptr($a + 200), 200)); }
 }
-tracepoint:sched:sched_process_exit { printf("Q %llu %d %llu\\n", nsecs, pid, curtask->se.sum_exec_runtime); }
+tracepoint:sched:sched_process_exit { printf("Q %llu %d %llu\\n", nsecs, pid, curtask->se.sum_exec_runtime); if (tid == pid) { printf("X %llu %d 0\\n", nsecs, pid); } }
 '''
 DAEMON = re.compile(r' (?:daemon|store|--serve-live(?:-inherited)?)(?: |$)')
 
@@ -78,13 +78,32 @@ def events(path):
     out, parts = [], {}
     for line in path.read_text(errors='replace').splitlines():
         x = line.split(' ', 5)
-        if x[0] in ('F', 'Q') and len(x) == 4:
+        if x[0] in ('F', 'Q', 'X') and len(x) == 4:
             out.append((int(x[1]), x[0], int(x[2]), int(x[3])))
         elif x[0] == 'E' and len(x) == 6:
             parts.setdefault((int(x[1]), int(x[2]), int(x[4])), {})[int(x[3])] = re.sub(r'\\x([0-9a-fA-F]{2})', lambda m: chr(int(m[1], 16)), x[5])
     for (at, pid, size), got in parts.items():
         out.append((at, 'E', pid, ''.join(got[i] for i in sorted(got))[:size].rstrip('\0').split('\0')))
     return sorted(out, key=lambda x: x[0])
+
+
+def hosts(path):
+    """(start, end or None, runner, tree) of each test host, here and on the other machine."""
+    live, last, done = {}, {}, []
+    def close(pid):
+        at, words = live.pop(pid)
+        tree = next((w.split('/trees/')[1].split('/')[0][:6] for w in words if '/trees/' in w), '')
+        done.append((at, last.pop(pid, None), ' '.join(w for w in words if w in ('vitest', 'node-test')), tree))
+    for at, letter, pid, x in events(path):
+        if letter == 'F' and x in live:
+            close(x)
+        elif letter == 'E' and any(w == 'runner-host' for w in x):
+            live[pid] = (live[pid][0] if pid in live else at, x)
+        elif letter == 'X' and pid in live:
+            last[pid] = at
+    for pid in list(live):
+        close(pid)
+    return sorted(done, key=lambda x: x[0])
 
 
 def read(path, base):
