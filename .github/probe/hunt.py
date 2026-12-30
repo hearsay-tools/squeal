@@ -134,7 +134,7 @@ for n,t in tests().items(): W(root,n,t)
 for i in range(N): W(root,f'v{i}.mjs','export default 2;')
 W(root,'lib/a.mjs',"export {default} from './b.mjs';"); W(root,'lib/b.mjs','export default 2;'); W(root,'dyn/d.mjs','export default 2;')
 W(root,'data/x.txt','2'); W(root,'data/y.txt','2'); W(root,'declared.txt','1')
-W(root,'package.json','{"name":"w","version":"1.0.0","type":"module"}'); W(root,'package-lock.json',LOCK(0)); W(root,'.gitignore','node_modules/\n')
+W(root,'package.json','{"name":"w","version":"1.0.0","type":"module","engines":{"node":">=22"}}'); W(root,'package-lock.json',LOCK(0)); W(root,'.gitignore','node_modules/\n')
 W(root,'squeal.config.json',config(0))
 if world=='vitest': W(root,'vitest.config.mjs',vconfig(0)); W(root,'setup.mjs','globalThis.G=0;export default 2;'.replace('G=0','G=2'))
 git(root,'add','-A'); git(root,'commit','-qm','one'); peer=top/'warm/peer'; git(root,'worktree','add','-q','-b','peer',peer)
@@ -201,7 +201,7 @@ def check(t,snaps,rest,colds_,say,when):
         for f,ok in v.items():
             if k.get(f) is None: 
                 if ('nokey',f) not in bad: bad.add(('nokey',f)); faults.append(f'CURRENT WITHOUT KEY {f} {at} {when}')
-            elif say.get(f)!=ok and ('verdict',f) not in bad: bad.add(('verdict',f)); faults.append(f'WRONG VERDICT {f} pass={ok} {at} {when}')
+            elif say.get(f)!=ok and ('verdict',f) not in bad: bad.add(('verdict',f)); faults.append(f'WRONG VERDICT {f} pass={ok} {"RUNTIME " if f in RUNTIME else ""}{at} {when}')
         count['keys compared']+=len(k); count['verdicts compared']+=len(v)
     if rest and set(snaps[-1][0])!=set(say): faults.append(f'OTHER TEST FILES {set(snaps[-1][0])^set(say)} {when}')
     return rest

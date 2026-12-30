@@ -2,34 +2,14 @@ name: Rust
 on:
   workflow_dispatch:
     inputs:
-      labels: {type: string, default: '["head","readers"]'}
-      runs: {type: string, default: '["head vitest 1 20","head node 2 20","readers vitest 3 20","readers node 4 20"]'}
+      runs: {type: string, default: '["head vitest 1 40","head node 4 40","base node 4 40","readers vitest 3 25"]'}
 permissions:
   contents: read
+  actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
 jobs:
-  build:
-    strategy: {fail-fast: false, matrix: {label: '${{ fromJSON(inputs.labels) }}'}}
-    name: build ${{ matrix.label }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with: {fetch-depth: 20, persist-credentials: false}
-      - run: |
-          case ${{ matrix.label }} in
-            base) git checkout d7d1f7a3e02e1bff71454b59ae15c955233e5c57 -- rust/crates/squeal-engine/src ;;
-            readers) python3 -I .github/probe/mutate.py ;;
-          esac
-          git status --short
-          cd rust; cargo build --locked --release -p squeal-cli
-          mkdir "$RUNNER_TEMP/out"; cp target/release/squeal "$RUNNER_TEMP/out/${{ matrix.label }}"
-        env: {CARGO_PROFILE_RELEASE_OPT_LEVEL: '1', CARGO_PROFILE_RELEASE_LTO: 'off'}
-      - uses: actions/upload-artifact@v4
-        with: {name: 'bin-${{ matrix.label }}', path: '${{ runner.temp }}/out', retention-days: 3}
   hunt:
-    needs: build
     strategy: {fail-fast: false, matrix: {run: '${{ fromJSON(inputs.runs) }}'}}
     name: hunt ${{ matrix.run }}
     runs-on: ubuntu-24.04
@@ -42,7 +22,9 @@ jobs:
         with: {node-version-file: .node-version, cache: pnpm}
       - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
-        with: {path: '${{ runner.temp }}/bins', merge-multiple: true}
+        with: {path: '${{ runner.temp }}/bins', pattern: 'bin-*', merge-multiple: true, run-id: 52736363134, github-token: '${{ github.token }}'}
+      - uses: actions/download-artifact@v4
+        with: {path: '${{ runner.temp }}/bins', name: bin-base, run-id: 52735201537, github-token: '${{ github.token }}'}
       - run: |
           read -r label world seed steps <<< "${{ matrix.run }}"
           chmod +x "$RUNNER_TEMP"/bins/*; export TMPDIR="$RUNNER_TEMP"
