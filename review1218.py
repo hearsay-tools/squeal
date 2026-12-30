@@ -11,7 +11,7 @@ class Case:
   self.env=dict(PATH=os.environ['PATH'],HOME=str(t/'h'),TMPDIR=str(t/'t'),XDG_RUNTIME_DIR=str(t/'x'),LANG='C.UTF-8',GIT_NO_REPLACE_OBJECTS='1',CLAUDE_PROJECT_DIR=str(r),CLAUDE_PLUGIN_ROOT=str(stable if version=='stable' else bundle.parents[2]))
   if version!='stable': self.env['SQUEAL_RUNNER_HOST']=str(bundle)
   self.cli=['node','--disable-warning=ExperimentalWarning',str(stable/'dist/cli/squeal.mjs')] if version=='stable' else [str(T/version)]
-  self.git('init','-qb','main'); self.git('config','user.name','probe'); self.git('config','user.email','probe@invalid')
+  self.env.update(GIT_AUTHOR_DATE='2026-12-01T10:00:00Z',GIT_COMMITTER_DATE='2026-12-01T10:00:00Z'); self.git('init','-qb','main'); self.git('config','user.name','probe'); self.git('config','user.email','probe@invalid')
   (r/'node_modules').mkdir(); (r/'.gitignore').write_text('node_modules/\n')
   (r/'squeal.config.json').write_text(json.dumps(dict(nodeTest=[dict(name='app',include=['**/*.test.mjs'])],baseline=dict(onStart='lookup-only'),coverage=dict(enabled=False),complexity=dict(enabled=True,threshold=2,blocking=True,include=['src/**/*.js']))))
   (r/'package.json').write_text('{"type":"module"}'); (r/'x.test.mjs').write_text("import test from 'node:test';test('works',()=>{});")
@@ -66,7 +66,7 @@ class Case:
    out[table]=sorted(data)
   for args in [['code','--json'],['code','src/stay.js','src/edit.js','--json'],['code','--base','HEAD~1','--json']]:
    if '--base' in args and self.git('rev-list','--count','HEAD')=='1': continue
-   x=self.run(self.cli+args,check=False); key=' '.join(args); out[key]=[str(x.returncode),x.stdout]
+   self.env['SQUEAL_TEST_NOW_MS']='1798632000000'; x=self.run(self.cli+args,check=False); key=' '.join(args); out[key]=[str(x.returncode),x.stdout]
    print(key,x.returncode,len(x.stdout),x.stdout[:420] if len(rows:=out['states'])<10 else '',x.stderr[:130]); json.loads(x.stdout)
   print(self.v,{k:len(v) for k,v in out.items()},out['meta'][:4],out['states'][:4]); return out
  def hook(self,sid,start=False):
@@ -86,7 +86,10 @@ def compare(label,a,b):
 def mixed(version,restart):
  x=Case(version)
  if restart: x.kill()
- x.file.write_text(high); (x.src/'del.js').unlink(); (x.src/'move.js').rename(x.src/'renamed.js'); x.commit('mixed'); x.git('branch','other'); x.git('checkout','-q','other')
+ peer=x.root.parent/'peer'; x.git('clone','-q','.',str(peer)); src=peer/'src'
+ (src/'edit.js').write_text(high); (src/'del.js').unlink(); (src/'move.js').rename(src/'renamed.js')
+ x.git('-C',str(peer),'add','-A'); x.git('-C',str(peer),'-c','user.name=probe','-c','user.email=probe@invalid','commit','-qm','mixed'); x.git('fetch','-q',str(peer),'main:other')
+ x.git('commit','--allow-empty','-qm','other history'); a=x.git('rev-parse','HEAD'); x.git('checkout','-q','other'); assert x.git('rev-parse','HEAD')!=a
  if restart: assert not x.pids(); x.start()
  x.wait(3,3); data=x.dump(); x.stop(); return data
 def messages(version,kind):
@@ -114,10 +117,24 @@ def interrupted(crash):
   assert count>0,('no stage',child.poll()); x.kill(); print('SIGKILL',count,child.communicate(timeout=25)[0][:200],x.sql('select worktree_id,count(*) from files group by 1'))
   assert x.sql("select count(*) from files where worktree_id not like '% recount'")==[(4,)]
  x.start(); x.wait(n+4,3); data=x.dump(); x.stop(); return data
+def retained(v):
+ x=Case(v); peer=x.root.parent/'peer'; x.git('clone','-q','.',str(peer))
+ def pull(text,n):
+  (peer/'src/edit.js').write_text(text)
+  x.git('-C',str(peer),'-c','user.name=probe','-c','user.email=probe@invalid','commit','-qam','brought'); x.git('pull','--ff-only',str(peer),'main')
+  x.wait(4,n); time.sleep(.28)
+ def status(where): print(v,where,x.sql("select value from meta where key like 'pulled:%'"),x.sql('select kind,revision from transitions'),x.sql('select outcome,told from views'))
+ def restart():
+  x.kill(); (x.src/'stay.js').write_text('export function stay(){return 2;}\n'); x.start(); time.sleep(.65)
+ def hear(label):
+  replies=[x.hook(sid) for _ in range(3)]; print(v,label,'FAIL',sum(s.count('FAIL complexity') for s in replies),'PASS',sum(s.count('PASS complexity') for s in replies)); status(label)
+ pull(high,3); sid=str(uuid.uuid4()); x.hook(sid,True); status('seed')
+ pull(low,1); status('owed?'); restart(); status('after unrelated restart'); hear('recovery')
+ pull(high,3); hear('new Git failure'); pull(low,1); hear('full recovery')
+ x.file.write_text(high); x.wait(4,3); time.sleep(.25); hear('new local failure'); x.stop()
 for what in os.environ['CASES'].split(','):
  print('BEGIN',what)
  if what=='a':
   for version in ('head','base'): compare('live vs restart '+version,mixed(version,False),mixed(version,True))
- if what in ('edit','pull'):
-  for version in ('base','head','stable'): messages(version,what)
- if what=='c': compare('uninterrupted vs crash',interrupted(False),interrupted(True))
+ if what=='retained':
+  for v in ['base','head','stable']: retained(v)

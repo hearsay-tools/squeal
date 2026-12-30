@@ -14,7 +14,7 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: '0'
       HEAD_SHA: 59d25bb1bfe06b86634549abee8c4237ce84493e
       BASE_SHA: d586f9388de660b85e16a24ea261fe8653981b37
-      CASES: a,edit,pull,c,groups
+      CASES: a,retained
     steps:
       - uses: actions/checkout@v4
         with:
