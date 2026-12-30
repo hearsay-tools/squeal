@@ -22,4 +22,6 @@ jobs:
             ~/.cargo/git/db
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - run: node --version; cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness -p squeal-cli --test cli -- update:: lifecycle::
+      - run: |
+          node --version
+          cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness -p squeal-cli --test cli -- update:: lifecycle::
