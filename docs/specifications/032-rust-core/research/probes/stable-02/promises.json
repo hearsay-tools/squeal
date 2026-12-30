@@ -1,0 +1,953 @@
+[
+  {
+    "id": 1,
+    "promise": "Transitions and quiet repeats",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/delivery/delivery.test.ts",
+      "representativeTitles": [
+        {
+          "line": 69,
+          "title": "onToolBoundary > delivers %s exactly once"
+        },
+        {
+          "line": 77,
+          "title": "onToolBoundary > reads the change from the prior known state of a check the consumer was never told"
+        },
+        {
+          "line": 86,
+          "title": "onToolBoundary > reads the prior state from before the check started failing"
+        },
+        {
+          "line": 96,
+          "title": "onToolBoundary > reads a failure after a pass and a crash as PASS -> FAIL, told the crash or not (task 001-101)"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-hooks/src/news/mod.rs",
+      "test": "rust/crates/squeal-hooks/tests/news/mod.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 2,
+    "promise": "Accepted receipt owns exactly one delivery",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/delivery/counts-owed.test.ts",
+      "representativeTitles": [
+        {
+          "line": 101,
+          "title": "the counts after the listing (row 011-205) > go once to a consumer registered before the listing, in its first news delivery"
+        },
+        {
+          "line": 116,
+          "title": "the counts after the listing (row 011-205) > stay owed while no delivery carried them"
+        },
+        {
+          "line": 125,
+          "title": "the counts after the listing (row 011-205) > stay owed while the test files are not listed"
+        },
+        {
+          "line": 136,
+          "title": "the counts after the listing (row 011-205) > are spent by Stop when Stop comes first, whose known failures line says how far results reach"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-daemon/src/delivery/told.rs",
+      "test": "rust/crates/squeal-daemon/tests/delivery/news.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 3,
+    "promise": "A consumer last heard outcome governs later transitions",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/delivery/delivery.test.ts",
+      "representativeTitles": [
+        {
+          "line": 69,
+          "title": "onToolBoundary > delivers %s exactly once"
+        },
+        {
+          "line": 77,
+          "title": "onToolBoundary > reads the change from the prior known state of a check the consumer was never told"
+        },
+        {
+          "line": 86,
+          "title": "onToolBoundary > reads the prior state from before the check started failing"
+        },
+        {
+          "line": 96,
+          "title": "onToolBoundary > reads a failure after a pass and a crash as PASS -> FAIL, told the crash or not (task 001-101)"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-daemon/src/test_news/proof.rs",
+      "test": "rust/crates/squeal-daemon/tests/test_news/proof.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 4,
+    "promise": "Failure attribution names the changed inputs",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/delivery/attribution.test.ts",
+      "representativeTitles": [
+        {
+          "line": 95,
+          "title": "whether the changes since registration reach a failure > names the closure paths changed since registration"
+        },
+        {
+          "line": 102,
+          "title": "whether the changes since registration reach a failure > says none when no changed file is in the closure"
+        },
+        {
+          "line": 109,
+          "title": "whether the changes since registration reach a failure > leaves out changes made before registration"
+        },
+        {
+          "line": 115,
+          "title": "whether the changes since registration reach a failure > reads an inherited failure against this worktree's changes"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-daemon/src/test_news/attribution.rs",
+      "test": "rust/crates/squeal-daemon/tests/test_news/mod.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 5,
+    "promise": "Late-result and catch-up notices",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/delivery/late-paths.test.ts",
+      "representativeTitles": [
+        {
+          "line": 61,
+          "title": "a new failure ends the late state on every path (review 0.1.530 B1) > at Stop: no caught-up follows once the owed file ran"
+        },
+        {
+          "line": 72,
+          "title": "a new failure ends the late state on every path (review 0.1.530 B1) > by peek"
+        },
+        {
+          "line": 81,
+          "title": "a new failure ends the late state on every path (review 0.1.530 B1) > at a boundary while the latest revision is not refined"
+        },
+        {
+          "line": 92,
+          "title": "a new failure ends the late state on every path (review 0.1.530 B1) > when the turn starts (UserPromptSubmit)"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-hooks/src/header/late.rs",
+      "test": "rust/crates/squeal-hooks/tests/header/late.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 6,
+    "promise": "Stop requirements and bounded holds",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/delivery/stop-holds.test.ts",
+      "representativeTitles": [
+        {
+          "line": 37,
+          "title": "Stop holds per consumer and turn > counts per consumer, and keeps the count across the turn's states"
+        },
+        {
+          "line": 56,
+          "title": "Stop holds per consumer and turn > a prompt starts a turn with none, and leaves another consumer's count"
+        },
+        {
+          "line": 68,
+          "title": "Stop holds per consumer and turn > goes with the registration"
+        },
+        {
+          "line": 77,
+          "title": "Stop holds per consumer and turn > counts nothing for a consumer not registered, and a prompt with none writes nothing"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-hooks/src/stop/required.rs",
+      "test": "rust/crates/squeal-hooks/tests/stop/fast.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 7,
+    "promise": "Regression interruption and command-denial boundaries",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/harness/test-command-deny.test.ts",
+      "representativeTitles": [
+        {
+          "line": 61,
+          "title": "the one-time deny of a test command Squeal has answered (spec 005 D8) > denies the first test command whose every file is current, with the results"
+        },
+        {
+          "line": 73,
+          "title": "the one-time deny of a test command Squeal has answered (spec 005 D8) > names only the command's files, and every known failure among them in full"
+        },
+        {
+          "line": 89,
+          "title": "the one-time deny of a test command Squeal has answered (spec 005 D8) > runs every later test command of the same consumer"
+        },
+        {
+          "line": 96,
+          "title": "the one-time deny of a test command Squeal has answered (spec 005 D8) > denies a subagent once on its own"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-hooks/src/before/mod.rs",
+      "test": "rust/crates/squeal-hooks/tests/before/decisions.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 8,
+    "promise": "Current, pending, stale and unknown stay distinct",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/status/status.test.ts",
+      "representativeTitles": [
+        {
+          "line": 159,
+          "title": "readStatus > builds the D7 snapshot from the store, with no daemon involved"
+        },
+        {
+          "line": 294,
+          "title": "readStatus > renders the snapshot for humans, vision lines first"
+        },
+        {
+          "line": 329,
+          "title": "readStatus > reproduces the vision example, with the full-suite line as a checkpoint (lessons, surprise 7)"
+        },
+        {
+          "line": 401,
+          "title": "readStatus > says a full suite completed at the current revision"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-states/src/counts.rs",
+      "test": "rust/crates/squeal-states/tests/golden.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 9,
+    "promise": "Header and status count the same evidence",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/status/header.test.ts",
+      "representativeTitles": [
+        {
+          "line": 12,
+          "title": "delivery header and status > agree on a worktree with no revision whose baseline completed"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-states/src/header.rs",
+      "test": "rust/crates/squeal-hooks/tests/header/mod.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 10,
+    "promise": "Named verdict distinguishes no selection and unfinished listing",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/verdict/decide-listing.test.ts",
+      "representativeTitles": [
+        {
+          "line": 34,
+          "title": "unlisted combinations (row 011-476) > listingPending=%s fixed=%s whole=%s closuresMayChange=%s awaitingInstall=%s -> %s"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-cli/src/status_wait/selection.rs",
+      "test": "rust/crates/squeal-cli/tests/status_wait/partial.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 11,
+    "promise": "A run whose inputs moved is never a current pass",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/scheduler/validity.test.ts",
+      "representativeTitles": [
+        {
+          "line": 42,
+          "title": "scheduler: validity never lags a revision (B2) > a content edit during a tier shows pending as soon as its revision is visible"
+        },
+        {
+          "line": 72,
+          "title": "scheduler: validity never lags a revision (B2) > a config edit during a tier leaves no check current at the new revision"
+        },
+        {
+          "line": 97,
+          "title": "scheduler: installed lockfile (N3, N8) > a lockfile that appears without a watch batch creates a revision, so no full-suite claim stays"
+        },
+        {
+          "line": 123,
+          "title": "scheduler: installed lockfile (N3, N8) > watches the installed lockfile of a project below the worktree root"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-engine/src/outcomes/selection.rs",
+      "test": "rust/crates/squeal-engine/tests/keying/accept.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 12,
+    "promise": "Listing changes and unresolved index evidence",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/run-evidence/keeper.test.ts",
+      "representativeTitles": [
+        {
+          "line": 92,
+          "title": "squeal code's merge hold (row 011-320, 011 C9) > names the unmerged index paths, and reads them again once the index moved"
+        },
+        {
+          "line": 104,
+          "title": "squeal code's merge hold (row 011-320, 011 C9) > holds nothing where git reads no index, as the daemon's hold before its first read"
+        },
+        {
+          "line": 110,
+          "title": "squeal code's merge hold (row 011-320, 011 C9) > %s"
+        },
+        {
+          "line": 129,
+          "title": "squeal code's merge hold before each write (review 0.1.458 B4) > does not write a file a merge holds once flush's opening check passed"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-engine/src/listing/git.rs",
+      "test": "rust/crates/squeal-engine/tests/listing/recovery.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 13,
+    "promise": "Retry is bounded at a session and key",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/retry/records.test.ts",
+      "representativeTitles": [
+        {
+          "line": 39,
+          "title": "askRetry > queues once per session at a key; another session or another key has its own"
+        },
+        {
+          "line": 49,
+          "title": "askRetry > stays spent after a run gave a result, and is free again after a cancel or a run with none"
+        },
+        {
+          "line": 65,
+          "title": "askRetry > a run asked for a file with no result is one per pending run and spends no retry (011 C5, gh-36)"
+        },
+        {
+          "line": 79,
+          "title": "askRetry > a named wait asks one run at a key with no request, pending or ended (row 011-207)"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-cli/src/retry/records.rs",
+      "test": "rust/crates/squeal-cli/tests/run/retry_in_time.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 14,
+    "promise": "A new failure receives only its allowed confirmation run",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/scheduler/rerun.test.ts",
+      "representativeTitles": [
+        {
+          "line": 32,
+          "title": "queueReruns (task 001-171) > queues a forced re-run once per key, and again under a new key"
+        },
+        {
+          "line": 46,
+          "title": "queueReruns (task 001-171) > re-runs no forced run's failure and no slow file"
+        },
+        {
+          "line": 56,
+          "title": "queueReruns (task 001-171) > re-runs a tier's new failures up to the default cap of 8, and none of 9, with one note"
+        },
+        {
+          "line": 81,
+          "title": "queueReruns (task 001-171) > counts only the failures due: forced and slow ones leave room under the cap"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-daemon/src/results/again.rs",
+      "test": "rust/crates/squeal-daemon/tests/context/runs_again.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 15,
+    "promise": "Changed import and declared inputs select readers",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/keys/closure.test.ts",
+      "representativeTitles": [
+        {
+          "line": 48,
+          "title": "selectDeclaredInputs > returns the files matching any policy input glob, sorted"
+        },
+        {
+          "line": 76,
+          "title": "selectDeclaredInputs > with a map from test-file glob to input globs (D3, D11 as amended) > applies only the input globs whose test-file glob matches the test file"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-engine/src/keying/policy.rs",
+      "test": "rust/crates/squeal-engine/tests/keying/globs.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 16,
+    "promise": "Keys include runner, environment and installed inputs",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/keys/environment.test.ts",
+      "representativeTitles": [
+        {
+          "line": 60,
+          "title": "environmentHash > hashes runner files through the lookup, so a content change changes it"
+        },
+        {
+          "line": 65,
+          "title": "environmentHash > encodes an absent runner file, distinct from any content"
+        },
+        {
+          "line": 72,
+          "title": "environmentHash > refuses a runner file the lookup does not track"
+        },
+        {
+          "line": 101,
+          "title": "environmentHash > keeps every key across a release that changed only the Squeal version"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-keys/src/environment.rs",
+      "test": "rust/crates/squeal-keys/tests/vectors/core.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 17,
+    "promise": "Runtime observations are checked against run-time bytes",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/scheduler/runtime-files.test.ts",
+      "representativeTitles": [
+        {
+          "line": 82,
+          "title": "scoped runtime files > keeps two scoped keys through rewrite/create/delete/atomic replace, and tracks the outside reader"
+        },
+        {
+          "line": 120,
+          "title": "persists repeated module evidence without empty growth under the default policy"
+        },
+        {
+          "line": 145,
+          "title": "persists a raw-only read across rollback, releases its watch, then restores it before lookup"
+        },
+        {
+          "line": 178,
+          "title": "uses a sorted deterministic contract for absent files and refuses all old aliases"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-engine/src/keying/observed.rs",
+      "test": "rust/crates/squeal-engine/tests/keying/odd_reads.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 18,
+    "promise": "Foreground edits, catch-up and named work get separate ranks",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/scheduler/catch-up-order.test.ts",
+      "representativeTitles": [
+        {
+          "line": 70,
+          "title": "scheduler: catch-up's place in the order (C4 step 4, task 011-22) > 5. runs the edit, then catch-up, then the run --all backlog"
+        },
+        {
+          "line": 82,
+          "title": "scheduler: catch-up's place in the order (C4 step 4, task 011-22) > 5. takes a catch-up tier on the turn after four tiers of the edit's"
+        },
+        {
+          "line": 135,
+          "title": "scheduler: catch-up's place in the order (C4 step 4, task 011-22) > 6. a queued catch-up file moves to the first group > when a later edit re-keys it"
+        },
+        {
+          "line": 146,
+          "title": "scheduler: catch-up's place in the order (C4 step 4, task 011-22) > 6. a queued catch-up file moves to the first group > when a named wait promotes it"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-scheduler/src/queue.rs",
+      "test": "rust/crates/squeal-scheduler/tests/older.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 19,
+    "promise": "Manual, stop and pause groups wait for their moment",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/policy/checks-manual.test.ts",
+      "representativeTitles": [
+        {
+          "line": 18,
+          "title": "a group at `manual` (spec 019 D1, row 019-47) > keeps a test and a lint group at `manual`, neither required by Stop"
+        },
+        {
+          "line": 29,
+          "title": "a group at `manual` (spec 019 D1, row 019-47) > leaves out a group at %s whose after names a `manual` group"
+        },
+        {
+          "line": 47,
+          "title": "a group at `manual` (spec 019 D1, row 019-47) > lets a `manual` group follow a group at an earlier moment or another `manual` group"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-scheduler/src/groups.rs",
+      "test": "rust/crates/squeal-cli/tests/status_wait/moments.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 20,
+    "promise": "Host and repository capacity bound local admission",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/capacity/share.test.ts",
+      "representativeTitles": [
+        {
+          "line": 13,
+          "title": "fairShares > a lone daemon gets every slot"
+        },
+        {
+          "line": 17,
+          "title": "fairShares > daemons that each want more than an equal share split the slots, the remainder to the longest waiter"
+        },
+        {
+          "line": 26,
+          "title": "fairShares > slots a daemon cannot use go to the others"
+        },
+        {
+          "line": 37,
+          "title": "fairShares > with fewer slots than daemons, the longest waiters get one each and the others none"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-scheduler/src/capacity/mod.rs",
+      "test": "rust/crates/squeal-scheduler/tests/capacity_host/typescript.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 21,
+    "promise": "Refused runtime inputs stay visible in keys and diagnostics",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/scheduler/refused-observed.test.ts",
+      "representativeTitles": [
+        {
+          "line": 25,
+          "title": "refused observed paths (row 011-310) > leave the runtime part as given while every path is valid"
+        },
+        {
+          "line": 32,
+          "title": "refused observed paths (row 011-310) > name the refused paths beside the runtime part, so the key differs"
+        },
+        {
+          "line": 39,
+          "title": "refused observed paths (row 011-310) > are noted once per change, and not at first sight when an earlier daemon noted them"
+        },
+        {
+          "line": 50,
+          "title": "refused observed paths (row 011-310) > name the project, the test file and each path"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-engine/src/keying/observed.rs",
+      "test": "rust/crates/squeal-engine/tests/keying/odd_reads.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 22,
+    "promise": "Runner setup/load errors do not become passing tests",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/verdict/setup-lines.test.ts",
+      "representativeTitles": [
+        {
+          "line": 69,
+          "title": "named wait and snapshot pins for global setup failures (row 011-479) > case 8 through namedSnapshot (failed global setup of the selected files' project)"
+        },
+        {
+          "line": 130,
+          "title": "named wait and snapshot pins for global setup failures (row 011-479) > case 8 through waitForNamed (failed global setup of the selected files' project)"
+        },
+        {
+          "line": 188,
+          "title": "named wait and snapshot pins for global setup failures (row 011-479) > case 9 through namedSnapshot (failed global setup of another project)"
+        },
+        {
+          "line": 232,
+          "title": "named wait and snapshot pins for global setup failures (row 011-479) > case 10 through namedSnapshot (whole worktree directory '.')"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-engine/src/outcomes/project.rs",
+      "test": "rust/crates/squeal-states/tests/runner_errors.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 23,
+    "promise": "Lint findings follow current bytes, independently of history",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/lint/cli/same-revision.test.ts",
+      "representativeTitles": [
+        {
+          "line": 7,
+          "title": "ESLint %i: current state within one revision (017-10.R2) > keeps %s history apart from the current result in text and JSON"
+        },
+        {
+          "line": 29,
+          "title": "ESLint %i: current state within one revision (017-10.R2) > does not pair old findings with new bytes after %s"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-lint/src/surface/source.rs",
+      "test": "rust/crates/squeal-lint/tests/lint/surface/oracle.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 24,
+    "promise": "ESLint config and dependencies are part of lint evidence",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/lint/integration/b1.test.ts",
+      "representativeTitles": [
+        {
+          "line": 66,
+          "title": "an import target the checks leave out stays in the program segment (review 0.1.348 B1) > $left: an edit to the target makes the importer stale, and idle lints it as ESLint does"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-lint/src/provider/eslint/mod.rs",
+      "test": "rust/crates/squeal-lint/tests/lint/pass/configs.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 25,
+    "promise": "Oxlint config changes invalidate its findings",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/lint/oxlint/pass.test.ts",
+      "representativeTitles": [
+        {
+          "line": 70,
+          "title": "oxlint through the daemon's lint pass (017 D11) > lints every file again when a config's rule changes, with no import plugin"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-lint/src/provider/oxlint/mod.rs",
+      "test": "rust/crates/squeal-lint/tests/lint/oxlint/oracle.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 26,
+    "promise": "CI record preserves runner exit and bounded endpoint work",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/ci/record-exit.test.ts",
+      "representativeTitles": [
+        {
+          "line": 25,
+          "title": "ci record's process past the endpoint hashing's limit > exits with the command's code soon after the limit while a read never ends"
+        },
+        {
+          "line": 53,
+          "title": "ci record's process past the endpoint hashing's limit > keeps the endpoint hashes in its part without a stall, through the CLI's own entry"
+        },
+        {
+          "line": 102,
+          "title": "ci record leaves no git behind (row 018-73) > ends the hashing child's git past the limit, with the command's code"
+        },
+        {
+          "line": 117,
+          "title": "ci record leaves no git behind (row 018-73) > ends the hashing child's git when ci record itself is killed"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-ci/src/record/mod.rs",
+      "test": "rust/crates/squeal-ci/tests/ci/record/signal.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 27,
+    "promise": "CI selection needs a passing matching export",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/ci/select-passing.test.ts",
+      "representativeTitles": [
+        {
+          "line": 58,
+          "title": "ci select keeps only a file the export proves passed (review 0.1.787 B1) > keeps both files when each has its own pass"
+        },
+        {
+          "line": 65,
+          "title": "ci select keeps only a file the export proves passed (review 0.1.787 B1) > selects a file with %s, and runs a shard for it"
+        },
+        {
+          "line": 95,
+          "title": "ci select keeps only a file the export proves passed (review 0.1.787 B1) > keeps a passing file with a skipped test"
+        },
+        {
+          "line": 100,
+          "title": "ci select keeps only a file the export proves passed (review 0.1.787 B1) > selects a passing file holding a test result at another key"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-ci/src/select/mod.rs",
+      "test": "rust/crates/squeal-ci/tests/ci/select/versions.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 28,
+    "promise": "CI proof binds candidate tree and ignore policy",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/ci/proof-policy.test.ts",
+      "representativeTitles": [
+        {
+          "line": 24,
+          "title": "policy ci.proof.ignore (018 D41) > is empty by default: Squeal ignores no path of its own"
+        },
+        {
+          "line": 31,
+          "title": "policy ci.proof.ignore (018 D41) > takes globs with ! in order, which no other glob field takes"
+        },
+        {
+          "line": 42,
+          "title": "policy ci.proof.ignore (018 D41) > rejects %s and ignores nothing"
+        },
+        {
+          "line": 53,
+          "title": "policy ci.proof.ignore (018 D41) > names an unknown key under ci"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-ci/src/proof/mod.rs",
+      "test": "rust/crates/squeal-ci/tests/ci/proof/evidence.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 29,
+    "promise": "Runner discovery honors per-project semantics",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/runners/node-test/enumerate.test.ts",
+      "representativeTitles": [
+        {
+          "line": 157,
+          "title": "enumerate against a run > lists the edge fixture's checks as the run names them"
+        },
+        {
+          "line": 162,
+          "title": "enumerate against a run > lists the reference fixture's checks as the run names them"
+        },
+        {
+          "line": 167,
+          "title": "enumerate against a run > suffixes the duplicates of duplicate.test.ts with their original lines"
+        },
+        {
+          "line": 190,
+          "title": "enumerate against a run > enumerates nothing for a file that does not parse"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-engine/src/assembly/host/mod.rs",
+      "test": "rust/crates/squeal-engine/tests/assembly/listings.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 30,
+    "promise": "Policy validation keeps independently valid fields",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/policy/checks-problems.test.ts",
+      "representativeTitles": [
+        {
+          "line": 19,
+          "title": "policy checks problems (spec 019 D1) > names a value that is not a list, %j, and applies no groups"
+        },
+        {
+          "line": 29,
+          "title": "policy checks problems (spec 019 D1) > leaves out a group with %s"
+        },
+        {
+          "line": 158,
+          "title": "policy checks problems (spec 019 D1) > leaves out a group with a glob that does not compile, %s"
+        },
+        {
+          "line": 171,
+          "title": "policy checks problems (spec 019 D1) > leaves out a group whose limits have %s"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-policy/src/merge.rs",
+      "test": "rust/crates/squeal-policy/tests/contract.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  },
+  {
+    "id": 31,
+    "promise": "Shell harness controls preserve protocol decisions",
+    "tag": "read in source code",
+    "stableVersion": "squeal--v0.1.812",
+    "betaVersion": "squeal--v0.2.0-beta.255",
+    "stable": {
+      "file": "test/harness/shared/stop-decide-antigravity.test.ts",
+      "representativeTitles": [
+        {
+          "line": 47,
+          "title": "stopRules for Antigravity (spec 024 D3) > leaves a main agent's open required checks to stop-slow with no record of it"
+        },
+        {
+          "line": 62,
+          "title": "stopRules for Antigravity (spec 024 D3) > decides a subagent's required checks itself, as for every harness"
+        },
+        {
+          "line": 72,
+          "title": "waitingEntryRecorded for Antigravity (spec 024 D3) > returns false at once, as for Pi, even with a record"
+        }
+      ]
+    },
+    "beta": {
+      "implementation": "rust/crates/squeal-hooks/src/shell/output.rs",
+      "test": "rust/crates/squeal-hooks/tests/shell/controls.rs"
+    },
+    "verdict": "Source counterpart found; no new absence established; not exhaustive equivalence"
+  }
+]

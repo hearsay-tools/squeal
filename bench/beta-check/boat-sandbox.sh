@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The part of boat-run.sh that runs in the sandbox: installs the pinned Node and pnpm, then runs the check.
-# Usage: boat-sandbox.sh <commit> <sha256 of the archive> <stable version> [store]
+# Usage: boat-sandbox.sh <commit> <sha256 of the archive> <stable version> [store <trees>]
 set -euo pipefail
 cd "$HOME/bc"
 trap 'rc=$?; echo "$rc" >FINISHED.tmp; mv FINISHED.tmp FINISHED' EXIT
@@ -31,7 +31,7 @@ prepare() {
 (prepare) || exit 3
 STORE=()
 if [ "${4:-}" = store ]; then
-  STORE=(--store "$HOME/beta-store")
+  STORE=(--store "$HOME/beta-store" --trees "${5:-3}")
 fi
 rc=0
 python3 -u harness/check.py run --local --package package --commit "$1" --archive-sha256 "$2" --stable "$3" "${STORE[@]}" \

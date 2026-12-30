@@ -61,3 +61,13 @@ def place(src):
     for n in ('store', 'code', 'lint'):
         fd = os.open(G / f'{n}.sqlite', os.O_RDONLY); os.fsync(fd); os.close(fd)
     return note
+
+def histories(db, trees):
+    """Keep large prior result sets, not old file hashes, queued tests or sessions. Each start must really list the fixture."""
+    donors = db.execute('select worktree_id from state_born group by 1 order by count(*) desc,1 limit ?', (len(trees),)).fetchall()
+    for w, (donor,) in zip(trees, donors, strict=True):
+        key = hashlib.sha256(str(w).encode()).hexdigest()[:16]
+        db.execute('insert into worktrees(id,root,common_dir,is_main,registered_at) values(?,?,?,0,?)',
+                   (key, str(w), str(A / '.git'), int(time.time()*1000)))
+        db.execute("insert into known_states(worktree_id,check_id,outcome,validity,observed_at) "
+                   "select ?,check_id,outcome,'stale',observed_at from known_states where worktree_id=?", (key, donor))

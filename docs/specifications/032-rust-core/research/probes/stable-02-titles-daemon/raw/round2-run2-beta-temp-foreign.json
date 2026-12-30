@@ -1,0 +1,56 @@
+{
+  "side": "beta",
+  "cases": {
+    "foreign": {
+      "ids": [
+        792
+      ],
+      "uid": 1001,
+      "before": {
+        "mode": 448,
+        "uid": 0,
+        "ino": 5022412,
+        "names": "EACCES"
+      },
+      "start": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon spawned for $FIXTURE/temp-foreign/work\n\nRevision: 0 · 9ae3eacc + 0, dirty not known\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      "run": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Checkpoint 286bd0c0-001a-4dfd-90ff-50b6f1559ec6 completed at revision 0: no known failures; 1 test file, 0 already current, 1 run now\nCheckpoint 286bd0c0-001a-4dfd-90ff-50b6f1559ec6 started at revision 0: 1 test file to run, 0 already current\n\nRevision: 0 · 9ae3eacc + 0, dirty not known\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 1 file waits for coverage records; squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 2 notes\n\n",
+        "stderr": ""
+      },
+      "status": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Revision: 0 · 9ae3eacc + 0, dirty not known\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 1 file waits for coverage records; squeal code lists them.\n\nWorktree: $FIXTURE/temp-foreign/work (HEAD 9ae3eac, dirty state not known: no revision recorded yet)\nDaemon: running, last heartbeat 0 s ago\nInherited from other worktrees: none (every current result here was run in this worktree)\nClosure method: static imports plus declared inputs\nStore schema: 1\nNotes:\n  no revision recorded for this worktree yet\n  2026-12-30T06:00:43.818Z, revision 0: node-test project \"node\": 1 test file(s) loaded nothing beyond themselves and a manifest when they ran, so what they reach through a spawned process or a file read enters no key; declare it in the top-level \"inputs\" of squeal.config.json (a list of globs for every test file, or a map from a test-file glob to globs): test/a.test.mjs\n",
+        "stderr": ""
+      },
+      "marker": {
+        "temp": "$TMPDIR/xdg/squeal/owners-9d6123eab34e4c1c/registration-e9017844a08211c663a1e77506e1336e",
+        "made": "$TMPDIR/xdg/squeal/owners-9d6123eab34e4c1c/registration-e9017844a08211c663a1e77506e1336e/x-V2CC4c",
+        "mode": 448,
+        "uid": 1001,
+        "actualUid": 1001,
+        "cwd": "$FIXTURE/temp-foreign/work"
+      },
+      "stop": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon stopped for $FIXTURE/temp-foreign/work; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+        "stderr": ""
+      },
+      "tempExistsAfter": false,
+      "after": {
+        "mode": 448,
+        "uid": 0,
+        "ino": 5022412,
+        "names": "EACCES"
+      }
+    }
+  }
+}

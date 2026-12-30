@@ -1,0 +1,50 @@
+{
+  "totalFiles": 2810,
+  "literalTitles": 15318,
+  "priorityFolders": {
+    "delivery": {
+      "files": 100,
+      "literalTitles": 730
+    },
+    "status": {
+      "files": 100,
+      "literalTitles": 556
+    },
+    "scheduler": {
+      "files": 443,
+      "literalTitles": 1932
+    },
+    "lint": {
+      "files": 109,
+      "literalTitles": 460
+    },
+    "run-evidence": {
+      "files": 4,
+      "literalTitles": 18
+    },
+    "verdict": {
+      "files": 13,
+      "literalTitles": 36
+    },
+    "retry": {
+      "files": 8,
+      "literalTitles": 54
+    },
+    "ci": {
+      "files": 63,
+      "literalTitles": 364
+    },
+    "runners": {
+      "files": 251,
+      "literalTitles": 1156
+    },
+    "keys": {
+      "files": 41,
+      "literalTitles": 323
+    },
+    "policy": {
+      "files": 15,
+      "literalTitles": 114
+    }
+  }
+}

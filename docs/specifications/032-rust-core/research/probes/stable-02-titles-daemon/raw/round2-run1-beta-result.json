@@ -1,0 +1,1165 @@
+{
+  "side": "beta",
+  "cases": {
+    "smoke": {
+      "ids": [],
+      "start": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon spawned for $FIXTURE/smoke\n\nRevision: 0 · 086b606d + 0, dirty not known\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      "run": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Checkpoint 9fc343e3-e975-4d9f-a096-108a28aed00d completed at revision 0: no known failures; 1 test file, 0 already current, 1 run now\nCheckpoint 9fc343e3-e975-4d9f-a096-108a28aed00d started at revision 0: 1 test file to run, 0 already current\n\nRevision: 0 · 086b606d + 0, dirty not known\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 1 file waits for coverage records; squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 2 notes\n\n",
+        "stderr": ""
+      },
+      "ran": [
+        {
+          "file": "smoke",
+          "pid": 2681
+        }
+      ],
+      "version": {
+        "code": 0,
+        "signal": null,
+        "stdout": "0.2.0-beta.255\n",
+        "stderr": ""
+      }
+    },
+    "inputs-map": {
+      "ids": [
+        2654,
+        2659
+      ],
+      "gate": {
+        "code": 3,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T05:49:00.649Z\",\n  \"versions\": {\n    \"squeal\": \"0.2.0-beta.255\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"f534a70472f9d6d9b76e5a2e9d6137bdcf180cb6\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"coverageChildren\": true,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"f534a70472f9d6d9b76e5a2e9d6137bdcf180cb6\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"scripts/release.mjs\",\n        \"blob\": \"f5e91a2a9b863d8256c1378e9220011c9f2a2784\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"scripts/release.mjs\",\n      \"qualifiedName\": \"publish\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"58f15588725cfa86\",\n      \"change\": \"edited\",\n      \"complexity\": 1,\n      \"coverage\": {\n        \"lines\": 1,\n        \"covered\": 1,\n        \"share\": 1\n      },\n      \"crap\": 1,\n      \"loaders\": {\n        \"expected\": [\n          \"test/e2e/release.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/e2e/release.test.mjs\"\n        ]\n      },\n      \"state\": \"incomplete\",\n      \"gap\": \"test-failed\",\n      \"failedTests\": [\n        {\n          \"path\": \"test/e2e/release.test.mjs\",\n          \"tests\": [\n            \"e2e\"\n          ],\n          \"from\": \"run\",\n          \"loader\": true\n        }\n      ]\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"node-test\",\n      \"selected\": [\n        \"test/e2e/release.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/e2e/release.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [\n        {\n          \"path\": \"test/e2e/release.test.mjs\",\n          \"tests\": [\n            \"e2e\"\n          ]\n        }\n      ],\n      \"log\": \"$FIXTURE/inputs-map/.git/squeal/runs/gate-TLfcr1\",\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 1\n      },\n      \"durationMs\": 361\n    }\n  ],\n  \"verdict\": \"incomplete\",\n  \"counts\": {\n    \"pass\": 0,\n    \"violation\": 0,\n    \"incomplete\": 1,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": "squeal code: node-test log of failed or unfinished test files: $FIXTURE/inputs-map/.git/squeal/runs/gate-TLfcr1\n"
+      },
+      "ran": [
+        {
+          "file": "e2e",
+          "pid": 2791
+        }
+      ]
+    },
+    "inputs-list": {
+      "ids": [
+        2655
+      ],
+      "gate": {
+        "code": 3,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T05:49:01.400Z\",\n  \"versions\": {\n    \"squeal\": \"0.2.0-beta.255\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"7f0ff02eee1e987e7ebfe822975de31556d51b4f\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"coverageChildren\": true,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"7f0ff02eee1e987e7ebfe822975de31556d51b4f\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"scripts/release.mjs\",\n        \"blob\": \"f5e91a2a9b863d8256c1378e9220011c9f2a2784\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"scripts/release.mjs\",\n      \"qualifiedName\": \"publish\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"58f15588725cfa86\",\n      \"change\": \"edited\",\n      \"complexity\": 1,\n      \"coverage\": {\n        \"lines\": 1,\n        \"covered\": 1,\n        \"share\": 1\n      },\n      \"crap\": 1,\n      \"loaders\": {\n        \"expected\": [\n          \"test/e2e/release.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/e2e/release.test.mjs\"\n        ]\n      },\n      \"state\": \"incomplete\",\n      \"gap\": \"test-failed\",\n      \"failedTests\": [\n        {\n          \"path\": \"test/e2e/release.test.mjs\",\n          \"tests\": [\n            \"e2e\"\n          ],\n          \"from\": \"run\",\n          \"loader\": true\n        }\n      ]\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"node-test\",\n      \"selected\": [\n        \"test/e2e/release.test.mjs\",\n        \"test/unit/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/e2e/release.test.mjs\",\n        \"test/unit/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [\n        {\n          \"path\": \"test/e2e/release.test.mjs\",\n          \"tests\": [\n            \"e2e\"\n          ]\n        }\n      ],\n      \"log\": \"$FIXTURE/inputs-list/.git/squeal/runs/gate-KskRsr\",\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 2,\n        \"known\": 0,\n        \"width\": 1\n      },\n      \"durationMs\": 613\n    }\n  ],\n  \"verdict\": \"incomplete\",\n  \"counts\": {\n    \"pass\": 0,\n    \"violation\": 0,\n    \"incomplete\": 1,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": "squeal code: node-test log of failed or unfinished test files: $FIXTURE/inputs-list/.git/squeal/runs/gate-KskRsr\n"
+      },
+      "ran": [
+        {
+          "file": "unit",
+          "pid": 2883
+        },
+        {
+          "file": "e2e",
+          "pid": 2914
+        }
+      ]
+    },
+    "runtime-input-grown": {
+      "ids": [
+        2838,
+        2836
+      ],
+      "first": {
+        "code": 0,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T05:49:02.407Z\",\n  \"versions\": {\n    \"squeal\": \"0.2.0-beta.255\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"24c065938a370042bd9873bc54314642e9017c61\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"24c065938a370042bd9873bc54314642e9017c61\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"src/value.mjs\",\n        \"blob\": \"ddc1d29f15a95bac383696ad38c2e241425e82fb\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"src/value.mjs\",\n      \"qualifiedName\": \"value\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"72d34910c00cfed0\",\n      \"change\": \"edited\",\n      \"complexity\": 1,\n      \"coverage\": {\n        \"lines\": 1,\n        \"covered\": 1,\n        \"share\": 1\n      },\n      \"crap\": 1,\n      \"loaders\": {\n        \"expected\": [\n          \"test/a.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/a.test.mjs\"\n        ]\n      },\n      \"state\": \"pass\",\n      \"gap\": null\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"node-test\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [],\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 1\n      },\n      \"durationMs\": 193\n    }\n  ],\n  \"verdict\": \"pass\",\n  \"counts\": {\n    \"pass\": 1,\n    \"violation\": 0,\n    \"incomplete\": 0,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": ""
+      },
+      "afterFirst": [
+        {
+          "file": "reads",
+          "pid": 2990
+        }
+      ],
+      "second": {
+        "code": 0,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T05:49:02.740Z\",\n  \"versions\": {\n    \"squeal\": \"0.2.0-beta.255\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"24c065938a370042bd9873bc54314642e9017c61\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"24c065938a370042bd9873bc54314642e9017c61\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"src/value.mjs\",\n        \"blob\": \"ddc1d29f15a95bac383696ad38c2e241425e82fb\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"src/value.mjs\",\n      \"qualifiedName\": \"value\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"72d34910c00cfed0\",\n      \"change\": \"edited\",\n      \"complexity\": 1,\n      \"coverage\": {\n        \"lines\": 1,\n        \"covered\": 1,\n        \"share\": 1\n      },\n      \"crap\": 1,\n      \"loaders\": {\n        \"expected\": [\n          \"test/a.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/a.test.mjs\"\n        ]\n      },\n      \"state\": \"pass\",\n      \"gap\": null\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"node-test\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [],\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 1\n      },\n      \"durationMs\": 271\n    }\n  ],\n  \"verdict\": \"pass\",\n  \"counts\": {\n    \"pass\": 1,\n    \"violation\": 0,\n    \"incomplete\": 0,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": ""
+      },
+      "afterSecond": [
+        {
+          "file": "reads",
+          "pid": 2990
+        },
+        {
+          "file": "reads",
+          "pid": 3051
+        }
+      ],
+      "changed": {
+        "code": 3,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T05:49:03.163Z\",\n  \"versions\": {\n    \"squeal\": \"0.2.0-beta.255\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"24c065938a370042bd9873bc54314642e9017c61\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"24c065938a370042bd9873bc54314642e9017c61\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"src/value.mjs\",\n        \"blob\": \"ddc1d29f15a95bac383696ad38c2e241425e82fb\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"src/value.mjs\",\n      \"qualifiedName\": \"value\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"72d34910c00cfed0\",\n      \"change\": \"edited\",\n      \"complexity\": 1,\n      \"coverage\": {\n        \"lines\": 1,\n        \"covered\": 1,\n        \"share\": 1\n      },\n      \"crap\": 1,\n      \"loaders\": {\n        \"expected\": [\n          \"test/a.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/a.test.mjs\"\n        ]\n      },\n      \"state\": \"incomplete\",\n      \"gap\": \"test-failed\",\n      \"failedTests\": [\n        {\n          \"path\": \"test/a.test.mjs\",\n          \"tests\": [\n            \"reads\"\n          ],\n          \"from\": \"run\",\n          \"loader\": true\n        }\n      ]\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"node-test\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [\n        {\n          \"path\": \"test/a.test.mjs\",\n          \"tests\": [\n            \"reads\"\n          ]\n        }\n      ],\n      \"log\": \"$FIXTURE/grown/.git/squeal/runs/gate-xPMwsl\",\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 1\n      },\n      \"durationMs\": 270\n    }\n  ],\n  \"verdict\": \"incomplete\",\n  \"counts\": {\n    \"pass\": 0,\n    \"violation\": 0,\n    \"incomplete\": 1,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": "squeal code: node-test log of failed or unfinished test files: $FIXTURE/grown/.git/squeal/runs/gate-xPMwsl\n"
+      },
+      "afterChanged": [
+        {
+          "file": "reads",
+          "pid": 2990
+        },
+        {
+          "file": "reads",
+          "pid": 3051
+        },
+        {
+          "file": "reads",
+          "pid": 3112
+        }
+      ]
+    },
+    "runtime-input-moved": {
+      "ids": [
+        2840
+      ],
+      "first": {
+        "code": 0,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T05:49:03.693Z\",\n  \"versions\": {\n    \"squeal\": \"0.2.0-beta.255\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"3bef544ff7cd62dc2fcbb3902f98fffede25daaf\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"3bef544ff7cd62dc2fcbb3902f98fffede25daaf\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"src/value.mjs\",\n        \"blob\": \"ddc1d29f15a95bac383696ad38c2e241425e82fb\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"src/value.mjs\",\n      \"qualifiedName\": \"value\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"72d34910c00cfed0\",\n      \"change\": \"edited\",\n      \"complexity\": 1,\n      \"coverage\": {\n        \"lines\": 1,\n        \"covered\": 1,\n        \"share\": 1\n      },\n      \"crap\": 1,\n      \"loaders\": {\n        \"expected\": [\n          \"test/a.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/a.test.mjs\"\n        ]\n      },\n      \"state\": \"pass\",\n      \"gap\": null\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"node-test\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [],\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 1\n      },\n      \"durationMs\": 199\n    }\n  ],\n  \"verdict\": \"pass\",\n  \"counts\": {\n    \"pass\": 1,\n    \"violation\": 0,\n    \"incomplete\": 0,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": ""
+      },
+      "afterFirst": [
+        {
+          "file": "moves",
+          "pid": 3180
+        }
+      ],
+      "second": {
+        "code": 3,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T05:49:04.046Z\",\n  \"versions\": {\n    \"squeal\": \"0.2.0-beta.255\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"3bef544ff7cd62dc2fcbb3902f98fffede25daaf\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"3bef544ff7cd62dc2fcbb3902f98fffede25daaf\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"src/value.mjs\",\n        \"blob\": \"ddc1d29f15a95bac383696ad38c2e241425e82fb\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"src/value.mjs\",\n      \"qualifiedName\": \"value\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"72d34910c00cfed0\",\n      \"change\": \"edited\",\n      \"complexity\": 1,\n      \"coverage\": {\n        \"lines\": 1,\n        \"covered\": 1,\n        \"share\": 1\n      },\n      \"crap\": 1,\n      \"loaders\": {\n        \"expected\": [\n          \"test/a.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/a.test.mjs\"\n        ]\n      },\n      \"state\": \"incomplete\",\n      \"gap\": \"test-failed\",\n      \"failedTests\": [\n        {\n          \"path\": \"test/a.test.mjs\",\n          \"tests\": [\n            \"moves\"\n          ],\n          \"from\": \"run\",\n          \"loader\": true\n        }\n      ]\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"node-test\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [\n        {\n          \"path\": \"test/a.test.mjs\",\n          \"tests\": [\n            \"moves\"\n          ]\n        }\n      ],\n      \"log\": \"$FIXTURE/moved/.git/squeal/runs/gate-OhwYzr\",\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 1\n      },\n      \"durationMs\": 176\n    }\n  ],\n  \"verdict\": \"incomplete\",\n  \"counts\": {\n    \"pass\": 0,\n    \"violation\": 0,\n    \"incomplete\": 1,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": "squeal code: node-test log of failed or unfinished test files: $FIXTURE/moved/.git/squeal/runs/gate-OhwYzr\n"
+      },
+      "afterSecond": [
+        {
+          "file": "moves",
+          "pid": 3180
+        },
+        {
+          "file": "moves",
+          "pid": 3241
+        }
+      ]
+    },
+    "runtime-input-rewritten": {
+      "ids": [
+        2849
+      ],
+      "first": {
+        "code": 0,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T05:49:04.391Z\",\n  \"versions\": {\n    \"squeal\": \"0.2.0-beta.255\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"08448fd173cad5dbd3b35752e52ef2d6e4b14808\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"08448fd173cad5dbd3b35752e52ef2d6e4b14808\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"src/value.mjs\",\n        \"blob\": \"ddc1d29f15a95bac383696ad38c2e241425e82fb\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"src/value.mjs\",\n      \"qualifiedName\": \"value\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"72d34910c00cfed0\",\n      \"change\": \"edited\",\n      \"complexity\": 1,\n      \"coverage\": {\n        \"lines\": 1,\n        \"covered\": 1,\n        \"share\": 1\n      },\n      \"crap\": 1,\n      \"loaders\": {\n        \"expected\": [\n          \"test/a.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/a.test.mjs\"\n        ]\n      },\n      \"state\": \"pass\",\n      \"gap\": null\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"node-test\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [],\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 1\n      },\n      \"durationMs\": 174\n    }\n  ],\n  \"verdict\": \"pass\",\n  \"counts\": {\n    \"pass\": 1,\n    \"violation\": 0,\n    \"incomplete\": 0,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": ""
+      },
+      "afterFirst": [
+        {
+          "file": "rewrites",
+          "pid": 3309
+        }
+      ],
+      "second": {
+        "code": 0,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T05:49:04.713Z\",\n  \"versions\": {\n    \"squeal\": \"0.2.0-beta.255\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"08448fd173cad5dbd3b35752e52ef2d6e4b14808\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"08448fd173cad5dbd3b35752e52ef2d6e4b14808\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"src/value.mjs\",\n        \"blob\": \"ddc1d29f15a95bac383696ad38c2e241425e82fb\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"src/value.mjs\",\n      \"qualifiedName\": \"value\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"72d34910c00cfed0\",\n      \"change\": \"edited\",\n      \"complexity\": 1,\n      \"coverage\": {\n        \"lines\": 1,\n        \"covered\": 1,\n        \"share\": 1\n      },\n      \"crap\": 1,\n      \"loaders\": {\n        \"expected\": [\n          \"test/a.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/a.test.mjs\"\n        ]\n      },\n      \"state\": \"pass\",\n      \"gap\": null\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"node-test\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [],\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 1\n      },\n      \"durationMs\": 175\n    }\n  ],\n  \"verdict\": \"pass\",\n  \"counts\": {\n    \"pass\": 1,\n    \"violation\": 0,\n    \"incomplete\": 0,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": ""
+      },
+      "afterSecond": [
+        {
+          "file": "rewrites",
+          "pid": 3309
+        },
+        {
+          "file": "rewrites",
+          "pid": 3370
+        }
+      ]
+    },
+    "computed-closure": {
+      "ids": [
+        3015,
+        3018,
+        3021
+      ],
+      "gate": {
+        "code": 0,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T05:49:05.064Z\",\n  \"versions\": {\n    \"squeal\": \"0.2.0-beta.255\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"a11b2198a693bd2850219bae07709b9179fcb94e\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"a11b2198a693bd2850219bae07709b9179fcb94e\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"src/value.mjs\",\n        \"blob\": \"ddc1d29f15a95bac383696ad38c2e241425e82fb\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"src/value.mjs\",\n      \"qualifiedName\": \"value\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"72d34910c00cfed0\",\n      \"change\": \"edited\",\n      \"complexity\": 1,\n      \"coverage\": {\n        \"lines\": 1,\n        \"covered\": 1,\n        \"share\": 1\n      },\n      \"crap\": 1,\n      \"loaders\": {\n        \"expected\": [\n          \"test/a.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/a.test.mjs\"\n        ]\n      },\n      \"state\": \"pass\",\n      \"gap\": null\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"node-test\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [],\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 1\n      },\n      \"durationMs\": 174\n    }\n  ],\n  \"incompleteClosures\": [\n    {\n      \"runner\": \"node-test\",\n      \"project\": \"node\",\n      \"files\": [\n        {\n          \"path\": \"test/a.test.mjs\",\n          \"reasons\": [\n            \"import() with a computed specifier at test/a.test.mjs:1:240\"\n          ],\n          \"selected\": true\n        },\n        {\n          \"path\": \"test/b.test.mjs\",\n          \"reasons\": [\n            \"import() with a computed specifier at test/b.test.mjs:1:240\"\n          ],\n          \"selected\": false\n        }\n      ]\n    }\n  ],\n  \"verdict\": \"pass\",\n  \"counts\": {\n    \"pass\": 1,\n    \"violation\": 0,\n    \"incomplete\": 0,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": "squeal: node-test project \"node\": 2 test file(s) with an incomplete static closure, keyed by what their runs load: test/a.test.mjs (import() with a computed specifier at test/a.test.mjs:1:240), test/b.test.mjs (import() with a computed specifier at test/b.test.mjs:1:240)\n"
+      },
+      "ran": [
+        {
+          "file": "a",
+          "pid": 3438
+        }
+      ]
+    },
+    "parts-environment": {
+      "ids": [
+        2911
+      ],
+      "record": {
+        "code": 0,
+        "signal": null,
+        "stdout": "\n\u001b[1m\u001b[30m\u001b[46m RUN \u001b[49m\u001b[39m\u001b[22m \u001b[36mv5.0.3 \u001b[39m\u001b[90m$FIXTURE/parts-environment\u001b[39m\n      \u001b[2mCoverage enabled with \u001b[22m\u001b[33msqueal\u001b[39m\n\n \u001b[32m✓\u001b[39m test/a.test.mjs \u001b[2m(\u001b[22m\u001b[2m1 test\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 3\u001b[2mms\u001b[22m\u001b[39m\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m   Start at \u001b[22m 05:49:05\n\u001b[2m   Duration \u001b[22m 188ms\u001b[2m (worker 57%, import 22%, transform 14%, tests 7%)\u001b[22m\n\n",
+        "stderr": "squeal ci record: wrote 1 part with 1 test file to $FIXTURE/parts-environment/private-tmp/parts\nsqueal ci record: coverage records for 1 of 1 test files\nsqueal ci record: Squeal's recording took 0.05 s in 2 processes and threads, 98.4% of the test time (0.05 s); 0.01 s more after the command; 0.02 s hashing the checkout before and after it\n"
+      },
+      "partFiles": [
+        "squeal-part-346ac0cb-39a0-4884-83b3-25a6a4484e4c.json"
+      ],
+      "parts": [
+        {
+          "format": "squeal-ci-part/6",
+          "header": {
+            "squealVersion": "0.2.0-beta.255",
+            "keyFormat": 21,
+            "commit": "51b99d526f80de9341055182adf272cbea0649f8",
+            "dirty": true,
+            "createdAt": 1798609745985,
+            "source": {
+              "kind": "github",
+              "repository": "hearsay-tools/squeal",
+              "runId": "52689445295",
+              "ref": "refs/heads/probe/s5r2-6524.181",
+              "event": "workflow_dispatch",
+              "sha": "739f07683a603ce4f4e981c0fb47431780f39b38"
+            },
+            "runner": "vitest",
+            "runnerVersion": "5.0.3",
+            "shard": {
+              "index": 1,
+              "count": 1
+            },
+            "end": "completed",
+            "observing": true,
+            "coverage": {
+              "provider": "squeal",
+              "collector": "squeal",
+              "providerVersion": 3,
+              "recordVersion": 4
+            },
+            "cost": {
+              "command": "f658843f-df1a-467f-a88a-f9569c3c0f10",
+              "hooksMs": 46,
+              "threads": 2,
+              "afterMs": 9,
+              "endpointsMs": 19
+            }
+          },
+          "projects": [
+            {
+              "descriptor": {
+                "keyFormat": 21,
+                "project": "",
+                "runnerName": "vitest",
+                "runnerVersion": "5.0.3",
+                "adapterVersion": "4+observe.10",
+                "nodeVersion": "v26.13.0",
+                "platform": "linux",
+                "arch": "x64",
+                "env": {
+                  "names": [
+                    "PROBE_COVER"
+                  ],
+                  "hash": "73ec73a2314e9def2e44aacfdbece69564e61d63106d510f41505efb2d49785f"
+                },
+                "config": {
+                  "allowOnly": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "api": "286420eb421f641fe7ca255be7f4f8f9f911003945a32c28f14d2b24ce5db322",
+                  "attachmentsDir": "908806b6398828377f30ef22e023093e6628a0e6b993b4f4b3efa820f2cd8b82",
+                  "benchmark": "3b43a8f912f90511f35fb6446f3cf1c37286ca3bf735bdbc1b6b13cf7aa0c3c2",
+                  "browser": "cb44b07bb92e0b366500cd051b582902df665c67ce0a109c603c23aeed8047d3",
+                  "clearMocks": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+                  "coverage": "383df184078994028b994fd3ea02540476ab7dcc9445d1ae0be40ebd6201c356",
+                  "defines": "f5fc69b3dd0c69c457b47bc463bfc5c36708e0c8938449bb6a9ef183f14b9451",
+                  "deps": "b2eeff24aca7ba73f8f477a56bb5117635b0bb22c03c05f86b6d3dcfdaaa74ca",
+                  "detectAsyncLeaks": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "disableConsoleIntercept": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "env": "4ff512c4dbdaf7ba62e3919316d2c654717421798d295f7296924e002dc037ba",
+                  "expect": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                  "experimental": "1d0d2fbffb14595325573960be2e8415371a4a30c7b816d7b89ddb44f5f029ce",
+                  "fakeTimers": "d433366db75d5ee1495acb520fedc26cb14e3449bd5e8909f7dd1767ce73b490",
+                  "fsModuleCache": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "globalSetup": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "globals": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "hookTimeout": "39e5b4830d4d9c14db7368a95b65d5463ea3d09520373723430c03a5a453b5df",
+                  "includeTaskLocation": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+                  "injectCjsGlobals": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+                  "inspector": "28f17c40014060844f9d283a4fefca51dbc9a45763788391b388f0b7f2cdc2ec",
+                  "isolate": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+                  "maxConcurrency": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d",
+                  "mockReset": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "name": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+                  "pool": "6dfe9acbbb45bd2279d3cf9876915f02686a5b44691d904b787ec5e8b8fdb081",
+                  "restoreMocks": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "root": "7299b59de0b5dad3b622afc3bdf57544e505249c77a6d4254bd14b1fc9a4ade8",
+                  "sequence": "707db8bd3430dcba90a0691697b5a85731d43c4f93e1c7638dcb20ea6d74400c",
+                  "serializedDefines": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+                  "setupFiles": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "slowTestThreshold": "983bd614bb5afece5ab3b6023f71147cd7b6bc2314f9d27af7422541c6558389",
+                  "snapshotOptions": "537c9d6389579b2d8512bcaba9352aa4bfd340af7955a40a9b9d4b00205613de",
+                  "snapshotSerializers": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "strictTags": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+                  "tags": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "taskTitleValueFormatTruncate": "d59eced1ded07f84c145592f65bdf854358e009c5cd705f5215bf18697fed103",
+                  "testTimeout": "0f8eb4b72b6e0c9e88b388eb967b49e067ef1004bf07bffc22c3acb13b43580a",
+                  "unstubEnvs": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "unstubGlobals": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "watch": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa"
+                },
+                "ci": true,
+                "browser": false
+              },
+              "updateSnapshot": "none",
+              "snapshotOptions": {
+                "expand": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                "snapshotFormat": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+              },
+              "testPatterns": {
+                "include": [
+                  "test/*.test.mjs"
+                ],
+                "exclude": [
+                  "**/node_modules/**",
+                  "**/.git/**"
+                ],
+                "dot": true
+              },
+              "projectDiscovery": []
+            }
+          ],
+          "testFiles": [
+            {
+              "project": "",
+              "path": "test/a.test.mjs",
+              "outcome": "pass",
+              "durationMs": 46.72731500000003,
+              "checks": [
+                {
+                  "fullName": "risky",
+                  "outcome": "pass",
+                  "durationMs": 1.8559040000000095,
+                  "location": {
+                    "line": 1,
+                    "column": 320
+                  }
+                }
+              ],
+              "record": 0,
+              "loaded": [
+                "src/risky.mjs",
+                "test/a.test.mjs"
+              ],
+              "observed": {
+                "paths": [
+                  "test/__snapshots__/a.test.mjs.snap"
+                ],
+                "directories": []
+              }
+            }
+          ],
+          "evidence": {
+            ".env": null,
+            ".env.local": null,
+            ".env.test": null,
+            ".env.test.local": null,
+            ".postcssrc": null,
+            ".postcssrc.cjs": null,
+            ".postcssrc.cts": null,
+            ".postcssrc.js": null,
+            ".postcssrc.json": null,
+            ".postcssrc.mjs": null,
+            ".postcssrc.mts": null,
+            ".postcssrc.ts": null,
+            ".postcssrc.yaml": null,
+            ".postcssrc.yml": null,
+            "deno.json": null,
+            "deno.jsonc": null,
+            "lerna.json": null,
+            "node_modules": "4e610dbd2bb20c5dfabd48c7d75aac1b25b7dc6a",
+            "pnpm-workspace.yaml": null,
+            "postcss.config.cjs": null,
+            "postcss.config.cts": null,
+            "postcss.config.js": null,
+            "postcss.config.mjs": null,
+            "postcss.config.mts": null,
+            "postcss.config.ts": null,
+            "public": null,
+            "test/": "34fdecd4513a8ff354d2ae627e99d55a34ccecc3",
+            "test/__snapshots__/a.test.mjs.snap": null,
+            "vitest.config.cts": null,
+            "vitest.config.js": null,
+            "vitest.config.mts": null,
+            "vitest.config.ts": null
+          },
+          "touched": [
+            "package.json",
+            "private-home/",
+            "private-home/data",
+            "private-home/data/",
+            "private-home/data/vitest",
+            "private-home/data/vitest/",
+            "private-home/data/vitest/.vitest-secret-token",
+            "src/risky.mjs",
+            "test/a.test.mjs",
+            "vitest.config.mjs"
+          ],
+          "stable": {
+            "src/risky.mjs": "6490ed88858b3f0889a24c4352add917ecab26a0"
+          },
+          "unstable": [],
+          "coverage": {
+            "sources": [
+              {
+                "path": "src/risky.mjs",
+                "blob": "6490ed88858b3f0889a24c4352add917ecab26a0",
+                "lines": "fw==",
+                "covered": "Aw==",
+                "functions": [
+                  [
+                    1,
+                    7,
+                    7,
+                    15,
+                    1
+                  ]
+                ]
+              },
+              {
+                "path": "test/a.test.mjs",
+                "blob": "392abfa7709b6667e19ae3dd1e5077bccd4c6b6f",
+                "lines": "AQ==",
+                "covered": "AQ==",
+                "functions": [
+                  [
+                    1,
+                    330,
+                    1,
+                    462,
+                    1
+                  ]
+                ]
+              }
+            ],
+            "records": [
+              {
+                "sources": [
+                  0,
+                  1
+                ],
+                "unread": []
+              }
+            ]
+          }
+        }
+      ],
+      "positive": {
+        "code": 0,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T05:49:05.998Z\",\n  \"versions\": {\n    \"squeal\": \"0.2.0-beta.255\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"51b99d526f80de9341055182adf272cbea0649f8\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [\n        \"test/**\"\n      ],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"51b99d526f80de9341055182adf272cbea0649f8\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"src/risky.mjs\",\n        \"blob\": \"6490ed88858b3f0889a24c4352add917ecab26a0\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"src/risky.mjs\",\n      \"qualifiedName\": \"risky\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"c243b5efd2070e2b\",\n      \"change\": \"edited\",\n      \"complexity\": 6,\n      \"coverage\": {\n        \"lines\": 7,\n        \"covered\": 2,\n        \"share\": 0.2857142857142857\n      },\n      \"crap\": 19.119533527696795,\n      \"loaders\": {\n        \"expected\": [\n          \"test/a.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/a.test.mjs\"\n        ]\n      },\n      \"state\": \"pass\",\n      \"gap\": null\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"vitest\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [],\n      \"refused\": {\n        \"test/a.test.mjs\": {\n          \"part\": \"$FIXTURE/parts-environment/private-tmp/parts/squeal-part-346ac0cb-39a0-4884-83b3-25a6a4484e4c.json\",\n          \"reason\": \"input\",\n          \"input\": \"src/risky.mjs\"\n        }\n      },\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 3\n      },\n      \"durationMs\": 204\n    }\n  ],\n  \"verdict\": \"pass\",\n  \"counts\": {\n    \"pass\": 1,\n    \"violation\": 0,\n    \"incomplete\": 0,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": ""
+      },
+      "afterPositive": [
+        {
+          "file": "risky"
+        },
+        {
+          "file": "risky"
+        }
+      ],
+      "beforeNegative": 2,
+      "negative": {
+        "code": 3,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T05:49:06.571Z\",\n  \"versions\": {\n    \"squeal\": \"0.2.0-beta.255\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"51b99d526f80de9341055182adf272cbea0649f8\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [\n        \"test/**\"\n      ],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"51b99d526f80de9341055182adf272cbea0649f8\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"src/risky.mjs\",\n        \"blob\": \"6490ed88858b3f0889a24c4352add917ecab26a0\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"src/risky.mjs\",\n      \"qualifiedName\": \"risky\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"c243b5efd2070e2b\",\n      \"change\": \"edited\",\n      \"complexity\": 6,\n      \"coverage\": {\n        \"lines\": 7,\n        \"covered\": 0,\n        \"share\": 0\n      },\n      \"crap\": 42,\n      \"loaders\": {\n        \"expected\": [\n          \"test/a.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/a.test.mjs\"\n        ]\n      },\n      \"state\": \"incomplete\",\n      \"gap\": \"test-failed\",\n      \"failedTests\": [\n        {\n          \"path\": \"test/a.test.mjs\",\n          \"tests\": [\n            \"risky\"\n          ],\n          \"from\": \"run\",\n          \"loader\": true\n        }\n      ]\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"vitest\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [\n        {\n          \"path\": \"test/a.test.mjs\",\n          \"tests\": [\n            \"risky\"\n          ]\n        }\n      ],\n      \"log\": \"$FIXTURE/parts-environment/.git/squeal/runs/gate-pKcXK3\",\n      \"refused\": {\n        \"test/a.test.mjs\": {\n          \"part\": \"$FIXTURE/parts-environment/private-tmp/parts/squeal-part-346ac0cb-39a0-4884-83b3-25a6a4484e4c.json\",\n          \"reason\": \"environment\"\n        }\n      },\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 3\n      },\n      \"durationMs\": 212\n    }\n  ],\n  \"verdict\": \"incomplete\",\n  \"counts\": {\n    \"pass\": 0,\n    \"violation\": 0,\n    \"incomplete\": 1,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": "squeal code: vitest log of failed or unfinished test files: $FIXTURE/parts-environment/.git/squeal/runs/gate-pKcXK3\n"
+      },
+      "afterNegative": [
+        {
+          "file": "risky"
+        },
+        {
+          "file": "risky"
+        },
+        {
+          "file": "risky"
+        }
+      ],
+      "fresh": {
+        "code": 3,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T05:49:07.135Z\",\n  \"versions\": {\n    \"squeal\": \"0.2.0-beta.255\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"51b99d526f80de9341055182adf272cbea0649f8\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [\n        \"test/**\"\n      ],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"51b99d526f80de9341055182adf272cbea0649f8\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"src/risky.mjs\",\n        \"blob\": \"6490ed88858b3f0889a24c4352add917ecab26a0\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"src/risky.mjs\",\n      \"qualifiedName\": \"risky\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"c243b5efd2070e2b\",\n      \"change\": \"edited\",\n      \"complexity\": 6,\n      \"coverage\": {\n        \"lines\": 7,\n        \"covered\": 0,\n        \"share\": 0\n      },\n      \"crap\": 42,\n      \"loaders\": {\n        \"expected\": [\n          \"test/a.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/a.test.mjs\"\n        ]\n      },\n      \"state\": \"incomplete\",\n      \"gap\": \"test-failed\",\n      \"failedTests\": [\n        {\n          \"path\": \"test/a.test.mjs\",\n          \"tests\": [\n            \"risky\"\n          ],\n          \"from\": \"run\",\n          \"loader\": true\n        }\n      ]\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"vitest\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [\n        {\n          \"path\": \"test/a.test.mjs\",\n          \"tests\": [\n            \"risky\"\n          ]\n        }\n      ],\n      \"log\": \"$FIXTURE/parts-environment/.git/squeal/runs/gate-hgDZer\",\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 3\n      },\n      \"durationMs\": 207\n    }\n  ],\n  \"verdict\": \"incomplete\",\n  \"counts\": {\n    \"pass\": 0,\n    \"violation\": 0,\n    \"incomplete\": 1,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": "squeal code: vitest log of failed or unfinished test files: $FIXTURE/parts-environment/.git/squeal/runs/gate-hgDZer\n"
+      },
+      "afterFresh": [
+        {
+          "file": "risky"
+        },
+        {
+          "file": "risky"
+        },
+        {
+          "file": "risky"
+        },
+        {
+          "file": "risky"
+        }
+      ]
+    },
+    "parts-config": {
+      "ids": [
+        2912
+      ],
+      "record": {
+        "code": 0,
+        "signal": null,
+        "stdout": "\n\u001b[1m\u001b[30m\u001b[46m RUN \u001b[49m\u001b[39m\u001b[22m \u001b[36mv5.0.3 \u001b[39m\u001b[90m$FIXTURE/parts-config\u001b[39m\n      \u001b[2mCoverage enabled with \u001b[22m\u001b[33msqueal\u001b[39m\n\n \u001b[32m✓\u001b[39m test/a.test.mjs \u001b[2m(\u001b[22m\u001b[2m1 test\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 3\u001b[2mms\u001b[22m\u001b[39m\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m   Start at \u001b[22m 05:49:08\n\u001b[2m   Duration \u001b[22m 184ms\u001b[2m (worker 58%, import 22%, transform 13%, tests 7%)\u001b[22m\n\n",
+        "stderr": "squeal ci record: wrote 1 part with 1 test file to $FIXTURE/parts-config/private-tmp/parts\nsqueal ci record: coverage records for 1 of 1 test files\nsqueal ci record: Squeal's recording took 0.04 s in 2 processes and threads, 94.9% of the test time (0.05 s); 0.00 s more after the command; 0.02 s hashing the checkout before and after it\n"
+      },
+      "partFiles": [
+        "squeal-part-ba037036-088b-4f30-87cf-5c3b7fbfc065.json"
+      ],
+      "parts": [
+        {
+          "format": "squeal-ci-part/6",
+          "header": {
+            "squealVersion": "0.2.0-beta.255",
+            "keyFormat": 21,
+            "commit": "eacaced19bbd95a95ebe9ac0dca7c3e88b07830e",
+            "dirty": true,
+            "createdAt": 1798609748284,
+            "source": {
+              "kind": "github",
+              "repository": "hearsay-tools/squeal",
+              "runId": "52689445295",
+              "ref": "refs/heads/probe/s5r2-6524.181",
+              "event": "workflow_dispatch",
+              "sha": "739f07683a603ce4f4e981c0fb47431780f39b38"
+            },
+            "runner": "vitest",
+            "runnerVersion": "5.0.3",
+            "shard": {
+              "index": 1,
+              "count": 1
+            },
+            "end": "completed",
+            "observing": true,
+            "coverage": {
+              "provider": "squeal",
+              "collector": "squeal",
+              "providerVersion": 3,
+              "recordVersion": 4
+            },
+            "cost": {
+              "command": "8b91f126-0188-4a6e-810a-51d7a1ac61e3",
+              "hooksMs": 44,
+              "threads": 2,
+              "afterMs": 4,
+              "endpointsMs": 19
+            }
+          },
+          "projects": [
+            {
+              "descriptor": {
+                "keyFormat": 21,
+                "project": "",
+                "runnerName": "vitest",
+                "runnerVersion": "5.0.3",
+                "adapterVersion": "4+observe.10",
+                "nodeVersion": "v26.13.0",
+                "platform": "linux",
+                "arch": "x64",
+                "env": {
+                  "names": [
+                    "PROBE_COVER"
+                  ],
+                  "hash": "73ec73a2314e9def2e44aacfdbece69564e61d63106d510f41505efb2d49785f"
+                },
+                "config": {
+                  "allowOnly": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "api": "286420eb421f641fe7ca255be7f4f8f9f911003945a32c28f14d2b24ce5db322",
+                  "attachmentsDir": "908806b6398828377f30ef22e023093e6628a0e6b993b4f4b3efa820f2cd8b82",
+                  "benchmark": "3b43a8f912f90511f35fb6446f3cf1c37286ca3bf735bdbc1b6b13cf7aa0c3c2",
+                  "browser": "cb44b07bb92e0b366500cd051b582902df665c67ce0a109c603c23aeed8047d3",
+                  "clearMocks": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+                  "coverage": "132381cfd1a1ef4c8503937aea05b6b12d39303aed24f65c53743989a164d36f",
+                  "defines": "f5fc69b3dd0c69c457b47bc463bfc5c36708e0c8938449bb6a9ef183f14b9451",
+                  "deps": "b2eeff24aca7ba73f8f477a56bb5117635b0bb22c03c05f86b6d3dcfdaaa74ca",
+                  "detectAsyncLeaks": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "disableConsoleIntercept": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "env": "4ff512c4dbdaf7ba62e3919316d2c654717421798d295f7296924e002dc037ba",
+                  "expect": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                  "experimental": "1d0d2fbffb14595325573960be2e8415371a4a30c7b816d7b89ddb44f5f029ce",
+                  "fakeTimers": "d433366db75d5ee1495acb520fedc26cb14e3449bd5e8909f7dd1767ce73b490",
+                  "fsModuleCache": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "globalSetup": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "globals": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "hookTimeout": "39e5b4830d4d9c14db7368a95b65d5463ea3d09520373723430c03a5a453b5df",
+                  "includeTaskLocation": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+                  "injectCjsGlobals": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+                  "inspector": "28f17c40014060844f9d283a4fefca51dbc9a45763788391b388f0b7f2cdc2ec",
+                  "isolate": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+                  "maxConcurrency": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d",
+                  "mockReset": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "name": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+                  "pool": "6dfe9acbbb45bd2279d3cf9876915f02686a5b44691d904b787ec5e8b8fdb081",
+                  "restoreMocks": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "root": "7299b59de0b5dad3b622afc3bdf57544e505249c77a6d4254bd14b1fc9a4ade8",
+                  "sequence": "707db8bd3430dcba90a0691697b5a85731d43c4f93e1c7638dcb20ea6d74400c",
+                  "serializedDefines": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+                  "setupFiles": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "slowTestThreshold": "983bd614bb5afece5ab3b6023f71147cd7b6bc2314f9d27af7422541c6558389",
+                  "snapshotOptions": "537c9d6389579b2d8512bcaba9352aa4bfd340af7955a40a9b9d4b00205613de",
+                  "snapshotSerializers": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "strictTags": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+                  "tags": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "taskTitleValueFormatTruncate": "d59eced1ded07f84c145592f65bdf854358e009c5cd705f5215bf18697fed103",
+                  "testTimeout": "0f8eb4b72b6e0c9e88b388eb967b49e067ef1004bf07bffc22c3acb13b43580a",
+                  "unstubEnvs": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "unstubGlobals": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "watch": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa"
+                },
+                "ci": true,
+                "browser": false
+              },
+              "updateSnapshot": "none",
+              "snapshotOptions": {
+                "expand": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                "snapshotFormat": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+              },
+              "testPatterns": {
+                "include": [
+                  "test/*.test.mjs"
+                ],
+                "exclude": [
+                  "**/node_modules/**",
+                  "**/.git/**"
+                ],
+                "dot": true
+              },
+              "projectDiscovery": []
+            }
+          ],
+          "testFiles": [
+            {
+              "project": "",
+              "path": "test/a.test.mjs",
+              "outcome": "pass",
+              "durationMs": 46.361658000000006,
+              "checks": [
+                {
+                  "fullName": "risky",
+                  "outcome": "pass",
+                  "durationMs": 1.759697999999986,
+                  "location": {
+                    "line": 1,
+                    "column": 320
+                  }
+                }
+              ],
+              "record": 0,
+              "loaded": [
+                "src/risky.mjs",
+                "test/a.test.mjs"
+              ],
+              "observed": {
+                "paths": [
+                  "test/__snapshots__/a.test.mjs.snap"
+                ],
+                "directories": []
+              }
+            }
+          ],
+          "evidence": {
+            ".env": null,
+            ".env.local": null,
+            ".env.test": null,
+            ".env.test.local": null,
+            ".postcssrc": null,
+            ".postcssrc.cjs": null,
+            ".postcssrc.cts": null,
+            ".postcssrc.js": null,
+            ".postcssrc.json": null,
+            ".postcssrc.mjs": null,
+            ".postcssrc.mts": null,
+            ".postcssrc.ts": null,
+            ".postcssrc.yaml": null,
+            ".postcssrc.yml": null,
+            "deno.json": null,
+            "deno.jsonc": null,
+            "lerna.json": null,
+            "node_modules": "4e610dbd2bb20c5dfabd48c7d75aac1b25b7dc6a",
+            "pnpm-workspace.yaml": null,
+            "postcss.config.cjs": null,
+            "postcss.config.cts": null,
+            "postcss.config.js": null,
+            "postcss.config.mjs": null,
+            "postcss.config.mts": null,
+            "postcss.config.ts": null,
+            "public": null,
+            "test/": "34fdecd4513a8ff354d2ae627e99d55a34ccecc3",
+            "test/__snapshots__/a.test.mjs.snap": null,
+            "vitest.config.cts": null,
+            "vitest.config.js": null,
+            "vitest.config.mts": null,
+            "vitest.config.ts": null
+          },
+          "touched": [
+            "package.json",
+            "private-home/",
+            "private-home/data",
+            "private-home/data/",
+            "private-home/data/vitest",
+            "private-home/data/vitest/",
+            "private-home/data/vitest/.vitest-secret-token",
+            "src/risky.mjs",
+            "test/a.test.mjs",
+            "vitest.config.mjs"
+          ],
+          "stable": {
+            "src/risky.mjs": "6490ed88858b3f0889a24c4352add917ecab26a0"
+          },
+          "unstable": [],
+          "coverage": {
+            "sources": [
+              {
+                "path": "src/risky.mjs",
+                "blob": "6490ed88858b3f0889a24c4352add917ecab26a0",
+                "lines": "fw==",
+                "covered": "Aw==",
+                "functions": [
+                  [
+                    1,
+                    7,
+                    7,
+                    15,
+                    1
+                  ]
+                ]
+              },
+              {
+                "path": "test/a.test.mjs",
+                "blob": "d686369c6cf65c7a59ea8f00c917af01ab67ec2f",
+                "lines": "AQ==",
+                "covered": "AQ==",
+                "functions": [
+                  [
+                    1,
+                    330,
+                    1,
+                    452,
+                    1
+                  ]
+                ]
+              }
+            ],
+            "records": [
+              {
+                "sources": [
+                  0,
+                  1
+                ],
+                "unread": []
+              }
+            ]
+          }
+        }
+      ],
+      "positive": {
+        "code": 0,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T05:49:08.291Z\",\n  \"versions\": {\n    \"squeal\": \"0.2.0-beta.255\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"eacaced19bbd95a95ebe9ac0dca7c3e88b07830e\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [\n        \"test/**\"\n      ],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"eacaced19bbd95a95ebe9ac0dca7c3e88b07830e\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"src/risky.mjs\",\n        \"blob\": \"6490ed88858b3f0889a24c4352add917ecab26a0\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"src/risky.mjs\",\n      \"qualifiedName\": \"risky\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"c243b5efd2070e2b\",\n      \"change\": \"edited\",\n      \"complexity\": 6,\n      \"coverage\": {\n        \"lines\": 7,\n        \"covered\": 2,\n        \"share\": 0.2857142857142857\n      },\n      \"crap\": 19.119533527696795,\n      \"loaders\": {\n        \"expected\": [\n          \"test/a.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/a.test.mjs\"\n        ]\n      },\n      \"state\": \"pass\",\n      \"gap\": null\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"vitest\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [],\n      \"refused\": {\n        \"test/a.test.mjs\": {\n          \"part\": \"$FIXTURE/parts-config/private-tmp/parts/squeal-part-ba037036-088b-4f30-87cf-5c3b7fbfc065.json\",\n          \"reason\": \"input\",\n          \"input\": \"src/risky.mjs\"\n        }\n      },\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 3\n      },\n      \"durationMs\": 207\n    }\n  ],\n  \"verdict\": \"pass\",\n  \"counts\": {\n    \"pass\": 1,\n    \"violation\": 0,\n    \"incomplete\": 0,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": ""
+      },
+      "afterPositive": [
+        {
+          "file": "risky"
+        },
+        {
+          "file": "risky"
+        }
+      ],
+      "beforeNegative": 2,
+      "negative": {
+        "code": 3,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T05:49:08.869Z\",\n  \"versions\": {\n    \"squeal\": \"0.2.0-beta.255\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"eacaced19bbd95a95ebe9ac0dca7c3e88b07830e\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [\n        \"test/**\"\n      ],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"eacaced19bbd95a95ebe9ac0dca7c3e88b07830e\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"src/risky.mjs\",\n        \"blob\": \"6490ed88858b3f0889a24c4352add917ecab26a0\"\n      },\n      {\n        \"path\": \"vitest.config.mjs\",\n        \"blob\": \"46cc33478502559edf0989c35afffaf534792c96\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"src/risky.mjs\",\n      \"qualifiedName\": \"risky\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"c243b5efd2070e2b\",\n      \"change\": \"edited\",\n      \"complexity\": 6,\n      \"coverage\": {\n        \"lines\": 7,\n        \"covered\": 0,\n        \"share\": 0\n      },\n      \"crap\": 42,\n      \"loaders\": {\n        \"expected\": [\n          \"test/a.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/a.test.mjs\"\n        ]\n      },\n      \"state\": \"incomplete\",\n      \"gap\": \"test-failed\",\n      \"failedTests\": [\n        {\n          \"path\": \"test/a.test.mjs\",\n          \"tests\": [\n            \"risky\"\n          ],\n          \"from\": \"run\",\n          \"loader\": true\n        }\n      ]\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"vitest\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [\n        {\n          \"path\": \"test/a.test.mjs\",\n          \"tests\": [\n            \"risky\"\n          ]\n        }\n      ],\n      \"log\": \"$FIXTURE/parts-config/.git/squeal/runs/gate-Dxb3EQ\",\n      \"refused\": {\n        \"test/a.test.mjs\": {\n          \"part\": \"$FIXTURE/parts-config/private-tmp/parts/squeal-part-ba037036-088b-4f30-87cf-5c3b7fbfc065.json\",\n          \"reason\": \"environment\"\n        }\n      },\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 3\n      },\n      \"durationMs\": 220\n    }\n  ],\n  \"verdict\": \"incomplete\",\n  \"counts\": {\n    \"pass\": 0,\n    \"violation\": 0,\n    \"incomplete\": 1,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": "squeal code: vitest log of failed or unfinished test files: $FIXTURE/parts-config/.git/squeal/runs/gate-Dxb3EQ\n"
+      },
+      "afterNegative": [
+        {
+          "file": "risky"
+        },
+        {
+          "file": "risky"
+        },
+        {
+          "file": "risky"
+        }
+      ],
+      "fresh": {
+        "code": 3,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T05:49:09.454Z\",\n  \"versions\": {\n    \"squeal\": \"0.2.0-beta.255\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"eacaced19bbd95a95ebe9ac0dca7c3e88b07830e\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [\n        \"test/**\"\n      ],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"eacaced19bbd95a95ebe9ac0dca7c3e88b07830e\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"src/risky.mjs\",\n        \"blob\": \"6490ed88858b3f0889a24c4352add917ecab26a0\"\n      },\n      {\n        \"path\": \"vitest.config.mjs\",\n        \"blob\": \"46cc33478502559edf0989c35afffaf534792c96\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"src/risky.mjs\",\n      \"qualifiedName\": \"risky\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"c243b5efd2070e2b\",\n      \"change\": \"edited\",\n      \"complexity\": 6,\n      \"coverage\": {\n        \"lines\": 7,\n        \"covered\": 0,\n        \"share\": 0\n      },\n      \"crap\": 42,\n      \"loaders\": {\n        \"expected\": [\n          \"test/a.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/a.test.mjs\"\n        ]\n      },\n      \"state\": \"incomplete\",\n      \"gap\": \"test-failed\",\n      \"failedTests\": [\n        {\n          \"path\": \"test/a.test.mjs\",\n          \"tests\": [\n            \"risky\"\n          ],\n          \"from\": \"run\",\n          \"loader\": true\n        }\n      ]\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"vitest\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [\n        {\n          \"path\": \"test/a.test.mjs\",\n          \"tests\": [\n            \"risky\"\n          ]\n        }\n      ],\n      \"log\": \"$FIXTURE/parts-config/.git/squeal/runs/gate-3XzcaZ\",\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 3\n      },\n      \"durationMs\": 215\n    }\n  ],\n  \"verdict\": \"incomplete\",\n  \"counts\": {\n    \"pass\": 0,\n    \"violation\": 0,\n    \"incomplete\": 1,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": "squeal code: vitest log of failed or unfinished test files: $FIXTURE/parts-config/.git/squeal/runs/gate-3XzcaZ\n"
+      },
+      "afterFresh": [
+        {
+          "file": "risky"
+        },
+        {
+          "file": "risky"
+        },
+        {
+          "file": "risky"
+        },
+        {
+          "file": "risky"
+        }
+      ]
+    },
+    "parts-snapshot": {
+      "ids": [
+        2916
+      ],
+      "record": {
+        "code": 0,
+        "signal": null,
+        "stdout": "\n\u001b[1m\u001b[30m\u001b[46m RUN \u001b[49m\u001b[39m\u001b[22m \u001b[36mv5.0.3 \u001b[39m\u001b[90m$FIXTURE/parts-snapshot\u001b[39m\n      \u001b[2mCoverage enabled with \u001b[22m\u001b[33msqueal\u001b[39m\n\n \u001b[32m✓\u001b[39m test/a.test.mjs \u001b[2m(\u001b[22m\u001b[2m1 test\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 3\u001b[2mms\u001b[22m\u001b[39m\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n\u001b[2m   Start at \u001b[22m 05:49:10\n\u001b[2m   Duration \u001b[22m 185ms\u001b[2m (worker 55%, import 24%, transform 14%, tests 7%)\u001b[22m\n\n",
+        "stderr": "squeal ci record: wrote 1 part with 1 test file to $FIXTURE/parts-snapshot/private-tmp/parts\nsqueal ci record: coverage records for 1 of 1 test files\nsqueal ci record: Squeal's recording took 0.04 s in 2 processes and threads, 95.9% of the test time (0.05 s); 0.01 s more after the command; 0.01 s hashing the checkout before and after it\n"
+      },
+      "partFiles": [
+        "squeal-part-229b4e4e-9b40-4aea-a76b-423aec90509a.json"
+      ],
+      "parts": [
+        {
+          "format": "squeal-ci-part/6",
+          "header": {
+            "squealVersion": "0.2.0-beta.255",
+            "keyFormat": 21,
+            "commit": "4d77a9eaff46fe170e3ba20835db5d040a2a1c2a",
+            "dirty": true,
+            "createdAt": 1798609750633,
+            "source": {
+              "kind": "github",
+              "repository": "hearsay-tools/squeal",
+              "runId": "52689445295",
+              "ref": "refs/heads/probe/s5r2-6524.181",
+              "event": "workflow_dispatch",
+              "sha": "739f07683a603ce4f4e981c0fb47431780f39b38"
+            },
+            "runner": "vitest",
+            "runnerVersion": "5.0.3",
+            "shard": {
+              "index": 1,
+              "count": 1
+            },
+            "end": "completed",
+            "observing": true,
+            "coverage": {
+              "provider": "squeal",
+              "collector": "squeal",
+              "providerVersion": 3,
+              "recordVersion": 4
+            },
+            "cost": {
+              "command": "c98bff55-5ba6-4d12-ac16-5f9cda093cc5",
+              "hooksMs": 44,
+              "threads": 2,
+              "afterMs": 9,
+              "endpointsMs": 14
+            }
+          },
+          "projects": [
+            {
+              "descriptor": {
+                "keyFormat": 21,
+                "project": "",
+                "runnerName": "vitest",
+                "runnerVersion": "5.0.3",
+                "adapterVersion": "4+observe.10",
+                "nodeVersion": "v26.13.0",
+                "platform": "linux",
+                "arch": "x64",
+                "env": {
+                  "names": [
+                    "PROBE_COVER"
+                  ],
+                  "hash": "73ec73a2314e9def2e44aacfdbece69564e61d63106d510f41505efb2d49785f"
+                },
+                "config": {
+                  "allowOnly": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "api": "286420eb421f641fe7ca255be7f4f8f9f911003945a32c28f14d2b24ce5db322",
+                  "attachmentsDir": "908806b6398828377f30ef22e023093e6628a0e6b993b4f4b3efa820f2cd8b82",
+                  "benchmark": "3b43a8f912f90511f35fb6446f3cf1c37286ca3bf735bdbc1b6b13cf7aa0c3c2",
+                  "browser": "cb44b07bb92e0b366500cd051b582902df665c67ce0a109c603c23aeed8047d3",
+                  "clearMocks": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+                  "coverage": "6efc297cb0681b54db3d4a1834f6ce6262b9f1e883f6fa1e266067fb156bad0b",
+                  "defines": "f5fc69b3dd0c69c457b47bc463bfc5c36708e0c8938449bb6a9ef183f14b9451",
+                  "deps": "b2eeff24aca7ba73f8f477a56bb5117635b0bb22c03c05f86b6d3dcfdaaa74ca",
+                  "detectAsyncLeaks": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "disableConsoleIntercept": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "env": "4ff512c4dbdaf7ba62e3919316d2c654717421798d295f7296924e002dc037ba",
+                  "expect": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                  "experimental": "1d0d2fbffb14595325573960be2e8415371a4a30c7b816d7b89ddb44f5f029ce",
+                  "fakeTimers": "d433366db75d5ee1495acb520fedc26cb14e3449bd5e8909f7dd1767ce73b490",
+                  "fsModuleCache": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "globalSetup": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "globals": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "hookTimeout": "39e5b4830d4d9c14db7368a95b65d5463ea3d09520373723430c03a5a453b5df",
+                  "includeTaskLocation": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+                  "injectCjsGlobals": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+                  "inspector": "28f17c40014060844f9d283a4fefca51dbc9a45763788391b388f0b7f2cdc2ec",
+                  "isolate": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+                  "maxConcurrency": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d",
+                  "mockReset": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "name": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+                  "pool": "6dfe9acbbb45bd2279d3cf9876915f02686a5b44691d904b787ec5e8b8fdb081",
+                  "restoreMocks": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "root": "7299b59de0b5dad3b622afc3bdf57544e505249c77a6d4254bd14b1fc9a4ade8",
+                  "sequence": "707db8bd3430dcba90a0691697b5a85731d43c4f93e1c7638dcb20ea6d74400c",
+                  "serializedDefines": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+                  "setupFiles": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "slowTestThreshold": "983bd614bb5afece5ab3b6023f71147cd7b6bc2314f9d27af7422541c6558389",
+                  "snapshotOptions": "993d3d9fe0f4746fdd64bcf3c598b60fd3003756c59d6b6a9c248c4851b8661c",
+                  "snapshotSerializers": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "strictTags": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+                  "tags": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "taskTitleValueFormatTruncate": "d59eced1ded07f84c145592f65bdf854358e009c5cd705f5215bf18697fed103",
+                  "testTimeout": "0f8eb4b72b6e0c9e88b388eb967b49e067ef1004bf07bffc22c3acb13b43580a",
+                  "unstubEnvs": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "unstubGlobals": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                  "watch": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa"
+                },
+                "ci": true,
+                "browser": false
+              },
+              "updateSnapshot": "all",
+              "snapshotOptions": {
+                "expand": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+                "snapshotFormat": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+              },
+              "testPatterns": {
+                "include": [
+                  "test/*.test.mjs"
+                ],
+                "exclude": [
+                  "**/node_modules/**",
+                  "**/.git/**"
+                ],
+                "dot": true
+              },
+              "projectDiscovery": []
+            }
+          ],
+          "testFiles": [
+            {
+              "project": "",
+              "path": "test/a.test.mjs",
+              "outcome": "pass",
+              "durationMs": 45.87971199999997,
+              "checks": [
+                {
+                  "fullName": "risky",
+                  "outcome": "pass",
+                  "durationMs": 1.471022000000005,
+                  "location": {
+                    "line": 1,
+                    "column": 320
+                  }
+                }
+              ],
+              "record": 0,
+              "loaded": [
+                "src/risky.mjs",
+                "test/a.test.mjs"
+              ],
+              "observed": {
+                "paths": [
+                  "test/__snapshots__/a.test.mjs.snap"
+                ],
+                "directories": []
+              }
+            }
+          ],
+          "evidence": {
+            ".env": null,
+            ".env.local": null,
+            ".env.test": null,
+            ".env.test.local": null,
+            ".postcssrc": null,
+            ".postcssrc.cjs": null,
+            ".postcssrc.cts": null,
+            ".postcssrc.js": null,
+            ".postcssrc.json": null,
+            ".postcssrc.mjs": null,
+            ".postcssrc.mts": null,
+            ".postcssrc.ts": null,
+            ".postcssrc.yaml": null,
+            ".postcssrc.yml": null,
+            "deno.json": null,
+            "deno.jsonc": null,
+            "lerna.json": null,
+            "node_modules": "4e610dbd2bb20c5dfabd48c7d75aac1b25b7dc6a",
+            "pnpm-workspace.yaml": null,
+            "postcss.config.cjs": null,
+            "postcss.config.cts": null,
+            "postcss.config.js": null,
+            "postcss.config.mjs": null,
+            "postcss.config.mts": null,
+            "postcss.config.ts": null,
+            "public": null,
+            "test/": "34fdecd4513a8ff354d2ae627e99d55a34ccecc3",
+            "test/__snapshots__/a.test.mjs.snap": null,
+            "vitest.config.cts": null,
+            "vitest.config.js": null,
+            "vitest.config.mts": null,
+            "vitest.config.ts": null
+          },
+          "touched": [
+            "package.json",
+            "private-home/",
+            "private-home/data",
+            "private-home/data/",
+            "private-home/data/vitest",
+            "private-home/data/vitest/",
+            "private-home/data/vitest/.vitest-secret-token",
+            "src/risky.mjs",
+            "test/a.test.mjs",
+            "vitest.config.mjs"
+          ],
+          "stable": {
+            "src/risky.mjs": "6490ed88858b3f0889a24c4352add917ecab26a0"
+          },
+          "unstable": [],
+          "coverage": {
+            "sources": [
+              {
+                "path": "src/risky.mjs",
+                "blob": "6490ed88858b3f0889a24c4352add917ecab26a0",
+                "lines": "fw==",
+                "covered": "fw==",
+                "functions": [
+                  [
+                    1,
+                    7,
+                    7,
+                    15,
+                    1
+                  ]
+                ]
+              },
+              {
+                "path": "test/a.test.mjs",
+                "blob": "327b30547aed6329e9b20d83cb4d312c331d013a",
+                "lines": "AQ==",
+                "covered": "AQ==",
+                "functions": [
+                  [
+                    1,
+                    330,
+                    1,
+                    501,
+                    1
+                  ]
+                ]
+              }
+            ],
+            "records": [
+              {
+                "sources": [
+                  0,
+                  1
+                ],
+                "unread": []
+              }
+            ]
+          }
+        }
+      ],
+      "positive": null,
+      "afterPositive": [
+        {
+          "file": "risky"
+        }
+      ],
+      "beforeNegative": 1,
+      "negative": {
+        "code": 1,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T05:49:10.646Z\",\n  \"versions\": {\n    \"squeal\": \"0.2.0-beta.255\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"4d77a9eaff46fe170e3ba20835db5d040a2a1c2a\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [\n        \"test/**\"\n      ],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"4d77a9eaff46fe170e3ba20835db5d040a2a1c2a\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"src/risky.mjs\",\n        \"blob\": \"6490ed88858b3f0889a24c4352add917ecab26a0\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"src/risky.mjs\",\n      \"qualifiedName\": \"risky\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"c243b5efd2070e2b\",\n      \"change\": \"edited\",\n      \"complexity\": 6,\n      \"coverage\": {\n        \"lines\": 7,\n        \"covered\": 0,\n        \"share\": 0\n      },\n      \"crap\": 42,\n      \"loaders\": {\n        \"expected\": [\n          \"test/a.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/a.test.mjs\"\n        ]\n      },\n      \"state\": \"violation\",\n      \"gap\": null\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"vitest\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [],\n      \"refused\": {\n        \"test/a.test.mjs\": {\n          \"part\": \"$FIXTURE/parts-snapshot/private-tmp/parts/squeal-part-229b4e4e-9b40-4aea-a76b-423aec90509a.json\",\n          \"reason\": \"environment\"\n        }\n      },\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 3\n      },\n      \"durationMs\": 212\n    }\n  ],\n  \"verdict\": \"violations\",\n  \"counts\": {\n    \"pass\": 0,\n    \"violation\": 1,\n    \"incomplete\": 0,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": ""
+      },
+      "afterNegative": [
+        {
+          "file": "risky"
+        },
+        {
+          "file": "risky"
+        }
+      ],
+      "fresh": {
+        "code": 1,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T05:49:11.228Z\",\n  \"versions\": {\n    \"squeal\": \"0.2.0-beta.255\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"4d77a9eaff46fe170e3ba20835db5d040a2a1c2a\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [\n        \"test/**\"\n      ],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"4d77a9eaff46fe170e3ba20835db5d040a2a1c2a\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"src/risky.mjs\",\n        \"blob\": \"6490ed88858b3f0889a24c4352add917ecab26a0\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"src/risky.mjs\",\n      \"qualifiedName\": \"risky\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"c243b5efd2070e2b\",\n      \"change\": \"edited\",\n      \"complexity\": 6,\n      \"coverage\": {\n        \"lines\": 7,\n        \"covered\": 0,\n        \"share\": 0\n      },\n      \"crap\": 42,\n      \"loaders\": {\n        \"expected\": [\n          \"test/a.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/a.test.mjs\"\n        ]\n      },\n      \"state\": \"violation\",\n      \"gap\": null\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"vitest\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [],\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 3\n      },\n      \"durationMs\": 196\n    }\n  ],\n  \"verdict\": \"violations\",\n  \"counts\": {\n    \"pass\": 0,\n    \"violation\": 1,\n    \"incomplete\": 0,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": ""
+      },
+      "afterFresh": [
+        {
+          "file": "risky"
+        },
+        {
+          "file": "risky"
+        },
+        {
+          "file": "risky"
+        }
+      ]
+    },
+    "setup-selection": {
+      "ids": [
+        3045,
+        3053
+      ],
+      "gate": {
+        "code": 3,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T05:49:11.815Z\",\n  \"versions\": {\n    \"squeal\": \"0.2.0-beta.255\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"bd837a3f28124b970a898b27af49c99214145d27\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"bd837a3f28124b970a898b27af49c99214145d27\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"vitest.setup.mjs\",\n        \"blob\": \"896d6a73a59679b575320d796d162d6dd17410a0\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"vitest.setup.mjs\",\n      \"qualifiedName\": \"setting\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"58f15588725cfa86\",\n      \"change\": \"edited\",\n      \"complexity\": 1,\n      \"coverage\": {\n        \"lines\": 1,\n        \"covered\": 1,\n        \"share\": 1\n      },\n      \"crap\": 1,\n      \"loaders\": {\n        \"expected\": [\n          \"test/a.test.mjs\",\n          \"test/b.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/a.test.mjs\",\n          \"test/b.test.mjs\"\n        ]\n      },\n      \"state\": \"incomplete\",\n      \"gap\": \"test-failed\",\n      \"failedTests\": [\n        {\n          \"path\": \"test/a.test.mjs\",\n          \"tests\": [\n            \"a\"\n          ],\n          \"from\": \"run\",\n          \"loader\": true\n        },\n        {\n          \"path\": \"test/b.test.mjs\",\n          \"tests\": [\n            \"b\"\n          ],\n          \"from\": \"run\",\n          \"loader\": true\n        }\n      ]\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"vitest\",\n      \"selected\": [\n        \"test/a.test.mjs\",\n        \"test/b.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\",\n        \"test/b.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [\n        {\n          \"path\": \"test/a.test.mjs\",\n          \"tests\": [\n            \"a\"\n          ]\n        },\n        {\n          \"path\": \"test/b.test.mjs\",\n          \"tests\": [\n            \"b\"\n          ]\n        }\n      ],\n      \"log\": \"$FIXTURE/setup/.git/squeal/runs/gate-Dz9FYx\",\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 2,\n        \"known\": 0,\n        \"width\": 3\n      },\n      \"durationMs\": 394\n    }\n  ],\n  \"verdict\": \"incomplete\",\n  \"counts\": {\n    \"pass\": 0,\n    \"violation\": 0,\n    \"incomplete\": 1,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": "squeal code: vitest log of failed or unfinished test files: $FIXTURE/setup/.git/squeal/runs/gate-Dz9FYx\n"
+      },
+      "ran": [
+        {
+          "file": "a"
+        },
+        {
+          "file": "b"
+        }
+      ]
+    },
+    "newer-store": {
+      "ids": [
+        3055,
+        3061
+      ],
+      "first": {
+        "code": 0,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T05:49:12.590Z\",\n  \"versions\": {\n    \"squeal\": \"0.2.0-beta.255\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"f289655e0672ed7ce588cae1de74e31042965fc8\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"f289655e0672ed7ce588cae1de74e31042965fc8\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"src/value.mjs\",\n        \"blob\": \"ddc1d29f15a95bac383696ad38c2e241425e82fb\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"src/value.mjs\",\n      \"qualifiedName\": \"value\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"72d34910c00cfed0\",\n      \"change\": \"edited\",\n      \"complexity\": 1,\n      \"coverage\": {\n        \"lines\": 1,\n        \"covered\": 1,\n        \"share\": 1\n      },\n      \"crap\": 1,\n      \"loaders\": {\n        \"expected\": [\n          \"test/a.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/a.test.mjs\"\n        ]\n      },\n      \"state\": \"pass\",\n      \"gap\": null\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"node-test\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [],\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 1\n      },\n      \"durationMs\": 179\n    }\n  ],\n  \"verdict\": \"pass\",\n  \"counts\": {\n    \"pass\": 1,\n    \"violation\": 0,\n    \"incomplete\": 0,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": ""
+      },
+      "unexercised": "no code store created"
+    }
+  }
+}

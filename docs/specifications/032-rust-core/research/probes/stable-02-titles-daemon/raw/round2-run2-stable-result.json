@@ -1,0 +1,539 @@
+{
+  "side": "stable",
+  "cases": {
+    "loaded-gate-rerun": {
+      "ids": [
+        2844,
+        2846
+      ],
+      "loadBefore": {
+        "load": [
+          4.58,
+          1.32,
+          0.46
+        ],
+        "cpus": 4
+      },
+      "first": {
+        "code": 0,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T06:00:04.524Z\",\n  \"versions\": {\n    \"squeal\": \"0.1.812\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"7d487997cb3dbb53a7b3b90fab6f65347ecd342f\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"7d487997cb3dbb53a7b3b90fab6f65347ecd342f\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"src/value.mjs\",\n        \"blob\": \"ddc1d29f15a95bac383696ad38c2e241425e82fb\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"src/value.mjs\",\n      \"qualifiedName\": \"value\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"72d34910c00cfed0\",\n      \"change\": \"edited\",\n      \"complexity\": 1,\n      \"coverage\": {\n        \"lines\": 1,\n        \"covered\": 1,\n        \"share\": 1\n      },\n      \"crap\": 1,\n      \"loaders\": {\n        \"expected\": [\n          \"test/a.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/a.test.mjs\"\n        ]\n      },\n      \"state\": \"pass\",\n      \"gap\": null\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"vitest\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [],\n      \"log\": \"$FIXTURE/loaded-rerun/work/.git/squeal/runs/gate-2e075cc0-2e91-47ac-8db0-de3e072f5460\",\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 3\n      },\n      \"retried\": {\n        \"test/a.test.mjs\": {\n          \"load\": 4.58,\n          \"cpus\": 4,\n          \"outcome\": \"passed\"\n        }\n      },\n      \"durationMs\": 468\n    }\n  ],\n  \"verdict\": \"pass\",\n  \"counts\": {\n    \"pass\": 1,\n    \"violation\": 0,\n    \"incomplete\": 0,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": "squeal code: Vitest: 1 test file to run (tests 1)\nsqueal code: Vitest: 1 test file to run here, up to 3 at once; no stored duration, so the time is unknown\nsqueal code: 1 test file failed while the host load was at or over its CPU count (4.58 on 4 CPUs) and ran once more: 1 passed (test/a.test.mjs).\nsqueal code: log of the failed or unfinished test files, kept until the next prune, within about 1 h while a daemon of this repository runs (none serves this worktree): Vitest $FIXTURE/loaded-rerun/work/.git/squeal/runs/gate-2e075cc0-2e91-47ac-8db0-de3e072f5460\nsqueal code: the 1 completed test file is kept in the stores (1 while the runs went on); the next run on the same bytes reads it from the stores\n"
+      },
+      "afterFirst": [
+        {
+          "file": "retry"
+        },
+        {
+          "file": "retry"
+        }
+      ],
+      "loadAfter": [
+        4.58,
+        1.32,
+        0.46
+      ],
+      "second": {
+        "code": 0,
+        "signal": null,
+        "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T06:00:05.873Z\",\n  \"versions\": {\n    \"squeal\": \"0.1.812\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"7d487997cb3dbb53a7b3b90fab6f65347ecd342f\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"7d487997cb3dbb53a7b3b90fab6f65347ecd342f\",\n    \"dirty\": true,\n    \"paths\": [\n      {\n        \"path\": \"src/value.mjs\",\n        \"blob\": \"ddc1d29f15a95bac383696ad38c2e241425e82fb\"\n      }\n    ]\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [\n    {\n      \"path\": \"src/value.mjs\",\n      \"qualifiedName\": \"value\",\n      \"occurrence\": 0,\n      \"line\": 1,\n      \"bodyHash\": \"72d34910c00cfed0\",\n      \"change\": \"edited\",\n      \"complexity\": 1,\n      \"coverage\": {\n        \"lines\": 1,\n        \"covered\": 1,\n        \"share\": 1\n      },\n      \"crap\": 1,\n      \"loaders\": {\n        \"expected\": [\n          \"test/a.test.mjs\"\n        ],\n        \"measured\": [\n          \"test/a.test.mjs\"\n        ]\n      },\n      \"state\": \"pass\",\n      \"gap\": null\n    }\n  ],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"vitest\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [],\n      \"from\": {\n        \"test/a.test.mjs\": \"store\"\n      },\n      \"durationMs\": null\n    }\n  ],\n  \"verdict\": \"pass\",\n  \"counts\": {\n    \"pass\": 1,\n    \"violation\": 0,\n    \"incomplete\": 0,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+        "stderr": "squeal code: Vitest: 1 test file selected (tests 1): none to run, 1 read from the stores\nsqueal code: 1 of 1 selected test files read from the stores\n"
+      },
+      "afterSecond": [
+        {
+          "file": "retry"
+        },
+        {
+          "file": "retry"
+        }
+      ]
+    },
+    "marked-leftover": {
+      "ids": [
+        244,
+        240
+      ],
+      "start": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon spawned for $FIXTURE/marked/work\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      "child": {
+        "pid": 6139,
+        "mark": "8903fa4c-1dd9-4e08-a6c0-4b779f46fab2:vitest"
+      },
+      "before": {
+        "alive": true,
+        "env": [
+          "SQUEAL_DAEMON_CHILD=8903fa4c-1dd9-4e08-a6c0-4b779f46fab2:vitest",
+          "SQUEAL_OBSERVE={\"out\":\"/tmp/squeal-1001/tmp/1f6add1fca16be2a/squeal-observe-p9pvoo\",\"root\":\"$FIXTURE/marked/work\",\"skip\":[\"/tmp/squeal-1001/tmp/1f6add1fca16be2a\"],\"file\":\"$FIXTURE/marked/work/test/a.test.mjs\",\"started\":true}"
+        ]
+      },
+      "run": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Checkpoint e7e9c462-ede1-456c-a525-6cf77d2f8967 completed at revision 0: no known failures; 1 test file, 0 already current, 1 run now\nCheckpoint e7e9c462-ede1-456c-a525-6cf77d2f8967 started at revision 0: 1 test file to run, 0 already current\n\nRevision: 0\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 1 file waits for coverage records; 1 file unknown (1 because no test Squeal runs loads them); squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 3 notes\n",
+        "stderr": ""
+      },
+      "after": false,
+      "controlAlive": true,
+      "status": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Revision: 0\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 1 file unknown (1 because no test Squeal runs loads them); squeal code lists them.\n\nWorktree: $FIXTURE/marked/work (HEAD 93e4476, dirty state not known: no revision recorded yet)\nDaemon: running, last heartbeat 3 s ago\nInherited from other worktrees: none (every current result here was run in this worktree)\nClosure method: static imports plus declared inputs\nStore schema: 1\nNotes:\n  no revision recorded for this worktree yet\n  2026-12-30T06:00:06.778Z, revision 0: node_modules/.pnpm/lock.yaml does not describe the installed packages (missing: test/fixtures/lint/toolchain/node_modules/typescript and 1 more); dependencies are keyed by their package.json files until pnpm rewrites it\n  2026-12-30T06:00:08.736Z, revision 0: stopped 1 process a test left running after its tier: 6139 /opt/hostedtoolcache/node/26.13.0/x64/bin/node -e process.on('SIGTERM',()=>{});require('node:fs').writeFileSync(\"/hom... (parent 1 /sbin/init, 0.6 s old, SIGKILL after 1 s, run 423bad68-ff6f-49bf-bc4d-12d17f3e6aba)\n",
+        "stderr": ""
+      }
+    },
+    "unmarked-leftover-warning": {
+      "ids": [
+        440,
+        444,
+        239
+      ],
+      "start": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon spawned for $FIXTURE/unmarked/work\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      "child": {
+        "worker": 6280,
+        "child": 6289,
+        "mark": "f8ad14b6-9bf7-4615-a537-a20c431197c6:vitest"
+      },
+      "before": {
+        "alive": true,
+        "stat": "6289 (sleep) S 6280 6289 6289 0 -1 4194304 182 0 0 0 0 0 0 0 30 10 1 0 16369 2772992 397 18446744073709551615 94599649968128 94599649982129 140729396608912 0 0 0 0 0 0 1 0 0 17 3 0 0 0 0 0 94599649991632 94599649992856 94599924846592 140729396617163 140729396617178 140729396617178 140729396617197 0\n",
+        "env": [
+          "PATH=/usr/bin:/bin",
+          ""
+        ]
+      },
+      "stop": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon stopped for $FIXTURE/unmarked/work; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+        "stderr": ""
+      },
+      "run": {
+        "code": 3,
+        "signal": null,
+        "stdout": "Checkpoint dd88a4a4-5d6e-426d-a5d0-71fbe8f7200e has no verdict: the daemon stopped before it ended (no daemon has validated since 06:00:09 UTC: the daemon stopped); the next daemon resumes it, and `run --all --wait` then waits for it\nCheckpoint dd88a4a4-5d6e-426d-a5d0-71fbe8f7200e started at revision 0: 1 test file to run, 0 already current\n\nRevision: 0\nKnown failures: 0; not current: 1 of 1 test file (1 queued)\nAffected checks: 0 passed, 0 running, 0 queued\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nCheckpoint owed: `run --all` requested at revision 0, 0 of 1 test file done when its daemon stopped; the next daemon resumes it\nQueued: 1 test file: test/a.test.mjs\nOutstanding:\n  no daemon has validated since 2026-12-30T06:00:09.792Z; results are as of revision 0; stopped by request (`squeal stop`): a hook starts one at the next edit, or `squeal start` starts one. For a manual run across edits, `squeal hold -- <command>` holds validation until the command exits.\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 1 file waits for test runs, which squeal run --all makes; 1 file unknown (1 because no test Squeal runs loads them); squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 3 notes\n",
+        "stderr": ""
+      },
+      "after": true,
+      "notes": {
+        "code": 1,
+        "signal": null,
+        "stdout": "",
+        "stderr": "[eval]:1\nconst{DatabaseSync}=require('node:sqlite');const d=new DatabaseSync(process.argv[1],{readOnly:true});console.log(JSON.stringify(d.prepare(process.argv[2]).all()));d.close();\n                                                                                                                                  ^\n\nError: no such table: notes\n    at [eval]:1:131\n    at runScriptInThisContext (node:internal/vm:219:10)\n    at node:internal/process/execution:485:12\n    at [eval]-wrapper:6:24\n    at runScriptInContext (node:internal/process/execution:483:60)\n    at evalFunction (node:internal/process/execution:317:30)\n    at evalTypeScript (node:internal/process/execution:329:3)\n    at node:internal/main/eval_string:71:3 {\n  code: 'ERR_SQLITE_ERROR',\n  errcode: 1,\n  errstr: 'SQL logic error'\n}\n\nNode.js v26.13.0\n"
+      }
+    },
+    "group-unread": {
+      "ids": [
+        645,
+        3260
+      ],
+      "start": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon spawned for $FIXTURE/group/work\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      "pid": 6330,
+      "run": {
+        "code": 3,
+        "signal": null,
+        "stdout": "No verdict: the daemon did not answer the request to run group tests before the deadline; it may still take it once its current work allows\n",
+        "stderr": ""
+      },
+      "status": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Revision: 0\nKnown failures: 0; not current: 1 of 1 test file (1 running)\nAffected checks: 0 passed, 0 running, 0 queued; 1 test file without checks yet: 1 running, 0 queued\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nRunning: 1 test file: node: test/a.test.mjs\nOutstanding:\n  1 test file running since 06:00:19 in the node-test lane: node: test/a.test.mjs\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 1 file waits for test runs, which squeal run --all makes; squeal code lists them.\n\nWorktree: $FIXTURE/group/work (HEAD c4f4532, dirty state not known: no revision recorded yet)\nDaemon: running, last heartbeat 0 s ago\nInherited from other worktrees: none (every current result here was run in this worktree)\nTest files without checks: 1 pending, 0 unknown\nClosure method: static imports plus declared inputs\nStore schema: 1\nNotes:\n  no revision recorded for this worktree yet\n  2026-12-30T06:00:19.544Z, revision 0: node-test project \"node\": 1 test file(s) loaded nothing beyond themselves and a manifest when they ran, so what they reach through a spawned process or a file read enters no key; declare it in the top-level \"inputs\" of squeal.config.json (a list of globs for every test file, or a map from a test-file glob to globs): test/a.test.mjs\n",
+        "stderr": ""
+      }
+    },
+    "code-pass-daemon-loss": {
+      "ids": [
+        3184,
+        3183
+      ],
+      "start": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon spawned for $FIXTURE/code-loss/work\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      "base": [
+        {
+          "worktree_id": "e04fa461450ca7e7",
+          "threshold": 20,
+          "outcome": "fail",
+          "n": 4800
+        }
+      ],
+      "pid": 6494,
+      "cut": [
+        {
+          "worktree_id": "e04fa461450ca7e7",
+          "threshold": 20,
+          "outcome": "fail",
+          "n": 4800
+        },
+        {
+          "worktree_id": "e04fa461450ca7e7 recount",
+          "threshold": 30,
+          "outcome": "pass",
+          "n": 512
+        }
+      ],
+      "afterKill": [
+        {
+          "worktree_id": "e04fa461450ca7e7",
+          "threshold": 20,
+          "outcome": "fail",
+          "n": 4800
+        },
+        {
+          "worktree_id": "e04fa461450ca7e7 recount",
+          "threshold": 30,
+          "outcome": "pass",
+          "n": 512
+        }
+      ],
+      "restart": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon spawned for $FIXTURE/code-loss/work\n\nRevision: 1 · 67fcc302 + 1, dirty\nKnown failures: 0; not current: 1 of 1 test file (1 unknown)\nAffected checks: 0 passed, 0 running, 0 queued\nFull-suite checkpoint: none completed at any revision (the counts are for revision 1; `squeal run --all` requests one)\nOutstanding:\n  1 test file never run at its inputs, nothing queued it (the baseline is lookup-only): node: test/a.test.mjs; `squeal retry test/a.test.mjs` runs it once\nComplexity: 4800 functions over 10; squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon, the 1 test file without a result one by one and 1 note\n",
+        "stderr": ""
+      },
+      "final": [
+        {
+          "worktree_id": "e04fa461450ca7e7",
+          "threshold": 10,
+          "outcome": "fail",
+          "n": 4800
+        }
+      ],
+      "last": [
+        {
+          "worktree_id": "e04fa461450ca7e7",
+          "threshold": 10,
+          "outcome": "fail",
+          "n": 4800
+        }
+      ],
+      "status": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Revision: 2 · 67fcc302 + 2, dirty\nKnown failures: 0; not current: 1 of 1 test file (1 unknown)\nAffected checks: 0 passed, 0 running, 0 queued\nFull-suite checkpoint: none completed at any revision (the counts are for revision 2; `squeal run --all` requests one)\nOutstanding:\n  1 test file never run at its inputs, nothing queued it (the baseline is lookup-only): node: test/a.test.mjs; `squeal retry test/a.test.mjs` runs it once\nComplexity: 4800 functions over 10; squeal code lists them.\n\nWorktree: $FIXTURE/code-loss/work (HEAD 67fcc30, dirty at revision 2)\nDaemon: running, last heartbeat 1 s ago\nInherited from other worktrees: none (every current result here was run in this worktree)\nTest files without checks: 0 pending, 1 unknown\nTest files without a result: 1 (nothing current at their inputs, none queued)\n  node: test/a.test.mjs: no result: never run at this key: the baseline is lookup-only, so nothing queued it\nClosure method: static imports plus declared inputs\nStore schema: 1\nNotes:\n  2026-12-30T06:00:24.375Z, revision 1: squeal.config.json changed; policy reloaded\n",
+        "stderr": ""
+      }
+    },
+    "ci-complete": {
+      "ids": [
+        1449
+      ],
+      "error": "Error: Command failed: git fetch --no-write-fetch-head origin refs/squeal/5b6b24f9404cfb4e9236b463d265cf5aff1fb5de:refs/squeal/5b6b24f9404cfb4e9236b463d265cf5aff1fb5de\nfatal: couldn't find remote ref refs/squeal/5b6b24f9404cfb4e9236b463d265cf5aff1fb5de\n",
+      "stack": "Error: Command failed: git fetch --no-write-fetch-head origin refs/squeal/5b6b24f9404cfb4e9236b463d265cf5aff1fb5de:refs/squeal/5b6b24f9404cfb4e9236b463d265cf5aff1fb5de\nfatal: couldn't find remote ref refs/squeal/5b6b24f9404cfb4e9236b463d265cf5aff1fb5de\n\n    at genericNodeError (node:internal/errors:999:15)\n    at wrappedFn (node:internal/errors:544:14)\n    at checkExecSyncError (node:child_process:990:11)\n    at execFileSync (node:child_process:1026:15)\n    at Object.git (file://$WORKSPACE/docs/specifications/032-rust-core/research/probes/stable-02-titles-daemon/round2-kit.mjs:23:23)\n    at file://$WORKSPACE/docs/specifications/032-rust-core/research/probes/stable-02-titles-daemon/round2-system.mjs:64:27\n    at async cell (file://$WORKSPACE/docs/specifications/032-rust-core/research/probes/stable-02-titles-daemon/round2-kit.mjs:34:102)\n    at async file://$WORKSPACE/docs/specifications/032-rust-core/research/probes/stable-02-titles-daemon/round2-system.mjs:62:69"
+    },
+    "ci-partial": {
+      "ids": [
+        1450
+      ],
+      "error": "Error: Command failed: git fetch --no-write-fetch-head origin refs/squeal/01071effc9858dfd24ee013cbe92142723c0c05c:refs/squeal/01071effc9858dfd24ee013cbe92142723c0c05c\nfatal: couldn't find remote ref refs/squeal/01071effc9858dfd24ee013cbe92142723c0c05c\n",
+      "stack": "Error: Command failed: git fetch --no-write-fetch-head origin refs/squeal/01071effc9858dfd24ee013cbe92142723c0c05c:refs/squeal/01071effc9858dfd24ee013cbe92142723c0c05c\nfatal: couldn't find remote ref refs/squeal/01071effc9858dfd24ee013cbe92142723c0c05c\n\n    at genericNodeError (node:internal/errors:999:15)\n    at wrappedFn (node:internal/errors:544:14)\n    at checkExecSyncError (node:child_process:990:11)\n    at execFileSync (node:child_process:1026:15)\n    at Object.git (file://$WORKSPACE/docs/specifications/032-rust-core/research/probes/stable-02-titles-daemon/round2-kit.mjs:23:23)\n    at file://$WORKSPACE/docs/specifications/032-rust-core/research/probes/stable-02-titles-daemon/round2-system.mjs:64:27\n    at async cell (file://$WORKSPACE/docs/specifications/032-rust-core/research/probes/stable-02-titles-daemon/round2-kit.mjs:34:102)\n    at async file://$WORKSPACE/docs/specifications/032-rust-core/research/probes/stable-02-titles-daemon/round2-system.mjs:62:69"
+    },
+    "ci-environment": {
+      "ids": [
+        1451
+      ],
+      "error": "Error: Command failed: git fetch --no-write-fetch-head origin refs/squeal/24274608bc483ada19fbadefd1d7be6eabcb384c:refs/squeal/24274608bc483ada19fbadefd1d7be6eabcb384c\nfatal: couldn't find remote ref refs/squeal/24274608bc483ada19fbadefd1d7be6eabcb384c\n",
+      "stack": "Error: Command failed: git fetch --no-write-fetch-head origin refs/squeal/24274608bc483ada19fbadefd1d7be6eabcb384c:refs/squeal/24274608bc483ada19fbadefd1d7be6eabcb384c\nfatal: couldn't find remote ref refs/squeal/24274608bc483ada19fbadefd1d7be6eabcb384c\n\n    at genericNodeError (node:internal/errors:999:15)\n    at wrappedFn (node:internal/errors:544:14)\n    at checkExecSyncError (node:child_process:990:11)\n    at execFileSync (node:child_process:1026:15)\n    at Object.git (file://$WORKSPACE/docs/specifications/032-rust-core/research/probes/stable-02-titles-daemon/round2-kit.mjs:23:23)\n    at file://$WORKSPACE/docs/specifications/032-rust-core/research/probes/stable-02-titles-daemon/round2-system.mjs:64:27\n    at async cell (file://$WORKSPACE/docs/specifications/032-rust-core/research/probes/stable-02-titles-daemon/round2-kit.mjs:34:102)\n    at async file://$WORKSPACE/docs/specifications/032-rust-core/research/probes/stable-02-titles-daemon/round2-system.mjs:62:69"
+    },
+    "ci-remote": {
+      "ids": [
+        1452
+      ],
+      "a": "1e139931af7dcf8a7484dc7a7113ef1d4fa627e4",
+      "setup": {
+        "lock": {
+          "code": 0,
+          "signal": null,
+          "stdout": "\nup to date, audited 1 package in 159ms\n\nfound 0 vulnerabilities\n",
+          "stderr": ""
+        },
+        "record": {
+          "code": 0,
+          "signal": null,
+          "stdout": "✔ a (0.436508ms)\n✔ plain (0.434625ms)\nℹ tests 2\nℹ suites 0\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 65.676326\n",
+          "stderr": "squeal ci record: this node:test command names no Squeal reporter; add `--test-reporter=\"$SQUEAL_NODE_TEST_REPORTER\" --test-reporter-destination=stderr`\nsqueal ci record: wrote 1 part with 0 test files to $FIXTURE/ci-remote/private-tmp/parts\nsqueal ci record: Squeal's recording took 0.00 s in 2 processes and threads, no test time recorded; 0.01 s more after the command; 0.32 s hashing the checkout before and after it\n"
+        },
+        "exported": {
+          "code": 1,
+          "signal": null,
+          "stdout": "",
+          "stderr": "squeal ci export: Squeal's recording took 0.00 s in 2 processes and threads, no test time recorded; 0.01 s more after the command; 0.32 s hashing the checkout before and after it\nsqueal ci export: $FIXTURE/ci-remote/private-tmp/parts/squeal-part-93031077-f01a-4c60-8e8a-acc03038cbbc.json: this node:test command names no Squeal reporter; add `--test-reporter=\"$SQUEAL_NODE_TEST_REPORTER\" --test-reporter-destination=stderr`\nsqueal ci export: no test file to export; wrote nothing\n"
+        },
+        "bundle": null
+      },
+      "publish": {
+        "code": 1,
+        "signal": null,
+        "stdout": "",
+        "stderr": "squeal ci publish: cannot read $FIXTURE/ci-remote/private-tmp/results.json.gz: ENOENT: no such file or directory, open '$FIXTURE/ci-remote/private-tmp/results.json.gz'; published nothing\n"
+      },
+      "start": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon spawned for $FIXTURE/ci-remote/work\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      "current": {
+        "code": 0,
+        "signal": null,
+        "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"159740fe618dd213\",\n  \"worktreeRoot\": \"$FIXTURE/ci-remote/work\",\n  \"revision\": 0,\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 2\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 2\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"f3929dca1294f0d0984b003c77bb24f1f58c4d6e\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610441030\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"shared\": {\n    \"ref\": \"refs/squeal\"\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 2,\n    \"testFilesWithoutChecks\": 2,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 2,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/plain.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 2\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/plain.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 4,\n    \"unknown\": 0\n  }\n}\n",
+        "stderr": ""
+      },
+      "before": {
+        "refs": "refs/heads/main f3929dca1294f0d0984b003c77bb24f1f58c4d6e\nrefs/remotes/origin/HEAD 1e139931af7dcf8a7484dc7a7113ef1d4fa627e4\nrefs/remotes/origin/main 1e139931af7dcf8a7484dc7a7113ef1d4fa627e4",
+        "config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[user]\n\temail = probe@example.invalid\n\tname = Probe\n[remote \"origin\"]\n\turl = $FIXTURE/ci-remote-origin.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n",
+        "fetch": "1e139931af7dcf8a7484dc7a7113ef1d4fa627e4\t\tbranch 'main' of $FIXTURE/ci-remote-origin\n"
+      },
+      "query": {
+        "code": 3,
+        "signal": null,
+        "stdout": "{\n  \"version\": \"squeal-status-at/2\",\n  \"commit\": \"1e139931af7dcf8a7484dc7a7113ef1d4fa627e4\",\n  \"commitTime\": \"2026-12-30T06:00:37.000Z\",\n  \"head\": \"f3929dca1294f0d0984b003c77bb24f1f58c4d6e\",\n  \"dirty\": false,\n  \"now\": {\n    \"kind\": \"daemon\",\n    \"revision\": 0\n  },\n  \"checkoutMs\": 323,\n  \"inputCheckMs\": 23,\n  \"changed\": null,\n  \"changedBy\": null,\n  \"failure\": null,\n  \"counts\": {\n    \"pass -> fail\": 0,\n    \"fail -> pass\": 0,\n    \"unchanged\": 0,\n    \"unknown\": 2\n  },\n  \"notSelected\": {\n    \"files\": 0,\n    \"excepted\": []\n  },\n  \"unmatched\": [],\n  \"scope\": {\n    \"paths\": [\n      \"test/a.test.mjs\",\n      \"test/plain.test.mjs\"\n    ],\n    \"files\": 2,\n    \"selects\": null,\n    \"command\": \"squeal status --at 1e139931af7dcf8a7484dc7a7113ef1d4fa627e4\"\n  },\n  \"run\": null,\n  \"next\": {\n    \"run\": {\n      \"command\": \"squeal status --at 1e139931af7dcf8a7484dc7a7113ef1d4fa627e4 test/a.test.mjs test/plain.test.mjs --run\",\n      \"files\": 2,\n      \"seconds\": null\n    },\n    \"allMissing\": null\n  },\n  \"files\": [\n    {\n      \"project\": \"node\",\n      \"path\": \"test/a.test.mjs\",\n      \"change\": \"unknown\",\n      \"at\": {\n        \"state\": \"no result\",\n        \"key\": \"e532bf14c1deee9814e2bc4c223370fa70bcf7e8e6586e575c550fd71bffa3ac\"\n      },\n      \"now\": {\n        \"state\": \"no result\",\n        \"key\": \"a16aaece54563437bfa417e777f2328bd84c8ca10d5176d10cad93357aadc63f\"\n      }\n    },\n    {\n      \"project\": \"node\",\n      \"path\": \"test/plain.test.mjs\",\n      \"change\": \"unknown\",\n      \"at\": {\n        \"state\": \"no result\",\n        \"key\": \"d41bc117bb0462dc249c5d4cd72033640334e7422876a518b418de9f7050331c\"\n      },\n      \"now\": {\n        \"state\": \"no result\",\n        \"key\": \"806f70bc1ea80925a8b8184197f5b20cc527e4d8f9a58317075c66817132f550\"\n      }\n    }\n  ]\n}\n",
+        "stderr": ""
+      },
+      "after": {
+        "refs": "refs/heads/main f3929dca1294f0d0984b003c77bb24f1f58c4d6e\nrefs/remotes/origin/HEAD 1e139931af7dcf8a7484dc7a7113ef1d4fa627e4\nrefs/remotes/origin/main 1e139931af7dcf8a7484dc7a7113ef1d4fa627e4",
+        "config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[user]\n\temail = probe@example.invalid\n\tname = Probe\n[remote \"origin\"]\n\turl = $FIXTURE/ci-remote-origin.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n",
+        "fetch": "1e139931af7dcf8a7484dc7a7113ef1d4fa627e4\t\tbranch 'main' of $FIXTURE/ci-remote-origin\n"
+      },
+      "fetches": [],
+      "noPaths": null
+    },
+    "install-failure": {
+      "ids": [
+        1394
+      ],
+      "setup": {
+        "lock": {
+          "code": 0,
+          "signal": null,
+          "stdout": "\nup to date, audited 1 package in 161ms\n\nfound 0 vulnerabilities\n",
+          "stderr": ""
+        },
+        "record": {
+          "code": 0,
+          "signal": null,
+          "stdout": "✔ a (0.441276ms)\n✔ plain (0.433454ms)\nℹ tests 2\nℹ suites 0\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 68.061734\n",
+          "stderr": "squeal ci record: this node:test command names no Squeal reporter; add `--test-reporter=\"$SQUEAL_NODE_TEST_REPORTER\" --test-reporter-destination=stderr`\nsqueal ci record: wrote 1 part with 0 test files to $FIXTURE/install-failure/private-tmp/parts\nsqueal ci record: Squeal's recording took 0.00 s in 2 processes and threads, no test time recorded; 0.01 s more after the command; 0.32 s hashing the checkout before and after it\n"
+        },
+        "exported": {
+          "code": 1,
+          "signal": null,
+          "stdout": "",
+          "stderr": "squeal ci export: Squeal's recording took 0.00 s in 2 processes and threads, no test time recorded; 0.01 s more after the command; 0.32 s hashing the checkout before and after it\nsqueal ci export: $FIXTURE/install-failure/private-tmp/parts/squeal-part-94ccabfa-4f0e-4a92-8a8a-ec249f9a7a8f.json: this node:test command names no Squeal reporter; add `--test-reporter=\"$SQUEAL_NODE_TEST_REPORTER\" --test-reporter-destination=stderr`\nsqueal ci export: no test file to export; wrote nothing\n"
+        },
+        "bundle": null
+      },
+      "start": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon spawned for $FIXTURE/install-failure/work\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      "a": "099336cc7d84c123d273a0f1ed792e0460dda719",
+      "query": {
+        "code": 3,
+        "signal": null,
+        "stdout": "{\n  \"version\": \"squeal-status-at/2\",\n  \"commit\": \"099336cc7d84c123d273a0f1ed792e0460dda719\",\n  \"commitTime\": \"2026-12-30T06:00:43.000Z\",\n  \"head\": \"654b389deddd5de4aa28ba51e39329ef5d730ade\",\n  \"dirty\": false,\n  \"now\": {\n    \"kind\": \"daemon\",\n    \"revision\": 0\n  },\n  \"checkoutMs\": 261,\n  \"inputCheckMs\": null,\n  \"changed\": null,\n  \"changedBy\": null,\n  \"failure\": \"install: npm ci: exit 7\",\n  \"counts\": {\n    \"pass -> fail\": 0,\n    \"fail -> pass\": 0,\n    \"unchanged\": 0,\n    \"unknown\": 1\n  },\n  \"notSelected\": {\n    \"files\": 0,\n    \"excepted\": []\n  },\n  \"unmatched\": [],\n  \"scope\": {\n    \"paths\": [\n      \"test/a.test.mjs\"\n    ],\n    \"files\": 1,\n    \"selects\": null,\n    \"command\": \"squeal status --at 099336cc7d84c123d273a0f1ed792e0460dda719\"\n  },\n  \"run\": null,\n  \"next\": null,\n  \"files\": [\n    {\n      \"project\": \"node\",\n      \"path\": \"test/a.test.mjs\",\n      \"change\": \"unknown\",\n      \"at\": {\n        \"state\": \"not determined\",\n        \"reason\": \"install: npm ci: exit 7\"\n      },\n      \"now\": {\n        \"state\": \"no result\",\n        \"key\": \"a16aaece54563437bfa417e777f2328bd84c8ca10d5176d10cad93357aadc63f\"\n      }\n    }\n  ]\n}\n",
+        "stderr": ""
+      }
+    },
+    "checkout-unlisted": {
+      "ids": [
+        1558
+      ],
+      "setup": {
+        "lock": {
+          "code": 0,
+          "signal": null,
+          "stdout": "\nup to date, audited 1 package in 168ms\n\nfound 0 vulnerabilities\n",
+          "stderr": ""
+        },
+        "record": {
+          "code": 0,
+          "signal": null,
+          "stdout": "✔ a (0.480214ms)\n✔ plain (0.475958ms)\nℹ tests 2\nℹ suites 0\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 64.700365\n",
+          "stderr": "squeal ci record: this node:test command names no Squeal reporter; add `--test-reporter=\"$SQUEAL_NODE_TEST_REPORTER\" --test-reporter-destination=stderr`\nsqueal ci record: wrote 1 part with 0 test files to $FIXTURE/unlisted/private-tmp/parts\nsqueal ci record: Squeal's recording took 0.00 s in 2 processes and threads, no test time recorded; 0.01 s more after the command; 0.31 s hashing the checkout before and after it\n"
+        },
+        "exported": {
+          "code": 1,
+          "signal": null,
+          "stdout": "",
+          "stderr": "squeal ci export: Squeal's recording took 0.00 s in 2 processes and threads, no test time recorded; 0.01 s more after the command; 0.31 s hashing the checkout before and after it\nsqueal ci export: $FIXTURE/unlisted/private-tmp/parts/squeal-part-90d75bb1-73b3-49bc-99f7-7666944b4256.json: this node:test command names no Squeal reporter; add `--test-reporter=\"$SQUEAL_NODE_TEST_REPORTER\" --test-reporter-destination=stderr`\nsqueal ci export: no test file to export; wrote nothing\n"
+        },
+        "bundle": null
+      },
+      "start": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon spawned for $FIXTURE/unlisted/work\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      "a": "ab0ceb30c5648eb7a811e5af439d3ed3db742a57",
+      "current": {
+        "code": 0,
+        "signal": null,
+        "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"076fb0f9d2301960\",\n  \"worktreeRoot\": \"$FIXTURE/unlisted/work\",\n  \"revision\": 0,\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 3\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 3\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"5cd9adbb35efdf1956873467be32021c23c4ac7a\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610451605\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 3,\n    \"testFilesWithoutChecks\": 3,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 3,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/new.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/plain.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 3\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/new.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/plain.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 5,\n    \"unknown\": 0\n  }\n}\n",
+        "stderr": ""
+      },
+      "query": {
+        "code": 3,
+        "signal": null,
+        "stdout": "{\n  \"version\": \"squeal-status-at/2\",\n  \"commit\": \"ab0ceb30c5648eb7a811e5af439d3ed3db742a57\",\n  \"commitTime\": \"2026-12-30T06:00:51.000Z\",\n  \"head\": \"5cd9adbb35efdf1956873467be32021c23c4ac7a\",\n  \"dirty\": false,\n  \"now\": {\n    \"kind\": \"daemon\",\n    \"revision\": 0\n  },\n  \"checkoutMs\": 344,\n  \"inputCheckMs\": 19,\n  \"changed\": \"src/generated.txt\",\n  \"changedBy\": \"install\",\n  \"failure\": null,\n  \"counts\": {\n    \"pass -> fail\": 0,\n    \"fail -> pass\": 0,\n    \"unchanged\": 0,\n    \"unknown\": 3\n  },\n  \"notSelected\": {\n    \"files\": 0,\n    \"excepted\": []\n  },\n  \"unmatched\": [],\n  \"scope\": {\n    \"paths\": [\n      \"test/a.test.mjs\",\n      \"test/new.test.mjs\",\n      \"test/missing.test.mjs\"\n    ],\n    \"files\": 3,\n    \"selects\": null,\n    \"command\": \"squeal status --at ab0ceb30c5648eb7a811e5af439d3ed3db742a57\"\n  },\n  \"run\": null,\n  \"next\": null,\n  \"files\": [\n    {\n      \"project\": \"node\",\n      \"path\": \"test/a.test.mjs\",\n      \"change\": \"unknown\",\n      \"at\": {\n        \"state\": \"not comparable\",\n        \"reason\": \"install changed the checkout: src/generated.txt\"\n      },\n      \"now\": {\n        \"state\": \"no result\",\n        \"key\": \"e532bf14c1deee9814e2bc4c223370fa70bcf7e8e6586e575c550fd71bffa3ac\"\n      }\n    },\n    {\n      \"project\": \"\",\n      \"path\": \"test/missing.test.mjs\",\n      \"change\": \"unknown\",\n      \"at\": {\n        \"state\": \"absent\"\n      },\n      \"now\": {\n        \"state\": \"absent\"\n      }\n    },\n    {\n      \"project\": \"node\",\n      \"path\": \"test/new.test.mjs\",\n      \"change\": \"unknown\",\n      \"at\": {\n        \"state\": \"not determined\",\n        \"reason\": \"no runner lists it at ab0ceb30c\"\n      },\n      \"now\": {\n        \"state\": \"no result\",\n        \"key\": \"eeedecc8f67bc3c49d624998dd4eeefc37b0024f55b61a3972d2dd7279f1487b\"\n      }\n    }\n  ]\n}\n",
+        "stderr": ""
+      }
+    },
+    "import-busy-rekey": {
+      "ids": [
+        2030,
+        2044
+      ],
+      "setup": {
+        "lock": {
+          "code": 0,
+          "signal": null,
+          "stdout": "\nup to date, audited 1 package in 228ms\n\nfound 0 vulnerabilities\n",
+          "stderr": ""
+        },
+        "record": {
+          "code": 0,
+          "signal": null,
+          "stdout": "✔ a (0.749751ms)\n✔ b (0.591122ms)\n✔ c (0.726176ms)\nℹ tests 3\nℹ suites 0\nℹ pass 3\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 81.826472\n",
+          "stderr": "squeal ci record: this node:test command names no Squeal reporter; add `--test-reporter=\"$SQUEAL_NODE_TEST_REPORTER\" --test-reporter-destination=stderr`\nsqueal ci record: wrote 1 part with 0 test files to $FIXTURE/import-busy/private-tmp/parts\nsqueal ci record: Squeal's recording took 0.01 s in 3 processes and threads, no test time recorded; 0.01 s more after the command; 0.32 s hashing the checkout before and after it\n"
+        },
+        "exported": {
+          "code": 1,
+          "signal": null,
+          "stdout": "",
+          "stderr": "squeal ci export: Squeal's recording took 0.01 s in 3 processes and threads, no test time recorded; 0.01 s more after the command; 0.32 s hashing the checkout before and after it\nsqueal ci export: $FIXTURE/import-busy/private-tmp/parts/squeal-part-7d1324ee-50c5-415d-9b19-d3786137808b.json: this node:test command names no Squeal reporter; add `--test-reporter=\"$SQUEAL_NODE_TEST_REPORTER\" --test-reporter-destination=stderr`\nsqueal ci export: no test file to export; wrote nothing\n"
+        },
+        "bundle": null
+      },
+      "start": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon spawned for $FIXTURE/import-busy/work\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      "before": {
+        "code": 0,
+        "signal": null,
+        "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"76c177e13451c553\",\n  \"worktreeRoot\": \"$FIXTURE/import-busy/work\",\n  \"revision\": 0,\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 3\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 3\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"68d8a7a696a64db93ea07c53d7d528c368745af3\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610457339\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 3,\n    \"testFilesWithoutChecks\": 3,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 3,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 3\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 5,\n    \"unknown\": 0\n  }\n}\n",
+        "stderr": ""
+      },
+      "during": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Revision: 0\nKnown failures: 0; not current: 3 of 3 test files (3 unknown)\nAffected checks: 0 passed, 0 running, 0 queued\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  3 test files never run at their inputs, nothing queued them (the baseline is lookup-only): node: test/a.test.mjs, node: test/b.test.mjs, node: test/c.test.mjs; `squeal retry test/a.test.mjs test/b.test.mjs test/c.test.mjs` runs each once\nComplexity: 0 functions over 20; squeal code lists them.\n\nWorktree: $FIXTURE/import-busy/work (HEAD 68d8a7a, dirty state not known: no revision recorded yet)\nDaemon: running, last heartbeat 1 s ago\nInherited from other worktrees: none (every current result here was run in this worktree)\nTest files without checks: 0 pending, 3 unknown\nTest files without a result: 3 (nothing current at their inputs, none queued)\n  node: test/a.test.mjs: no result: never run at this key: the baseline is lookup-only, so nothing queued it\n  node: test/b.test.mjs: no result: never run at this key: the baseline is lookup-only, so nothing queued it\n  node: test/c.test.mjs: no result: never run at this key: the baseline is lookup-only, so nothing queued it\nClosure method: static imports plus declared inputs\nStore schema: 1\nNotes:\n  no revision recorded for this worktree yet\n",
+        "stderr": ""
+      },
+      "imported": {
+        "code": 1,
+        "signal": null,
+        "stdout": "",
+        "stderr": "squeal import: cannot read $FIXTURE/import-busy/private-tmp/results.json.gz: ENOENT: no such file or directory, open '$FIXTURE/import-busy/private-tmp/results.json.gz'\n"
+      },
+      "lock": {
+        "code": 0,
+        "signal": null
+      },
+      "samples": [
+        {
+          "ms": 1981,
+          "status": {
+            "code": 0,
+            "signal": null,
+            "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"76c177e13451c553\",\n  \"worktreeRoot\": \"$FIXTURE/import-busy/work\",\n  \"revision\": 0,\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 3\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 3\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"68d8a7a696a64db93ea07c53d7d528c368745af3\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610457339\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 3,\n    \"testFilesWithoutChecks\": 3,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 3,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 3\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 5,\n    \"unknown\": 0\n  }\n}\n",
+            "stderr": ""
+          }
+        },
+        {
+          "ms": 2453,
+          "status": {
+            "code": 0,
+            "signal": null,
+            "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"76c177e13451c553\",\n  \"worktreeRoot\": \"$FIXTURE/import-busy/work\",\n  \"revision\": 0,\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 3\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 3\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"68d8a7a696a64db93ea07c53d7d528c368745af3\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610457339\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 3,\n    \"testFilesWithoutChecks\": 3,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 3,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 3\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 5,\n    \"unknown\": 0\n  }\n}\n",
+            "stderr": ""
+          }
+        },
+        {
+          "ms": 2914,
+          "status": {
+            "code": 0,
+            "signal": null,
+            "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"76c177e13451c553\",\n  \"worktreeRoot\": \"$FIXTURE/import-busy/work\",\n  \"revision\": 0,\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 3\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 3\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"68d8a7a696a64db93ea07c53d7d528c368745af3\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610457339\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 3,\n    \"testFilesWithoutChecks\": 3,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 3,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 3\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 5,\n    \"unknown\": 0\n  }\n}\n",
+            "stderr": ""
+          }
+        },
+        {
+          "ms": 3380,
+          "status": {
+            "code": 0,
+            "signal": null,
+            "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"76c177e13451c553\",\n  \"worktreeRoot\": \"$FIXTURE/import-busy/work\",\n  \"revision\": 0,\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 3\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 3\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"68d8a7a696a64db93ea07c53d7d528c368745af3\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610457339\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 3,\n    \"testFilesWithoutChecks\": 3,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 3,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 3\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 5,\n    \"unknown\": 0\n  }\n}\n",
+            "stderr": ""
+          }
+        },
+        {
+          "ms": 3842,
+          "status": {
+            "code": 0,
+            "signal": null,
+            "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"76c177e13451c553\",\n  \"worktreeRoot\": \"$FIXTURE/import-busy/work\",\n  \"revision\": 0,\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 3\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 3\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"68d8a7a696a64db93ea07c53d7d528c368745af3\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610462345\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 3,\n    \"testFilesWithoutChecks\": 3,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 3,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 3\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 5,\n    \"unknown\": 0\n  }\n}\n",
+            "stderr": ""
+          }
+        },
+        {
+          "ms": 4314,
+          "status": {
+            "code": 0,
+            "signal": null,
+            "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"76c177e13451c553\",\n  \"worktreeRoot\": \"$FIXTURE/import-busy/work\",\n  \"revision\": 0,\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 3\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 3\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"68d8a7a696a64db93ea07c53d7d528c368745af3\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610462345\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 3,\n    \"testFilesWithoutChecks\": 3,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 3,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 3\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 5,\n    \"unknown\": 0\n  }\n}\n",
+            "stderr": ""
+          }
+        },
+        {
+          "ms": 4785,
+          "status": {
+            "code": 0,
+            "signal": null,
+            "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"76c177e13451c553\",\n  \"worktreeRoot\": \"$FIXTURE/import-busy/work\",\n  \"revision\": 0,\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 3\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 3\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"68d8a7a696a64db93ea07c53d7d528c368745af3\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610462345\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 3,\n    \"testFilesWithoutChecks\": 3,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 3,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 3\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 5,\n    \"unknown\": 0\n  }\n}\n",
+            "stderr": ""
+          }
+        },
+        {
+          "ms": 5258,
+          "status": {
+            "code": 0,
+            "signal": null,
+            "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"76c177e13451c553\",\n  \"worktreeRoot\": \"$FIXTURE/import-busy/work\",\n  \"revision\": 0,\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 3\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 3\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"68d8a7a696a64db93ea07c53d7d528c368745af3\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610462345\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 3,\n    \"testFilesWithoutChecks\": 3,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 3,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 3\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 5,\n    \"unknown\": 0\n  }\n}\n",
+            "stderr": ""
+          }
+        }
+      ],
+      "after": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Revision: 0\nKnown failures: 0; not current: 3 of 3 test files (3 unknown)\nAffected checks: 0 passed, 0 running, 0 queued\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  3 test files never run at their inputs, nothing queued them (the baseline is lookup-only): node: test/a.test.mjs, node: test/b.test.mjs, node: test/c.test.mjs; `squeal retry test/a.test.mjs test/b.test.mjs test/c.test.mjs` runs each once\nComplexity: 0 functions over 20; squeal code lists them.\n\nWorktree: $FIXTURE/import-busy/work (HEAD 68d8a7a, dirty state not known: no revision recorded yet)\nDaemon: running, last heartbeat 2 s ago\nInherited from other worktrees: none (every current result here was run in this worktree)\nTest files without checks: 0 pending, 3 unknown\nTest files without a result: 3 (nothing current at their inputs, none queued)\n  node: test/a.test.mjs: no result: never run at this key: the baseline is lookup-only, so nothing queued it\n  node: test/b.test.mjs: no result: never run at this key: the baseline is lookup-only, so nothing queued it\n  node: test/c.test.mjs: no result: never run at this key: the baseline is lookup-only, so nothing queued it\nClosure method: static imports plus declared inputs\nStore schema: 1\nNotes:\n  no revision recorded for this worktree yet\n",
+        "stderr": ""
+      }
+    }
+  }
+}
