@@ -22,7 +22,9 @@ test('works',async()=>{
  while (here==='repo' && !existsSync('../go')) await setTimeout(50);
 });";
     fs::write(repo.root.join("x.test.mjs"), x).unwrap();
-    let y = "import test from 'node:test';test('y',()=>{});\n";
+    let y = "import test from 'node:test';import {y} from './src.mjs';test('y',()=>{if(!y)throw 1});\n";
+    let src = "export const y = 1;\n";
+    fs::write(repo.root.join("src.mjs"), src).unwrap();
     fs::write(repo.root.join("y.test.mjs"), y).unwrap();
     crate::common::git(&repo.root, &["add", "."]);
     crate::common::git(&repo.root, &["commit", "-qm", "files"]);
@@ -70,7 +72,7 @@ test('works',async()=>{
     std::thread::sleep(Duration::from_secs(1));
     let before = rows("restarted, waits");
     assert!(before[0].contains("pending=queued"), "{before:?}");
-    fs::write(peer.join("y.test.mjs"), format!("{y}// saved\n")).unwrap();
+    fs::write(peer.join("src.mjs"), format!("{src}// saved\n")).unwrap();
     wait(|| {
         let r = h.repo.read(|tx| {
             tx.query_row("SELECT max(number) FROM revisions WHERE worktree_id=?", [id(&peer)], |r| r.get::<_, i64>(0))
@@ -78,7 +80,7 @@ test('works',async()=>{
         !before[0].contains(&format!("last={r} ")) && current(&other, "y.test.mjs")
     });
     std::thread::sleep(Duration::from_secs(2));
-    rows("after a save of y");
+    rows("after a save of src.mjs");
     fs::write(up.join("go"), "").unwrap();
     wait(|| current(&other, "x.test.mjs"));
     rows("x is current here");

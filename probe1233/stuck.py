@@ -1,7 +1,7 @@
 """stuck.py <package> <work> <onStart>: a queue left by a restart, a save of another file, then the other worktree's result."""
 import contextlib, json, os, shutil, sqlite3, subprocess as sp, sys, time, uuid
 from pathlib import Path
-pkg, base, mode = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), sys.argv[3]
+pkg, base, mode, runner = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), sys.argv[3], sys.argv[4]
 base.mkdir(parents=True); home = base/'home'; run = base/'run'; tmp = base/'tmp'
 for d in (home, tmp): d.mkdir()
 run.mkdir(mode=0o700)
@@ -13,7 +13,7 @@ def sh(cwd, *a, wait=100, inp=None):
     return p.returncode, (p.stdout + p.stderr).strip()
 sq = lambda cwd, *a, **k: sh(cwd, pkg/'bin/squeal', *a, **k)
 one, two = base/'w1', base/'w2'; one.mkdir()
-(one/'squeal.config.json').write_text(json.dumps(dict(baseline=dict(onStart=mode), nodeTest=[dict(name='app', include=['*.test.mjs'])], coverage=dict(enabled=False), lint=dict(enabled=False))))
+(one/'squeal.config.json').write_text(json.dumps(dict(baseline=dict(onStart=mode), **(dict(nodeTest=[dict(name='app', include=['*.test.mjs'])]) if runner == 'node' else {}), coverage=dict(enabled=False), lint=dict(enabled=False))))
 (one/'package.json').write_text('{"type":"module"}'); (one/'.gitignore').write_text('node_modules/\n')
 (one/'dep.mjs').write_text('export const dep = 1;\n')
 (one/'x.test.mjs').write_text("""import test from 'node:test';
@@ -23,11 +23,18 @@ import {dep} from './dep.mjs';
 test('x works',async()=>{ appendFileSync('../starts',import.meta.dirname.split('/').pop()+' dep '+dep+'\\n');
  while (!existsSync('../go')) await setTimeout(50); });
 """)
-(one/'y.test.mjs').write_text("import test from 'node:test';\ntest('y works',()=>{});\n")
+(one/'src.mjs').write_text('export const y = 1;\n')
+for n in ('y','z0','z1','z2'):
+    (one/f'{n}.test.mjs').write_text("import test from 'node:test';\n" + ("import {y} from './src.mjs';\n" if n == 'y' else '') + f"test('{n} works',()=>{{}});\n")
+if runner == 'vitest':
+    (one/'vitest.config.mjs').write_text("export default {test:{cache:false,include:['*.test.mjs']}};\n")
+    for f in one.glob('*.test.mjs'): f.write_text(f.read_text().replace("import test from 'node:test'","import {test} from 'vitest'").replace("async()=>{ append","{timeout:200000},async()=>{ append"))
 sh(one,'git','init','-q','-b','main'); sh(one,'git','add','.'); sh(one,'git','commit','-qm','first')
 if mode == 'lookup-only': pass
 sh(one,'git','worktree','add','-q','-b','two',two)
-for t in (one,two): (t/'node_modules').mkdir()
+for t in (one,two):
+    (t/'node_modules').mkdir()
+    if runner == 'vitest': (t/'node_modules/vitest').symlink_to(Path(os.environ['VITEST']).resolve())
 time.sleep(2.5)
 def sql(q,*a):
     try:
@@ -52,19 +59,19 @@ def states2(): return sql("select s.validity,s.outcome from known_states s join 
 print(sq(one,'--version')[1])
 print(sq(one,'start'))
 if mode == 'lookup-only':
-    until('listed 1', lambda: len(sql('select 1 from test_file_keys where key is not null'))>=2)
+    until('listed 1', lambda: len(sql('select 1 from test_file_keys where key is not null'))>=5)
     (one/'dep.mjs').write_text('export const dep = 2;\n')
 until('x runs in w1', lambda: any(s.startswith('w1') for s in starts()))
 print(sq(two,'start'))
-until('listed 2', lambda: len(sql('select 1 from test_file_keys where key is not null'))>=4)
+until('listed 2', lambda: len(sql('select 1 from test_file_keys where key is not null'))>=10)
 if mode == 'lookup-only':
     (two/'dep.mjs').write_text('export const dep = 2;\n')
     until('x runs in w2', lambda: any(s.startswith('w2') for s in starts()))
 time.sleep(3); rows('both worktrees want x')
 print(sq(two,'stop')); time.sleep(1); rows('w2 stopped')
 print(sq(two,'start')); time.sleep(4); rows('w2 started again')
-(two/'y.test.mjs').write_text((two/'y.test.mjs').read_text()+'// saved\n')
-time.sleep(4); rows('w2 saved y'); print('STARTS', starts())
+(two/'src.mjs').write_text((two/'src.mjs').read_text()+'// saved\n')
+time.sleep(4); rows('w2 saved src.mjs'); q=x2(); last=sql('select max(r.number) from revisions r join worktrees w on w.id=r.worktree_id where w.root=?',str(two))[0][0]; print('PRECONDITION x left queued at an older revision:', q, 'last', last, bool(q and q[0]=='queued' and q[2]<(last or 0))); print('STARTS', starts())
 (base/'go').write_text('')
 until('x known in w2', lambda: states2()==[('current','pass')])
 rows('w2 has the result'); time.sleep(12); r = rows('12 s later'); print('STARTS', starts())
@@ -82,7 +89,7 @@ for name,event,more in (('session-start','SessionStart',dict(source='startup')),
     except sp.TimeoutExpired: rc,out='cut',''
     print(f'\nHOOK {name} exit {rc}, {time.monotonic()-t:.1f} s\n{out[:1500]}')
 rows('after the commands')
-(two/'y.test.mjs').write_text((two/'y.test.mjs').read_text()+'// saved again\n'); time.sleep(6); rows('after one more save')
+(two/'src.mjs').write_text((two/'src.mjs').read_text()+'// saved again\n'); time.sleep(6); rows('after one more save')
 print('STARTS', starts())
 for t in (one,two): sq(t,'stop')
 print('RESULT', 'STUCK' if stuck else 'settled')

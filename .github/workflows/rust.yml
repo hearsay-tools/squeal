@@ -29,37 +29,22 @@ jobs:
       - working-directory: rust
         run: |
           export SQUEAL_NODE=$(command -v node) TMPDIR=$RUNNER_TEMP
-          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- share_ --include-ignored --test-threads=1 --nocapture 2>&1 | grep -vE '^ +(Compiling|Downloaded)'
-          exit ${PIPESTATUS[0]}
-  build:
-    name: Build ${{ matrix.arm.label }}
-    strategy: {fail-fast: false, matrix: {arm: [{label: base, sha: 43af037644}, {label: head, sha: 54bb0383ad}]}}
+          cargo test --locked -p squeal-daemon --features dev-harness --test registration_hosted -- a_peers_result_after_a_save --include-ignored --test-threads=1 --nocapture 2>&1 | grep -vE '^ +(Compiling|Downloaded)' | tee "$RUNNER_TEMP/out"
+          grep -q 'running 1 test' "$RUNNER_TEMP/out" || { echo "THE TEST DID NOT RUN"; exit 9; }
+          grep -q '1 passed' "$RUNNER_TEMP/out"
+  real:
+    name: Real ${{ matrix.label }}
+    strategy: {fail-fast: false, matrix: {label: [base, head]}}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: {TARGET: x86_64-unknown-linux-musl}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-        with: {persist-credentials: false, fetch-depth: 0}
-      - run: cp -r probe1233 "$RUNNER_TEMP/probe1233"; git checkout -q -f ${{ matrix.arm.sha }}; git log --oneline -1
+        with: {persist-credentials: false}
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version, cache: pnpm}
-      - name: Build
-        env:
-          RUSTFLAGS: -C target-feature=+crt-static
-          CC_x86_64_unknown_linux_musl: musl-gcc
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
-        run: |
-          set -euo pipefail
-          sudo apt-get update -q && sudo apt-get install -yq musl-tools
-          pnpm install --frozen-lockfile
-          (cd rust && rustup toolchain install && rustup target add "$TARGET")
-          (cd rust && cargo build --locked --release --target "$TARGET" -p squeal-cli)
-          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" --out bundles \
-            --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
-      - uses: actions/upload-artifact@v4
-        with: {name: "package-${{ matrix.arm.label }}", path: bundles/squeal-linux-x64.tar.gz, retention-days: 3}
-      - if: always()
-        run: |
-          mkdir "$RUNNER_TEMP/pkg"; tar xzf bundles/squeal-linux-x64.tar.gz -C "$RUNNER_TEMP/pkg"
-          for mode in lookup-then-run-missing lookup-only; do echo "######## $mode"; timeout 400 python3 -uB "$RUNNER_TEMP/probe1233/stuck.py" "$RUNNER_TEMP/pkg" "$RUNNER_TEMP/$mode" $mode || echo "exit $?"; done
+      - run: |
+          pnpm install --frozen-lockfile >/dev/null; export VITEST=$PWD/node_modules/vitest
+          gh run download 52831603874 -n package-${{ matrix.label }} -D in; mkdir "$RUNNER_TEMP/pkg"; tar xzf in/squeal-linux-x64.tar.gz -C "$RUNNER_TEMP/pkg"
+          python3 -c 'import json,sys;print("BUILT FROM",json.load(open(sys.argv[1]))["commit"])' "$RUNNER_TEMP/pkg/bundle.json"
+          for runner in node vitest; do for mode in lookup-then-run-missing lookup-only; do echo "######## $runner $mode"; timeout 300 python3 -uB probe1233/stuck.py "$RUNNER_TEMP/pkg" "$RUNNER_TEMP/$runner-$mode" $mode $runner || echo "exit $?"; done; done
