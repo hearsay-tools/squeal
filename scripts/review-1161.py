@@ -260,6 +260,31 @@ def rustkill():
                     changes=record['changes'];n=len({c['path'] for c in changes})
                 if step>=n:break
             finally:h.close()
+def seam2():
+    h=Home('seam2')
+    try:
+        need(h.switch(version='0.2.0-beta.255'),'old beta prep')
+        need(h.call([h.launch,'start']),'old beta start')
+        new=h.h/'unseen';new.mkdir()
+        for f in ['a.test.mjs','squeal.config.json','package.json']:shutil.copy2(h.repo/f,new/f)
+        (new/'node_modules').mkdir()
+        need(h.call(['git','init','-q'],cwd=new),'new init')
+        need(h.call(['git','add','.'],cwd=new),'new add')
+        need(h.call(['git','-c','user.name=Probe','-c','user.email=probe@example.org','commit','-qm','fixture'],cwd=new),'new commit')
+        trace=OUT/'actual-unseen.json'
+        r=h.switch(extra={'NODE_OPTIONS':'--require='+str(ROOT/'scripts/review-1161-unseen.cjs'),'REVIEW_UNSEEN':str(new),'REVIEW_TRACE':str(trace)})
+        emit('actual-switch-unseen-clone',old_start=json.loads(trace.read_text()) if trace.exists() else None,**r)
+        h.call([h.launch,'stop'],cwd=new)
+        # Installed candidate rejects the same new clone while its home lock is held.
+        need(h.switch(),'candidate prep')
+        nd=os.open(h.h/'native',os.O_RDONLY);fcntl.flock(nd,fcntl.LOCK_EX)
+        emit('candidate-unseen-with-switch-lock',**h.call([h.launch,'start'],cwd=new,timeout=10))
+        if os.uname().sysname=='Linux':
+            env_args=[k+'='+v for k,v in h.env.items()]
+            emit('separate-pid-namespace',**run(['sudo','unshare','--pid','--fork','--mount-proc','--','setpriv','--reuid='+str(os.getuid()),'--regid='+str(os.getgid()),'--init-groups','env','-i',*env_args,str(h.launch),'start',str(new)],timeout=20))
+        fcntl.flock(nd,fcntl.LOCK_UN);os.close(nd)
+        h.call([h.launch,'stop'],cwd=new)
+    finally:h.close()
 def main():
     args=argparse.ArgumentParser();args.add_argument('mode');a=args.parse_args()
     if a.mode=='smoke':smoke()
@@ -277,6 +302,8 @@ def main():
         smoke();seam()
     if a.mode=='rustkill':
         smoke();rustkill()
+    if a.mode=='seam2':
+        smoke();seam2()
 try:main()
 except Exception as e:
     emit('probe-error',error=str(e),traceback=traceback.format_exc());raise
