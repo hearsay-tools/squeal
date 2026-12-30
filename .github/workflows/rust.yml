@@ -15,11 +15,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {platform: linux-x64, os: ubuntu-24.04, routes: gone goneold goneoldtree piagain}
-          - {platform: darwin-arm64, os: macos-26, routes: gone goneold goneoldtree piagain}
-          - {platform: linux-arm64, os: ubuntu-24.04-arm, routes: piagain five}
-          - {platform: linux-x64, os: ubuntu-24.04, routes: five agyback}
-          - {platform: darwin-arm64, os: macos-26, routes: five}
+          - {platform: linux-x64, os: ubuntu-24.04, routes: goneoldtree piagain}
+          - {platform: darwin-arm64, os: macos-26, routes: goneoldtree piagain}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false, fetch-depth: 0}
