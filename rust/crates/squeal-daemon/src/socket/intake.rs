@@ -105,6 +105,7 @@ impl Intake {
             return Err(Refusal::Busy);
         }
         q.bytes += bytes;
+        crate::mark("admitted",0);
         q.entries.push(Intent {
             settings,
             hook,

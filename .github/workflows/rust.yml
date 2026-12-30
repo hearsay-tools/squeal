@@ -37,7 +37,16 @@ jobs:
       - run: |
           set +e
           export TMPDIR="$RUNNER_TEMP"
-          cargo test --locked -p squeal-daemon --features dev-harness --lib -- a_cold_store
-          echo intake=$?
-          cargo test --locked -p squeal-cli --test startup -- a_cold_start --nocapture
-          echo cli=$?
+          sed -i 's/"version": "0.1.812"/"version": "0.2.0-beta.255"/' ../package.json
+          mkdir probes
+          cargo build --locked --release -p squeal-cli && cp target/release/squeal probes/trace255
+          echo trace=$?
+          cp probe-upgrade.rs crates/squeal-daemon/src/results/upgrade.rs
+          cargo build --locked --release -p squeal-cli && cp target/release/squeal probes/trace10wh
+          echo alt=$?
+          sha256sum probes/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cold-probes
+          path: rust/probes
+          retention-days: 1

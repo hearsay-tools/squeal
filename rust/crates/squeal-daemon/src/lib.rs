@@ -80,3 +80,14 @@ use crate as daemon;
 
 mod harness_process;
 pub use harness_process::harness_process;
+
+// Probe only: process counters, fixed step names and statement classes. No text or values.
+pub(crate) fn mark(stage:&str, elapsed:u128) {
+    use std::io::Write;
+    if let Ok(mut f)=std::fs::OpenOptions::new().append(true).open("/var/tmp/cold-probe-1188") {
+        let t=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+        let io=std::fs::read_to_string("/proc/self/io").unwrap();
+        let field=|key:&str| io.lines().find_map(|s| s.strip_prefix(key)).unwrap().trim();
+        let _=f.write_all(format!("{} {} {} {} {} {}\n",std::process::id(), t,field("read_bytes:"),field("rchar:"),elapsed,stage).as_bytes());
+    }
+}

@@ -54,7 +54,7 @@ pub(super) fn spawn(desk: &Arc<Desk>, intents: Vec<Intent>) -> io::Result<Option
                 // Ignore each outcome: the hook that sent it is gone and
                 // nothing waits on it. Later hooks read real state.
                 run_batch(service, intents, |service, intent| {
-                    let _ = service.start_intent(intent);
+                    let r=service.start_intent(intent); crate::mark(&format!("handoff-{r:?}"),0);
                 });
             }
         });

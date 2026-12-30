@@ -504,6 +504,7 @@ fn serve_layout(
             "this Squeal installation is no longer selected",
         ));
     }
+    crate::mark("pre-recovery",0);
     let mut scratch = crate::writer::recovery::on_launch(scratch, anchor, &guard)?;
     let damage = Arc::new(std::sync::atomic::AtomicBool::new(false));
     if scratch.is_live() {
@@ -529,6 +530,7 @@ fn serve_layout(
         }
         opened => opened?,
     };
+    crate::mark("writers",0);
     crate::results::upgrade::before_ready(&scratch, &writers.writer(StoreKind::Main), inherited)?;
     start.done("opening the stores");
     let service = Service::new(
