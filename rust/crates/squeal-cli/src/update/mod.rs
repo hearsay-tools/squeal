@@ -252,7 +252,7 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
         Some(b) => paths.harnesses(io, b)?,
         None => install::Plan::new(),
     };
-    let outcome = paths.switch(
+    let approve = paths.switch(
         bundle.as_ref(),
         plan,
         || {
@@ -267,16 +267,12 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
                 .map_or(Ok(()), |s| host.drain(s, &[], false))
         },
     )?;
-    let install::Outcome::Activated { approve_codex } = outcome else {
-        writeln!(io.stdout, "Squeal is up to date. No daemons stopped.")?;
-        return Ok(());
-    };
     writeln!(
         io.stdout,
         "Activated {}",
         bundle.as_ref().map_or(ROLLED_BACK, |b| b.version.as_str())
     )?;
-    if approve_codex {
+    if approve {
         writeln!(io.stdout, "{}", codex::APPROVE)?;
     }
     Ok(())

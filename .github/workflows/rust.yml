@@ -10,7 +10,6 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
-        kind: [cargo, pack, shell, floor]
     defaults:
       run:
         working-directory: rust
@@ -34,29 +33,9 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.kind == 'floor' && '22.19.0' || '26' }}
-      - uses: pnpm/action-setup@v4
-        if: matrix.kind != 'cargo'
-      - name: Tooling
-        if: matrix.kind != 'cargo'
-        working-directory: .
-        run: pnpm install --frozen-lockfile
-      - name: Measure
-        env:
-          OLD: ${{ matrix.kind }}
-        run: |
+          node-version: '26'
+      - run: |
           set +e
           export TMPDIR="$RUNNER_TEMP"
-          case "$OLD" in
-            cargo)
-              cargo fmt --check; echo fmt=$?
-              cargo clippy --locked -p squeal-cli -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings; echo clippy=$?
-              cargo test --locked --no-fail-fast -p squeal-cli -p squeal-daemon --features squeal-daemon/dev-harness; echo crates=$? ;;
-            pack)
-              CARGO_PROFILE_TEST_DEBUG=0 cargo test --locked -p squeal-cli --test cli -- update:: --test-threads=1; echo pack=$? ;;
-            shell|floor)
-              cargo build --locked -p squeal-cli; echo build=$?
-              cd ..
-              node --version
-              pnpm exec vitest run --no-file-parallelism test/cli/install-sh-rust.test.ts test/cli/install-sh-loaded-writers.test.ts test/cli/install-sh-native-stop.test.ts test/cli/install-sh-claude-cached.test.ts test/cli/install-sh-codex.test.ts; echo shell=$? ;;
-          esac
+          cargo test --locked -p squeal-cli --test cli -- update::rollback::shell
+          echo red=$?

@@ -90,7 +90,7 @@ impl<'a> Package<'a> {
             }
         })
     }
-    fn register(&self, now: &Node) -> Result<Option<Node>> {
+    fn register(&self, now: &Node, tracked: bool) -> Result<Option<Node>> {
         let mut doc = document(now)?;
         let key = self.field();
         let mut items = match doc.get(key) {
@@ -110,9 +110,13 @@ impl<'a> Package<'a> {
             point(item, &target);
             true
         });
-        // An installed tree is not an opt-in. The user may have removed
-        // this source or kept it in a different document (032-1181).
-        if !found || doc.get(key).and_then(Value::as_array) == Some(&items) {
+        if !found {
+            if self.pi || tracked {
+                return Ok(None);
+            }
+            items.push(target.into());
+        }
+        if doc.get(key).and_then(Value::as_array) == Some(&items) {
             return Ok(None);
         }
         doc.insert(key, items);
@@ -269,7 +273,7 @@ pub(super) fn plan(paths: &Paths, plan: &mut Plan, originals: &Originals) -> Res
         }
         let now = Node::read(path)?;
         if let Some(after) = p
-            .register(&now)
+            .register(&now, originals.contains_key(path))
             .map_err(|e| format!("{}: {e}", path.display()))?
         {
             plan.insert(path.to_owned(), Target::Settings { before: now, after });

@@ -252,16 +252,6 @@ fn one_execution_through_both_switches() {
             && native_report.contains(sibling.root.to_str().unwrap()),
         "{native_report}"
     );
-    let repeat = ok(r
-        .cmd(&launcher)
-        .args(["update", "--yes"])
-        .args(channel::opt_in()));
-    assert_eq!(
-        check(),
-        native_report,
-        "an intact reinstall stopped the daemon: {repeat}"
-    );
-    assert!(repeat.contains("up to date"), "{repeat}");
     declined(r.cmd(&launcher).args(["update", "--rollback"]));
     assert_eq!(check(), native_report);
     ok(r.cmd(&launcher).args(["update", "--rollback", "--yes"]));

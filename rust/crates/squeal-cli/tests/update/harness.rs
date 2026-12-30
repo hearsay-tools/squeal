@@ -15,10 +15,6 @@ fn switches_installed_wrappers_then_restores_original_bytes() {
     let pi = home.join(".pi/agent/settings.json");
     let open = home.join(".config/opencode/opencode.json");
     fs::write(home.join("bin/squeal"), "# squeal-launcher format 10\n").unwrap();
-    let opencode = format!(
-        r#"{{"plugin":["other","file:{}/opencode/0.1.1"]}}"#,
-        data.display()
-    );
     let originals = [
         (
             claude.join("bin/squeal-launcher"),
@@ -35,7 +31,7 @@ fn switches_installed_wrappers_then_restores_original_bytes() {
             pi.clone(),
             r#"{"packages":["../../data/squeal/pi/0.1.1","./other"]}"#,
         ),
-        (open.clone(), opencode.as_str()),
+        (open.clone(), r#"{"plugin":["other"]}"#),
         (agy.clone(), "# squeal-launcher format 8\n"),
     ];
     for (path, text) in &originals {

@@ -133,12 +133,6 @@ fn beta_install_and_restore() {
     ]));
     assert_eq!(ok(isolated(home, &launcher).env("PATH", "")), "beta\n");
     assert!(home.join("native/previous.json").is_file());
-    let repeat = || ok(isolated(home, BIN).args(["update", "--version", "0.2.0-beta.1", "--yes"]));
-    assert!(repeat().contains("up to date"));
-    let tree = home.join("native/versions/0.2.0-beta.1");
-    fs::rename(&tree, home.join("aside")).unwrap();
-    assert!(!repeat().contains("up to date"));
-    assert_eq!(ok(isolated(home, &launcher).env("PATH", "")), "beta\n");
     ok(isolated(home, BIN).args(["update", "--rollback", "--yes"]));
     assert_eq!(
         fs::read_to_string(&launcher).unwrap(),

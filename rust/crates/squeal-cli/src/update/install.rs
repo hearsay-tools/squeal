@@ -200,11 +200,6 @@ pub(super) fn launcher_status(path: &Path) -> Result<&'static str> {
         _ => Ok("unrecognized"),
     }
 }
-pub(super) enum Outcome {
-    Current,
-    Activated { approve_codex: bool },
-}
-
 impl Paths {
     pub fn check_install(&self, io: &super::Io<'_>, rollback: bool) -> Result<()> {
         let current = self.native.join("current");
@@ -311,7 +306,7 @@ esac
         mut plan: Plan,
         stop: impl FnOnce() -> Result<super::stop::Guards>,
         gate: impl FnOnce() -> Result<()>,
-    ) -> Result<Outcome> {
+    ) -> Result<bool> {
         let current = self.native.join("current");
         parents(&current)?;
         if bundle.is_none() && !current.is_symlink() {
@@ -464,11 +459,6 @@ esac
         }
         // A legacy rollback can have no previous.json to remove.
         changes.retain(|c| c.before != c.after);
-        // A matching version alone is not proof: compare the staged tree,
-        // registrations, launchers and rollback records before skipping stop.
-        if bundle.is_some() && publish.is_none() && changes.is_empty() {
-            return Ok(Outcome::Current);
-        }
         let seals = if bundle.is_some() && !current.is_symlink() {
             seal::prepare(&mut changes, &current)
         } else {
@@ -508,9 +498,7 @@ esac
             });
         }
         fs::remove_file(self.native.join(pending::FILE))?;
-        Ok(Outcome::Activated {
-            approve_codex: !restored.is_empty(),
-        })
+        Ok(!restored.is_empty())
     }
 }
 
