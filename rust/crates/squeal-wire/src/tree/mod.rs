@@ -144,6 +144,13 @@ impl Tree<'_> {
         self.observe(&["check-ignore", "-z", "--stdin"], input)
     }
 
+    /// The resolved commit, without enumerating changes or refreshing the index.
+    /// A missing or unborn HEAD is not proof of a match.
+    pub fn head_matches(&self, expected: &str) -> io::Result<bool> {
+        let raw = self.observe(&["rev-parse", "--verify", "HEAD"], &[])?;
+        Ok(raw.strip_suffix(b"\n") == Some(expected.as_bytes()))
+    }
+
     pub fn object_format(&self) -> io::Result<squeal_keys::files::ObjectFormat> {
         use squeal_keys::files::ObjectFormat;
         match self

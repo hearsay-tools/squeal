@@ -300,6 +300,13 @@ impl Index {
             )
         })
     }
+    /// Test files and the union of their inputs, not one copy per reader.
+    pub(crate) fn search_inputs(&self) -> impl Iterator<Item = PathId> + '_ {
+        self.readers
+            .keys()
+            .copied()
+            .chain(self.files.iter().map(|((_, id), _)| *id))
+    }
     pub(crate) fn rows(&self) -> &[(Id, FileKey)] {
         &self.files
     }
