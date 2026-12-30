@@ -157,24 +157,22 @@ fn a_random_name_that_this_run_did_not_make_up_stays_an_input() {
 }
 
 /// `a` makes the folder and says its name, and `b` reads a file in it. For `b`
-/// it is a name like any other.
+/// it is a name like any other. The folder stays, since a machine with one worker
+/// runs `b` after `a`: Vitest begins with the longer file.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_made_up_folder_of_one_test_is_an_input_of_another() {
     let t = Scratch::new("random-pair");
     let out = t.0.display();
-    let wait = |name: &str| {
-        format!("while(!fs.existsSync('{out}/{name}'))await new Promise(r=>setTimeout(r,10));")
-    };
     let a = format!(
         "const d='fix/.tmp/s-'+{UUID};fs.mkdirSync(d,{{recursive:true}});fs.writeFileSync(d+'/f','1');\
-fs.writeFileSync('{out}/part',d);fs.renameSync('{out}/part','{out}/said');{}fs.rmSync(d,{{recursive:true}});",
-        wait("read")
+fs.writeFileSync('{out}/part',d);fs.renameSync('{out}/part','{out}/said');/*{}*/",
+        "-".repeat(4096)
     );
     repo(&t, IGNORE, &a);
     let b = format!(
-        "{}const d=fs.readFileSync('{out}/said','utf8');read(d+'/f','1');fs.writeFileSync('{out}/read','');",
-        wait("said")
+        "while(!fs.existsSync('{out}/said'))await new Promise(r=>setTimeout(r,10));\
+const d=fs.readFileSync('{out}/said','utf8');read(d+'/f','1');"
     );
     super::scratch::spec(&t, FILES[1], &b);
     git(&t, &["add", "-A"]);
