@@ -25,7 +25,20 @@ src = os.environ['GITHUB_WORKSPACE'] + '/project'
 run(B, 'git', 'clone', '-q', src, trees[0])
 run(trees[0], 'git', 'checkout', '-q', '-B', 'w1', SHA)
 for t in trees[1:]: run(trees[0], 'git', 'worktree', 'add', '-q', '-b', t.name, t, SHA)
-for t in trees + [H / 'there']: run(B, 'cp', '-al', src + '/node_modules', t / 'node_modules')
+if os.environ.get('PACKAGES') == 'cp':
+    for t in trees + [H / 'there']: run(B, 'cp', '-al', src + '/node_modules', t / 'node_modules')
+else:                                           # as the other machine does it: from the lockfile
+    env['PATH'] += ':' + os.path.dirname(shutil.which('pnpm'))
+    for t in trees: run(t, 'pnpm', 'install', '--frozen-lockfile')
+def why():
+    for root in [trees[0]] + [p.parent for p in (H / 'there').rglob('squeal.config.json') if (p.parent / 'pnpm-lock.yaml').exists() and 'fixtures' not in str(p)][:2]:
+        nm = root / 'node_modules'
+        say('packages of', root, nm.exists() and sorted(x.name for x in nm.iterdir())[:70])
+        for f in ('.modules.yaml', '.pnpm/lock.yaml', '.pnpm-workspace-state-v1.json'):
+            with contextlib.suppress(OSError):
+                text = (nm / f).read_text(); (out / f"{root.name}-{f.replace('/', '-')}").write_text(text); say(f, len(text), hash(text), text[:700] if 'modules' in f else '')
+        with contextlib.suppress(OSError): (out / f'{root.name}-folders').write_text('\n'.join(sorted(x.name for x in (nm / '.pnpm').iterdir())))
+    for l in sorted((state / 'logs').glob('*.log'))[:1]: say(l.read_text()[-5000:])
 (H / '.config/squeal/pools.json').write_text(json.dumps(dict(repositories={str(trees[0]): dict(target='fake', runners=['vitest'], lanes='all',
     start='eager', planning='remote', environmentMode='remote-key', whenLost='not-run', diskCheck=dict(enabled=False))})))
 state = trees[0] / '.git/squeal'
@@ -59,11 +72,13 @@ HOOK = lambda t, ev, **d: sp.run([str(x) for x in ([package / 'bin/squeal', 'hoo
     env=dict(env, CLAUDE_PLUGIN_ROOT=str(package), CLAUDE_PROJECT_DIR=str(t)), capture_output=True, text=True, timeout=20)
 for t in trees:
     with contextlib.suppress(sp.TimeoutExpired): HOOK(t, 'session-start', source='startup')
-end = time.monotonic() + 420
+end = time.monotonic() + float(os.environ.get('WAIT', '420'))
 while time.monotonic() < end:
     k = keys()
     if len(k) == 4 and all(r[1] > 2000 and r[2] > .98 * r[1] for r in k): break
     say(k); time.sleep(10)
+else:
+    why(); raise SystemExit('the tests were never listed')
 say('listed', keys())
 time.sleep(15)
 say(run(trees[0], *sq, 'status', '--full', ok=False)[-1500:])
