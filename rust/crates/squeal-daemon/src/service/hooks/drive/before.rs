@@ -31,7 +31,20 @@ pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
         #[cfg(test)]
         |_| {},
     );
-    if reply.is_ok()
+    // A denied tool cannot edit. In particular, never change a slot guarded
+    // by the failure receipt that Before has just handed to the harness.
+    if matches!(
+        &reply,
+        Ok(Reply::Answer {
+            report: None,
+            answer: Answer::Silent | Answer::Reason(None),
+            ..
+        } | Reply::PiAnswer {
+            report: None,
+            answer: Answer::Reason(None),
+            ..
+        })
+    )
         && let Some(tool) = tool
     {
         reader::note_writer(ctx, &tool, h);
