@@ -99,6 +99,13 @@ const even=n=>{if(typeof n!=='number'||n%2)throw Error('odd '+n)};";
     );
     add("pk", "import v from './.build/listed/pk.mjs';", "even(v);");
     if vitest {
+        add("dir", "import v from './.build/listed/dx';", "even(v);");
+        add(
+            "mock",
+            "import {vi} from 'vitest';import v from './.build/listed/mk.mjs';vi.mock('./.build/listed/mk.mjs');",
+            "even(v);",
+        );
+        add("cfg", "", "even(Number(process.env.N??globalThis.N??0));");
         add("vext", "import v from './.build/listed/vx';", "even(v);");
         add(
             "snap",
@@ -127,7 +134,10 @@ fn furnish(dir: &Path) {
         ("vx.js", "export default 2;"),
         ("data.txt", "ab"),
         ("s.snap", "s"),
+        ("mk.mjs", "export default 2;"),
+        ("dx/index.js", "export default 2;"),
     ] {
+        let _ = fs::create_dir_all(dir.join(name).parent().unwrap());
         let _ = fs::write(dir.join(name), text);
     }
 }
@@ -336,7 +346,7 @@ impl Hunt {
         let root = self.trees[at].root.clone();
         let rows: Vec<(String, String)> = self.repo.read(|tx| {
             tx.prepare(
-                "SELECT key,CAST(value AS TEXT) FROM meta WHERE key LIKE 'observed%' OR key LIKE 'globListings%'",
+                "SELECT key,CAST(value AS TEXT) FROM meta WHERE key LIKE 'observed%' OR key LIKE 'globListings%' OR key LIKE 'dev.inventory.recursive.%'",
             )?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect()
@@ -442,7 +452,7 @@ impl Hunt {
         let mut start = Instant::now();
         let mut jumps = 0;
         let mut last = None;
-        while start.elapsed() < Duration::from_secs(25) {
+        while start.elapsed() < Duration::from_secs(12) {
             self.turn(at);
             let stats = self.repo.writer.stats().committed_changes;
             if last != Some(stats) {
@@ -645,7 +655,8 @@ fn act(r: &mut Random, root: &Path, n: usize) -> String {
             "{} a config",
             toggle(&dir.join("vitest.config.mjs"), "export default {};")
         ),
-        94..97 => {
+        94..95 => format!("{} dx.js", toggle(&dir.join("dx.js"), "export default 1;")),
+        95..97 => {
             let text = r.of(&["ab", "a"]);
             let _ = fs::write(dir.join("data.txt"), text);
             "rewrites data.txt".into()
@@ -987,4 +998,90 @@ fn cost_of_ten_new_files() {
         began.elapsed().as_millis()
     );
     j.retire().unwrap();
+}
+
+/// One change at a time, each from a settled state, and what the store says
+/// directly after the withdrawal, after a kill at that moment and at the end.
+#[test]
+#[ignore = "requires pnpm install"]
+fn directed() {
+    let world = var("HUNT_WORLD", "vitest");
+    let acts: [(&str, &[(&str, &str)]); 9] = [
+        ("one more entry", &[("e9", "1")]),
+        ("vx.mjs beside vx.js", &[("vx.mjs", "export default 1;")]),
+        ("ext.js beside ext.json", &[("ext.js", "module.exports=1;")]),
+        ("dx.js beside dx/index.js", &[("dx.js", "export default 1;")]),
+        ("__mocks__/mk.mjs", &[("__mocks__/mk.mjs", "export default 1;")]),
+        ("package.json", &[("package.json", "{\"type\":\"commonjs\"}")]),
+        (
+            "node_modules/dep",
+            &[
+                ("node_modules/dep/package.json", "{\"name\":\"dep\",\"version\":\"2.0.0\",\"type\":\"module\",\"main\":\"index.js\"}"),
+                ("node_modules/dep/index.js", "export default 1;"),
+            ],
+        ),
+        ("a test file", &[("in.test.mjs", "import {test} from 'vitest';test('t',()=>{});")]),
+        ("flag", &[("flag", "1")]),
+    ];
+    let mut bad = vec![];
+    for (name, files) in acts {
+        for killed in [false, true] {
+            let mut h = hunt(&world, 1, 0, false);
+            let root = h.trees[0].root.clone();
+            for (file, text) in files {
+                let to = root.join(L).join(file);
+                fs::create_dir_all(to.parent().unwrap()).unwrap();
+                fs::write(to, text).unwrap();
+            }
+            h.trees[0].truth = plain(&root, &world);
+            let cold = h.cold(0);
+            h.trees[0].j.engine_mut().reconcile();
+            let mut narrow = None;
+            loop {
+                let now = h.now();
+                let j = &mut h.trees[0].j;
+                j.engine_mut().step(now, epoch()).unwrap();
+                if matches!(j.engine().pending(), Some((_, Write::Revision(_)))) {
+                    narrow = j.engine().pending_withdrawal().map(|f| f.len()).or(narrow);
+                    break;
+                }
+            }
+            h.turn(0);
+            let began = Instant::now();
+            let id = h.trees[0].j.engine().worktree().to_owned();
+            if killed {
+                h.restart(0, true);
+            }
+            let wrong = |h: &Hunt| -> Vec<String> {
+                let (_, says) = h.stored(0);
+                let truth = &h.trees[0].truth;
+                says.iter().filter(|(f, v)| truth.get(*f) != Some(*v)).map(|(f, v)| format!("{f} pass={v}")).collect()
+            };
+            let (keys, says) = h.stored(0);
+            let old: Vec<_> = says
+                .keys()
+                .filter(|f| cold.as_ref().is_ok_and(|c| c.get(*f) != keys.get(*f)))
+                .cloned()
+                .collect();
+            let first = wrong(&h);
+            let mut last = first.clone();
+            let mut until = 0;
+            while began.elapsed() < Duration::from_secs(15) && !last.is_empty() {
+                h.turn(0);
+                last = wrong(&h);
+                until = began.elapsed().as_millis();
+            }
+            h.settle(0, &cold, "directed");
+            let end = wrong(&h);
+            eprintln!(
+                "DIRECTED {world}: {name}, killed {killed}: withdrawn {narrow:?}, kept {}, wrong directly after {first:?} for {until} ms, keys unlike a cold engine {old:?}, wrong at the end {end:?} ({id})",
+                says.len()
+            );
+            if !first.is_empty() || !old.is_empty() {
+                bad.push(format!("{name} {first:?} {old:?}"));
+            }
+            let _ = h.trees.pop().unwrap().j.retire();
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
 }

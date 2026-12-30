@@ -131,7 +131,8 @@ jobs:
           export TMPDIR=$RUNNER_TEMP
           bin=$RUNNER_TEMP/bins/hunt-$label/hunt; chmod +x "$bin"; sha256sum "$bin"
           cd rust/crates/squeal-daemon
-          "$bin" journal::hunt1199::random_moves --exact --ignored --nocapture 2>&1 | grep -v '^$' | cut -c1-1500; exit ${PIPESTATUS[0]}
+          t=random_moves; [ "$steps" = 0 ] && t=directed
+          "$bin" journal::hunt1199::$t --exact --ignored --nocapture 2>&1 | grep -v '^$' | cut -c1-1500; exit ${PIPESTATUS[0]}
 
   cost:
     needs: build
