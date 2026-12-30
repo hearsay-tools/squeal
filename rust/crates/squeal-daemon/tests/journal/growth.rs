@@ -255,6 +255,12 @@ fn orders(seed: u64, missing: bool) {
         assert!(start.elapsed() < Duration::from_secs(60));
         // Also just after a run: the list then grows with the save of the edit.
         let at = ran.take().unwrap_or_else(|| (r.below(2), r.below(8) == 0));
+        if missing && at.1 && r.below(2) == 0 {
+            // Then the other one takes the news with nothing else under way.
+            drive(&mut trees[1 - at.0].j, |j| {
+                j.engine().control().ready && j.engine().pending().is_none()
+            });
+        }
         let tree = &mut trees[at.0];
         if at.1 && tree.j.engine().pending().is_none() {
             let (name, text) = match r.below(4) {
@@ -262,11 +268,11 @@ fn orders(seed: u64, missing: bool) {
                     format!("m{}.cjs", r.below(4)),
                     format!("module.exports = {edits};"),
                 ),
-                1 if missing => (format!("none{}/file.mjs", r.below(6)), format!("{edits}")),
+                1 if missing => (format!("none{}/file.mjs", r.below(12)), format!("{edits}")),
                 _ => {
                     let name = r.of(&["x.test.mjs", "1.test.mjs", "2.test.mjs"]);
                     let text = match missing && r.below(4) != 0 {
-                        true => asks(r.below(6)),
+                        true => asks(r.below(12)),
                         false => reads(r.below(4)),
                     };
                     (name.into(), text)
@@ -310,7 +316,7 @@ fn orders(seed: u64, missing: bool) {
         }
     }
     eprintln!("{saves} saves, {narrow} narrow, {kept} of keys that stood");
-    assert_eq!(kept > 0, missing);
+    assert!((kept > 0) == missing, "{kept}");
     for tree in &mut trees {
         tree.rested();
         tree.proven();
