@@ -93,7 +93,9 @@ impl<'a> Report<'a> {
         }
         // A split may still certify the files completed here. Only the missing
         // side is an outage. Do not lose that distinction to a crashed end.
-        self.outage = v.get("notRun").is_some_and(crate::assembly::heals);
+        self.outage = v
+            .get("notRun")
+            .is_some_and(|r| crate::assembly::remote_reason(r, true));
         // A delivered cut can prevent admission of just one leg. Still index
         // any whole files from the other leg.
         let cut = self.end == End::Cancelled && v["notRun"]["kind"] == "cancelled";

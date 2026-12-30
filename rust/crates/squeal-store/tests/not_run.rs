@@ -86,3 +86,13 @@ fn legacy_requires_the_not_run_marker_and_prefers_a_run_to_a_plan() {
         Some(r#"{"kind":"remote-refused","remote":"box","why":""}"#)
     );
 }
+
+#[test]
+fn post_run_proof_refusals_do_not_become_retryable_outages_on_restart() {
+    let stored =
+        r#"{"kind":"remote-refused","remote":"box","why":"unsynced input","proofRefused":true}"#;
+    assert_eq!(
+        decode(Some(stored), &JsString::from(LEGACY)).as_deref(),
+        Some(stored)
+    );
+}

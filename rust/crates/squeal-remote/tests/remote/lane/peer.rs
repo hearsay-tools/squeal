@@ -168,6 +168,7 @@ fn remote_only_refusal(hide_git: bool) {
         .unwrap();
     assert_eq!(out["completedFiles"], array![file()]);
     assert_eq!(out["notRun"]["kind"], "remote-refused");
+    assert_eq!(out["notRun"]["proofRefused"].as_bool(), Some(true));
     assert_eq!(
         *covered.lock().unwrap(),
         [("r".into(), "a.test.mjs".into())]

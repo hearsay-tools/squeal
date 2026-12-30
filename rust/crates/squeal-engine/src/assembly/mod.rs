@@ -37,6 +37,7 @@ mod rest;
 pub use rest::Rest;
 mod run;
 pub use remote::heals;
+pub(crate) use remote::remote_reason;
 mod saving;
 mod scan;
 mod second;

@@ -62,7 +62,24 @@ fn a_runtime_file_read_on_the_guest_is_proved_there() {
 #[ignore = "requires SQUEAL_NODE"]
 fn an_unrelated_guest_only_read_keeps_its_refusal_instead_of_running_again() {
     let (t, mut e) = browser("output/unrelated", false);
-    let b = result(&mut e, 0);
+    let mut b = None;
+    until(|| {
+        e.step(0, 1000).unwrap();
+        if let Some((token, write)) = e.pending() {
+            if let Write::Results(r) = write {
+                let why = e.pending_not_run().unwrap();
+                assert_eq!(why["kind"], "remote-refused");
+                assert!(
+                    !squeal_engine::assembly::heals(why),
+                    "reconnect would repeat {why}"
+                );
+                b = Some(r.clone());
+            }
+            e.ack(token).unwrap();
+        }
+        b.is_some()
+    });
+    let b = b.unwrap();
     assert_eq!(b.files[0].decision, Decision::Unknown, "{b:?}");
     assert_eq!(b.end, End::Completed);
     assert_eq!(e.status().files[0].phase, Some(Phase::Unknown));
