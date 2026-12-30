@@ -396,7 +396,9 @@ fn the_names_that_an_import_can_mean_are_near_each_other() {
         }
         all
     };
-    let twice = ENDINGS.iter().flat_map(|a| ENDINGS.iter().map(move |b| format!("d{a}{b}")));
+    let twice = ENDINGS
+        .iter()
+        .flat_map(|a| ENDINGS.iter().map(move |b| format!("d{a}{b}")));
     let imports: BTreeSet<_> = twice.collect();
     let repo = Repo::new("names");
     fs::create_dir(repo.0.join("names")).unwrap();
@@ -407,7 +409,10 @@ fn the_names_that_an_import_can_mean_are_near_each_other() {
     for import in &imports {
         let all = of(import);
         for one in &all {
-            let near = names.near(one).into_iter().map(|at| names.all[at].name.clone());
+            let near = names
+                .near(one)
+                .into_iter()
+                .map(|at| names.all[at].name.clone());
             let near: BTreeSet<_> = near.collect();
             let far: Vec<_> = all.difference(&near).collect();
             assert!(far.is_empty(), "{import}: {far:?} not near {one}");
