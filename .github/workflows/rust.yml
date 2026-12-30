@@ -59,7 +59,7 @@ jobs:
           retention-days: 3
 
   measure:
-    name: ${{ matrix.label }} ${{ matrix.run }}
+    name: ${{ matrix.scene }} ${{ matrix.run }}
     needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 16
@@ -67,9 +67,11 @@ jobs:
       fail-fast: false
       matrix:
         label: [candidate]
-        run: [1, 2, 3, 4]
+        run: [1, 2]
+        scene: [quiet, reads, full]
     env:
       LABEL: ${{ matrix.label }}
+      SCENE: ${{ matrix.scene }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -89,13 +91,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: result-${{ matrix.label }}-${{ matrix.run }}
+          name: result-${{ matrix.scene }}-${{ matrix.run }}
           path: ${{ runner.temp }}/${{ matrix.label }}.json
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: evidence-${{ matrix.label }}-${{ matrix.run }}
+          name: evidence-${{ matrix.scene }}-${{ matrix.run }}
           path: |
             ${{ runner.temp }}/w/out/bpftrace.txt
             ${{ runner.temp }}/w/out/logs

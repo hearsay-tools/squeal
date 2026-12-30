@@ -2,7 +2,7 @@
 
 <package folder> is an unpacked Linux package, or `plugins/claude-code` of a stable tag. Prints what each step
 cost and writes it as JSON. It judges nothing: judge.py does."""
-import collections, contextlib, json, os, re, shutil, sqlite3, subprocess as sp, sys, time, traceback, uuid
+import threading, collections, contextlib, json, os, re, shutil, sqlite3, subprocess as sp, sys, time, traceback, uuid
 from pathlib import Path
 import processes, recorder, rows
 from project import CHECKS, FILES, TITLE, Project
@@ -26,7 +26,7 @@ class Check:
 
     # ---- what a session of Claude Code does
     def hook(self, tree, event, **data):
-        name = {'SessionStart': 'session-start', 'PreToolUse': 'pre-tool-use', 'PostToolBatch': 'post-tool-batch'}[event]
+        name = {'SessionStart': 'session-start', 'PreToolUse': 'pre-tool-use', 'PostToolBatch': 'post-tool-batch', 'UserPromptSubmit': 'user-prompt-submit', 'Stop': 'stop'}[event]
         cmd = [self.package / 'bin/squeal', 'hook', 'claude-code', name] if self.native else \
             ['node', '--disable-warning=ExperimentalWarning', self.package / f'dist/{name}.mjs']
         data |= dict(cwd=str(tree), session_id=self.sessions[tree], hook_event_name=event)
@@ -158,8 +158,45 @@ class Check:
         if not any('awake' in x for x in remote):
             raise RuntimeError(f'the other machine is not in use: {remote}')
         self.step('rest', None, 60, 60)
+        scene = os.environ.get('SCENE', 'reads')
         self.edited = time.time()
-        self.step('edit', lambda: self.edit(one, 'src/m01.mjs', 'value = 1;', 'value = 1; // same value'), 15, 60, self.listed)
+        over = threading.Event()
+        def session(tree, n0):
+            """Tool calls every two seconds; in 'full' also turns and edits of its own."""
+            n = n0
+            while not over.is_set():
+                if scene == 'full' and n % 6 == 0:
+                    self.hook(tree, 'UserPromptSubmit', prompt='go on')
+                self.hook(tree, 'PreToolUse', tool_name='Bash', tool_input=dict(command='ls'))
+                self.hook(tree, 'PostToolBatch', tool_calls=[dict(tool_name='Bash', tool_use_id=str(uuid.uuid4()), tool_input=dict(command='ls'))])
+                if scene == 'full' and n % 6 == 3:
+                    f = tree / 'src/m07.mjs'
+                    text = f.read_text()
+                    f.write_text(text.rstrip() + ' // more\n')
+                    self.hook(tree, 'PostToolBatch', tool_calls=[dict(tool_name='Edit', tool_use_id=str(uuid.uuid4()), tool_input=dict(file_path=str(f), old_string=text, new_string=text))])
+                if scene == 'full' and n % 6 == 5:
+                    self.hook(tree, 'Stop', stop_hook_active=False)
+                n += 1
+                over.wait(2)
+        peers = [threading.Thread(target=session, args=(t, i * 3)) for i, t in enumerate(p.trees[1:])] if scene != 'quiet' else []
+        for t in peers:
+            t.start()
+        try:
+            for n in range(10):
+                f = one / 'src/m01.mjs'
+                print('EDIT', n, int(time.time() * 1000), flush=True)
+                self.edit(one, 'src/m01.mjs', 'value = 1;', 'value = 1; /* again */')
+                end = now() + 30
+                sleep(2)
+                while now() < end and not self.listed():
+                    sleep(.5)
+                for _ in range(3):
+                    self.look(one, 'src/only.mjs')
+                    sleep(2)
+        finally:
+            over.set()
+            for t in peers:
+                t.join()
         trace = Path('/tmp/trace1219.log').read_text().splitlines()
         print('TRACE LINES', len(trace), flush=True)
         for x in trace:
