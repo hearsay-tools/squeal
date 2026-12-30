@@ -643,9 +643,19 @@ impl WorktreeEngine {
                         && !f.routed
                         && files_only
                         && self.config.hosts[f.part].runner() == "vitest"
-                        && f.served(&self.ledger, file, &env)
                     {
-                        continue;
+                        if f.served(&self.ledger, file, &env) {
+                            continue;
+                        }
+                        if f.active()
+                            && self
+                                .generated
+                                .get(file)
+                                .is_some_and(|paths| env.iter().all(|p| paths.contains(p)))
+                        {
+                            f.rewrites.entry(id).or_default().extend(&env);
+                            continue;
+                        }
                     }
                     if settings
                         && !f.routed
