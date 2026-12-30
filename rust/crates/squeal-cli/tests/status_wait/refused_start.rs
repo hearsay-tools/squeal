@@ -99,3 +99,25 @@ fn a_session_start_refused_once_still_reports() {
     daemon.wait().unwrap();
     assert!(silent.is_empty(), "{} silent starts", silent.len());
 }
+
+/// Every try ends the same way.
+#[test]
+fn a_session_start_that_is_always_refused_says_so() {
+    let r = Repo::new();
+    let mut daemon = r.start();
+    r.run(&["status", "--wait", "20000"], 0);
+    for (name, instead) in ONCE {
+        let relay = Relay::replying(&r, move |call, _| {
+            call.body.contains(r#"["preflight""#).then_some(instead)
+        });
+        let (text, why) = start(&r, &relay, &r.root, name);
+        assert!(
+            text.contains("SQUEAL · No results at this start"),
+            "{name}: {text:?} {why:?} {}",
+            relay.timeline()
+        );
+        assert!(text.contains("status` shows the results now"), "{text}");
+    }
+    r.stop();
+    daemon.wait().unwrap();
+}
