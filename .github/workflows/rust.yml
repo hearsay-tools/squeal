@@ -83,7 +83,11 @@ jobs:
           cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- journal::growth:: journal::rested:: --ignored --nocapture --test-threads=1
       - name: Debugger for exact commit barriers
         if: inputs.kind == 'barrier'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq gdb
+        timeout-minutes: 4
+        run: |
+          if command -v gdb; then exit 0; fi
+          sudo timeout 90s apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 update -qq
+          sudo timeout 90s apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 install -y -qq gdb
       - name: Driver
         if: inputs.kind == 'driver' || inputs.kind == 'series' || inputs.kind == 'barrier' || inputs.kind == 'continuation'
         run: |
