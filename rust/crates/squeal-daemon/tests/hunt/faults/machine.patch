@@ -1,0 +1,14 @@
+diff --git a/rust/crates/squeal-engine/src/assembly/writer.rs b/rust/crates/squeal-engine/src/assembly/writer.rs
+index 0f78c2fcbb..80716573a4 100644
+--- a/rust/crates/squeal-engine/src/assembly/writer.rs
++++ b/rust/crates/squeal-engine/src/assembly/writer.rs
+@@ -179,7 +179,8 @@ impl WorktreeEngine {
+         }
+         let limit = self.inventory.len() / 4;
+         let mut lazy = Lazy::default();
+-        let mut files: HashSet<_> = impact.affected.iter().cloned().collect();
++        let readers = impact.affected.iter().filter(|_| self.remote().is_none());
++        let mut files: HashSet<_> = readers.cloned().collect();
+         for (id, _, key) in self.inventory.rows() {
+             if key.unproven_globs
+                 || (stage.number().is_none() && (!key.loose.is_empty() || key.outside.is_some()))
