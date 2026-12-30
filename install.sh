@@ -1985,6 +1985,17 @@ function ownSwitch(before) {
   release.push(()=>{ if (stat(home)) bare(); });
   if (before!==undefined) check(!stat(pending) && same(before,snapshot(history)) && same(owned,snapshot(OWNED)), 'installation changed; retry');
 }
+// The action consumes a bundle, not an installation. Stop here before
+// reading or repairing any journal, discovering processes or touching HOME.
+if (process.argv[2]==='--ci') {
+  check(stableRelease && isAbsolute(env.RUNNER_TEMP || '') && !/[\r\n]/.test(env.RUNNER_TEMP),
+    'CI needs a stable package and an absolute RUNNER_TEMP');
+  cache.tmp = fs.mkdtempSync(join(env.RUNNER_TEMP,'squeal-ci-'));
+  const {dir} = download(cache.tmp,env.SQUEAL_VERSION);
+  console.log(join(dir,'bin/squeal'));
+  cache.tmp = undefined; // GitHub removes RUNNER_TEMP after the job.
+  return;
+}
 if (stat(pending)) ownSwitch();
 const recovered = recover();
 if (recovered) console.log('Repaired an installation of Squeal that was interrupted.');
@@ -3091,7 +3102,7 @@ main() {
   *)
     for flag in "$@"; do
       case $flag in
-        --prerelease|--native|--version|--rollback|--uninstall) native "$@"; return ;;
+        --ci|--prerelease|--native|--version|--rollback|--uninstall) native "$@"; return ;;
       esac
     done
     say "usage: install.sh [--uninstall | --pi | --opencode | --antigravity]" >&2
