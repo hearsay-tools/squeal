@@ -37,7 +37,7 @@ pub(super) struct Undecided;
 pub(super) type Decided<T> = Result<T, Undecided>;
 
 /// Not there is an answer. Any other fault is none.
-fn there<T>(read: io::Result<T>) -> Decided<Option<T>> {
+pub(super) fn there<T>(read: io::Result<T>) -> Decided<Option<T>> {
     match read {
         Ok(value) => Ok(Some(value)),
         Err(e)
@@ -54,20 +54,20 @@ fn there<T>(read: io::Result<T>) -> Decided<Option<T>> {
 
 /// When it last changed in any way, in nanoseconds. A copied or restored file
 /// can keep its other time, but not this one.
-fn changed(meta: &fs::Metadata) -> i128 {
+pub(super) fn changed(meta: &fs::Metadata) -> i128 {
     i128::from(meta.ctime()) * 1_000_000_000 + i128::from(meta.ctime_nsec())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(super) enum Kind {
     File,
     Folder,
     Link,
 }
 
-struct Entry {
-    name: String,
-    kind: Kind,
+pub(super) struct Entry {
+    pub name: String,
+    pub kind: Kind,
 }
 
 /// The names of one folder, by lower case and by stem: a file system or a
@@ -86,7 +86,7 @@ struct Names {
 /// `d.js` can mean `d.ts` as well as `d.js.jsx`, and `d.js.jsx` can mean
 /// `d.js.jsx.js`. So no ending of a script is left on it: all that one import
 /// can mean has the same stem, or that stem is its name.
-fn stem(name: &str) -> &str {
+pub(super) fn stem(name: &str) -> &str {
     fn cut(name: &str) -> (&str, &str) {
         match name.rfind('.') {
             Some(dot) if dot > 0 => name.split_at(dot),
@@ -101,7 +101,7 @@ fn stem(name: &str) -> &str {
 }
 
 /// None in a folder that is not there.
-fn entries(dir: &Path) -> Decided<Vec<Entry>> {
+pub(super) fn entries(dir: &Path) -> Decided<Vec<Entry>> {
     let mut all = vec![];
     for entry in there(fs::read_dir(dir))?.into_iter().flatten() {
         let entry = entry.map_err(|_| Undecided)?;
@@ -223,20 +223,20 @@ pub(super) fn texts<'a>(parts: impl IntoIterator<Item = &'a str>) -> Digest {
     sha256(&[&all])
 }
 
-fn parent(path: &str) -> &str {
+pub(super) fn parent(path: &str) -> &str {
     path.rfind('/').map_or("", |at| &path[..at])
 }
-fn last(path: &str) -> &str {
+pub(super) fn last(path: &str) -> &str {
     path.rfind('/').map_or(path, |at| &path[at + 1..])
 }
-fn under(dir: &str, name: &str) -> String {
+pub(super) fn under(dir: &str, name: &str) -> String {
     match dir {
         "" => name.to_owned(),
         _ => format!("{dir}/{name}"),
     }
 }
 /// `None`: it leads out of the worktree, or to its root.
-fn joined(dir: &str, path: &str) -> Option<String> {
+pub(super) fn joined(dir: &str, path: &str) -> Option<String> {
     let mut parts: Vec<&str> = dir.split('/').filter(|p| !p.is_empty()).collect();
     for part in path.split('/') {
         match part {

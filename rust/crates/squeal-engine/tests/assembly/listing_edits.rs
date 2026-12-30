@@ -15,7 +15,7 @@ mod kept;
 /// Notes every question. Holds back the walk of the file that `../hold` names.
 /// `../busy` is a runner that reads for what an edit reaches and can do nothing
 /// beside it.
-const HOST: &str = r#"
+pub(super) const HOST: &str = r#"
 import {appendFileSync,existsSync,readFileSync} from 'node:fs';
 const parse = JSON.parse;
 JSON.parse = (...a) => {
@@ -66,7 +66,7 @@ fn reg(t: &Scratch, over: usize) -> Registration {
     reg
 }
 
-fn read(t: &Scratch, name: &str) -> String {
+pub(super) fn read(t: &Scratch, name: &str) -> String {
     fs::read_to_string(t.0.join(name)).unwrap_or_default()
 }
 

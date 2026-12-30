@@ -20,6 +20,8 @@ pub(in crate::assembly) struct Part {
     /// Kept from a scan that an edit ended, so never compared with the
     /// published listing.
     pub(super) moved: bool,
+    /// A file came that no list of the runner knows: it can be a test.
+    pub(in crate::assembly) unlisted: bool,
     age: Age,
 }
 
@@ -219,20 +221,26 @@ impl WorktreeEngine {
     /// The walks that this scan goes on from. One holds as long as the files it
     /// names do, and the pass before this scan compared those. Being asked
     /// again, a run that ended or a pause says nothing against it (032-550). A
-    /// file that came or went after it does, or a setting: it can lead an import
-    /// elsewhere, so a part of before that is walked anew.
+    /// new file does if it can lead an import of it elsewhere, and so does one
+    /// that nobody announced (`Came`). A file that went or a setting ends every
+    /// walk of before it.
     pub(in crate::assembly) fn admit_walks(&mut self, mut cache: Cache) {
         // The edits of an open first part are not told again until it closes.
-        let at = match self.first.owes_edits() {
-            true => 0,
-            false => self.arrivals.last(),
-        };
+        let mut at = self.arrivals.moment(!self.first.owes_edits());
         let changes = &self.invalidations;
+        let root = Path::new(self.reg.env.root());
         cache.retain(|_, part| {
             part.age.begin(changes, &self.arrivals, at);
-            part.newer(changes).iter().all(incremental)
+            part.unpack();
+            // A new file has the runner look anew, so it finds also what nobody
+            // announced. A walk that is not made again must hold against that.
+            changes.iter().all(incremental)
+                || part.outlasts(root, changes, self.arrivals.explained(changes), at)
         });
-        cache.values_mut().for_each(Part::unpack);
+        // The walks of this scan are kept beside those that it goes on from.
+        let times = cache.values().map(|p| p.age.time());
+        at.time = times.fold(at.time, i128::min);
+        self.arrivals.forget_before(at.time - STEP_NS);
         self.scan.at = at;
         self.scan.cache = cache;
     }
@@ -323,7 +331,7 @@ impl Part {
         projects: Vec<(Environment, Identity)>,
         walks: Vec<Closure>,
         known: Option<Self>,
-        at: u64,
+        at: Moment,
     ) -> Self {
         let (environments, identities) = projects.into_iter().unzip();
         let age = known.as_ref().map(|k| k.age.joined(at));
@@ -334,6 +342,7 @@ impl Part {
             closures: known.map(|k| k.closures).unwrap_or_default(),
             packed: None,
             moved: true,
+            unlisted: false,
             age: age.unwrap_or_else(|| Age::of(at)),
         };
         for c in walks {
@@ -362,7 +371,7 @@ impl Part {
     }
 
     /// Without walks yet, for those that a scan of this number makes.
-    pub(super) fn read_at(at: u64) -> Self {
+    pub(super) fn read_at(at: Moment) -> Self {
         Self {
             age: Age::of(at),
             ..Self::default()
@@ -374,9 +383,8 @@ impl Part {
     }
 
     /// How many walks these edits leave. A moved folder ends none: only tests
-    /// that list it have it in their keys. What can change where an import
-    /// leads is a file that comes or goes, or a setting, and for these
-    /// `admit_walks` has dropped every walk.
+    /// that list it have it in their keys. The walks that a file that comes or
+    /// goes, or a setting, can lead elsewhere are gone already (`admit_walks`).
     pub(in crate::assembly) fn holds(&self, changes: &[InvalidatedPath]) -> usize {
         let newer = self.newer(changes);
         let paths = names(&newer);
@@ -391,6 +399,28 @@ impl Part {
     fn settings_moved(&self, paths: &HashSet<&str>) -> bool {
         let mut files = self.environments.iter().flat_map(|e| &e.runner.files);
         files.any(|p| paths.contains(p.as_str()))
+    }
+
+    /// Drops the walks that a file which came after them can lead elsewhere.
+    /// False: nobody can tell which.
+    fn outlasts(
+        &mut self,
+        root: &Path,
+        changes: &[InvalidatedPath],
+        explained: HashSet<String>,
+        now: Moment,
+    ) -> bool {
+        let (newer, since) = (self.newer(changes), self.age.time() - STEP_NS);
+        let ended = Came::of(root, &newer, since, explained)
+            .and_then(|mut came| came.ends(self.closures.values(), &self.environments));
+        let Some(ended) = ended else {
+            return false;
+        };
+        self.closures.retain(|file, _| !ended.contains(file));
+        self.age.stands_at(now);
+        self.moved = true;
+        self.unlisted = true;
+        true
     }
 
     fn unpack(&mut self) {

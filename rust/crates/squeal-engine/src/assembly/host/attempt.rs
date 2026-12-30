@@ -50,7 +50,8 @@ impl Attempt {
         budget: Duration,
         retry: Option<Arc<ListingRetry>>,
     ) -> io::Result<Self> {
-        let reply = remote::Discovery::submit(&host, &[], (None, 0), None, None, remote, budget)
+        let none = (None, scan::Moment::default());
+        let reply = remote::Discovery::submit(&host, &[], none, None, None, remote, budget)
             .map_err(io::Error::other)?;
         Ok(Self::Routed(host, reply, retry))
     }

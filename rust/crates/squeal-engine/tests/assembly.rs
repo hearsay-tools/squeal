@@ -380,6 +380,8 @@ mod moved_keys;
 mod moving_folder;
 #[path = "assembly/nested_repository.rs"]
 mod nested_repository;
+#[path = "assembly/new_files.rs"]
+mod new_files;
 #[path = "assembly/nice.rs"]
 mod nice;
 #[path = "assembly/open_modules.rs"]

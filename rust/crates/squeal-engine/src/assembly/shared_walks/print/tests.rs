@@ -72,7 +72,10 @@ impl Repo {
         let _ = fs::remove_file(&path);
         symlink(to, path).unwrap();
     }
-    fn remove(&self, path: &str) {
+    pub fn rename(&self, from: &str, to: &str) {
+        fs::rename(self.0.join(from), self.0.join(to)).unwrap();
+    }
+    pub fn remove(&self, path: &str) {
         let path = self.0.join(path);
         fs::remove_file(&path)
             .or_else(|_| fs::remove_dir_all(&path))
