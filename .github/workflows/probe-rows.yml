@@ -1,7 +1,7 @@
-name: Probe busy engine
+name: Probe shared rows
 on:
   push:
-    branches: ["probe/busy-engine-1220*"]
+    branches: ["probe/shared-rows-1221*"]
 permissions:
   contents: read
 env:
@@ -22,14 +22,13 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             rust/target
-          key: probe1220-${{ github.sha }}
-          restore-keys: probe1220-
+          key: probe1221-${{ github.sha }}
+          restore-keys: probe1221-
       - name: Build
         env:
-          RUSTFLAGS: -C target-feature=+crt-static -C force-frame-pointers=yes
+          RUSTFLAGS: -C target-feature=+crt-static
           CC_x86_64_unknown_linux_musl: musl-gcc
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
-          CARGO_PROFILE_RELEASE_STRIP: none
           CARGO_INCREMENTAL: "0"
         run: |
           set -euo pipefail
@@ -37,33 +36,29 @@ jobs:
           pnpm install --frozen-lockfile
           (cd rust && rustup toolchain install && rustup target add "$T" && cargo build --locked --release --target "$T" -p squeal-cli)
           pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+          mkdir out && mv bundles/squeal-linux-x64.tar.gz out/head.tar.gz
       - uses: actions/upload-artifact@v4
-        with: { name: package, path: bundles/squeal-linux-x64.tar.gz, retention-days: 3 }
+        with: { name: package, path: out, retention-days: 3 }
   measure:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 28
+    strategy: { fail-fast: false, matrix: { code: [head, stable] } }
+    env: { CODE: "${{ matrix.code }}" }
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with: { path: project, fetch-depth: 0, ref: 1c4034343015b754f5892789f8f02141aeeb48ca }
-      - uses: pnpm/action-setup@v6.1.0
-        with: { package_json_file: project/package.json }
       - uses: actions/setup-node@v4
-        with: { node-version-file: project/.node-version }
+        with: { node-version-file: .node-version }
       - uses: actions/download-artifact@v4
         with: { name: package }
       - name: Measure
         run: |
           set -euo pipefail
-          sudo apt-get update -q && sudo apt-get install -yq "linux-tools-$(uname -r)" linux-tools-common
-          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-          (cd project && pnpm install --frozen-lockfile)
-          git -C project fetch -q origin refs/squeal/1c4034343015b754f5892789f8f02141aeeb48ca
-          git -C project show FETCH_HEAD:squeal-results.json.gz > results.json.gz
-          mkdir /home/runner/pkg && tar xzf squeal-linux-x64.tar.gz -C /home/runner/pkg
+          mkdir /home/runner/pkg
+          if [ "$CODE" = stable ]; then git fetch -q --depth 1 origin tag squeal--v0.1.812; git archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C /home/runner/pkg
+          else tar xzf "$CODE.tar.gz" -C /home/runner/pkg; fi
           touch /home/runner/probe.log
-          python3 -uB bench/probe1220/run.py head /home/runner/pkg 180 "$RUNNER_TEMP/out"
+          python3 -uB bench/probe1221/run.py "$CODE" /home/runner/pkg 240 "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: out, path: "${{ runner.temp }}/out", retention-days: 7 }
+        with: { name: "out-${{ matrix.code }}", path: "${{ runner.temp }}/out", retention-days: 7 }

@@ -222,6 +222,7 @@ impl Inventory {
             key=excluded.key,revision=excluded.revision,pending=excluded.pending",
         )?;
         changed.extend(next.inspect(|(file, _)| dirty.push((*file).clone())));
+        squeal_engine::probe::say(&format!("KEYS {} total {} written {} dirty {} partial {} tentative {}", &self.worktree[..6.min(self.worktree.len())], files.len(), changed.len(), dirty.len(), self.partial, self.tentative));
         for (file, row) in changed {
             upsert.execute(params![
                 self.worktree,
@@ -260,6 +261,7 @@ impl Inventory {
         for &(file, row) in files {
             rows.last(mirror, file, row)?;
         }
+        squeal_engine::probe::say(&format!("LAST {} total {} same {} left {} claimed {} ({} B) published {} ({} B)", &self.worktree[..6.min(self.worktree.len())], files.len(), rows.n[0], rows.n[1], rows.n[2], rows.b[0], rows.n[3], rows.b[1]));
         Ok(())
     }
 }

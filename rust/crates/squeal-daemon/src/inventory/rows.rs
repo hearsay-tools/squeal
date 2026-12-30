@@ -15,6 +15,9 @@ pub(super) struct Rows<'a> {
     walks: walks::Writer<'a>,
     by: Arc<str>,
     owner: Statement<'a>,
+    /// PROBE: same, left, claimed, published; then written ahead, compared ahead; bytes of the last three writes
+    pub n: [usize; 6],
+    pub b: [usize; 3],
 }
 
 impl<'a> Rows<'a> {
@@ -27,6 +30,8 @@ impl<'a> Rows<'a> {
             owner: tx.prepare(
                 "SELECT 1 FROM test_file_keys WHERE worktree_id=? AND project=? AND path=? AND key=?",
             )?,
+            n: [0; 6],
+            b: [0; 3],
         })
     }
 
@@ -42,7 +47,14 @@ impl<'a> Rows<'a> {
         let by = if same {
             None
         } else {
-            self.lists.ahead(file, row, walk.as_ref())?
+            let w = self.lists.wrote;
+            let by = self.lists.ahead(file, row, walk.as_ref())?;
+            self.n[5] += 1;
+            if self.lists.wrote > w {
+                self.n[4] += 1;
+                self.b[2] += self.lists.wrote - w;
+            }
+            by
         };
         let shared = Shared {
             list,
@@ -69,6 +81,7 @@ impl<'a> Rows<'a> {
             walk,
         };
         if old == Some(&shared) {
+            self.n[0] += 1;
             return Ok(());
         }
         let same = old.is_some_and(|s| s.list == shared.list);
@@ -85,9 +98,15 @@ impl<'a> Rows<'a> {
                 .owner
                 .exists([by.as_ref(), &file.project, &file.path, &walk.key])?
         {
+            self.n[1] += 1;
             return Ok(());
         }
-        if !(same && self.lists.claim(file)?) {
+        if same && self.lists.claim(file)? {
+            self.n[2] += 1;
+            self.b[0] += row.paths.text().len();
+        } else {
+            self.n[3] += 1;
+            self.b[1] += row.paths.text().len();
             self.lists.publish(file, row)?;
         }
         let walk = shared.walk.as_ref().filter(|_| shared.bound);

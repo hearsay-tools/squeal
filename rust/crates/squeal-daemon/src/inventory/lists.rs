@@ -11,6 +11,7 @@ pub(super) struct Lists<'a> {
     has_packages: bool,
     at: i64,
     by: &'a str,
+    pub wrote: usize,
 }
 
 impl<'a> Lists<'a> {
@@ -51,6 +52,7 @@ impl<'a> Lists<'a> {
                 .prepare("DELETE FROM test_file_list_package_views WHERE project=? AND path=?")?,
             at,
             by,
+            wrote: 0,
         })
     }
 
@@ -91,8 +93,11 @@ impl<'a> Lists<'a> {
 
     fn put(&mut self, file: &TestFileRef, row: &File, by: &str, last: bool) -> Result<bool> {
         let text = row.paths.text();
+        let row_len = text.len();
         let row = params![file.project, file.path, text, self.at, by, last];
-        Ok(self.put.execute(row)? != 0)
+        let n = self.put.execute(row)?;
+        self.wrote += n * row_len;
+        Ok(n != 0)
     }
 
     fn unpack(&mut self, file: &TestFileRef) -> Result<()> {

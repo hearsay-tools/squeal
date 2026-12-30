@@ -45,6 +45,7 @@ impl Inventory {
             }
             rows.ahead(&mut mirror, file, row)?;
         }
+        squeal_engine::probe::say(&format!("AHEAD {} from {from} compared {} written {} ({} B) known {}", &self.worktree[..6.min(self.worktree.len())], rows.n[5], rows.n[4], rows.b[2], mirror.files.len()));
         mirror.keep(tx)?;
         Ok(next)
     }
