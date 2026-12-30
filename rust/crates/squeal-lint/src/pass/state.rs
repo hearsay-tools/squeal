@@ -65,22 +65,21 @@ pub(super) fn config(tool: LintTool, path: &str) -> bool {
         Some("js" | "cjs" | "mjs" | "ts" | "cts" | "mts")
     )
 }
+pub(super) const INSTALL: [&str; 13] = [
+    "pnpm-lock.yaml",
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "yarn.lock",
+    "bun.lock",
+    "bun.lockb",
+    "node_modules/.package-lock.json",
+    "node_modules/.yarn-state.yml",
+    ".pnp.cjs",
+    ".pnp.js",
+    "node_modules/.yarn-integrity",
+    "node_modules/.pnpm/lock.yaml",
+    ".rush/temp/shrinkwrap-deps.json",
+];
 pub(super) fn install(path: &str) -> bool {
-    [
-        "pnpm-lock.yaml",
-        "package-lock.json",
-        "npm-shrinkwrap.json",
-        "yarn.lock",
-        "bun.lock",
-        "bun.lockb",
-        "node_modules/.package-lock.json",
-        "node_modules/.yarn-state.yml",
-        ".pnp.cjs",
-        ".pnp.js",
-        "node_modules/.yarn-integrity",
-        "node_modules/.pnpm/lock.yaml",
-        ".rush/temp/shrinkwrap-deps.json",
-    ]
-    .iter()
-    .any(|name| Path::new(path).ends_with(name))
+    (INSTALL.iter()).any(|name| Path::new(path).ends_with(name))
 }

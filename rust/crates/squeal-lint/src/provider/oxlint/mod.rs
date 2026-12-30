@@ -10,7 +10,7 @@ mod spawn;
 use super::*;
 use crate::pass::source;
 use configs::ConfigSet;
-pub use configs::{is_oxlint_config_input, strip_jsonc};
+pub use configs::{CONFIG_NAMES, is_oxlint_config_input, strip_jsonc};
 pub use discover::{OxlintInstall, discover_oxlint};
 use squeal_json::Value;
 use squeal_keys::{files::blob_hash, js::sorted_unique};
