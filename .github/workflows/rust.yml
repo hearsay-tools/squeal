@@ -70,11 +70,42 @@ jobs:
             (cd "$TMPDIR/$label/rust" && rustup toolchain install && cargo build --locked -p squeal-cli)
             cp "$CARGO_TARGET_DIR/debug/squeal" "$TMPDIR/$label-squeal"
           done
-      - name: Independent held-writer startup and ready-hook probes
-        shell: bash
-        run: python3 .github/probes/cold1188.py
+      - name: One real held-writer smoke
+        run: python3 -c "import sys;sys.path.insert(0,'.github/probes');from cold1188 import case;case('a',35,'claude-code',count=1,ended=False)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cold1188-${{ matrix.os }}-${{ matrix.node }}
+          name: smoke1188-${{ matrix.os }}-${{ matrix.node }}
+          path: ${{ runner.temp }}/r1188/results
+      - name: Paired ready starts, rollback readers and disk reset
+        run: python3 .github/probes/extra1188.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: extra1188-${{ matrix.os }}-${{ matrix.node }}
+          path: ${{ runner.temp }}/r1188/results
+      - name: Independent mutations
+        shell: bash
+        run: |
+          cd "$TMPDIR/b/rust"
+          python3 - <<'MUT'
+          from pathlib import Path
+          p=Path('crates/squeal-daemon/src/socket/intake.rs')
+          p.write_text(p.read_text().replace('now >= self.ready + LIFETIME','now >= self.accepted + LIFETIME'))
+          MUT
+          set +e
+          cargo test --locked -p squeal-daemon --features dev-harness --lib socket::intake:: -- --test-threads=1 > "$TMPDIR/results/mutation-a.log" 2>&1
+          echo "a=$?" > "$TMPDIR/results/mutations.txt"
+          git restore crates/squeal-daemon/src/socket/intake.rs
+          python3 - <<'MUT'
+          from pathlib import Path
+          p=Path('crates/squeal-daemon/src/results/upgrade.rs')
+          p.write_text(p.read_text().replace("    AND check_id IN (SELECT id FROM checks WHERE kind IN ('file','test'))",''))
+          MUT
+          cargo test --locked -p squeal-daemon --features dev-harness --lib results::inventory::tests:: -- --test-threads=1 > "$TMPDIR/results/mutation-b.log" 2>&1
+          echo "b=$?" >> "$TMPDIR/results/mutations.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutations1188-${{ matrix.os }}-${{ matrix.node }}
           path: ${{ runner.temp }}/r1188/results
