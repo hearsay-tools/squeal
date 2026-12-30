@@ -1,5 +1,5 @@
 diff --git a/rust/crates/squeal-engine/src/assembly/complete.rs b/rust/crates/squeal-engine/src/assembly/complete.rs
-index 0617f519fd..b16da08069 100644
+index 0617f519fd..59076fbe9d 100644
 --- a/rust/crates/squeal-engine/src/assembly/complete.rs
 +++ b/rust/crates/squeal-engine/src/assembly/complete.rs
 @@ -180,6 +180,20 @@ impl WorktreeEngine {
@@ -14,7 +14,7 @@ index 0617f519fd..b16da08069 100644
 +                });
 +                rows.count()
 +            });
-+            eprintln!(
++            crate::p1220!(
 +                "P1220 key {} differ {differ:?} grown {} learned {}",
 +                &self.worktree[..8],
 +                self.grown.len(),
@@ -24,14 +24,14 @@ index 0617f519fd..b16da08069 100644
                  return Ok(());
              }
 diff --git a/rust/crates/squeal-engine/src/assembly/writer.rs b/rust/crates/squeal-engine/src/assembly/writer.rs
-index fbbe53499b..49245da6f6 100644
+index fbbe53499b..1e4222fa8d 100644
 --- a/rust/crates/squeal-engine/src/assembly/writer.rs
 +++ b/rust/crates/squeal-engine/src/assembly/writer.rs
 @@ -571,6 +571,14 @@ impl WorktreeEngine {
          }
          let rev = batch.pass.revision();
          let changed = batch.changed();
-+        eprintln!(
++        crate::p1220!(
 +            "P1220 look {} {} first {} withdraws {} changes {} touched {} moved {} updates {} force {} lost {}",
 +            &self.worktree[..8],
 +            match self.state { State::Dirty => "dirty", State::Fence => "fence", State::Key => "key", State::Ready => "ready", _ => "other" },
@@ -43,7 +43,7 @@ index fbbe53499b..49245da6f6 100644
              self.regrown = false;
              self.note_withdrawal()?;
 diff --git a/rust/crates/squeal-engine/src/keying/mod.rs b/rust/crates/squeal-engine/src/keying/mod.rs
-index d489dd42af..c59bc7d0f9 100644
+index d489dd42af..166a5e20b8 100644
 --- a/rust/crates/squeal-engine/src/keying/mod.rs
 +++ b/rust/crates/squeal-engine/src/keying/mod.rs
 @@ -221,6 +221,7 @@ impl Keying {
@@ -65,7 +65,7 @@ index d489dd42af..c59bc7d0f9 100644
              self.extras = extras;
              self.waiting = Some(ledger.epoch());
              self.answered = answered;
-+            eprintln!("P1220 plan {t1} thrown {}", read.closures.len());
++            crate::p1220!("P1220 plan {t1} thrown {}", read.closures.len());
              return Ok(None);
          }
          self.waiting = None;
@@ -73,7 +73,24 @@ index d489dd42af..c59bc7d0f9 100644
              &self.names,
              (&mut self.memo, whole),
          )?;
-+        eprintln!("P1220 plan {t1} build {} n {}", t0.elapsed().as_micros() - t1, read.closures.len());
++        crate::p1220!("P1220 plan {t1} build {} n {}", t0.elapsed().as_micros() - t1, read.closures.len());
          index.unmatched = unmatched;
          index.runtime_notes = runtime_notes;
          Ok(Some(index))
+diff --git a/rust/crates/squeal-engine/src/lib.rs b/rust/crates/squeal-engine/src/lib.rs
+index f1447a6b4a..5bb3f13286 100644
+--- a/rust/crates/squeal-engine/src/lib.rs
++++ b/rust/crates/squeal-engine/src/lib.rs
+@@ -8,3 +8,12 @@ pub mod listing;
+ pub mod outcomes;
+ pub mod paths;
+ pub mod revision;
++
++#[macro_export]
++macro_rules! p1220 {
++    ($($a:tt)*) => {{
++        use std::io::Write as _;
++        let line = format!("{} {:?} {}\n", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis(), std::thread::current().name(), format!($($a)*));
++        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open("/home/runner/probe.log") { let _ = f.write_all(line.as_bytes()); }
++    }};
++}
