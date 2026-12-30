@@ -1372,6 +1372,9 @@ async function probe(pid, args) {
   // worktree hash is ambiguous, not evidence that the writer disappeared.
   if (relative && node && role === 'daemon') check(held, unverified);
   if (!held) return;
+  // Its clone was deleted: it ends by itself and has no store to flush
+  // (032-1224). Linux marks the name, so nothing is held there; lsof does not.
+  if (!linux && !stat(held)) return;
   const common = held.slice(0,-lock.length);
   if (!relative && rust && role === 'daemon') {
     try { root = fs.realpathSync.native(rawRoot); }

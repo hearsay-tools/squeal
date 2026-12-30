@@ -196,6 +196,21 @@ mod tests {
     }
 
     #[test]
+    fn a_moved_clone_of_another_installation_holds_nothing_up() {
+        let tmp = repo();
+        let home = tmp.path();
+        let lock = home.join("work tree/.git/squeal/daemon-lifetime.lock");
+        fs::create_dir(lock.parent().unwrap()).unwrap();
+        fs::write(&lock, "").unwrap();
+        let common = home.join("old/.git");
+        let args = [BIN, "--serve-live", common.to_str().unwrap()];
+        let mut host = host(home, "squeal", &args, Some(&lock));
+        assert!(host.discover().is_err());
+        host.private_home = Some(home.join("separate"));
+        assert_eq!(host.discover().unwrap(), []);
+    }
+
+    #[test]
     fn a_stable_daemon_of_a_deleted_worktree_names_its_clone_by_its_lock() {
         let tmp = repo();
         let home = tmp.path();
