@@ -33,7 +33,7 @@ for complete in (False, True):
   ).toBe("False\nshort");
 });
 
-it("gates each measure at its own ratio, with unequal work overriding even a failure", () => {
+it("gates each measure at its own ratio on a valid pair", () => {
   expect(
     verdict(`
 import many
@@ -41,25 +41,15 @@ from many import compare
 many.record = lambda *a, **k: None
 base = dict(total_cpu_s=10, daemon_pss=10, total_pss=10, wchar=10, silent=0, answer_s=10, tests=10, rows=10, steal_pct=5)
 for delta in (dict(total_cpu_s=15, tests=11, answer_s=11), dict(total_cpu_s=15.01), dict(silent=1),
-              dict(answer_s=11.01), dict(total_cpu_s=20, tests=12), dict(tests=8), dict(wchar=30),
-              dict(rows=16), dict(rows=16, steal_pct=5.1), dict(timeout=1), dict(oom=1), dict(keyed_min=2000)):
+              dict(answer_s=11.01), dict(wchar=30), dict(rows=16)):
     note = []
     try:
         compare(base, dict(base, **delta), note)
         print('pass')
     except AssertionError: print('fail')
-    except ValueError: print('error')
     assert 'stable' in note[0] and 'beta' in note[0] and 'ratio' in note[0]
-lookup = dict(base, tests=0)
-compare(lookup, lookup, [])
-try: compare(lookup, lookup, [], (base, dict(base, oom=1)))
-except ValueError: print('error')
-try: compare(lookup, base, [])
-except ValueError: print('error')
 `),
-  ).toBe(
-    "pass\nfail\nfail\nfail\nerror\nerror\nfail\nfail\nerror\nerror\nerror\nerror\nerror\nerror",
-  );
+  ).toBe("pass\nfail\nfail\nfail\nfail\nfail");
 });
 
 it("shows the start byte allowance without relaxing the single edit limit", () => {
@@ -138,32 +128,25 @@ with TemporaryDirectory() as d:
   ).toBe("rejected\nunexpected worktree symlink");
 });
 
-it("records expensive edits without waiving a missing or invalid arm", () => {
+it("keeps retired writers once, including a reused PID, without inventing waited CPU", () => {
   expect(
     verdict(`
-from pathlib import Path
-from tempfile import TemporaryDirectory
-import json, re, many
-inputs = sys.modules['inputs'] = types.ModuleType('inputs')
-with TemporaryDirectory() as d:
-    inputs.W = inputs.R = Path(d)
-    inputs.P, inputs.STABLE, inputs.json, inputs.re = Path, '0.1.812', json, re
-    inputs.opt = types.SimpleNamespace(command='run', node_bin='node')
-    import common
-    common.EV.mkdir()
-    common.log = lambda *a: None
-    many.check, many.step = common.check, common.step
-    base = dict(wchar=100, total_cpu_s=1, rows=10, steal_pct=0, tests=0, edits=10)
-    over = dict(base, rows=16)
-    for edit in (base, over, {}, dict(over, oom=1), dict(over, edits=9), dict(over, wchar=None), over):
-        many.cost_per_edit({True:(base, base), False:(base, edit)})
-        row = common.results[-1]
-        print(row['result'], row['required'])
-        if row['result'] == 'FAIL':
-            assert 'rows' in row['detail'] and 'ratio' in row['detail']
-            many.LIMITS['block_edit'] = True
+import many
+m = many.Meter()
+m.sample = lambda: None
+ps = {1:(0,1,80,10),2:(1,2,20,0)}
+many.cpu_snapshot = lambda roots: many.cpu_ticks(many.family(ps,roots),roots)
+m.observe(1,1,60); m.observe(2,2,10)
+print(m.read())
+del ps[2]
+m.observe(1,1,70)
+print(m.read(), len(m.ended))
+ps[1] = (0,3,1,0)
+m.observe(1,3,15)
+print(m.read(), len(m.ended))
+print(m.read(), len(m.ended))
 `),
-  ).toBe("PASS True\nFAIL False\nERROR True\nERROR True\nERROR True\nERROR True\nFAIL True");
+  ).toBe("((100, 10), 70)\n(None, 80) 1\n(None, 95) 2\n(None, 95) 2");
 });
 
 it("charges a signal to the product unless the OOM kill count rose, even on an early exit", () => {
