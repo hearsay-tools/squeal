@@ -73,6 +73,21 @@ class Verdict(unittest.TestCase):
         bad[0]['error'] = 'x'
         self.assertEqual(judge.verdict(dict(self.results, candidate=bad))[0], 'NO VERDICT')
 
+    def lint(self, **changes):
+        run = copy.deepcopy(self.results['stable'][0])
+        next(s for s in run['steps'] if s['name'] == 'lint').update(changes)
+        return run
+
+    def test_more_saved_files_on_a_slow_machine_are_not_a_fault(self):
+        git = lambda saves, n, linter=24: self.lint(saves=saves, rows=1600, children=n + linter, starts=dict(child={'git status': n, 'node oxlint': linter}))
+        judged = lambda run: judge.verdict(dict(stable=[git(60, 61)], previous=[], candidate=[run]))[2]
+        self.assertEqual(judged(git(104, 215)), {})
+        self.assertEqual(list(judged(git(60, 215))), ['lint'])
+        self.assertEqual(list(judged(git(300, 305, linter=83))), ['lint'])          # the backlog starts again at each save
+
+    def test_a_step_that_never_comes_to_rest_is_red(self):
+        self.assertIn('not done', str(judge.verdict(dict(self.results, candidate=[self.lint(settled=False)]))[2]['lint']))
+
     def test_processor_time_needs_three_runs_that_agree(self):
         slow = copy.deepcopy(self.results['stable'][0])
         for s in slow['steps']:

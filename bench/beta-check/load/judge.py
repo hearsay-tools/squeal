@@ -11,6 +11,7 @@ ROWS_FLOOR = 2000     # Fewer rows in a step are one small transaction: a few mi
 STARTS_FLOOR = 60     # The betas start 60 in a minute of rest (stable 21), and those took 0.1 processor seconds.
 CPU_RUNS = 3          # Processor time varies with the runner's machine. It is judged only when this many runs of each agree.
 CPU_FLOOR = 5         # seconds in a step
+LINTER = 'node oxlint' # Its starts depend on the files to lint, not on how often the agent saves meanwhile.
 LABELS = ('stable', 'previous', 'candidate')
 
 
@@ -45,17 +46,23 @@ def faults(results):
     stable, mine = results['stable'], results['candidate']
     for name in dict.fromkeys(s['name'] for r in mine for s in r['steps']):
         steps = [s for r in mine for s in r['steps'] if s['name'] == name]
-        def over(what, floor, read):
+        # The agent saves files until the linter is done, so a slow machine gets more of them than stable's.
+        saves = [middle(x, name, lambda s: s.get('saves', 0)) for x in (stable, mine)]
+        more = max(1, saves[1] / saves[0]) if all(saves) else 1
+        def over(what, floor, read, more=more):
             a, b = middle(stable, name, read), middle(mine, name, read)
-            if b > floor and b > RATIO * a:
-                red[name].append(f'{b} {what}, stable {a}')
+            if b > floor and b > RATIO * a * more:
+                red[name].append(f'{b} {what}, stable {a}' + (f' with {saves[0]} instead of {saves[1]} saved files' if more > 1 else ''))
         over('rows', ROWS_FLOOR, lambda s: s['rows'])
         over('child processes', STARTS_FLOOR, lambda s: s['children'])
         for command in sorted({c for s in steps for c in commands(s)}):
             if middle(stable, name, lambda s: commands(s)[command]):   # one that stable never starts counts in the sum only
-                over(f'starts of `{command}`', STARTS_FLOOR, lambda s: commands(s)[command])
+                over(f'starts of `{command}`', STARTS_FLOOR, lambda s: commands(s)[command], 1 if command == LINTER else more)
         for s in steps:
             red[name] += [f'never told: {x}' for x in s['missing']] + [f'wrongly told: {x}' for x in s['wrong'][:3]]
+        rests = [[s['settled'] for r in x for s in r['steps'] if s['name'] == name] for x in (stable, mine)]
+        if all(rests[0]) and not any(rests[1]):
+            red[name].append(f"not done after {steps[0]['seconds']:.0f} s, stable after {middle(stable, name, lambda s: s['seconds']):.0f} s")
         used = [[processor(s) for r in x for s in r['steps'] if s['name'] == name] for x in (stable, mine)]
         if min(map(len, used)) >= CPU_RUNS and min(used[1]) > max(CPU_FLOOR, RATIO * max(used[0])):
             red[name].append(f'{min(used[1]):.1f} to {max(used[1]):.1f} processor seconds, stable at most {max(used[0]):.1f}')

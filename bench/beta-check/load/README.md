@@ -19,7 +19,7 @@ One generated project (`project.py`): 256 test files with 5,120 tests, three wor
 | `rest`, `rest after` | nothing for 60 s |
 | `edit` | a source file changes, eight test files import it, all still pass |
 | `break`, `repair` | one test fails and passes again; the session must hear each once |
-| `lint` | a file that the lint plugin imports changes, while the agent writes 60 other files, two a second |
+| `lint` | a file that the lint plugin imports changes, while the agent writes other files twice a second, until the linter is done |
 | `commit` | the work is committed |
 | `import` | a merged commit and its CI results arrive |
 
@@ -34,7 +34,7 @@ One generated project (`project.py`): 256 test files with 5,120 tests, three wor
 
 Red is a warning for the notes and does not hold a beta back (`docs/process.md`, step 6d).
 
-`judge.py`. The limits and their reasons are the constants at its top. A step is **red** when its rows, its child processes or the starts of one command are above three times stable's, or when a message is missing, wrong or doubled. Processor time is printed; it is judged only when three runs of each version agree. No verdict (exit 2) means that a run ended early or a part of a log was not read; it says nothing about the candidate.
+`judge.py`. The limits and their reasons are the constants at its top. A step is **red** when its rows, its child processes or the starts of one command are above three times stable's, when a message is missing, wrong or doubled, or when it never comes to rest and stable does. In `lint` a slower machine gets more saved files (`saves`), so stable's counts are raised in proportion, but not the linter's own starts. Processor time is printed; it is judged only when three runs of each version agree. No verdict (exit 2) means that a run ended early or a part of a log was not read; it says nothing about the candidate.
 
 `recorded/` has the runs of beta.256 and stable. `test_load.py` proves on them that the check is red for the two faults it was made for: the edit with tests on another machine (row 032-1211) and the linter's backlog (row 032-1209). To prove it live: `-f commit=squeal--v0.2.0-beta.256 -f previous=squeal--v0.2.0-beta.255 -f expect=edit,break,repair,lint,commit,import`. The other four are red for the edit's reason: each whole look at the disk writes about 11,000 rows again.
 
