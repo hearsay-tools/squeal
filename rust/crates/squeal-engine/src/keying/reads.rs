@@ -52,6 +52,8 @@ struct Inputs<'a> {
     /// speak of the same moment.
     git: Option<bool>,
     head: Head,
+    /// The project runs on a machine, with the repository that Squeal makes there.
+    elsewhere: bool,
     sums: &'a Sums,
     /// Files on disk that git does not describe.
     beyond: HashSet<PathId>,
@@ -106,6 +108,26 @@ impl Inputs<'_> {
         }
     }
     fn hash(&self, p: &str) -> io::Result<Option<String>> {
+        let hash = self.hash_here(p)?;
+        Ok(match self.other_there(p) {
+            true => hash.map(|h| format!("there:{h}")),
+            false => hash,
+        })
+    }
+    /// A machine has a folder `.git` with plain settings and the branch in a file
+    /// of its own. Where that is not so here, what passed there is no result for a
+    /// worktree that runs its tests here, nor the other way round (032-1252).
+    fn other_there(&self, p: &str) -> bool {
+        self.elsewhere
+            && match p {
+                GIT_ENTRY_PATH => self.git == Some(false),
+                GIT_HEAD_PATH => !self.head.pointer.is_empty(),
+                GIT_CONFIG_PATH => true,
+                GIT_COMMIT_PATH => self.head.commit.as_ref().is_some_and(|c| !c.loose),
+                _ => false,
+            }
+    }
+    fn hash_here(&self, p: &str) -> io::Result<Option<String>> {
         if p.ends_with('/') {
             return self
                 .listing

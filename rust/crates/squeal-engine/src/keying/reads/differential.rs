@@ -236,7 +236,7 @@ fn a_key_takes_the_git_kind_that_is_compared_later() -> io::Result<()> {
     let listing = Listing::new(&env, Duration::from_secs(5))?;
     let (ledger, names) = (Ledger::default(), Default::default());
     let mut index = Index::new(Default::default(), 0, Default::default());
-    let read = |(git, head): (Option<bool>, Head), name: &str| {
+    let of = |(git, head): (Option<bool>, Head), elsewhere, name: &str| {
         let facts = Names::each(&names);
         Inputs {
             beyond: Default::default(),
@@ -246,9 +246,19 @@ fn a_key_takes_the_git_kind_that_is_compared_later() -> io::Result<()> {
             facts,
             git,
             head,
+            elsewhere,
             sums: &Default::default(),
         }
         .hash(name)
+    };
+    let read = |git, name: &str| of(git, false, name);
+    // Has a project that runs on a machine another key for this?
+    let differs = |git: &(Option<bool>, Head), name: &str| -> io::Result<bool> {
+        Ok(of(git.clone(), true, name)? != of(git.clone(), false, name)?)
+    };
+    const ALL: [&str; 4] = [".git", ".git/HEAD", ".git/config", ".git/HEAD^{commit}"];
+    let all = |git: &(Option<bool>, Head)| -> io::Result<Vec<bool>> {
+        ALL.iter().map(|name| differs(git, name)).collect()
     };
     let wants = Wants {
         config: true,
@@ -257,10 +267,17 @@ fn a_key_takes_the_git_kind_that_is_compared_later() -> io::Result<()> {
     let git = index.observe_git(&root, wants);
     let before = read(git.clone(), ".git")?;
     let main = read(git.clone(), ".git/HEAD")?;
+    // No commit yet, so the branch has no file here.
+    assert_eq!(all(&git)?, [false, false, true, true]);
+    let branch = root.join(".git").join(&git.1.text["ref: ".len()..]);
+    fs::write(&branch, "4b825dc642cb6eb9a060e54bf8d69288fbee4904\n")?;
+    let loose = index.observe_git(&root, wants);
+    assert_eq!(all(&loose)?, [false, false, true, false]);
     fs::rename(root.join(".git"), tmp.join("metadata"))?;
     fs::write(root.join(".git"), "gitdir: ../metadata\n")?;
     assert_eq!(read(git, ".git")?, before, "a key took a later kind");
     let linked = index.observe_git(&root, wants);
+    assert_eq!(all(&linked)?, [true, true, true, false]);
     assert_ne!(read(linked.clone(), ".git")?, before);
     // The same branch, but another way to it, and then another branch.
     let there = read(linked, ".git/HEAD")?;

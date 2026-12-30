@@ -3,6 +3,7 @@
 //! and the commit are inputs of who reads them, and nothing else in there is one.
 use super::git_entry::{link, with_git, with_jest};
 use super::missed_there::{held, there};
+use super::owed::seed_of;
 use super::scratch::{git, gives_up, paused, project, saves, spec};
 use super::*;
 
@@ -561,5 +562,87 @@ fn a_look_that_no_key_holds_saves_nothing_from_a_machine() {
             assert!(summary.starts_with(NOT_HELD), "{summary}");
             e.shutdown().unwrap();
         }
+    }
+}
+
+/// The machine is switched off, and the worktree runs its tests here again. Each of
+/// these passes on the plain repository there, and says here what is not so here.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_pass_from_a_machine_answers_here_only_where_git_is_the_same() {
+    const KIND: &str = "if(!fs.statSync('.git').isDirectory())throw Error('a file');";
+    const HEAD: &str = "fs.statSync('.git');fs.readFileSync('.git/HEAD');";
+    const CONFIG: &str = "fs.statSync('.git');\
+if(fs.readFileSync('.git/config','utf8').includes('secret'))throw Error('ours');";
+    const REF: &str = "fs.statSync('.git');fs.readFileSync('.git/refs/heads/one');";
+    for (body, linked, packed, same) in [
+        (KIND, false, false, true),
+        (KIND, true, false, false),
+        (HEAD, false, false, true),
+        (HEAD, true, false, false),
+        (REF, false, false, true),
+        (REF, false, true, false),
+        (CONFIG, false, false, false),
+    ] {
+        println!("linked {linked}, packed {packed}: {body}");
+        let t = Scratch::new("git-off");
+        project(&t, "", &[], &[], body);
+        switch(&t, "one");
+        commit(&t, "one");
+        let copy = |from: &str, to: &str| {
+            fs::copy(t.0.join("repo/.git").join(from), t.0.join(to)).unwrap();
+        };
+        copy("HEAD", "guest-head");
+        copy("config", "guest-config");
+        copy("refs/heads/one", "guest-ref");
+        git(&t, &["config", "test.secret", "ours"]);
+        if packed {
+            git(&t, &["pack-refs", "--all"]);
+        }
+        // The machine starts for an edit only.
+        spec(&t, "a.test.mjs", &format!("{body}//edit\n"));
+        if linked {
+            link(&t);
+        }
+        let mut e = there(&t);
+        let mut learned = None;
+        let mut runs = vec![];
+        until(|| {
+            learned = e.learned().cloned().or(learned.take());
+            let batch = pump(&mut e, 0);
+            for file in batch.into_iter().flat_map(|b| b.files) {
+                assert_eq!(file.remote.as_deref(), Some("fake"));
+                runs.push(file.decision);
+            }
+            runs.last() == Some(&Decision::Accepted)
+        });
+        assert!(runs.len() < 3, "{runs:?}");
+        assert!(e.status().files[0].current);
+        let was = key(&e);
+        let mut seed = seed_of(&e, true);
+        seed.observed = learned;
+        e.shutdown().unwrap();
+
+        fs::remove_file(t.0.join(".config/squeal/pools.json")).unwrap();
+        let mut reg = t.reg();
+        reg.incarnation = "again".into();
+        let mut e = WorktreeEngine::start(reg, seed, 0).unwrap();
+        if same {
+            until(|| {
+                assert!(pump(&mut e, 0).is_none());
+                e.status().ready
+            });
+            assert_eq!(key(&e), was);
+            assert!(e.status().files[0].current);
+        } else {
+            let file = result(&mut e, 0).files.remove(0);
+            assert_eq!(file.remote, None);
+            assert!(file.states.iter().any(|s| s.outcome == Outcome::Fail));
+            assert_ne!(key(&e), was);
+            // It is the result of this place, and that counts.
+            assert_eq!(file.decision, Decision::Accepted);
+            assert!(e.status().files[0].current);
+        }
+        e.shutdown().unwrap();
     }
 }

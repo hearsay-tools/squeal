@@ -328,8 +328,12 @@ So:
   they are the same as ours: nothing here tells when they change there. So a test
   that reads `.git/config` gets that text there, and its pass is about that text:
   no remote, no branch. A test that asserts something about remotes has to run
-  here. The key cannot say which of the two it was, since it is made before the
-  place is known.
+  here.
+- The key says when the repository looks different on a machine (032-1252). For a
+  project that runs there (`Environment::elsewhere`, as with an env file that git
+  ignores) `Inputs::hash` marks the kind and `HEAD` in a linked worktree, the
+  commit where the branch has no file, and always the settings. When the machine
+  is switched off or on, who asked for one of these runs once more, and no other.
 
 None of them is watched. The daemon compares them with the key when a hook asks
 and at each reconciliation.
@@ -347,8 +351,9 @@ Known limits:
   that finds its `tables.list` is refused.
 - A process such as `git rev-parse` is not seen: only the names in its arguments
   are.
-- `.git` is a file in a linked worktree and a folder on a machine, under one
-  key. A test that asserts which of the two it is fails there, and is saved so.
+- `.git` is a file in a linked worktree and a folder on a machine. A test that
+  asserts which of the two it is fails there, and is saved so while the project
+  runs there. A run of such a project that takes place here has the key of there.
 - A pass that was saved without `.git/HEAD` (by the stable, by a beta before,
   or by CI) is used until that test has run here once.
 - Only the reads of Vitest and Jest are seen. Runs of node:test and pytest

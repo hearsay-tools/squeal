@@ -35,6 +35,7 @@ pub(in crate::keying) fn build(
             facts: names.each(),
             git,
             head: head.clone(),
+            elsewhere: project_plan.source.elsewhere,
             sums: &sums,
             beyond: std::mem::take(&mut beyond),
         };
