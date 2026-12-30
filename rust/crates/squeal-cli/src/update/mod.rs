@@ -322,6 +322,12 @@ fn attempt(
             |t| t.version.as_str()
         )
     )?;
+    if rollback.is_some() {
+        writeln!(
+            io.stdout,
+            "Restart open harness sessions. This version stays selected until you update."
+        )?;
+    }
     if approve_codex {
         writeln!(io.stdout, "{}", codex::APPROVE)?;
     }

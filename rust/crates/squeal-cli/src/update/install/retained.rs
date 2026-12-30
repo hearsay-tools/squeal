@@ -86,7 +86,8 @@ impl Paths {
 # squeal-launcher format 12
 if [ "${{1-}}" = update ]; then
   shift
-  exec {update} update --yes "$@"
+  if [ "$#" -eq 0 ]; then exec {update} update --yes; fi
+  exec {update} update "$@"
 fi
 exec node --disable-warning=ExperimentalWarning {cli} "$@"
 "#

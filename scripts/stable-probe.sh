@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 ROUTE=$1
-w=$(mktemp -d "$RUNNER_TEMP/default.XXXXXX"); src=$PWD; w=$(cd "$w" && pwd -P)
+w=$(mktemp -d "$RUNNER_TEMP/d.XXXXXX"); src=$PWD; w=$(cd "$w" && pwd -P)
 export HOME=$w/home CODEX_HOME=$w/home/.codex DISABLE_AUTOUPDATER=1 TMPDIR=$w/tmp
 mkdir -p "$CODEX_HOME" "$w/bin" "$w/srv" "$w/project" "$w/hub/.claude-plugin" "$w/hub/.agents/plugins" "$w/tool" "$TMPDIR"
 ln -s "$src/bundles" "$w/latest"
@@ -18,17 +18,17 @@ echo 'import test from "node:test"; test("flip",()=>{});' >a.test.mjs
 git add .; git commit -qm fixture
 for r in tool hub; do git -C "$w/$r" init -q; ln -s "$w/$r/.git" "$w/srv/$r.git"; done
 node "$src/docs/specifications/001-core-loop/research/probes/release-hub/git-http.mjs" "$w/srv" 8765 >"$w/http.log" 2>&1 & srv=$!
-python3 -u - "$w/latest" <<'PYHTTP' >"$w/asset.log" 2>&1 & assets=$!
-import os,sys,time,http.server
-os.chdir(sys.argv[1])
-class Handler(http.server.SimpleHTTPRequestHandler):
- def copyfile(self, source, outputfile):
-  while data:=source.read(62500):
-   time.sleep(.01)
-   outputfile.write(data)
-http.server.ThreadingHTTPServer(('127.0.0.1',8766),Handler).serve_forever()
-PYHTTP
-trap 'set +e; cat "$w/asset.log"; kill "$assets"; test ! -x "$HOME/.local/bin/squeal" || squeal stop; kill "$srv"; cd "$RUNNER_TEMP"; rm -rf -- "$w"' EXIT
+node - "$w/latest" <<'HTTPJS' >"$w/asset.log" 2>&1 & assets=$!
+const fs=require('node:fs');
+require('node:http').createServer((req,res)=>{
+  console.log('GET',req.url);
+  if(!/^\/squeal-[a-zA-Z0-9._-]+$/.test(req.url)) return res.writeHead(404).end();
+  fs.createReadStream(process.argv[2]+req.url).pipe(res);
+}).listen(8766,'127.0.0.1');
+HTTPJS
+sleep .5
+trap 'set +e; squeal ps --repo; cat "$w/asset.log"; kill "$assets"; test ! -x "$HOME/.local/bin/squeal" || squeal stop; kill "$srv"; cd "$RUNNER_TEMP"; rm -rf -- "$w"' EXIT
+curl -fSs http://127.0.0.1:8766/squeal-darwin-arm64.sha256.json
 export SQUEAL_MARKETPLACE=http://127.0.0.1:8765/hub.git
 pin() {
   local root=$1 v=$2
@@ -126,7 +126,11 @@ if [[ $ROUTE = update || $ROUTE = refresh || $ROUTE = reinstall || $ROUTE = busy
   check_version 0.1.812
   if check_version 0.2.0; then echo 'control accepted old version'; exit 1; fi
   squeal start
-  squeal status --wait 15000 a.test.mjs
+  squeal status --wait 15000 a.test.mjs || {
+    squeal status --full || true
+    find "$w" -name '*.log' -type f |grep -E 'squeal|daemon|runner' |head -10 |while read -r f; do echo "LOG $f"; tail -10 "$f"|cut -c1-260; done
+    owner 0.1.812
+  }
   owner 0.1.812
   first=$(history); echo "FIRST TS RUN $first"
   if [[ $ROUTE = busy ]]; then
@@ -224,7 +228,11 @@ if [[ $ROUTE = update || $ROUTE = refresh ]]; then
   grep 'Activated .*0.1.812' "$w/back"
   check_version 0.1.812
   for h in $users; do hook "$h" SessionStart "returned-$h"; done
-  squeal status --wait 15000 a.test.mjs
+  squeal status --wait 15000 a.test.mjs || {
+    squeal status --full || true
+    find "$w" -name '*.log' -type f |grep -E 'squeal|daemon|runner' |head -10 |while read -r f; do echo "LOG $f"; tail -10 "$f"|cut -c1-260; done
+    owner 0.1.812
+  }
   owner 0.1.812
   test "$first" = "$(history)"
   claude plugin marketplace update hearsay; claude plugin update squeal@hearsay; codex plugin marketplace upgrade hearsay
