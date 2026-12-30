@@ -282,6 +282,23 @@ class Run:
                 sleep(30)
                 log('rest', (i + 1) * 30, 's', round(self.rss()), 'MB')
             self.mark(f'{goal}-rest')
+        if self.kind != 'real':
+            # An edit that every test file uses: thousands of results arrive, for minutes, beside the resting worktrees.
+            if mode != 'release':
+                (ASK / 'ask').write_text('again')
+            self.phase, t = f'arrive{n}', self.trees[0]
+            f = t / 'src/core.ts'
+            f.write_text(f.read_text() + '// all\n')
+            self.hook(t, 'PostToolBatch', tool_calls=[dict(tool_name='Write', tool_use_id=str(uuid.uuid4()), tool_input=dict(file_path=str(f)))])
+            for i in range(3):
+                sleep(80)
+                log(self.sql("select validity,outcome,count(*) from known_states where worktree_id=(select id from worktrees where root=?) group by 1,2", str(t)))
+                self.mark(f'{n}-arrive{i + 1}')
+                self.hook(t, 'PostToolBatch', tool_calls=[dict(tool_name='Read', tool_use_id=str(uuid.uuid4()), tool_input=dict(file_path=str(f)))])
+            log('all arrived', self.quiet(900))
+            self.phase = f'after{n}'
+            sleep(180)
+            self.mark(f'{n}-after')
         self.stop = True
         sleep(.3)
         with open(self.out / 'samples.csv', 'w') as f:
