@@ -53,3 +53,15 @@ var GuardedWriter = class {''')
 patch(p,'this.#statement(sql).run(...params);','probe(sql,this.#statement(sql).run(...params).changes);')
 patch(p,'this.#statement(MARK_WRITE).run(markKey(worktreeId), seq);','probe(MARK_WRITE,this.#statement(MARK_WRITE).run(markKey(worktreeId), seq).changes);')
 patch(p,'      ended?.();\n    }\n  }\n  #statement(sql)', '      doneio();ended?.();\n    }\n  }\n  #statement(sql)')
+# Direct statement observer also sees writes made locally before batched dispatch.
+for bundle in ['squeal','store-writer']:
+ p=P('stable/plugins/claude-code/dist/cli/'+bundle+'.mjs');s=p.read_text();s+='''
+import {StatementSync as ProbeStmt} from 'node:sqlite';
+import {appendFileSync as probeAppend} from 'node:fs';
+const probeRun=ProbeStmt.prototype.run;
+ProbeStmt.prototype.run=function(...params){
+  const r=probeRun.apply(this,params);
+  if(this.sourceSQL.includes('INTO files ')) probeAppend('@LOG@-files',String(r.changes)+' '+process.pid+'\\n');
+  return r;
+};
+'''.replace('@LOG@',log);p.write_text(s)

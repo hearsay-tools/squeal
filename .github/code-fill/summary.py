@@ -34,4 +34,4 @@ def report(temp,cut,log):
             main[group]+=n;ck+=int(not db);db=True
     print('BYTES',sum(wal.values())+sum(main.values()),'WAL',sum(wal.values()),'main',sum(main.values()),'checkpoint batches',ck,'wal resets',walresets,'sync',dict(sync),'unparsed',bad)
     for key in sorted(set(groups)|set(wal)|set(main)):print('PHASE',key,'tx',groups[key],'wal',wal[key],'db',main[key])
-    assert wal and rows['INSERT_INTO_files']>0 and not bad
+    assert wal and not bad

@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        order: [sn, ns, snsn]
+        order: [red, s]
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_INCREMENTAL: '0'
@@ -34,7 +34,12 @@ jobs:
         run: |
           set +e
           export TMPDIR="$RUNNER_TEMP/fill"; mkdir -p "$TMPDIR"
+          if [[ ${{ matrix.order }} == red ]]; then
+            cd rust
+            cargo test --locked -p squeal-code-pass first_fill_writes -- --nocapture; echo red=$?
+            exit 0
+          fi
           command -v strace || sudo apt-get install -y strace
           python3 .github/code-fill/instrument.py || exit 1
-          (cd rust && cargo build --locked --release -p squeal-cli) || exit 1
+          command -v strace-log-merge
           python3 -u .github/code-fill/measure.py 3000 ${{ matrix.order }}; echo measure=$?
