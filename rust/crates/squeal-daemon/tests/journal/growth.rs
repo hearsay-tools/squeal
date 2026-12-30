@@ -28,6 +28,15 @@ test('loads', async () => {{ await eval(load); }});"
     )
 }
 
+/// It loads `none<n>/file.mjs`, and passes without it.
+fn asks(n: usize) -> String {
+    format!(
+        "import test from 'node:test';
+const load = 'imp' + 'ort(\"./none' + {n} + '/file.mjs\")';
+test('asks', async () => {{ await eval(load).catch(() => 0); }});"
+    )
+}
+
 struct Tree<'a> {
     repo: &'a Repo,
     root: &'a Path,
@@ -49,15 +58,24 @@ impl Tree<'_> {
         });
     }
 
-    /// After three edits during three runs in a row a file rests for a time
-    /// (032-585), and the clock of these tests stands still.
-    fn rested(&mut self) {
+    /// Until it has no more runs to make. Did keys stand on the way?
+    fn ends(&mut self) -> bool {
+        let stood = std::cell::Cell::new(false);
         drive(&mut self.j, |j| {
             let e = j.engine();
+            let kept = matches!(e.pending(), Some((_, Write::Kept(..))));
+            stood.set(stood.get() || kept);
             let rests = |f: &FileStatus| f.phase == Some(Phase::Unknown);
             let ended = e.pending().is_none() && !e.control().running;
             ended && e.control().ready && e.status().files.iter().all(|f| f.current || rests(f))
         });
+        stood.get()
+    }
+
+    /// After three edits during three runs in a row a file rests for a time
+    /// (032-585), and the clock of these tests stands still.
+    fn rested(&mut self) {
+        self.ends();
         // This step starts the rest, which is over at the next one.
         self.j.engine_mut().step(1, 1000).unwrap();
         drive_at(&mut self.j, 1_000_000, |j| {
@@ -72,6 +90,11 @@ impl Tree<'_> {
         assert!(!self.j.engine_mut().confirm_inputs(1000).unwrap());
         assert!(commit(&mut self.j).is_empty());
         self.without_key()
+    }
+
+    fn keys(&self) -> BTreeMap<String, String> {
+        let files = self.j.engine().status().files.into_iter();
+        files.map(|f| (f.file.path, f.key)).collect()
     }
 
     fn without_key(&self) -> Vec<String> {
@@ -211,6 +234,17 @@ fn worktrees_that_take_turns_with_new_reads_do_not_check_every_file() {
 #[test]
 #[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
 fn no_order_of_two_worktrees_saves_leaves_a_state_that_a_whole_look_changes() {
+    orders(1031, false);
+}
+
+/// The same with reads of names that are nowhere, or come later (032-1220).
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn no_order_of_saves_and_missing_names_leaves_another_state_or_key() {
+    orders(1220, true);
+}
+
+fn orders(seed: u64, missing: bool) {
     let repo = repo();
     let peer = repo.linked();
     let worktrees = [(&repo.root, "own"), (&peer, "other")];
@@ -222,14 +256,22 @@ fn no_order_of_two_worktrees_saves_leaves_a_state_that_a_whole_look_changes() {
     for tree in &mut trees {
         tree.current();
     }
-    let mut r = Random::seeded(1031);
-    let (mut edits, mut saves, mut narrow) = (0, 0, 0);
+    let mut r = Random::seeded(seed);
+    let (mut edits, mut saves, mut narrow, mut kept) = (0, 0, 0, 0);
     let (mut ran, mut undo) = (None, None);
     let start = Instant::now();
     while edits < EDITS {
         assert!(start.elapsed() < Duration::from_secs(60));
         // Also just after a run: the list then grows with the save of the edit.
         let at = ran.take().unwrap_or_else(|| (r.below(2), r.below(8) == 0));
+        if missing && at.1 && r.below(2) == 0 {
+            // The runs of one end, and the other takes their news with nothing
+            // else under way.
+            let first = r.below(2);
+            for tree in [first, 1 - first] {
+                kept += usize::from(trees[tree].ends());
+            }
+        }
         let tree = &mut trees[at.0];
         if at.1 && tree.j.engine().pending().is_none() {
             let (name, text) = match r.below(4) {
@@ -237,13 +279,19 @@ fn no_order_of_two_worktrees_saves_leaves_a_state_that_a_whole_look_changes() {
                     format!("m{}.cjs", r.below(4)),
                     format!("module.exports = {edits};"),
                 ),
+                1 if missing => (format!("none{}/file.mjs", r.below(12)), format!("{edits}")),
                 _ => {
                     let name = r.of(&["x.test.mjs", "1.test.mjs", "2.test.mjs"]);
-                    (name.into(), reads(r.below(4)))
+                    let text = match missing && r.below(4) != 0 {
+                        true => asks(r.below(12)),
+                        false => reads(r.below(4)),
+                    };
+                    (name.into(), text)
                 }
             };
             let path = tree.root.join(name);
-            let old = fs::read_to_string(&path).unwrap();
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let old = fs::read_to_string(&path).unwrap_or_default();
             fs::write(&path, text).unwrap();
             tree.j.engine_mut().reconcile();
             edits += 1;
@@ -268,23 +316,42 @@ fn no_order_of_two_worktrees_saves_leaves_a_state_that_a_whole_look_changes() {
             if matches!(tree.j.engine().pending(), Some((_, Write::Results(_)))) {
                 ran = Some((at.0, r.below(2) == 0));
             }
+            kept += usize::from(matches!(
+                tree.j.engine().pending(),
+                Some((_, Write::Kept(..)))
+            ));
             commit(&mut tree.j);
             saves += 1;
             narrow += usize::from(classified(&tree.id()) - before < FILES);
             trees.iter().for_each(Tree::proven);
         }
     }
-    eprintln!("{saves} saves, {narrow} narrow");
+    eprintln!("{saves} saves, {narrow} narrow, {kept} of keys that stood");
+    assert!((kept > 0) == missing, "{kept}");
     for tree in &mut trees {
         tree.rested();
         tree.proven();
     }
-    for tree in trees {
+    let mut trees = trees.into_iter();
+    let (own, other) = (trees.next().unwrap(), trees.next().unwrap());
+    // Each has all news of the other, and then says what a restart does.
+    for (mut tree, name) in [(own, "own again"), (other, "other again")] {
+        // The clock of `rested`.
+        drive_at(&mut tree.j, 2_000_000, |j| {
+            j.engine().control().ready && j.engine().status().files.iter().all(|f| f.current)
+        });
+        let keys = tree.keys();
+        tree.j.retire().unwrap();
+        tree.j = repo.at(tree.root, name);
+        tree.current();
+        tree.proven();
+        assert_eq!(tree.keys(), keys);
         tree.j.retire().unwrap();
     }
 }
 mod absent;
 mod first;
 mod missing;
+mod nowhere;
 mod peer;
 mod unnumbered;
