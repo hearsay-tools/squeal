@@ -29,6 +29,8 @@ test('sum', () => { if (sum !== 2) throw Error('shadowed'); });",
     repo
 }
 
+type Step = (&'static str, fn(&Work));
+
 struct Work<'a> {
     own: Tree<'a>,
     starts: usize,
@@ -151,7 +153,7 @@ fn a_checkout_and_a_merge_withdraw_the_readers_of_what_they_bring() {
 fn a_name_that_was_not_there_withdraws_all() {
     let repo = repo_with_imports();
     let mut w = Work::new(&repo);
-    let steps: [(&str, fn(&Work)); 9] = [
+    let steps: [Step; 9] = [
         ("new", |w| w.write("unread.mjs", "1;")),
         ("new and saved", |w| {
             w.write("deep/unread.mjs", "1;");
