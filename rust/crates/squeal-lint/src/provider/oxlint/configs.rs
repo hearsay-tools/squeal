@@ -3,7 +3,7 @@ use super::*;
 use squeal_json::{object, parse, to_string};
 use std::collections::{HashMap, HashSet};
 
-const NAMES: [&str; 4] = [
+pub const CONFIG_NAMES: [&str; 4] = [
     ".oxlintrc.json",
     ".oxlintrc.jsonc",
     "oxlint.config.ts",
@@ -11,11 +11,11 @@ const NAMES: [&str; 4] = [
 ];
 const INPUTS: [&str; 2] = [".eslintignore", "oxlint-suppressions.json"];
 pub fn is_oxlint_config_input(path: &str) -> bool {
-    INPUTS.contains(&path) || NAMES.contains(&path.rsplit('/').next().unwrap_or_default())
+    INPUTS.contains(&path) || CONFIG_NAMES.contains(&path.rsplit('/').next().unwrap_or_default())
 }
 fn above(root: &Path) -> Option<String> {
     root.ancestors().enumerate().skip(1).find_map(|(n, dir)| {
-        NAMES
+        CONFIG_NAMES
             .iter()
             .find(|name| dir.join(name).symlink_metadata().is_ok())
             .map(|name| format!("{}{name}", "../".repeat(n)))
@@ -68,7 +68,7 @@ fn inventory(options: &OxlintOptions) -> Result<Vec<String>, LintOff> {
             }
             let rel = dir.join(name);
             let path = rel.to_string_lossy();
-            if NAMES.contains(&name) {
+            if CONFIG_NAMES.contains(&name) {
                 files.push(path.into_owned());
             } else if entry.file_type() == rustix::fs::FileType::Directory
                 && !ignored.contains(path.as_ref())
@@ -246,7 +246,7 @@ impl ConfigSet {
         for dir in source::folders(paths.iter().copied()) {
             self.folders.entry(dir.into()).or_insert_with(|| {
                 let mut folder = Folder::default();
-                for name in NAMES {
+                for name in CONFIG_NAMES {
                     let path = dir.join(name).display().to_string();
                     if self.hashes.contains_key(&path) {
                         folder.nearest.get_or_insert(path);

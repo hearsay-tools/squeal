@@ -4,7 +4,7 @@ use super::*;
 use squeal_keys::files::blob_hash;
 use std::{collections::BTreeSet, path::Path};
 
-const NAMES: [&str; 6] = [
+pub const CONFIG_NAMES: [&str; 6] = [
     "eslint.config.js",
     "eslint.config.mjs",
     "eslint.config.cjs",
@@ -23,7 +23,7 @@ pub(super) struct Configs {
 
 impl Configs {
     fn read(root: &Path, format: ObjectFormat, dir: &Path) -> Result<Vec<Option<String>>, LintOff> {
-        NAMES
+        CONFIG_NAMES
             .iter()
             .map(|name| {
                 let path = dir.join(name);
@@ -117,7 +117,9 @@ impl Configs {
         found: &[Option<String>],
     ) -> Result<(), LintOff> {
         if let Some(i) = expected.iter().zip(found).position(|(a, b)| a != b) {
-            return Err(source::unavailable(&dir.join(NAMES[i]).to_string_lossy()));
+            return Err(source::unavailable(
+                &dir.join(CONFIG_NAMES[i]).to_string_lossy(),
+            ));
         }
         Ok(())
     }
