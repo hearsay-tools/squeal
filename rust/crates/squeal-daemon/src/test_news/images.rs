@@ -245,12 +245,11 @@ impl Images {
         self.1.notify_all();
     }
 
+    /// Also with a decode that runs: what it is about to keep is of use only to
+    /// this chain of commits, which the writer's clean-up ends (032-1235).
     pub fn warm(&self) -> bool {
-        self.0
-            .lock()
-            .unwrap()
-            .values()
-            .any(|line| line.image.is_some())
+        let lines = self.0.lock().unwrap();
+        (lines.values()).any(|line| line.image.is_some() || line.decoding.is_some())
     }
 
     /// One worktree of any size, and more while all fit in the checks that
