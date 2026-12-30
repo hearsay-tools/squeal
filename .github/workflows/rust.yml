@@ -47,7 +47,7 @@ jobs:
           git worktree add --detach "$TMPDIR/b" 2399178caf
           git worktree add --detach "$TMPDIR/base" 53a04aa2f034fd6202e29e8ad9ab3deab02c5ea5
           mkdir -p "$TMPDIR/stable"
-          git archive squeal--v0.1.812 plugins/claude-code/dist plugins/codex/seed | tar -x -C "$TMPDIR/stable"
+          git archive squeal--v0.1.812 plugins/claude-code/dist plugins/codex/seed plugins/codex-runtime | tar -x -C "$TMPDIR/stable"
           echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/rust/target" >> "$GITHUB_ENV"
       - name: Independent generated-store equivalence and transaction crash
         run: python3 .github/probes/sql1188.py
@@ -62,7 +62,7 @@ jobs:
         shell: bash
         run: |
           ln -s "$TMPDIR/b/node_modules" "$TMPDIR/stable/plugins/claude-code/node_modules"
-          ln -s "$TMPDIR/b/node_modules" "$TMPDIR/stable/plugins/codex/seed/node_modules"
+          ln -s "$TMPDIR/b/node_modules" "$TMPDIR/stable/plugins/codex-runtime/node_modules"
       - name: Build exact products
         shell: bash
         run: |
@@ -70,42 +70,24 @@ jobs:
             (cd "$TMPDIR/$label/rust" && rustup toolchain install && cargo build --locked -p squeal-cli)
             cp "$CARGO_TARGET_DIR/debug/squeal" "$TMPDIR/$label-squeal"
           done
-      - name: One real held-writer smoke
-        run: python3 -c "import sys;sys.path.insert(0,'.github/probes');from cold1188 import case;case('a',35,'claude-code',count=1,ended=False)"
+      - name: Base and stable lock controls
+        run: python3 -c "import sys,json;sys.path.insert(0,'.github/probes');from control1188 import *;rows=[cold((label,35,'claude-code',1,False,False)) for label in ['base','stable']];(O/'lock-controls.json').write_text(json.dumps(rows,indent=2));print(json.dumps(rows))"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: smoke1188-${{ matrix.os }}-${{ matrix.node }}
+          name: controls1188-${{ matrix.os }}-${{ matrix.node }}
           path: ${{ runner.temp }}/r1188/results
-      - name: Paired ready starts, rollback readers and disk reset
-        run: python3 .github/probes/extra1188.py
+      - name: Normal own long preparation, no artificial lock
+        run: python3 -c "import sys;sys.path.insert(0,'.github/probes');from owned1188 import case;case('a',0,'claude-code',count=1,ended=False,large=True);case('b',0,'claude-code',count=1,ended=False,large=True)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: extra1188-${{ matrix.os }}-${{ matrix.node }}
+          name: owned1188-${{ matrix.os }}-${{ matrix.node }}
           path: ${{ runner.temp }}/r1188/results
-      - name: Independent mutations
-        shell: bash
-        run: |
-          cd "$TMPDIR/b/rust"
-          python3 - <<'MUT'
-          from pathlib import Path
-          p=Path('crates/squeal-daemon/src/socket/intake.rs')
-          p.write_text(p.read_text().replace('now >= self.ready + LIFETIME','now >= self.accepted + LIFETIME'))
-          MUT
-          set +e
-          cargo test --locked -p squeal-daemon --features dev-harness --lib socket::intake:: -- --test-threads=1 > "$TMPDIR/results/mutation-a.log" 2>&1
-          echo "a=$?" > "$TMPDIR/results/mutations.txt"
-          git restore crates/squeal-daemon/src/socket/intake.rs
-          python3 - <<'MUT'
-          from pathlib import Path
-          p=Path('crates/squeal-daemon/src/results/upgrade.rs')
-          p.write_text(p.read_text().replace("    AND check_id IN (SELECT id FROM checks WHERE kind IN ('file','test'))",''))
-          MUT
-          cargo test --locked -p squeal-daemon --features dev-harness --lib results::inventory::tests:: -- --test-threads=1 > "$TMPDIR/results/mutation-b.log" 2>&1
-          echo "b=$?" >> "$TMPDIR/results/mutations.txt"
+      - name: Recover a large WAL before and after installer-style flush
+        run: python3 .github/probes/wal1188.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mutations1188-${{ matrix.os }}-${{ matrix.node }}
+          name: wal1188-${{ matrix.os }}-${{ matrix.node }}
           path: ${{ runner.temp }}/r1188/results
