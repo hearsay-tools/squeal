@@ -50,6 +50,7 @@ pub(super) struct File<'a> {
     loaded: Vec<Name>,
     pub imports: Option<Vec<Arc<Imports>>>,
     pub runtime: BTreeMap<String, bool>,
+    pub conflicts: Vec<(String, &'static str)>,
     /// Observed reads that no closure can hold, which its key names instead
     /// (the TypeScript `RefusedObserved`). The second value is true for one
     /// that is watched under its literal name, and false for one that cannot
@@ -230,25 +231,42 @@ impl<'a> Plan<'a> {
             names.dedup();
             let walk = observed.marked.then(|| names.clone());
             let holds = |names: &[Name], name| names.binary_search_by(|n| n.cmp(&name)).is_ok();
-            let runtime = policy.runtime(file);
+            let mut runtime = policy.runtime(file);
             let reader = (file.project.clone(), test);
             let held = observed.files.get_mut(&reader);
-            for p in runtime.keys() {
-                let protected = (table.find(p)).is_some_and(|p| holds(&names, p))
-                    || project.runner.files.contains(p)
-                    || p == "squeal.config.json"
-                    || p.rsplit('/').next() == Some("package.json")
-                    || applicable.iter().any(|&i| policy.rules[i].matches(p));
+            let mut conflicts = vec![];
+            // Protection wins over just this exclusion, not over the listing.
+            runtime.retain(|p, _| {
                 let loaded = ledger.paths().lookup(p.as_bytes()).is_some_and(|id| {
                     held.as_ref().is_some_and(|r| {
                         r.modules.contains(&id)
                             || (project.source.observed_loads && r.paths.contains(&id))
                     })
                 });
-                if protected || loaded {
-                    return Err(invalid(format!("runtime input conflict for {file:?}: {p}")));
-                }
-            }
+                let reason = if p == &file.path {
+                    "test file"
+                } else if p == "squeal.config.json" {
+                    "policy file"
+                } else if p.rsplit('/').next() == Some("package.json") {
+                    "package manifest"
+                } else if applicable.iter().any(|&i| policy.rules[i].matches(p)) {
+                    "declared input"
+                } else if table.find(p).is_some_and(|p| holds(&names, p)) {
+                    "runner import, snapshot or unresolved candidate"
+                } else if project.runner.files.contains(p)
+                    || project.source.optional_files.contains(p)
+                {
+                    "project environment or startup module"
+                } else if project.locks.contains(p) {
+                    "installed dependency"
+                } else if loaded {
+                    "observed module load"
+                } else {
+                    return true;
+                };
+                conflicts.push((p.clone(), reason));
+                false
+            });
             let outside = held.as_ref().filter(|r| !r.outside.is_empty());
             let outside = outside.and_then(|r| {
                 let leads = leads.get_or_init(|| listing.leads(ledger));
@@ -382,6 +400,7 @@ impl<'a> Plan<'a> {
                 walk,
                 imports,
                 runtime,
+                conflicts,
                 refused,
                 partial: outside.is_some() || trees.iter().any(|&dir| !listing.whole(dir)),
                 outside: outside.or_else(|| policy.short(applicable)),

@@ -60,43 +60,17 @@ jobs:
           export TMPDIR="$RUNNER_TEMP"
           cargo test --locked -p squeal-cli --test cli -- run::runtime_files:: --include-ignored --test-threads=1 --nocapture
           echo "CLI_RC=$?"
-      - uses: actions/checkout@v4
-        with:
-          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
-          path: stable
-      - working-directory: stable
-        run: pnpm install --frozen-lockfile && pnpm run build
-      - working-directory: stable
-        shell: bash
-        run: |
-          set +e
-          export TMPDIR="$RUNNER_TEMP"
-          python3 -u - <<'PY'
-          import os, subprocess as sp, tempfile, pathlib, json, time
-          stable=pathlib.Path.cwd(); exe=stable/'plugins/claude-code/dist/cli/squeal.mjs'
-          for case in ['existing','node','absent','both','ordinary']:
-            with tempfile.TemporaryDirectory() as h:
-              home=pathlib.Path(h);root=home/'repo';root.mkdir();env=dict(HOME=h,PATH=os.environ['PATH'],TMPDIR=h,XDG_RUNTIME_DIR=h,GIT_NO_REPLACE_OBJECTS='1')
-              def sh(*cmd):return sp.run(cmd,cwd=root,env=env,capture_output=True,text=True,timeout=30)
-              def run(*cmd):
-                p=sh('node',str(exe),*cmd); path=home/'runs'; count=len(path.read_text()) if path.exists() else 0
-                print('STABLE',case,cmd,p.returncode,'runs',count,(p.stdout+p.stderr).replace('\n',' ')[:1500])
-              def put(file,text):(root/file).write_text(text)
-              sh('git','init','-q'); node=case=='node'; pkg={'name':'demo','private':True}
-              cfg={'coverage':{'enabled':False},'complexity':{'enabled':False},'baseline':{'onStart':'lookup-only'},'observe':{'runtimeInputs':True}}
-              cfg['checks']=[{'name':'browser','runner':'nodeTest' if node else 'vitest','at':'manual'}]
-              cfg['runtimeFiles']=[{'project':'app' if node else ('left' if case=='both' else ''),'tests':['**/a.test.mjs'],'paths':['other.json' if case=='ordinary' else 'data.json'],'createdByRun':False}]
-              if node:
-                cfg['nodeTest']=[{'name':'app','include':['*.test.mjs']}];(root/'node_modules').mkdir()
-              else:
-                pkg['devDependencies']={'vitest':'^4'};(root/'node_modules').symlink_to(stable/'node_modules',target_is_directory=True)
-                put('vitest.config.mjs',"export default {test:{projects:['left','right'].map(name=>({test:{name,include:['*.test.mjs']}}))}};" if case=='both' else "export default {test:{maxWorkers:2}};")
-              put('package.json',json.dumps(pkg));put('squeal.config.json',json.dumps(cfg));put('.gitignore','node_modules\n');put('dep.mjs','export const value = true;')
-              if case!='absent':put('data.json','0')
-              put('a.test.mjs',"import {test} from '"+('node:test' if node else 'vitest')+"'; import fs from 'node:fs'; import {value} from './dep.mjs'; test('works',()=>{fs.appendFileSync('../runs','x'); if(!value)throw Error('wrong');fs.writeFileSync('data.json',JSON.stringify(Date.now()));fs.readFileSync('data.json');});")
-              sh('git','add','.');sh('git','-c','user.name=T','-c','user.email=t@example.org','commit','-qm','base');run('start');args=['run','browser','a.test.mjs','--wait','12000'];run(*args);run('status','--full')
-              if case=='existing':
-                put('data.json','7');time.sleep(.8);run(*args);(root/'data.json').unlink();time.sleep(.8);run(*args)
-              run('stop')
-          PY
-          echo "STABLE_RC=$?"
+          PATH="$(dirname "$FLOOR_NODE"):$PATH" node --version
+          PATH="$(dirname "$FLOOR_NODE"):$PATH" cargo test --locked -p squeal-cli --test cli -- run::runtime_files:: --include-ignored --test-threads=1 --nocapture
+          echo "FLOOR_RC=$?"
+          cargo test --locked -p squeal-engine --test keying --test outcomes
+          echo "KEY_RC=$?"
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE SQUEAL_BIN=$PWD/target/debug/squeal
+          cargo test --locked -p squeal-engine --test assembly -- routed_remote_planning_runs_the_bundle proof_when_lost_ a_complete_inventory_drops_debt_for_unmade_inputs --ignored --test-threads=1
+          echo "ASSEMBLY_RC=$?"
+          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine --test daemon_service -- inventory:: unmade_runtime_input_cannot_hit a_pass_is_not_taken_over_where_the_run_makes_an_input news_is_told_beside_a_remote_result --include-ignored --test-threads=1
+          echo "DAEMON_RC=$?"
+          cargo test --locked -p squeal-daemon --features dev-harness --lib -- inventory:: --test-threads=1
+          echo "INVENTORY_RC=$?"
+          cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
+          echo "CLIPPY_RC=$?"

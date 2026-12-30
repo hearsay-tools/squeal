@@ -389,7 +389,16 @@ impl Outcomes {
             let outside = now.as_ref().is_some_and(|now| now.outside);
             s.settle_scratch(&flight.root, ledger);
             s.never = reply.never(&s, ledger, flight.launch.as_ref());
-            let own = s.own(ledger);
+            let mut own = s.own(ledger);
+            // The refreshed key proves presence. Its reader excludes bytes,
+            // not a later change since that proof, nor another reader's inputs.
+            let now = now.filter(|now| now.runtime == s.runtime);
+            own.extend(
+                s.runtime
+                    .iter()
+                    .map(|&(id, _)| id)
+                    .filter(|id| !moved.contains(id)),
+            );
             let previous = self.known.get(&id).map_or(&[][..], |k| &k.states);
             let mut out = FileOutcome::new(&s, id.1);
             if self.running.get(&id) == Some(&seq) {

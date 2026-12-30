@@ -117,7 +117,15 @@ impl RootPolicy {
 
     /// The keys `runtimeFilesStatus` reads.
     pub fn runtime(&self) -> RuntimePolicy {
-        let rules = self.at(&["runtimeFiles"]).as_array().map(Vec::as_slice);
+        Self::runtime_of(&self.loaded)
+    }
+
+    fn runtime_of(loaded: &LoadedPolicy) -> RuntimePolicy {
+        let rules = loaded
+            .policy
+            .get("runtimeFiles")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice);
         let text = |v: Option<&Value>| v.and_then(Value::as_js_str).cloned().unwrap_or_default();
         let list = |v: Option<&Value>| -> Vec<JsString> {
             let items = v
@@ -138,7 +146,7 @@ impl RootPolicy {
             .collect();
         RuntimePolicy {
             rules,
-            inputs: self.at(&["inputs"]).clone(),
+            inputs: loaded.policy.get("inputs").cloned().unwrap_or(Value::Null),
         }
     }
 
@@ -159,6 +167,11 @@ impl RootPolicy {
             file_sets_untested: self.file_sets_untested,
         }
     }
+}
+
+/// Sign the policy of the inventory, not the current file on disk.
+pub fn runtime_signature(policy: &LoadedPolicy) -> String {
+    squeal_sections::runtime::runtime_policy_signature(&RootPolicy::runtime_of(policy))
 }
 
 #[cfg(test)]

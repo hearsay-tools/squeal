@@ -7,7 +7,7 @@ use squeal_engine::{
     paths::PathId,
     revision::Ledger,
 };
-use squeal_json::{Value, array, to_string};
+use squeal_json::{Value, array, object, to_string};
 use squeal_keys::walk::walk_hash;
 use std::{collections::HashMap, io, sync::Arc};
 
@@ -88,6 +88,7 @@ impl Inventory {
             projects.insert(name.clone(), Project::capture(ledger, project, made)?);
         }
         let mut files = HashMap::new();
+        let mut readers = vec![];
         for file in engine.inventory_files() {
             if let Some(key) = index.get(ledger, &file) {
                 made.learn(ledger, &file, key.closure()?)?;
@@ -107,6 +108,39 @@ impl Inventory {
             // except one of a machine where the run has made it.
             let saving = engine.saving(&file, key);
             let usable = engine.keyed(&file, key);
+            if !key.excluded.is_empty() || index.conflicts.contains_key(&file) {
+                let conflicts = index
+                    .conflicts
+                    .get(&file)
+                    .into_iter()
+                    .flatten()
+                    .map(|(p, why)| object! {"path"=>p.as_str(),"reason"=>*why})
+                    .collect::<Vec<_>>();
+                let verified =
+                    !engine.tentative_inventory() && !matches!(saving, Saving::NotYet(_));
+                let mut row = object! {
+                    "testFile"=>file.json(),"key"=>usable.then_some(key.key.as_str()),
+                    "paths"=>names(ledger, &key.excluded)?,"verified"=>verified,"conflicts"=>conflicts
+                };
+                if let Value::Object(o) = &mut row {
+                    if !key.created.is_empty() {
+                        o.insert("createdByRun", names(ledger, &key.created)?);
+                    }
+                    let missing = key
+                        .excluded
+                        .iter()
+                        .copied()
+                        .filter(|id| {
+                            ledger.hash(*id) == squeal_engine::revision::Content::Absent
+                                && !key.created.contains(id)
+                        })
+                        .collect::<Vec<_>>();
+                    if !missing.is_empty() {
+                        o.insert("missing", names(ledger, &missing)?);
+                    }
+                }
+                readers.push(row);
+            }
             let never = match saving {
                 Saving::Never(_) => saving.refusal(),
                 Saving::Yes | Saving::Elsewhere | Saving::NotYet(_) => None,
@@ -145,7 +179,20 @@ impl Inventory {
                 row.pending = Some("running");
             }
         }
+        let policy = engine.status_view().policy();
+        let runtime = policy
+            .policy
+            .get("runtimeFiles")
+            .and_then(Value::as_array)
+            .filter(|rules| !rules.is_empty())
+            .map(|_| {
+                to_string(
+                    &object! {"signature"=>squeal_status::runtime_signature(&policy),
+                    "readers"=>readers,"notes"=>array![]},
+                )
+            });
         Ok(Self {
+            runtime,
             tentative: engine.tentative_inventory(),
             partial: engine.partial_inventory(),
             worktree: engine.worktree().into(),

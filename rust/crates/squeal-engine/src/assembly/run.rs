@@ -149,7 +149,7 @@ impl WorktreeEngine {
                         .remote_current(&self.ledger, file, machine)
                         .map(of_key);
                 }
-                let mut current = of_key(index.current(&self.ledger, file)?);
+                let mut current = of_key(index.at_end(&self.ledger, file)?);
                 if let Some(paths) = f.env.get(&id) {
                     for &p in paths {
                         if !self.keying.is_setting(&self.ledger, file, index, p) {

@@ -106,8 +106,8 @@ pub struct FileKey {
     pub(crate) git: bool,
     pub unmade: Vec<PathId>,
     pub(crate) declared: Vec<PathId>,
-    pub(crate) created: Vec<PathId>,
-    pub(crate) excluded: Vec<PathId>,
+    pub created: Vec<PathId>,
+    pub excluded: Vec<PathId>,
 }
 
 /// The ordered list of a key, for a reader that names its paths later.
@@ -221,6 +221,7 @@ use patch::PatchDelta;
 /// Reverse edges store only a checked file slot and an interned path.
 pub struct Index {
     pub projects: HashMap<String, ProjectKey>,
+    pub conflicts: HashMap<TestFileRef, Vec<(String, &'static str)>>,
     pub(crate) shared: HashSet<PathId>,
     live: Weak<()>,
     epoch: u64,
@@ -257,6 +258,7 @@ impl Index {
             git: None,
             beyond: HashSet::new(),
             projects: HashMap::new(),
+            conflicts: HashMap::new(),
             shared: HashSet::new(),
             files: vec![],
             slots: HashMap::new(),
@@ -338,7 +340,13 @@ impl Index {
     /// Only call on a newly revalidated index with no intervening listing barrier.
     pub fn current(&self, ledger: &Ledger, file: &TestFileRef) -> Option<Current> {
         let key = self.get(ledger, file)?;
-        self.is_current(ledger, key).then(|| {
+        key.unmade.is_empty().then_some(())?;
+        self.at_end(ledger, file)
+    }
+    /// A missing run-created file proves only why this run is unknown.
+    pub(crate) fn at_end(&self, ledger: &Ledger, file: &TestFileRef) -> Option<Current> {
+        let key = self.get(ledger, file)?;
+        self.fresh(ledger).then(|| {
             let environment = &self.projects[&file.project].environment.hash;
             Current::local(&key.key)
                 .with_key(self.epoch, environment, key)
