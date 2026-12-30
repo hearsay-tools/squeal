@@ -6,6 +6,7 @@ use crate::{
 };
 use squeal_watch::Batch;
 use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+mod first;
 
 pub(super) struct PendingPass {
     pass: Pass,
@@ -106,6 +107,9 @@ impl WorktreeEngine {
         let stage = batch.pass.revision();
         let index = self.inventory.index.as_ref()?;
         let impact = batch.impact.as_ref()?;
+        if batch.first {
+            return self.first_withdrawal(batch, index, impact);
+        }
         if !batch.environment_confirmed
             || !self.can_confirm_refresh()
             || !self.hosts.iter().all(Host::healthy)
@@ -456,11 +460,11 @@ impl WorktreeEngine {
         let unproven = |id: &PathId| {
             self.ledger.hash(*id) == crate::revision::Content::Unknown && !self.is_lockfile(*id)
         };
-        let force_withdrawal =
-            pass.unseen().iter().any(unproven) || self.absent_input_appeared(&pass)?;
+        let appeared = self.absent_input_appeared(&pass)?;
+        let force_withdrawal = pass.unseen().iter().any(unproven) || appeared;
         Ok(PendingPass {
             reached_aside: self.reaches_aside(&pass),
-            first,
+            first: first && !appeared,
             pass,
             impact,
             lost: batch.lost.is_some(),
@@ -522,7 +526,8 @@ impl WorktreeEngine {
             self.regrown = false;
             self.note_withdrawal()?;
         }
-        self.bare |= batch.force_withdrawal;
+        // A first look can leave keys behind. Keep checking published absences.
+        self.bare |= batch.force_withdrawal && !batch.first;
         let index = self.inventory.index.as_ref();
         // Delay the decision on a writer until the report tells what the
         // executing process loaded. A listing, patch or other input still bars.
