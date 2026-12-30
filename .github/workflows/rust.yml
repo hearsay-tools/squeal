@@ -56,14 +56,17 @@ jobs:
       - name: Focused checks
         if: inputs.kind == 'suite'
         run: |
-          pnpm run lint
+          pnpm exec biome check src test scripts
           pnpm run typecheck
           pnpm exec vitest run test/keys
           cd rust
           cargo fmt --check
+          cargo test --locked -p squeal-scheduler
+          cargo test --locked -p squeal-engine --lib
+          cargo test --locked -p squeal-daemon --features dev-harness --lib journal::shared
           cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
           cargo test --locked -p squeal-engine --test assembly -- globs:: rests::peer:: --ignored --nocapture --test-threads=1
-          cargo test --locked -p squeal-daemon --features dev-harness --test clone-daemon -- journal::growth:: journal::rested:: --ignored --nocapture --test-threads=1
+          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- journal::growth:: journal::rested:: --ignored --nocapture --test-threads=1
       - name: Driver
         if: inputs.kind == 'driver' && runner.os == 'Linux'
         run: |
