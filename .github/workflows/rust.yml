@@ -4,9 +4,9 @@ on:
 permissions:
   contents: read
 jobs:
-  review:
+  terminal:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 100
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -14,16 +14,14 @@ jobs:
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_INCREMENTAL: '0'
-      CARGO_TERM_COLOR: never
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
-      - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry/index
@@ -39,56 +37,25 @@ jobs:
           echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
           git fetch --depth 1 origin 0bd1df5d7d61667a40d1db57a3016992fd46efdf 53a04aa2f034fd6202e29e8ad9ab3deab02c5ea5 refs/tags/squeal--v0.1.812:refs/tags/squeal--v0.1.812
           git worktree add --detach "$TMPDIR/head" 0bd1df5d7d61667a40d1db57a3016992fd46efdf
-          git worktree add --detach "$TMPDIR/base" 53a04aa2f0
+          git worktree add --detach "$TMPDIR/base" 53a04aa2f034fd6202e29e8ad9ab3deab02c5ea5
           mkdir -p "$TMPDIR/stable"
           git archive squeal--v0.1.812 plugins/claude-code/dist | tar -x -C "$TMPDIR/stable"
-          ln -s "$TMPDIR/head/node_modules" "$TMPDIR/stable/plugins/claude-code/node_modules"
           echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/rust/target" >> "$GITHUB_ENV"
-      - name: Bundles and static TypeScript checks on exact candidate
-        working-directory: ${{ runner.temp }}/review1171/head
-        shell: bash
-        run: |
-          pnpm install --frozen-lockfile
-          set +e
-          pnpm run lint > "$TMPDIR/results/lint.log" 2>&1; echo "lint=$?" >> "$TMPDIR/results/checks.txt"
-          pnpm run typecheck > "$TMPDIR/results/typecheck.log" 2>&1; echo "typecheck=$?" >> "$TMPDIR/results/checks.txt"
-          pnpm run build > "$TMPDIR/results/build.log" 2>&1; echo "build=$?" >> "$TMPDIR/results/checks.txt"
-          git diff --stat > "$TMPDIR/results/build-drift.txt"
-      - name: Focused candidate tests and clippy
+      - name: Candidate binary
         working-directory: ${{ runner.temp }}/review1171/head/rust
-        shell: bash
         run: |
           rustup toolchain install
-          set +e
-          cargo fmt --check > "$TMPDIR/results/fmt.log" 2>&1; echo "fmt=$?" >> "$TMPDIR/results/checks.txt"
-          cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings > "$TMPDIR/results/clippy.log" 2>&1; echo "clippy=$?" >> "$TMPDIR/results/checks.txt"
-          cargo test --locked -p squeal-cli --test cli code_gate:: -- --test-threads=1 > "$TMPDIR/results/gate-tests.log" 2>&1; echo "gate-tests=$?" >> "$TMPDIR/results/checks.txt"
-          cargo test --locked -p squeal-cli --test cli ci::endpoint:: -- --test-threads=1 > "$TMPDIR/results/endpoint-tests.log" 2>&1; echo "endpoint-tests=$?" >> "$TMPDIR/results/checks.txt"
-          cargo test --locked -p squeal-cli --test cli proof:: -- --test-threads=1 > "$TMPDIR/results/proof-tests.log" 2>&1; echo "proof-tests=$?" >> "$TMPDIR/results/checks.txt"
           cargo build --locked -p squeal-cli
           cp "$CARGO_TARGET_DIR/debug/squeal" "$TMPDIR/head-squeal"
       - name: Base binary
         working-directory: ${{ runner.temp }}/review1171/base/rust
-        shell: bash
         run: |
           cargo build --locked -p squeal-cli
           cp "$CARGO_TARGET_DIR/debug/squeal" "$TMPDIR/base-squeal"
-      - name: Smoke corrected fixtures
-        shell: bash
-        run: python3 .github/probes/smoke1171.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: smoke1171-${{ matrix.os }}
-          path: ${{ runner.temp }}/review1171/results
-      - name: Independent probes
-        shell: bash
-        run: python3 .github/probes/review1171.py
-      - name: Two mutations on private candidate copy
-        if: always()
-        shell: bash
-        run: python3 .github/probes/mutate1171.py
+      - name: Real PTY Ctrl-C and ordinary grandchildren
+        run: python3 .github/probes/pty1171.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: review1171-${{ matrix.os }}
+          name: pty1171-${{ matrix.os }}
           path: ${{ runner.temp }}/review1171/results
