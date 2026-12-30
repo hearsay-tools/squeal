@@ -10,7 +10,7 @@ def compare(stable, beta, note, other=()):
     ratio = {k: round(beta[k] / x, 3) if x else 'inf' if beta[k] else '-' for k, x in stable.items() if isinstance(beta.get(k), (int, float)) and isinstance(x, (int, float))}
     note.append(f'stable {stable} beta {beta} ratio {ratio}')
     # A bad arm invalidates both steps, including edits after an incomplete start.
-    if any(not x or x.get('states_min', FILES) < FILES or x.get('timeout') or x.get('oom') or x['steal_pct'] > STEAL for x in (stable, beta, *other)):
+    if any(not x or x.get('keyed_min', FILES) <= 2000 or x.get('states_min', FILES) < FILES or x.get('timeout') or x.get('oom') or x['steal_pct'] > STEAL for x in (stable, beta, *other)):
         raise ValueError('incomplete arm, OOM or excessive CPU steal')
     for a, b in [(stable, beta)] + ([other] if other else []):
         if abs(b['tests'] - a['tests']) * 10 > a['tests']:
@@ -54,9 +54,11 @@ class Meter:
         total = daemon = hosts = hooks = 0
         for p in P('/proc').glob('[0-9]*'):
             with contextlib.suppress(FileNotFoundError, ProcessLookupError, PermissionError):
-                if f'HOME={H}\0'.encode() not in (p / 'environ').read_bytes():
-                    continue
                 args = (p / 'cmdline').read_bytes().split(b'\0')
+                # The native daemon clears HOME. Match its serve argument and the trial common dir as in bench/processes.mjs.
+                live = len(args) > 2 and args[1] in roots[2:] and args[2] == bytes(A / '.git')
+                if not live and f'HOME={H}\0'.encode() not in (p / 'environ').read_bytes():
+                    continue
                 kb = re.search(rb'^Pss:\s+(\d+)', (p / 'smaps_rollup').read_bytes(), re.M)
                 if not kb:
                     continue
@@ -98,14 +100,14 @@ FILES = 2471
 def settled(keys):
     # Native leaves the 140 manual browser files listed without keys.
     wanted = '(' + ','.join('?' for _ in keys) + ')'
-    return store(f'select worktree_id from test_file_keys where worktree_id in {wanted} group by 1 '
+    return store(f'select worktree_id,count(key) from test_file_keys where worktree_id in {wanted} group by 1 '
                  "having count(*)=? and count(pending)=0 and count(key)>=? and sum(key is null and project not like '%e2e%')=0", *keys, FILES, FILES-140)
 
-def wait_for(test, end, why):
+def wait_for(test, end, why, interval=.5):
     while not test():
         if now() >= end:
             raise TimeoutError(why)
-        sleep(.5)
+        sleep(interval)
 
 def play(trees, stable, pool, meter, b, c):
     """Lookup-only. Confirm the exact edited blob on a watch revision, with the full selection still listed."""
@@ -131,8 +133,8 @@ def play(trees, stable, pool, meter, b, c):
         b['late'] += sum(spent[w][-1][1] > LIMIT for w in trees)
     def listed():
         rows = settled(keys)
-        for (k,) in rows:
-            ready.setdefault(keys.index(k), round(now()-t, 2))
+        for k, n in rows:
+            keyed[k] = n; ready.setdefault(keys.index(k), round(now()-t, 2))
         return len(rows) == len(trees)
     def edit(group, index, times):
         expected = {}
@@ -141,14 +143,19 @@ def play(trees, stable, pool, meter, b, c):
             expected[keys[trees.index(w)]] = run(w, 'git', 'hash-object', INPUT).strip()
         if index < 3:
             hooks('PostToolBatch')
+        else:
+            c['withdrawn'].append(0)
         def answered():
             for k, blob in expected.items():
                 i = keys.index(k)
+                if index >= 3:
+                    left = store('select count(key) from test_file_keys where worktree_id=?', k)[0][0]
+                    c['withdrawn'][-1] = max(c['withdrawn'][-1], keyed[k]-left)
                 if i not in times and store("select 1 from revisions r,json_each(r.changes) j where r.worktree_id=? and r.created_at>=? "
                         "and r.trigger!='start' and j.value->>'path'=? and j.value->>'newHash'=?", k, start, INPUT, blob):
                     times[i] = round(now()-t, 2)
             return len(times) == len(expected) and listed()
-        wait_for(answered, end, f'edit {index}')
+        wait_for(answered, end, f'edit {index}', .05 if index >= 3 else .5)
     def snapshot(out, n=1):
         with meter.lock:
             meter.sample(); cpu, written = meter.cpu, meter.wchar
@@ -157,7 +164,7 @@ def play(trees, stable, pool, meter, b, c):
         out.update(seconds=round(seconds, 3), tests=total-tests, rows=(rows-changes)/n if rows is not None else None, cpu_s=(cpu-ticks)/os.sysconf('SC_CLK_TCK')/n,
                    wchar=(written-chars)/n, daemon_pss=meter.peak, total_pss=meter.all, hosts_pss=meter.hosts, hooks_pss=meter.hooks, oom=oom()-kills, steal_s=round(loss, 2), steal_pct=round(100*loss/(os.cpu_count()*seconds), 3))
         return total, rows, cpu, written
-    ready = {}; b.update(ready=ready, first={}, second={}); tests = changes = ticks = chars = 0
+    ready = {}; keyed = {}; b.update(ready=ready, first={}, second={}); tests = changes = ticks = chars = 0
     try:
         hooks('SessionStart'); b['start_silent'] = b['silent']
         if max(spent[w][-1][0] for w in trees) - start > 60000:
@@ -168,7 +175,7 @@ def play(trees, stable, pool, meter, b, c):
             pass
         hooks('PostToolBatch')
         wait_for(listed, end, 'listing')
-        log('Ready', stable, ready)
+        b['keyed_min'] = min(keyed.values()); log('Ready', stable, ready, b['keyed_min'])
         if stable and any(store('select daemon_version from worktrees where id=?', k) != [(STABLE,)] for k in keys):
             raise ValueError('wrong serving version')
         for i, times in enumerate((b['first'], b['second']), 1):
@@ -179,14 +186,15 @@ def play(trees, stable, pool, meter, b, c):
         b['timeout'] = str(e)
     tests, changes, ticks, chars = snapshot(b)
     b['lock_ms'] = round(1000*meter.longest)
-    b['states_min'] = min(store('select count(*) from known_states where worktree_id=?', k)[0][0] for k in keys)
+    states = [store("select count(*),count(*) filter(where validity='current') from known_states where worktree_id=?", k)[0] for k in keys]
+    b['states_min'], b['current_min'] = map(min, zip(*states))
     log('Burst', stable, b)
     if 'timeout' in b:
         return
     if not ticks or not chars or not meter.peak:
         raise ValueError('missing daemon counters')
     meter.peak = meter.all = meter.hosts = meter.hooks = 0
-    t = now(); stolen = steal(); kills = oom(); c['edits'] = 0
+    t = now(); stolen = steal(); kills = oom(); c.update(edits=0, withdrawn=[], keyed_min=min(keyed.values()))
     try:
         for i in range(10):
             edit([trees[i % len(trees)]], i+3, {}); sleep(3); wait_for(listed, end, 'edit did not settle')

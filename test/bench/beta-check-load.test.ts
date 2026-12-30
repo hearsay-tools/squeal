@@ -40,7 +40,7 @@ from many import compare
 base = dict(cpu_s=10, daemon_pss=10, total_pss=10, wchar=10, silent=0, answer_s=10, tests=10, rows=10, steal_pct=5)
 for delta in (dict(cpu_s=15, tests=11, answer_s=11), dict(cpu_s=15.01), dict(silent=1),
               dict(answer_s=11.01), dict(cpu_s=20, tests=12), dict(tests=8), dict(wchar=16),
-              dict(rows=16), dict(rows=16, steal_pct=5.1), dict(timeout=1), dict(oom=1)):
+              dict(rows=16), dict(rows=16, steal_pct=5.1), dict(timeout=1), dict(oom=1), dict(keyed_min=2000)):
     note = []
     try:
         compare(base, dict(base, **delta), note)
@@ -55,7 +55,7 @@ except ValueError: print('error')
 try: compare(lookup, base, [])
 except ValueError: print('error')
 `),
-  ).toBe("pass\nfail\nfail\nfail\nerror\nerror\nfail\nfail\nerror\nerror\nerror\nerror\nerror");
+  ).toBe("pass\nfail\nfail\nfail\nerror\nerror\nfail\nfail\nerror\nerror\nerror\nerror\nerror\nerror");
 });
 
 it("counts a committed rewrite even when the value is unchanged, but not a rollback", () => {
@@ -90,5 +90,5 @@ with sqlite3.connect(':memory:') as db:
     db.execute("update test_file_keys set pending='queued' where rowid=1")
     print(many.settled(['x']))
 `),
-  ).toBe("[]\n[('x',)]\n[]");
+  ).toBe("[]\n[('x', 2331)]\n[]");
 });
