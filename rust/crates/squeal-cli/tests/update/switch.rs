@@ -52,3 +52,32 @@ fn a_switch_precedes_even_the_first_start_and_releases_on_exit() {
     ok(repo.cmd(BIN).arg("start"));
     ok(repo.cmd(BIN).arg("stop"));
 }
+
+#[test]
+fn a_forward_update_never_installs_a_lower_release_or_beta() {
+    let tmp = temp();
+    let home = tmp.path();
+    let update = |v: &str| {
+        fixture::release(home, v);
+        isolated(home, BIN)
+            .args(["update", "--version", v, "--yes"])
+            .output()
+            .unwrap()
+    };
+    for (target, ok) in [
+        ("0.2.0-beta.216", true),
+        ("0.2.0-beta.99", false),
+        ("0.2.0-beta.256", true),
+        ("0.2.0", true),
+        ("0.2.0-beta.256", false),
+        ("0.2.10", true),
+        ("0.2.9", false),
+    ] {
+        let out = update(target);
+        assert_eq!(out.status.success(), ok, "{target}: {out:?}");
+        if !ok {
+            assert!(String::from_utf8_lossy(&out.stderr).contains("newer"));
+        }
+    }
+    assert_eq!(home.join("native/current").read_link().unwrap(), Path::new("versions/0.2.10"));
+}
