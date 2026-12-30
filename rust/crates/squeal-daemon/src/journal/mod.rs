@@ -24,7 +24,7 @@ use batch::Pending;
 use queue::{Request, Step};
 use squeal_engine::assembly::{Registration, Seed, WorktreeEngine};
 use squeal_json::Value;
-use squeal_store::{StoreKind, layout};
+use squeal_store::{StoreKind, layout, repos::TestFileRef};
 use std::{
     cell::RefCell,
     io,

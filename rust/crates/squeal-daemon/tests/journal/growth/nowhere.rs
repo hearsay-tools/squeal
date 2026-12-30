@@ -34,7 +34,7 @@ fn kept(tree: &mut Tree<'_>) {
 }
 
 /// It has another key than `old` after the news, and the one of a restart.
-fn settled(mut idle: Tree<'_>, old: &BTreeMap<String, Option<String>>, name: &str) {
+fn settled(mut idle: Tree<'_>, old: &BTreeMap<String, String>, name: &str) {
     idle.current();
     idle.proven();
     let new = idle.keys();

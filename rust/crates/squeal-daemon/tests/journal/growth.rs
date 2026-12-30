@@ -83,7 +83,7 @@ impl Tree<'_> {
         self.without_key()
     }
 
-    fn keys(&self) -> BTreeMap<String, Option<String>> {
+    fn keys(&self) -> BTreeMap<String, String> {
         let files = self.j.engine().status().files.into_iter();
         files.map(|f| (f.file.path, f.key)).collect()
     }

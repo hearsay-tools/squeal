@@ -90,7 +90,7 @@ fn settle(e: &mut WorktreeEngine, now: u64) -> Seen {
         assert!(e.status().problem.is_none(), "{:?}", e.status());
         e.control().ready
     });
-    seen.key = e.status().files[0].key.clone().unwrap();
+    seen.key = e.status().files[0].key.clone();
     seen
 }
 
@@ -123,7 +123,7 @@ fn told(e: &mut WorktreeEngine, now: &mut u64, moved: impl Fn(&WorktreeEngine) -
 }
 
 fn key(e: &WorktreeEngine) -> String {
-    e.status().files[0].key.clone().unwrap()
+    e.status().files[0].key.clone()
 }
 
 /// What a person does once the names are told, and the name that comes by it.
@@ -306,13 +306,13 @@ fn a_run_of_meanwhile_keeps_its_result_unless_the_name_comes() {
                 now += 10;
                 pump(&mut e, now);
                 let f = &e.status().files[0];
-                f.current && f.key.as_ref() != Some(&before)
+                f.current && f.key != before
             });
         } else {
             assert_eq!(batch.files[0].decision, Decision::Accepted);
             let f = &e.status().files[0];
             assert!(f.current);
-            assert_eq!(f.key.as_ref(), Some(&before));
+            assert_eq!(f.key, before);
         }
         let ran = fs::read_to_string(t.0.join("ran")).unwrap();
         assert_eq!(ran.len(), 1 + usize::from(comes));

@@ -121,7 +121,7 @@ fn drive(e: &mut WorktreeEngine, db: &mut Connection, cut: bool, allow_run: bool
                         return;
                     }
                 }
-                Write::Revision(_) => {}
+                Write::Revision(_) | Write::Kept(..) => {}
                 Write::Results(_) => {
                     let pending = e.pending_run().unwrap();
                     let copy = results::capture(e).unwrap();
