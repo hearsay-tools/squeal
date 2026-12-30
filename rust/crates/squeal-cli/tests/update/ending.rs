@@ -23,10 +23,14 @@ closeSync(fd);
 await wait(Number(LINGER));
 "#;
 
-/// The switch's exit code, stderr and whether it changed the installation.
+/// The switch's exit code, its output and whether it changed the installation.
 fn switch(linger: Duration) -> (Option<i32>, String, bool) {
     let tmp = temp();
-    let home = tmp.path();
+    beside(tmp.path(), linger, || ())
+}
+
+/// `meanwhile` runs once the daemon let go.
+fn beside(home: &Path, linger: Duration, meanwhile: impl FnOnce()) -> (Option<i32>, String, bool) {
     fixture::release(home, "0.2.0");
     let repo = Repo::new(home, "a clone");
     let locks = repo.root.join(".git/squeal/locks");
@@ -75,12 +79,13 @@ fn switch(linger: Duration) -> (Option<i32>, String, bool) {
             std::thread::sleep(Duration::from_millis(20));
         }
     });
+    meanwhile();
     out.read_to_string(&mut text).unwrap();
     let result = child.wait_with_output().unwrap();
-    let stderr = String::from_utf8_lossy(&result.stderr).into_owned();
+    text += &String::from_utf8_lossy(&result.stderr);
     let switched = home.join("native/current").is_symlink();
     reaper.join().unwrap();
-    (result.status.code(), stderr, switched)
+    (result.status.code(), text, switched)
 }
 
 #[test]
@@ -88,9 +93,9 @@ fn a_daemon_that_is_ending_makes_the_switch_list_again() {
     if !has_node() {
         return;
     }
-    let (code, stderr, switched) = switch(Duration::from_millis(1500));
-    assert_eq!((code, switched), (Some(0), true), "{stderr}");
-    assert!(stderr.contains("retrying (2/3)"), "{stderr}");
+    let (code, output, switched) = switch(Duration::from_millis(1500));
+    assert_eq!((code, switched), (Some(0), true), "{output}");
+    assert!(output.contains("retrying (2/3)"), "{output}");
 }
 
 #[test]
@@ -98,7 +103,51 @@ fn a_daemon_that_only_let_go_of_its_lock_refuses_the_switch() {
     if !has_node() {
         return;
     }
-    let (code, stderr, switched) = switch(Duration::from_secs(12));
-    assert_eq!((code, switched), (Some(1), false), "{stderr}");
-    assert!(stderr.contains("daemon inventory changed"), "{stderr}");
+    let (code, output, switched) = switch(Duration::from_secs(12));
+    assert_eq!((code, switched), (Some(1), false), "{output}");
+    assert!(output.contains("daemon inventory changed"), "{output}");
+}
+
+/// As install.sh: another clone of the list gets a new name during that wait.
+/// Its daemon is frozen, for one that runs sees the name and ends by itself.
+#[test]
+fn a_clone_renamed_during_the_wait_refuses_the_switch() {
+    if !has_node() {
+        return;
+    }
+    let tmp = temp();
+    let home = tmp.path();
+    let other = Repo::new(home, "other");
+    let mut daemon = other
+        .cmd(BIN)
+        .arg("--serve-live")
+        .arg(other.root.join(".git"))
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let end = Instant::now() + Duration::from_secs(15);
+    while !fs::read_dir(home.join("run/squeal")).is_ok_and(|dir| {
+        dir.flatten()
+            .any(|e| e.path().extension().is_some_and(|e| e == "sock"))
+    }) {
+        assert!(Instant::now() < end, "it did not start");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let pid = daemon.id().to_string();
+    let (code, output, switched) = beside(home, Duration::from_secs(3), || {
+        std::thread::sleep(Duration::from_millis(1500));
+        ok(Command::new("kill").args(["-STOP", &pid]));
+        fs::rename(&other.root, home.join("moved")).unwrap();
+    });
+    daemon.kill().unwrap();
+    daemon.wait().unwrap();
+    assert_eq!((code, switched), (Some(1), false), "{output}");
+    assert!(
+        output.contains(&format!("native clone daemon PID {pid}: ")),
+        "{output}"
+    );
+    assert!(
+        output.contains("its repository is now at") || output.contains("moved during the switch"),
+        "{output}"
+    );
 }
