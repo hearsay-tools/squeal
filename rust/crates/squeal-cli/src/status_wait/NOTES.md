@@ -240,6 +240,44 @@ over all files, within 30 s.
   (`MIN_BUDGET`) keep the last cut to the deadline. The usual 30 ms
   remainder allows 20 ms of wake slip; a plan at the floor allows none.
   Every RPC still ends by the original deadline.
+- 032-1207: a named wait does not start a look that cannot finish. The
+  measure is the fastest whole look of this call with a plain `Status`: the
+  daemon answered its readers, its phase pages and its proof. A look without
+  one of them is cheap and does not lower it. The first look, with its refresh,
+  can lower it but never sets it alone. The last look is planned with that time plus `TAIL`, and
+  checked again at the wake. The recheck of a moved cut keeps its own rules,
+  and so does a wait without paths. A look with no phase page to read can cost
+  less than the measure; then a result of the last moments is left out. The
+  text of an answer held for 60 ms or more says when it was proved.
+- 032-1207: if the last look still proves nothing, the wait answers with the
+  last cut it proved in this call (`kept.rs`), as any incomplete wait: exit 3,
+  `timeout`, the real reason, the pending files named. The text adds `results
+  are as of N s, the last look that finished`. The JSON has no field of its
+  own for it: the whole report is of that cut, so `revision` and
+  `daemon.lastHeartbeatAt` say when. It is never a cut that had a verdict. A
+  later look can know more without a proof: another revision, a hold, a
+  problem, a daemon that ended, a result withdrawn, a run that ended without
+  one, a list that is open again, an edit that only the disk tells, or a
+  failure or test file that the cut does not have. That drops the cut for the rest of the wait, or until the
+  next proof, and the answer is `unsynced` beside the rows of the last look,
+  as it is when nothing was ever proved. Stable 0.1.812 instead reads the
+  store again at the deadline and keeps only the state of its sync.
+- 032-1207: a verdict is printed only from a look that no pause follows. A
+  pause for lint is one, and so is a lint read of `TAIL` or more, as behind a
+  locked store. After it the wait looks again. The new look takes over the
+  slow lint report of its revision, or a slow lint store would never let a
+  verdict through. Without time for the look the wait ends at the deadline
+  without a verdict: `unsynced`, beside the store and disk as they are then.
+  The marker read behind a proof does not wait for a locked store either: then
+  the look proved nothing.
+- 032-1207: before an incomplete answer that rests on a proved cut, the wait
+  compares it once more with the disk and the store (`moved_on`): the revision,
+  the holds, and the named files with their stamps from before that look
+  (`disk.rs`). If one differs, the answer is `unsynced` beside the store as it
+  is then. A folder, a link or a pattern cannot be compared: from a look that
+  ended 60 ms or more before, that is `unsynced` too. A result or a failure
+  that lands after the last look is not looked for: the answer says when it
+  was proved.
 - For a named wait, `decision.rs` classifies the final selection after
   the proof and local marker check. This includes matching current
   failures and stored focus results. Sample `waitedMs` once at that

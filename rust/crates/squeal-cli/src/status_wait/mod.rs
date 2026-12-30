@@ -29,8 +29,10 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
 mod ask;
 mod decision;
 mod details;
+mod disk;
 mod edit;
 mod focus;
+mod kept;
 mod lint;
 pub(crate) mod live;
 pub(crate) mod look;
@@ -119,6 +121,8 @@ struct Answer {
     edit: Option<edit::Report>,
     synced: bool,
     asked: Vec<ask::Ask>,
+    /// How long into the wait this was proved, if that was well before its end.
+    as_of: Option<Duration>,
 }
 
 fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
@@ -168,8 +172,14 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     }
     let mut window = None;
     let mut unanswered = None;
+    // The last cut proved in sync, for a last look that proves nothing.
+    let mut kept: Option<kept::Kept> = None;
+    // Lint that took as long to read as a pause, and its revision. The look
+    // that proves the verdict anew takes it, and does not read it again.
+    let mut slow_lint: Option<(i64, Option<lint::Report>)> = None;
     loop {
         let pass = Instant::now();
+        let disk = store.stamps();
         if opts.paths.is_empty()
             && window.is_none()
             && let Some(l) = &live
@@ -225,6 +235,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         // cut is no proof either way, and no reason to hold a call that does not wait (032-688).
         let mut pages = 0;
         let mut phase_gap = false;
+        let mut queue = false;
         let mut edits = None;
         if refreshed
             && yes(&obs["ready"])
@@ -235,6 +246,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         {
             match l.phases(obs, confirmed, by) {
                 Ok(p) => {
+                    queue = true;
                     pages = ((n(&obs["fileCount"]).max(1) + 1023) / 1024) as u32;
                     if window.is_some() {
                         edits = Some(p);
@@ -249,6 +261,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             .as_ref()
             .filter(|_| observation.is_some())
             .and_then(|l| heard(l.report(by)));
+        // A call that the limit cut short does not say that the daemon ended.
+        let ended = |e: &std::io::Error| serving::is_ended(e) && !serving::cut_short(e, by);
+        let mut left_us = lost.as_ref().is_some_and(ended);
         let told = match lost {
             Some(e) => Some(Daemon {
                 busy: live::lives(&root, &e),
@@ -273,11 +288,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         }
         let mut selected = match selection {
             Ok(v) => v,
-            Err(e) => {
-                let v = squeal_status::open::unavailable_of(&e, &store.paths);
-                return report::unavailable(Value::Object(v.to_object()), opts, io);
-            }
+            Err(e) => return unreadable(&e, &store, opts, io),
         };
+        selected.disk = disk;
         // A dormant runner may never list until we wake it. Neither the old
         // selection nor an acknowledgement is proof after catch-up.
         if wake_pending
@@ -305,7 +318,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             .filter(|_| {
                 refreshed && yes(&obs["ready"]) && !yes(&obs["conflict"]) && !yes(&obs["quiet"])
             })
-            .and_then(|l| l.checkpoint(Checkpoint::default(), by).ok());
+            .map(|l| l.checkpoint(Checkpoint::default(), by));
+        left_us |= matches!(&proof, Some(Err(e)) if ended(e));
+        let proof = proof.and_then(Result::ok);
         // This pass's own cut, unmoved from its status call to its proof.
         let still = proof.as_ref().zip(before.as_ref()).map(|(p, b)| {
             same_cut(b, p)
@@ -324,7 +339,17 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                         .iter()
                         .all(|f| p["revision"] == f.row.revision)
             });
-        let synced = checked && store.unchanged(&selected);
+        let mut synced = checked && store.unchanged(&selected);
+        let looked = Instant::now();
+        let cuts = [Some(obs), before.as_ref(), proof.as_ref()];
+        if synced
+            || left_us
+            || !kept
+                .as_ref()
+                .is_some_and(|k| k.stands(&status, &selected, &cuts, queue))
+        {
+            kept = None;
+        }
         // Moved under the pass: no proof either way, so worth one recheck.
         let moved = still == Some(false) || (checked && !synced);
         // Results that land leave a pass without proof. The readers need none
@@ -420,6 +445,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 {
                     outcome = Some("timeout");
                 } else if reread {
+                    kept = kept::Kept::of(status, selected, proof.as_ref(), start, looked);
                     continue;
                 } else if selected.files.is_empty() {
                     outcome = Some("unmatched");
@@ -439,6 +465,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             call,
             refresh: refreshing,
             moved,
+            whole: proof.is_some() && !phase_gap && !selected.readers_pending,
         };
         let next = match outcome {
             Some(_) => pace::Next::End(Duration::ZERO),
@@ -461,45 +488,80 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 }
                 pauses.take(pause, still, live.as_ref(), &store, end);
                 let left = end.saturating_duration_since(Instant::now());
-                (!pace::may_start(left)).then_some(left)
+                (!pace.may_start(left)).then_some(left)
             }
             pace::Next::End(rest) => Some(rest),
         };
         if let Some(rest) = rest {
             std::thread::sleep(rest);
 
+            // No look follows the last pause. What it would tell of an edit or
+            // a hold, the disk and the store tell too, but not of a folder:
+            // that is as good as the look only while the look is fresh.
+            let cut = kept.as_ref().map(kept::Kept::cut);
+            let cut = cut.or(synced.then(|| (&selected, looked.duration_since(start))));
+            let gone = named_wait
+                && outcome.is_none()
+                && cut.is_some_and(|(cut, at)| {
+                    let old = start.elapsed().saturating_sub(at) >= pace::TAIL * 2;
+                    store.moved_on(cut, &status).unwrap_or(old)
+                });
+            if gone {
+                kept = None;
+                synced = false;
+            }
             // The read above was for the wait: it says current of what no look confirmed.
-            if !refreshed && !look::confirmed(&root, no_daemon) {
+            if gone || (!refreshed && !look::confirmed(&root, no_daemon)) {
                 if opts.paths.is_empty() {
                     let _ = writeln!(io.stderr, "No verdict: {}.", look::UNSYNCED);
                 }
                 status = snapshot::read(io, opts, told);
                 selected = match store.read(&readers, true, &mut asks) {
                     Ok(read) => read,
-                    Err(e) => {
-                        let v = squeal_status::open::unavailable_of(&e, &store.paths);
-                        return report::unavailable(Value::Object(v.to_object()), opts, io);
-                    }
+                    Err(e) => return unreadable(&e, &store, opts, io),
                 };
             }
-            let answer = Answer {
-                status,
-                synced: synced && !selected.readers_pending,
-                selected,
-                outcome: outcome.unwrap_or("timeout"),
-                start,
-                edit,
-                asked: std::mem::take(&mut asks.committed),
+            let asked = std::mem::take(&mut asks.committed);
+            let answer = match kept.take().filter(|_| outcome.is_none()) {
+                Some(kept) => kept.answer(asked),
+                None => Answer {
+                    status,
+                    synced: synced && !selected.readers_pending,
+                    selected,
+                    outcome: outcome.unwrap_or("timeout"),
+                    start,
+                    edit,
+                    asked,
+                    // No whole look fitted into the rest any more.
+                    as_of: (named_wait
+                        && synced
+                        && outcome.is_none()
+                        && looked.elapsed() >= pace::TAIL * 2)
+                        .then(|| looked.duration_since(start)),
+                },
             };
             // Decide tests first: even a busy lint store cannot invalidate a
             // timely verdict. If we wait for lint, re-prove the whole cut.
             let decided = report::decide(&answer, opts, Instant::now);
-            let lint = if named_wait {
-                lint::read(&store, &io.cwd, n(&answer.status["revision"]), end)
-            } else {
-                None
+            let revision = n(&answer.status["revision"]);
+            let asked_lint = Instant::now();
+            let lint = match slow_lint.take() {
+                Some((at, lint)) if at == revision => lint,
+                _ if named_wait => lint::read(&store, &io.cwd, revision, end),
+                _ => None,
             };
-            if opts.checks.is_empty()
+            // A locked lint store can hold that read as long as a pause. Then
+            // it is one: a verdict needs a look that comes after it.
+            let verdict =
+                matches!(&decided.0, Some(d) if !matches!(d.verdict, decision::Verdict::None(_)));
+            let mut late = verdict && asked_lint.elapsed() >= pace::TAIL;
+            if late && pace.may_start(end.saturating_duration_since(Instant::now())) {
+                asks.committed = answer.asked;
+                slow_lint = Some((revision, lint));
+                continue;
+            }
+            if !late
+                && opts.checks.is_empty()
                 && matches!(outcome, Some("settled" | "unmatched"))
                 && answer.status["daemon"]["state"] == "alive"
                 && lint.as_ref().is_some_and(lint::Report::waits)
@@ -509,15 +571,50 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     >= pause + pace::TAIL + spent.pass.saturating_sub(spent.call)
             {
                 std::thread::sleep(pause);
-                if pace::may_start(end.saturating_duration_since(Instant::now())) {
+                if pace.may_start(end.saturating_duration_since(Instant::now())) {
                     asks.committed = answer.asked;
                     continue;
                 }
+                late = true;
+            }
+            // No look follows the pause, so nothing proves the verdict from
+            // before it: another wait can have proved a failure since.
+            if late {
+                std::thread::sleep(end.saturating_duration_since(Instant::now()));
+                asks.committed = answer.asked;
+                let status = snapshot::read(io, opts, told);
+                let selected = match store.read(&readers, true, &mut asks) {
+                    Ok(read) => read,
+                    Err(e) => return unreadable(&e, &store, opts, io),
+                };
+                let lint = lint::read(&store, &io.cwd, n(&status["revision"]), end);
+                let answer = Answer {
+                    status,
+                    selected,
+                    outcome: "timeout",
+                    start,
+                    edit: None,
+                    synced: false,
+                    asked: std::mem::take(&mut asks.committed),
+                    as_of: None,
+                };
+                let decided = report::decide(&answer, opts, Instant::now);
+                asks.unheard(io);
+                return report::print(&answer, opts, io, decided, lint);
             }
             asks.unheard(io);
             return report::print(&answer, opts, io, decided, lint);
         }
+        if named_wait && synced {
+            kept = kept::Kept::of(status, selected, proof.as_ref(), start, looked);
+        }
+        slow_lint = None;
     }
+}
+
+fn unreadable(e: &squeal_store::StoreError, store: &Store, opts: &Options, io: &mut Io<'_>) -> u8 {
+    let v = squeal_status::open::unavailable_of(e, &store.paths);
+    report::unavailable(Value::Object(v.to_object()), opts, io)
 }
 
 /// Render the checkpoint only against its own worktree revision.

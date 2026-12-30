@@ -6,10 +6,10 @@ use squeal_states::{
     unsaved_run,
 };
 use squeal_store::{
-    Snapshot, StoreError, StoreKind,
+    ReadOptions, Snapshot, StoreError, StoreKind,
     failed_runners::FailedRunners,
     layout::{self, StorePaths},
-    repos::test_file_keys,
+    repos::{latest_revision, test_file_keys},
 };
 use std::collections::{HashMap, HashSet};
 
@@ -55,6 +55,8 @@ pub(super) struct Selection {
     pub not_run: Vec<String>,
     pub(super) marker: Option<String>,
     pub holds: Holds,
+    /// The named paths on disk when the look began.
+    pub disk: Vec<disk::Stamp>,
     listed: i64,
     /// A runner that failed may own a path that no listed file holds (003-52).
     pub failed: bool,
@@ -74,6 +76,7 @@ impl Selection {
             not_run: vec![],
             marker: None,
             holds: [None, None],
+            disk: vec![],
             listed: 0,
             failed: false,
         }
@@ -181,9 +184,41 @@ impl Store {
     pub fn holds(&self) -> Option<Holds> {
         squeal_store::read(&self.paths.store, StoreKind::Main, |db| self.held(db)).ok()
     }
+    /// No proof can wait here for a locked store: it would be from before.
     pub fn unchanged(&self, selection: &Selection) -> bool {
-        squeal_store::read(&self.paths.store, StoreKind::Main, |db| self.marker(db))
+        self.now(|db| self.marker(db))
             .is_ok_and(|m| m == selection.marker)
+    }
+    fn now<T>(
+        &self,
+        f: impl FnMut(&Snapshot<'_>) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        let once = ReadOptions {
+            retry: std::time::Duration::ZERO,
+            busy_timeout: std::time::Duration::ZERO,
+        };
+        squeal_store::read_with(&self.paths.store, StoreKind::Main, once, f)
+    }
+    pub fn stamps(&self) -> Vec<disk::Stamp> {
+        let names = self.names.iter();
+        names
+            .map(|(path, dir)| disk::Stamp::of(&self.root, path, *dir))
+            .collect()
+    }
+    /// What the disk and the store tell against a cut since it was read, with
+    /// no question to the daemon: an edit, another revision or another hold.
+    /// `None`: nothing, but a named path is one that they cannot compare.
+    pub fn moved_on(&self, cut: &Selection, status: &Value) -> Option<bool> {
+        let told = self.now(|db| {
+            let now = latest_revision(db, &self.id)?.map_or(0, |r| r.number);
+            Ok(now != n(&status["revision"])
+                || self.held(db)? != cut.holds
+                || !self.unseen(db, cut)?.is_empty())
+        });
+        if told.unwrap_or(true) {
+            return Some(true);
+        }
+        disk::moved(&cut.disk, &self.stamps())
     }
     pub fn read(
         &self,
@@ -375,6 +410,7 @@ impl Store {
             failed: !failed.is_empty(),
             marker: self.marker(db)?,
             holds: self.held(db)?,
+            disk: vec![],
         })
     }
 }

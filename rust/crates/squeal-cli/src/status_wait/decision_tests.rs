@@ -3,10 +3,10 @@ use super::*;
 use squeal_states::model::KeyRow;
 use squeal_store::repos::TestFileRef;
 
-const LIMIT: Duration = Duration::from_millis(2500);
+pub(super) const LIMIT: Duration = Duration::from_millis(2500);
 const TICK: Duration = Duration::from_nanos(1);
 
-fn current(fail: bool) -> Answer {
+pub(super) fn current(fail: bool) -> Answer {
     let file = selection::File {
         row: KeyRow {
             test_file: TestFileRef::new("", "x.test.mjs"),
@@ -43,6 +43,7 @@ fn current(fail: bool) -> Answer {
         edit: None,
         synced: true,
         asked: vec![],
+        as_of: None,
     }
 }
 
@@ -94,7 +95,7 @@ fn render(a: Answer, wait: Option<Duration>, after_marker: Duration) -> (Value, 
     (sel.clone(), stderr)
 }
 
-fn at(a: Answer, after_marker: Duration) -> (Value, String) {
+pub(super) fn at(a: Answer, after_marker: Duration) -> (Value, String) {
     render(a, Some(LIMIT), after_marker)
 }
 
