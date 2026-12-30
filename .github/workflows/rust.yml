@@ -6,7 +6,7 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 44
+    timeout-minutes: 8
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_BUILD_JOBS: '4'
@@ -36,24 +36,5 @@ jobs:
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/target" >> "$GITHUB_ENV"
           mkdir "$RUNNER_TEMP/source"
           git archive 53a04aa2f0 | tar -xf - -C "$RUNNER_TEMP/source"
-      - name: Build with counts
-        run: |
-          for label in before after; do
-            commit=53a04aa2f0
-            if [[ "$label" = after ]]; then commit=HEAD; fi
-            mkdir "$RUNNER_TEMP/$label-src"
-            git archive "$commit" rust package.json src test/contracts plugins/claude-code | tar -xf - -C "$RUNNER_TEMP/$label-src"
-            (cd "$RUNNER_TEMP/$label-src/rust"; python3 "$GITHUB_WORKSPACE/.github/probe/trace.py"; touch crates/{squeal-scheduler,squeal-engine,squeal-daemon}/src/lib.rs; cargo build --locked --release -p squeal-cli)
-            cp "$CARGO_TARGET_DIR/release/squeal" "$RUNNER_TEMP/$label"
-          done
       - name: Linked trees
-        run: |
-          case=repo
-          if ! timeout 600 python3 -u .github/probe/run.py after "$case" 100; then
-            case=slim
-            timeout 600 python3 -u .github/probe/run.py after "$case" 100
-          fi
-          for label in stable before; do
-            echo "CASE $case $label"
-            timeout 600 python3 -u .github/probe/run.py "$label" "$case" 100
-          done
+        run: timeout 360 python3 -u .github/probe/run.py stable fixture 100
