@@ -9,6 +9,38 @@ jobs:
   assemble:
     runs-on: ubuntu-24.04
     steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: 6872ed569a35401136ea70aa7b2df8f0a7df68f5
+        path: beta
+    - uses: actions/cache@v4
+      with:
+        path: '~/.cargo/registry
+
+          ~/.cargo/git'
+        key: independent-1196-cargo-registry-v1
+    - name: Independent beta256 release build
+      run: 'set -euo pipefail
+
+        export TMPDIR="$RUNNER_TEMP/1196-beta" CARGO_TARGET_DIR="$RUNNER_TEMP/1196-beta/target-beta"
+
+        mkdir -p "$TMPDIR" "$RUNNER_TEMP/bins/beta"
+
+        mv beta "$TMPDIR/beta"
+
+        cd "$TMPDIR/beta"
+
+        git rev-parse HEAD
+
+        cp -a plugins/claude-code/dist/. "$RUNNER_TEMP/bins/beta/"
+
+        cd rust
+
+        cargo build --locked --release -p squeal-cli
+
+        cp "$CARGO_TARGET_DIR/release/squeal" "$RUNNER_TEMP/bins/beta/squeal"
+
+        '
     - uses: actions/download-artifact@v4
       with:
         name: independent-1196
@@ -44,6 +76,8 @@ jobs:
 
         (p/''background.rs'').write_bytes(base64.b64decode(''dXNlIHN0ZDo6e2VudixmcyxwYXRoOjpQYXRoQnVmLHRpbWU6OntEdXJhdGlvbixJbnN0YW50fX07CnVzZSBzcXVlYWxfZW5naW5lOjp7YXNzZW1ibHk6OntSZWdpc3RyYXRpb24sU2VlZCxXb3JrdHJlZUVuZ2luZSxXcml0ZX0sb3V0Y29tZXM6OkVuZH07CnVzZSBzcXVlYWxfd29ya3RyZWU6Oldvcmt0cmVlRW52OwpmbiB0aWNrKGU6Jm11dCBXb3JrdHJlZUVuZ2luZSxzdGFydDpJbnN0YW50KS0+Ym9vbHsKIGxldCBub3c9c3RhcnQuZWxhcHNlZCgpLmFzX21pbGxpcygpIGFzIHU2NDtlLnN0ZXAobm93LDFfMDAwK25vdyBhcyBpNjQpLnVud3JhcCgpOwogbGV0IG11dCBjYW5jZWxsZWQ9ZmFsc2U7CiBpZiBsZXQgU29tZSgodG9rZW4sdykpPWUucGVuZGluZygpewogIGlmIGxldCBXcml0ZTo6UmVzdWx0cyhiKT13IHtwcmludGxuISgiUkVTVUxUIHs6P30gezo/fSIsYi5lbmQsYi5maWxlcy5pdGVyKCkubWFwKHxmfCgmZi5maWxlLnBhdGgsZi5kZWNpc2lvbikpLmNvbGxlY3Q6OjxWZWM8Xz4+KCkpO2NhbmNlbGxlZD1iLmVuZD09RW5kOjpDYW5jZWxsZWQ7fQogIGUuYWNrKHRva2VuKS51bndyYXAoKTsKIH0KIHN0ZDo6dGhyZWFkOjpzbGVlcChEdXJhdGlvbjo6ZnJvbV9taWxsaXMoNCkpO2NhbmNlbGxlZAp9CmZuIG1haW4oKXsKIGxldCBhcmdzPWVudjo6YXJncygpLmNvbGxlY3Q6OjxWZWM8Xz4+KCk7bGV0IHJvb3Q9UGF0aEJ1Zjo6ZnJvbSgmYXJnc1sxXSk7bGV0IGNsaT1QYXRoQnVmOjpmcm9tKCZhcmdzWzJdKTtsZXQgcGFyZW50PXJvb3QucGFyZW50KCkudW53cmFwKCk7bGV0IG5vZGU9UGF0aEJ1Zjo6ZnJvbShlbnY6OnZhcl9vcygiU1FVRUFMX05PREUiKS51bndyYXAoKSk7bGV0IGdpdD1QYXRoQnVmOjpmcm9tKCIvdXNyL2Jpbi9naXQiKTsKIGxldCB0bXA9cGFyZW50LmpvaW4oImVuZ2luZS10bXAiKTtmczo6Y3JlYXRlX2Rpcl9hbGwoJnRtcCkudW53cmFwKCk7CiBsZXQgdmFycz1bKCJQQVRIIi5pbnRvKCksZW52Ojp2YXIoIlBBVEgiKS51bndyYXAoKS5pbnRvKCkpLCgiSE9NRSIuaW50bygpLHBhcmVudC5hc19vc19zdHIoKS50b19vd25lZCgpKSwoIlRNUERJUiIuaW50bygpLHRtcC5hc19vc19zdHIoKS50b19vd25lZCgpKV0uaW50b19pdGVyKCkuY29sbGVjdCgpOwogbGV0IHdvcms9V29ya3RyZWVFbnY6Om5ldyhyb290LmNsb25lKCksdG1wLHBhcmVudC50b19wYXRoX2J1ZigpLGdpdCxTb21lKG5vZGUpLHZhcnMpLnVud3JhcCgpO2xldCBtdXQgcmVnPVJlZ2lzdHJhdGlvbjo6bmV3KHdvcmssY2xpLCJpbmRlcGVuZGVudCIuaW50bygpKTtyZWcuZ2l0X3RpbWVvdXQ9RHVyYXRpb246OmZyb21fc2VjcygyMCk7CiBsZXQgc3RhcnQ9SW5zdGFudDo6bm93KCk7bGV0IG11dCBlPVdvcmt0cmVlRW5naW5lOjpzdGFydChyZWcsU2VlZDo6ZGVmYXVsdCgpLDApLnVud3JhcCgpOwogd2hpbGUgc3RhcnQuZWxhcHNlZCgpPER1cmF0aW9uOjpmcm9tX3NlY3MoNSl7dGljaygmbXV0IGUsc3RhcnQpO30KIHByaW50bG4hKCJXQVJNIHs6P30iLGUuc3RhdHVzKCkuZmlsZXMuaXRlcigpLm1hcCh8ZnwoJmYuZmlsZS5wYXRoLGYuY3VycmVudCxmLnBoYXNlKSkuY29sbGVjdDo6PFZlYzxfPj4oKSk7CiBsZXQgZ2F0ZT1wYXJlbnQuam9pbigiZ2F0ZSIpO2ZzOjp3cml0ZSgmZ2F0ZSwiIikudW53cmFwKCk7bGV0IGVudGVyZWQ9cGFyZW50LmpvaW4oImVudGVyZWQiKTtpZiBlbnRlcmVkLmV4aXN0cygpe2ZzOjpyZW1vdmVfZmlsZSgmZW50ZXJlZCkudW53cmFwKCk7fQogbGV0IGZpbGVzPWUuc3RhdHVzKCkuZmlsZXMuaW50b19pdGVyKCkubWFwKHxmfGYuZmlsZSkuY29sbGVjdDo6PFZlYzxfPj4oKTtlLnJlcXVlc3RfYmFja2xvZygmZmlsZXMpLnVud3JhcCgpO2xldCB3YWl0PUluc3RhbnQ6Om5vdygpOwogd2hpbGUgd2FpdC5lbGFwc2VkKCk8RHVyYXRpb246OmZyb21fc2VjcygyMCl7dGljaygmbXV0IGUsc3RhcnQpO2lmIGVudGVyZWQuZXhpc3RzKCkgJiYgZS5hY3RpdmVfdGllcigpLmlzX3NvbWUoKXticmVhazt9fQogcHJpbnRsbiEoIkJBQ0tMT0cgezo/fSBlbnRlcmVkPXt9IixlLmFjdGl2ZV90aWVyKCksZW50ZXJlZC5leGlzdHMoKSk7YXNzZXJ0IShlbnRlcmVkLmV4aXN0cygpLCJuZXZlciBlbnRlcmVkIGJhY2tncm91bmQgdGVzdCIpOwogbGV0IHBhdGg9aWYgYXJnc1szXT09Im1vZHVsZSJ7cm9vdC5qb2luKCJnZW4vYnVpbHQubWpzIil9ZWxzZXtyb290LmpvaW4oImEudGVzdC5tanMiKX07CiBpZiBhcmdzWzNdPT0ibW9kdWxlIntmczo6d3JpdGUocGF0aCwiZXhwb3J0IGRlZmF1bHQgMyIpLnVud3JhcCgpO31lbHNle2xldCBtdXQgYm9keT1mczo6cmVhZF90b19zdHJpbmcoJnBhdGgpLnVud3JhcCgpO2JvZHkucHVzaF9zdHIoIlxuLy8gZ2VudWluZSBnZW5lcmF0b3IgZWRpdFxuIik7ZnM6OndyaXRlKHBhdGgsYm9keSkudW53cmFwKCk7fQogZS5yZWNvbmNpbGUoKTtsZXQgd2FpdD1JbnN0YW50Ojpub3coKTtsZXQgbXV0IGNhbmNlbGxlZD1mYWxzZTsKIHdoaWxlIHdhaXQuZWxhcHNlZCgpPER1cmF0aW9uOjpmcm9tX3NlY3MoOCl7Y2FuY2VsbGVkfD10aWNrKCZtdXQgZSxzdGFydCk7aWYgY2FuY2VsbGVke2JyZWFrO319CiBwcmludGxuISgiRUFSTFkgY3V0X3doaWxlX2dhdGU9e30gZWxhcHNlZF9tcz17fSBjb250cm9sPXs6P30iLGNhbmNlbGxlZCx3YWl0LmVsYXBzZWQoKS5hc19taWxsaXMoKSxlLmNvbnRyb2woKSk7CiBmczo6cmVtb3ZlX2ZpbGUoZ2F0ZSkudW53cmFwKCk7bGV0IHdhaXQ9SW5zdGFudDo6bm93KCk7d2hpbGUgd2FpdC5lbGFwc2VkKCk8RHVyYXRpb246OmZyb21fc2Vjcyg0KXt0aWNrKCZtdXQgZSxzdGFydCk7fQogZS5zaHV0ZG93bigpLnVud3JhcCgpOwp9Cg==''))
 
+        (p/''variants.py'').write_bytes(base64.b64decode(''aW1wb3J0IG9zLGpzb24scGF0aGxpYixzdWJwcm9jZXNzLHNodXRpbCx0aW1lLHRyYWNlYmFjawpmcm9tIHByb2JlIGltcG9ydCBSZXBvLHNhdmUsc2gsQixPVVQsVAoKZGVmIHJlcG8oKToKIHI9UmVwbyg1MyxraW5kPW9zLmVudmlyb24uZ2V0KCdSRVZJRVdfS0lORCcsJ2hlYWQnKSx2ZXJzaW9uPSc0Jyxwb29sPSd2bVRocmVhZHMnLGlzb2xhdGU9RmFsc2Usd29ya2Vycz0zLHNoYXBlPTIsc2NlbmFyaW89J3R3by1wcm9qZWN0cycsbGl0ZXJhbD1GYWxzZSx0cmFja2VkPUZhbHNlKQogYz1qc29uLmxvYWRzKChyLnJvb3QvJ3ZpdGVzdC5jb25maWcubWpzJykucmVhZF90ZXh0KCkucmVtb3ZlcHJlZml4KCdleHBvcnQgZGVmYXVsdCAnKSk7aXNvbGF0ZWQ9b3MuZW52aXJvbi5nZXQoJ0lTT0xBVEVEJyk9PSd0cnVlJztzZXF1ZW50aWFsPW9zLmVudmlyb24uZ2V0KCdTRVFVRU5USUFMJyk9PSd0cnVlJztjWyd0ZXN0J11bJ2lzb2xhdGUnXT1pc29sYXRlZAogZm9yIGkscCBpbiBlbnVtZXJhdGUoY1sndGVzdCddWydwcm9qZWN0cyddKToKICBwWyd0ZXN0J11bJ2lzb2xhdGUnXT1pc29sYXRlZAogIGlmIHNlcXVlbnRpYWw6cFsndGVzdCddLnVwZGF0ZSh7J21heFdvcmtlcnMnOjEsJ2ZpbGVQYXJhbGxlbGlzbSc6RmFsc2UsJ3NlcXVlbmNlJzp7J2dyb3VwT3JkZXInOml9fSkKIGlmIHNlcXVlbnRpYWw6Y1sndGVzdCddLnVwZGF0ZSh7J21heFdvcmtlcnMnOjEsJ2ZpbGVQYXJhbGxlbGlzbSc6RmFsc2V9KQogKHIucm9vdC8ndml0ZXN0LmNvbmZpZy5tanMnKS53cml0ZV90ZXh0KCdleHBvcnQgZGVmYXVsdCAnK2pzb24uZHVtcHMoYykpCiBmaXh0dXJlPU9VVC8nZml4dHVyZSc7Zml4dHVyZS5ta2RpcihleGlzdF9vaz1UcnVlKQogZm9yIHAgaW4gW3IudGVzdCxyLnJvb3QvJ3ZpdGVzdC5jb25maWcubWpzJyxyLnJvb3QvJ3NxdWVhbC5jb25maWcuanNvbicsci5yb290LydwYWNrYWdlLmpzb24nLHIucm9vdC8nLmdpdGlnbm9yZSddOgogIHRhcmdldD1maXh0dXJlL3AucmVsYXRpdmVfdG8oci5yb290KTt0YXJnZXQucGFyZW50Lm1rZGlyKHBhcmVudHM9VHJ1ZSxleGlzdF9vaz1UcnVlKTt0YXJnZXQud3JpdGVfYnl0ZXMocC5yZWFkX2J5dGVzKCkpCiByZXR1cm4gcgoKZGVmIGRhZW1vbigpOgogcj1yZXBvKCkKIHRyeToKICByLnJ1bignc3RhcnQnKTtyLmhvb2soKTtyLnN0YWdlKCdpbml0aWFsJykKICByLndyaXRlX3Rlc3QodmFsdWU9MixleHBlY3Q9MSk7ci5ob29rKCk7ci5zdGFnZSgnZ2VuZXJhdG9yLWVkaXQnKQogIHIubW9kdWxlLndyaXRlX3RleHQoJ2V4cG9ydCBkZWZhdWx0IDMnKTtyLmhvb2soKTtyLnN0YWdlKCdoYW5kLWVkaXQnKQogIHIucnVuKCdzdG9wJywnLS11bnRpbC1zdGFydCcpO3IucnVuKCdzdGFydCcpO3IuaG9vaygpO3Iuc3RhZ2UoJ3Jlc3RhcnQnKQogIHNhdmUoJ3N1bW1hcnknLHsncnVudGltZSc6ci5raW5kLCdpc29sYXRlZCc6b3MuZW52aXJvbi5nZXQoJ0lTT0xBVEVEJyksJ3NlcXVlbnRpYWwnOm9zLmVudmlyb24uZ2V0KCdTRVFVRU5USUFMJyksJ3N0YWdlcyc6ci5ldmVudHN9KQogZmluYWxseTpyLmNsb3NlKCkKCmRlZiBwbGFpbigpOgogcmVzdWx0cz1bXQogZm9yIGkgaW4gcmFuZ2UoMjApOgogIHI9cmVwbygpCiAgdHJ5OgogICB4PXNoKFsnbm9kZScsQi8nZGVwczQvbm9kZV9tb2R1bGVzL3ZpdGVzdC92aXRlc3QubWpzJywncnVuJywnLS1jb25maWcnLCd2aXRlc3QuY29uZmlnLm1qcycsJy0tcmVwb3J0ZXI9anNvbicsJy0tb3V0cHV0RmlsZScsci5iYXNlLydwbGFpbi5qc29uJ10sci5yb290LHIuZW52LHRpbWVvdXQ9NDAsY2hlY2s9RmFsc2UpCiAgIHJlcG9ydD1qc29uLmxvYWRzKChyLmJhc2UvJ3BsYWluLmpzb24nKS5yZWFkX3RleHQoKSk7cmVzdWx0cy5hcHBlbmQoeydpdGVyYXRpb24nOmksJ2NvZGUnOngucmV0dXJuY29kZSwncmVwb3J0JzpyZXBvcnQsJ291dCc6eC5zdGRvdXQsJ2Vycic6eC5zdGRlcnJ9KTtzYXZlKCdzdW1tYXJ5JyxyZXN1bHRzKQogIGZpbmFsbHk6ci5jbG9zZSgpCmlmIF9fbmFtZV9fPT0nX19tYWluX18nOgogdHJ5Omdsb2JhbHMoKVtvcy5lbnZpcm9uWydNT0RFJ11dKCkKIGV4Y2VwdCBFeGNlcHRpb246c2F2ZSgnZXJyb3InLHRyYWNlYmFjay5mb3JtYXRfZXhjKCkpO3JhaXNlCg==''))
+
         PY
 
         '
@@ -56,6 +90,7 @@ jobs:
         name: matrix-1196
         path: ${{ runner.temp }}/matrix-1196.tar.gz
         retention-days: 7
+    timeout-minutes: 30
   cases:
     needs: assemble
     runs-on: ubuntu-24.04
@@ -65,54 +100,106 @@ jobs:
       max-parallel: 12
       matrix:
         include:
-        - kind: random_case
-          case: 53
-          runtime: head
+        - runtime: head
+          isolated: 'false'
+          sequential: 'false'
+          mode: daemon
           repeat: 0
-        - kind: random_case
-          case: 53
-          runtime: head
+        - runtime: head
+          isolated: 'false'
+          sequential: 'false'
+          mode: daemon
           repeat: 1
-        - kind: random_case
-          case: 53
-          runtime: head
+        - runtime: head
+          isolated: 'false'
+          sequential: 'false'
+          mode: daemon
           repeat: 2
-        - kind: random_case
-          case: 53
-          runtime: head
-          repeat: 3
-        - kind: random_case
-          case: 53
-          runtime: head
-          repeat: 4
-        - kind: random_case
-          case: 53
-          runtime: head
-          repeat: 5
-        - kind: random_case
-          case: 53
-          runtime: head
-          repeat: 6
-        - kind: random_case
-          case: 53
-          runtime: head
-          repeat: 7
-        - kind: random_case
-          case: 53
-          runtime: base
+        - runtime: head
+          isolated: 'true'
+          sequential: 'false'
+          mode: daemon
           repeat: 0
-        - kind: random_case
-          case: 53
-          runtime: base
+        - runtime: head
+          isolated: 'true'
+          sequential: 'false'
+          mode: daemon
           repeat: 1
-        - kind: random_case
-          case: 53
-          runtime: base
+        - runtime: head
+          isolated: 'true'
+          sequential: 'false'
+          mode: daemon
           repeat: 2
-        - kind: random_case
-          case: 53
-          runtime: base
-          repeat: 3
+        - runtime: head
+          isolated: 'false'
+          sequential: 'true'
+          mode: daemon
+          repeat: 0
+        - runtime: head
+          isolated: 'false'
+          sequential: 'true'
+          mode: daemon
+          repeat: 1
+        - runtime: head
+          isolated: 'false'
+          sequential: 'true'
+          mode: daemon
+          repeat: 2
+        - runtime: head
+          isolated: 'true'
+          sequential: 'true'
+          mode: daemon
+          repeat: 0
+        - runtime: head
+          isolated: 'true'
+          sequential: 'true'
+          mode: daemon
+          repeat: 1
+        - runtime: head
+          isolated: 'true'
+          sequential: 'true'
+          mode: daemon
+          repeat: 2
+        - runtime: base
+          isolated: 'false'
+          sequential: 'false'
+          mode: daemon
+          repeat: 0
+        - runtime: base
+          isolated: 'false'
+          sequential: 'false'
+          mode: daemon
+          repeat: 1
+        - runtime: beta
+          isolated: 'false'
+          sequential: 'false'
+          mode: daemon
+          repeat: 0
+        - runtime: beta
+          isolated: 'false'
+          sequential: 'false'
+          mode: daemon
+          repeat: 1
+        - runtime: head
+          isolated: 'false'
+          sequential: 'false'
+          mode: plain
+          repeat: 0
+        - runtime: head
+          isolated: 'true'
+          sequential: 'false'
+          mode: plain
+          repeat: 0
+        - runtime: head
+          isolated: 'false'
+          sequential: 'true'
+          mode: plain
+          repeat: 0
+        - runtime: head
+          isolated: 'true'
+          sequential: 'true'
+          mode: plain
+          repeat: 0
     steps:
     - uses: actions/download-artifact@v4
       with:
@@ -123,9 +210,10 @@ jobs:
         node-version: '26'
     - name: Independent adversarial case and cold control
       env:
-        KIND: ${{ matrix.kind }}
-        CASE: ${{ matrix.case }}
         REVIEW_KIND: ${{ matrix.runtime }}
+        ISOLATED: ${{ matrix.isolated }}
+        SEQUENTIAL: ${{ matrix.sequential }}
+        MODE: ${{ matrix.mode }}
       run: 'set -euo pipefail
 
         export TMPDIR="$RUNNER_TEMP/data" BINS="$RUNNER_TEMP/bins" OUT="$RUNNER_TEMP/result"
@@ -136,13 +224,15 @@ jobs:
 
         chmod +x "$BINS/head/squeal" "$BINS/base/squeal" "$BINS/head/background-driver"
 
-        python3 -u "$BINS/probes/probe.py" "$KIND" "$CASE"
+        chmod +x "$BINS/beta/squeal"
+
+        python3 -u "$BINS/probes/variants.py"
 
         '
     - uses: actions/upload-artifact@v4
       if: always()
       with:
-        name: case53-${{ matrix.runtime }}-${{ matrix.repeat }}
+        name: variant-${{ matrix.mode }}-${{ matrix.runtime }}-${{ matrix.isolated }}-${{ matrix.sequential }}-${{ matrix.repeat }}
         path: ${{ runner.temp }}/result
         retention-days: 7
     - name: Clean own generated projects
