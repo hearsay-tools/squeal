@@ -182,6 +182,59 @@ export const OBSERVED_WRITTEN: readonly Case[] = [
   },
   {
     kind: "observe",
+    name: "looks into .git for the settings, the commit, and what no key holds",
+    why: "032-1021: the recorder also tells the hash of .git/config, what the branch's ref file said and the first looks at anything else in .git; the paths, listings and directories written are kept as before",
+    input: {
+      files: {
+        ".git/HEAD": "ref: refs/heads/main\n",
+        ".git/config": "[core]\n",
+        ".git/refs/heads/main": "one\n",
+        "src/value.txt": "3\n",
+        "test/looks.test.js": "// the test file the script works for\n",
+      },
+      testFile: "test/looks.test.js",
+      script: [
+        'const fs = require("node:fs");',
+        'const { execFileSync } = require("node:child_process");',
+        'fs.readFileSync("src/value.txt");',
+        'fs.symlinkSync(".git", "link");',
+        'fs.realpathSync("link");',
+        'fs.symlinkSync(".git/HEAD", "head");',
+        'fs.readFileSync("head");',
+        'fs.readFileSync(".git/config");',
+        'fs.existsSync(".git/commondir");',
+        'fs.readFileSync(".git/refs/heads/main");',
+        'fs.readdirSync(".git");',
+        'fs.closeSync(fs.openSync(".git/note", "w"));',
+        'fs.closeSync(fs.openSync("src/value.txt", fs.constants.O_RDONLY));',
+        'execFileSync("ls", [".git"]);',
+      ].join("\n"),
+    },
+  },
+  {
+    kind: "observe",
+    name: "looks for the settings of a .git that has none, or more than its config",
+    why: "032-1021: the recorder also tells that there is no .git/config, and that a file beside it adds to it; the paths, listings and directories written are kept as before",
+    input: {
+      files: {
+        ".git/HEAD": "ref: refs/heads/main\n",
+        "src/value.txt": "3\n",
+        "test/looks.test.js": "// the test file the script works for\n",
+      },
+      testFile: "test/looks.test.js",
+      script: [
+        'const fs = require("node:fs");',
+        'fs.readFileSync("src/value.txt");',
+        'fs.accessSync(".git");',
+        'fs.symlinkSync("reftable", ".git/reftable");', // a link that nobody can follow
+        'fs.existsSync(".git/config");',
+        'fs.writeFileSync(".git/config.worktree", "");',
+        'fs.existsSync(".git/commondir");',
+      ].join("\n"),
+    },
+  },
+  {
+    kind: "observe",
     name: "a directory and a file with a name from crypto.randomUUID",
     why: "032-784: the recorder also tells which paths hold a value that this process got from randomUUID; the paths, listings and directories written are kept as before, also of a name that only looks random",
     input: {
