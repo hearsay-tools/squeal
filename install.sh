@@ -2985,11 +2985,14 @@ async function run() {
     ? env.SQUEAL_VERSION : '0.2.0-beta.104';
   const version = (v.version ?? pinned).replace(/^squeal--v/,'');
   check(validVersion.test(version),'invalid release version');
-  if (stableRelease && before) {
+  if (before) {
     const from = JSON.parse(content(before)).version;
-    const core = from.split('-')[0];
-    check(!newer(core,version.split('-')[0]) && !(from===version.split('-')[0] && version!==from),
-      `not replacing newer Squeal ${from} with ${version}`);
+    const order = name => /^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/.exec(name)?.slice(1)
+      .map(n=>n===undefined ? Infinity : Number(n));
+    const old = order(from), next = order(version);
+    const at = old && next ? old.findIndex((n,i)=>n!==next[i]) : -1;
+    check(from===version || (at>=0 && old[at]<next[at]),
+      `not replacing newer or unknown Squeal ${from} with ${version}`);
     if (v.bootstrap && version===from && !(v.pi || v.opencode || v.antigravity)) return;
   }
   cache.tmp ??= fs.mkdtempSync(join(require('node:os').tmpdir(),'squeal-install-'));

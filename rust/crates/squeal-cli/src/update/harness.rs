@@ -17,6 +17,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
+// As in install.sh, keep a refreshed 0.2 entry. Rewriting it would both
+// disable future downloads and bind rollback to a disposable plugin cache.
+pub(super) fn forwarding(dir: &Path) -> bool {
+    dir.join("dist/native.mjs").is_file() && dir.join("dist/install.sh").is_file()
+}
+
 pub(super) fn config(io: &Io<'_>, key: &str, home: &Path, default: &str) -> Result<PathBuf> {
     let path = variable(io, key).map_or_else(
         || home.join(default),
@@ -156,7 +162,7 @@ impl Paths {
 
     pub(super) fn wrappers(&self, plan: &mut Plan, dir: &Path, harness: &str) -> Result<()> {
         let binary = self.native.join("current/bin/squeal");
-        if harness == "codex" && codex::plan(plan, dir, &binary)? {
+        if forwarding(dir) || (harness == "codex" && codex::plan(plan, dir, &binary)?) {
             return Ok(());
         }
         for name in ["bin/squeal", "bin/squeal-launcher"] {

@@ -404,6 +404,10 @@ impl Active {
         }
     }
 
+    pub(super) fn worktrees(&self) -> impl Iterator<Item = &Path> {
+        std::iter::once(self.root.as_path()).chain(self.roots.iter().map(|r| r.path.as_path()))
+    }
+
     pub fn line(&self) -> String {
         let place = self.container.as_deref().map(container::name);
         let place = place.map_or(String::new(), |p| format!(" {p}"));
