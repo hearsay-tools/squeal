@@ -69,6 +69,7 @@ jobs:
           bin=$RUNNER_TEMP/bins/probe-$label/probe; chmod +x "$bin"; sha256sum "$bin"
           cd rust/crates/squeal-daemon
           set +e
+          if [ "$wild" = orders ]; then for i in 1 2 3; do "$bin" orders --ignored --nocapture > "$RUNNER_TEMP/o.log" 2>&1; echo "RUN $label $i exit $?"; grep -aE "^ORDER|panicked|VIOLATION" "$RUNNER_TEMP/o.log"; grep -aA3 panicked "$RUNNER_TEMP/o.log" | cut -c1-600; done; exit 0; fi
           one() { REVIEW_SEED=$1 REVIEW_ROUNDS=$rounds timeout 400 "$bin" random_steps --ignored --nocapture > "$RUNNER_TEMP/$1.log" 2>&1; echo "EXIT $1 $?" >> "$RUNNER_TEMP/$1.log"; }
           for n in 0 1 2; do (for ((s = seed + n; s < seed + count; s += 3)); do one $s; done) & done; wait
           result=0

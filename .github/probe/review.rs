@@ -666,3 +666,67 @@ fn random_steps() {
     let n = |name: &str, d: u64| std::env::var(name).map_or(d, |v| v.parse().unwrap());
     rounds(n("REVIEW_SEED", 1), n("REVIEW_ROUNDS", 6) as usize);
 }
+
+/// A forced run waits for its turn, an import ends, and the worktree goes to
+/// the state that import is of: before or after the end of the import.
+#[test]
+#[ignore = "review probe"]
+fn orders() {
+    for (forced, listed_first) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut w = World::new(1);
+        let root = w.trees[0].root.clone();
+        fs::write(root.join("m3.mjs"), "export default 7;").unwrap();
+        w.commit(0);
+        let commit = w.heads.last().unwrap().clone();
+        let bytes = w.donate(&commit);
+        fs::write(root.join("m3.mjs"), "export default 2;").unwrap();
+        w.settle(false);
+        w.settle(true);
+        let view = |w: &World| -> Vec<(TestFileRef, String, bool, String)> {
+            let files = w.trees[0].j.as_ref().unwrap().engine().status().files;
+            let ours = files.into_iter().filter(|f| ["3.test.mjs", "8.test.mjs", "13.test.mjs"].contains(&f.file.path.as_str()));
+            ours.map(|f| (f.file, f.key, f.current, f.known.map_or(String::new(), |k| k.run.run_id))).collect()
+        };
+        let old = view(&w);
+        assert!(old.len() == 3 && old.iter().all(|f| f.2), "{old:?}");
+        if forced {
+            let files: Vec<_> = old.iter().map(|f| f.0.clone()).collect();
+            w.trees[0].j.as_mut().unwrap().engine_mut().request_forced(&files, u64::MAX).unwrap();
+        }
+        let mut i = w.import(1, commit, bytes);
+        for _ in 0..5 {
+            assert!(!i.next());
+        }
+        w.turns(5);
+        let back = || fs::write(root.join("m3.mjs"), "export default 7;").unwrap();
+        if listed_first {
+            back();
+            let start = Instant::now();
+            while view(&w).iter().zip(&old).any(|(a, b)| a.1 == b.1) || !w.trees[0].j.as_ref().unwrap().engine().control().ready {
+                assert!(start.elapsed() < Duration::from_secs(20));
+                w.turns(1);
+            }
+            w.turns(5);
+        }
+        assert!(!i.next(), "the end of the import is a write");
+        if !listed_first {
+            back();
+        }
+        assert!(i.next());
+        i.join.join().unwrap().unwrap();
+        w.settle(true);
+        let held = view(&w);
+        let from = |v: &[(TestFileRef, String, bool, String)]| {
+            let n = |f: &dyn Fn(&(TestFileRef, String, bool, String)) -> bool| v.iter().filter(|x| f(x)).count();
+            format!("from import {} from own run {} without {}", n(&|x| x.2 && x.3.starts_with("import:")), n(&|x| x.2 && !x.3.starts_with("import:")), n(&|x| !x.2))
+        };
+        let start = Instant::now();
+        w.settle(false);
+        println!("ORDER forced={forced} checkout_seen={} held: {} | then: {} after {} ms", if listed_first { "before the import ends" } else { "after the import ends" }, from(&held), from(&view(&w)), start.elapsed().as_millis());
+        w.truth("orders");
+        assert!(w.bad.is_empty());
+        for t in w.trees {
+            t.j.unwrap().retire().unwrap();
+        }
+    }
+}
