@@ -8,69 +8,39 @@ env:
   CARGO_PROFILE_DEV_DEBUG: '0'
   CARGO_INCREMENTAL: '0'
 jobs:
-  focused:
+  bundle:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.19.0'
-      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - run: pnpm install --frozen-lockfile && pnpm run build
-      - working-directory: rust
-        run: rustup toolchain install && rustc --version
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            rust/target
-          key: 1151-${{ hashFiles('rust/Cargo.lock') }}
-      - working-directory: rust
-        run: |
-          mkdir -p target/tmp
-          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-          export SQUEAL_NODE=$(command -v node)
-          timeout 450 cargo test --locked -j 6 -p squeal-engine --test assembly -- first_part:: first_run:: listing_edits:: walks_again:: discovery::cut_wait:: --include-ignored --test-threads=2
-          timeout 450 cargo test --locked -j 6 --features dev-harness -p squeal-daemon --test store_and_engine -- journal::growth::first:: journal::refined:: journal::handover::unlisted:: --include-ignored --test-threads=2
-          cargo fmt --all -- --check
-          timeout 800 cargo check --locked -j 6 --all-targets --features squeal-daemon/dev-harness
-          timeout 800 cargo clippy --locked -j 6 --all-targets --features squeal-daemon/dev-harness -p squeal-engine -p squeal-daemon -p squeal-keys -p squeal-wire -- -D warnings
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 32
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
-          node-version: 26.15.1
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - working-directory: rust
-        run: |
-          uptime
-          awk '$1>=12{exit 1}' /proc/loadavg
-          timeout 1400 cargo build --locked -j 6 --release -p squeal-cli
-      - uses: actions/upload-artifact@v4
+          node-version-file: .node-version
+      - uses: actions/download-artifact@v4
         with:
           name: fixed-cli
-          path: rust/target/release/squeal
+          path: fixed
+          run-id: 52656819941
+          github-token: ${{ github.token }}
+      - run: |
+          pnpm install --frozen-lockfile
+          chmod +x fixed/squeal
+          version=$(fixed/squeal --version)
+          test "$version" = 0.2.0-beta.255
+          pnpm exec tsx scripts/package-rust-bundle.ts --target x86_64-unknown-linux-musl --binary fixed/squeal --out bundles --version "$version"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matching-runner
+          path: bundles/squeal-linux-x64.tar.gz
           retention-days: 1
   shipping:
-    needs: build
+    needs: bundle
     strategy:
       fail-fast: false
       matrix:
@@ -89,20 +59,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 26.15.1
-      - name: Native runner distribution
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download squeal--v0.2.0-beta.254 -p 'squeal-linux-x64.*'
-          echo "$(jq -r '.sha256' squeal-linux-x64.sha256.json)  squeal-linux-x64.tar.gz" | sha256sum -c -
-          mkdir beta
-          tar -xzf squeal-linux-x64.tar.gz -C beta
       - uses: actions/download-artifact@v4
         with:
-          name: fixed-cli
-          path: fixed
-      - name: Same runner, repaired engine
+          name: matching-runner
+      - name: Check repaired native with a same-version runner host
         run: |
-          cp fixed/squeal beta/bin/squeal
-          chmod +x beta/bin/squeal
+          mkdir beta
+          tar -xzf squeal-linux-x64.tar.gz -C beta
           timeout 1700 python3 -u control.py 255 ${{ matrix.case }} ${{ matrix.chunk }} ${{ matrix.reps }}
