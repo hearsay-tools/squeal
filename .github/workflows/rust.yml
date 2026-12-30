@@ -3,28 +3,17 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  updater:
-    name: update and lifecycle (${{ matrix.ref }})
+  cargo:
+    name: update and lifecycle, as CI runs them
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix: {ref: [head, base]}
-    env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0"}
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: rust
+    env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_TERM_COLOR: always, CARGO_INCREMENTAL: "0"}
     steps:
       - uses: actions/checkout@v4
-        with: {fetch-depth: 0}
-      - if: matrix.ref == 'base'
-        run: git checkout -qf 9cbea4dc3bdb255855e592cd075a651921bb7e78
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with: {node-version: "22.19.0"}
-      - run: echo "FLOOR=$(dirname "$(command -v node)")" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with: {node-version: "26", cache: pnpm}
-      - run: pnpm install --frozen-lockfile && pnpm run build
       - run: rustup toolchain install
-        working-directory: rust
       - uses: actions/cache/restore@v4
         with:
           path: |
@@ -33,21 +22,4 @@ jobs:
             ~/.cargo/git/db
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - working-directory: rust
-        run: |
-          cargo test --no-run --locked --features squeal-daemon/dev-harness -p squeal-cli --test cli --message-format json | jq -r 'select(.target.name=="cli" and .executable!=null)|.executable' > "$RUNNER_TEMP/cli"
-          strip target/debug/squeal; ls -l target/debug/squeal
-          dev=$(dirname "$(command -v node)"); failed=0
-          for dir in "$dev" "$FLOOR"; do
-            echo "##[group]update and lifecycle on $("$dir/node" --version)"
-            PATH="$dir:$PATH" SQUEAL_NODE="$dir/node" "$(cat "$RUNNER_TEMP/cli")" update:: lifecycle:: --test-threads=3 || failed=1
-            echo '##[endgroup]'
-          done
-          exit $failed
-      - name: Installer tests that need the binary
-        if: always()
-        run: |
-          export SQUEAL_BIN=$PWD/rust/target/debug/squeal
-          failed=0; dev=$(dirname "$(command -v node)")
-          for dir in "$dev" "$FLOOR"; do PATH="$dir:$PATH" pnpm exec vitest run test/cli/install || failed=1; done
-          exit $failed
+      - run: node --version; cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness -p squeal-cli --test cli -- update:: lifecycle::
