@@ -1,0 +1,119 @@
+name: Review 1240
+on:
+  push:
+    branches: ['probe/review-1240-lane-a']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  HEAD_PIN: eb524e55e09e4cbecbbbb30109c244fb748ddcaa
+  BASE_PIN: 8db3d9d9e912e7dc8e2df722c78ce2f5114bbcf5
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: eb524e55e09e4cbecbbbb30109c244fb748ddcaa
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: |
+          export TMPDIR="$RUNNER_TEMP"
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          test -z "$(git status --porcelain)"
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Assemble
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          export TMPDIR="$RUNNER_TEMP" CARGO_TARGET_DIR="$RUNNER_TEMP/$SIDE"
+          test "$(git rev-parse HEAD^)" = "$HEAD_PIN"
+          test "$(git rev-parse HEAD^^)" = "$BASE_PIN"
+          git diff --name-only HEAD^^ HEAD^
+          git diff --exit-code HEAD^ -- rust
+          if [ "$SIDE" = base ]; then
+            p=rust/crates/squeal-engine/src/assembly/remote/discover.rs
+            git show "$BASE_PIN:$p" > "$p"
+            git diff --exit-code "$BASE_PIN" -- 'rust/crates/squeal-engine/src/**/*.rs'
+          else
+            (cd rust && cargo fmt --check -p squeal-engine)
+          fi
+          python3 .github/review1240/fixture.py "$SIDE"
+          cd rust
+          rustc --version
+          cargo test --locked -p squeal-engine --test assembly --no-run
+          cp "$CARGO_TARGET_DIR"/debug/deps/assembly-???????????????? "../$SIDE-test"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.side }}-test
+          path: ${{ matrix.side }}-test
+          retention-days: 1
+      - if: matrix.side == 'head'
+        run: |
+          export TMPDIR="$RUNNER_TEMP" CARGO_TARGET_DIR="$RUNNER_TEMP/head"
+          cd rust
+          cargo test --locked -p squeal-engine --lib remote::discover::tests -- --nocapture --test-threads=1
+  exercise:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ['11 12','23 24','35 36','focused']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - env:
+          PART: ${{ matrix.part }}
+        run: |
+          export TMPDIR="$RUNNER_TEMP" SQUEAL_NODE="$(command -v node)"
+          mkdir -p "$TMPDIR"/{head,base}/tmp
+          chmod +x head-test base-test
+          failed=0
+          if [ "$PART" = focused ]; then
+            ./base-test --ignored an_edit_right_after_a_listing --nocapture > "$TMPDIR/red" 2>&1 && failed=1
+            cat "$TMPDIR/red"
+            grep 'left: 16' "$TMPDIR/red" && grep 'right: 9' "$TMPDIR/red" || failed=1
+            ./head-test --ignored --test-threads=2 --nocapture routing::regrow:: routing::first_part:: routing::listing_edits:: routing::discovery::stalled_routed routing::discovery::listing_refusal routing::after_run::an_edit_asks_every_connected_lane routing::after_run::a_run_that_ended routing::after_run::an_edit_between_the_questions routing::narrow_edits::a_lost_machine || failed=1
+          else
+            for s in $PART; do
+              for side in base head; do
+                echo "BEGIN $side $s"
+                SEED="$s" "./$side-test" --ignored review1240 --nocapture --test-threads=1 > "$TMPDIR/$side.$s" 2>&1 || failed=1
+                cat "$TMPDIR/$side.$s"
+                grep -q 'CHECK .*initial=true expected_runs=true keys=true fresh_runs=true fault=true' "$TMPDIR/$side.$s" || failed=1
+              done
+              diff <(grep '^KEY' "$TMPDIR/base.$s") <(grep '^KEY' "$TMPDIR/head.$s") || echo "cross-build difference $s"
+            done
+          fi
+          exit "$failed"
