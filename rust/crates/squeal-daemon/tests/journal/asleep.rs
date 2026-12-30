@@ -185,3 +185,58 @@ fn both_reads_count_whether_the_second_lands_at_rest_or_during_wake() {
         }
     }
 }
+
+/// The peer alone cannot start a lookup-only miss. A real edit here, before
+/// or after the read, must still start it, even with a restart before use.
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn peer_waking_only_owes_local_edits_even_across_a_restart() {
+    for restart in [false, true] {
+        for edit in [None, Some("before"), Some("after")] {
+            let repo = Repo::live(PASS, false);
+            let peer = repo.linked();
+            fs::write(peer.join("x.test.mjs"), DYNAMIC).unwrap();
+            let mut a = repo.start("sleep");
+            ready(&mut a);
+            let old = a.engine().status().files.remove(0);
+            assert_eq!(old.phase, None);
+            assert!(a.engine_mut().quiet().unwrap());
+            let change =
+                || fs::write(repo.root.join("x.test.mjs"), format!("{PASS}\n// edit")).unwrap();
+            if edit == Some("before") {
+                change();
+            }
+            let mut b = repo.at(&peer, "reader");
+            drive(&mut b, |j| j.engine().control().ready);
+            b.engine_mut().request(&[old.file], 60_000).unwrap();
+            learned_inventory(&mut b);
+            commit(&mut b);
+            assert!(a.sync_shared().unwrap());
+            assert!(a.engine().control().quiet);
+            if edit == Some("after") {
+                change();
+            }
+            if restart {
+                a.retire().unwrap();
+                a = repo.start("again");
+            } else {
+                assert!(a.engine_mut().look_after_rest());
+            }
+            ready(&mut a);
+            let now = a.engine().status().files.remove(0);
+            assert_ne!(now.key, old.key);
+            assert!(!now.current);
+            assert_eq!(
+                now.phase,
+                edit.map(|_| squeal_scheduler::Phase::Queued),
+                "{edit:?} restart={restart}"
+            );
+            if edit.is_some() {
+                a.engine_mut().hold_until(None);
+                settle(&mut a);
+            }
+            a.retire().unwrap();
+            b.retire().unwrap();
+        }
+    }
+}
