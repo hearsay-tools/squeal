@@ -36,7 +36,7 @@ pub(super) fn named(
         let unseen = since
             .as_ref()
             .and_then(|at| unseen::entry(&sel.unseen, i, f, at));
-        files.push(unseen.unwrap_or_else(|| details::entry(f, &a.status, cmd)));
+        files.push(unseen.unwrap_or_else(|| details::entry(f, &a.status, cmd, cwd)));
     }
     let left = moments::describe(a, cwd, cmd, &mut files);
     let total = files.len();
@@ -98,7 +98,7 @@ pub(super) fn named(
             _ => (),
         }
     }
-    let asked = details::asked(a, cmd, &mut lines);
+    let asked = details::asked(a, cmd, cwd, &mut lines);
     if let Some(focus) = &sel.focus {
         focus::lines(focus, &mut lines);
     }

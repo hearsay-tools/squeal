@@ -212,8 +212,9 @@ impl Request<'_> {
             Ok((
                 0,
                 format!(
-                    "Retry queued (reason: {reason}): {path} {}.{join} Its FAIL stays counted until a retry passes; squeal status lists the retry while it is pending. squeal status --wait 60000 {path} waits for its result; the wait leaves the retry at its normal priority.",
-                    when(reason, self.lanes.and_then(|lanes| lanes.hold(file, key)))
+                    "Retry queued (reason: {reason}): {path} {}.{join} Its FAIL stays counted until a retry passes; squeal status lists the retry while it is pending. {} waits for its result; the wait leaves the retry at its normal priority.",
+                    when(reason, self.lanes.and_then(|lanes| lanes.hold(file, key))),
+                    self.wait_command()
                 ),
             ))
         } else {

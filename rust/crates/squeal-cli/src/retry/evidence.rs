@@ -3,7 +3,7 @@ use super::{Answer, Request, TestFileRef};
 use rusqlite::{Connection, OptionalExtension, Result};
 use squeal_json::Value;
 use squeal_policy::{InputMatcher, Kind, facts::PolicyFacts, load_policy};
-use squeal_text::words::{cap, shell_word};
+use squeal_text::words::cap;
 use std::{os::unix::fs::MetadataExt, path::Path};
 
 fn meta(db: &Connection, name: &str) -> Result<Option<String>> {
@@ -48,8 +48,8 @@ impl Request<'_> {
                 return Ok((
                     3,
                     format!(
-                        "Not listed yet: {path} has no key because {why}, so it has nothing to retry; a new test file is queued once its revision is listed, without a retry. squeal status --wait 60000 {} waits for that listing and its result.",
-                        shell_word(&self.given.into())
+                        "Not listed yet: {path} has no key because {why}, so it has nothing to retry; a new test file is queued once its revision is listed, without a retry. {} waits for that listing and its result.",
+                        self.wait_command()
                     ),
                 ));
             }

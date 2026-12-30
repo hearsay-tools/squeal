@@ -1,6 +1,7 @@
 mod alive;
 mod boundary;
 mod busy;
+mod commands;
 mod crowd;
 mod edit;
 mod edits;

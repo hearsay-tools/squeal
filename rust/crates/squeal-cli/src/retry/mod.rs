@@ -266,10 +266,16 @@ impl Request<'_> {
         tx.commit()?;
         Ok(answer)
     }
+    fn wait_command(&self) -> String {
+        format!(
+            "squeal status --wait 60000 {}",
+            squeal_text::words::shell_word(&self.given.into())
+        )
+    }
     fn wait(&self) -> String {
         format!(
-            "squeal status --wait 60000 {} waits for its result and moves it ahead in the queue.",
-            self.path
+            "{} waits for its result and moves it ahead in the queue.",
+            self.wait_command()
         )
     }
 }
