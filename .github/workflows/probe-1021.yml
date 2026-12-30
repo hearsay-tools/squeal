@@ -1,0 +1,87 @@
+{
+ "name": "probe-1021",
+ "on": {
+  "push": {
+   "branches": [
+    "probe/1021-*"
+   ]
+  }
+ },
+ "permissions": {
+  "contents": "read"
+ },
+ "env": {
+  "GIT_NO_REPLACE_OBJECTS": "1",
+  "CARGO_INCREMENTAL": "0",
+  "CARGO_TERM_COLOR": "never"
+ },
+ "jobs": {
+  "node22": {
+   "name": "node22",
+   "runs-on": "ubuntu-24.04",
+   "timeout-minutes": 60,
+   "steps": [
+    {
+     "uses": "actions/checkout@v4",
+     "with": {
+      "persist-credentials": false,
+      "fetch-depth": 0
+     }
+    },
+    {
+     "uses": "pnpm/action-setup@v6.1.0"
+    },
+    {
+     "uses": "actions/setup-node@v4",
+     "with": {
+      "node-version": "22.19.0",
+      "cache": "pnpm"
+     }
+    },
+    {
+     "run": "pnpm install --frozen-lockfile"
+    },
+    {
+     "run": "echo \"SQUEAL_PEER_NODE=$(command -v node)\" >> \"$GITHUB_ENV\""
+    },
+    {
+     "uses": "actions/setup-node@v4",
+     "with": {
+      "node-version-file": ".node-version"
+     }
+    },
+    {
+     "run": "echo \"SQUEAL_NODE=$(command -v node)\" >> \"$GITHUB_ENV\""
+    },
+    {
+     "uses": "astral-sh/setup-uv@v10.3.0",
+     "with": {
+      "version": "0.12.2",
+      "enable-cache": true
+     }
+    },
+    {
+     "run": "uv python install 3.10 3.13"
+    },
+    {
+     "name": "full set again",
+     "if": "${{ !cancelled() }}",
+     "shell": "bash",
+     "run": "export PATH=\"$(dirname \"$SQUEAL_PEER_NODE\"):$PATH\"; node --version\npnpm exec vitest run test/runners/observe test/keys"
+    },
+    {
+     "name": "repeat with the change",
+     "if": "${{ !cancelled() }}",
+     "shell": "bash",
+     "run": "export PATH=\"$(dirname \"$SQUEAL_PEER_NODE\"):$PATH\"; node --version\nfor i in $(seq 1 15); do pnpm exec vitest run test/runners/observe/forgotten-await.test.ts -t \"Jest 29\" > r.log 2>&1 && echo \"new $i pass\" || { echo \"new $i FAIL\"; grep -E \"FAIL|forgotten\\\"\" r.log | head -4; }; done"
+    },
+    {
+     "name": "repeat without the change",
+     "if": "${{ !cancelled() }}",
+     "shell": "bash",
+     "run": "export PATH=\"$(dirname \"$SQUEAL_PEER_NODE\"):$PATH\"; node --version\ngit checkout -q 6a1902ddfd -- src\nfor i in $(seq 1 15); do pnpm exec vitest run test/runners/observe/forgotten-await.test.ts -t \"Jest 29\" > r.log 2>&1 && echo \"old $i pass\" || { echo \"old $i FAIL\"; grep -E \"FAIL|forgotten\\\"\" r.log | head -4; }; done"
+    }
+   ]
+  }
+ }
+}
