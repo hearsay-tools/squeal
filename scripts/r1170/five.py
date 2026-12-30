@@ -80,7 +80,7 @@ def five():
     hooks(w, 'new', 'rust 0.2.0'); antigravity(w, 'new'); real(w, 'new'); expect(w.hook_files() == files and files, 'the Codex hook definitions did not change')
     r = w.squeal('update', '--rollback', env=OFF); expect(r.returncode == 0, 'offline way back'); shaped(w, '0.1.812', 'BACK')
     hooks(w, 'back', 'ts'); antigravity(w, 'back'); real(w, 'back')
-    r = w.squeal('update'); expect(r.returncode == 0, 'forward again'); shaped(w, NEW, 'AGAIN'); hooks(w, 'again', 'rust 0.2.0'); w.close()
+    r = again(w, 'five'); expect(r.returncode == 0, 'forward again'); shaped(w, NEW, 'AGAIN'); hooks(w, 'again', 'rust 0.2.0'); w.close()
 def fresh():
     """The normal installer on a machine that never had Squeal."""
     w = World('fresh install in five harnesses'); tools(w); w.pin(SRC, NEW)
@@ -114,4 +114,24 @@ def betaupdate():
     if not w.state()['current'].endswith('/' + NEW): r = w.squeal('update', '--yes')
     expect(r.returncode == 0 and w.version(env=w.net) == NEW, 'squeal update takes beta.257 to 0.2.0'); a.fire('PostToolBatch'); w.squeal('status', '--wait', '20000'); w.one_owner('rust 0.2.0'); use(w, a, 'open session')
     r = w.squeal('update', '--rollback', '--yes', env=OFF); say('ROLLBACK from the default lands on', w.version(env=OFF)); expect(r.returncode == 0 and w.version(env=OFF) == v, 'back to beta.257 offline'); w.close()
-FIVE = {f.__name__: f for f in (five, fresh, freshno, betaupdate, gone)}
+def again(w, tag, limit=420):
+    """squeal update, repeated as its refusal says, and how long it refuses."""
+    t = time.time(); last = None
+    while True:
+        r = w.squeal('update', show=False); text = r.stdout.strip()
+        if r.returncode == 0 or time.time() - t > limit: break
+        if text != last: say(f'{tag}: refused after {time.time()-t:.1f}s\n{text}'); last = text
+        time.sleep(3)
+    say(f'{tag}: rc {r.returncode} after {time.time()-t:.1f}s\n{clip(text, 1500)}'); return r
+def goneold(linked=False):
+    """0.1.812 with a daemon in a clone (or a linked worktree) that is deleted, then squeal update."""
+    what = 'linked worktree' if linked else 'clone'
+    w = World(f'0.1.812, deleted {what}'); w.install_old(); other = w.dir + '/other'
+    if linked: w.sh('git', 'worktree', 'add', '-q', '--detach', other)
+    else: w.sh('git', 'clone', '-q', w.p, other)
+    os.makedirs(other + '/node_modules', exist_ok=True)
+    for tree in (w.p, other): w.squeal('start', cwd=tree, env=OFF); w.squeal('status', '--wait', '20000', cwd=tree, env=OFF)
+    w.owners(); w.pin(SRC, NEW); shutil.rmtree(other); t = time.time(); r = again(w, f'0.1.812, deleted {what}')
+    expect(r.returncode == 0 and w.version(env=OFF) == NEW, f'squeal update beside a deleted {what} within {time.time()-t:.0f}s'); w.squeal('status', '--wait', '20000'); w.one_owner('rust 0.2.0'); w.close()
+def goneoldtree(): goneold(True)
+FIVE = {f.__name__: f for f in (five, fresh, freshno, betaupdate, gone, goneold, goneoldtree)}
