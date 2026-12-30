@@ -134,3 +134,45 @@ fn each_listing_has_what_the_disk_has() {
     fs::remove_file(tests.join("test_b.py")).unwrap();
     assert_eq!(list(), [row("test_c.py", &both)]);
 }
+
+/// Listing reads source, not a value: the call can even raise. A computed
+/// declaration marks the reaching test, without losing the other imports.
+#[test]
+fn computed_pytest_plugins_are_learned_not_evaluated() {
+    let (home, p, stop) = (Home::new(), py(), AtomicBool::new(false));
+    let tree = home.tree();
+    let file = TestFileRef::new("py", "tests/test_a.py");
+    for value in [
+        "make()",
+        "names",
+        "names + ['other']",
+        "[n for n in names]",
+        "[name]",
+    ] {
+        home.write(
+            "tests/conftest.py",
+            &format!("def make(): raise ValueError()\npytest_plugins = {value}\n"),
+        );
+        let d = discover(&tree, &p, &stop, None, &mut None).unwrap();
+        assert_eq!(
+            listed(&d, &["lib.py"]),
+            [(file.path.clone(), vec!["lib.py".into()])]
+        );
+        assert_eq!(
+            d.incomplete.get(&file),
+            Some(&Gap::Learned(
+                "tests/conftest.py:2: computed pytest_plugins".into()
+            )),
+            "{value}"
+        );
+    }
+    for value in ["'plug,other'", "['plug', 'other']", "('plug','other')"] {
+        home.write("tests/conftest.py", &format!("pytest_plugins = {value}\n"));
+        let d = discover(&tree, &p, &stop, None, &mut None).unwrap();
+        assert!(d.incomplete.is_empty());
+        assert_eq!(
+            listed(&d, &["plug.py", "other.py"])[0].1,
+            ["plug.py", "other.py"]
+        );
+    }
+}

@@ -104,6 +104,7 @@ fn discover<'a>(
     let same = selected.as_ref().filter(|old| {
         changes.is_some() && old.changes == changes && old.env.is_current().unwrap_or(false)
     });
+    let mut remark = None;
     let (env, mut graph) = match same {
         Some(old) => (old.env.clone(), old.graph.unpack()),
         None => {
@@ -114,6 +115,7 @@ fn discover<'a>(
             }
             let vars = activated(tree, p, &env.discovery.env)?;
             let graph = graph::local(&vars, p, &env, stop)?;
+            remark = graph.note(&p.name, selected.as_ref().map(|old| &old.graph));
             *selected = Some(Selected {
                 env: env.clone(),
                 graph: graph.pack(),
@@ -128,6 +130,7 @@ fn discover<'a>(
     };
     let runner = env.runner_environment(std::mem::take(&mut graph.plugins));
     let mut discovery = graph.discovery(producer, runner);
+    discovery.remark = remark;
     discovery.admission = Some(Arc::new(Admission::Python {
         tree: tree.clone(),
         project: p.clone(),
