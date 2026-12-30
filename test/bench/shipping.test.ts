@@ -49,6 +49,8 @@ it.runIf(bin && process.env.SQUEAL_BIN_KIND !== "typescript")(
         join(root, "node_modules/vitest"),
         "dir",
       );
+      // The marker an install leaves: without it Squeal waits for one (032-1172).
+      writeFileSync(join(root, "node_modules/.package-lock.json"), "{}");
       writeFileSync(join(root, ".gitignore"), "node_modules\n");
       writeFileSync(join(root, "squeal.config.json"), "{}");
       writeFileSync(
