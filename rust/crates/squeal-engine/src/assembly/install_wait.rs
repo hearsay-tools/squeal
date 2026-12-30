@@ -233,3 +233,6 @@ impl WorktreeEngine {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;
