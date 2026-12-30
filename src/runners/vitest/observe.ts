@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import type { Vitest } from "vitest/node";
@@ -135,8 +135,22 @@ export class VitestObserver {
   ): ObservedInputs[] | undefined {
     if (this.#out === null) return undefined;
     const recorded = takeRecorded(this.#out);
-    for (const [file, { paths, missed, modules }] of imported) {
+    const only = new Map<AbsolutePath, Set<AbsolutePath>>();
+    for (const [file, { paths, missed, modules, other }] of imported) {
       const entry = recordedFile(recorded, file);
+      // Before unioning the recorder and Vite. A worker read, even of the
+      // same module, has to survive a remote proof (026-38).
+      const late = new Set<AbsolutePath>();
+      for (const path of modules) {
+        if (
+          !entry.paths.has(path) &&
+          !entry.missed.has(path) &&
+          !other.has(path) &&
+          plainFile(path, this.paths)
+        )
+          late.add(path);
+      }
+      if (late.size > 0) only.set(file, late);
       for (const path of paths) {
         entry.paths.add(path);
         entry.used.add(path);
@@ -144,7 +158,11 @@ export class VitestObserver {
       for (const path of missed) entry.missed.add(path);
       for (const path of modules) entry.modules.add(path);
     }
-    return observedInputs(recorded, completed, this.paths);
+    return observedInputs(recorded, completed, this.paths).map((row) => {
+      const late = only.get(this.paths.toAbsolute(row.testFile.path));
+      const computedOnly = row.modules?.filter((p) => late?.has(this.paths.toAbsolute(p)));
+      return computedOnly?.length ? { ...row, computedOnly } : row;
+    });
   }
 
   /** Drops the current instance's directory. */
@@ -184,5 +202,15 @@ export class VitestObserver {
   /** Enabled but impossible: the instance needs no recreate for it. */
   #recorderMissing(): boolean {
     return this.#recorder === null;
+  }
+}
+
+/** Do not certify a linked file, a linked directory, or an unresolvable path. */
+function plainFile(path: AbsolutePath, paths: WorktreePaths): boolean {
+  if (!paths.isProjectFile(path)) return false;
+  try {
+    return realpathSync(path) === path && statSync(path).isFile();
+  } catch {
+    return false;
   }
 }

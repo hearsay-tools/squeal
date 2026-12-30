@@ -44,6 +44,8 @@ export interface ImportReads {
   readonly missed: Set<AbsolutePath>;
   /** Of `paths`, those it loaded. */
   readonly modules: Set<AbsolutePath>;
+  /** Reads with evidence independent of the late module walk. */
+  readonly other: Set<AbsolutePath>;
 }
 
 /**
@@ -161,11 +163,13 @@ export class RuntimeImports {
             paths: new Set(),
             missed: new Set(),
             modules: new Set(),
+            other: new Set(),
           };
           reads.set(file, read);
           for (const path of paths) {
             (missed.has(path) ? read.missed : read.paths).add(path);
             if (loaded) read.modules.add(path);
+            else read.other.add(path);
           }
         }
       }
