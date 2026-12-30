@@ -65,6 +65,8 @@ bench/beta-check/boat-run.sh <package dir> <full commit> <sha256 of squeal-linux
 
 It uploads the Linux x64 package and the scripts of this folder, nothing else. The sandbox gets none of the account's stored secrets, clones both public repositories itself, and is always deleted at the end, also after a failure or a signal. `<out dir>` then has `result.json`, `evidence/`, `run.log`, `machine.txt` (processor, memory, speed of the disk) and `sandbox.txt` (seconds paid). The exit codes are those below; 2 is also a lost sandbox, 3 also a failed start or upload, and 4 a sandbox that may still exist. After `SIGKILL` nobody deletes the sandbox: it ends by itself an hour after its start.
 
+Beside a check of a fresh clone the command also runs the load check on GitHub ([load/README.md](load/README.md)) and waits for it. When the clone's check passed, the exit code is that of the load check, and `<out dir>/load-check.txt` has its table.
+
 Many of these commands can run at the same time, also beside a check on this host. boat.dev allows 12 starts a minute, 60 an hour and 200 a day.
 
 A `FAIL` in a `no other failure` step can come from a test that also fails without Squeal. At the end the driver stops both daemons and runs the first three named files eight times by themselves, with Vitest or `node --test`. The result is under `recorded`, as `<file> without Squeal`: it says whether every test that failed under Squeal also failed in each of these runs, and names the ones that did not. The verdict stays `FAIL`: a reader decides.
@@ -140,6 +142,8 @@ To stop a running check, use `hsq job stop beta-check`, then run `cleanup`.
 - Measured only: alert delays, counted from when the result could be read, `status --full` after the hook that told it, and the same edits in the first worktree on the stable. `check.py measure-stable --work <work>` repeats that part on a finished run before `remove`; it creates a new guest and removes it.
 
 `status` without a wait may exit 3 here, which means no answer yet.
+
+The full check with a tag or package, without `--store`, `--local` or `--setup-only`, has one more step, `load check`: the run on GitHub that goes on beside it ([load/README.md](load/README.md)). Red is a `FAIL`.
 
 ## What it does not cover
 
