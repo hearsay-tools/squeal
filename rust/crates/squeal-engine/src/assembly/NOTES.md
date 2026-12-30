@@ -524,6 +524,26 @@ time made each small edit a wide one, with a second listing. Differences to the 
   where the key did not move: an import or another worktree's pass that came
   during the first part counts. Not for a forced run (`--force`, a retry).
 
+**What an ended listing leaves (032-1227).** Edits that come faster than a long
+listing ends must not begin it anew, or it has no end. An edit that names more
+tests than a tier has room for gets no first part, and waited for that end: in
+a project with 1,000 test files every fifth edit, some 10 seconds.
+
+- Every edit since the last complete listing has a number (`Arrivals`), and the
+  walks of a part know how many had come when they were read (`Age`). A listing
+  tells the runners all of these edits first, so its walks are as true as those
+  of a listing that goes on to its end. Only an edit that came later ends them.
+- A file that comes or goes, or a setting, ends all walks of before it, as
+  always. It does so once, not again at each edit after it.
+- On doubt a walk counts as older: an edit without a number (the kit's), walks
+  of two ages in one part, and a listing that begins while the edits of a first
+  part wait to be told again (`First::owes_edits`).
+- An edit that ends a first part and gets none itself goes on from the walks
+  that were put aside (`begin_first`).
+- Not covered: a new file with every edit, since each is news to all walks. And
+  a setting that makes the runner start its project anew: it does so whenever it
+  is told, and a new project is listed from the start.
+
 ## An edited tsconfig (032-614)
 
 Vite reads a `tsconfig.json` once and keeps it, and each import that its `paths` led.
