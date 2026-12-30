@@ -1,0 +1,79 @@
+name: Audit shared lists
+on:
+  push:
+    branches: ['probe/review-shared-*-1227']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  HEAD_PIN: f1720ce84258c574a6d055f3e557a10629d2ac62
+  BASE_PIN: d317669293c3e0690809a51297fe9cada6caa08b
+jobs:
+  pairs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 3, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - uses: actions/download-artifact@v4
+        with: {name: judges, path: '${{ runner.temp }}', run-id: 52809622956, github-token: '${{ github.token }}'}
+      - name: Reported then independent
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          chmod +x "$TMPDIR/base" "$TMPDIR/head"
+          sha256sum "$TMPDIR/base" "$TMPDIR/head"
+          pnpm install --frozen-lockfile > "$TMPDIR/install.log"
+          for AUDIT_MODE in known shapes; do
+            export AUDIT_MODE OUT="$TMPDIR/$AUDIT_MODE.out"
+            pnpm exec vitest run test/probe/share.test.ts > "$TMPDIR/$AUDIT_MODE.log" 2>&1 || { cat "$OUT"; tail -60 "$TMPDIR/$AUDIT_MODE.log"; exit 1; }
+            cat "$OUT"
+          done
+  random:
+    needs: pairs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [932781, 401753, 670339]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - uses: actions/download-artifact@v4
+        with: {name: judges, path: '${{ runner.temp }}', run-id: 52809622956, github-token: '${{ github.token }}'}
+      - name: Fresh comparisons
+        env: {SEED: '${{ matrix.seed }}', AUDIT_MODE: fuzz}
+        run: |
+          export TMPDIR="$RUNNER_TEMP" OUT="$RUNNER_TEMP/data"
+          chmod +x "$TMPDIR/base" "$TMPDIR/head"
+          pnpm install --frozen-lockfile > "$TMPDIR/install.log"
+          pnpm exec vitest run test/probe/share.test.ts > "$TMPDIR/test.log" 2>&1 || { cat "$OUT"; tail -60 "$TMPDIR/test.log"; exit 1; }
+          cat "$OUT"
+  counts:
+    needs: random
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - uses: actions/download-artifact@v4
+        with: {name: judges, path: '${{ runner.temp }}', run-id: 52809622956, github-token: '${{ github.token }}'}
+      - name: Sharing count
+        env: {AUDIT_MODE: repo}
+        run: |
+          export TMPDIR="$RUNNER_TEMP" OUT="$RUNNER_TEMP/data"
+          chmod +x "$TMPDIR/base" "$TMPDIR/head"
+          pnpm install --frozen-lockfile > "$TMPDIR/install.log"
+          pnpm exec vitest run test/probe/share.test.ts > "$TMPDIR/test.log" 2>&1 || { cat "$OUT"; tail -60 "$TMPDIR/test.log"; exit 1; }
+          cat "$OUT"
