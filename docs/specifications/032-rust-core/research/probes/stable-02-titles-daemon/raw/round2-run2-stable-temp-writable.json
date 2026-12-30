@@ -1,0 +1,60 @@
+{
+  "side": "stable",
+  "cases": {
+    "writable": {
+      "ids": [
+        799
+      ],
+      "uid": 1001,
+      "before": {
+        "mode": 511,
+        "uid": 1001,
+        "ino": 5027570,
+        "names": [
+          "sentinel"
+        ]
+      },
+      "start": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon spawned for $FIXTURE/temp-writable/work\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 2 notes\n",
+        "stderr": "(node:8698) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
+      },
+      "run": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Checkpoint 78dc42d3-889f-4ffe-bfc9-1770eae8392e completed at revision 0: no known failures; 1 test file, 0 already current, 1 run now\nCheckpoint 78dc42d3-889f-4ffe-bfc9-1770eae8392e started at revision 0: 1 test file to run, 0 already current\n\nRevision: 0\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 3 notes\n",
+        "stderr": "(node:8726) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
+      },
+      "status": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Revision: 0\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; squeal code lists them.\n\nWorktree: $FIXTURE/temp-writable/work (HEAD 92e5383, dirty state not known: no revision recorded yet)\nDaemon: running, last heartbeat 2 s ago\nInherited from other worktrees: none (every current result here was run in this worktree)\nClosure method: static imports plus declared inputs\nStore schema: 1\nNotes:\n  no revision recorded for this worktree yet\n  2026-12-30T06:01:10.436Z: temp directory $TMPDIR/squeal-1001 has mode 777, not 700; refusing to use it; using $TMPDIR/squeal-1001-0720ecc92d11a20d-RGc4j4 instead\n  2026-12-30T06:01:11.042Z, revision 0: node-test project \"node\": 1 test file(s) loaded nothing beyond themselves and a manifest when they ran, so what they reach through a spawned process or a file read enters no key; declare it in the top-level \"inputs\" of squeal.config.json (a list of globs for every test file, or a map from a test-file glob to globs): test/a.test.mjs\n",
+        "stderr": "(node:8804) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
+      },
+      "marker": {
+        "temp": "$TMPDIR/squeal-1001-0720ecc92d11a20d-RGc4j4",
+        "made": "$TMPDIR/squeal-1001-0720ecc92d11a20d-RGc4j4/x-odoi6K",
+        "mode": 448,
+        "uid": 1001,
+        "actualUid": 1001,
+        "cwd": "$FIXTURE/temp-writable/work"
+      },
+      "stop": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon stopped for $FIXTURE/temp-writable/work; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+        "stderr": "(node:8812) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
+      },
+      "tempExistsAfter": false,
+      "after": {
+        "mode": 511,
+        "uid": 1001,
+        "ino": 5027570,
+        "names": [
+          "sentinel"
+        ]
+      }
+    }
+  }
+}

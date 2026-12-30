@@ -1,0 +1,68 @@
+{
+  "stable": "ace84ed8f3eb094a23aca0bf28fb20aa36366dfe",
+  "beta": "cd67d09146002c60db4092edb2645aa9b73f8d60",
+  "helpers": [
+    {
+      "helper": "s5r2-code-titles",
+      "design_rows": 10,
+      "audited_ids": [
+        2654,
+        2655,
+        2658,
+        2838,
+        2849,
+        2911,
+        2912,
+        2916,
+        3015,
+        3045
+      ],
+      "audited_fraction": 1,
+      "method": "Root read stable assertions and relevant pinned beta implementation; all recommended missing/different rows checked. These are fixture designs, not additional inventory classifications."
+    },
+    {
+      "helper": "s5r2-daemon-a",
+      "design_rows": 6,
+      "audited_ids": [
+        440,
+        441,
+        246,
+        3184,
+        792,
+        799
+      ],
+      "audited_fraction": 1,
+      "method": "Root read stable assertions and relevant pinned beta implementation; all recommended missing/different rows checked. These are fixture designs, not additional inventory classifications."
+    },
+    {
+      "helper": "s5r2-daemon-b",
+      "design_rows": 8,
+      "audited_ids": [
+        1449,
+        1450,
+        1451,
+        1452,
+        1394,
+        1558,
+        2030,
+        2044
+      ],
+      "audited_fraction": 1,
+      "method": "Root read stable assertions and relevant pinned beta implementation; all recommended missing/different rows checked. These are fixture designs, not additional inventory classifications."
+    }
+  ],
+  "root_corrections": [
+    "Use Vitest for runtime fs-read growth; stable node:test deliberately observes module loads only.",
+    "Wait more than2000ms before real ci record so positive parts have settled evidence.",
+    "A fresh no-parts control must clear its own scratch stores.",
+    "node:test ci record needs SQUEAL_NODE_TEST_REPORTER; assert nonempty part and export.",
+    "Read persisted notes from meta, not a nonexistent notes table.",
+    "1394 captured InstallResult.log is internal; stable public checkout callers discard it.",
+    "1449 no-checkout helper branch requires explicit options.files; public stable commitSide omits it.",
+    "Unmarked detached descendants are reported, deliberately not killed by stable.",
+    "792/799 safe-XDG fixture compares actual private scratch and cleanup; native may avoid blocked stable temp base.",
+    "2030/2044 waiting diagnostic needs an observed completed-import/pending-key window; a SQL lock before import is not that window.",
+    "Missing variable/config field names and setup selection explanation lose diagnostic information under D15; their paired differences are class2, not punctuation-only class3."
+  ],
+  "execution": "Root alone wrote and ran paired probes on Actions; no helper ran binaries, tests, builds or daemons."
+}
