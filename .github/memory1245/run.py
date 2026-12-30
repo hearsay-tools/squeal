@@ -58,8 +58,9 @@ class Run:
             (w / 'squeal.config.json').write_text(json.dumps(c, indent=2) + '\n')
             self.sh(w, 'git', 'commit', '-qam', 'shared results')
         else:
-            self.sh(BASE, 'node', REPO / 'bench/gen-project.mjs', w, 2550, '--cases', 17, *(['--shape', 'used-plain'] if self.kind == 'made' else []))
-            (w / 'squeal.config.json').write_text(json.dumps(dict(coverage=dict(enabled=False))) + '\n')
+            self.sh(BASE, 'node', REPO / 'bench/gen-project.mjs', w, 2550, '--cases', 17, *([] if self.kind == 'thin' else ['--shape', 'used-plain']))
+            # `aged` keeps the defaults: coverage and complexity on.
+            (w / 'squeal.config.json').write_text(json.dumps({} if self.kind == 'aged' else dict(coverage=dict(enabled=False))) + '\n')
             self.sh(w, 'npm', 'install', '--no-audit', '--no-fund', '--ignore-scripts')
             self.sh(w, 'git', 'init', '-q', '-b', 'main')
             self.sh(w, 'git', 'add', '.')
@@ -93,8 +94,22 @@ class Run:
             if 'completed' in said:
                 break
         log(self.sq(w, 'status', '--full', ok=False)[:1500])
+        if self.kind == 'aged':
+            for _ in range(60):
+                sleep(10)
+                n = self.sql("select count(*) from sqlite_master", store='code')
+                left = self.sq(w, 'status', '--full', ok=False)
+                if 'overage' not in left or 'coverage: up to date' in left:
+                    break
+            log(left[:2500])
         log(self.sq(w, 'stop', ok=False))
         sleep(5)
+        if self.kind == 'aged':
+            for store in ('store', 'code'):
+                with contextlib.closing(sqlite3.connect(self.state / f'{store}.sqlite')) as db:
+                    db.execute('pragma wal_checkpoint(truncate)')
+            log(self.sh(w, 'node', '--disable-warning=ExperimentalWarning', REPO / 'bench/used-store.mjs', self.state, w, '--scale', 'full', '--no-odd-names', wait=3000)[-1500:])
+            log({p.name: p.stat().st_size >> 20 for p in self.state.glob('*.sqlite*')})
 
     # ---- the daemon from outside
     def pid(self):
@@ -208,6 +223,23 @@ class Run:
             ASK.mkdir()
             if mode == 'track':
                 (ASK / 'track').touch()
+        if self.kind == 'aged':                 # as a store in daily use: its hourly prune was just now
+            with contextlib.closing(sqlite3.connect(self.state / 'store.sqlite')) as db:
+                db.execute("insert or replace into meta(key,value) values('prune:last-at',?)", (str(int(time.time() * 1000)),))
+                db.commit()
+        if os.environ.get('REMOTE') == '1':
+            sys.path.insert(0, str(REPO / 'bench/beta-check/load'))
+            import project
+            home = BASE / 'home'
+            (home / 'there').mkdir(exist_ok=True)
+            (home / 'ssh').write_text(project.SSH)
+            (home / 'ssh').chmod(0o755)
+            self.env['PATH'] = f"{home}:{self.env['PATH']}"
+            self.sh(BASE, 'cp', '-al', self.trees[0] / 'node_modules', home / 'there/node_modules')
+            (home / '.config/squeal').mkdir(parents=True, exist_ok=True)
+            (home / '.config/squeal/pools.json').write_text(json.dumps(dict(repositories={str(self.trees[0]): dict(
+                target='fake', runners=['vitest'], lanes='all', start='eager', planning='remote', environmentMode='remote-key',
+                whenLost='not-run', diskCheck=dict(enabled=False))})))
         files = self.edits()
         log('edits', files)
         threading.Thread(target=self.sampler, daemon=True).start()
