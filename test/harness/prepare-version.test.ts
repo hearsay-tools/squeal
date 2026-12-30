@@ -171,6 +171,7 @@ it("prepares the one 0.1.812 to 0.2.0 cutover, replacing the daemon files with n
       encoding: "utf8",
     });
   run([]);
+  run([]);
   expect(read("plugins/pi/dist/native.mjs")).toBe("built 0.2.0");
   expect(() => read(BUNDLE)).toThrow(/ENOENT/);
   git(root, ["add", "plugins/pi/dist/native.mjs"]);
