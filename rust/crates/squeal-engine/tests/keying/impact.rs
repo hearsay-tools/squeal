@@ -124,11 +124,20 @@ fn runtime_absence_changes_the_key_but_not_its_bytes_and_unmade_cannot_complete(
         r#"["squeal-runtime-files/1",["runtime"],{"missing":["runtime"]}]"#
     );
     t.write("runtime", "x");
-    t.pass();
+    let addition = t.stage();
+    assert_eq!(
+        i.impact(&t.ledger, &addition).unwrap().affected,
+        [file("a")]
+    );
+    t.accept(addition);
     let j = t.index();
     assert_ne!(t.key(&i, "a"), t.key(&j, "a"));
     t.write("runtime", "y");
-    t.pass();
+    let rewrite = t.stage();
+    let impact = j.impact(&t.ledger, &rewrite).unwrap();
+    assert!(impact.affected.is_empty());
+    assert!(impact.invalidations.iter().any(|e| e.path == "runtime"));
+    t.accept(rewrite);
     let k = t.index();
     assert_eq!(t.key(&k, "a"), t.key(&j, "a"));
     t.policy.insert("runtimeFiles",array![object!{"tests"=>array!["a"],"project"=>"app","paths"=>array!["created"],"createdByRun"=>true}]);

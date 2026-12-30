@@ -108,11 +108,10 @@ pub(super) struct Grown<'a> {
 }
 
 // `createdByRun` is not part of the stored key. A flip still invalidates a run.
-fn runtime(key: &FileKey) -> Vec<(PathId, bool)> {
-    key.excluded
-        .iter()
-        .map(|&id| (id, key.created.contains(&id)))
-        .collect()
+#[derive(Default, PartialEq)]
+pub(super) struct Runtime {
+    pub excluded: Vec<PathId>,
+    created: Vec<PathId>,
 }
 
 pub struct Selection {
@@ -121,7 +120,7 @@ pub struct Selection {
     pub(super) key: String,
     pub(super) inputs: Vec<PathId>,
     facts: Facts,
-    pub(super) runtime: Vec<(PathId, bool)>,
+    pub(super) runtime: Runtime,
     pub(super) remote: Option<String>,
     /// It can keep no result, and its own file need not be in the ledger.
     pub(super) outside: bool,
@@ -238,7 +237,7 @@ impl Selection {
             key: key.into(),
             inputs,
             facts: None,
-            runtime: vec![],
+            runtime: Runtime::default(),
             remote: None,
             outside: false,
             listings: Listings::default(),
@@ -255,7 +254,8 @@ impl Selection {
         self.listings = Listings::of(epoch, key);
         self.git = key.git;
         self.facts = facts(environment, key);
-        self.runtime = runtime(key);
+        self.runtime.excluded.clone_from(&key.excluded);
+        self.runtime.created.clone_from(&key.created);
         self.outside = key.outside.is_some();
         self
     }
@@ -280,7 +280,7 @@ pub struct Current {
     pub(super) key: String,
     pub(super) inputs: Vec<PathId>,
     facts: Facts,
-    pub(super) runtime: Vec<(PathId, bool)>,
+    pub(super) runtime: Runtime,
     pub(super) remote: Option<String>,
     /// It keeps no result.
     pub(super) outside: bool,
@@ -298,7 +298,7 @@ impl Current {
             key: key.into(),
             inputs: vec![],
             facts: None,
-            runtime: vec![],
+            runtime: Runtime::default(),
             remote: None,
             outside: false,
             beyond: vec![],
@@ -319,7 +319,8 @@ impl Current {
         }
         self.listings = Listings::of(epoch, key);
         self.facts = facts(environment, key);
-        self.runtime = runtime(key);
+        self.runtime.excluded.clone_from(&key.excluded);
+        self.runtime.created.clone_from(&key.created);
         self
     }
 

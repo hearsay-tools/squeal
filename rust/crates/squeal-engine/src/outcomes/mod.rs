@@ -395,8 +395,9 @@ impl Outcomes {
             let now = now.filter(|now| now.runtime == s.runtime);
             own.extend(
                 s.runtime
+                    .excluded
                     .iter()
-                    .map(|&(id, _)| id)
+                    .copied()
                     .filter(|id| !moved.contains(id)),
             );
             let previous = self.known.get(&id).map_or(&[][..], |k| &k.states);
