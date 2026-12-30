@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   cargo:
+    if: github.ref != 'refs/heads/probe/s5-6524.182'
     name: Cargo (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -72,6 +73,7 @@ jobs:
   # All tests on macOS, also those that rust-parity.yml runs on Linux only. A
   # job of their own, so that a lint does not hide them, in parts side by side.
   macos:
+    if: github.ref != 'refs/heads/probe/s5-6524.182'
     name: Tests on macOS (${{ matrix.part }})
     runs-on: macos-26
     timeout-minutes: 90
@@ -189,3 +191,86 @@ jobs:
                 --test store_and_engine -- kit:: --ignored --test-threads=1 || failed=1
               exit $failed ;;
           esac
+
+  stable-02:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [smoke]
+    if: github.ref == 'refs/heads/probe/s5-6524.182'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GIT_NO_REPLACE_OBJECTS: "1"
+      S5_MODE: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          path: stable
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+      - name: Build stable from the exact tag source
+        working-directory: stable
+        run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Fetch and verify the published beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/s5-beta" "$RUNNER_TEMP/s5-tmp" "$RUNNER_TEMP/s5-out"
+          gh release download squeal--v0.2.0-beta.255 -R hearsay-tools/squeal -p squeal-linux-x64.tar.gz -O "$RUNNER_TEMP/s5-beta.tar.gz"
+          echo 'dcb2e99334222151be859da99049716fbebddfbb3b1baeb7c45c7e85a6adfdce  '"$RUNNER_TEMP/s5-beta.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/s5-beta.tar.gz" -C "$RUNNER_TEMP/s5-beta"
+      - name: Paired CLI observations
+        shell: bash
+        run: |
+          set +e
+          export TMPDIR="$RUNNER_TEMP/s5-tmp" STABLE="$PWD/stable/plugins/claude-code/dist/cli/squeal.mjs" BETA="$RUNNER_TEMP/s5-beta/bin/squeal"
+          python3 -u - <<'PY'
+          import os,subprocess as sp,sys,time,json,tempfile,signal,shutil
+          from pathlib import Path
+          w=Path(os.environ['TMPDIR']);mode=os.environ['S5_MODE']
+          def log(*a):print('S5',side,*[str(x).replace(str(w),'~') for x in a])
+          def git(*a):return sp.check_output(['git',*a],cwd=r,env=env,text=True).strip()
+          def put(p,s):
+           f=r/p; f.parent.mkdir(parents=True,exist_ok=True); f.write_text(s if isinstance(s,str) else json.dumps(s))
+          def init(label,conf=None):
+           global r,env,cmd,d
+           d=w/side/label;r=d/'p';h=d/'h';tmp=d/'t'
+           for p in (r,h,tmp,d/'x'):p.mkdir(parents=True,mode=0o700)
+           env=dict(PATH=os.environ['PATH'],LANG='C.UTF-8',HOME=str(h),TMPDIR=str(tmp),XDG_RUNTIME_DIR=str(d/'x'),XDG_CONFIG_HOME=str(h/'.config'),GIT_NO_REPLACE_OBJECTS='1',GIT_CONFIG_NOSYSTEM='1',CLAUDE_PLUGIN_DATA=str(h/'data'))
+           cmd=['node',os.environ['STABLE']] if side=='s' else [os.environ['BETA']]
+           git('init','-qb','main');git('config','user.name','probe');git('config','user.email','probe@example.invalid');put('.gitignore','node_modules\n');put('package.json',{'name':'s5','private':True});put('squeal.config.json',conf if conf is not None else {'nodeTest':[{'name':'n','include':['*.test.cjs']}]});put('a.test.cjs',"require('node:test')('one',()=>require('./x.cjs')())\n");put('x.cjs','module.exports=()=>1\n');save()
+          def save():git('add','.');git('commit','-qm','base')
+          def run(*a,timeout=25,stdin=None):
+           try:z=sp.run(cmd+list(a),input=stdin,env=env,cwd=r,text=True,capture_output=True,timeout=timeout)
+           except sp.TimeoutExpired: log('TIMEOUT',a);return None
+           log('cmd',a,z.returncode,z.stdout[:3800], 'stderr',z.stderr[:2400]);return z
+          def smoke():
+           init('smoke');put('a.test.cjs',"require('node:test')('smoke',()=>{require('fs').writeFileSync('../smoke','ok');throw Error('s5smoke')})\n");save()
+           try:
+            z=run('run','--all','--wait','12000');assert z.returncode==1 and (d/'smoke').read_text()=='ok';log('SMOKE_EXECUTED')
+           finally:run('stop')
+          def gate():
+           for sig,args in [(signal.SIGTERM,['--json']),(signal.SIGINT,[])]:
+            init(str(sig),{'nodeTest':[{'name':'n','include':['*.test.cjs'],'prepare':{'command':['node','prep.cjs'],'timeoutSeconds':20}}]});put('prep.cjs',"""const f=require('fs');if (!process.argv[2])require('child_process').spawn(process.execPath,['prep.cjs','child']);const name='../'+(process.argv[2]||'prep');f.writeFileSync(name, 'x');setInterval(()=>f.appendFileSync(name,'x'),40);setTimeout(()=>process.exit(),3000);""");save();put('a.test.cjs',"require('node:test')('changed',()=>require('./x.cjs')())\n")
+            out=open(d/'out','w');err=open(d/'err','w');p=sp.Popen(cmd+['code','--base','HEAD',*args],cwd=r,env=env,stdout=out,stderr=err);files=[d/'prep',d/'child'];sizes=lambda:[f.stat().st_size if f.exists() else 0 for f in files]
+            for i in range(500):
+             if min(sizes())>=2 or p.poll() is not None:break
+             time.sleep(.02)
+            before=sizes();p.send_signal(sig);rc=p.wait(timeout=10);exit=sizes();time.sleep(.55);log('CANCEL',sig,rc,'before',before,'exit',exit,'after',sizes(),'stdout', (d/'out').stat().st_size,'stderr',(d/'err').read_text()[:900]);time.sleep(3)
+           init('gate');put('a.test.cjs',"const n='./x.cjs';require('node:test')('one',()=>require(n)())\n");put('b.test.cjs',"require('node:test')('two',()=>{throw Error('other')})\n");save();put('x.cjs','module.exports=()=>2\n');run('code','--base','HEAD');put('a.test.cjs',"require('node:test')('one',()=>require('./x.cjs')())\n");run('code','--base','HEAD','--test','b.test.cjs');run('code','--base','HEAD','--test','b.test.cjs','--json');run('code','--base','HEAD','--timeout','1')
+           init('left',{'nodeTest':[{'name':'n','include':['*.test.cjs']}],'checks':[{'runner':'nodeTest','name':'m','project':'n','at':'manual'}]});put('a.test.cjs',"//edit\nrequire('node:test')('one',()=>require('./x.cjs')())\n");run('code','--base','HEAD')
+          for side in ('s','b'):
+           try:
+            smoke()
+            if mode!='smoke':globals()[mode]()
+           except Exception:
+            import traceback;traceback.print_exc()
+           finally:shutil.rmtree(w/side,ignore_errors=True)
+          PY
+          echo PROBE_EXIT=$?
