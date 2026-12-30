@@ -68,6 +68,12 @@ fn upgrades_shell_install_and_preserves_backup() {
         home.join(PREVIOUS).metadata().unwrap().permissions().mode() & 0o777,
         0o600
     );
+    let output = ok(isolated(home, BIN).args(["update", "--rollback"]));
+    assert!(output.contains("Activated 0.2.0-beta.104"));
+    assert_eq!(
+        ok(isolated(home, home.join("bin/squeal")).arg("--version")),
+        "0.2.0-beta.104\n"
+    );
     rollback(home);
 }
 #[test]
@@ -80,6 +86,12 @@ fn migrates_legacy_shell_records_on_upgrade() {
     }
     fixture::release(home, "0.2.0");
     ok(isolated(home, BIN).args(["update", "--yes"]));
+    let output = ok(isolated(home, BIN).args(["update", "--rollback"]));
+    assert!(output.contains("Activated 0.2.0-beta.104"));
+    assert_eq!(
+        ok(isolated(home, home.join("bin/squeal")).arg("--version")),
+        "0.2.0-beta.104\n"
+    );
     rollback(home);
 }
 #[test]

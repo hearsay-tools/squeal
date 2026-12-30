@@ -1,0 +1,166 @@
+//! The shared journal moves these two records with current. Never select a
+//! previous program by sorting cache directories, or by its filename alone.
+use super::{Change, Node, Node::*, Paths, Result, digest};
+use crate::update::{bundle::Bundle, release};
+use std::path::Path;
+
+const TARGET: &str = "rollback-target";
+const PIN: &str = "rollback-pin";
+const TS: &str = "0.1.812";
+
+#[derive(PartialEq)]
+pub(in crate::update) struct Rollback {
+    current: Node,
+    pub version: String,
+    hash: Option<String>,
+}
+
+fn text(value: &str) -> Node {
+    File(value.as_bytes().to_vec(), 0o600)
+}
+
+fn native_version(link: &Path) -> Result<&str> {
+    link.strip_prefix("versions")?
+        .to_str()
+        .filter(|v| release::valid(v))
+        .ok_or_else(|| "invalid current version".into())
+}
+
+impl Paths {
+    pub(in crate::update) fn rollback_target(&self) -> Result<Option<Rollback>> {
+        let current = Node::read(&self.native.join("current"))?;
+        let Link(link) = &current else {
+            return Ok(None);
+        };
+        let from = native_version(link)?;
+        if from.contains('-') {
+            return Ok(None);
+        }
+        let record = Node::read(&self.native.join(TARGET))?;
+        let (version, hash) = match &record {
+            Missing => {
+                let Some((v, h)) = self.beta_backup()? else {
+                    return Ok(None);
+                };
+                (v, Some(h))
+            }
+            File(bytes, _) if bytes == TS.as_bytes() => (TS.to_owned(), None),
+            File(bytes, _) => {
+                let (version, hash) = std::str::from_utf8(bytes)?
+                    .split_once(' ')
+                    .ok_or("invalid rollback record")?;
+                if !release::valid(version) || from == version {
+                    return Err("invalid rollback version".into());
+                }
+                release::forward(&Path::new("versions").join(version), from)?;
+                (version.to_owned(), Some(hash.to_owned()))
+            }
+            Link(_) => return Err("invalid rollback record".into()),
+        };
+        Ok(Some(Rollback {
+            current,
+            version,
+            hash,
+        }))
+    }
+
+    // Released betas predate TARGET. A shell install tracks the bundle and
+    // its checksums in installed. Only a single retained beta is unambiguous.
+    fn beta_backup(&self) -> Result<Option<(String, String)>> {
+        let File(bytes, _) = Node::read(&self.owned)? else {
+            return Ok(None);
+        };
+        let mut backup = None;
+        for json in std::str::from_utf8(&bytes)?
+            .lines()
+            .filter_map(|s| s.strip_prefix("native "))
+        {
+            let entry = squeal_json::parse(json)?;
+            if entry["bundle"].as_bool() != Some(true) {
+                continue;
+            }
+            let path = Path::new(entry["path"].as_str().ok_or("invalid bundle path")?);
+            let Some(version) = path
+                .strip_prefix(self.native.join("versions"))
+                .ok()
+                .and_then(Path::to_str)
+            else {
+                continue;
+            };
+            if !version.starts_with("0.2.0-beta.") || !release::valid(version) {
+                continue;
+            }
+            if backup.is_some() {
+                return Err(
+                    "multiple old beta bundles; cannot identify the previous version".into(),
+                );
+            }
+            let hash = entry["hashes"]["bundle.json"]
+                .as_str()
+                .ok_or("missing beta bundle checksum")?;
+            backup = Some((version.to_owned(), hash.to_owned()));
+        }
+        Ok(backup)
+    }
+
+    pub(super) fn record_switch(
+        &self,
+        active: &Node,
+        bundle: Option<&Bundle>,
+        rollback: Option<&Rollback>,
+        changes: &mut Vec<Change>,
+    ) -> Result<()> {
+        let mut put = |name: &str, after| -> Result<()> {
+            let path = self.native.join(name);
+            let before = Node::read(&path)?;
+            if matches!(before, Link(_)) {
+                return Err("unsafe rollback record".into());
+            }
+            changes.push(Change {
+                path,
+                before,
+                after,
+            });
+            Ok(())
+        };
+        if let Some(target) = rollback {
+            if self.rollback_target()?.as_ref() != Some(target) {
+                return Err("rollback target changed during update".into());
+            }
+            put(PIN, text(&target.version))?;
+            return put(TARGET, Missing);
+        }
+        put(PIN, Missing)?;
+        if let (Link(link), Some(bundle)) = (active, bundle) {
+            let from = native_version(link)?;
+            if !bundle.version.contains('-') && !from.starts_with("0.1.") && from != bundle.version
+            {
+                let File(bytes, _) = Node::read(&self.native.join(link).join("bundle.json"))?
+                else {
+                    return Err("previous bundle manifest missing".into());
+                };
+                put(TARGET, text(&format!("{from} {}", digest(&bytes))))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Rollback {
+    pub(in crate::update) fn verify(
+        &self,
+        paths: &Paths,
+        source: &release::Source,
+    ) -> Result<Option<Bundle>> {
+        match &self.hash {
+            Some(hash) => Bundle::retained(
+                &paths.native.join("versions").join(&self.version),
+                &self.version,
+                hash,
+                source,
+            )
+            .map(Some),
+            None => Ok(None),
+        }
+    }
+}

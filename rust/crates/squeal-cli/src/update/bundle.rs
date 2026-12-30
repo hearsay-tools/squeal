@@ -178,3 +178,43 @@ impl Bundle {
         Ok(())
     }
 }
+
+impl Bundle {
+    /// A rollback reuses the verifier and the normal staged comparison. The
+    /// prior manifest hash was recorded when the active version changed.
+    pub fn retained(dir: &Path, version: &str, hash: &str, source: &Source) -> Result<Self> {
+        use super::install::Node;
+        let mut tar = vec![];
+        let mut files = vec![];
+        let mut manifest = vec![];
+        for path in FILES.split_ascii_whitespace() {
+            let file = dir.join(path);
+            let Node::File(body, permissions) = Node::read(&file)? else {
+                return Err(format!("missing retained file {}", file.display()).into());
+            };
+            if body.is_empty() || permissions != mode(path) || body.len() + tar.len() > LIMIT {
+                return Err(format!("invalid retained file {}", file.display()).into());
+            }
+            tar.extend(header(path, body.len()));
+            tar.extend(&body);
+            tar.resize(tar.len().next_multiple_of(512), 0);
+            if path == "bundle.json" {
+                manifest = body;
+            } else {
+                files.push(object!{"path"=>path,"sha256"=>digest(&body),"size"=>body.len() as i64,"mode"=>i64::from(permissions)});
+            }
+        }
+        let meta = squeal_json::parse(std::str::from_utf8(&manifest)?)?;
+        let expected = object! {"schemaVersion"=>1,"version"=>version,"platform"=>source.platform,"target"=>source.target,"commit"=>meta["commit"].clone(),"files"=>files};
+        if digest(&manifest) != hash
+            || manifest != format!("{}\n", to_string_pretty(&expected)).as_bytes()
+        {
+            return Err(format!("retained Squeal {version} changed; not rolling back").into());
+        }
+        tar.extend([0; 1024]);
+        Ok(Self {
+            version: version.into(),
+            tar,
+        })
+    }
+}

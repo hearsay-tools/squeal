@@ -2,6 +2,7 @@
 //! path can only restore the exact wrapper we installed, never a later edit.
 mod history;
 mod pending;
+mod rollback;
 mod seal;
 mod settings;
 use super::{
@@ -309,6 +310,7 @@ esac
         &self,
         bundle: Option<&Bundle>,
         mut plan: Plan,
+        rollback: Option<&rollback::Rollback>,
         stop: impl FnOnce() -> Result<super::stop::Guards>,
         gate: impl FnOnce() -> Result<()>,
     ) -> Result<Outcome> {
@@ -339,10 +341,13 @@ esac
         let owned = Node::read(&self.owned)?;
         let mut originals = history::originals(self, &before, &owned, &current, active != Missing)?;
         let mut changes = vec![];
+        self.record_switch(&active, bundle, rollback, &mut changes)?;
         let mut restored = BTreeSet::new();
         let mut publish = None;
         let (after, target) = if let Some(bundle) = bundle {
-            if let Link(from) = &active {
+            if rollback.is_none()
+                && let Link(from) = &active
+            {
                 super::release::forward(from, &bundle.version)?;
             }
             settings::plan(self, &mut plan, &originals)?;

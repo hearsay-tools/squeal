@@ -84,3 +84,35 @@ fn a_forward_update_never_installs_a_lower_release_or_beta() {
         Path::new("versions/0.2.10")
     );
 }
+
+#[test]
+fn a_retained_native_version_rolls_back_offline_only_if_identical() {
+    let tmp = temp();
+    let home = tmp.path();
+    for version in ["0.2.0", "0.2.1"] {
+        fixture::release(home, version);
+        ok(isolated(home, BIN).args(["update", "--yes"]));
+    }
+    fs::remove_dir_all(home.join("assets")).unwrap();
+    let rollback = || {
+        isolated(home, BIN)
+            .args(["update", "--rollback"])
+            .output()
+            .unwrap()
+    };
+    let version = || ok(isolated(home, home.join("bin/squeal")).arg("--version"));
+    let program = home.join("native/versions/0.2.0/bin/squeal");
+    let bytes = fs::read(&program).unwrap();
+    fs::write(&program, fixture::script("0.2.0", "echo tampered")).unwrap();
+    assert!(!rollback().status.success());
+    assert_eq!(version(), "0.2.1\n");
+    fs::write(program, bytes).unwrap();
+    let out = rollback();
+    assert!(out.status.success(), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Activated 0.2.0"));
+    assert_eq!(version(), "0.2.0\n");
+    assert_eq!(
+        fs::read_to_string(home.join("native/rollback-pin")).unwrap(),
+        "0.2.0"
+    );
+}
