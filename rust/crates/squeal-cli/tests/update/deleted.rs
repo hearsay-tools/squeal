@@ -135,9 +135,7 @@ fn a_deleted_clone_with_a_stuck_daemon_is_left_out() {
         }
     }
     fn signal(name: &str, pid: u32) -> std::io::Result<std::process::ExitStatus> {
-        Command::new("kill")
-            .args([name, &pid.to_string()])
-            .status()
+        Command::new("kill").args([name, &pid.to_string()]).status()
     }
     let tmp = temp();
     let home = tmp.path();
