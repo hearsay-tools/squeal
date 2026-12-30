@@ -1,0 +1,80 @@
+diff --git a/rust/crates/squeal-engine/src/assembly/complete.rs b/rust/crates/squeal-engine/src/assembly/complete.rs
+index 0617f519fd..b99332fdb5 100644
+--- a/rust/crates/squeal-engine/src/assembly/complete.rs
++++ b/rust/crates/squeal-engine/src/assembly/complete.rs
+@@ -180,6 +180,21 @@ impl WorktreeEngine {
+     }
+     pub(super) fn key(&mut self) -> io::Result<()> {
+         if let Some(index) = self.refresh()? {
++            let differ = self.inventory.index.as_ref().map(|old| {
++                let rows = index.rows().iter().filter(|((project, id), key)| {
++                    let name = std::str::from_utf8(self.ledger.paths().require(*id).unwrap()).unwrap();
++                    let file = squeal_store::repos::TestFileRef::new(project, name);
++                    old.get(&self.ledger, &file).is_none_or(|k| k.key != key.key)
++                });
++                rows.count()
++            });
++            eprintln!(
++                "P1220 key {} differ {differ:?} grown {} learned {} relist {}",
++                &self.worktree[..8],
++                self.grown.len(),
++                self.flights.iter().filter(|f| f.learned.is_some()).map(|f| f.files.len()).sum::<usize>(),
++                self.scan.relist
++            );
+             if !self.check_project_nodes() {
+                 return Ok(());
+             }
+diff --git a/rust/crates/squeal-engine/src/assembly/writer.rs b/rust/crates/squeal-engine/src/assembly/writer.rs
+index fbbe53499b..49245da6f6 100644
+--- a/rust/crates/squeal-engine/src/assembly/writer.rs
++++ b/rust/crates/squeal-engine/src/assembly/writer.rs
+@@ -571,6 +571,14 @@ impl WorktreeEngine {
+         }
+         let rev = batch.pass.revision();
+         let changed = batch.changed();
++        eprintln!(
++            "P1220 look {} {} first {} withdraws {} changes {} touched {} moved {} updates {} force {} lost {}",
++            &self.worktree[..8],
++            match self.state { State::Dirty => "dirty", State::Fence => "fence", State::Key => "key", State::Ready => "ready", _ => "other" },
++            batch.first, batch.withdraws(&self.ledger), rev.changes().len(), rev.touched().len(), batch.pass.moved().len(),
++            rev.updates().iter().filter(|u| u.record.is_none() || u.record.as_ref() != self.ledger.record(u.path)).count(),
++            batch.force_withdrawal, batch.lost
++        );
+         if batch.withdraws(&self.ledger) {
+             self.regrown = false;
+             self.note_withdrawal()?;
+diff --git a/rust/crates/squeal-engine/src/keying/mod.rs b/rust/crates/squeal-engine/src/keying/mod.rs
+index d489dd42af..c59bc7d0f9 100644
+--- a/rust/crates/squeal-engine/src/keying/mod.rs
++++ b/rust/crates/squeal-engine/src/keying/mod.rs
+@@ -221,6 +221,7 @@ impl Keying {
+         if ledger.head().is_none() || self.waiting == Some(ledger.epoch()) {
+             return Ok(None);
+         }
++        let t0 = std::time::Instant::now();
+         let plan = Plan::new(
+             ledger,
+             listing,
+@@ -256,12 +257,14 @@ impl Keying {
+             extras.extend(ledger.unverified());
+         }
+         self.news.clear(); // The plan has them.
++        let t1 = t0.elapsed().as_micros();
+         if extras != self.extras || declared != self.declared || unobserved {
+             listing.set_extras(&extras.iter().copied().collect::<Vec<_>>());
+             self.declared = declared;
+             self.extras = extras;
+             self.waiting = Some(ledger.epoch());
+             self.answered = answered;
++            eprintln!("P1220 plan {t1} thrown {}", read.closures.len());
+             return Ok(None);
+         }
+         self.waiting = None;
+@@ -282,6 +285,7 @@ impl Keying {
+             &self.names,
+             (&mut self.memo, whole),
+         )?;
++        eprintln!("P1220 plan {t1} build {} n {}", t0.elapsed().as_micros() - t1, read.closures.len());
+         index.unmatched = unmatched;
+         index.runtime_notes = runtime_notes;
+         Ok(Some(index))
