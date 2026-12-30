@@ -254,6 +254,14 @@ fn stable_switch(installer: bool) {
     let tmp = temp();
     let home = tmp.path();
     fixture::release(home, if installer { "0.2.0-beta.104" } else { "0.2.0" });
+    // An installed plugin, as a session runs it: the switch looks for these.
+    // `-R` keeps the links to the file watcher that CI adds on macOS.
+    let plugin = home.join("claude/plugins/cache/hearsay/squeal/0.1.812");
+    fs::create_dir_all(plugin.parent().unwrap()).unwrap();
+    ok(Command::new("cp")
+        .arg("-R")
+        .arg(root().join("plugins/claude-code"))
+        .arg(&plugin));
     let kept = Repo::new(home, "kept clone");
     let gone = Repo::new(home, "deleted clone");
     let linked = ["deleted tree", "removed tree"].map(|name| {
@@ -266,10 +274,9 @@ fn stable_switch(installer: bool) {
         Repo { home, root }
     });
     for repo in [&linked[0], &linked[1], &kept, &gone] {
-        // The bundle that has its file watcher in CI on macOS.
         ok(repo
             .cmd("node")
-            .arg(root().join("plugins/claude-code/dist/cli/squeal.mjs"))
+            .arg(plugin.join("dist/cli/squeal.mjs"))
             .arg("start"));
     }
     let check = || {
